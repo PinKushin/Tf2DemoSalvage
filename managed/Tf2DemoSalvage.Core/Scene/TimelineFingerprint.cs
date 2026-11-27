@@ -54,8 +54,9 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
                 Append(props, pose, ref values);
             }
 
-            // Every stamp's model and vision choices (B873 review 7, S4), which no keyframe carries. Not the whole facts
-            // record: its reflection walk recursed until the test host died, and these are what the draw reads.
+            // Every stamp's model and vision choices (B873 review 7, S4), which no keyframe carries — what the draw reads.
+            // (Review 7's walk died of a stack overflow in `VisionModels.AtCreation`, then a property returning a new
+            // record each read; it is a method now, and the walk refuses depth past `MaxDepth` loudly — review 8, item 7.)
             foreach ((int tick, ScenePropFacts facts) in track.FactsHistory)
             {
                 Append(props, tick, ref values);
@@ -106,8 +107,26 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
         return (Convert.ToHexString(hash.GetHashAndReset()), values);
     }
 
-    private static void Append(IncrementalHash hash, object? value, ref long values)
+    /// <summary>
+    /// How deep the walk may nest before it is taken as a cycle: a property that answers a new object of its own type
+    /// each read never ends, and the host dies of a stack overflow that a test run can report as "Passed!" with tests
+    /// unrun (B873 review 7, S4). Thrown at this depth instead, naming the type (review 8, item 7). The deepest real value,
+    /// a frame's player's pose's lists, nests well under it.
+    /// </summary>
+    internal const int MaxDepth = 64;
+
+    private static void Append(IncrementalHash hash, object? value, ref long values) => Append(hash, value, ref values, 0);
+
+    private static void Append(IncrementalHash hash, object? value, ref long values, int depth)
     {
+        // Checked for a value that nests (a sequence or an object walked by its properties), so the type named is the one
+        // that does not end, not a leaf beneath it.
+        if (depth > MaxDepth && value is not (null or string or ReadOnlyMemory<byte>) && !value.GetType().IsPrimitive && value is not Enum)
+        {
+            throw new InvalidOperationException(
+                $"The fingerprint walk nested past {MaxDepth} at a {value.GetType().FullName}: a property that answers a new object each read.");
+        }
+
         switch (value)
         {
             case null:
@@ -128,7 +147,7 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
                 Write(hash, "[", ref values);
                 foreach (object? item in sequence)
                 {
-                    Append(hash, item, ref values);
+                    Append(hash, item, ref values, depth + 1);
                 }
 
                 Write(hash, "]", ref values);
@@ -141,7 +160,7 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
         {
             foreach (FieldInfo field in type.GetFields())
             {
-                Append(hash, field.GetValue(value), ref values);
+                Append(hash, field.GetValue(value), ref values, depth + 1);
             }
 
             return;
@@ -160,7 +179,7 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
                 throw new NotSupportedException($"{type.Name}.{property.Name} is a {property.PropertyType.Name}, which cannot be read by reflection.");
             }
 
-            Append(hash, property.GetValue(value), ref values);
+            Append(hash, property.GetValue(value), ref values, depth + 1);
         }
     }
 
