@@ -53,7 +53,19 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
                 Append(props, tick, ref values);
                 Append(props, pose, ref values);
             }
+
+            // Every stamp's model and vision choices (B873 review 7, S4), which no keyframe carries. Not the whole facts
+            // record: its reflection walk recursed until the test host died, and these are what the draw reads.
+            foreach ((int tick, ScenePropFacts facts) in track.FactsHistory)
+            {
+                Append(props, tick, ref values);
+                Append(props, facts.ModelPath, ref values);
+                Append(props, facts.Vision, ref values);
+            }
         }
+
+        // The local player's flags per packet, which is not a collection the walk below finds (review 7, S4).
+        Append(props, timeline.LocalVision.Records, ref values);
 
         // Every other public collection the timeline answers with — sounds, events, director shots, scenes, ConVar
         // history, fog, viewmodels, corpses, effects and the rest — by name, so a list added later is covered too.

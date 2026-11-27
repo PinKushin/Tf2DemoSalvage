@@ -89,7 +89,9 @@ public sealed record VisionModels(
     /// `GetWorldModelIndex()` returns `m_nModelIndex` before the parachute or the translation (`tf_item_wearable.cpp:454-455`,
     /// `c_tf_ammo_pack.cpp:96-97`).
     /// </summary>
-    public VisionModels AtCreation => this with { World = null, WorldPyro = null, ParachuteOwner = null };
+    /// <returns>The choices without the world model's translation or the parachute.</returns>
+    /// <remarks>A method, not a property: a reflection walk of the record (`TimelineFingerprint`) would recurse into it.</remarks>
+    public VisionModels AtCreation() => this with { World = null, WorldPyro = null, ParachuteOwner = null };
 
     /// <summary>`TF_VISION_FILTER_ROME`.</summary>
     public const int RomeFlag = 4;

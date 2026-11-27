@@ -186,14 +186,16 @@ public sealed class VisionFrameTests
     /// <summary>
     /// **A packet behind the last is noted at the last tick** (review 7, S3): `DemoPlayer` plays packets in file order, and
     /// no frame draws earlier than the frame before it. A packet at 20 then one at 15 (Pyro): tick 15 still answers the
-    /// packet at 10, and the frames after 20 take the late packet's flags. The control: the late packet absent.
+    /// packet at 10, and the frames after 20 — tick 20 itself included — take the late packet's flags. Noted at 15
+    /// instead, the list is out of order and tick 20 answers the packet at 20. The control: the late packet absent.
     /// </summary>
     /// <param name="late">Whether the backwards packet is noted.</param>
     /// <param name="at15">The flags drawn at 15 by a frame after it.</param>
+    /// <param name="at20">The flags drawn at 20 by a frame after it.</param>
     /// <param name="at25">The flags drawn at 25 by a frame after it.</param>
-    [TestCase(true, 0, VisionModels.PyroFlag)]
-    [TestCase(false, 0, VisionModels.HalloweenFlag)]
-    public void Note_APacketBehindTheLast_IsNotedAtTheLastTick(bool late, int at15, int at25)
+    [TestCase(true, 0, VisionModels.PyroFlag, VisionModels.PyroFlag)]
+    [TestCase(false, 0, VisionModels.HalloweenFlag, VisionModels.HalloweenFlag)]
+    public void Note_APacketBehindTheLast_IsNotedAtTheLastTick(bool late, int at15, int at20, int at25)
     {
         LocalVisionHistory history = new();
         LocalVisionFlags none = new(0, false, 0);
@@ -207,7 +209,7 @@ public sealed class VisionFrameTests
             history.Note(15, pyro, pyro);
         }
 
-        (history.At(15d, 15d).Vision, history.At(25d, 25d).Vision).ShouldBe((at15, at25));
+        (history.At(15d, 15d).Vision, history.At(20d, 20d).Vision, history.At(25d, 25d).Vision).ShouldBe((at15, at20, at25));
     }
 
     /// <summary>

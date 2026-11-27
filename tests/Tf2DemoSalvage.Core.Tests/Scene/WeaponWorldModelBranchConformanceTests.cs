@@ -883,7 +883,8 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 WatcherFrames = frame => frame switch
                 {
                     0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2, ["m_iObserverMode"] = ObserverModes.None },
-                    1 => new Dictionary<string, int>
+                    // Restated at 2: a full packet's `Enter` decodes the baseline and the wire, nothing else.
+                    1 or 2 => new Dictionary<string, int>
                     {
                         ["m_iObserverMode"] = ObserverModes.FreezeCam,
                         ["m_hObserverTarget"] = OwnerHandle,
@@ -1893,15 +1894,23 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
         for (int stop = 0; stop <= commands; stop++)
         {
-            (string? Model, int Width)? straight = Held(DemoTimeline.BuildThrough(demo, stop, facts));
+            DemoTimeline straightTimeline = DemoTimeline.BuildThrough(demo, stop, facts);
+            (string? Model, int Width)? straight = Held(straightTimeline);
+            TimelineFingerprint straightPrint = TimelineFingerprint.Of(straightTimeline);
             seen.Add(straight?.Model);
 
             for (int at = 0; at <= stop; at++)
             {
-                Held(DemoTimeline.BuildThroughSnapshot(demo, at, stop, facts))
-                    .ShouldBe(straight, $"snapshot after {at}, stopped after {stop} of {commands}");
+                DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, at, stop, facts);
+
+                // And the whole output, the vision choices and the local flags per packet included (review 7, S4).
+                (Held(resumed), TimelineFingerprint.Of(resumed))
+                    .ShouldBe((straight, straightPrint), $"snapshot after {at}, stopped after {stop} of {commands}");
             }
         }
+
+        DemoTimeline whole = DemoTimeline.BuildThrough(demo, commands, facts);
+        whole.LocalVision.Records.Select(record => record.After.Forced).ShouldContain(VisionModels.PyroFlag, "the control: the fingerprint has flags to lose");
 
         seen.ShouldSatisfyAllConditions(
             () => seen.ShouldContain(Flamethrower),

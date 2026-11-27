@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -61,6 +62,10 @@ public sealed class LocalVisionHistory
 
     /// <summary>Whether any packet was noted: false for a recording built without the install's facts.</summary>
     public bool Computed => _ticks.Count > 0;
+
+    /// <summary>Every kept record, in tick order: for <see cref="TimelineFingerprint"/> (B873 review 7, S4).</summary>
+    public IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After)> Records =>
+        [.. _ticks.Select((tick, at) => (tick, _values[at].Receiving, _values[at].After))];
 
     /// <summary>One packet's two computations.</summary>
     /// <param name="tick">The packet's tick.</param>

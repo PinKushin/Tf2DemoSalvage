@@ -7510,7 +7510,7 @@ public sealed class DemoTimeline
             protocol,
             entities);
 
-        if (!tfWeapon && (state.JustCreated ? vision?.AtCreation : vision) is { } update)
+        if (!tfWeapon && (state.JustCreated ? vision?.AtCreation() : vision) is { } update)
         {
             bool parachuteActive = update.ParachuteOwner is { } wearer
                 && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
