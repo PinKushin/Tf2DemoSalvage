@@ -47545,7 +47545,9 @@ Recorded, not changed:
   nothing fading; a later non-toggling update before the draw: fades; the review-2 tests kept), and
   `NoInterpolationFrameCorpusTests` on `z1800` (every prop keyframe flagged exactly when its stamp moved; every player
   frame stamped at its own tick flagged). *Not verified by looking.*
-- **The skip tests assert the skip ran** (Fable): each skipped frame's `Posed` is 0, as the culled tests' control.
+- **The skip tests assert the skip ran** (Fable): each skipped frame simulated the entity (`Simulated` 1) and ran no
+  transitioner (`SequenceChangesSeen` unchanged, which a change inside the skip would move). Not `Posed` 0, as the culled
+  tests assert: a skip's frame still calls `SetupBones`, whose `BuildBlend` returns early on inputs the skip did not set.
 - **The viewmodel's carried parity is tested** (Fable): `ViewmodelAt_AnUpdateOmittingTheParity_KeepsTheEarlierOne` — a
   full packet restates the viewmodel without `m_nNewSequenceParity` and the record keeps 5.
 - Stale line (the cavecrew reviewer): the "Fixed" paragraph's player parity, *not traced*, now points at B884.
