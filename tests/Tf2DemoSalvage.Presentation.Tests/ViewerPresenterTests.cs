@@ -88,7 +88,8 @@ public sealed class ViewerPresenterTests
         SettingsPresenter settingsOwner,
         string? spectateWho = null,
         Microsoft.Extensions.Logging.ILoggerFactory? loggers = null,
-        Func<MapDownloader>? downloader = null)
+        Func<MapDownloader>? downloader = null,
+        Func<string, string?>? clientConVars = null)
     {
         FakeLoadView view = new();
         FakePlaybackView transport = new();
@@ -109,12 +110,38 @@ public sealed class ViewerPresenterTests
             maps,
             settingsOwner,
             new PlaybackPresenter(transport, new FakeElapsedTime()),
-            static _ => null,
+            clientConVars ?? (static _ => null),
             CancellationToken.None);
 
         view.Reading = () => loader.ReadingMap;
 
         return (loader, view, transport);
+    }
+
+    /// <remarks>
+    /// **The decode reads the watcher's `tf_spectate_pyrovision` as it was when the load began** (B873 review 4, item 7):
+    /// the facts the demo was read with answer it, and a change to the store after the load does not reach them (a snapshot,
+    /// so every build of the recording reads one value). The control is a store that never set it.
+    /// </remarks>
+    /// <param name="set">The watcher's value, or null for unset.</param>
+    [TestCase("1")]
+    [TestCase(null)]
+    public void LoadDemo_TheWatchersSpectatePyrovision_ReachesTheDecodeAsLoaded(string? set)
+    {
+        WriteMap();
+        string? store = set;
+
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            clientConVars: name => name == "tf_spectate_pyrovision" ? store : null);
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("cvar")).Loaded.ShouldBeTrue();
+            store = "0";
+
+            loader.DecodedWith.ShouldNotBeNull().WatcherConVar("tf_spectate_pyrovision").ShouldBe(set);
+        }
     }
 
     [Test]
@@ -389,7 +416,8 @@ public sealed class ViewerPresenterTests
     /// <remarks>
     /// **The synchronous load reads the installed map's pakfile too** (B873 review 2, item 12; review 3, item 12): its decode
     /// is handed `ModelFactsAt( installed map )`, not the install's own facts. Seen through the facts the demo was read
-    /// with: a map packing a model gives facts of its own; the control, a map packing nothing, is the install's.
+    /// with: a map packing a model gives facts of its own; the control, a map packing nothing, is the install's. Compared by
+    /// the READER the facts open files through, since the decode's facts carry the watcher's cvars on top (review 4, item 7).
     /// </remarks>
     /// <param name="packs">Whether the installed map packs a model.</param>
     [TestCase(true)]
@@ -406,7 +434,9 @@ public sealed class ViewerPresenterTests
         {
             loader.LoadDemo(WriteDemo("packed")).Loaded.ShouldBeTrue();
 
-            bool installs = ReferenceEquals(loader.DecodedWith.ShouldNotBeNull(), loader.Game.ShouldNotBeNull().ModelFacts);
+            bool installs = ReferenceEquals(
+                loader.DecodedWith.ShouldBeOfType<Tf2DemoSalvage.Content.Assets.StudioModelFacts>().Reader,
+                loader.Game.ShouldNotBeNull().ModelFacts.Reader);
 
             installs.ShouldBe(!packs);
         }

@@ -3116,14 +3116,16 @@ public sealed class DemoTimeline
     /// <param name="file">The whole demo file.</param>
     /// <param name="snapshotAfter">How many commands to walk before the snapshot.</param>
     /// <param name="stopAfter">How many commands the RESUMED builder walks in all before finishing; the end by default.</param>
+    /// <param name="models">The install's model facts; null for none (B873 review 4: the weapons' client state is resumed too).</param>
     /// <returns>The timeline the resumed builder produces, which must equal a straight build's.</returns>
     /// <remarks>
     /// **The live builder runs past the snapshot before it is abandoned** so the resume is tested against output lists
     /// that have grown and changed since — which is what a seek does after playing on.
     /// </remarks>
-    internal static DemoTimeline BuildThroughSnapshot(ReadOnlyMemory<byte> file, int snapshotAfter, int stopAfter = int.MaxValue)
+    internal static DemoTimeline BuildThroughSnapshot(
+        ReadOnlyMemory<byte> file, int snapshotAfter, int stopAfter = int.MaxValue, IModelFacts? models = null)
     {
-        if (Start(file, null, new ClientInterp(), null, null, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
         {
             return new DemoTimeline([]);
         }
@@ -3214,10 +3216,11 @@ public sealed class DemoTimeline
     /// <summary>Builds as <see cref="Build"/> does but only through the first <paramref name="stopAfter"/> commands.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="stopAfter">How many commands to walk.</param>
+    /// <param name="models">The install's model facts; null for none.</param>
     /// <returns>The timeline of that prefix — what a resumed build stopped at the same command must equal.</returns>
-    internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter)
+    internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter, IModelFacts? models = null)
     {
-        if (Start(file, null, new ClientInterp(), null, null, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
         {
             return new DemoTimeline([]);
         }
@@ -3683,6 +3686,9 @@ public sealed class DemoTimeline
 
         /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
         private readonly TfWeaponModels weaponModels = new();
+
+        /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, in entity order (B873 review 4).</summary>
+        private readonly List<WeaponCall> weaponCalls = [];
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
@@ -4678,12 +4684,23 @@ public sealed class DemoTimeline
 
                 long entityFrom = Stopwatch.GetTimestamp();
 
-                weaponModels.BeginPacket();
+                // **The engine's two phases** (B873 review 4, item 1): `CL_ProcessPacketEntities` decodes the WHOLE packet
+                // into its entities before any `PostDataUpdate` runs, and every `OnDataChanged` runs after the last
+                // `PostDataUpdate` (`iclientnetworkable.h:68-69`; `AddDataChangeEvent`, `c_baseentity.cpp:2154-2157`). So an
+                // update that reads ANOTHER entity — a weapon's owner, its disguise weapon, the Gunslinger the owner carries —
+                // reads that entity as the packet left it, whatever their order in it. Each index appears once a packet, so an
+                // entity's own state is the same either way.
+                IReadOnlyList<DecodedEntity> decoded = [.. decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits)];
 
-                foreach (DecodedEntity entity in
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
+                foreach (DecodedEntity entity in decoded)
                 {
                     entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
+                }
+
+                weaponCalls.Clear();
+
+                foreach (DecodedEntity entity in decoded)
+                {
                     dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
                     pointCameras.Observe(
                         entity.EntityIndex,
@@ -4769,26 +4786,20 @@ public sealed class DemoTimeline
                         viewmodelEntities.Insert(seat < 0 ? ~seat : seat, entity.EntityIndex);
                     }
 
-                    // A player's `OnDataChanged` comes before its weapons' (B873 review 3): a packet's data-changed events run
-                    // in entity order, after every `PostDataUpdate`.
-                    if (entity.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta
-                        && entities.TryGet(entity.EntityIndex, out EntityState? updatedPlayer)
-                        && string.Equals(updatedPlayer.ClassName, PlayerClass, StringComparison.Ordinal))
-                    {
-                        weaponModels.PlayerChanged(updatedPlayer);
-                    }
-
                     RecordProp(
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls);
                 }
 
                 if (modelFacts is not null)
                 {
-                    weaponModels.EndPacket(new WeaponContext(
-                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts));
+                    WeaponContext packetContext = new(
+                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+
+                    DataChanged(decoded, entities, packetContext, weaponCalls, command.Tick, modelFacts, weaponModels);
+                    weaponModels.EndPacket(packetContext);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -7081,7 +7092,8 @@ public sealed class DemoTimeline
         bool isSourceTv,
         Func<string, string?> serverConVar,
         IModelFacts? modelFacts,
-        TfWeaponModels weaponModels)
+        TfWeaponModels weaponModels,
+        List<WeaponCall> weaponCalls)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
         // index to make one from — `DT_TFRagdoll` is `NOBASE` (`PARITY-AUDIT.md` #4). Recorded on
@@ -7745,13 +7757,18 @@ public sealed class DemoTimeline
                     track,
                     weaponOwner,
                     firstPerson,
-                    new WeaponContext(entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts));
+                    new WeaponContext(
+                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts, weaponModels));
                 asksWeapon = true;
 
                 if (BuildsObjects(state))
                 {
                     // `C_TFWeaponBuilder::PostDataUpdate` at `DATA_UPDATE_CREATED`, before its base (`c_tf_weapon_builder.cpp:175-190`).
-                    TfWeaponModels.NoteViewModel(ref weapon, Carries(entity, CombatWeaponTable, ViewModelIndexProperty));
+                    // **An `Enter` receives every field** — baseline then delta (B873 review 4, item 2), as `m_fEffects`
+                    // below is read — so a PVS re-entry restates `m_iViewModelIndex` even when its delta omits it.
+                    TfWeaponModels.NoteViewModel(
+                        ref weapon,
+                        entity.UpdateType == EntityUpdateType.Enter || Carries(entity, CombatWeaponTable, ViewModelIndexProperty));
                 }
             }
         }
@@ -7921,11 +7938,12 @@ public sealed class DemoTimeline
         }
 
         // **`SetSequence( 0 )` writes the client's `m_nSequence`, and it stays written** (B873 review 3, item 10): only a
-        // received property overwrites it — a creation, which receives every field, or a delta that carries it — so a weapon
-        // that turns first person keeps 0 until the server restates its sequence.
+        // received property overwrites it — any `Enter`, a creation or a PVS re-entry, which receives every field from the
+        // baseline and delta (review 4, item 2), or a delta that carries it — so a weapon that turns first person keeps 0
+        // until the server restates its sequence.
         if (tfWeapon)
         {
-            if (state.JustCreated || Carries(entity, BaseAnimatingTable, SequenceProperty))
+            if (entity.UpdateType == EntityUpdateType.Enter || Carries(entity, BaseAnimatingTable, SequenceProperty))
             {
                 track.ClientSequence = state.AnimationSequence() ?? 0;
             }
@@ -8184,11 +8202,74 @@ public sealed class DemoTimeline
             track.SequenceRestarted(tick);
         }
 
-        if (asksWeapon && weaponModels.AfterUpdate(ref weapon) is { } world)
+        if (asksWeapon)
         {
-            // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (B873 review 2): no `SetSequence( 0 )`.
-            SetModel(track, world, tick, modelFacts);
+            // `C_BaseCombatWeapon::OnDataChanged`, after EVERY `PostDataUpdate` of the packet (B873 reviews 2 and 4): run by
+            // `DataChanged`.
+            weaponCalls.Add(weapon);
         }
+    }
+
+    /// <summary>
+    /// A packet's `OnDataChanged`s, in entity order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
+    /// taunt item, an econ entity's attribute provision, and a TF weapon's `C_BaseCombatWeapon::OnDataChanged`.
+    /// </summary>
+    /// <param name="decoded">The packet's entities, in its order — ascending index.</param>
+    /// <param name="entities">The table as the packet left it.</param>
+    /// <param name="context">The recording.</param>
+    /// <param name="weaponCalls">The packet's TF weapon updates, in the same order; emptied.</param>
+    /// <param name="tick">The packet's tick.</param>
+    /// <param name="modelFacts">The install's facts.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    /// <remarks>
+    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` releases the
+    /// entity, and what it provided with it.
+    /// </remarks>
+    private static void DataChanged(
+        IReadOnlyList<DecodedEntity> decoded,
+        EntityStateTable entities,
+        in WeaponContext context,
+        List<WeaponCall> weaponCalls,
+        int tick,
+        IModelFacts modelFacts,
+        TfWeaponModels weaponModels)
+    {
+        int next = 0;
+
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (entity.UpdateType == EntityUpdateType.Delete)
+            {
+                weaponModels.Removed(entity.EntityIndex);
+                continue;
+            }
+
+            if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
+                || !entities.TryGet(entity.EntityIndex, out EntityState? state))
+            {
+                continue;
+            }
+
+            if (string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
+            {
+                weaponModels.PlayerChanged(state, context);
+            }
+
+            weaponModels.ItemChanged(state);
+
+            if (next < weaponCalls.Count && weaponCalls[next].State.EntityIndex == entity.EntityIndex)
+            {
+                WeaponCall weapon = weaponCalls[next++];
+
+                if (weaponModels.AfterUpdate(ref weapon) is { } world)
+                {
+                    // No `SetSequence( 0 )` on this path.
+                    SetModel(weapon.Track, world, tick, modelFacts);
+                }
+            }
+        }
+
+        weaponCalls.Clear();
     }
 
     /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>

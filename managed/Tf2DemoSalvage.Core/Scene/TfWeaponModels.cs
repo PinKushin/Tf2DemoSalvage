@@ -8,10 +8,15 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `C_BaseCombatWeapon::OnDataChanged` after it — and the client state those read that is not on the weapon (B873).
 /// </summary>
 /// <remarks>
-/// **Held by the build, one per recording**, because three inputs outlive one update: each player's taunt item view, which
-/// `C_TFPlayer::UpdateTauntItem` keeps (`c_tf_player.cpp:4899-4926`); the local player's weapon vision flags, which
-/// `UpdateLocalPlayerVisionFlags` computes once a frame (`cdll_util.cpp:94-106`, called at `cdll_client_int.cpp:2151`); and
-/// the freeze cam's forced flags (`c_baseplayer.cpp:885-934`). Copied with the builder at a checkpoint (`StateCopy`).
+/// **Held by the build, one per recording**, because four inputs outlive one update: each player's taunt item view, which
+/// `C_TFPlayer::UpdateTauntItem` keeps (`c_tf_player.cpp:4899-4926`); each econ entity's attribute provision, which
+/// `CAttributeManager::OnDataChanged` registers (`attribute_manager.cpp:146-160`); the local player's weapon vision flags,
+/// which `UpdateLocalPlayerVisionFlags` computes once a frame (`cdll_util.cpp:94-106`, called at `cdll_client_int.cpp:2151`);
+/// and the freeze cam's forced flags (`c_baseplayer.cpp:885-934`). Copied with the builder at a checkpoint (`StateCopy`).
+///
+/// **A packet runs in the engine's two phases** (B873 review 4, item 1): every entity decoded, then each one's
+/// `PostDataUpdate` — <see cref="BeforeLatch"/> reads the others as the packet left them — then each one's `OnDataChanged`
+/// in entity order: <see cref="PlayerChanged"/>, <see cref="ItemChanged"/>, <see cref="AfterUpdate"/>.
 ///
 /// **A model is a string here, as the build's tracks hold one**: a path, "" for the NULL pointer — index 0 or -1, which
 /// `SetModelIndex` turns into no model alike — and null for an index of -1 where the caller must tell it from 0
@@ -22,8 +27,19 @@ internal sealed class TfWeaponModels
     /// <summary>Each player's taunt item, by entity: what `UpdateTauntItem` last made of its two networked inputs.</summary>
     private readonly Dictionary<int, TauntItem> _taunts = [];
 
-    /// <summary>Which `svc_PacketEntities` the build is in; a player updated in it has a taunt item the weapons' `PostDataUpdate` does not yet see.</summary>
-    private int _packet;
+    /// <summary>
+    /// Each econ entity's attribute provision, by entity: its serial and the player it provides to, as its last
+    /// `OnDataChanged` registered it (B873 review 4, item 1).
+    /// </summary>
+    /// <remarks>
+    /// `CAttributeManager::OnDataChanged` calls `ReapplyProvision()` when `m_iReapplyProvisionParity` changed
+    /// (`attribute_manager.cpp:146-160`) — the server bumps it whenever who it provides to changes — and `OnDataChanged`
+    /// runs after every `PostDataUpdate` of the packet. So an item created in a packet provides nothing to its owner's
+    /// hooks during that packet's `PostDataUpdate`s: a builder created beside its owner's Gunslinger asks
+    /// `wrench_builds_minisentry` of a list without it. *Taken here as the owner the item states at each `OnDataChanged`*:
+    /// the parity itself is not read, so an owner change that does not bump it would re-register one packet early.
+    /// </remarks>
+    private readonly Dictionary<int, Provision> _providers = [];
 
     /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame left it (`cdll_util.cpp:86-106`).</summary>
     private int _weaponVision;
@@ -34,40 +50,66 @@ internal sealed class TfWeaponModels
     /// <summary>`m_bWasFreezeFraming`: whether the local player was in the freeze cam at its last update.</summary>
     private bool _wasFreezeFraming;
 
-    /// <summary>Starts a `svc_PacketEntities`.</summary>
-    public void BeginPacket() => _packet++;
-
     /// <summary>
     /// A player's `OnDataChanged`, as far as the taunt item goes: `UpdateTauntItem` when `m_nActiveTauntSlot` or
     /// `m_iTauntItemDefIndex` differs from the update before (`c_tf_player.cpp:4392-4393`, `:4455-4458`), never on the
     /// creating update (the test sits in its `else`, `:4419-4430`).
     /// </summary>
     /// <param name="player">The player as this update left it.</param>
+    /// <param name="context">The recording, for who its local player is.</param>
     /// <remarks>
     /// The constructor sets neither field, so a new player starts from the zeroed allocation (`c_baseentity.cpp:3835-3842`)
-    /// with an invalid view. **An active slot reads the WATCHER's inventory** — `Inventory()->GetCacheServerItemInLoadout`
-    /// (`:4914-4920`) — which a demo does not carry: the view is left as it was, as the engine leaves it when the lookup
-    /// answers null.
+    /// with an invalid view. **No active slot** is `Init( m_iTauntItemDefIndex, … )` unless the definition is
+    /// `INVALID_ITEM_DEF_INDEX` (`:4901-4910`) — 65535, where the wire says -1 (measured: z1800 and a 2026 gullywash, B873
+    /// review 4, item 12), so the client's `int` compares unequal and `Init(-1)` runs: a view naming no definition, whose
+    /// `TauntProp` is null. **An active slot reads the WATCHER's inventory** — `Inventory()->GetCacheServerItemInLoadout`
+    /// (`:4914-4920`). For the RECORDER of a POV demo that inventory is his own loadout, and the server sets
+    /// `m_iTauntItemDefIndex` to the item in that very slot (`tf_player.cpp:18268-18273` picks it,
+    /// `PlayTauntSceneFromItem` stores its definition, `:17433`), so the view is that definition (review 4, item 5). For
+    /// anyone else the watcher's inventory holds nothing of theirs and a demo carries none: the view is left as it was, as
+    /// the engine leaves it when the lookup answers null (B882).
     /// </remarks>
-    public void PlayerChanged(EntityState player)
+    public void PlayerChanged(EntityState player, in WeaponContext context)
     {
         int slot = player.Integer(ActiveTauntSlotProperty) ?? 0;
         int definition = player.Integer(TauntItemProperty) ?? 0;
 
         TauntItem previous = !player.JustCreated && _taunts.TryGetValue(player.EntityIndex, out TauntItem held) && held.Serial == player.SerialNumber
             ? held
-            : new TauntItem(player.SerialNumber, 0, 0, null, null, 0);
+            : new TauntItem(player.SerialNumber, 0, 0, null);
 
         int? view = previous.View;
 
-        if (!player.JustCreated && (slot != previous.Slot || definition != previous.Definition) && slot == InvalidLoadoutPosition)
+        if (!player.JustCreated && (slot != previous.Slot || definition != previous.Definition))
         {
-            // `Init( m_iTauntItemDefIndex, … )` — valid only for a definition the schema has, which `TauntProp` asks.
-            view = definition != InvalidItemDefinition ? definition : null;
+            if (slot == InvalidLoadoutPosition)
+            {
+                // `Init( m_iTauntItemDefIndex, … )`; `Invalidate()` for 65535.
+                view = definition != InvalidItemDefinition ? definition : null;
+            }
+            else if (!context.IsSourceTv && context.RecorderSlot is { } recorder && player.EntityIndex == recorder + 1)
+            {
+                // The recorder's own loadout slot: the item whose definition the server stated.
+                view = definition;
+            }
         }
 
-        _taunts[player.EntityIndex] = new TauntItem(player.SerialNumber, slot, definition, view, previous.View, _packet);
+        _taunts[player.EntityIndex] = new TauntItem(player.SerialNumber, slot, definition, view);
     }
+
+    /// <summary>An econ entity's `CAttributeManager::OnDataChanged`: it now provides to the player it states (item 1).</summary>
+    /// <param name="item">The entity as this packet left it.</param>
+    public void ItemChanged(EntityState item)
+    {
+        if (item.ItemDefinitionIndex() is not null)
+        {
+            _providers[item.EntityIndex] = new Provision(item.SerialNumber, item.Owner());
+        }
+    }
+
+    /// <summary>An entity deleted: whatever it provided is gone with it.</summary>
+    /// <param name="entityIndex">Its slot.</param>
+    public void Removed(int entityIndex) => _providers.Remove(entityIndex);
 
     /// <summary>
     /// The frame after a packet: `UpdateLocalPlayerVisionFlags`, the weapons' half, and the local player's freeze cam
@@ -75,9 +117,18 @@ internal sealed class TfWeaponModels
     /// </summary>
     /// <param name="context">The recording as of this packet.</param>
     /// <remarks>
-    /// **Computed only when a translation can apply**: `TranslateEffectForVisionFilter( "weapons", … )` swaps five model
-    /// names (`tf_gamerules.cpp:17405-17424`), so a demo whose precache names none of them never asks. A SourceTV client's
-    /// local player is a spectator holding nothing, and `tf_spectate_pyrovision` is the watcher's (default 0): 0.
+    /// **Computed every frame, whatever the precache holds** (review 4, item 6): `UpdateLocalPlayerVisionFlags` runs every
+    /// frame, and a model the precache gains before the next packet is translated by the flags this frame computed. A
+    /// SourceTV client's local player is its own spectator `CTFPlayer` (team 1), holding nothing: its flags are
+    /// `tf_spectate_pyrovision`'s alone (`c_tf_player.cpp:8080-8087`).
+    ///
+    /// **A packet is a frame here** (review 4, item 9): the engine's `PostDataUpdate` runs per packet and `OnDataChanged`
+    /// and this computation per frame (`iclientnetworkable.h:68-69`), and in demo playback one frame reads every packet whose
+    /// tick the playback has reached — `CNetChan::ProcessPlayback` loops `CDemoPlayer::ReadPacket` until it answers NULL
+    /// (`engine.dll` x64 PE stamp `0x6ac41507`, `0x1801d0f30` and `0x180072ee0`, read 2026-11-27, disassembly), up to 100
+    /// while skipping. So it is one packet a frame exactly when the watcher's frame rate is at least the tick rate, the
+    /// viewer's target; a slower frame, a timescale above 1 or a skip folds several into one — the watcher's frame timing,
+    /// which the build cannot know (B882).
     /// </remarks>
     public void EndPacket(in WeaponContext context)
     {
@@ -99,14 +150,25 @@ internal sealed class TfWeaponModels
 
         _wasFreezeFraming = freezeFraming;
 
-        if (context.IsSourceTv || local is null || !Translatable(context.Precache))
+        if (local is null)
         {
             _weaponVision = 0;
             return;
         }
 
-        _weaponVision = _forcedVision != 0 ? _forcedVision : VisionFilterFlags(local, context);
+        // `if ( bWeaponsCheck && m_nForceVisionFilterFlags != 0 ) return m_nForceVisionFilterFlags;` (`:8048-8051`).
+        _weaponVision = _forcedVision != 0 ? _forcedVision : VisionFilterFlags(local, context) | SpectatorVision(local, context);
     }
+
+    /// <summary>`tf_spectate_pyrovision` for a local player on `TEAM_SPECTATOR` (`c_tf_player.cpp:8080-8087`).</summary>
+    private static int SpectatorVision(EntityState local, in WeaponContext context) =>
+        local.Team() == SpectatorTeam && IsTrue(context.Facts.WatcherConVar(SpectatePyrovision)) ? PyroVision : 0;
+
+    /// <summary>`ConVar::GetBool()`, which is `!!GetInt()`: the value read as a float, truncated, nonzero.</summary>
+    private static bool IsTrue(string? value) =>
+        value is not null
+        && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float number)
+        && (int)number != 0;
 
     /// <summary>
     /// `CTFWeaponBase::UpdateModelIndex` (`tf_weaponbase.cpp:3462-3484`): the model wanted before the latch.
@@ -127,7 +189,7 @@ internal sealed class TfWeaponModels
                 ?? string.Empty;
         }
 
-        return WorldModelIndex(ref call, call.State, call.Track, afterPlayers: false, out string? model)
+        return WorldModelIndex(ref call, call.State, call.Track, out string? model)
             ? model ?? string.Empty
             : null;
     }
@@ -142,12 +204,13 @@ internal sealed class TfWeaponModels
     /// **`GetWorldModelIndex` runs whichever branch is taken** — `CTFWeaponBase::OnDataChanged`'s skin test asks it every
     /// update (`tf_weaponbase.cpp:3515`) — so the cache is computed even for the local player's own weapon in first person
     /// (review 2, item 3). The branch is skipped for that weapon (`:138-139`); otherwise `CalcOverrideModelIndex` is
-    /// `GetWorldModelIndex()` (`:505-518`), set when it is not -1 and differs. Players precede their weapons in a packet and
-    /// `OnDataChanged` runs in entity order, so the owner's taunt item is this packet's.
+    /// `GetWorldModelIndex()` (`:505-518`), set when it is not -1 and differs. **Called in the packet's second phase**, after
+    /// every `PostDataUpdate` and in entity order (review 4, item 1): a player precedes its weapons, so the owner's taunt
+    /// item is this packet's.
     /// </remarks>
     public string? AfterUpdate(ref WeaponCall call)
     {
-        bool known = WorldModelIndex(ref call, call.State, call.Track, afterPlayers: true, out string? world);
+        bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
 
         bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
             && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
@@ -166,8 +229,9 @@ internal sealed class TfWeaponModels
     /// **At `DATA_UPDATE_CREATED`**: `m_iViewModelIndex = CBaseEntity::PrecacheModel( GetViewModel( 0 ) )` for a non-empty
     /// name (`c_tf_weapon_builder.cpp:175-190`) — on the client `PrecacheModel` is `modelinfo->GetModelIndex( name )`
     /// (`c_baseentity.cpp:4730-4733`), -1 for a name the tables lack, the NULL pointer (review 3, item 8). **Only then**: a
-    /// later update whose delta carries `m_iViewModelIndex` writes the wire's value over it — a PVS re-entry restating the
-    /// same value included, since a received property is written whatever it holds.
+    /// later update that RECEIVES `m_iViewModelIndex` writes the wire's value over it — a delta that carries it, or any PVS
+    /// re-entry, which decodes the baseline and its delta whether or not the delta names the field (review 4, item 2; the
+    /// review-3 wording, a re-entry "restating" the value, read the delta alone and was wrong).
     /// </remarks>
     public static void NoteViewModel(ref WeaponCall call, bool restatesViewModel)
     {
@@ -189,7 +253,6 @@ internal sealed class TfWeaponModels
     /// <param name="call">The update being run.</param>
     /// <param name="weapon">The weapon asked: <paramref name="call"/>'s, or a disguise weapon it defers to.</param>
     /// <param name="track">That weapon's track; null when it has none yet.</param>
-    /// <param name="afterPlayers">Whether this packet's players have run `OnDataChanged` — their taunt item is this packet's.</param>
     /// <param name="model">The model: a path, "" for index 0, null for -1.</param>
     /// <returns>False when nothing can name it — no install and no wire world model — so the caller keeps the wire's.</returns>
     /// <remarks>
@@ -210,7 +273,7 @@ internal sealed class TfWeaponModels
     /// </list>
     /// **Lookups are `modelinfo->GetModelIndex`** (<see cref="Index"/>); none of the hard-coded models is translated.
     /// </remarks>
-    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, bool afterPlayers, out string? model)
+    private bool WorldModelIndex(ref WeaponCall call, EntityState weapon, ScenePropTrack? track, out string? model)
     {
         ModelPrecache precache = call.Context.Precache;
 
@@ -241,7 +304,7 @@ internal sealed class TfWeaponModels
         }
 
         if (owner is not null && taunting && tauntIndex is TauntMiscItem or TauntLong
-            && TauntView(owner, afterPlayers) is { } tauntItem
+            && TauntView(owner) is { } tauntItem
             && call.Context.Facts.TauntProp(tauntItem, owner.PlayerClass() ?? 0) is { } prop)
         {
             model = Index(prop, precache);
@@ -277,7 +340,7 @@ internal sealed class TfWeaponModels
             {
                 // `pDisguiseWeapon->GetWorldModelIndex()`, virtual: its own class's overrides, its own cache.
                 return WorldModelIndex(
-                    ref call, disguiseWeapon, call.Context.Tracks.GetValueOrDefault(disguise), afterPlayers, out model);
+                    ref call, disguiseWeapon, call.Context.Tracks.GetValueOrDefault(disguise), out model);
             }
         }
 
@@ -419,46 +482,26 @@ internal sealed class TfWeaponModels
                 ]),
             MidpointRounding.ToEven) == FlameThrowerRainbow;
 
-    /// <summary>The owner's `m_TauntEconItemView` as the weapon sees it: last packet's until the owner's `OnDataChanged` has run.</summary>
-    private int? TauntView(EntityState owner, bool afterPlayers)
-    {
-        if (!_taunts.TryGetValue(owner.EntityIndex, out TauntItem taunt) || taunt.Serial != owner.SerialNumber)
-        {
-            return null;
-        }
+    /// <summary>
+    /// The owner's `m_TauntEconItemView` as `UpdateTauntItem` last left it: last packet's during the `PostDataUpdate` phase,
+    /// this packet's once the owner's `OnDataChanged` has run (review 4, item 1).
+    /// </summary>
+    private int? TauntView(EntityState owner) =>
+        _taunts.TryGetValue(owner.EntityIndex, out TauntItem taunt) && taunt.Serial == owner.SerialNumber ? taunt.View : null;
 
-        return afterPlayers || taunt.Packet != _packet ? taunt.View : taunt.Before;
-    }
-
-    /// <summary>`GetVisionFilterFlags()` of a player other than through the freeze cam (`c_tf_player.cpp:8028-8105`).</summary>
+    /// <summary>`GetVisionFilterFlags( true )` of a player, `vision_opt_in_flags` alone (`c_tf_player.cpp:8028-8105`).</summary>
     /// <remarks>
-    /// `vision_opt_in_flags` hooked on the player — its own list, then each item it carries — plus `TF_VISION_FILTER_HALLOWEEN`
-    /// while the holiday is active. `tf_spectate_pyrovision` and `tf_romevision_opt_in` are the watcher's, at their defaults
-    /// (0); `tf_replay_pyrovision` only for a replay demo, which this is not.
+    /// The hook on the player — its own list, then what provides to it (<see cref="Sources"/>). **What else the engine ORs in
+    /// and why it is not here** (review 4, item 7): `tf_spectate_pyrovision` is <see cref="SpectatorVision"/>, for the local
+    /// player alone; `TF_VISION_FILTER_HALLOWEEN` (`:8092-8095`) and `TF_VISION_FILTER_ROME` (`:8098-8103`) are bits no
+    /// reader of THESE flags tests — the `"weapons"` translation has only its `"0"` and `"1"` blocks
+    /// (`tf_gamerules.cpp:17405-17424`), and `ValidateModelIndex`, which tests both (`c_baseentity.cpp:2497-2522`), reads the
+    /// non-weapon flags and only through `m_nModelIndexOverrides`, which no TF weapon sends non-zero (measured, B882); and
+    /// `tf_replay_pyrovision` replaces all of it only under `IsPlayingReplayDemo()`, the replay system's playback, which
+    /// `playdemo` is not.
     /// </remarks>
-    private static int VisionFilterFlags(EntityState player, in WeaponContext context)
-    {
-        List<AttributeSource> sources = [new AttributeSource(null, null, player.EconAttributes(EconAttributeList.Local))];
-
-        foreach (EntityState item in context.Entities.All)
-        {
-            if (item.Owner() == player.EntityIndex && item.ItemDefinitionIndex() is { } definition)
-            {
-                sources.Add(new AttributeSource(definition, EconWireOf(item), null));
-            }
-        }
-
-        // ponytail: a walk of every entity, once per packet in a demo whose precache names a translatable model; a per-owner
-        // index if that ever shows in a profile.
-        int flags = (int)MathF.Round(context.Facts.AttributeHook(VisionOptInFlags, 0f, sources), MidpointRounding.ToEven);
-
-        if (context.Facts.HalloweenOrFullMoon(context.ServerConVar, MapHolidayType(context.Entities)))
-        {
-            flags |= HalloweenVision;
-        }
-
-        return flags;
-    }
+    private static int VisionFilterFlags(EntityState player, in WeaponContext context) =>
+        (int)MathF.Round(context.Facts.AttributeHook(VisionOptInFlags, 0f, Sources(player, context)), MidpointRounding.ToEven);
 
     /// <summary>`m_nMapHolidayType` (tf_gamerules.h:595), 0 when unsent.</summary>
     internal static int MapHolidayType(EntityStateTable entities) => GameRules(entities)?.Integer(MapHolidayTypeProperty) ?? 0;
@@ -482,20 +525,6 @@ internal sealed class TfWeaponModels
         return local.Count > 0 || forDemos.Count > 0
             ? new EconAttributeWire(local, forDemos, DemoTimeline.ItemIdOf(item) != SceneItem.InvalidItemId)
             : null;
-    }
-
-    /// <summary>Whether the precache names any model the weapon translations swap.</summary>
-    private static bool Translatable(ModelPrecache precache)
-    {
-        foreach (string name in WeaponTranslations.Keys)
-        {
-            if (precache.Names(name))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>`C_BasePlayer::GetLocalPlayer()`: the recording's local slot's player, or null.</summary>
@@ -536,18 +565,23 @@ internal sealed class TfWeaponModels
             MapHolidayType(context.Entities))
         {
             ItemInitialized = weapon.Integer(ItemInitializedProperty) is { } initialized ? initialized != 0 : null,
-            OwnerSources = hooksOwner ? Sources(player!, context.Entities) : null,
+            OwnerSources = hooksOwner ? Sources(player!, context) : null,
         };
     }
 
-    /// <summary>A player's attribute lists, as `CAttributeContainerPlayer` walks them: his own, then each item he carries.</summary>
-    private static List<AttributeSource> Sources(EntityState player, EntityStateTable entities)
+    /// <summary>
+    /// A player's attribute lists, as `CAttributeContainerPlayer` walks them: his own, then each item REGISTERED as providing
+    /// to him — by an `OnDataChanged` before now (<see cref="_providers"/>, review 4 item 1) — in registration order.
+    /// </summary>
+    private static List<AttributeSource> Sources(EntityState player, in WeaponContext context)
     {
         List<AttributeSource> sources = [new AttributeSource(null, null, player.EconAttributes(EconAttributeList.Local))];
 
-        foreach (EntityState item in entities.All)
+        foreach ((int index, Provision provision) in context.Weapons._providers)
         {
-            if (item.Owner() == player.EntityIndex && item.ItemDefinitionIndex() is { } definition)
+            if (provision.Owner == player.EntityIndex
+                && context.Entities.TryGet(index, out EntityState? item) && item.SerialNumber == provision.Serial
+                && item.ItemDefinitionIndex() is { } definition)
             {
                 sources.Add(new AttributeSource(definition, EconWireOf(item), null));
             }
@@ -592,15 +626,18 @@ internal sealed class TfWeaponModels
 
     private const int LastSharedTeam = 1;
 
-    /// <summary>`TF_VISION_FILTER_PYRO`, `TF_VISION_FILTER_HALLOWEEN` (`shareddefs.h:977-978`).</summary>
+    /// <summary>`TF_VISION_FILTER_PYRO` (`shareddefs.h:977`).</summary>
     private const int PyroVision = 1;
 
-    private const int HalloweenVision = 2;
-
-    /// <summary>`LOADOUT_POSITION_INVALID`; `INVALID_ITEM_DEF_INDEX`, `(item_definition_index_t)-1` on a 16-bit index.</summary>
+    /// <summary>
+    /// `LOADOUT_POSITION_INVALID`; `INVALID_ITEM_DEF_INDEX`, `(item_definition_index_t)-1` on a 16-bit index — which is
+    /// 65535, NOT the -1 the wire carries for "no taunt item" (measured, review 4 item 12).
+    /// </summary>
     private const int InvalidLoadoutPosition = -1;
 
     private const int InvalidItemDefinition = 65535;
+
+    private const string SpectatePyrovision = "tf_spectate_pyrovision";
 
     private const string SetWeaponMode = "set_weapon_mode";
 
@@ -644,8 +681,11 @@ internal sealed class TfWeaponModels
 
     private const string ItemInitializedProperty = "DT_ScriptCreatedItem.m_bInitialized";
 
-    /// <summary>A player's taunt item: the two inputs as last seen, the view, the view before the last update, and that update's packet.</summary>
-    private readonly record struct TauntItem(int Serial, int Slot, int Definition, int? View, int? Before, int Packet);
+    /// <summary>A player's taunt item: the two inputs as last seen, and the view.</summary>
+    private readonly record struct TauntItem(int Serial, int Slot, int Definition, int? View);
+
+    /// <summary>An econ entity's registration: its serial, and the player slot it provides to (null for none).</summary>
+    private readonly record struct Provision(int Serial, int? Owner);
 }
 
 /// <summary>The recording as one update finds it, for <see cref="TfWeaponModels"/>.</summary>
@@ -657,7 +697,8 @@ internal readonly record struct WeaponContext(
     int? RecorderSlot,
     bool IsSourceTv,
     Func<string, string?> ServerConVar,
-    IModelFacts Facts);
+    IModelFacts Facts,
+    TfWeaponModels Weapons);
 
 /// <summary>One TF weapon update: its inputs, and what it asked the install, so neither is asked twice (review 3, item 11).</summary>
 internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, bool firstPerson, WeaponContext context)

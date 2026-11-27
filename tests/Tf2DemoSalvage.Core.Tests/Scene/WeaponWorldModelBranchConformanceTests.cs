@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -44,6 +45,27 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
     private const int VisionItem = 7777;
 
+    private const int GunslingerItem = 142;
+
+    /// <summary>"No taunt item" as the wire states it: -1 (measured on z1800 and a 2026 gullywash, review 4 item 12).</summary>
+    private const int NoTauntItem = -1;
+
+    private const string Lollichop = "models/weapons/c_models/c_lollichop/c_lollichop.mdl";
+
+    private const string FireAxe = "models/weapons/w_models/w_fireaxe.mdl";
+
+    private const string DemoBombs = "models/player/items/demo/demo_bombs.mdl";
+
+    private const string DemoBottle = "models/player/items/all_class/mtp_bottle_demo.mdl";
+
+    private const string PyroBells = "models/player/items/pyro/xms_pyro_bells.mdl";
+
+    private const string PyroBottle = "models/player/items/all_class/mtp_bottle_pyro.mdl";
+
+    private const string SoldierGrenades = "models/player/items/soldier/ds_can_grenades.mdl";
+
+    private const string SoldierBottle = "models/player/items/all_class/mtp_bottle_soldier.mdl";
+
     /// <summary>`TF_COND_TAUNTING` and `TF_COND_DISGUISED`, as `m_nPlayerCond` bits.</summary>
     private const int Taunting = 1 << 7;
 
@@ -58,12 +80,16 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// <summary>
     /// **The bubble wand replaces a rainbow flamethrower while its owner taunts `TAUNT_BASE_WEAPON`**
     /// (`tf_weapon_flamethrower.cpp:2315-2323`): `set_weapon_mode` is `TF_FLAMETHROWER_MODE_RAINBOW`. The control is a
-    /// flamethrower in another mode, taunting the same, which keeps its item's model.
+    /// flamethrower in another mode, taunting the same, which keeps its item's model. **`CTFWeaponFlameBall` inherits it**
+    /// (clangd's type hierarchy: `CTFFlameThrower`'s one subclass, no override of its own; review 4, item 10).
     /// </summary>
+    /// <param name="className">The weapon's class.</param>
     /// <param name="rainbow">Whether the item hooks the rainbow mode.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Build_ARainbowFlamethrowerWhoseOwnerTaunts_SetsTheBubbleWand(bool rainbow)
+    [TestCase(SyntheticAnimatingProp.FlameThrowerClass, true)]
+    [TestCase(SyntheticAnimatingProp.FlameThrowerClass, false)]
+    [TestCase(SyntheticAnimatingProp.FlameBallClass, true)]
+    [TestCase(SyntheticAnimatingProp.FlameBallClass, false)]
+    public void Build_ARainbowFlamethrowerWhoseOwnerTaunts_SetsTheBubbleWand(string className, bool rainbow)
     {
         RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Rainbow = rainbow ? new HashSet<int> { Item } : new HashSet<int>() };
 
@@ -72,7 +98,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Models,
                 new TfWeaponSpec
                 {
-                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    ClassName = className,
                     Item = Item,
                     OwnerClass = 7,
                     OwnerFrames = frame => frame == 1 ? Owner(Taunting, tauntIndex: 0) : null,
@@ -115,13 +141,15 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// **A taunt item's prop replaces the weapon while its owner taunts `TAUNT_MISC_ITEM`** (`tf_weaponbase.cpp:3565-3595`),
     /// the item being the owner's `m_TauntEconItemView` — which `UpdateTauntItem` fills only on an update whose slot or
     /// definition CHANGED, never at the player's creation (`c_tf_player.cpp:4419-4458`). The taunt begins at frame 1 with
-    /// a new definition: the prop is set. The controls: the same definition stated from the owner's creation, which the
-    /// view never takes; and a `TAUNT_BASE_WEAPON` taunt, which has no prop.
+    /// a new definition: the prop is set. `TAUNT_LONG` (3) is the same branch (`:3567`). The controls: the same definition
+    /// stated from the owner's creation, which the view never takes; and a `TAUNT_BASE_WEAPON` taunt, which has no prop.
+    /// "No taunt item" is -1, as the wire states it (measured, review 4 item 12).
     /// </summary>
     /// <param name="definitionFromCreation">Whether the taunt item is stated from the owner's creation.</param>
     /// <param name="tauntIndex">`m_iTauntIndex`.</param>
     /// <param name="setsTheProp">Whether the prop is set.</param>
     [TestCase(false, 1, true)]
+    [TestCase(false, 3, true)]
     [TestCase(true, 1, false)]
     [TestCase(false, 0, false)]
     public void Build_AnOwnerTauntingAMiscItem_SetsItsPropOnlyOnceTheViewHasIt(
@@ -138,7 +166,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                     OwnerClass = 6,
                     OwnerFrames = frame => frame switch
                     {
-                        0 => Taunt(definitionFromCreation ? TauntItem : 65535, taunting: definitionFromCreation, tauntIndex),
+                        0 => Taunt(definitionFromCreation ? TauntItem : NoTauntItem, taunting: definitionFromCreation, tauntIndex),
                         1 => Taunt(TauntItem, taunting: true, tauntIndex),
                         _ => null,
                     },
@@ -239,16 +267,19 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// Rainblower's model is the plain flamethrower's in the `"0"` block, and itself in Pyrovision's `"1"`
     /// (`tf_gamerules.cpp:17411-17419`), the flags being `vision_opt_in_flags` hooked on the recorder over what he
     /// carries, as the frame after the last packet computed them (`cdll_util.cpp:94-106`). The control: no game rules,
-    /// `GameRules()` null, no translation.
+    /// `GameRules()` null, no translation. **The intermediate packets too** (review 4, item 10): the creating update reads
+    /// the flags no frame has yet computed — 0, the plain model — and only the next update reads Pyrovision.
     /// </summary>
     /// <param name="pyrovision">Whether the recorder carries an item granting Pyrovision.</param>
     /// <param name="gameRules">Whether the game rules exist.</param>
-    /// <param name="expected">The model held at the end.</param>
-    [TestCase(false, true, Flamethrower)]
-    [TestCase(true, true, Rainblower)]
-    [TestCase(false, false, Rainblower)]
-    public void Build_ARainblower_IsTranslatedByTheRecordersVision(bool pyrovision, bool gameRules, string expected)
+    /// <param name="expected">The models set, in order.</param>
+    [TestCase(false, true, new[] { Flamethrower })]
+    [TestCase(true, true, new[] { Flamethrower, Rainblower })]
+    [TestCase(false, false, new[] { Rainblower })]
+    public void Build_ARainblower_IsTranslatedByTheRecordersVision(bool pyrovision, bool gameRules, string[] expected)
     {
+        ArgumentNullException.ThrowIfNull(expected);
+
         RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
         {
             Pyrovision = pyrovision ? new HashSet<int> { VisionItem } : new HashSet<int>(),
@@ -270,7 +301,8 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        Track(timeline).HeldModel.ShouldBe(expected);
+        facts.FactsAsked.ShouldBe(expected);
+        Track(timeline).HeldModel.ShouldBe(expected[^1]);
     }
 
     /// <summary>
@@ -324,15 +356,20 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// `modelinfo->GetModelIndex` on the client (`c_baseentity.cpp:4730-4733`; review 3, item 8) — so a name the precache
     /// lacks is -1, the NULL model; and **a later update carrying `m_iViewModelIndex`** — the same value, as a PVS
     /// re-entry restates it — writes the wire's over it (review 3, item 3). The control states the field only at creation.
+    /// **A sapper's creation is the same `PostDataUpdate`** (`C_TFWeaponSapper` inherits it, `c_tf_weapon_builder.cpp:447-460`;
+    /// review 4, item 10).
     /// </summary>
+    /// <param name="className">The weapon's class.</param>
     /// <param name="built">What the creation names.</param>
     /// <param name="restatedAt2">Whether frame 2 carries `m_iViewModelIndex` again.</param>
     /// <param name="expected">The models set, in order.</param>
-    [TestCase(DisguiseModel, false, new[] { DisguiseModel })]
-    [TestCase(DisguiseModel, true, new[] { DisguiseModel, WireModel })]
-    [TestCase(Unprecached, false, new string[0])]
+    [TestCase(SyntheticAnimatingProp.BuilderClass, DisguiseModel, false, new[] { DisguiseModel })]
+    [TestCase(SyntheticAnimatingProp.BuilderClass, DisguiseModel, true, new[] { DisguiseModel, WireModel })]
+    [TestCase(SyntheticAnimatingProp.BuilderClass, Unprecached, false, new string[0])]
+    [TestCase(SyntheticAnimatingProp.SapperClass, DisguiseModel, false, new[] { DisguiseModel })]
+    [TestCase(SyntheticAnimatingProp.SapperClass, DisguiseModel, true, new[] { DisguiseModel, WireModel })]
     public void Build_TheRecordersOwnBuildersCreatedViewModel_IsIndexedAndYieldsToARestatement(
-        string built, bool restatedAt2, string[] expected)
+        string className, string built, bool restatedAt2, string[] expected)
     {
         RecordingWeaponFacts facts = Facts().Building(built);
 
@@ -341,7 +378,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Models,
                 new TfWeaponSpec
                 {
-                    ClassName = SyntheticAnimatingProp.BuilderClass,
+                    ClassName = className,
                     Item = Item,
                     OwnerClass = 9,
                     OwnerObserverMode = ObserverModes.None,
@@ -425,6 +462,484 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
         facts.Questions.Single().ItemInitialized.ShouldBe(initialized);
     }
+
+    /// <summary>
+    /// **A disguise weapon later in the packet is decoded before the weapon's update reads it** (review 4, item 1):
+    /// `CL_ProcessPacketEntities` decodes every entity before the first `PostDataUpdate`. One packet only — the creating
+    /// one — with the disguise weapon BELOW the weapon (5) and ABOVE it (9).
+    /// </summary>
+    /// <param name="disguiseAt">The disguise weapon's slot.</param>
+    [TestCase(5)]
+    [TestCase(9)]
+    public void Build_ADisguiseWeaponAnywhereInTheCreatingPacket_IsReadDecoded(int disguiseAt)
+    {
+        RecordingWeaponFacts facts = Facts().Answering(question =>
+            new WeaponModelAnswer(question.Item == DisguiseItem ? DisguiseModel : ItemModel, FromScript: false));
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 8,
+                    OwnerTeam = 3,
+                    OwnerFrames = _ => new Dictionary<string, int>
+                    {
+                        ["m_nPlayerCond"] = Disguised,
+                        ["m_hDisguiseWeapon"] = (1 << 11) | disguiseAt,
+                    },
+                    DisguiseWeapon = ("CWeaponMedigun", DisguiseItem),
+                    DisguiseWeaponAt = disguiseAt,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                },
+                Frames(1)),
+            models: facts);
+
+        // The models SET, in order: read before decoding the disguise weapon, `UpdateModelIndex` would set the item's and
+        // `OnDataChanged` the disguise's after it — the same final model, one `OnNewModel` too many.
+        facts.FactsAsked.ShouldBe([DisguiseModel]);
+        Track(timeline).HeldModel.ShouldBe(DisguiseModel);
+    }
+
+    /// <summary>
+    /// **`m_hDisguiseWeapon` naming the weapon itself, or nothing, is the base's answer** (`tf_weaponbase.cpp:3625-3631`:
+    /// `if ( !pDisguiseWeapon )` and `if ( pDisguiseWeapon == this )` both return `BaseClass::GetWorldModelIndex()`; review 4,
+    /// item 10). The control names the real disguise weapon.
+    /// </summary>
+    /// <param name="handle">The handle the spy states.</param>
+    /// <param name="expected">The model held.</param>
+    [TestCase((3 << 11) | SyntheticAnimatingProp.EntityIndex, ItemModel)]
+    [TestCase((1 << 11) | 30, ItemModel)]
+    [TestCase((1 << 11) | SyntheticAnimatingProp.DisguiseWeaponIndex, DisguiseModel)]
+    public void Build_ADisguiseWeaponThatIsTheWeaponOrAbsent_IsTheBasesAnswer(int handle, string expected)
+    {
+        RecordingWeaponFacts facts = Facts().Answering(question =>
+            new WeaponModelAnswer(question.Item == DisguiseItem ? DisguiseModel : ItemModel, FromScript: false));
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 8,
+                    OwnerTeam = 3,
+                    OwnerFrames = _ => new Dictionary<string, int> { ["m_nPlayerCond"] = Disguised, ["m_hDisguiseWeapon"] = handle },
+                    DisguiseWeapon = ("CWeaponMedigun", DisguiseItem),
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                },
+                Frames(2)),
+            models: facts);
+
+        Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A Gunslinger created in the builder's own packet does not provide to its owner yet** (review 4, item 1):
+    /// `CAttributeManager::OnDataChanged` registers the provision (`attribute_manager.cpp:146-160`), after every
+    /// `PostDataUpdate` of the packet — so the builder's creation hooks `wrench_builds_minisentry` on a list without it, in
+    /// either index order. The control creates the Gunslinger a packet earlier.
+    /// </summary>
+    /// <param name="gunslingerAt">The Gunslinger's slot: 6 below the builder, 8 above.</param>
+    /// <param name="builderFrom">The frame the builder enters at; the Gunslinger enters at 0.</param>
+    /// <param name="provides">Whether the creation's question lists the Gunslinger.</param>
+    [TestCase(6, 0, false)]
+    [TestCase(8, 0, false)]
+    [TestCase(6, 1, true)]
+    [TestCase(8, 1, true)]
+    public void Build_AGunslingerCreatedBesideTheBuilder_IsNotYetAProviderOfItsOwner(int gunslingerAt, int builderFrom, bool provides)
+    {
+        RecordingWeaponFacts facts = Facts().Building(DisguiseModel);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.BuilderClass,
+                    Item = Item,
+                    OwnerClass = 9,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+                    OwnedItem = (GunslingerItem, SyntheticAnimatingProp.OwnerSlot),
+                    OwnedItemAt = gunslingerAt,
+                    WeaponFromFrame = builderFrom,
+                },
+                Frames(2)),
+            models: facts);
+
+        facts.ViewModelQuestions.Single().OwnerSources!.Any(source => source.Item == GunslingerItem).ShouldBe(provides);
+    }
+
+    /// <summary>
+    /// **A PVS re-entry restates every field** (review 4, item 2): an `Enter` decodes the baseline and the delta, so
+    /// `m_iViewModelIndex` is written over the builder's creation override even when the delta omits it — as `m_fEffects`
+    /// is read. The control stays in the PVS.
+    /// </summary>
+    /// <param name="reenters">Whether the builder leaves at frame 1 and re-enters at frame 2.</param>
+    /// <param name="expected">The models set, in order.</param>
+    [TestCase(true, new[] { DisguiseModel, WireModel })]
+    [TestCase(false, new[] { DisguiseModel })]
+    public void Build_ABuilderReenteringThePvs_RestatesItsViewModel(bool reenters, string[] expected)
+    {
+        RecordingWeaponFacts facts = Facts().Building(DisguiseModel);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.BuilderClass,
+                    Item = Item,
+                    OwnerClass = 9,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+
+                    // Never on the wire: the value is the class baseline's alone.
+                    ViewModelIndexFrames = [null, null, null],
+                    Baseline = new Dictionary<string, int> { ["m_iViewModelIndex"] = 1 },
+                    Kinds = reenters ? [EntityUpdateType.Enter, EntityUpdateType.Leave, EntityUpdateType.Enter] : null,
+                },
+                Frames(3)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A PVS re-entry restates `m_nSequence` over `SetSequence( 0 )`** (review 4, item 2), the baseline-and-delta rule of
+    /// the restated viewmodel above. The weapon is drawn third person at 0 — 0 written — then watched in-eye; re-entering
+    /// at 2 receives its sequence, 5, though the delta omits it. The control stays in the PVS and keeps 0.
+    /// </summary>
+    /// <param name="reenters">Whether the weapon leaves at 1 and re-enters at 2.</param>
+    /// <param name="expected">The sequence drawn at 23.</param>
+    [TestCase(true, 5)]
+    [TestCase(false, 0)]
+    public void At_AWeaponReenteringThePvs_TakesItsSequenceFromTheBaseline(bool reenters, int expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    ViewModelIndex = 1,
+                    SequenceFrames = [null, null, null],
+                    Baseline = new Dictionary<string, int> { ["m_nSequence"] = 5 },
+                    Kinds = reenters ? [EntityUpdateType.Enter, EntityUpdateType.Leave, EntityUpdateType.Enter] : null,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iObserverMode"] = 5, ["m_hObserverTarget"] = OwnerHandle },
+                        1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.InEye },
+                        _ => null,
+                    },
+                },
+                Frames(3)),
+            models: Facts());
+
+        Track(timeline).At(23d)!.Value.Sequence.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The recorder's own active taunt slot names the item the server stated** (review 4, item 5): `UpdateTauntItem`
+    /// reads the WATCHER's inventory for an active slot (`c_tf_player.cpp:4914-4920`), and for the recorder of a POV demo
+    /// that is his own loadout, whose item in the slot is the one `PlayTauntSceneFromItem` stored in `m_iTauntItemDefIndex`
+    /// (`tf_player.cpp:18268-18273`, `:17433`). The controls: another player's slot, and SourceTV's recorder, whose
+    /// inventory holds nothing of the players'.
+    /// </summary>
+    /// <param name="ownerIsRecorder">Whether the taunting owner is the recording's local player.</param>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="setsTheProp">Whether the prop is set.</param>
+    [TestCase(true, false, true)]
+    [TestCase(false, false, false)]
+    [TestCase(true, true, false)]
+    public void Build_TheRecordersOwnTauntSlot_NamesTheStatedItem(bool ownerIsRecorder, bool sourceTv, bool setsTheProp)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 6,
+
+                    // Not in first person: the recorder's own weapon then takes its world model.
+                    OwnerObserverMode = 5,
+                    RecorderSlot = (ownerIsRecorder ? SyntheticAnimatingProp.OwnerSlot : SyntheticAnimatingProp.WatcherSlot) - 1,
+                    SourceTv = sourceTv,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnerFrames = frame => frame switch
+                    {
+                        0 => Taunt(NoTauntItem, taunting: false, tauntIndex: 0),
+                        1 => new Dictionary<string, int>
+                        {
+                            ["m_nPlayerCond"] = Taunting,
+                            ["m_iTauntIndex"] = 1,
+                            ["m_nActiveTauntSlot"] = 11,
+                            ["m_iTauntItemDefIndex"] = TauntItem,
+                        },
+                        _ => null,
+                    },
+                },
+                Frames(3)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe(setsTheProp ? [ItemModel, TauntProp] : [ItemModel]);
+    }
+
+    /// <summary>
+    /// **The flags are computed every frame, whatever the precache holds** (review 4, item 6): the recorder's Pyrovision
+    /// is known by the frame after packet 0, so a Rainblower whose model enters the precache with packet 1 — where it is
+    /// created — keeps its own model. Gated on the precache naming a translatable model, the flags were 0 then and the
+    /// plain flamethrower was set. The control grants no Pyrovision.
+    /// </summary>
+    /// <param name="pyrovision">Whether the recorder carries an item granting Pyrovision.</param>
+    /// <param name="expected">The model held.</param>
+    [TestCase(true, Rainblower)]
+    [TestCase(false, Flamethrower)]
+    public void Build_ATranslatableModelPrecachedBetweenPackets_IsTranslatedByTheFlagsBefore(bool pyrovision, string expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
+        {
+            Pyrovision = pyrovision ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                [.. Models.Where(model => model != Rainblower)],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                    WeaponFromFrame = 1,
+                    PrecachedAt = (1, Rainblower),
+                },
+                Frames(2)),
+            models: facts);
+
+        Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **`tf_spectate_pyrovision` is the watcher's, read for a local player on `TEAM_SPECTATOR`** (`c_tf_player.cpp:8080-8087`;
+    /// review 4, item 7): SourceTV's local player is its own spectator, and so is a spectating recorder. The controls: the
+    /// cvar unset, and a recorder on a playing team.
+    /// </summary>
+    /// <param name="sourceTv">Whether the recording is SourceTV's.</param>
+    /// <param name="team">The local player's team.</param>
+    /// <param name="cvar">The watcher's `tf_spectate_pyrovision`, or null for unset.</param>
+    /// <param name="expected">The model held.</param>
+    [TestCase(true, 1, "1", Rainblower)]
+    [TestCase(true, 1, null, Flamethrower)]
+    [TestCase(false, 1, "1", Rainblower)]
+    [TestCase(false, 2, "1", Flamethrower)]
+    public void Build_TheWatchersSpectatePyrovision_TranslatesForASpectatorLocalPlayer(
+        bool sourceTv, int team, string? cvar, string expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
+        {
+            Watcher = cvar is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["tf_spectate_pyrovision"] = cvar },
+        };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    SourceTv = sourceTv,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = team } : null,
+                },
+                Frames(3)),
+            models: facts);
+
+        Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The freeze cam forces the KILLER's flags on the local player's weapons** (`c_baseplayer.cpp:885-934`,
+    /// `c_tf_player.cpp:8048-8051`; review 4, item 10): entering, `m_nForceVisionFilterFlags` takes the observer target's
+    /// `GetVisionFilterFlags()`; any nonzero value replaces the recorder's own — 2, the Halloween bit alone, included, which
+    /// SUPPRESSES the recorder's Pyrovision; leaving resets it to 0. Packet by packet: each update reads the flags the frame
+    /// after the packet before computed.
+    /// </summary>
+    /// <param name="killerFlags">The killer's `vision_opt_in_flags`: 1 Pyrovision, 2 the Halloween bit.</param>
+    /// <param name="freezes">Whether the recorder enters the freeze cam at 1 and leaves at 2.</param>
+    /// <param name="expected">The models set, in order.</param>
+    [TestCase(1, true, new[] { Flamethrower, Rainblower, Flamethrower })]
+    [TestCase(1, false, new[] { Flamethrower })]
+    [TestCase(2, true, new[] { Flamethrower, Rainblower, Flamethrower, Rainblower })]
+    [TestCase(2, false, new[] { Flamethrower, Rainblower })]
+    public void Build_TheFreezeCam_ForcesTheKillersFlagsAndResetsOnLeaving(int killerFlags, bool freezes, string[] expected)
+    {
+        // With the killer's 2, the recorder is a spectator with `tf_spectate_pyrovision`: Pyrovision of his own to suppress.
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
+        {
+            Pyrovision = killerFlags == 1 ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+            HalloweenBit = killerFlags == 2 ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+            Watcher = new Dictionary<string, string> { ["tf_spectate_pyrovision"] = "1" },
+        };
+
+        int team = killerFlags == 2 ? 1 : 2;
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.OwnerSlot),
+                    WatcherFrames = frame => (frame, freezes) switch
+                    {
+                        (0, _) => new Dictionary<string, int> { ["m_iTeamNum"] = team, ["m_iObserverMode"] = ObserverModes.None },
+                        (1, true) => new Dictionary<string, int>
+                        {
+                            ["m_iObserverMode"] = ObserverModes.FreezeCam,
+                            ["m_hObserverTarget"] = OwnerHandle,
+                        },
+                        (2, true) => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.None },
+                        _ => null,
+                    },
+                },
+                Frames(4)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The `"weapons"` block's other rows** (`tf_gamerules.cpp:17405-17424`; review 4, item 10): the Lollichop is the fire
+    /// axe without Pyrovision and itself with it; the three Pyroland bottles have no `"0"` translation — `Plain` is null — so
+    /// they keep their own model without Pyrovision and take the bottle with it.
+    /// </summary>
+    /// <param name="model">The item's world model.</param>
+    /// <param name="pyrovision">Whether the recorder has Pyrovision.</param>
+    /// <param name="expected">The model held.</param>
+    [TestCase(Lollichop, false, FireAxe)]
+    [TestCase(Lollichop, true, Lollichop)]
+    [TestCase(DemoBombs, false, DemoBombs)]
+    [TestCase(DemoBombs, true, DemoBottle)]
+    [TestCase(PyroBells, false, PyroBells)]
+    [TestCase(PyroBells, true, PyroBottle)]
+    [TestCase(SoldierGrenades, false, SoldierGrenades)]
+    [TestCase(SoldierGrenades, true, SoldierBottle)]
+    public void Build_ThePyroOnlyRowsAndTheLollichop_AreTranslatedByVision(string model, bool pyrovision, string expected)
+    {
+        string[] models = [.. Models, Lollichop, FireAxe, DemoBombs, DemoBottle, PyroBells, PyroBottle, SoldierGrenades, SoldierBottle];
+        RecordingWeaponFacts facts = new(model, models.Where(name => name.Length > 0).ToDictionary(
+            name => name, _ => new ModelFacts([false, false], StaticProp: false, SequenceLoops: null), StringComparer.Ordinal))
+        {
+            Pyrovision = pyrovision ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 3,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                },
+                Frames(3)),
+            models: facts);
+
+        Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A checkpoint resumed equals a straight walk** (B438; review 4, item 10): the weapons' client state —
+    /// <c>_taunts</c>, <c>_forcedVision</c>, <c>_wasFreezeFraming</c>, <c>_weaponVision</c>, the provisions — is the
+    /// builder's and copied with it. Cut at every command, mid-taunt and mid-freeze among them, each stop's held model and
+    /// pose width equal the straight walk's. The control is that the straight walks themselves move through more than one
+    /// model, so a resume that lost the state would differ.
+    /// </summary>
+    [Test]
+    public void BuildThroughSnapshot_MidTauntAndMidFreeze_EqualsAStraightWalk()
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel(propStatic: true))
+        {
+            Props = new Dictionary<int, string> { [TauntItem] = TauntProp },
+            Pyrovision = new HashSet<int> { VisionItem },
+        };
+
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                Item = Item,
+                OwnerClass = 7,
+                GameRules = true,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                OwnedItem = (VisionItem, SyntheticAnimatingProp.OwnerSlot),
+
+                // The taunt item's view is set at 1, not taunting; the taunt reads it only at 3, after a cut at 2.
+                OwnerFrames = frame => frame switch
+                {
+                    0 => Taunt(NoTauntItem, taunting: false, tauntIndex: 1),
+                    1 => Taunt(TauntItem, taunting: false, tauntIndex: 1),
+                    3 => Taunt(TauntItem, taunting: true, tauntIndex: 1),
+                    _ => null,
+                },
+                WatcherFrames = frame => frame switch
+                {
+                    0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2, ["m_iObserverMode"] = ObserverModes.None },
+                    1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.FreezeCam, ["m_hObserverTarget"] = OwnerHandle },
+                    4 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.None },
+                    _ => null,
+                },
+            },
+            Frames(6));
+
+        int commands = DemoTimeline.CommandCount(demo);
+        HashSet<string?> seen = [];
+
+        for (int stop = 0; stop <= commands; stop++)
+        {
+            (string? Model, int Width)? straight = Held(DemoTimeline.BuildThrough(demo, stop, facts));
+            seen.Add(straight?.Model);
+
+            for (int at = 0; at <= stop; at++)
+            {
+                Held(DemoTimeline.BuildThroughSnapshot(demo, at, stop, facts))
+                    .ShouldBe(straight, $"snapshot after {at}, stopped after {stop} of {commands}");
+            }
+        }
+
+        seen.ShouldSatisfyAllConditions(
+            () => seen.ShouldContain(Flamethrower),
+            () => seen.ShouldContain(Rainblower),
+            () => seen.ShouldContain(TauntProp));
+    }
+
+    private static (string? Model, int Width)? Held(DemoTimeline timeline) =>
+        timeline.Props.SingleOrDefault(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex) is { } track
+            ? (track.HeldModel, track.PoseParameterWidth)
+            : null;
 
     private static Dictionary<string, int> Owner(int conditions, int tauntIndex) => new()
     {

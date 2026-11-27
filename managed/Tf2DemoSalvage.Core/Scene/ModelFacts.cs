@@ -30,6 +30,20 @@ public interface IModelFacts : IWeaponModelFacts
     /// <param name="modelPath">The model, as the precache table names it.</param>
     /// <returns>The facts, or null.</returns>
     public ModelFacts? FactsOf(string modelPath);
+
+    /// <summary>
+    /// One of the WATCHER's own cvars as the decode reads it — `tf_spectate_pyrovision`, which
+    /// `C_TFPlayer::GetVisionFilterFlags` reads for a local player on `TEAM_SPECTATOR` (`c_tf_player.cpp:8080-8087`, B873
+    /// review 4, item 7) — or null for its default.
+    /// </summary>
+    /// <param name="name">The cvar.</param>
+    /// <returns>Its value; null where the watcher set none.</returns>
+    /// <remarks>
+    /// **Beside the facts because it travels with them**: the facts reach every build of the recording — the straight build,
+    /// the window walk, a checkpoint's resume (B872) — so a value read here is the same value everywhere. The viewer
+    /// snapshots it when the decode starts (`ViewerPresenter`); a change made after is the B882 limit.
+    /// </remarks>
+    public string? WatcherConVar(string name);
 }
 
 /// <summary>
@@ -86,14 +100,6 @@ public interface IWeaponModelFacts
     /// <param name="sources">The lists: an item's, through `IterateAttributes`, or a player's own.</param>
     /// <returns>The hooked value; <paramref name="value"/> when the install has no schema.</returns>
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources);
-
-    /// <summary>
-    /// `TFGameRules()->IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`c_tf_player.cpp:8089-8092`, B873 review 3).
-    /// </summary>
-    /// <param name="serverConVar">The demo's replicated cvars.</param>
-    /// <param name="mapHolidayType">`m_nMapHolidayType`.</param>
-    /// <returns>Whether it is active, with the watcher's clock for the calendar half.</returns>
-    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType);
 }
 
 /// <summary>One attribute list an attribute hook walks (B873 review 3).</summary>

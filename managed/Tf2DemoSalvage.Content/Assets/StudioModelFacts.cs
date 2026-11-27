@@ -14,16 +14,36 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <param name="readFile">Opens a game file by path; null when absent.</param>
 /// <param name="weapons">
 /// The install's <see cref="IWeaponModelFacts"/>, which this reader cannot answer from a model file (B873); null for none,
-/// the no-install answer: no model, no prop, the hook's value unchanged, no holiday.
+/// the no-install answer: no model, no prop, the hook's value unchanged.
 /// </param>
+/// <param name="watcherConVar">The watcher's own cvars (<see cref="IModelFacts.WatcherConVar"/>); null for all at their defaults.</param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
 /// `STUDIO_LOOPING`. The same reads `PropModels` makes when it loads a model to draw, without the geometry. Cached per path:
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
-public sealed class StudioModelFacts(Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null) : IModelFacts
+public sealed class StudioModelFacts(
+    Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null, Func<string, string?>? watcherConVar = null) : IModelFacts
 {
+    /// <inheritdoc/>
+    public string? WatcherConVar(string name) => watcherConVar?.Invoke(name);
+
+    /// <summary>The same facts — the same cache of model headers — read with the watcher's cvars (B873 review 4, item 7).</summary>
+    /// <param name="conVars">The watcher's cvars as the decode should read them.</param>
+    /// <returns>Facts answering <see cref="WatcherConVar"/> from <paramref name="conVars"/>.</returns>
+    public StudioModelFacts ForWatcher(Func<string, string?> conVars) =>
+        new(readFile, weapons, conVars) { Cache = Cache };
+
+    /// <summary>
+    /// The reader these facts open files through — the install's archives, or a level's pakfile ahead of them — kept by
+    /// <see cref="ForWatcher"/>: an instrument, so a caller can say which facts a decode read without comparing objects.
+    /// </summary>
+    public Func<string, byte[]?> Reader => readFile;
+
+    /// <summary>The per-path header cache, shared with the facts this was made from.</summary>
+    private ConcurrentDictionary<string, ModelFacts?> Cache { get; init; } = new(StringComparer.Ordinal);
+
     /// <inheritdoc/>
     public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weapons?.WeaponWorldModel(question);
 
@@ -37,23 +57,18 @@ public sealed class StudioModelFacts(Func<string, byte[]?> readFile, IWeaponMode
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
         weapons?.AttributeHook(attributeClass, value, sources) ?? value;
 
-    /// <inheritdoc/>
-    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
-        weapons?.HalloweenOrFullMoon(serverConVar, mapHolidayType) ?? false;
-
-    private readonly ConcurrentDictionary<string, ModelFacts?> _facts = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
     public ModelFacts? FactsOf(string modelPath)
     {
-        if (_facts.TryGetValue(modelPath, out ModelFacts? known))
+        if (Cache.TryGetValue(modelPath, out ModelFacts? known))
         {
             return known;
         }
 
         try
         {
-            return _facts.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root) : null);
+            return Cache.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root) : null);
         }
         catch (Exception failure) when (failure is InvalidDataException or IOException)
         {
@@ -62,7 +77,7 @@ public sealed class StudioModelFacts(Func<string, byte[]?> readFile, IWeaponMode
             // demo opening; the viewer reports it when it loads it to draw. **Cached either way** (B870 review 4): an
             // uncached read failure let the whole timeline and a window walk of the same bytes disagree, and re-read a bad
             // archive entry on every update that set the model.
-            return _facts.GetOrAdd(modelPath, value: null);
+            return Cache.GetOrAdd(modelPath, value: null);
         }
     }
 

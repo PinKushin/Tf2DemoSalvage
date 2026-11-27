@@ -105,7 +105,7 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<string> models,
         TfWeaponSpec weapon,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Build(models, animationLag: null, kinds: null, weapon.FullPackets, weapon, frames);
+        Build(models, animationLag: null, weapon.Kinds, weapon.FullPackets, weapon, frames);
 
     private static byte[] Build(
         IReadOnlyList<string> models,
@@ -134,18 +134,28 @@ internal static class SyntheticAnimatingProp
         // A recording made from a player slot is a POV demo whose local player is that slot: its `svc_ServerInfo` says so.
         ServerInfoMessage? serverInfo = weapon?.RecorderSlot is { } recorder ? ServerInfo(recorder, schema, weapon.SourceTv) : null;
 
+        List<INetMessage> signon = [SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 32)];
+
+        if (serverInfo is not null)
+        {
+            signon.Insert(0, serverInfo);
+        }
+
+        // The weapon class's instance baseline, which every `Enter` decodes from before its delta (B245).
+        if (weapon?.Baseline is { } baseline)
+        {
+            IReadOnlyList<FlatProperty> baselineFlat = decoder.FlattenedFor(classId);
+            List<DecodedProperty> baselineProperties = [.. baseline.Select(pair => Property(baselineFlat, pair.Key, PropertyValue.FromInt(pair.Value)))];
+
+            baselineProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+            signon.Add(SyntheticDemo.StringTable(
+                "instancebaseline",
+                [(classId.ToString(System.Globalization.CultureInfo.InvariantCulture), (IReadOnlyList<byte>)EntityDecoder.EncodeProperties(baselineProperties))]));
+        }
+
         List<DemoCommand> commands =
         [
-            serverInfo is null
-                ? SyntheticDemo.Packet(
-                    SyntheticDemo.DefaultProtocol,
-                    0,
-                    SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 8))
-                : SyntheticDemo.Packet(
-                    SyntheticDemo.DefaultProtocol,
-                    0,
-                    serverInfo,
-                    SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 8)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [.. signon]),
             SyntheticDemo.DataTables(schema),
         ];
 
@@ -201,7 +211,7 @@ internal static class SyntheticAnimatingProp
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            EntityUpdateType kind = kinds?[index] ?? (index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta);
+            EntityUpdateType kind = kinds?[index] ?? (index == (weapon?.WeaponFromFrame ?? 0) ? EntityUpdateType.Enter : EntityUpdateType.Delta);
 
             DecodedEntity prop = new(
                 EntityIndex,
@@ -246,6 +256,7 @@ internal static class SyntheticAnimatingProp
 
             if (weapon?.DisguiseWeapon is { } disguise && (index == 0 || !isDelta))
             {
+                int disguiseIndex = weapon.DisguiseWeaponAt ?? DisguiseWeaponIndex;
                 IReadOnlyList<FlatProperty> disguiseFlat = decoder.FlattenedFor(WeaponClassIdOf(disguise.ClassName));
                 List<DecodedProperty> disguiseProperties =
                 [
@@ -256,10 +267,10 @@ internal static class SyntheticAnimatingProp
 
                 disguiseProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
                 updated.Add(new DecodedEntity(
-                    DisguiseWeaponIndex, WeaponClassIdOf(disguise.ClassName), DisguiseSerial, EntityUpdateType.Enter, disguiseProperties));
+                    disguiseIndex, WeaponClassIdOf(disguise.ClassName), DisguiseSerial, EntityUpdateType.Enter, disguiseProperties));
             }
 
-            if (weapon?.OwnedItem is { } ownedItem && (index == 0 || !isDelta))
+            if (weapon?.OwnedItem is { } ownedItem && (index == weapon.OwnedItemFromFrame || (index > weapon.OwnedItemFromFrame && !isDelta)))
             {
                 IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
                 List<DecodedProperty> itemProperties =
@@ -269,7 +280,7 @@ internal static class SyntheticAnimatingProp
                 ];
 
                 itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
-                updated.Add(new DecodedEntity(OwnedItemIndex, WeaponClassId, 1, EntityUpdateType.Enter, itemProperties));
+                updated.Add(new DecodedEntity(weapon.OwnedItemAt ?? OwnedItemIndex, WeaponClassId, 1, EntityUpdateType.Enter, itemProperties));
             }
 
             if (kind == EntityUpdateType.Delta && restated == EntityUpdateType.Enter)
@@ -277,7 +288,13 @@ internal static class SyntheticAnimatingProp
                 prop = prop with { UpdateType = EntityUpdateType.Enter, SerialNumber = 3 };
             }
 
-            updated.Add(prop);
+            if (index >= (weapon?.WeaponFromFrame ?? 0))
+            {
+                updated.Add(prop);
+            }
+
+            // A packet lists its entities in ascending index, whichever the fixture made first.
+            updated.Sort((left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
 
             byte[] body = decoder.EncodeEntities([.. updated], [], isDelta, 0, out int bits);
 
@@ -300,7 +317,7 @@ internal static class SyntheticAnimatingProp
             if (weapon?.PrecachedAt is { } added && added.Frame == index)
             {
                 messages.Insert(0, SyntheticDemo.UpdateTable(
-                    0, [.. models.Append(added.Name).Select(name => (name, (IReadOnlyList<byte>)[]))], maxEntries: 8));
+                    0, [.. models.Append(added.Name).Select(name => (name, (IReadOnlyList<byte>)[]))], maxEntries: 32));
             }
 
             commands.Add(serverInfo is not null
@@ -465,6 +482,7 @@ internal static class SyntheticAnimatingProp
         RevengeShotgunClass => RevengeShotgunClassId,
         BuilderClass => BuilderClassId,
         SapperClass => SapperClassId,
+        FlameBallClass => FlameBallClassId,
         _ => WeaponClassId,
     };
 
@@ -623,7 +641,8 @@ internal static class SyntheticAnimatingProp
 
                 // `m_nActiveTauntSlot` is signed: `LOADOUT_POSITION_INVALID` is -1.
                 new SendProperty(SendPropType.Int, "m_nActiveTauntSlot", 0, string.Empty, 0f, 0f, 8, 0),
-                new SendProperty(SendPropType.Int, "m_iTauntItemDefIndex", 1, string.Empty, 0f, 0f, 16, 0),
+                // A plain signed `SendPropInt`: "no taunt item" is -1 on the wire (measured on z1800, B873 review 4).
+                new SendProperty(SendPropType.Int, "m_iTauntItemDefIndex", 0, string.Empty, 0f, 0f, 32, 0),
             ]),
             new SendTable("DT_TFGameRules", NeedsDecoder: true,
             [
@@ -640,7 +659,13 @@ internal static class SyntheticAnimatingProp
             new ServerClass(BuilderClassId, BuilderClass, "DT_WeaponMedigun"),
             new ServerClass(SapperClassId, SapperClass, "DT_WeaponMedigun"),
             new ServerClass(GameRulesClassId, "CTFGameRulesProxy", "DT_TFGameRules"),
+            new ServerClass(FlameBallClassId, FlameBallClass, "DT_WeaponMedigun"),
         ]);
+
+    /// <summary>`CTFWeaponFlameBall`, `CTFFlameThrower`'s one subclass (B873 review 4, item 10).</summary>
+    public const string FlameBallClass = "CTFWeaponFlameBall";
+
+    private const int FlameBallClassId = 9;
 
     /// <summary>`CTFFlameThrower`, `CTFShotgun_Revenge`, `CTFWeaponBuilder`, `CTFWeaponSapper` (B873 review 3).</summary>
     public const string FlameThrowerClass = "CTFFlameThrower";
@@ -797,4 +822,22 @@ internal sealed record TfWeaponSpec
 
     /// <summary>A model the precache gains at a frame, appended to the table.</summary>
     public (int Frame, string Name)? PrecachedAt { get; init; }
+
+    /// <summary>The disguise weapon's slot; null for <see cref="SyntheticAnimatingProp.DisguiseWeaponIndex"/>, below the weapon.</summary>
+    public int? DisguiseWeaponAt { get; init; }
+
+    /// <summary>The owned item's slot; null for <see cref="SyntheticAnimatingProp.OwnedItemIndex"/>, below the weapon.</summary>
+    public int? OwnedItemAt { get; init; }
+
+    /// <summary>The frame the owned item enters at.</summary>
+    public int OwnedItemFromFrame { get; init; }
+
+    /// <summary>The frame the weapon enters at; frames before it do not list it.</summary>
+    public int WeaponFromFrame { get; init; }
+
+    /// <summary>The weapon's update kind per frame; null for `Enter` at <see cref="WeaponFromFrame"/> and `Delta` after.</summary>
+    public IReadOnlyList<EntityUpdateType>? Kinds { get; init; }
+
+    /// <summary>The weapon class's instance baseline, property by name; null for none.</summary>
+    public IReadOnlyDictionary<string, int>? Baseline { get; init; }
 }

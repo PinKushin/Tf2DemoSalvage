@@ -145,8 +145,7 @@ public sealed class PoseResetProbe : IProbe
             inner.AttributeHook(attributeClass, value, sources);
 
         /// <summary>Forwarded.</summary>
-        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
-            inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
+        public string? WatcherConVar(string name) => inner.WatcherConVar(name);
 
         public ModelFacts? FactsOf(string modelPath)
         {

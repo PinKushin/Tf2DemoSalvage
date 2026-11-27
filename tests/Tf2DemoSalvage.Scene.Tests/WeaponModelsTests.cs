@@ -309,6 +309,77 @@ public sealed class WeaponModelsTests
             .ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball_halloween.mdl", false));
     }
 
+    /// <remarks>
+    /// **Definition 0 is an item, and a valid view with no definition stated is NULL** (review 4, item 3): `CEconItemView`'s
+    /// constructor sets `m_iItemDefinitionIndex = INVALID_ITEM_DEF_INDEX` (econ_item_view.cpp:231), so a view the wire
+    /// marks initialized without stating its definition has no static data, and `GetWorldDisplayModel` and
+    /// `GetPlayerDisplayModel` are both NULL (`:1034-1041`, `:925-927`) — never the script's. Definition 0 — the Bat — is
+    /// an ordinary definition, answered by its own model. Measured beside it: no real demo sends the first case (the
+    /// `weapon-questions` probe, 0 of 1,934 questions on three matches, 2017 to 2026).
+    /// </remarks>
+    [Test]
+    public void WorldModel_DefinitionZeroAndAValidViewWithNoDefinition_AreTheBatAndNull()
+    {
+        WeaponModels weapons = Weapons();
+
+        weapons.ShouldSatisfyAllConditions(
+            () => weapons.WeaponWorldModel(Asked("CTFBat", 0, 1) with { ItemInitialized = true })
+                .ShouldBe(new WeaponModelAnswer(BatModel, FromScript: false)),
+            () => weapons.WeaponWorldModel(Asked("CTFRocketLauncher", null, 3) with { ItemInitialized = true })
+                .ShouldBe(new WeaponModelAnswer(null, FromScript: false), "no static data: NULL, not the script's"));
+    }
+
+    /// <remarks>
+    /// **The calendar half reads the injected clock** (review 4, item 10): with no cvar forcing either way, the Halloween ball
+    /// on 31 October and the plain ball on 1 June — whatever day the test runs.
+    /// </remarks>
+    /// <param name="month">The clock's month.</param>
+    /// <param name="day">The clock's day.</param>
+    /// <param name="expected">The model.</param>
+    [TestCase(10, 31, "models/passtime/ball/passtime_ball_halloween.mdl")]
+    [TestCase(6, 1, "models/passtime/ball/passtime_ball.mdl")]
+    public void WorldModel_ThePasstimeGunOnTheCalendar_ReadsTheInjectedClock(int month, int day, string expected)
+    {
+        WeaponModels weapons = new(Files, new RecordingLogger()) { Clock = () => new DateTime(2026, month, day, 12, 0, 0, DateTimeKind.Local) };
+
+        weapons.WeaponWorldModel(Asked("CPasstimeGun", null, 1)).ShouldBe(new WeaponModelAnswer(expected, false));
+    }
+
+    /// <remarks>
+    /// **`vision_opt_in_flags` hooked through the real schema, end to end** (review 4, item 10): the recorder carries
+    /// goggles whose `vision opt in flags` is 1 (`value_is_or`), the frame after packet 0 computes Pyrovision from them
+    /// (`c_tf_player.cpp:8042-8043`), and another player's Rainblower keeps its own model rather than the plain
+    /// flamethrower of the `"0"` block (`tf_gamerules.cpp:17411-17419`). The control: the recorder carries the launcher,
+    /// which hooks nothing.
+    /// </remarks>
+    /// <param name="carried">The item the recorder carries.</param>
+    /// <param name="expected">The Rainblower's held model.</param>
+    [TestCase(PyrovisionItem, RainblowerModel)]
+    [TestCase(RocketLauncherItem, PlainFlamethrowerModel)]
+    public void Build_TheRecordersGoggles_HookPyrovisionThroughTheSchema(int carried, string expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
+                [string.Empty, RainblowerModel, PlainFlamethrowerModel],
+                new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
+                {
+                    ClassName = "CTFFlameThrower",
+                    Item = RainblowerItem,
+                    OwnerClass = Pyro,
+                    GameRules = true,
+                    RecorderSlot = Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new System.Collections.Generic.Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnedItem = (carried, Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.WatcherSlot),
+                },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null),
+                (20, 0, [0.5f, 0.5f], null, null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
+
+        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
+            .HeldModel.ShouldBe(expected);
+    }
+
     private static WeaponModelQuestion Asked(string weaponClass, int? item, int? playerClass) =>
         new(weaponClass, item, null, playerClass, Red, null, _ => null, 0);
 
@@ -585,6 +656,7 @@ public sealed class WeaponModelsTests
                 {
                     "542" { "name" "item style override" }
                     "124" { "name" "mod wrench builds minisentry" "attribute_class" "wrench_builds_minisentry" "description_format" "value_is_additive" }
+                    "406" { "name" "vision opt in flags" "attribute_class" "vision_opt_in_flags" "description_format" "value_is_or" }
                 }
                 "items"
                 {
@@ -680,6 +752,24 @@ public sealed class WeaponModelsTests
                         "model_player"      "{{GlovePlayerModel}}"
                         "model_world"       "{{GloveWorldModel}}"
                     }
+                    "0"
+                    {
+                        "name"              "TF_WEAPON_BAT"
+                        "item_class"        "tf_weapon_bat"
+                        "model_player"      "{{BatModel}}"
+                    }
+                    "{{RainblowerItem}}"
+                    {
+                        "name"              "A Rainblower"
+                        "item_class"        "tf_weapon_flamethrower"
+                        "model_player"      "{{RainblowerModel}}"
+                    }
+                    "{{PyrovisionItem}}"
+                    {
+                        "name"              "Pyrovision Goggles"
+                        "item_class"        "tf_wearable"
+                        "static_attrs" { "vision opt in flags" "1" }
+                    }
                     "{{HatItem}}"
                     {
                         "name"              "A Hat With Two Faces"
@@ -693,6 +783,19 @@ public sealed class WeaponModelsTests
                 }
             }
             """);
+
+    /// <summary>Definition 0's model: the stock Bat, a valid definition like any other.</summary>
+    private const string BatModel = "models/weapons/w_models/w_bat.mdl";
+
+    /// <summary>A flamethrower item whose world model is the Rainblower, which the `"weapons"` vision block translates.</summary>
+    private const int RainblowerItem = 741;
+
+    private const string RainblowerModel = "models/weapons/c_models/c_rainblower/c_rainblower.mdl";
+
+    private const string PlainFlamethrowerModel = "models/weapons/c_models/c_flamethrower/c_flamethrower.mdl";
+
+    /// <summary>A wearable whose `vision opt in flags` is 1, `TF_VISION_FILTER_PYRO`, as the shipped goggles' (attribute 406).</summary>
+    private const int PyrovisionItem = 743;
 
     /// <summary>An item whose model differs per class, which is what a real hat does.</summary>
     /// <remarks>
@@ -745,8 +848,11 @@ public sealed class WeaponModelsTests
     /// <summary>An item carrying `wrench_builds_minisentry` 1, as the Gunslinger does.</summary>
     private const int GunslingerItem = 142;
 
-    /// <summary>`g_HACK_GunslingerEngineerArmsOverride`, forward-slashed.</summary>
-    private const string GunslingerArms = "models/weapons/c_models/c_engineer_gunslinger.mdl";
+    /// <summary>
+    /// `g_HACK_GunslingerEngineerArmsOverride` as the engine spells it, backslashes and all (tf_playerclass_shared.cpp:159) —
+    /// the spelling every measured precache holds, and `GetModelIndex` folds case but not slashes (B873 review 4, item 4).
+    /// </summary>
+    private const string GunslingerArms = @"models\weapons\c_models\c_engineer_gunslinger.mdl";
 
     private const string BuilderScriptViewModel = "models/weapons/v_models/v_builder_script.mdl";
 

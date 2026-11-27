@@ -52,6 +52,14 @@ public sealed class PrecacheHeadProbe : IProbe
     {
         byte[] bytes = File.ReadAllBytes(path);
         NetDecodeState state = new() { NetworkProtocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol };
+        bool created = false;
+        int? tableId = null;
+        int tables = 0;
+
+        // **How the precache spells a name the client looks up with backslashes** (B873 review 4, item 4): every entry,
+        // created or updated, naming the Gunslinger's arms. The control is the count of entries seen at all.
+        SortedSet<string> gunslinger = new(StringComparer.Ordinal);
+        int seen = 0;
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
@@ -62,18 +70,52 @@ public sealed class PrecacheHeadProbe : IProbe
 
             foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
             {
-                if (message is CreateStringTableMessage { Name: ModelPrecache.TableName } create)
-                {
-                    string head = string.Join(", ", create.Entries.Take(3).Select(entry => $"[{entry.Index}] \"{entry.Text}\""));
-                    int? empty = create.Entries.FirstOrDefault(entry => entry.Text is { Length: 0 })?.Index;
+                IReadOnlyList<StringTableEntry>? entries = null;
 
-                    output.WriteLine(
-                        $"{Path.GetFileName(path)}: {create.Entries.Count} entries; {head}; \"\" at {(empty is { } at ? at.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none")}");
-                    return;
+                if (message is CreateStringTableMessage create)
+                {
+                    if (create.Name == ModelPrecache.TableName)
+                    {
+                        tableId = tables;
+                        entries = create.Entries;
+
+                        if (!created)
+                        {
+                            created = true;
+                            string head = string.Join(", ", create.Entries.Take(3).Select(entry => $"[{entry.Index}] \"{entry.Text}\""));
+                            int? empty = create.Entries.FirstOrDefault(entry => entry.Text is { Length: 0 })?.Index;
+
+                            output.WriteLine(
+                                $"{Path.GetFileName(path)}: {create.Entries.Count} entries; {head}; \"\" at {(empty is { } at ? at.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none")}");
+                        }
+                    }
+
+                    tables++;
+                }
+                else if (message is UpdateStringTableMessage update && update.TableId == tableId)
+                {
+                    entries = update.Entries;
+                }
+
+                foreach (StringTableEntry entry in entries ?? [])
+                {
+                    seen++;
+
+                    if (entry.Text is { } text && text.Contains("c_engineer_gunslinger", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gunslinger.Add(text);
+                    }
                 }
             }
         }
 
-        output.WriteLine($"{Path.GetFileName(path)}: no {ModelPrecache.TableName} table created");
+        if (!created)
+        {
+            output.WriteLine($"{Path.GetFileName(path)}: no {ModelPrecache.TableName} table created");
+            return;
+        }
+
+        output.WriteLine(
+            $"  {seen} entries read; the Gunslinger's arms spelt: {(gunslinger.Count == 0 ? "(absent)" : string.Join(" | ", gunslinger))}");
     }
 }

@@ -213,7 +213,8 @@ public sealed class GameContent
     /// <summary>The model facts a level's decode reads: its map's pakfile first, then the install (B873 part 2).</summary>
     /// <param name="mapFile">The demo's map, or null when it is not to be had.</param>
     /// <param name="log">Where an unreadable pakfile or entry is reported.</param>
-    /// <returns><see cref="ModelFacts"/> for no map or a map that packs nothing; otherwise facts over the level's reader.</returns>
+    /// <returns><see cref="ModelFacts"/> for no map or a map that packs nothing; otherwise facts over the level's reader.
+    /// <see cref="StudioModelFacts.ForWatcher"/> adds the watcher's cvars.</returns>
     /// <remarks>
     /// **The engine has the level's pakfile before any entity packet**: the client loads the map while it signs on and
     /// mounts its pakfile at the head of <c>"GAME"</c> (<see cref="PakFile.AheadOf"/>), so every `OnNewModel` reads a model

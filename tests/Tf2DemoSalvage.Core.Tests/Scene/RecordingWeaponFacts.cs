@@ -42,17 +42,20 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
     /// <summary>The items whose attributes hook `vision_opt_in_flags` to Pyrovision, 1.</summary>
     public IReadOnlySet<int> Pyrovision { get; init; } = new HashSet<int>();
 
+    /// <summary>The items whose attributes OR `vision_opt_in_flags` with 2, the Halloween bit alone.</summary>
+    public IReadOnlySet<int> HalloweenBit { get; init; } = new HashSet<int>();
+
     /// <summary>The same facts, naming another item model.</summary>
     public RecordingWeaponFacts Naming(string? other) =>
-        new(other, facts) { Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision };
+        new(other, facts) { Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
 
     /// <summary>The same facts, answering each question as <paramref name="answer"/> does.</summary>
     public RecordingWeaponFacts Answering(Func<WeaponModelQuestion, WeaponModelAnswer?> answer) =>
-        new(itemModel, facts) { Answer = answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision };
+        new(itemModel, facts) { Answer = answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
 
     /// <summary>The same facts, a builder's creation naming <paramref name="viewModel"/>.</summary>
     public RecordingWeaponFacts Building(string? viewModel) =>
-        new(itemModel, facts) { Answer = Answer, Built = viewModel, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision };
+        new(itemModel, facts) { Answer = Answer, Built = viewModel, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
 
     public ModelFacts? FactsOf(string modelPath)
     {
@@ -82,6 +85,13 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
     {
+        if (attributeClass == "vision_opt_in_flags" && sources.Any(source => source.Item is { } halloween && HalloweenBit.Contains(halloween)))
+        {
+            // `value_is_or`: the Halloween bit, beside Pyrovision when that is granted too.
+            value = (int)value | 2 | (sources.Any(source => source.Item is { } pyro && Pyrovision.Contains(pyro)) ? 1 : 0);
+            return value;
+        }
+
         IReadOnlySet<int> granting = attributeClass switch
         {
             "set_weapon_mode" => Rainbow,
@@ -97,5 +107,8 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         return attributeClass == "set_weapon_mode" ? 3f : 1f;
     }
 
-    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
+    /// <summary>The watcher's cvars, by name; none set by default.</summary>
+    public IReadOnlyDictionary<string, string> Watcher { get; init; } = new Dictionary<string, string>();
+
+    public string? WatcherConVar(string name) => Watcher.GetValueOrDefault(name);
 }

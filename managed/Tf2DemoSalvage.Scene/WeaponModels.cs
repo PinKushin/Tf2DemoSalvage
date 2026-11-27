@@ -159,7 +159,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         if (string.Equals(question.WeaponClass, PasstimeGunClass, StringComparison.Ordinal))
         {
             return new WeaponModelAnswer(
-                TfHolidays.IsHalloweenActive(question.ServerConVar, question.MapHolidayType, TfHolidays.WatcherClock)
+                TfHolidays.IsHalloweenActive(question.ServerConVar, question.MapHolidayType, Clock())
                     ? HalloweenBallModel
                     : question.ServerConVar(PasstimeBallModelConVar) ?? PasstimeBallModel,
                 FromScript: false);
@@ -299,15 +299,29 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return value;
     }
 
-    /// <inheritdoc/>
-    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
-        TfHolidays.IsHalloweenOrFullMoonActive(serverConVar, mapHolidayType, TfHolidays.WatcherClock);
-
     /// <summary>A class's first-person hands (`GetHandModelName( 0 )`), from its class script; null without one.</summary>
     public Func<int, string?>? Hands { get; init; }
 
-    /// <summary>`g_HACK_GunslingerEngineerArmsOverride` (tf_playerclass_shared.cpp:159), forward-slashed as the precache holds names.</summary>
-    private const string GunslingerArms = "models/weapons/c_models/c_engineer_gunslinger.mdl";
+    /// <summary>
+    /// The watcher's clock for the calendar half of a holiday (`TfHolidays.WatcherClock`), injected so no answer — and no
+    /// test — depends on the day it runs (B873 review 4, item 10).
+    /// </summary>
+    public Func<DateTime> Clock { get; init; } = () => TfHolidays.WatcherClock;
+
+    /// <summary>
+    /// `g_HACK_GunslingerEngineerArmsOverride` (tf_playerclass_shared.cpp:159), spelt as the engine spells it — BACKSLASHES
+    /// (B873 review 4, item 4).
+    /// </summary>
+    /// <remarks>
+    /// The caller indexes it with `modelinfo->GetModelIndex`, and that lookup normalises no slash: `CModelInfoClient::GetModelIndex`
+    /// (`engine.dll` x64, PE stamp `0x6ac41507`, `0x1801ca310`) asks the model precache's `FindStringIndex`
+    /// (`CNetworkStringTable` vtable slot 12, `0x1801e6fb0`) → `CNetworkStringDict::Find` (`0x1801e6e00`): an FNV-1a hash
+    /// over ASCII-lowercased bytes and a `V_stricmp` (`0x180282b10`) — case-insensitive, slash-sensitive (`'/' | 0x20` is
+    /// `0x2f`, `'\\' | 0x20` is `0x7c`). Read from the decompile and disassembly, 2026-11-27. And the server precaches this
+    /// very string (`CTFRobotArm`), so the precache holds it with backslashes — measured: the 2013 SourceTV specimen's table
+    /// carries `models\weapons\c_models\c_engineer_gunslinger.mdl` and no forward-slashed spelling (`precache-head`).
+    /// </remarks>
+    private const string GunslingerArms = @"models\weapons\c_models\c_engineer_gunslinger.mdl";
 
     private const string MiniSentryAttribute = "wrench_builds_minisentry";
 

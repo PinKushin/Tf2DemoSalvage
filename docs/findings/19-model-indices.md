@@ -124,6 +124,25 @@ lookup might REGISTER an unknown name — the client-side dynamic-model dictiona
 the interface says either way — decided the answer. The disassembly settled it: the fourth lookup only reads, so -1 is
 kept as the engine keeps it.
 
+## The lookup folds case and not slashes, and the engine's own names have backslashes (B873 review 4)
+
+The client asks `GetModelIndex` for names it holds as C strings, and one of them is spelt with backslashes:
+`g_HACK_GunslingerEngineerArmsOverride = "models\\weapons\\c_models\\c_engineer_gunslinger.mdl"`
+(`tf_playerclass_shared.cpp:159`). Review 3 forward-slashed it, on the assumption that the lookup normalises. **Read from
+the disassembly** (`engine.dll` x64, PE stamp `0x6ac41507`, 2026-11-27; evidence: **disassembly**): the model precache's
+`FindStringIndex` is `CNetworkStringTable` vtable slot 12 (`0x1801e6fb0`, the vtable found through its RTTI locator), which
+asks `CNetworkStringDict::Find` (`0x1801e6e00`). That hashes with FNV-1a, folding only `A`-`Z` to lower case, and compares
+with `V_stricmp` (`0x180282b10`), which ORs `0x20` into each byte and accepts the match only for letters. `/` is `0x2f`
+and `\` ORed is `0x7c`: **case-insensitive, slash-sensitive**. Nothing in `GetModelIndex` (`0x1801ca310`) rewrites the name
+before the lookup.
+
+So the answer is whatever the precache holds — and **measured** (evidence: **corpus**, the `precache-head` probe), every
+table on five recordings from 2013 to 2026, POV and SourceTV, holds the arms as `models\weapons\c_models\c_engineer_gunslinger.mdl`
+and no forward-slashed spelling: the server precaches the same backslashed string ("precached in the CTFRobotArm class",
+the comment at `:159`; *not read further*). The constant is the
+engine's spelling again. **The wrong turn** was trusting that "Source normalises paths" — the filesystem does, the string
+table does not.
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system

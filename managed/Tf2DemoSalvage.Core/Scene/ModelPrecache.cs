@@ -110,10 +110,15 @@ public sealed class ModelPrecache
     /// <param name="path">The model path.</param>
     /// <returns>True when either table names it; false is the engine's -1.</returns>
     /// <remarks>
-    /// **The engine's name lookup is closed** (`engine/modelinfo.cpp` is not in the SDK); *interpolated* from the two tables
-    /// <see cref="Path"/> reads and from `ivmodelinfo.h:90`'s split: a name the client cannot index is -1, which
-    /// `CTFWeaponBase::GetWorldModelIndex` caches and `UpdateModelIndex` sets (B873). Case-insensitive, as Source's file
-    /// names are. A set lookup (<see cref="NameTable.Contains"/>), since the Caber asks every update.
+    /// **Read from the disassembly** (B873 reviews 3-4; `engine.dll` x64, PE stamp `0x6ac41507`, read 2026-11-27):
+    /// `CModelInfoClient::GetModelIndex` (`0x1801ca310`) asks the model precache's `FindStringIndex` (`0x1800a3520` →
+    /// `CNetworkStringTable` vtable slot 12, `0x1801e6fb0`), then `DynamicModels`', then the client's own dynamic models —
+    /// lookups that insert nothing — else -1, which `CTFWeaponBase::GetWorldModelIndex` caches and `UpdateModelIndex` sets.
+    /// The string lookup is `CNetworkStringDict::Find` (`0x1801e6e00`): an FNV-1a hash over the bytes with `A`-`Z` folded to
+    /// lower case, and `V_stricmp` (`0x180282b10`) to compare — **case-insensitive, slash-SENSITIVE**, so
+    /// `models\a.mdl` and `models/a.mdl` are different names. `StringComparer.OrdinalIgnoreCase` is that compare
+    /// for ASCII; a byte above 0x7f falls to the CRT's locale `_stricmp` in the engine, *not modelled* (model names are
+    /// ASCII). A set lookup (<see cref="NameTable.Contains"/>), since the Caber asks every update.
     /// </remarks>
     public bool Names(string path) => _paths.Contains(path) || _dynamic.Contains(path);
 

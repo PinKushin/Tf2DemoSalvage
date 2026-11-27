@@ -235,5 +235,6 @@ The listing's time differs from the first run's (1,966 ms against 4,416 ms; a wa
 
 Most installed maps pack a model: 151 of 242 (62%), so a decode without the pakfile gave models no facts on most maps,
 and B873 part 2 was no edge case. Reading the central directory is what makes doing it at decode cheap: on average 0.26 MB
-for a map that packs a model (0.22 MB over all) and 18 ms a map, against a 27 MB average lump, and no installed lump is
-LZMA (see Corrections). So `PakFile.ReadDirectory` stays the decode's reader.
+for a map that packs a model (0.22 MB over all) and about 8 ms a map (the rerun's 1,966 ms over 242; the first run's
+4,416 ms, 18 ms a map, was the colder of the two — corrected in B873 review 4, item 12), against a 27 MB average lump, and
+no installed lump is LZMA (see Corrections). So `PakFile.ReadDirectory` stays the decode's reader.
