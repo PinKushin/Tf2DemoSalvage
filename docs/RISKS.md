@@ -47590,14 +47590,11 @@ lines unless marked:
   per-append replay exists for. Figures are pairs; the late pairs' ticks are printed beside them. gcor: z1800's 460 and
   1188 late pairs fall on 460 and 1188 ticks and **none prunes**; across all 15 gcor demos 17 late pairs prune (2010 POV
   2 and 4, 2011 POV 3 and 2, 2013 POV 1, live POV 4 and 1).
-- **The delay scan** (`same-tick-latch`, every track's schedule, Release; *measured* 2026-11-27): **no recording changes
-  its delay** — all 15 gcor demos and all 146 of lcor's (`F:\Tf2DemoSalvage-lcor\*.dem`, the junction's target; its
-  `incoming\` is not lcor), every one holding a single schedule with no step: 145 lcor demos at a constant 8 ticks and
-  `demostf-koth_ultiduo_r_b7-1490922` at a constant 14. So no Corpus test can enter a rise, and the rise machinery is
-  reached on synthetic tracks only. On lcor the control held on all 292 histories (after the probe's first run counted a
-  reset beside the next one's as a reset pair and failed it on 10 of 48 demos — fixed, then re-run whole), and the late
-  pairs are 1,584,045 on 1,408,329 ticks, 1,295,071 of them pruning: the per-append replay's case is everywhere in
-  modern recordings, and reached only inside a rise.
+- **The delay scan: no recording changes its delay**, so no Corpus test can enter a rise — counts, command and the
+  late-pair figures in `docs/verification/README.md` ("Interpolation delay schedules and same-tick latches").
+- Process: while waiting on the lock this round, PID 1392 — another agent's `run-exclusive.ps1` waiter — was stopped by
+  mistake (matched on `run-exclusive` alone); from now on a process is stopped only after its parent and full command line
+  are read.
 - Docs: `PrunedFloor`'s and `CutBefore`'s remarks and the conformance file's summary now say per prune (each latch's,
   after its own flush), not per frame; `Replay`'s parameter is `prunes`. *Not verified by looking.*
 

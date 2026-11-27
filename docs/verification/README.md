@@ -131,6 +131,32 @@ and the demos extracted from the pool's archives.
 
 ---
 
+## Interpolation delay schedules and same-tick latches (B891)
+
+**2026-11-27**, *measured*, `fix/b891-r3` at `b55e30c71`, Release, every track's own `InterpolationSchedule` read (not
+one track's):
+
+```
+dotnet run --project tools/Tf2DemoSalvage.Probe -c Release -- same-tick-latch <demo> [demo...]
+```
+
+run over the 15 gcor demos (`tools/corpus/demos/`) and all 146 of lcor (`F:\Tf2DemoSalvage-lcor\*.dem`, the target of the
+main checkout's `tools/corpus/local` junction; its `incoming\` folder is not lcor), under `run-exclusive.ps1`.
+
+- **No recording changes its delay.** Every one of the 161 demos holds a single schedule with no step: all 15 gcor and
+  145 of lcor at a constant **8 ticks**, and `demostf-koth_ultiduo_r_b7-1490922` at a constant **14**. So the B860/B891
+  rise machinery is reached on synthetic tracks only (`prune-replay-cost`).
+- **The probe's control held on every history** (each stored `Reset()` shows as exactly two reset pairs): 30 on gcor, 292
+  on lcor. The first lcor run failed it on 10 of 48 demos — two resets on one tick put one's third beside the next one's
+  first, which it counted as a reset pair — and was re-run whole after the fix.
+- **Late same-tick latch pairs** (a second append on one tick stamped below the first; counted as pairs): z1800 460
+  (simulation) and 1,188 (animation), each on its own tick, **none pruning** (the first append's prune held at most three
+  live entries below its cut); 17 pruning late pairs across all of gcor. **lcor: 1,584,045 late pairs on 1,408,329 ticks,
+  1,295,071 of them pruning** — the case the per-append replay exists for is everywhere in modern recordings, and matters
+  only inside a delay rise, which none has.
+
+---
+
 ## Golden images (D219)
 
 **Repeatability.** TF2, 2026-10-14: two captures per golden; granary differed by at most 0.2 luma per 4x3 region
