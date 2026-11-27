@@ -7727,8 +7727,7 @@ public sealed class DemoTimeline
         // **`GetPredictable()` as this update's latch reads it** (B876 review 2): `CheckInitPredictable` runs after the latch
         // (`c_baseentity.cpp:2579-2587`, `:2622`), so what an EARLIER update made it — a TF weapon is predicted while the
         // local player owns it (`tf_weaponbase.cpp:3433-3441`) and `cl_predict` is on (`ScheduleFor`, B860).
-        bool predictable = track.PredictsForItsOwner && clientPredicts &&
-            recorderSlot is { } slot && track.OwnedBy == slot + 1;
+        bool predictable = track.PredictedFor(clientPredicts, recorderSlot);
 
         // Ownership regardless of attachment, because the first-person view hides a followed
         // player's weapon by OWNER and a carried weapon that sends an origin is parented to nobody.
@@ -7842,7 +7841,7 @@ public sealed class DemoTimeline
         // **Which animation fields this update carried**, the decoder's own list (B876 reviews 1-2, B885).
         AnimationSent sent = EntityState.AnimationSentBy(entity);
 
-        bool latched = track.Add(
+        AnimationLatch latched = track.Add(
             tick,
             new ScenePose
             {
@@ -8059,16 +8058,22 @@ public sealed class DemoTimeline
                 ? tick - (state.SimulationBaseTick - animatedAt)
                 : tick,
 
-            // **Whether it states one at all**, which the animation variables latch on (B876 reviews 1-2): with no
-            // animation time, `animTimeChanged` is never true and they never latch.
-            animationTimeStated: state.AnimatedAtTick is not null,
+            // **`m_flAnimTime` on the wire's own axis**, which the animation variables latch on when it changes (B876
+            // reviews 1-3): with none stated, `animTimeChanged` is never true and they never latch; compared here rather
+            // than on the demo's axis, whose offset moves with the packet (review 3).
+            animationTime: state.AnimatedAtTick,
             sent,
             predictable);
 
+        // **`GetPredictable()` after the update** (review 3): `CheckInitPredictable` at the end of `PostDataUpdate` and a TF
+        // weapon's `ShutdownPredictable` in `OnDataChanged` read the owner this update left, and the animation variables
+        // leave the var map or come back with it (`ScenePropTrack.SetPredictable`).
+        track.SetPredictable(track.PredictedFor(clientPredicts, recorderSlot));
+
         // The measurement B876 review 2 asked for: animation latches on an update that did not carry `m_flAnimTime`, which
-        // the engine never makes (only a carried time's receive proxy changes it). The value the gate used (B243).
-        animationLatches[0] += latched ? 1 : 0;
-        animationLatches[1] += latched && !sent.AnimationTime ? 1 : 0;
+        // the engine never makes (only a carried time's receive proxy changes it). The gate's own carried term (B243).
+        animationLatches[0] += latched.Latched ? 1 : 0;
+        animationLatches[1] += latched.Latched && !latched.Carried ? 1 : 0;
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the
@@ -9164,7 +9169,6 @@ public sealed class DemoTimeline
     /// </remarks>
     private static int? ResourceTeam(EntityState? resource, int entity) =>
         resource?.Integer(ResourceKey.Team[entity]);
-
     /// <summary>
     /// `IsEnemyPlayer`'s local team (`c_tf_player.cpp:5391-5397`): the coached student's, else the local player's, each
     /// by <see cref="PlayerTeam"/>. The one route the living players and the death capture both take (B766).

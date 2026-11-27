@@ -36,10 +36,10 @@ public sealed class LayerControllerReviewConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
-        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)), 0, 0, animationTimeStated: false, AnimationSent.Everything, false);
+        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)), 0, 0, animationTime: null, AnimationSent.Everything, false);
         track.ResetLatched(0);
-        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 10, 10, false, LayerSent(0, Weight), false);
-        track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 20, 20, false, default, false);
+        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 10, 10, null, LayerSent(0, Weight), false);
+        track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 20, 20, null, default, false);
 
         track.At(9d)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(0.4f);
         track.At(10d)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(0.8f);
@@ -54,9 +54,9 @@ public sealed class LayerControllerReviewConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
-        track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] }, 0, 0, false, AnimationSent.Everything, false);
+        track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] }, 0, 0, null, AnimationSent.Everything, false);
         track.ResetLatched(0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f, 0f, 0f, 0f] }, 10, 10, false, new AnimationSent(1, 0), false);
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f, 0f, 0f, 0f] }, 10, 10, null, new AnimationSent(1, 0), false);
 
         track.At(9d)!.Value.BoneControllers[0].ShouldBe(0.2f);
         track.At(10d)!.Value.BoneControllers[0].ShouldBe(0.6f);
@@ -75,8 +75,10 @@ public sealed class LayerControllerReviewConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
         track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] });
-        track.Add(5, new ScenePose { X = 1f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 5, 0, true, new AnimationSent(1, 0), false);
-        track.Add(10, new ScenePose { X = 2f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 10, 10, true, new AnimationSent(carried ? 1 : 0, 0), false);
+        track.Add(5, new ScenePose { X = 1f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 5, 0, 0, new AnimationSent(1, 0), false);
+        track.Add(
+            10, new ScenePose { X = 2f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 10, 10, 10,
+            new AnimationSent(carried ? 1 : 0, 0) { AnimationTime = true }, false);
 
         track.At(5d + Delay)!.Value.BoneControllers[0].ShouldBe(expected, 1e-6f);
     }
@@ -89,10 +91,10 @@ public sealed class LayerControllerReviewConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
         track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)));
-        track.Add(5, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 5, 0, true, LayerSent(0, Weight), false);
+        track.Add(5, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 5, 0, 0, LayerSent(0, Weight), false);
         track.Add(
-            10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 10, 10, true,
-            carried ? LayerSent(0, Weight) : default, false);
+            10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 10, 10, 10,
+            (carried ? LayerSent(0, Weight) : default) with { AnimationTime = true }, false);
 
         track.At(5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(expected, 1e-6f);
     }

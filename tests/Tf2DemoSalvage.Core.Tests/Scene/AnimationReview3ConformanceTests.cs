@@ -24,6 +24,147 @@ public sealed class AnimationReview3ConformanceTests
 {
     private const double Interval = ScenePropTrack.Tf2TickInterval;
 
+    private static readonly int Delay = ScenePropTrack.DelayTicksFor(Interval);
+
+    /// <summary>
+    /// **A predicted entity's variables are out of the var map, so nothing restores them** (item 1, Fable): pose 0.2 at 0,
+    /// 0.6 carried at 10, and at 20 an update carrying nothing. `Interp_RestoreToLastNetworked` walks only the map
+    /// (<c>c_baseentity.cpp:816-835</c>), so the live 0.6 persists and draws. Restored from the last networked value — the
+    /// reset's 0.2 — the old model drew 0.2.
+    /// </summary>
+    [Test]
+    public void At_APredictedEntityUpdatedWithNothing_KeepsItsLiveValue()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/w_models/w_rocketlauncher.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: true);
+        track.ResetLatched(0);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable: true);
+        track.Add(20, new ScenePose { X = 2f, PoseParameters = [0.6f] }, 20, 20, 20, default, predictable: true);
+
+        track.At(20d)!.Value.PoseParameters[0].ShouldBe(0.6f);
+    }
+
+    /// <summary>
+    /// **A POV recorder's weapon, made predictable by the update that created it** (item 1, Sonnet): created at 0 with the
+    /// cycle 0.2, then `SetPredictable` (`CheckInitPredictable` at the end of that `PostDataUpdate`). 0.6 carried at 10 draws
+    /// at 10 — no history writes it — and 20 omits the cycle and keeps 0.6. Each value is the live one at its arrival.
+    /// </summary>
+    [Test]
+    public void At_AWeaponPredictedFromItsCreation_DrawsEachUpdatesLiveCycle()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/w_models/w_rocketlauncher.mdl");
+        AnimationSent cycle = new(0, UInt128.Zero) { Cycle = true, AnimationTime = true };
+
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.SetPredictable(true);
+        track.Add(10, new ScenePose { X = 1f, Cycle = 0.6f }, 10, 10, 10, cycle, predictable: true);
+        track.Add(20, new ScenePose { X = 2f, Cycle = 0.6f }, 20, 20, 20, default, predictable: true);
+
+        track.At(9d)!.Value.Cycle.ShouldBe(0.2f);
+        track.At(10d)!.Value.Cycle.ShouldBe(0.6f);
+        track.At(20d)!.Value.Cycle.ShouldBe(0.6f);
+    }
+
+    /// <summary>
+    /// **Removed mid-interpolation, the live value draws at once**: 0.2 @0 and 0.6 @10 latched, the second update making
+    /// the weapon predicted. The engine's `RemoveVar` takes `m_iv_flPoseParameter` out of the list `Interp_Interpolate`
+    /// walks, so from 10 the live 0.6 stands, where the history would still be blending 0.2 → 0.6 until `10 + Delay`.
+    /// </summary>
+    [Test]
+    public void At_AnEntityPredictedWhileInterpolating_DrawsTheLiveValueFromThatUpdate()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/w_models/w_rocketlauncher.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable: false);
+        track.SetPredictable(true);
+
+        track.At(9d)!.Value.PoseParameters[0].ShouldNotBe(0.6f);
+        track.At(12d)!.Value.PoseParameters[0].ShouldBe(0.6f);
+    }
+
+    /// <summary>
+    /// **Per parameter** (item 1, the cavecrew reviewer): pose [0.2, 0.3] predicted, 10 carries parameter 0 as 0.6, 20
+    /// carries parameter 1 as 0.9 — the live array is [0.6, 0.9]. A restore before 20 put parameter 0 back to 0.2.
+    /// </summary>
+    [Test]
+    public void At_APredictedEntitysPoseUpdatedOneParameterAtATime_KeepsEachLiveParameter()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/w_models/w_rocketlauncher.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f, 0.3f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.SetPredictable(true);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f, 0.3f] }, 10, 10, 10, PoseSent(0), predictable: true);
+        track.Add(20, new ScenePose { X = 2f, PoseParameters = [0.6f, 0.9f] }, 20, 20, 20, PoseSent(1), predictable: true);
+
+        track.At(20d)!.Value.PoseParameters.ShouldBe([0.6f, 0.9f]);
+    }
+
+    /// <summary>
+    /// **Prediction ending puts the variables back** (item 1): `ShutdownPredictable` → `AddVar`, with the histories and
+    /// the last networked value they had before — the reset's 0.2 @0. At 40 a new time carries 0.8: restored from 0.2,
+    /// written 0.8, latched, and interpolated from the reset toward it — `0.2 + 0.6 × (40 − Delay) / 40` at 40. Still
+    /// removed, the live 0.8 would draw.
+    /// </summary>
+    [Test]
+    public void At_APredictionThatEnded_InterpolatesFromTheHistoryItKept()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/w_models/w_rocketlauncher.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.SetPredictable(true);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable: true);
+        track.Add(30, new ScenePose { X = 3f, PoseParameters = [0.6f] }, 30, 30, 30, default, predictable: true);
+        track.SetPredictable(false);
+        track.Add(40, new ScenePose { X = 4f, PoseParameters = [0.8f] }, 40, 40, 40, PoseSent(0), predictable: false);
+
+        track.At(40d)!.Value.PoseParameters[0].ShouldBe(0.2f + (0.6f * (40 - Delay) / 40f), 1e-6f);
+    }
+
+    /// <summary>
+    /// **An unchanged latch leaves a settled variable drawing its live value** (item 2, Fable): 0.2 @0, 0.6 @10 — settled
+    /// on the frame whose target reaches 10 — and 0.6 latched again @25, which `NoteChanged` finds equal and arms nothing
+    /// (`interpolatedvar.h:633-639`). At 26 the engine draws the live 0.6; sampling the history bent a spline from 0.2
+    /// through the two 0.6s, about 0.67.
+    /// </summary>
+    [Test]
+    public void At_AnUnchangedLatchOnASettledVariable_DrawsTheHead()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] });
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] });
+        track.Add(25, new ScenePose { X = 2f, PoseParameters = [0.6f] });
+
+        track.At(26d)!.Value.PoseParameters[0].ShouldBe(0.6f);
+    }
+
+    /// <summary>
+    /// **The latch compares `m_flAnimTime` as the wire holds it, and only a carried one can change** (item 6, Fable): the
+    /// time held at network tick 4990 while the packet's demo-to-network offset moves, so its demo-axis stamp goes 990 →
+    /// 991. Not carried, or carried equal (a re-entry re-sends it), nothing latches; the control carries a new time.
+    /// </summary>
+    [TestCase(false, 4990, false)]
+    [TestCase(false, 4991, false)]
+    [TestCase(true, 4990, false)]
+    [TestCase(true, 4991, true)]
+    public void Add_AnAnimationTimeWhoseDemoStampDrifts_LatchesOnlyWhenTheWiresChanged(bool carried, int wire, bool latches)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(1000, new ScenePose { PoseParameters = [0.2f] }, 1000, 990, 4990, AnimationSent.Everything, predictable: false);
+
+        AnimationLatch latch = track.Add(
+            1002, new ScenePose { X = 1f, PoseParameters = [0.2f] }, 1002, 991, wire,
+            new AnimationSent(0, UInt128.Zero) { AnimationTime = carried }, predictable: false);
+
+        latch.ShouldBe(new AnimationLatch(latches, carried));
+    }
+
     /// <summary>
     /// **The guard runs for whichever pair a frame brackets, after a delay rise too** (item 4, the cavecrew reviewer):
     /// sequence 3 @100 and 4 @104, the 4 arriving at 112 under a one-tick delay — every frame from its arrival aims past
@@ -104,6 +245,9 @@ public sealed class AnimationReview3ConformanceTests
             return server;
         }
     }
+
+    private static AnimationSent PoseSent(int element) =>
+        new(0, UInt128.Zero) { PoseParameters = 1 << element, AnimationTime = true };
 
     internal static ScenePose Layered(params SceneAnimationLayer[] elements) =>
         new() { LayerElements = elements, Layers = SceneAnimationLayers.Accumulated(elements) };

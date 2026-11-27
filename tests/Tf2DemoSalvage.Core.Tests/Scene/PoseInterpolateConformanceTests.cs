@@ -46,13 +46,19 @@ public sealed class PoseInterpolateConformanceTests
         track.At(20d + Delay)!.Value.PoseParameters[0].ShouldBe(1f);
     }
 
-    /// <summary>The control for the one above: two DISTINCT entries both at 1.0 are a pair, and a pair lerps to 0.</summary>
+    /// <summary>
+    /// The control for the one above: two DISTINCT entries both at 1.0 are a pair, and a pair lerps to 0 — while the
+    /// variable is still interpolating. Four ticks apart, the second arrives before any frame's target reaches the first,
+    /// so the frame aiming at 1 brackets (0, 4). **Ten apart it would not** (B876 review 3): the variable settles on the
+    /// first entry at frame `Delay`, the equal latch at 10 arms nothing (`interpolatedvar.h:633-639`), and the live 1.0
+    /// draws — this test's earlier spacing, which drew 0.
+    /// </summary>
     [Test]
     public void At_ALoopingParameterAtOneInTwoEntries_DrawsZero()
     {
-        ScenePropTrack track = Track([true], (0, [1.0f]), (10, [1.0f]));
+        ScenePropTrack track = Track([true], (0, [1.0f]), (4, [1.0f]));
 
-        track.At(5d + Delay)!.Value.PoseParameters[0].ShouldBe(0f);
+        track.At(1d + Delay)!.Value.PoseParameters[0].ShouldBe(0f);
     }
 
     /// <summary>

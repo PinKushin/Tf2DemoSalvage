@@ -2,6 +2,11 @@ using System;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
+/// <summary>What one update's animation latch gate decided (B876 review 3, B243): the values it used, not recomputed.</summary>
+/// <param name="Latched">Whether `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` ran.</param>
+/// <param name="Carried">The gate's carried term: the update carried `m_flAnimTime` and the entity has stated one.</param>
+public readonly record struct AnimationLatch(bool Latched, bool Carried);
+
 /// <summary>Which animation-latched fields one update's unpack wrote (B876 reviews 1-2, B885).</summary>
 /// <param name="Controllers">Bit <c>i</c>: element <c>i</c> of <c>m_flEncodedController</c> was carried.</param>
 /// <param name="Layers">Bit <c>element × 5 + field</c>: that field of that <c>m_AnimOverlay</c> element was carried, the

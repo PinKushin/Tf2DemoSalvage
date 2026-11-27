@@ -34,9 +34,12 @@ public sealed class ScenePropTrackAtBitIdentityTests
     /// review 2** (2026-11-27): an update whose animation time did not change writes the cycle live, and once `m_iv_flCycle`
     /// has settled that live value draws (`c_baseentity.cpp:879-887`, `:2164-2167`) — the seeded tracks repeat an animation
     /// time a third of the time while the cycle moves. Control: with the live draw's writes replaced by an empty set the
-    /// hash returned to 0x79C29EBB5B7DF5C.
+    /// hash returned to 0x79C29EBB5B7DF5C. **Re-recorded for B876 review 3** (2026-11-27): a latch that changed nothing
+    /// arms nothing (`interpolatedvar.h:633-639`), so once the cycle has settled such a latch's value — the history's head —
+    /// draws live as an unlatched write's does, where the history was sampled. Control: with a latch's marker made never to
+    /// draw live again the hash returned to 0x218063165807FBC5.
     /// </remarks>
-    private const ulong ExpectedWindowsX64 = 0x218063165807FBC5UL;
+    private const ulong ExpectedWindowsX64 = 0x2BB5C52B0DDD663FUL;
 
 
     [Test]

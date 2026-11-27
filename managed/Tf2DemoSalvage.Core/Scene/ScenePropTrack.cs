@@ -1347,32 +1347,59 @@ public sealed class ScenePropTrack
             return null;
         }
 
-        /// <summary>The live value an update left when it differs from the history's newest entry, else null.</summary>
-        public float[]? LiveAt(int update)
+        /// <summary>
+        /// Notes the var-map removal of a predicted entity's variable (review 3): its live value from here persists across
+        /// updates, so it is stored whole — a latch's marker would leave it to a history nothing reads while removed.
+        /// </summary>
+        /// <param name="at">The arrival of the update that made the entity predictable.</param>
+        /// <param name="live">The live value then.</param>
+        public void Removed(int at, ReadOnlySpan<float> live)
         {
-            for (int index = _writes.Count - 1; index >= 0; index--)
+            Remember(live);
+
+            if (_writes.Count > 0 && _writes[^1].From == at)
             {
-                if (_writes[index].From <= update)
-                {
-                    return _writes[index].Live;
-                }
+                _writes[^1] = (at, live.ToArray());
+                return;
             }
 
-            return null;
+            _writes.Add((at, live.ToArray()));
         }
 
-        /// <summary>The first unlatched write after a tick, or null (a wake for <see cref="Motion"/>).</summary>
-        public int? WriteAfter(int now)
+        /// <summary>Whether any update at or before a tick noted a live value: a latch's marker counts (review 3).</summary>
+        public bool NotedBy(int update) => IndexAtOrBefore(update) >= 0;
+
+        /// <summary>The live value an update left when it differs from the history's newest entry, else null.</summary>
+        public float[]? LiveAt(int update) => IndexAtOrBefore(update) is var index and >= 0 ? _writes[index].Live : null;
+
+        /// <summary>The first record after a tick, or null (a wake for <see cref="Motion"/>; a latch's is an arrival anyway).</summary>
+        /// <remarks>A binary search (review 3): the records ascend by arrival, and this ran from the first per track per wake.</remarks>
+        public int? WriteAfter(int now) =>
+            IndexAtOrBefore(now) + 1 is var next && next < _writes.Count ? _writes[next].From : null;
+
+        /// <summary>The newest record at or before a tick, or −1.</summary>
+        private int IndexAtOrBefore(int tick)
         {
-            for (int index = 0; index < _writes.Count; index++)
+            int low = 0;
+            int high = _writes.Count - 1;
+            int found = -1;
+
+            while (low <= high)
             {
-                if (_writes[index].From > now)
+                int middle = low + ((high - low) / 2);
+
+                if (_writes[middle].From <= tick)
                 {
-                    return _writes[index].From;
+                    found = middle;
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle - 1;
                 }
             }
 
-            return null;
+            return found;
         }
 
         /// <summary>Drops what no question at or after a cut can reach: everything but the last before it.</summary>
@@ -2567,26 +2594,36 @@ public sealed class ScenePropTrack
     /// an entity can move without re-stamping its animation and animate without moving.
     /// </remarks>
     public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt) =>
-        Add(tick, pose, appliedAt, animationAppliedAt, animationTimeStated: true, AnimationSent.Everything, predictable: false);
+        Add(tick, pose, appliedAt, animationAppliedAt, animationTime: animationAppliedAt, AnimationSent.Everything, predictable: false);
 
-    /// <summary>Records a pose as the build reads it from the wire: which animation fields it carried, and whether it stated a time.</summary>
+    /// <summary>Records a pose as the build reads it from the wire: which animation fields it carried, and the animation time.</summary>
     /// <param name="tick">When the demo stated it — the packet's own tick.</param>
     /// <param name="pose">The pose.</param>
     /// <param name="appliedAt">When the entity said its POSITION applied, on the demo's axis.</param>
     /// <param name="animationAppliedAt">When it said its ANIMATION applied; the packet tick when it says nothing.</param>
-    /// <param name="animationTimeStated">Whether the entity has stated an animation time at all (B876 review 1).</param>
+    /// <param name="animationTime">
+    /// `m_flAnimTime` as the client holds it after the unpack, on the network's own tick axis — the value the engine's
+    /// `animTimeChanged` compares — or null while the entity has stated none (B876 review 1; review 3).
+    /// </param>
     /// <param name="sent">Which animation fields the update carried (B876 reviews 1-2, B885).</param>
     /// <param name="predictable">Whether the client predicts the entity at this update — `GetPredictable()` (review 2).</param>
-    /// <returns>Whether the update latched the animation variables: the value the gate used, for a measurement (B243).</returns>
+    /// <returns>What the gate decided, and the carried term it used: for a measurement (B243, review 3).</returns>
     /// <remarks>
     /// **One latch for the four animation variables, as the engine has one call** (review 2):
     /// `if ( !bPredictable &amp;&amp; !IsClientCreated() ) { if ( animTimeChanged ) OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR ); }`
     /// (<c>c_baseentity.cpp:2570</c>, <c>:2579-2587</c>), which latches the cycle, the pose parameters, the controllers and
     /// every layer together. An entity that states no time never latches them, whatever the packet tick, and a predicted one
     /// never does at all. Until review 2 the cycle and the pose parameters latched on the packet tick instead (B876 review 2).
+    ///
+    /// **`animTimeChanged` is `m_flAnimTime != m_flOldAnimTime`** (<c>:2570</c>), the old saved in `PreDataUpdate`
+    /// (<c>:2185</c>), so it can change only when the update carried the time and its receive proxy ran (review 3, item 6):
+    /// compared on the network's axis, where the demo-axis changetime drifts with the packet's offset. **A client-side-animated
+    /// entity's client writes `m_flAnimTime = curtime` every frame it advances** (`StudioFrameAdvance`,
+    /// <c>c_baseanimating.cpp:5353</c>, <c>:5525</c>), so a carried time differs from what the client holds: it latches on
+    /// any carried time (review 3, item 8, the cavecrew reviewer).
     /// </remarks>
-    public bool Add(
-        int tick, ScenePose pose, int appliedAt, int animationAppliedAt, bool animationTimeStated, AnimationSent sent, bool predictable)
+    public AnimationLatch Add(
+        int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? animationTime, AnimationSent sent, bool predictable)
     {
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
@@ -2606,6 +2643,13 @@ public sealed class ScenePropTrack
         // held, whose fields are all the state's.
         sent = created ? AnimationSent.Everything : sent;
 
+        // A predicted entity's animation variables are already out of the var map before this update (review 3): normally
+        // `SetPredictable` said so after the update before; a caller that only passes the flag removes them here.
+        if (predictable)
+        {
+            Predict(predictable: true, arrived);
+        }
+
         ReceiveControllers(pose.BoneControllers, created, sent);
         ReceiveLayers(pose.LayerElements, arrived, created, sent);
         ReceiveAnimation(pose, created, sent);
@@ -2618,12 +2662,29 @@ public sealed class ScenePropTrack
             _cycleWrites.Armed(arrived);
         }
 
-        // `animTimeChanged` (`c_baseentity.cpp:2570`) under `!bPredictable` (`:2579`): the one animation latch (review 2).
-        bool animationTimeChanged = !predictable && animationTimeStated && _statedAnimationTime != animationAppliedAt;
+        // **`m_bClientSideAnimation` flipping re-adds `m_iv_flCycle` armed** (review 3): `PostDataUpdate`'s
+        // `Add`/`RemoveFromClientSideAnimationList` (`c_baseanimating.cpp:4690-4697`) call `UpdateRelevantInterpolatedVars`
+        // (`:6326`, `:6362`), whose `AddVar` of the cycle with a changed `EXCLUDE_AUTO_INTERPOLATE` removes and re-adds it
+        // (`c_baseentity.cpp:6378-6382`); the controllers and pose parameters are already there and stay as they are.
+        bool clientSide = ClientSideAnimated;
 
-        if (animationTimeStated)
+        if (!created && clientSide != _clientSideAnimated && !Removed)
         {
-            _statedAnimationTime = animationAppliedAt;
+            _cycleWrites.Armed(arrived);
+        }
+
+        // `animTimeChanged` (`c_baseentity.cpp:2570`) under `!bPredictable` (`:2579`): the one animation latch (review 2),
+        // only on a carried time (review 3), compared on the wire's axis; any carried time for a client-side-animated entity
+        // the frames before have re-stamped.
+        bool carried = sent.AnimationTime && animationTime is not null;
+        bool animationTimeChanged = !predictable && carried &&
+            ((_clientSideAnimated && !created) || _statedAnimationTime != animationTime);
+
+        _clientSideAnimated = clientSide;
+
+        if (animationTime is { } stated)
+        {
+            _statedAnimationTime = stated;
         }
 
         if (previous is { } same && same.Parity == pose.NewSequenceParity && arrived == same.Last)
@@ -2696,6 +2757,13 @@ public sealed class ScenePropTrack
         else
         {
             NoteUnlatched(arrived);
+
+            // **`OnStoreLastNetworkedValue`** for a predicted entity (`c_baseentity.cpp:2593-2597`, `:2768-2797`): every
+            // var-map entry's last networked value becomes the live one — the layers, which prediction leaves in the map.
+            if (predictable)
+            {
+                StoreLayersNetworked();
+            }
         }
 
         _lastReceived = received;
@@ -2716,7 +2784,7 @@ public sealed class ScenePropTrack
             // reason for ten seconds, and then, on the way back, sinking below its own frame into
             // the floor.
             _heldUntil[^1] = appliedAt;
-            return animationTimeChanged;
+            return new AnimationLatch(animationTimeChanged, carried);
         }
 
         _keyframes.Add(tick, pose);
@@ -2725,7 +2793,22 @@ public sealed class ScenePropTrack
         _appliedAt.Add(appliedAt);
         _animationAppliedAt.Add(animationAppliedAt);
 
-        return animationTimeChanged;
+        return new AnimationLatch(animationTimeChanged, carried);
+    }
+
+    /// <summary>`m_bClientSideAnimation` as the last update left it, for the flip's re-arm and the latch (review 3).</summary>
+    private bool _clientSideAnimated;
+
+    /// <summary>Every live layer element's last networked value becomes its live value (`NoteLastNetworkedValue`).</summary>
+    private void StoreLayersNetworked()
+    {
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (CurrentLife(element) is { } life)
+            {
+                life.Live.CopyTo(life.Networked, 0);
+            }
+        }
     }
 
     /// <summary>A pose-parameter entry: the stated values, cut at the history's width, without trailing +0s.</summary>
@@ -2835,6 +2918,16 @@ public sealed class ScenePropTrack
         _controllerWrites.DropBefore(cut);
         _poseWrites.DropBefore(cut);
         _cycleWrites.DropBefore(cut);
+
+        // The var-map state in force at the cut is the last change before it (review 3).
+        int removalsBefore = 0;
+
+        while (removalsBefore + 1 < _removals.Count && _removals[removalsBefore + 1].At <= cut)
+        {
+            removalsBefore++;
+        }
+
+        _removals.RemoveRange(0, removalsBefore);
 
         // A layer watcher removed before the cut answers nothing from it on (B876). No lambda and no empty list per slot
         // (review 1): this runs before every checkpoint for every track.
@@ -3376,8 +3469,8 @@ public sealed class ScenePropTrack
         if (!FactsAt(tick).ClientSideAnimated)
         {
             cycle = LiveDrawn(_animation, _cycleWrites, _animation.Bracket(animationTarget, now), now, schedule, CycleVariable)
-                is { } liveCycle
-                ? liveCycle[0]
+                is { } cycleUpdate
+                ? LiveValues(_animation, _cycleWrites, cycleUpdate)[0]
                 : InterpolateCycle(animationPrevious, animationFrom, animationTo, animationFraction, cycleLoops);
         }
 
@@ -3561,8 +3654,9 @@ public sealed class ScenePropTrack
             // one `CInterpolatedVar`, and asking the cycle's pair for them was the merge B382 undoes.
             // The live value once `m_iv_flPoseParameter` has stopped interpolating (B876 review 2, `LiveValue`).
             PoseParameters = from.PoseParameters.Count > 0 &&
-                LiveDrawn(_poseParameters, _poseWrites, posePair, now, schedule, WholeVariable) is { } livePose
-                ? _drawnPose.Merge(livePose, from.PoseParameters)
+                LiveDrawn(_poseParameters, _poseWrites, posePair, now, schedule, WholeVariable) is { } poseUpdate
+                ? _drawnPose.Merge(
+                    poseUpdate, LiveValues(_poseParameters, _poseWrites, poseUpdate), _poseParameters.Width, from.PoseParameters)
                 : ArrayBetween(
                     _poseParameters,
                     PoseParameterLoops,
@@ -4275,7 +4369,26 @@ public sealed class ScenePropTrack
 
         // **Every variable from the client's own value, `m_pValue`** (B876, B876 review 2): `Reset` makes it the last networked
         // value (`interpolatedvar.h:750`); for the controllers it carries `OnNewModel`'s overwrite. `Reset` does not arm a
-        // variable (`m_bNeedsToInterpolate` is untouched, review 2).
+        // variable (`m_bNeedsToInterpolate` is untouched, review 2). `Interp_Reset` walks the var map, so a predicted
+        // entity's removed variables are not reset (review 3); the layers are.
+        if (!Removed)
+        {
+            ResetAnimationVariables(at);
+        }
+
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (CurrentLife(element) is { } life)
+            {
+                life.History.Reset(at, life.Live);
+                life.Live.CopyTo(life.Networked, 0);
+            }
+        }
+    }
+
+    /// <summary>`ResetLatched`'s reset of the cycle, pose parameters and controllers.</summary>
+    private void ResetAnimationVariables(int at)
+    {
         _animation.Reset(at, _cycleLive);
         _cycleNetworked = _cycleLive[0];
 
@@ -4288,15 +4401,6 @@ public sealed class ScenePropTrack
 
         _controllers.Reset(at, controllers);
         controllers.CopyTo(_controllerNetworked);
-
-        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
-        {
-            if (CurrentLife(element) is { } life)
-            {
-                life.History.Reset(at, life.Live);
-                life.Live.CopyTo(life.Networked, 0);
-            }
-        }
     }
 
     /// <summary>Restarts the animating histories, as a new sequence does in the engine (B383).</summary>
@@ -4347,7 +4451,8 @@ public sealed class ScenePropTrack
     /// </remarks>
     private void ReceiveControllers(IReadOnlyList<float> stated, bool created, AnimationSent sent)
     {
-        if (!created)
+        // Out of the var map, nothing restores it (review 3, `SetPredictable`).
+        if (!created && !Removed)
         {
             _controllerNetworked.AsSpan(0, _controllers.Width).CopyTo(_controllerLive);
         }
@@ -4375,7 +4480,8 @@ public sealed class ScenePropTrack
     /// <param name="sent">Which fields the update carried.</param>
     private void ReceiveAnimation(ScenePose pose, bool created, AnimationSent sent)
     {
-        if (!created)
+        // Out of the var map, nothing restores them (review 3, `SetPredictable`).
+        if (!created && !Removed)
         {
             _cycleLive[0] = _cycleNetworked;
             _poseNetworked.AsSpan(0, _poseParameters.Width).CopyTo(_poseLive);
@@ -4478,6 +4584,86 @@ public sealed class ScenePropTrack
 
         live.CopyTo(_controllerNetworked);
     }
+
+    /// <summary>
+    /// The arrivals at which the cycle, pose parameters and controllers left the var map (true) or came back (false),
+    /// ascending (review 3).
+    /// </summary>
+    private readonly List<(int At, bool Removed)> _removals = [];
+
+    /// <summary>Whether the animation variables are out of the var map now: the last <see cref="SetPredictable"/>'s.</summary>
+    private bool Removed => _removals.Count > 0 && _removals[^1].Removed;
+
+    /// <summary>Whether the animation variables were out of the var map at a tick (review 3).</summary>
+    private bool RemovedAt(int now)
+    {
+        for (int index = _removals.Count - 1; index >= 0; index--)
+        {
+            if (_removals[index].At <= now)
+            {
+                return _removals[index].Removed;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::SetPredictable` → `UpdateRelevantInterpolatedVars` (review 3, item 1), after the update the build
+    /// last added: what `CheckInitPredictable` (<c>c_baseentity.cpp:2622</c>) and a TF weapon's `ShutdownPredictable`
+    /// (<c>tf_weaponbase.cpp:3509-3512</c>) left `GetPredictable()`.
+    /// </summary>
+    /// <param name="predictable">Whether the entity is predicted after the update.</param>
+    /// <remarks>
+    /// **Predicted, the cycle, pose parameters and controllers leave the var map** (`RemoveBaseAnimatingInterpolatedVars`,
+    /// <c>c_baseanimating.cpp:898-912</c>): nothing restores them before an update (`Interp_RestoreToLastNetworked` walks the
+    /// map, <c>c_baseentity.cpp:816-835</c>), nothing resets or interpolates them, and the latch never runs for a predicted
+    /// entity (<c>:2579</c>) — so the live value persists across updates and draws. **No longer predicted, they come back**
+    /// through `AddVar` (<c>:6370-6417</c>), armed (`m_bNeedsToInterpolate = true`), with the histories and the last
+    /// networked values they had. The layers are never removed: their watchers are not in that list.
+    /// </remarks>
+    internal void SetPredictable(bool predictable)
+    {
+        // The engine's `SetPredictable` is reached only through these two (review 3); an unchanged state is no call.
+        if (_updates.Count > 0)
+        {
+            Predict(predictable, _updates[^1].Last);
+        }
+    }
+
+    /// <summary><see cref="SetPredictable"/> at an arrival.</summary>
+    private void Predict(bool predictable, int at)
+    {
+        if (predictable == Removed)
+        {
+            return;
+        }
+
+        _removals.Add((at, predictable));
+
+        if (predictable)
+        {
+            _cycleWrites.Removed(at, _cycleLive.AsSpan(0, 1));
+            _poseWrites.Removed(at, _poseLive.AsSpan(0, _poseParameters.Width));
+            _controllerWrites.Removed(at, _controllerLive.AsSpan(0, _controllers.Width));
+            return;
+        }
+
+        _cycleWrites.Armed(at);
+        _poseWrites.Armed(at);
+        _controllerWrites.Armed(at);
+    }
+
+    /// <summary>
+    /// `GetPredictable()` from the owner this track holds: a TF weapon is predicted while the local player owns it
+    /// (`CTFWeaponBase::ShouldPredict`, `tf_weaponbase.cpp:3433-3441`) and `cl_predict` is on (`CheckInitPredictable`,
+    /// `c_baseentity.cpp:2674-2713`). Asked before an update's owner is taken, for its latch, and after, for the var map
+    /// (B876 reviews 2-3).
+    /// </summary>
+    /// <param name="clientPredicts">Whether the recording's client predicts at all.</param>
+    /// <param name="recorderSlot">The recorder's player slot, or null for none.</param>
+    internal bool PredictedFor(bool clientPredicts, int? recorderSlot) =>
+        PredictsForItsOwner && clientPredicts && recorderSlot is { } slot && OwnedBy == slot + 1;
 
     /// <summary>The live values an update left that latched none of them (B876 reviews 1-2, B876 review 2).</summary>
     private void NoteUnlatched(int arrived)
@@ -4649,10 +4835,11 @@ public sealed class ScenePropTrack
         int now = (int)Math.Floor(tick);
         Bracketing? pair = _controllers.Bracket(target, now);
 
-        if (LiveDrawn(_controllers, _controllerWrites, pair, now, schedule, WholeVariable) is { } live)
+        if (LiveDrawn(_controllers, _controllerWrites, pair, now, schedule, WholeVariable) is { } update)
         {
-            // Merged once per stored write, not per frame (review 2): the model's width from the live value, the rest stated.
-            return _drawnControllers.Merge(live, stated);
+            // Merged once per update drawn, not per frame (review 2): the model's width from the live value, the rest stated.
+            return _drawnControllers.Merge(
+                update, LiveValues(_controllers, _controllerWrites, update), _controllers.Width, stated);
         }
 
         return ArrayBetween(_controllers, _controllerLoops, stated, pair, Fraction(_controllers, pair, target), floor);
@@ -4665,30 +4852,45 @@ public sealed class ScenePropTrack
     /// <param name="now">The tick being played.</param>
     /// <param name="schedule">The schedule, whose frame-by-frame targets decide when the variable settled.</param>
     /// <param name="variable">The history's components that are this variable.</param>
-    /// <returns>The newest update's live value, when the interpolation has stopped writing and that update came after.</returns>
+    /// <returns>
+    /// The arrival of the newest update, whose live value (<see cref="LiveValues"/>) draws, when the interpolation is not
+    /// writing the variable and that update came after it stopped; else null.
+    /// </returns>
     /// <remarks>
     /// **An empty history never writes** (`if (!GetInterpolationInfo( … )) return`, <c>interpolatedvar.h:973-974</c>), so
     /// the live value draws from the first update. Otherwise the variable is interpolated from its latest arming
     /// (<see cref="LiveValue"/>) until the first frame that finds no more changes — each frame under its own schedule, as
     /// <see cref="SettleFrame"/> walks and memoizes them — and that frame writes the history's value once more; an update
-    /// arriving after it is drawn live until the next arming. **Cheap for a variable that latches every update**: a latch
-    /// stores no live value, so the walk runs only after an unlatched write that differed.
+    /// arriving after it is drawn live until the next arming. **Latched or not** (review 3, Fable): a latch that changed
+    /// nothing arms nothing (`interpolatedvar.h:633-639`, `c_baseentity.cpp:2828-2829`), so its value — the history's head —
+    /// draws as an unlatched write's does, where sampling the history bent a spline through an older entry (B864's case).
+    /// **A predicted entity's** cycle, pose parameters and controllers are out of the var map altogether
+    /// (`RemoveBaseAnimatingInterpolatedVars`, <c>c_baseanimating.cpp:898-912</c>): the live value draws, from the update
+    /// that made it predictable (<see cref="SetPredictable"/>). The layers stay in the map.
     /// </remarks>
-    private float[]? LiveDrawn(
-        InterpolatedHistory history, LiveValue writes, Bracketing? pair, int now, InterpolationSchedule schedule, HistoryVariable variable)
+    /// <param name="removable">Whether the variable is one prediction removes from the var map (not a layer).</param>
+    private int? LiveDrawn(
+        InterpolatedHistory history, LiveValue writes, Bracketing? pair, int now, InterpolationSchedule schedule, HistoryVariable variable,
+        bool removable = true)
     {
-        if (NewestUpdateAtOrBefore(now) is not { } update || writes.LiveAt(update) is not { } live)
+        // A latch's value is its history entry; before a trim's cut that entry may be gone, and nothing asked there is drawn.
+        if (NewestUpdateAtOrBefore(now) is not { } update || !writes.NotedBy(update) ||
+            (writes.LiveAt(update) is null && history.NewestReceivedBy(update) < 0))
         {
             return null;
         }
 
-        if (pair is null || writes.ArmedBy(now) is not { } armed)
+        if ((removable && RemovedAt(now)) || pair is null || writes.ArmedBy(now) is not { } armed)
         {
-            return live;
+            return update;
         }
 
-        return SettleFrame(history, armed, now, schedule, variable) is { } settled && update > settled ? live : null;
+        return SettleFrame(history, armed, now, schedule, variable) is { } settled && update > settled ? update : null;
     }
+
+    /// <summary>The live value an update left: its stored write, or a latch's entry — the history's newest by then (review 3).</summary>
+    private static ReadOnlySpan<float> LiveValues(InterpolatedHistory history, LiveValue writes, int update) =>
+        writes.LiveAt(update) is { } live ? live : history.ValuesAt(history.NewestReceivedBy(update));
 
     /// <summary>The controllers a live value draws, merged into the stated list once per stored write (review 2).</summary>
     private readonly MergedArray _drawnControllers = new();
@@ -4705,30 +4907,46 @@ public sealed class ScenePropTrack
     /// every pose reading it reads, none writes, so the aliasing is safe while that holds. Swapped as one reference, so a
     /// sampler on another thread sees either the old pair or the new.
     /// </remarks>
+    /// <remarks>
+    /// **Keyed on the update whose live value it is** (review 3): one variable's live value at one update is fixed once the
+    /// track is built, and a latch's comes from the history as a span, not an array to compare by reference.
+    /// </remarks>
     private sealed class MergedArray
     {
         private Entry? _last;
 
-        public float[] Merge(float[] live, IReadOnlyList<float> stated)
+        /// <param name="update">The arrival whose live value this is.</param>
+        /// <param name="live">That value; a stored entry may stop short of the width, and reads +0 past its end (B870).</param>
+        /// <param name="width">The history's width: elements past it keep what the wire stated.</param>
+        /// <param name="stated">The stated list.</param>
+        public IReadOnlyList<float> Merge(int update, ReadOnlySpan<float> live, int width, IReadOnlyList<float> stated)
         {
-            if (_last is { } last && ReferenceEquals(last.Live, live) && ReferenceEquals(last.Stated, stated))
+            if (_last is { } last && last.Update == update && last.Width == width && ReferenceEquals(last.Stated, stated))
             {
                 return last.Drawn;
             }
 
             float[] drawn = new float[stated.Count];
+            bool same = true;
 
             for (int index = 0; index < drawn.Length; index++)
             {
-                drawn[index] = index < live.Length ? live[index] : stated[index];
+                float within = index < live.Length ? live[index] : 0f;
+
+                drawn[index] = index < width ? within : stated[index];
+                same &= BitConverter.SingleToInt32Bits(drawn[index]) == BitConverter.SingleToInt32Bits(stated[index]);
             }
 
-            _last = new Entry(live, stated, drawn);
+            // **The stated list itself when bit-equal** (review 3), as `ArrayBetween` returns it: a settled prop now draws
+            // its live value on every frame, and the list it was stated in is what the rest of the pipeline shares (D217).
+            IReadOnlyList<float> answer = same ? stated : drawn;
 
-            return drawn;
+            _last = new Entry(update, width, stated, answer);
+
+            return answer;
         }
 
-        private sealed record Entry(float[] Live, IReadOnlyList<float> Stated, float[] Drawn);
+        private sealed record Entry(int Update, int Width, IReadOnlyList<float> Stated, IReadOnlyList<float> Drawn);
     }
 
     /// <summary>The arrival of the newest update by a tick, or null before any.</summary>
@@ -4836,8 +5054,10 @@ public sealed class ScenePropTrack
 
         // An empty history writes nothing (`if (!GetInterpolationInfo( … )) return`, `interpolatedvar.h:973-974`), and a
         // settled one stops writing: the live value draws (reviews 1-2).
-        if (LiveDrawn(history, life.Writes, bracket, now, schedule, WholeVariable) is { } live)
+        if (LiveDrawn(history, life.Writes, bracket, now, schedule, WholeVariable, removable: false) is { } update)
         {
+            ReadOnlySpan<float> live = LiveValues(history, life.Writes, update);
+
             return Layer(live, live[LayerCycle], live[LayerWeight], element);
         }
 

@@ -79,7 +79,7 @@ public sealed class LayerControllerInterpolationConformanceTests
         track.Add(0, new ScenePose { BoneControllers = [0.9f, 0f, 0f, 0f] });
         track.OnNewModel(Facts(new ModelBoneController(TranslateX, -10f, 10f, 0)), at: 0);
         track.ResetLatched(0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] }, 10, 10, true, sent: default, predictable: false);
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] }, 10, 10, 10, sent: new AnimationSent(0, 0) { AnimationTime = true }, predictable: false);
         track.Add(20, new ScenePose { X = 2f, BoneControllers = [0.3f, 0f, 0f, 0f] });
 
         track.At(5d + Delay)!.Value.BoneControllers[0].ShouldBe(0.5f, 1e-6f);

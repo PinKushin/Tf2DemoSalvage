@@ -72,12 +72,12 @@ public sealed class AnimationLatchConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
-        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, true, AnimationSent.Everything, predictable);
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable);
         track.ResetLatched(0);
 
-        bool latched = track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, true, PoseSent(0), predictable);
+        AnimationLatch latched = track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable);
 
-        latched.ShouldBe(!predictable);
+        latched.Latched.ShouldBe(!predictable);
         track.At(10d)!.Value.PoseParameters[0].ShouldBe(predictable ? 0.6f : 0.2f + (0.4f * (10 - Delay) / 10f), 1e-6f);
     }
 
@@ -92,11 +92,11 @@ public sealed class AnimationLatchConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
-        track.Add(0, new ScenePose { BoneControllers = [0.2f] }, 0, 0, true, AnimationSent.Everything, false);
+        track.Add(0, new ScenePose { BoneControllers = [0.2f] }, 0, 0, 0, AnimationSent.Everything, false);
         track.OnNewModel(Facts(new ModelBoneController(TranslateX, 0f, 1f, 0)), at: 0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f] }, 10, 10, true, new AnimationSent(1, 0), false);
-        track.Add(30, new ScenePose { X = 3f, BoneControllers = [0.9f] }, 30, 10, true, new AnimationSent(1, 0), false);
-        track.Add(40, new ScenePose { X = 4f, BoneControllers = [0.9f] }, 40, 10, true, default, false);
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f] }, 10, 10, 10, new AnimationSent(1, 0) { AnimationTime = true }, false);
+        track.Add(30, new ScenePose { X = 3f, BoneControllers = [0.9f] }, 30, 10, 10, new AnimationSent(1, 0) { AnimationTime = true }, false);
+        track.Add(40, new ScenePose { X = 4f, BoneControllers = [0.9f] }, 40, 10, 10, default, false);
 
         track.At(29d)!.Value.BoneControllers[0].ShouldBe(0.6f);
         track.At(30d)!.Value.BoneControllers[0].ShouldBe(0.9f);
@@ -114,11 +114,11 @@ public sealed class AnimationLatchConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
-        track.Add(0, new ScenePose { BoneControllers = [0.2f] }, 0, 0, true, AnimationSent.Everything, false);
+        track.Add(0, new ScenePose { BoneControllers = [0.2f] }, 0, 0, 0, AnimationSent.Everything, false);
         track.OnNewModel(Facts(new ModelBoneController(TranslateX, 0f, 1f, 0)), at: 0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f] }, 10, 10, true, new AnimationSent(1, 0), false);
-        track.Add(25, new ScenePose { X = 2f, BoneControllers = [0.6f] }, 25, 25, true, new AnimationSent(1, 0), false);
-        track.Add(30, new ScenePose { X = 3f, BoneControllers = [0.9f] }, 30, 25, true, new AnimationSent(1, 0), false);
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f] }, 10, 10, 10, new AnimationSent(1, 0) { AnimationTime = true }, false);
+        track.Add(25, new ScenePose { X = 2f, BoneControllers = [0.6f] }, 25, 25, 25, new AnimationSent(1, 0) { AnimationTime = true }, false);
+        track.Add(30, new ScenePose { X = 3f, BoneControllers = [0.9f] }, 30, 25, 25, new AnimationSent(1, 0) { AnimationTime = true }, false);
 
         track.At(30d)!.Value.BoneControllers[0].ShouldBe(0.9f);
     }
@@ -131,12 +131,12 @@ public sealed class AnimationLatchConformanceTests
     public void At_AnUnchangedCycleLatchBeforeAnUnlatchedWrite_LeavesTheCycleSettled()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
-        AnimationSent cycleSent = new(0, UInt128.Zero) { Cycle = true };
+        AnimationSent cycleSent = new(0, UInt128.Zero) { Cycle = true, AnimationTime = true };
 
-        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, true, AnimationSent.Everything, false);
-        track.Add(10, new ScenePose { X = 1f, Cycle = 0.6f }, 10, 10, true, cycleSent, false);
-        track.Add(25, new ScenePose { X = 2f, Cycle = 0.6f }, 25, 25, true, cycleSent, false);
-        track.Add(30, new ScenePose { X = 3f, Cycle = 0.9f }, 30, 25, true, cycleSent, false);
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, 0, AnimationSent.Everything, false);
+        track.Add(10, new ScenePose { X = 1f, Cycle = 0.6f }, 10, 10, 10, cycleSent, false);
+        track.Add(25, new ScenePose { X = 2f, Cycle = 0.6f }, 25, 25, 25, cycleSent, false);
+        track.Add(30, new ScenePose { X = 3f, Cycle = 0.9f }, 30, 25, 25, cycleSent, false);
 
         track.At(30d)!.Value.Cycle.ShouldBe(0.9f);
     }
@@ -169,7 +169,7 @@ public sealed class AnimationLatchConformanceTests
             (10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, PoseSent(0)));
 
         track.ResetLatched(12);
-        track.Add(14, new ScenePose { X = 2f, PoseParameters = [0.7f] }, 14, 14, false, PoseSent(0), false);
+        track.Add(14, new ScenePose { X = 2f, PoseParameters = [0.7f] }, 14, 14, null, PoseSent(0), false);
 
         track.At(14d)!.Value.PoseParameters[0].ShouldBe(0.7f);
     }
@@ -191,7 +191,7 @@ public sealed class AnimationLatchConformanceTests
 
         ScenePose twenty = grows ? Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) : Layered(first);
 
-        track.Add(20, twenty with { X = 2f }, 20, 20, false, LayerSent(0, Weight), false);
+        track.Add(20, twenty with { X = 2f }, 20, 20, null, LayerSent(0, Weight), false);
 
         track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(expected);
     }
@@ -207,8 +207,8 @@ public sealed class AnimationLatchConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
         SceneAnimationLayer stated = new(0, 3, 0.2f, 0.7f, Element: 0, PrevCycle: 0.1f);
 
-        track.Add(0, Layered(stated), 0, 0, false, AnimationSent.Everything, false);
-        track.Add(10, Layered(stated with { Cycle = 0.5f }) with { X = 1f }, 10, 10, false, LayerSent(0, LayerCycle), false);
+        track.Add(0, Layered(stated), 0, 0, null, AnimationSent.Everything, false);
+        track.Add(10, Layered(stated with { Cycle = 0.5f }) with { X = 1f }, 10, 10, null, LayerSent(0, LayerCycle), false);
 
         DemoTimeline timeline = DemoTimeline.ForTracks([track]);
         List<SceneProp> drawn = [];
@@ -233,10 +233,10 @@ public sealed class AnimationLatchConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
         ScenePose held = new() { X = 1f, PoseParameters = [0.6f] };
 
-        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, false, AnimationSent.Everything, false);
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, null, AnimationSent.Everything, false);
         track.ResetLatched(0);
-        track.Add(10, held, 10, 10, false, PoseSent(0), false);
-        track.Add(20, held, 10, 20, false, default, false);
+        track.Add(10, held, 10, 10, null, PoseSent(0), false);
+        track.Add(20, held, 10, 20, null, default, false);
 
         track.Motion(19d, blend: true, InterpolationSchedule.Tf2Default).NextWake.ShouldBe(20d);
         track.At(20d)!.Value.PoseParameters[0].ShouldBe(0.2f);
@@ -244,7 +244,7 @@ public sealed class AnimationLatchConformanceTests
 
     /// <summary>
     /// **Output level, through the build** (item 7): a synthetic prop stating no animation time, created at 0 with pose
-    /// 0.2, sent 0.6 at 10 and nothing at 20. The build's two arguments decide it: `animationTimeStated` — a constant true
+    /// 0.2, sent 0.6 at 10 and nothing at 20. The build's two arguments decide it: `animationTime` — a constant time
     /// latches every update on the packet tick and draws 10 a delay late — and the decoder's sent list — a constant
     /// "everything" writes the state's 0.6 at 20 where `PreDataUpdate` restored the reset's 0.2.
     /// </summary>
@@ -294,9 +294,9 @@ public sealed class AnimationLatchConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
         SceneAnimationLayer layer = new(0, 3, 0.2f, 0.4f, Element: 0);
 
-        track.Add(0, Layered(layer), 0, 0, true, AnimationSent.Everything, false);
-        track.Add(10, Layered(layer with { Weight = 0.6f }) with { X = 1f }, 10, 10, true, LayerSent(0, Weight), false);
-        track.Add(writtenAt, Layered(layer with { Weight = 0.9f }) with { X = 2f }, writtenAt, 10, true, LayerSent(0, Weight), false);
+        track.Add(0, Layered(layer), 0, 0, 0, AnimationSent.Everything, false);
+        track.Add(10, Layered(layer with { Weight = 0.6f }) with { X = 1f }, 10, 10, 10, LayerSent(0, Weight), false);
+        track.Add(writtenAt, Layered(layer with { Weight = 0.9f }) with { X = 2f }, writtenAt, 10, 10, LayerSent(0, Weight), false);
 
         return track;
     }
@@ -308,7 +308,7 @@ public sealed class AnimationLatchConformanceTests
 
         foreach ((int tick, ScenePose pose, AnimationSent sent) in updates)
         {
-            track.Add(tick, pose, tick, tick, animationTimeStated: false, sent, predictable: false);
+            track.Add(tick, pose, tick, tick, animationTime: null, sent, predictable: false);
 
             if (tick == updates[0].Tick)
             {
@@ -319,10 +319,13 @@ public sealed class AnimationLatchConformanceTests
         return track;
     }
 
-    private static AnimationSent PoseSent(int element) => new(0, UInt128.Zero) { PoseParameters = 1 << element };
+    /// <summary>One pose parameter carried, with the animation time (a time not carried cannot change, review 3).</summary>
+    private static AnimationSent PoseSent(int element) =>
+        new(0, UInt128.Zero) { PoseParameters = 1 << element, AnimationTime = true };
 
+    /// <summary>One layer field carried, with the animation time.</summary>
     private static AnimationSent LayerSent(int element, int field) =>
-        new(0, UInt128.One << ((element * AnimationSent.LayerFields) + field));
+        new(0, UInt128.One << ((element * AnimationSent.LayerFields) + field)) { AnimationTime = true };
 
     private static ScenePose Layered(params SceneAnimationLayer[] elements) =>
         new() { LayerElements = elements, Layers = SceneAnimationLayers.Accumulated(elements) };
