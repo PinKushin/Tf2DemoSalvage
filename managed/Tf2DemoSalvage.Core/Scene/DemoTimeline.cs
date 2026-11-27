@@ -4832,16 +4832,23 @@ public sealed class DemoTimeline
                     // `OnRenderStart`: `UpdateLocalPlayerVisionFlags()` (`cdll_client_int.cpp:2151`), then
                     // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
                     LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(packetContext);
-                    DataChanged(decoded, entities, packetContext, weaponCalls, predictsForOwner, command.Tick, modelFacts, weaponModels);
+                    int providerChanges = weaponModels.ProviderListChanges;
+                    DataChanged(
+                        decoded, entities, packetContext, weaponCalls, predictsForOwner, combatWeapons, command.Tick, modelFacts, weaponModels);
 
                     // **The frames after the packet's compute the flags again** (B873 review 6, item 2): a frame that reads no
                     // packet still runs `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this packet's
                     // `OnDataChanged`s registered — and those are the flags the draws until the next packet, and that packet's
                     // `PostDataUpdate`s, read. Computed once a packet here, since every such frame computes the same. **Both are
                     // kept** (review 7, items 1 and 9c): the frame that reads the packet draws with the first, the frames after
-                    // with the second, and the view says which frame it is drawing.
-                    LocalVisionFlags after = weaponModels.UpdateVisionFlags(packetContext);
-                    weaponModels.Vision.Note(command.Tick, receiving, after);
+                    // with the second, and the view says which frame it is drawing. **Computed again only when a provider
+                    // list changed** (review 8, item 1b): nothing else the computation reads moves between the two, so the
+                    // engine's per-frame compute answers the receiving flags again (`ProviderListChanges`).
+                    bool registers = weaponModels.ProviderListChanges != providerChanges;
+                    LocalVisionFlags after = registers || TfWeaponModels.RecomputeAfterEveryPacket
+                        ? weaponModels.UpdateVisionFlags(packetContext)
+                        : receiving;
+                    weaponModels.Vision.Note(command.Tick, receiving, after, registers);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -7358,8 +7365,12 @@ public sealed class DemoTimeline
         }
 
         // `m_nWorldModelIndex`, noted before any early return below (B873 review 7, item 7): the engine's creating
-        // `OnDataChanged` sets it whether or not this build makes a track of the update.
-        string? creationModel = weaponModels.CreationModel(state, state.JustCreated ? ModelFor(state, precache, protocol) : null);
+        // `OnDataChanged` sets it whether or not this build makes a track of the update. Only a wearable's or ammo pack's is
+        // ever read (`GetWorldModelIndex`, review 8, item 1a), and a creating update's wire model is looked up once.
+        bool translatesEachDraw = weaponModels.TranslatesEachDraw.Contains(entity.ClassId);
+        bool createdTranslating = translatesEachDraw && state.JustCreated;
+        string? createdWire = createdTranslating ? ModelFor(state, precache, protocol) : null;
+        string? creationModel = translatesEachDraw ? weaponModels.CreationModel(state, createdWire) : null;
 
         // **A viewmodel is never scenery, and the engine says so in the demo case specifically.**
         // C_BaseViewModel::ShouldDraw, c_baseviewmodel.cpp:277:
@@ -7482,7 +7493,7 @@ public sealed class DemoTimeline
         // data table, and only m_iszCustomModel travels. A player therefore sends no
         // m_nModelIndex and gets a track with no model rather than no track at all - the poses are
         // what the interpolator needs, and the model is the viewer's to resolve from the install.
-        string? model = ModelFor(state, precache, protocol);
+        string? model = createdTranslating ? createdWire : ModelFor(state, precache, protocol);
 
         // **`ValidateModelIndex`'s overrides, for every entity** (`c_baseentity.cpp:2494-2532`, B873 review 5 item 5): a
         // vision-mode model the server set with `SetModelIndexOverride` replaces the pointer `m_nModelIndex` names, read
@@ -7503,9 +7514,10 @@ public sealed class DemoTimeline
         VisionModels? vision = TfWeaponModels.VisionOf(
             state,
             creationModel,
-            weaponModels.TranslatesEachDraw.Contains(entity.ClassId),
+            translatesEachDraw,
             weaponModels.Wearables.Contains(entity.ClassId),
-            tfWeapon ? null : wireModel,
+            // "" for a wire index no table holds: `SetModelByIndex` of it is the NULL model (review 8, item 3).
+            tfWeapon ? null : wireModel ?? string.Empty,
             precache,
             protocol,
             entities);
@@ -8327,6 +8339,7 @@ public sealed class DemoTimeline
     /// <param name="context">The recording.</param>
     /// <param name="weaponCalls">The packet's TF weapon updates, by entity index; emptied.</param>
     /// <param name="tfWeapons">The classes that are a `CTFWeaponBase` (`DT_TFWeaponBase`).</param>
+    /// <param name="combatWeapons">The classes that declare `m_iState` (`DT_BaseCombatWeapon`).</param>
     /// <param name="tick">The packet's tick.</param>
     /// <param name="modelFacts">The install's facts.</param>
     /// <param name="weaponModels">The weapons' client state.</param>
@@ -8340,15 +8353,23 @@ public sealed class DemoTimeline
         in WeaponContext context,
         Dictionary<int, WeaponCall> weaponCalls,
         HashSet<int> tfWeapons,
+        HashSet<int> combatWeapons,
         int tick,
         IModelFacts modelFacts,
         TfWeaponModels weaponModels)
     {
         // A received `m_iState` was written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
         // not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
-        // which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state.
+        // which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
+        // class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c): any other's re-entry
+        // merge was a third baseline overlay for nothing, and its client state is released with it when it is a new object.
         foreach (DecodedEntity entity in decoded)
         {
+            if (!combatWeapons.Contains(entity.ClassId))
+            {
+                continue;
+            }
+
             bool created = entity.UpdateType is EntityUpdateType.Enter
                 && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
 

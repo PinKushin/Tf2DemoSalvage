@@ -1271,6 +1271,69 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A gone old active weapon reads NULL** (B873 review 8, item 6; `c_tf_player.cpp:4843-4846`): the engine compares
+    /// `m_hOldActiveWeapon.Get()` with `m_hActiveWeapon.Get()`, so once the old weapon is deleted and the player holds
+    /// nothing, both are NULL and `UpdateClientData` does not run — the new `provide_on_active` weapon, active on the wire,
+    /// keeps providing. Review 7 compared the stored handle and saw a change, holstered it, and stopped. The control: the
+    /// old weapon (7002, a plain provider) still exists, so its pointer is not NULL — a change, and the new weapon is
+    /// holstered and stops; the old one still provides.
+    /// </summary>
+    /// <param name="oldDeleted">Whether the old active weapon is deleted before the player's update.</param>
+    /// <param name="expected">The recorder's providers at the end.</param>
+    [TestCase(true, new[] { 7001 })]
+    [TestCase(false, new[] { 7002 })]
+    public void Build_TheOldActiveGoneThenNoActive_RunsNoUpdateClientData(bool oldDeleted, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { ProvidesOnActive = new HashSet<int> { 7001 } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        const int Active = 2;
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int>
+                        {
+                            ["m_iTeamNum"] = 2,
+                            ["m_hMyWeapons.000"] = (1 << 11) | 8,
+                            ["m_hActiveWeapon"] = (1 << 11) | 8,
+                        },
+                        2 => new Dictionary<string, int>
+                        {
+                            ["m_hMyWeapons.000"] = (1 << 11) | 9,
+                            ["m_hActiveWeapon"] = InvalidHandle,
+                        },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7002, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(recorder, 1, WeaponOwner: true),
+                            1 when oldDeleted => new ExtraItemFrame(null, 1, Deleted: true),
+                            _ => null,
+                        }),
+                        new ExtraItem(9, 7001, 1, frame => frame == 1 ? new ExtraItemFrame(recorder, 1, State: Active, WeaponOwner: true) : null),
+                    ],
+                },
+                Frames(3)),
+            models: facts);
+
+        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+    }
+
+    /// <summary>`INVALID_NETWORKED_EHANDLE_VALUE`: every bit of the 21 networked (`NUM_NETWORKED_EHANDLE_BITS`).</summary>
+    private const int InvalidHandle = (1 << 21) - 1;
+
+    /// <summary>
     /// **What `ReapplyProvision` and a release do** (review 5, item 3), the recorder's `vision_opt_in_flags` hook handed
     /// the list: a disguise weapon never provides (`tf_weaponbase.cpp:5710-5717`); a `provide_on_active` weapon provides only
     /// while `WEAPON_IS_ACTIVE` (`:5719-5734`); a deleted item's provision goes with it (`CEconEntity::UpdateOnRemove`,
@@ -1605,6 +1668,44 @@ public sealed class WeaponWorldModelBranchConformanceTests
             () => stamp.ModelPath.ShouldBe(BubbleWand, "the update at 10 validated under Pyro"),
             () => stamp.Vision.ShouldNotBeNull().Resolve(stamp.ModelPath, 0, 0).ShouldBe(WireModel));
     }
+
+    /// <summary>
+    /// **A non-weapon whose wire `m_nModelIndex` names no precached model falls back to the NULL model** (B873 review 8,
+    /// item 3; `SetModelByIndex( m_nModelIndex )`, `c_baseentity.cpp:2494-2532`): the wire is carried as "" — distinct from
+    /// a TF weapon's null, whose `m_nModelIndex` is the model the scene holds — so the draw without Pyro is nothing, not the
+    /// update's validated Pyro pointer. The precondition: the update did validate under Pyro.
+    /// </summary>
+    [Test]
+    public void Resolve_APickupWithAnUnprecachedWireValidatedUnderPyro_FallsBackToTheNullModel()
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                    Overrides = _ => [0, 3, 0, 0],
+                },
+                (0, UnprecachedModelIndex, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, UnprecachedModelIndex, new[] { 0.6f, 0.5f }, (float?)null, (int?)null)),
+            models: facts);
+
+        ScenePropFacts stamp = Track(timeline).FactsAt(10d);
+
+        stamp.ShouldSatisfyAllConditions(
+            () => stamp.ModelPath.ShouldBe(BubbleWand, "the update at 10 validated under Pyro"),
+            () => stamp.Vision.ShouldNotBeNull().Wire.ShouldBe(string.Empty),
+            () => stamp.Vision.ShouldNotBeNull().Resolve(stamp.ModelPath, 0, 0).ShouldBe(string.Empty));
+    }
+
+    /// <summary>A model index past the fixture's precache: `modelinfo` has no model for it.</summary>
+    private const int UnprecachedModelIndex = 40;
 
     /// <summary>
     /// **A wearable draws its creation model even when the wire's `m_nModelIndex` changes later with no translation row**

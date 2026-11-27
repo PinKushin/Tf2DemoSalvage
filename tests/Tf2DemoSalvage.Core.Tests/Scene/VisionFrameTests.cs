@@ -1,3 +1,5 @@
+using System.Linq;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -144,7 +146,9 @@ public sealed class VisionFrameTests
     /// <summary>
     /// **The frame that reads packet T draws with T's receiving flags; the frames after, with the after flags** (review 7,
     /// item 9c; `cdll_client_int.cpp:2151`, `:2194`). A frame that had read through 9 and draws 10 read packet 10; one that
-    /// had read through 10 did not. A jump (negative infinity) reads it. Before the first packet, nothing.
+    /// had read through 10 did not. Before the first packet, nothing. **A frame that reads 10 AND 11** (a jump, negative
+    /// infinity, or a slow frame) computes once before both `OnDataChanged`s (review 8, item 2), so the goggles 10's
+    /// registered are not yet in it: 0, not 11's settled Pyro — the build always notes the packet after (here 11, settled).
     /// </summary>
     /// <param name="frameRead">The tick the frame had read through.</param>
     /// <param name="tick">The tick it draws.</param>
@@ -154,13 +158,52 @@ public sealed class VisionFrameTests
     [TestCase(10d, 10.5d, VisionModels.PyroFlag)]
     [TestCase(10d, 11d, VisionModels.PyroFlag)]
     [TestCase(double.NegativeInfinity, 12d, 0)]
+    [TestCase(9d, 11d, 0)]
+    [TestCase(11d, 12d, VisionModels.PyroFlag)]
     [TestCase(-1d, 5d, 0)]
     public void At_ThePacketsTwoRecords_AreTheReceivingFrameThenTheFramesAfter(double frameRead, double tick, int expected)
     {
         LocalVisionHistory history = new();
-        history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+        history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
+        history.Note(11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
         history.At(tick, frameRead).Vision.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A frame reading several packets with no provider change between them draws the LAST one's receiving record**
+    /// (review 8, item 2): its state is the last packet's (`PostDataUpdate`s all ran) and its providers, those before the
+    /// first, are the last's too when no `OnDataChanged` among them changed a list. Here the freeze cam forces Halloween at
+    /// 11 (a state change, in the local player's `PostDataUpdate`); a frame reading 10 and 11 sees it. With a registration
+    /// at 10, the providers are the first packet's — its receiving record.
+    /// </summary>
+    /// <param name="registersAt10">Whether packet 10's `OnDataChanged`s changed a provider list.</param>
+    /// <param name="expected">The forced flags drawn at 11 by a frame that had read through 9.</param>
+    [TestCase(false, VisionModels.HalloweenFlag)]
+    [TestCase(true, 0)]
+    public void At_AFrameReadingTwoPackets_TakesTheLastReceivingUnlessAnEarlierOneRegistered(bool registersAt10, int expected)
+    {
+        LocalVisionHistory history = new();
+        history.Note(10, default, default, registersAt10);
+        history.Note(11, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag));
+
+        history.At(11d, 9d).Forced.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A packet that registered is kept even when its flags equal a settled record** (review 8, item 2): the next
+    /// multi-packet frame must see that a provider list changed before its last packet.
+    /// </summary>
+    [Test]
+    public void Note_ASettledPacketThatRegistered_IsKept()
+    {
+        LocalVisionHistory history = new();
+        history.Note(9, default, default);
+        history.Note(10, default, default, registers: true);
+        history.Note(11, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag));
+
+        history.Records.Select(record => (record.Tick, record.Registers)).ShouldBe([(9, false), (10, true), (11, false)]);
+        history.At(11d, 9d).Forced.ShouldBe(0);
     }
 
     /// <summary>

@@ -53,8 +53,9 @@ public readonly record struct VisionUpdate(int Tick, LocalVisionFlags Flags);
 /// <param name="ParachuteOpen">The open pack's model ("" for an index the tables lack).</param>
 /// <param name="ParachuteClosed">The closed pack's.</param>
 /// <param name="Wire">
-/// The wire's `m_nModelIndex` the base falls back to (`SetModelByIndex( m_nModelIndex )`); null for a TF weapon, whose
-/// `m_nModelIndex` is the model the caller holds (B873 review 7, item 9b).
+/// The wire's `m_nModelIndex` the base falls back to (`SetModelByIndex( m_nModelIndex )`): "" for an index no table holds,
+/// the NULL model (B873 review 8, item 3); null only for a TF weapon, whose `m_nModelIndex` is the model the caller holds
+/// (review 7, item 9b).
 /// </param>
 /// <remarks>
 /// **Every draw, not every update**: `C_BaseAnimating::DrawModel` calls `ValidateModelIndex()` before it draws

@@ -203,10 +203,14 @@ internal sealed class TfWeaponModels
         (int Slot, int Serial)? activeHandle = active is { } activeSlot && context.Entities.TryGet(activeSlot, out EntityState? activeWeapon)
             ? (activeSlot, activeWeapon.SerialNumber)
             : null;
+        // `m_hOldActiveWeapon.Get() != m_hActiveWeapon.Get()` (`c_tf_player.cpp:4843-4846`) compares POINTERS: a handle whose
+        // weapon is gone — its slot empty or holding another serial — reads NULL (review 8, item 6).
         (int Slot, int Serial)? old = !player.JustCreated
             && _oldActiveWeapons.TryGetValue(player.EntityIndex, out (int Serial, (int Slot, int Serial)? Active) held)
             && held.Serial == player.SerialNumber
-                ? held.Active
+            && held.Active is { } oldHandle
+            && context.Entities.TryGet(oldHandle.Slot, out EntityState? oldWeapon) && oldWeapon.SerialNumber == oldHandle.Serial
+                ? oldHandle
                 : null;
 
         _oldActiveWeapons[player.EntityIndex] = (player.SerialNumber, activeHandle);
@@ -321,6 +325,7 @@ internal sealed class TfWeaponModels
 
             list.Add(item.EntityIndex);
             ProvisionsAdded++;
+            ProviderListChanges++;
         }
 
         return owner;
@@ -365,6 +370,30 @@ internal sealed class TfWeaponModels
     /// <summary>How many times an item's parity changed and `ReapplyProvision` ran for it (`attribute_manager.cpp:146-160`).</summary>
     public int ParityReapplications { get; private set; }
 
+    /// <summary>
+    /// How many times any player's `m_Providers` changed — an `AddProvider`, or a `RemoveProvider` that found its item.
+    /// </summary>
+    /// <remarks>
+    /// **The only input of `GetVisionFilterFlags` a packet's `OnDataChanged`s can change** (B873 review 8, item 1b): the local
+    /// player's own attributes, his providers' items, the game rules and the freeze cam's forced flags are all set before
+    /// them, as the packet was applied and in his `PostDataUpdate`. So when this count is unchanged across them, the frames
+    /// after recompute exactly what the receiving frame did.
+    /// </remarks>
+    public int ProviderListChanges { get; private set; }
+
+    /// <summary>
+    /// The control for <see cref="ProviderListChanges"/>'s skip: when set on the building thread, every packet computes its
+    /// after record again, as the engine's frames do, so a test can compare the two histories (B873 review 8, item 1b).
+    /// </summary>
+    internal static bool RecomputeAfterEveryPacket
+    {
+        get => _recomputeAfterEveryPacket;
+        set => _recomputeAfterEveryPacket = value;
+    }
+
+    [ThreadStatic]
+    private static bool _recomputeAfterEveryPacket;
+
     /// <summary>`RemoveProvider`: `m_Providers.FindAndFastRemove( pProvider )` (`attribute_manager.cpp:232-249`).</summary>
     private void RemoveProvider(int providee, int item)
     {
@@ -372,6 +401,7 @@ internal sealed class TfWeaponModels
         {
             list[at] = list[^1];
             list.RemoveAt(list.Count - 1);
+            ProviderListChanges++;
         }
     }
 
@@ -583,7 +613,7 @@ internal sealed class TfWeaponModels
     /// <param name="creationModel">`m_nWorldModelIndex` as the draws see it: the model its creating update left.</param>
     /// <param name="translatesEachDraw">Whether its class is a `CTFWearable` or a `C_TFAmmoPack`.</param>
     /// <param name="wearable">Whether its class is a `CTFWearable`, the one with the parachute branch.</param>
-    /// <param name="wireModel">The wire's `m_nModelIndex` model, the base's fallback; null for a TF weapon.</param>
+    /// <param name="wireModel">The wire's `m_nModelIndex` model, the base's fallback: "" for the NULL model; null for a TF weapon.</param>
     /// <param name="precache">The model precache.</param>
     /// <param name="protocol">The demo's protocol.</param>
     /// <param name="entities">The entities, for a parachute's owner.</param>

@@ -58,20 +58,27 @@ public sealed class LocalVisionHistory
 
     private readonly List<(LocalVisionFlags Receiving, LocalVisionFlags After)> _values = [];
 
+    /// <summary>How many kept records through each one changed a provider list in their `OnDataChanged`s: a running count.</summary>
+    private readonly List<int> _registered = [];
+
     private int _lastTick = int.MinValue;
 
     /// <summary>Whether any packet was noted: false for a recording built without the install's facts.</summary>
     public bool Computed => _ticks.Count > 0;
 
     /// <summary>Every kept record, in tick order: for <see cref="TimelineFingerprint"/> (B873 review 7, S4).</summary>
-    public IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After)> Records =>
-        [.. _ticks.Select((tick, at) => (tick, _values[at].Receiving, _values[at].After))];
+    public IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After, bool Registers)> Records =>
+        [.. _ticks.Select((tick, at) => (tick, _values[at].Receiving, _values[at].After, _registered[at] > RegisteredBefore(at)))];
 
     /// <summary>One packet's two computations.</summary>
     /// <param name="tick">The packet's tick.</param>
     /// <param name="receiving">The frame that reads it: before its `OnDataChanged`s.</param>
     /// <param name="after">Every frame after: over the providers its `OnDataChanged`s registered.</param>
-    internal void Note(int tick, LocalVisionFlags receiving, LocalVisionFlags after)
+    /// <param name="registers">
+    /// Whether its `OnDataChanged`s changed any provider list (`AddProvider`, `RemoveProvider`): when false,
+    /// <paramref name="after"/> is <paramref name="receiving"/> by construction (B873 review 8, item 1b).
+    /// </param>
+    internal void Note(int tick, LocalVisionFlags receiving, LocalVisionFlags after, bool registers = false)
     {
         tick = Math.Max(tick, _lastTick);
         _lastTick = tick;
@@ -80,11 +87,19 @@ public sealed class LocalVisionHistory
         {
             // A repeated tick: the first packet's receiving record stands, the last packet's after record replaces.
             _values[^1] = (_values[^1].Receiving, after);
+
+            // The merged record registers when either packet did; counted once.
+            if (registers && _registered[^1] == RegisteredBefore(_registered.Count - 1))
+            {
+                _registered[^1]++;
+            }
+
             return;
         }
 
-        // Only a change is kept: a packet whose two records equal a settled previous one answers every frame the same.
-        if (_values.Count > 0 && _values[^1] is var (lastReceiving, lastAfter)
+        // Only a change is kept: a packet whose two records equal a settled previous one, and which registered nothing,
+        // answers every frame the same.
+        if (!registers && _values.Count > 0 && _values[^1] is var (lastReceiving, lastAfter)
             && lastReceiving == lastAfter && receiving == lastAfter && after == lastAfter)
         {
             return;
@@ -92,6 +107,7 @@ public sealed class LocalVisionHistory
 
         _ticks.Add(tick);
         _values.Add((receiving, after));
+        _registered.Add((_registered.Count > 0 ? _registered[^1] : 0) + (registers ? 1 : 0));
     }
 
     /// <summary>The flags of the frame drawing a tick.</summary>
@@ -100,6 +116,14 @@ public sealed class LocalVisionHistory
     /// The tick the frame had read through before its own packets; negative infinity for a jump, which reads them all.
     /// </param>
     /// <returns>The computation that frame drew with; all zero before the first packet.</returns>
+    /// <remarks>
+    /// **A frame that reads several packets computes once** (`cdll_client_int.cpp:2151`), after all their
+    /// `PostDataUpdate`s and before any of their `OnDataChanged`s (`:2194`, B873 review 8, item 2): the local player's
+    /// state is the LAST packet's, his providers those registered before the FIRST. The last packet's receiving record is
+    /// exactly that when no packet before it in the frame changed a provider list; otherwise the providers are the first
+    /// packet's receiving record's, and that record's state is the first packet's — the one case the build cannot answer
+    /// exactly, since which packets share a frame is the watcher's frame timing (B882).
+    /// </remarks>
     public LocalVisionFlags At(double tick, double frameRead)
     {
         int at = _ticks.BinarySearch((int)Math.Floor(tick));
@@ -110,9 +134,40 @@ public sealed class LocalVisionHistory
             return default;
         }
 
-        (LocalVisionFlags receiving, LocalVisionFlags after) = _values[index];
+        // The first record this frame read: the first above the tick it had read through.
+        int first = FirstAbove(frameRead);
 
-        return _ticks[index] > frameRead ? receiving : after;
+        if (first > index)
+        {
+            return _values[index].After;
+        }
+
+        // Any record in [first, index) that changed a provider list.
+        bool earlierRegistered = RegisteredBefore(index) - RegisteredBefore(first) > 0;
+
+        return earlierRegistered ? _values[first].Receiving : _values[index].Receiving;
+    }
+
+    /// <summary>How many of the records before an index changed a provider list.</summary>
+    private int RegisteredBefore(int index) => index > 0 ? _registered[index - 1] : 0;
+
+    /// <summary>The index of the first record above a tick; the count when none is.</summary>
+    private int FirstAbove(double frameRead)
+    {
+        if (double.IsNegativeInfinity(frameRead) || double.IsNaN(frameRead))
+        {
+            return 0;
+        }
+
+        if (frameRead >= int.MaxValue)
+        {
+            return _ticks.Count;
+        }
+
+        int above = (int)Math.Floor(frameRead) + 1;
+        int at = _ticks.BinarySearch(above);
+
+        return at >= 0 ? at : ~at;
     }
 
     /// <summary>
