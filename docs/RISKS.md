@@ -47765,8 +47765,8 @@ Engine side written up in findings 116.
   reads below the width the copy covers, so it went. **Found on the way**: the keyframe store's sharing
   (`PoseKeyframes.SameValues`, D217) compared the pose-parameter and controller lists as floats, so a stated +0 after
   a −0 was held as the −0. They are now compared by bits. *The scalars and the layer records still compare by
-  `float.Equals`*, which calls −0 and +0 equal. That is the same fault and is open.
-  **Not done**: the gcor POV players-unchanged output check.
+  `float.Equals`*, which calls −0 and +0 equal. That is the same fault (closed in round 4c, below).
+  **Not done** in round 4: the gcor POV players-unchanged output check (done in round 4c, below).
 - **Item 5, (a)-(c) done** (`be2ec3d80`). (a) clangd finds three `ShouldInterpolate` definitions: `C_BaseEntity`,
   `C_BasePlayer` (players are not prop tracks) and `C_SpotlightEnd` (not animating), so the served classes use the base
   rule (`:3029-3053`). Each `AddToInterpolationList` call now lists only under it, answered by the timeline's
@@ -47776,16 +47776,16 @@ Engine side written up in findings 116.
   flags 0, `c_baseentity.cpp:82`), read and saved by the viewer's config, and carried through `ClientInterp.All` to
   `InterpolationSchedule.InterpolateAll`. Under it a listed entity never leaves the list (`:2869-2870`). (c) The
   follower's move type is the wire's `movetype` (`server/baseentity.cpp:290`, `RecvProxy_MoveType` `:397-400`), or
-  `Clear()`'s `MOVETYPE_NONE` until stated. **Not done, (d)**: a trim under another schedule is neither tested nor
+  `Clear()`'s `MOVETYPE_NONE` until stated. **Not done in round 4, (d)** (shown impossible in round 4c, below): a trim under another schedule is neither tested nor
   shown impossible. `TrimBefore`'s only production caller is the checkpoint trim (`DemoTimeline`, D217), and whether a
   windowed sample can run under a schedule other than the track's own — a weapon's predicted schedule, B860 — was not
   established.
-- **Item 8, not done**: (a) the cycle a flip to client-side keeps; (b) a playback-rate change mid-sequence. Read for
+- **Item 8, not done in round 4** (done in round 4c, below): (a) the cycle a flip to client-side keeps; (b) a playback-rate change mid-sequence. Read for
   both: `FrameAdvance` adds `interval × cyclerate × m_flPlaybackRate` per frame (`c_baseanimating.cpp:5492-5493`) with
   the latest received rate, not the delayed keyframe's. A flip seeds from `m_flOldCycle`, the cycle the client held the
   frame before (`:4648`, `:4689-4692`): the interpolated or live value the server-animated regime drew. The fix needs an
   integral of the playback rate from the clock's start, kept per update by the track, with the Scene multiplying it by
-  `cyclerate`, plus a lazily sampled pre-flip seed. Neither was built this round. After the item 5 and 11 changes, not after an item 8 fix
+  `cyclerate`, plus a lazily sampled pre-flip seed. Neither was built this round (both are in round 4c, below). After the item 5 and 11 changes, not after an item 8 fix
   (*measured*, Debug): Core 3,514 passed, 40 skipped, 3,554 total; Content 2,121 passed, 29 skipped, 2,150 total;
   Scene 5,438 of 5,438; Presentation 2,338 of 2,338; Corpus with `TF2DEMOSALVAGE_GCOR_ONLY=1` 153 passed, 93
   skipped, 246 total; Rendering's cvar and round-trip tests 52 of 52. The build has 0 warnings. **No performance
@@ -47796,10 +47796,45 @@ Engine side written up in findings 116.
   reviews 1 and 2 are withdrawn in both measurement records. **Not measured**: the machine never went idle in 25 minutes
   of sampling (load 20-100%, other agents), so no performance claim is made for review 3; the paired Release run over a
   fixed tick range, allocation per thread and per tick, is owed.
-- **Item 6's 15,250 vs 15,251** (the fix reverted: 16,879 latches less 1,629 uncarried; with it: 15,251) is **not
-  explained**: it needs the two builds' latches compared update by update, not done. Review 3's gate leaves z1800 at
+- **Item 6's 15,250 vs 15,251** (the fix reverted: 16,879 latches less 1,629 uncarried; with it: 15,251): **answered
+  in round 4 above** — both builds latch 15,251; the 15,250 was the reverted experiment's demo-axis count. Review 3's gate leaves z1800 at
   15,251 latches, 0 uncarried, and every gcor era demo at 0 uncarried on both points of view (*measured*, Release, under
   the lock).
+
+**Review 3's second round, finished** (round 4c, 2026-11-27, on `fix/b876-r4c` from `0a9878f88`, because `fix/b876-r4b`
+was checked out in another worktree):
+- **Item 8, done** (`33a3af5fd`). (a) The timeline notes an update that flips a track from server- to client-side
+  animation without a restart; for a moment whose clock has not been restamped since, the seed is the server-animated
+  cycle drawn at the last moment below the flip's tick (which read the update before it) and the clock runs from the
+  flip (`:4648`, `:4689-4692`, `:5480`, *read*). The seed is sampled lazily and kept, and `TrimBefore` reads it before
+  dropping what it reads. *Not a view's*: sampled with no bone setup, so a B878 reset a view had not seen is not
+  applied to it. (b) The timeline notes the rate each update leaves in force; the track keeps the rate's integral at
+  each change and hands `ScenePose.PlayedSeconds`, the integral from the clock's start to the moment drawn; Scene's
+  closed form is `Cycle + PlayedSeconds × cyclerate` (`:5492-5493`, *read*). Tested by a flip at 120 seeding
+  `0.3 + 0.4 × (20 − delay) / 16` and a rate change 1 → 2 at 110 playing 20 rate-weighted ticks by 115, both worked by
+  hand, each with a control, and a Scene test of the closed form (*tested*).
+- **Item 5(d), shown impossible** (`5d619f349`, *read*, pinned by a test). The trim carries only the cycle, pose
+  parameters, controllers and layers. `ScheduleFor` hands the predicted schedule exactly where `PredictedFor` has taken
+  those variables out of the var map (the same three terms, `cl_predict` from the same server convars), and a TF weapon
+  is a `CBaseAnimating` with no layers (`tf_weaponbase.h:266-268`, `basecombatweapon_shared.h:121-123`,
+  `econ_entity.h:35`, found by PowerShell `Select-String` over the SDK). The one seam, a whole tick whose update turns
+  `cl_predict` off, arms at that tick, never before a cut. The test's control, the predicted schedule on a track still
+  in the var map, does diverge after a trim (0.6 against 0.9).
+- **The −0 compare, done** (`4f2e46792`): the scalars, by a bit comparer compiled once over every float-valued property
+  of the pose, and the layer records (*tested*, a case per field kind). The floats inside the nested sprite, beam,
+  trail, rope and gesture records still compare by the record's equality.
+- **Item 11's output check, done** (`PlayerOriginCorpusTests`, *measured*): every gcor era's POV and SourceTV specimen
+  (14), each player's drawn origin at every tick through `PlayersAt`, folded by bits into an FNV-1a hash. The build
+  before B876 (`02afc0757`, in a scratch worktree, Debug) and this branch give the same fourteen hashes and drawn
+  counts (15,850 to 51,515 players drawn per specimen), now pinned. Controls by sabotage: the origin's interpolation
+  fraction halved reddens all fourteen; B876's animation latch gate made to latch on every update leaves all fourteen
+  green, so the origin path does not read it.
+- **Item 6's answer, as found** (round 4, *measured*): both builds latch 15,251 on z1800; the 15,250 was the reverted
+  experiment's demo-axis count. Nothing in round 4c touches the latch.
+- **Re-runs after round 4c** (*measured*, Debug, at `1c9e8c212`): build 0 warnings, 0 errors; Core 3,524 passed, 40
+  skipped, 3,564 total; Content 2,121 passed, 29 skipped, 2,150 total; Scene 5,440 of 5,440; Presentation 2,338 of
+  2,338; Rendering, the whole suite, 1,758 passed, 58 skipped, 1,816 total; Corpus with `TF2DEMOSALVAGE_GCOR_ONLY=1` 167
+  passed, 93 skipped, 260 total. **No performance claim**: the frame measurement is the lead's, before the gate.
 
 Tested by `AnimationReview3ConformanceTests` (20) and the re-spaced looping control; the fingerprint re-recorded with its
 control (a latch's marker never drawn live returns 0x218063165807FBC5); the trim-copy count with the listings and the

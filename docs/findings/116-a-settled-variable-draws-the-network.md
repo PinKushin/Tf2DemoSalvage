@@ -84,9 +84,24 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
    the engine's drawn cycle. `PreDataUpdate` saves the client's `m_flCycle` (`c_baseanimating.cpp:4648`), and
    `PostDataUpdate` puts it back over whatever the unpack wrote, every update the flag is set (`:4689-4692`). The
    constructor starts it at 0 (`:746-747`), and `FrameAdvance` alone moves it (`:5476-5546`). A prop has no
-   server-intended correction (`c_baseanimating.h:430-431`). Two consequences are read but not yet built (round 4):
+   server-intended correction (`c_baseanimating.h:430-431`). Two consequences were read in round 4 and built in round
+   4c (*read*; each pinned by a synthetic test whose expected value is worked by hand):
    - A flip to client-side keeps `m_flOldCycle`, the cycle the client held the frame before, which is the interpolated
-     or live value the server-animated regime drew. It is not 0 and not the wire's.
+     or live value the server-animated regime drew. It is not 0 and not the wire's. The model samples that cycle at the
+     last moment below the flip's tick, which read the update before it, and runs the clock from the flip
+     (`FrameAdvance`'s first interval is from the flip's `m_flAnimTime`, `:5480`). A restart in the same update resets the
+     cycle after the put-back (`:5021-5028`), so such a flip seeds nothing.
    - The advance is `interval × cyclerate × m_flPlaybackRate` per frame (`:5492-5493`), with the newest received rate.
      A rate change mid-sequence bends the phase from its arrival onward. A closed form multiplying all the elapsed time
-     by the current rate rewrites the phase already played.
+     by the current rate rewrites the phase already played: rate 1 for 10 ticks then 2 for 5 is 20 rate-weighted ticks,
+     where the closed form said 30 (*arithmetic*). The track now keeps the rate's integral at each change.
+9. **The keyframe store's sharing compared floats with `float.Equals`** (D217), which calls −0 and +0 equal, so a +0
+   stated after a −0 read back as the −0. Round 4 fixed the float lists; round 4c the scalars, by a bit comparer compiled
+   once over every float-valued property of the pose, and the layer records (*tested*). The floats inside the nested
+   sprite, beam, trail, rope and gesture records still compare by the record's equality.
+10. **A checkpoint trim cannot be read under the predicted schedule** (round 4c, *read*, pinned by a test with a
+    control). The trim carries only the cycle, pose parameters, controllers and layers. The predicted schedule is handed
+    exactly to a weapon whose variables `SetPredictable` has taken out of the var map (the same three terms: class,
+    recorder's ownership, `cl_predict`), and a TF weapon is a `CBaseAnimating` with no layers (`tf_weaponbase.h:266-268`,
+    `basecombatweapon_shared.h:121-123`, `econ_entity.h:35`). The control, the predicted schedule on a track still in the
+    var map, does diverge after a trim (0.6 against 0.9), so the test can see one.
