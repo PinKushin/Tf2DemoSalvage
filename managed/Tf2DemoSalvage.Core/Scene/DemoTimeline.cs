@@ -2013,6 +2013,16 @@ public sealed class DemoTimeline
         _props = props ?? [];
         _playerTracks = playerTracks ?? [];
 
+        // **`ShouldInterpolate()` at each `AddToInterpolationList` call** (B876 review 3, item 5): the latch and
+        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its answer —
+        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`; no class this path serves overrides it) — is
+        // `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
+        // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
+        foreach (ScenePropTrack track in _props)
+        {
+            track.ShouldInterpolateAt = at => Interpolates(track, track.Held(at), at, viewEntity: null, out _);
+        }
+
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
         for (int ordinal = 0; ordinal < _props.Count; ordinal++)
@@ -7711,6 +7721,9 @@ public sealed class DemoTimeline
         // Kept current alongside the parent, because an entity can gain or lose the flag on a
         // later delta and the branch it takes has to follow.
         track.BoneMerged = boneMerged;
+
+        // `m_MoveType` as the receive proxy leaves it, for `IsFollowingEntity` (B876 review 3, item 5); unstated is `Clear()`'s.
+        track.MoveType = state.MoveType ?? 0;
 
         // **`EF_BONEMERGE_FASTCULL` by the same two halves** (B69): the wire's bit, or the class whose shared `Spawn` adds it
         // on the client — `CEconWearable::Spawn` (`econ_wearable.cpp:115-116`) and `CBaseCombatWeapon::Spawn`

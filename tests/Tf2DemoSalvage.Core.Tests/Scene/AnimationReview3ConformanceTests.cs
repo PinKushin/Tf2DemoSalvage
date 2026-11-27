@@ -338,22 +338,79 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
-    /// **A follower is never interpolated** (item 7): `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for a bone-merged
-    /// entity with a move parent before `Interp_Interpolate` (<c>c_baseentity.cpp:2845-2850</c>), so 0.6 latched at 10
-    /// draws at once. The same track unparented blends toward it for a delay.
+    /// **Under the watcher's `cl_interp_all` a listed entity stays listed** (item 5): `BaseInterpolatePart1` clears
+    /// `bNoMoreChanges` every frame (<c>c_baseentity.cpp:2869-2870</c>), so the entity listed at 0 never left, and the
+    /// resize at 20 that lists nothing interpolates element 0 from the reset's 0.4. At Valve's 0 the live 0.8 stays.
+    /// </summary>
+    [TestCase(true, 0.4f)]
+    [TestCase(false, 0.8f)]
+    public void At_AnUnlistedResizeUnderClInterpAll_InterpolatesAgain(bool all, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3);
+        InterpolationSchedule schedule = InterpolationSchedule.From(new ClientInterp(All: all), new ServerConVars(), [], Interval);
+
+        track.Add(0, Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, Layered(first) with { X = 1f }, 10, 10, null, weight, predictable: false);
+        track.Add(20, Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = 1f }, 10, 20, null, weight, predictable: false);
+
+        track.At(20d, schedule)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A latch lists only under `ShouldInterpolate()`** (item 5; `c_baseentity.cpp:2832-2835`, `:3029-3053`): pose 0.2 at 0,
+    /// and at 40 a new animation time latching 0.6 on an update that leaves the entity `EF_NODRAW` — not in the leaf system, so
+    /// `IsVisible()` is false and nothing lists it. At 41 it is drawn again, restating the same time and position, so nothing
+    /// lists it then either: `Interp_Interpolate` never runs and the live 0.6 draws. Visible at 40, the latch lists it, and
+    /// at 41 the pose is still blending from 0.2.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
-    public void At_ABoneMergedFollower_DrawsItsLiveValue(bool follows)
+    public void PropsAt_ALatchOnAnUpdateThatHidTheEntity_ListsNothing(bool hidden)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        ScenePose latched = new() { X = 1f, PoseParameters = [0.6f] };
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(40, latched with { Hidden = hidden }, 40, 40, 40, PoseSent(0), predictable: false);
+        track.Add(41, latched, 40, 40, 40, default, predictable: false);
+
+        float drawn = Drawn(DemoTimeline.ForTracks([track]), 41).PoseParameters[0];
+
+        if (hidden)
+        {
+            drawn.ShouldBe(0.6f);
+        }
+        else
+        {
+            drawn.ShouldBeLessThan(0.6f);
+        }
+    }
+
+    /// <summary>
+    /// **A follower is never interpolated** (item 7): `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for a bone-merged
+    /// entity with a move parent before `Interp_Interpolate` (<c>c_baseentity.cpp:2845-2850</c>), so 0.6 latched at 10
+    /// draws at once. The same track unparented blends toward it for a delay — and so does a bone-merged, parented one whose
+    /// wire move type is not `MOVETYPE_NONE` (the third term of `IsFollowingEntity`, <c>:3176-3179</c>; item 5): 8 is
+    /// `MOVETYPE_NOCLIP`.
+    /// </summary>
+    [TestCase(true, 0, true)]
+    [TestCase(false, 0, false)]
+    [TestCase(true, 8, false)]
+    public void At_ABoneMergedFollower_DrawsItsLiveValue(bool merged, int moveType, bool follows)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/weapons/c_models/c_shotgun/c_shotgun.mdl");
 
-        if (follows)
+        if (merged)
         {
             track.BoneMerged = true;
             track.AttachedTo = 1;
         }
 
+        track.MoveType = moveType;
         track.Stamp(0);
         track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
         track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable: false);

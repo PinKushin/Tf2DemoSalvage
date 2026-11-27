@@ -977,6 +977,7 @@ public sealed record SceneProp(
 /// <param name="EffectsReceived">The last update that carried <c>m_fEffects</c>, or the creation (B69 h).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="MoveType"><c>m_MoveType</c>: the wire's <c>movetype</c>, or <c>MOVETYPE_NONE</c> (0) until one is stated (B876 review 3).</param>
 public readonly record struct ScenePropFacts(
     string ModelPath,
     int? ItemDefinitionIndex,
@@ -996,7 +997,8 @@ public readonly record struct ScenePropFacts(
     int? Received = null,
     int EffectsReceived = 0,
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null)
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+    int MoveType = 0)
 {
     /// <summary>Which of Valve's model types the path names — <see cref="ScenePropTrack.Kind"/>'s rule.</summary>
     public SceneModelKind Kind => ScenePropTrack.KindOf(ModelPath, ItemDefinitionIndex);
@@ -1788,7 +1790,8 @@ public sealed class ScenePropTrack
     private ScenePropFacts Current() => new(
         ModelPath, ItemDefinitionIndex, ClassName, OfDisguise, TeamNumber,
         AttachedTo, BoneMerged, OwnedBy, AttachmentPoint, Econ, ClientSideAnimated, ItemTeam,
-        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel);
+        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel,
+        MoveType);
 
     /// <summary>An econ item's last update tick, which makes every update of one a stamp of its own (B69); null otherwise.</summary>
     /// <remarks>
@@ -2052,6 +2055,13 @@ public sealed class ScenePropTrack
     /// than the parent's origin (<c>C_BaseAnimating::GetAimEntOrigin</c>, <c>c_baseanimating.cpp:5986-5999</c>, B69).
     /// </summary>
     public bool BoneMergeFastCull { get; internal set; }
+
+    /// <summary>
+    /// <c>m_MoveType</c> as the client holds it: the wire's <c>movetype</c> (<c>RecvProxy_MoveType</c>,
+    /// <c>c_baseentity.cpp:397-400</c>), else <c>Clear()</c>'s <c>MOVETYPE_NONE</c>, 0 (<c>:1023</c>) — which
+    /// `IsFollowingEntity` reads (B876 review 3, item 5).
+    /// </summary>
+    public int MoveType { get; internal set; }
 
     /// <summary>Which entity owns this one, whatever it hangs from.</summary>
     /// <remarks>
@@ -4673,9 +4683,8 @@ public sealed class ScenePropTrack
     /// <summary>The arrivals that put the entity on `g_InterpolationList`, ascending (review 3, item 7).</summary>
     /// <remarks>
     /// `AddToInterpolationList` is called by a latch (`OnLatchInterpolatedVariables`, <c>c_baseentity.cpp:2832-2835</c>)
-    /// and by `OnNewModel` (<c>c_baseanimating.cpp:1156-1157</c>), each under `ShouldInterpolate()`; `cl_interp_all` (<c>:73</c>,
-    /// default 0) keeps everything listed and is not modelled. *Our assumption*: `ShouldInterpolate` is taken as true here
-    /// — `DemoTimeline.Interpolates` answers it per frame for what is drawn.
+    /// and by `OnNewModel` (<c>c_baseanimating.cpp:1156-1157</c>), each under `ShouldInterpolate()`; the watcher's
+    /// `cl_interp_all` keeps a listed entity listed (<see cref="StillListed"/>, item 5).
     /// </remarks>
     private readonly List<int> _listings = [];
 
@@ -4714,7 +4723,7 @@ public sealed class ScenePropTrack
                 return before;
             }
         }
-        else if (_listings.BinarySearch(armed) >= 0 || InterpolatingThrough(armed - 1, schedule))
+        else if (ListedAt(armed) || StillListed(armed, schedule))
         {
             return armed;
         }
@@ -4722,13 +4731,43 @@ public sealed class ScenePropTrack
         return NextListingAfter(armed) is { } next && next <= now ? next : null;
     }
 
+    /// <summary>
+    /// Whether the entity is still on `g_InterpolationList` when a variable is armed at <paramref name="armed"/>: under the
+    /// watcher's `cl_interp_all` any earlier listing keeps it there (`bNoMoreChanges = 0`, <c>c_baseentity.cpp:2869-2870</c>),
+    /// else only while something in the var map was still interpolating on the frame before (B876 review 3, item 5).
+    /// </summary>
+    private bool StillListed(int armed, InterpolationSchedule schedule) =>
+        schedule.InterpolateAll
+            ? FirstListing() is { } first && first < armed
+            : InterpolatingThrough(armed - 1, schedule);
+
+    /// <summary>
+    /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
+    /// null — a track sampled on its own — takes it as true.
+    /// </summary>
+    internal Func<int, bool>? ShouldInterpolateAt { get; set; }
+
+    /// <summary>Whether an `AddToInterpolationList` call at an arrival listed the entity: it was made, under `ShouldInterpolate`.</summary>
+    private bool ListedAt(int at) =>
+        _listings.BinarySearch(at) >= 0 && (ShouldInterpolateAt?.Invoke(at) ?? true);
+
+    /// <summary>The first arrival that listed the entity, or null.</summary>
+    private int? FirstListing() => NextListingAfter(int.MinValue);
+
     /// <summary>The first listing after a tick, or null.</summary>
     private int? NextListingAfter(int tick)
     {
-        int index = _listings.BinarySearch(tick + 1);
-        index = index < 0 ? ~index : index;
+        int index = _listings.BinarySearch(tick == int.MinValue ? tick : tick + 1);
 
-        return index < _listings.Count ? _listings[index] : null;
+        for (index = index < 0 ? ~index : index; index < _listings.Count; index++)
+        {
+            if (ShouldInterpolateAt?.Invoke(_listings[index]) ?? true)
+            {
+                return _listings[index];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -4737,7 +4776,7 @@ public sealed class ScenePropTrack
     /// </summary>
     private bool InterpolatingThrough(int frame, InterpolationSchedule schedule)
     {
-        if (_listings.Count == 0 || _listings[0] > frame)
+        if (FirstListing() is not { } first || first > frame)
         {
             return false;
         }
@@ -4786,11 +4825,13 @@ public sealed class ScenePropTrack
     /// </summary>
     /// <remarks>
     /// `IsFollowingEntity` is `IsEffectActive( EF_BONEMERGE ) &amp;&amp; GetMoveType() == MOVETYPE_NONE &amp;&amp; GetMoveParent()`
-    /// (<c>c_baseentity.cpp:3176-3179</c>); this reads the bone-merge flag and the parent. *Interpolated*: the move type is
-    /// not read, taken as the `MOVETYPE_NONE` that following sets with the flag. `IsInterpolationEnabled` is the client's
-    /// `cl_interpolate`, on for a viewer.
+    /// (<c>c_baseentity.cpp:3176-3179</c>): all three terms, the move type the wire's (item 5, <see cref="MoveType"/>).
+    /// `IsInterpolationEnabled` is the client's `cl_interpolate`, on for a viewer.
     /// </remarks>
-    private bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null };
+    private bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null, MoveType: MoveTypeNone };
+
+    /// <summary><c>MOVETYPE_NONE</c> (<c>const.h</c>).</summary>
+    private const int MoveTypeNone = 0;
 
     /// <summary>
     /// The arrivals at which the cycle, pose parameters and controllers left the var map (true) or came back (false),

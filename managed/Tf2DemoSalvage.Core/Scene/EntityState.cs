@@ -2218,6 +2218,13 @@ public sealed partial class EntityState
     /// </remarks>
     public bool IsBoneMergeFastCull => (Effects() & BoneMergeFastCull) != 0;
 
+    /// <summary>
+    /// <c>m_MoveType</c> as the wire states it — <c>movetype</c>, <c>SENDINFO_NAME</c>'d (<c>server/baseentity.cpp:290</c>),
+    /// received by <c>RecvProxy_MoveType</c> (<c>c_baseentity.cpp:397-400</c>) — or null while no update has stated one,
+    /// where the client holds <c>Clear()</c>'s <c>MOVETYPE_NONE</c> (<c>:1023</c>).
+    /// </summary>
+    public int? MoveType => Integer($"{BaseEntityTable}.movetype");
+
     public int? Attachment()
     {
         // The parent is attachment outright - an entity only has one because something set it.

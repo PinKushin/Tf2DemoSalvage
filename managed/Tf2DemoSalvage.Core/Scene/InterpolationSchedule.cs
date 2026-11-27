@@ -25,29 +25,40 @@ public sealed class InterpolationSchedule
     /// <summary>The schedule as it stood through each step: entry k holds steps 0..k, the last is this one (B860).</summary>
     private readonly InterpolationSchedule[] _asOf;
 
-    private InterpolationSchedule(int[] from, double[] amounts, int[] ticks, double interval)
+    private InterpolationSchedule(int[] from, double[] amounts, int[] ticks, double interval, bool interpolateAll = false)
     {
         _from = from;
         _amounts = amounts;
         _ticks = ticks;
         IntervalPerTick = interval;
+        InterpolateAll = interpolateAll;
         _asOf = new InterpolationSchedule[from.Length];
         _asOf[^1] = this;
 
         for (int last = 0; last + 1 < from.Length; last++)
         {
-            _asOf[last] = new InterpolationSchedule(from[..(last + 1)], amounts[..(last + 1)], ticks[..(last + 1)], interval, _asOf);
+            _asOf[last] = new InterpolationSchedule(
+                from[..(last + 1)], amounts[..(last + 1)], ticks[..(last + 1)], interval, _asOf, interpolateAll);
         }
     }
 
-    private InterpolationSchedule(int[] from, double[] amounts, int[] ticks, double interval, InterpolationSchedule[] asOf)
+    private InterpolationSchedule(
+        int[] from, double[] amounts, int[] ticks, double interval, InterpolationSchedule[] asOf, bool interpolateAll)
     {
         _from = from;
         _amounts = amounts;
         _ticks = ticks;
         IntervalPerTick = interval;
+        InterpolateAll = interpolateAll;
         _asOf = asOf;
     }
+
+    /// <summary>
+    /// The watcher's `cl_interp_all` (<c>c_baseentity.cpp:62-77</c>, D190): set, `BaseInterpolatePart1` clears
+    /// `bNoMoreChanges` every frame (<c>:2869-2870</c>), so a listed entity never leaves `g_InterpolationList` (B876 review 3,
+    /// item 5).
+    /// </summary>
+    public bool InterpolateAll { get; }
 
     /// <summary>Valve's defaults at TF2's tick interval, one instance every track starts from.</summary>
     public static InterpolationSchedule Tf2Default { get; } = Constant(ScenePropTrack.Tf2TickInterval);
@@ -119,7 +130,7 @@ public sealed class InterpolationSchedule
             ticks[index] = ScenePropTrack.DelayTicksFor(intervalPerTick, amounts[index]);
         }
 
-        return new InterpolationSchedule([.. from], [.. amounts], ticks, intervalPerTick);
+        return new InterpolationSchedule([.. from], [.. amounts], ticks, intervalPerTick, client.All);
     }
 
     /// <summary>`GetClientInterpAmount()` at a tick, in seconds.</summary>

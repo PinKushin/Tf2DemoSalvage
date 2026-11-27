@@ -133,6 +133,9 @@ public static class EngineConVars
         new("cl_interp","0.1", Replicated: false, Cheat: false, UserInfo: true, Min: 0f, Max: 0.5f), // cdll_bounded_cvars.cpp:104
         new("cl_interp_ratio", "2.0", Replicated: false, Cheat: false, UserInfo: true),
         new("cl_updaterate", "20", Replicated: false, Cheat: false, UserInfo: true),
+        // `ConVar cl_interp_all( "cl_interp_all", "0", 0, "Disable interpolation list optimizations.", … )`
+        // (`c_baseentity.cpp:82`, its callback `cc_cl_interp_all_changed` at :62-77): flags 0 — not a cheat, not replicated (B876).
+        new("cl_interp_all", "0", Replicated: false, Cheat: false),
         new("sv_client_min_interp_ratio", "1", Replicated: true, Cheat: false),
         new("sv_client_max_interp_ratio", "5", Replicated: true, Cheat: false),
         // engine.dll 0x180009460 / 0x1800093e0: "10" and "66", FCVAR_REPLICATED — the bounds
