@@ -750,6 +750,43 @@ public sealed class InterpolatedHistory
         return new Bracketing(held, held, held, NoMoreChanges: false);
     }
 
+    /// <summary>
+    /// The engine's list after an unseen reset (B878) as a history of its own: `Reset()`'s three entries at the anchor,
+    /// then every latch received after the anchor's seed by <paramref name="arrivedBy"/>, each flushing as `AddToHead` does.
+    /// Null where the stored history already holds a reset received after the anchor — its own walk is then the engine's.
+    /// </summary>
+    /// <param name="anchor">The reset.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <returns>The copy, or null.</returns>
+    /// <remarks>
+    /// **For the questions the anchored walk cannot answer** (B879): what the engine's list prunes to, and when its
+    /// variable last changed and settled. `NoteChanged` compares a latch with the list's HEAD (`interpolatedvar.h:636`),
+    /// which after a reset is the seed, so a latch that repeats a value the stored history held before the reset re-arms
+    /// the engine's variable where the stored history sees no change; and the reset's entries carry the arrival, not a
+    /// changetime, so the prune keeps a different tail. Every question asked of this copy is asked of that list.
+    /// Allocates; built only while a delay rise is in reach of the target.
+    /// </remarks>
+    internal InterpolatedHistory? AnchoredCopy(HistoryAnchor anchor, int arrivedBy)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        if (anchor.Seed > available || _received[_generationStarts[available]] > anchor.Time)
+        {
+            return null;
+        }
+
+        InterpolatedHistory copy = new(_width, _storesPrefix);
+        _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
+        copy.Reset(anchor.Time, anchor.Values.Span);
+
+        for (int index = anchor.Seed + 1; index <= available; index++)
+        {
+            copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
+        }
+
+        return copy;
+    }
+
     /// <summary>Whether two entries — either may be the anchor's — hold the same bits over one variable.</summary>
     private bool SameAt(int left, int right, HistoryAnchor anchor, int first, int count)
     {

@@ -47415,7 +47415,7 @@ arrival beside the stamp — the running maximum of packet ticks for a packet, a
 (`lastPacketTick + 1`, or the start before any packet, `DemoTimeline`'s `SetConVarMessage` case). *Not verified by
 looking.*
 
-## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — CLOSED: no divergence
+## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
 Found in B878 review 1 (the cavecrew reviewer), *read*. `ScenePropTrack.At` computes the cycle's target and its
 pruned floor (`TargetFor`, `oldestHeld`, the B860 rise machinery) from the stored history, while B878's anchored walk
@@ -47424,28 +47424,34 @@ rise inside the window after such a reset can then hold or floor the target agai
 hold. No test combines the two. Fix shape: derive the cycle's target and floor from the anchored list when an anchor is
 in force; a conformance test of a rise across an unseen reset.
 
-**Closed 2026-11-26, no divergence** (*read* and tested; branch `fix/b879-rise-under-unseen-reset`). The engine prunes
-whichever list the variable holds (`RemoveEntriesPreviousTo`, `interpolatedvar.h:1062` at `Interpolate`, `:667` at a
-latch: the first entry older than the cut and two more), and after an unseen `Reset()` that list is the reset's three
-entries then the later latches (`:740-751`). Three facts make the stored history's answer feed the anchored walk
-correctly:
+**A first reading closed this as no divergence, and it was wrong** (B879 review 1: Sonnet, Fable and the cavecrew
+reviewer each built a fixture that breaks it; Codex found none). The argument was that the stored history's floor never
+passes the engine's oldest kept entry and the anchored walk holds the reset for any target at or below it. Two
+mechanisms falsify it, both *read*:
 
-- **The stored floor never passes the engine's oldest kept entry.** The anchored list holds a subset of the stored
-  latches plus the reset; pruning the same cut keeps, of the anchored list, either the same three latches the stored
-  history keeps (floor equal) or fewer latches and the reset (oldest kept = the reset, at or above the stored floor).
-- **A target at or below the reset holds the reset.** `BracketAnchored` walks the unpruned anchored list, and a target
-  older than every entry of it answers the oldest walked ("Didn't find any", `:877-882`): the reset, or the first latch
-  after a flush took it — exactly what the pruned list's oldest is. So clamping the target up to the stored floor
-  lands it at or below what the engine's pruned list starts with, and the walk returns the engine's answer.
-- **A held variable samples at its last change**, at or below the reset when the reset came after it, so the walk again
-  holds the reset's seed — the value `Reset()` copied from `m_pValue` (`:745`) — as the engine does.
+- **The engine re-arms against its list's HEAD** (`NoteChanged`, `interpolatedvar.h:636`), which after `Reset()` is
+  the seed (`:746`). A latch after the reset that repeats a value the stored history held before it — 0.20 after a
+  restated 0.50 seed — re-arms the engine's variable and settles it on that latch, where the stored history sees no
+  change and calls the last change older than the reset; the walk then held the seed (0.50 against the engine's 0.20).
+- **The reset's entries carry the ARRIVAL, a latch its animation time.** With the animation time ahead of the tick,
+  the stored floor sat above the reset, so the target was clamped past it and blended toward the first latch, where
+  the engine's prune had kept the reset's three and answered the reset.
 
-Tested by `AnchoredRiseConformanceTests` (3, predictions fixed before the run): a kept reset at 40 inside the tail the
-last old-delay frame cut answers 0.40 where the stored floor is 0.36; a reset from an update that latched nothing, held
-across the rise, answers its seed 0.50 where the settled history holds 0.40; a view with no setup since the parity
-changed answers the newest reset, 0.55 (a first prediction of 0.37 there was wrong about the fixture, not the code:
-every update after the parity change resets while the setup's parity is stale, B878). Dropping the anchor in `At`
-reddened all three. *Not verified by looking.*
+**Fixed 2026-11-26** (branch `fix/b879-rise-under-unseen-reset`). When a view's reset is in force and a delay rise is in
+reach of the target, `ScenePropTrack.CycleTargetFor` asks the B860 machinery — the held target, the settle frame, the
+pruned floor — of `InterpolatedHistory.AnchoredCopy`: the engine's list itself, `Reset()`'s three entries at the anchor
+then every later latch received by the tick played, each through `Add` with `AddToHead`'s flush. So the re-arm compares
+with the seed and the prune keeps that list's tail (`:1057`, `:667`). It allocates, and is built only in the few frames a
+rise is in reach; `At` and `Motion` (the lerp list's settle) both take their cycle target from it.
+
+Tested by `AnchoredRiseConformanceTests` (7, the engine's answer computed by hand from the cited lines): the three
+reviewers' fixtures (a latch repeating an older value after the reset, 0.20; a latch back to the value before a restated
+reset, 0.30; the animation time 10 ahead of the tick, the reset's 0.35) fail without the copy and pass with it; four
+more pin what already held (a kept reset inside the cut tail, 0.40; one older than the cut, the floor landing inside
+the engine's list at 0.36; every update unseen, the newest reset 0.55; a reset with no latch after it, its seed 0.50).
+Sabotage: the copy refused (stored history used) reddened exactly the three reviewers' fixtures. The `null`-setup
+controls are the stored history's own reading, not an engine client that saw every update (a hand-built track stores no
+reset of its own). *Not verified by looking.*
 
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 

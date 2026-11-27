@@ -1917,10 +1917,11 @@ public sealed class ScenePropTrack
         int born = _keyframes.FirstTick;
         int now = (int)Math.Floor(tick);
 
-        // The same targets `At` samples at, per engine variable (B860).
+        // The same targets `At` samples at, per engine variable (B860), the cycle's under the view's reset (B878, B879).
+        HistoryAnchor? anchor = CycleAnchor(tick, setup);
         double target = TargetFor(_simulation, tick, schedule, OriginVariable);
         double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
-        double animationTarget = TargetFor(_animation, tick, schedule, CycleVariable);
+        double animationTarget = CycleTargetFor(tick, schedule, anchor, out _);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
@@ -1952,7 +1953,7 @@ public sealed class ScenePropTrack
         bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && Settled(_simulation, target, now, OriginVariable)
             && Settled(_simulation, anglesTarget, now, AnglesVariable)
-            && (CycleAnchor(tick, setup) is { } reset
+            && (anchor is { } reset
                 ? _animation.BracketAnchored(animationTarget, now, reset, CycleVariable.First, CycleVariable.Count)
                     is not { NoMoreChanges: false }
                 : Settled(_animation, animationTarget, now, CycleVariable))
@@ -2611,6 +2612,30 @@ public sealed class ScenePropTrack
         return floor is { } oldest && target < oldest ? oldest : target;
     }
 
+    /// <summary>The cycle's target, read off the engine's list when a view's reset is in force and a rise is in reach (B879).</summary>
+    /// <param name="tick">The tick asked for.</param>
+    /// <param name="schedule">The delay schedule the frame interpolates under.</param>
+    /// <param name="anchor">The view's unseen reset, or null.</param>
+    /// <param name="floor">As <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/>.</param>
+    /// <returns>The target.</returns>
+    /// <remarks>
+    /// **The rise's held target and pruned floor are the engine list's** (B879): after an unseen `Reset()` the engine's
+    /// variable holds the reset's three entries and the later latches, and both its re-arm (`NoteChanged` against the
+    /// head, `interpolatedvar.h:636`) and its prune (`:1057`, `:667`) read that list, not the one the stored history kept.
+    /// The plain target is that list's too when no rise is in reach, so the copy is built only then.
+    /// </remarks>
+    private double CycleTargetFor(double tick, InterpolationSchedule schedule, HistoryAnchor? anchor, out int? floor)
+    {
+        if (anchor is { } reset && schedule.LastRiseAtOrBefore(tick) is not null &&
+            tick - schedule.TicksAt(tick) < schedule.MaxTargetBefore(tick) &&
+            _animation.AnchoredCopy(reset, (int)Math.Floor(tick)) is { } engines)
+        {
+            return TargetFor(engines, tick, schedule, CycleVariable, out floor);
+        }
+
+        return TargetFor(_animation, tick, schedule, CycleVariable, out floor);
+    }
+
     /// <summary>
     /// The furthest target any earlier frame pruned this history at, frames a tick apart (B860 review 1, Fable): only a
     /// frame the variable was LISTED in prunes it.
@@ -2792,10 +2817,14 @@ public sealed class ScenePropTrack
             return null;
         }
 
+        // **The view's reset, for a server-animated studio model only** (B878): a client-side-animated cycle is never
+        // interpolated (below), and `PostDataUpdate` resets only a non-static-prop model's (`c_baseanimating.cpp:4747`).
+        HistoryAnchor? anchor = CycleAnchor(tick, setup);
+
         // The moment being drawn, one interpolation window behind the moment being asked for, per engine variable (B860).
         double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
         double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
-        double animationTarget = TargetFor(_animation, tick, schedule, CycleVariable, out int? animationFloor);
+        double animationTarget = CycleTargetFor(tick, schedule, anchor, out int? animationFloor);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor);
 
         if (FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget))
@@ -2929,10 +2958,6 @@ public sealed class ScenePropTrack
         // **Looping or not by the sequence being played NOW** (B726): `m_iv_flCycle.SetLooping( IsSequenceLooping(
         // GetSequence() ) )` every frame (`c_baseanimating.cpp:4471-4472`), and `from` is the live state.
         bool cycleLoops = _sequenceLoops?.Invoke(from.Sequence) ?? false;
-
-        // **The view's reset, for a server-animated studio model only** (B878): a client-side-animated cycle is never
-        // interpolated (below), and `PostDataUpdate` resets only a non-static-prop model's (`c_baseanimating.cpp:4745`).
-        HistoryAnchor? anchor = CycleAnchor(tick, setup);
 
         (CycleSample animationFrom, CycleSample animationTo, CycleSample? animationPrevious,
             float animationFraction) =
