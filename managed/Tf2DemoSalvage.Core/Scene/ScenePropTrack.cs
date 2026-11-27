@@ -2114,6 +2114,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     public InterpolatedHistory Simulation => _simulation;
 
+    /// <summary>The cycle history the sampler reads (B879 review 8): a test asks it whether a view's reset was copied.</summary>
+    internal InterpolatedHistory Animation => _animation;
+
     /// <summary>The moments the demo stated, in order, with nothing added.</summary>
     /// <remarks>
     /// **What the recording said, as opposed to what gets drawn.** Anything reasoning about the
@@ -2687,7 +2690,14 @@ public sealed class ScenePropTrack
 
         int frame = (int)Math.Ceiling(tick) - 1;
 
-        while (history.LatestArrival(frame) is { } arrived)
+        // **No frame before the list's `ClearHistory` pruned it** (B879 review 8, Fable): `Reset()` empties the variable's
+        // list (`interpolatedvar.h:742`) at its update's arrival, and the frame at that tick interpolates after it; earlier
+        // frames pruned the list the reset threw away. Walking past it let a frame before the reset set the cut: a reset
+        // after a rise then settled where the engine's target lies below every entry, and a second rise inside the first's
+        // window floored below the engine's cut (0.53 where the engine draws 0.55).
+        int cleared = history.GenerationArrival((int)Math.Floor(tick)) ?? int.MinValue;
+
+        while (frame >= cleared && history.LatestArrival(frame) is { } arrived)
         {
             if (most is { } best && schedule.MaxTargetBefore(frame + 1) <= best.Target)
             {

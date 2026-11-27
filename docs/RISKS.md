@@ -47544,6 +47544,33 @@ and no view all report changing at every tick 52-88, the engine's answer for a t
 neither answer, so it is not in: it would be code no test can fail. `AnchoredCopy`'s summary now states the measured
 equality in place of "nothing drawn differs". *Not verified by looking.*
 
+Review 8 (Codex: two points that do not hold — the twin starts at tick 0, and the two tracks' schedules are identical
+and carry no copy; Sonnet, the cavecrew reviewer: the round-7 tests pinned less than recorded). The "no latch" test
+latched to 55; its `Motion` loop compared skip with copy only, never asserting "changing" or running no view; ticks past
+75 lie outside the rise's reach, where both take the same path; and nothing showed the skip taken or the copy built. Now:
+`At_AResetAfterTheRise_SkipCopyAndNoViewAgree` is a grid — the reset at 51, 52, 60, 70; an update every tick or every
+fifth; the animation time 20 behind, level, 10 ahead (24 cases) — each asserting `AnchoredCopy` null on the stored-reset
+track and built on its twin, then the drawn cycle and `Motion.Changing` equal across skip, copy and no view at every
+tick from the reset to 75; and `Motion_AResetAfterTheRiseWithNoLatchAfter_StaysUnsettledAsTheEngine` stops updating at
+52 and asserts all three changing at every tick 52-75. All pass. `HoldsReset` forced false reddened the 24 grid cases
+on the skip assertion. `ScenePropTrack.Animation` (internal) exposes the cycle history for that assertion, as
+`Simulation` does the origin's.
+
+**And review 7's "nothing differs" was wrong, as Fable showed with two fixtures** — a divergence older than B879, in
+B860's walk, which the skip and no view share. `LastListedTarget` walked frames back across a reset, so a frame before
+it set the cut on a list the reset had thrown away (`ClearHistory`, `interpolatedvar.h:742`, at the update's arrival,
+before the frame at that tick interpolates). (1) The animation time held at 0 to 49 then 50, the parity changing at 52
+with no latch: the walk took frame 50's cut, clamped the target up to the reset and settled the skip and no view at
+52-75 where the engine (and the copy) did not — the target lies below every entry, `:877-882`. (2) A second rise at 75
+inside the first's window, the animation time 20 behind: frame 50's cut floored at 33 and drew 0.53 on the skip and no
+view, where the engine, by hand, cuts at frame 75 (37.67, keeping 37, 36, 35) and holds 0.55 from 76. **Fixed**: the
+walk stops at the arrival of the generation current at the sampled tick (`InterpolatedHistory.GenerationArrival`). Round
+7's bounded walk changed nothing because it was not tried on these fixtures; review 7's record that it "would be code
+no test can fail" is withdrawn. Tests: `Motion_AResetAfterTheRiseAfterASteppedAnimationTime_StaysUnsettledThroughEveryRoute`
+and `At_ASecondRiseInsideTheFirstsWindow_HoldsTheEnginesCut` (ratio 18 through 90, ratio 14 through 81). Sabotage: the
+bound removed reddened exactly those three cases; the bound read at the frame before the sampled tick, not the tick,
+reddened the settle test at 52. *Not verified by looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls

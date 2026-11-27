@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -164,58 +167,98 @@ public sealed class AnchoredRiseConformanceTests
         CycleAt(track, 55, new BoneSetup(35, 1, 35)).ShouldBe(0.35f);
     }
 
-    /// <summary>
-    /// **The skip and the copy draw the same through a reset after the rise with latches after it** (B879 review 7, the
-    /// cavecrew reviewer against Sonnet): parity starts at 52, after the rise at 50, the view keeping that reset; latches
-    /// follow every tick to 70, the animation time leading by <paramref name="lead"/>. One track stores the timeline's own
-    /// `SequenceRestarted` at 52 (so `AnchoredCopy` skips and the stored walk answers); its twin stores none (so the copy
-    /// answers). Every tick from 52 to 70 must agree.
-    /// </summary>
-    /// <param name="lead">Ticks the animation time leads the arrival.</param>
-    [TestCase(-20)]
-    [TestCase(-5)]
-    [TestCase(0)]
-    [TestCase(2)]
-    [TestCase(10)]
-    public void At_AResetAfterTheRiseWithLatchesAfter_SkipAndCopyAgree(int lead)
+    /// <summary>The grid of B879 review 8: resets at, just after and late after the rise; dense and sparse latches; leads.</summary>
+    private static IEnumerable<TestCaseData> ResetsAfterTheRise()
     {
-        ScenePropTrack stored = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        foreach (int resetAt in new[] { 51, 52, 60, 70 })
         {
-            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
-        };
-        ScenePropTrack copied = Cycling(last: 70, startsAt: 52, lead: lead);
-
-        for (int tick = 0; tick <= 70; tick++)
-        {
-            stored.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= 52 ? 1 : 0 },
-                appliedAt: tick, animationAppliedAt: tick + lead);
-
-            if (tick == 52)
+            foreach (int stride in new[] { 1, 5 })
             {
-                stored.SequenceRestarted(52);
+                foreach (int lead in new[] { -20, 0, 10 })
+                {
+                    yield return new TestCaseData(resetAt, stride, lead);
+                }
             }
-        }
-
-        BoneSetup kept = new(52, 1, 52);
-
-        for (int tick = 52; tick <= 70; tick++)
-        {
-            CycleAt(stored, tick, kept).ShouldBe(CycleAt(copied, tick, kept), $"tick {tick}");
         }
     }
 
     /// <summary>
-    /// **The skip and the copy settle alike after a reset after the rise** (B879 review 7, Fable's predicted difference):
-    /// parity starts at 52, after the rise at 50, with no latch after it; the view kept the reset. The engine's list is
-    /// the reset's three at 52 and the risen target lies below every entry, so `Interpolate` sets no `pNoMoreChanges`
-    /// (`interpolatedvar.h:877-882`). Fable read the stored walk's `LastListedTarget` as reaching frame 50 and reporting the
-    /// cycle settled; measured through `Motion`, the stored-reset track (skip), its twin with none (copy) and no view all
-    /// report it changing at every tick 52-88, with or without that walk bounded at the reset. Pinned here.
+    /// A track updated at every <paramref name="stride"/>th tick and at <paramref name="resetAt"/>, to 85, cycle tick/100,
+    /// parity 1 from the reset; the origin's simulation time held at 0 so only the cycle decides `Motion`.
+    /// </summary>
+    private static ScenePropTrack Updated(int resetAt, int stride, int lead, bool storesTheReset)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 85; tick++)
+        {
+            if (tick % stride != 0 && tick != resetAt)
+            {
+                continue;
+            }
+
+            track.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= resetAt ? 1 : 0 },
+                appliedAt: 0, animationAppliedAt: tick + lead);
+
+            if (storesTheReset && tick == resetAt)
+            {
+                track.SequenceRestarted(resetAt);
+            }
+        }
+
+        return track;
+    }
+
+    /// <summary>
+    /// **The skip, the copy and the engine's own client agree through a reset after the rise** (B879 reviews 7-8: the
+    /// cavecrew reviewer, Sonnet and Fable disagreed on whether the stored walk, whose `LastListedTarget` reaches frames
+    /// before the reset, draws or settles otherwise). One track stores the timeline's own `SequenceRestarted` at the reset,
+    /// so `AnchoredCopy` answers null — asserted — and the stored walk answers for the view that kept that reset; its twin
+    /// stores none, so the copy is built — asserted — and answers; and the stored track with no view is the client that saw
+    /// every update. From the reset to 75, the end of the rise's reach, every tick's drawn cycle and `Motion`'s answer
+    /// agree across the three.
+    /// </summary>
+    /// <param name="resetAt">The tick the parity changes.</param>
+    /// <param name="stride">Ticks between updates.</param>
+    /// <param name="lead">Ticks the animation time leads the arrival.</param>
+    [TestCaseSource(nameof(ResetsAfterTheRise))]
+    public void At_AResetAfterTheRise_SkipCopyAndNoViewAgree(int resetAt, int stride, int lead)
+    {
+        ScenePropTrack stored = Updated(resetAt, stride, lead, storesTheReset: true);
+        ScenePropTrack copied = Updated(resetAt, stride, lead, storesTheReset: false);
+        BoneSetup kept = new(resetAt, 1, resetAt);
+        float[] seed = [resetAt / 100f, 0f];
+
+        stored.Animation.AnchoredCopy(stored.Animation.AnchorAt(resetAt, seed)!.Value, 75).ShouldBeNull("the skip is taken");
+        copied.Animation.AnchoredCopy(copied.Animation.AnchorAt(resetAt, seed)!.Value, 75).ShouldNotBeNull("the copy is built");
+
+        for (int tick = resetAt; tick <= 75; tick++)
+        {
+            InterpolationSchedule schedule = stored.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+            float skip = CycleAt(stored, tick, kept);
+
+            CycleAt(copied, tick, kept).ShouldBe(skip, $"copy, tick {tick}");
+            CycleAt(stored, tick, null).ShouldBe(skip, $"no view, tick {tick}");
+
+            bool changing = stored.Motion(tick, blend: true, schedule, kept).Changing;
+            copied.Motion(tick, blend: true, schedule, kept).Changing.ShouldBe(changing, $"copy settles, tick {tick}");
+            stored.Motion(tick, blend: true, schedule, null).Changing.ShouldBe(changing, $"no view settles, tick {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A reset after the rise, with nothing after it, stays unsettled through every route** (B879 review 8, Fable's
+    /// fixture): origin held; the animation time 0 to 49, then 50 for 50-52 — the cycle latches at 0 and 50 and the pose
+    /// history settles; the parity changes at 52 with no latch. The engine's list after the reset is its three at 52 and
+    /// the risen target lies below every entry, so nothing settles (`interpolatedvar.h:877-882`). A walk that reached
+    /// frame 50 across the reset clamped the target up to 52 and settled the skip and no view, where the copy did not.
     /// </summary>
     [Test]
-    public void Motion_AResetAfterTheRiseWithNoLatchAfter_SettlesAsTheEngine()
+    public void Motion_AResetAfterTheRiseAfterASteppedAnimationTime_StaysUnsettledThroughEveryRoute()
     {
-        // The origin's simulation time held at 0, so its history holds one entry and settles: only the cycle decides.
         ScenePropTrack stored = new(entityIndex: 3, "models/props_gameplay/door.mdl")
         {
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
@@ -225,7 +268,107 @@ public sealed class AnchoredRiseConformanceTests
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
         };
 
-        for (int tick = 0; tick <= 55; tick++)
+        for (int tick = 0; tick <= 52; tick++)
+        {
+            ScenePose pose = new() { Cycle = tick / 100f, NewSequenceParity = tick >= 52 ? 1 : 0 };
+            int animated = tick < 50 ? 0 : 50;
+            stored.Add(tick, pose, appliedAt: 0, animationAppliedAt: animated);
+            copied.Add(tick, pose, appliedAt: 0, animationAppliedAt: animated);
+
+            if (tick == 52)
+            {
+                stored.SequenceRestarted(52);
+            }
+        }
+
+        BoneSetup kept = new(52, 1, 52);
+
+        for (int tick = 52; tick <= 75; tick++)
+        {
+            InterpolationSchedule schedule = stored.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+
+            copied.Motion(tick, blend: true, schedule, kept).Changing.ShouldBeTrue($"copy, tick {tick}");
+            stored.Motion(tick, blend: true, schedule, kept).Changing.ShouldBeTrue($"skip, tick {tick}");
+            stored.Motion(tick, blend: true, schedule, null).Changing.ShouldBeTrue($"no view, tick {tick}");
+        }
+    }
+
+    /// <summary>A delay of 8 until 50, then 34 (ratio 10), then the ratio <paramref name="ratio"/> from 75.</summary>
+    private static InterpolationSchedule TwoRises(int ratio)
+    {
+        static ServerConVars Ratio(int value)
+        {
+            ServerConVars vars = new();
+            string text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            vars.Apply(new SetConVarMessage(
+            [
+                new KeyValuePair<string, string>("sv_client_min_interp_ratio", text),
+                new KeyValuePair<string, string>("sv_client_max_interp_ratio", text),
+            ]));
+            return vars;
+        }
+
+        return InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(50, Ratio(10)), (75, Ratio(ratio))], 0.015d);
+    }
+
+    /// <summary>
+    /// **A second rise inside the first's window draws the engine's cut** (B879 review 8, Fable's fixture): a reset at 52
+    /// kept by the view, latches every tick to 90 with the animation time 20 behind, the delay rising again at 75. The
+    /// engine, by hand: frame 75 runs under delay 34 and cuts at 37.67, keeping changetimes 37, 36, 35; from 76 the target
+    /// lies below all of them, so it holds 35 — the tick-55 latch, 0.55. A walk across the reset let frame 50's cut set the
+    /// floor at 33 and drew 0.53, on the skip and on no view alike (B860's walk); the copy drew 0.55.
+    /// </summary>
+    /// <param name="ratio">The second rise's interp ratio.</param>
+    /// <param name="through">The last tick the hand reading covers.</param>
+    [TestCase(18, 90)]
+    [TestCase(14, 81)]
+    public void At_ASecondRiseInsideTheFirstsWindow_HoldsTheEnginesCut(int ratio, int through)
+    {
+        ScenePropTrack stored = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = TwoRises(ratio) };
+        ScenePropTrack copied = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = TwoRises(ratio) };
+
+        for (int tick = 0; tick <= 90; tick++)
+        {
+            ScenePose pose = new() { Cycle = tick / 100f, NewSequenceParity = tick >= 52 ? 1 : 0 };
+            stored.Add(tick, pose, appliedAt: tick, animationAppliedAt: tick - 20);
+            copied.Add(tick, pose, appliedAt: tick, animationAppliedAt: tick - 20);
+
+            if (tick == 52)
+            {
+                stored.SequenceRestarted(52);
+            }
+        }
+
+        BoneSetup kept = new(52, 1, 52);
+
+        for (int tick = 76; tick <= through; tick++)
+        {
+            CycleAt(copied, tick, kept).ShouldBe(0.55f, $"copy, tick {tick}");
+            CycleAt(stored, tick, kept).ShouldBe(0.55f, $"skip, tick {tick}");
+            CycleAt(stored, tick, null).ShouldBe(0.55f, $"no view, tick {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **No latch after a reset after the rise: unsettled, as the engine** (B879 review 7, Fable's predicted difference;
+    /// review 8 made it a real no-latch case). Updates every tick to 52, the parity changing at 52, nothing after; the view
+    /// kept the reset. The engine's list is the reset's three at 52 and the risen target lies below every entry, so
+    /// `Interpolate` sets no `pNoMoreChanges` (`interpolatedvar.h:877-882`): the skip, the copy and no view all report the
+    /// cycle changing at every tick 52-75, the rise's reach.
+    /// </summary>
+    [Test]
+    public void Motion_AResetAfterTheRiseWithNoLatchAfter_StaysUnsettledAsTheEngine()
+    {
+        ScenePropTrack stored = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+        ScenePropTrack copied = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 52; tick++)
         {
             ScenePose pose = new() { Cycle = tick / 100f, NewSequenceParity = tick >= 52 ? 1 : 0 };
             stored.Add(tick, pose, appliedAt: 0, animationAppliedAt: tick);
@@ -239,16 +382,14 @@ public sealed class AnchoredRiseConformanceTests
 
         BoneSetup kept = new(52, 1, 52);
 
-        for (int tick = 52; tick <= 88; tick++)
+        for (int tick = 52; tick <= 75; tick++)
         {
             InterpolationSchedule schedule = stored.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
 
-            stored.Motion(tick, blend: true, schedule, kept).Changing
-                .ShouldBe(copied.Motion(tick, blend: true, schedule, kept).Changing, $"tick {tick}");
+            stored.Motion(tick, blend: true, schedule, kept).Changing.ShouldBeTrue($"skip, tick {tick}");
+            copied.Motion(tick, blend: true, schedule, kept).Changing.ShouldBeTrue($"copy, tick {tick}");
+            stored.Motion(tick, blend: true, schedule, null).Changing.ShouldBeTrue($"no view, tick {tick}");
         }
-
-        stored.Motion(55, blend: true, stored.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(55)), kept).Changing
-            .ShouldBeTrue("the engine's target lies below every entry of the reset's list");
     }
 
     /// <summary>
