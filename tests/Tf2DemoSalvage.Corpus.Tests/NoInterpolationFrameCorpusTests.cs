@@ -90,7 +90,7 @@ public sealed class NoInterpolationFrameCorpusTests
     /// the wake is held by the four synthetic cases of
     /// `NoInterpolationFrameConformanceTests.PropsAt_SteppedAcrossAnUpdateThatRecordsNoPose_MatchesColdAndTheNewestUpdatesFlag`.
     /// Its cost in the gate: one straight build and a tick-by-tick walk of the whole recording (16.6 million drawn prop
-    /// frames), measured below in the commit that records it.
+    /// frames): 2 min 7 s of a 4 min 48 s gcor Corpus run, measured 2026-11-27 with three other `z1800` walks beside it.
     /// </remarks>
     [Test]
     public void PropsAt_SteppedOverARealRecording_DrawsEachPropsNewestUpdatesFlag()
