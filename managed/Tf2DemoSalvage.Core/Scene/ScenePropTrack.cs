@@ -4402,6 +4402,13 @@ public sealed class ScenePropTrack
 
         if (LiveDrawn(_controllers, _controllerUnlatched, pair, target, now, schedule) is { } live)
         {
+            // The stored write is never changed once noted, so it is drawn as it is when it covers every stated element:
+            // no copy a frame for every entity that states no animation time.
+            if (live.Length == stated.Count && _controllers.Width == live.Length)
+            {
+                return live;
+            }
+
             float[] drawn = [.. stated];
 
             live.AsSpan(0, Math.Min(Math.Min(live.Length, _controllers.Width), drawn.Length)).CopyTo(drawn);
