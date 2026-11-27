@@ -294,7 +294,7 @@ public sealed class AnchoredRiseConformanceTests
     }
 
     /// <summary>A delay of 8 until 50, then 34 (ratio 10), then the ratio <paramref name="ratio"/> from 75.</summary>
-    private static InterpolationSchedule TwoRises(int ratio)
+    internal static InterpolationSchedule TwoRises(int ratio)
     {
         static ServerConVars Ratio(int value)
         {
