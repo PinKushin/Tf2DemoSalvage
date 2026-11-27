@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -18,6 +19,12 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class AnimationReview4ConformanceTests
 {
     private const double Interval = ScenePropTrack.Tf2TickInterval;
+
+    /// <summary>
+    /// The interval a synthetic demo states, a float widened: every clock stamp is a double product on this axis (session
+    /// 5c), so an exact expectation is written on it, not on <see cref="Interval"/>.
+    /// </summary>
+    private const double DemoInterval = (double)0.015f;
 
     private static readonly string[] Models = ["", "models/props_gameplay/resupply_locker.mdl"];
 
@@ -50,7 +57,7 @@ public sealed class AnimationReview4ConformanceTests
         }
 
         ScenePose last = Drawn(stepped, 166);
-        PlayedBy(last, 166 * Interval).ShouldBe(66 * Interval, 1e-9);
+        PlayedBy(last, 166 * DemoInterval).ShouldBe(66 * DemoInterval, 1e-12);
         last.Cycle.ShouldBe(0f, "the seed is the constructed 0, never the wire's 0.3");
     }
 
@@ -74,7 +81,7 @@ public sealed class AnimationReview4ConformanceTests
             ScenePose at = track.At(130d)!.Value;
             (held.Cycle, held.PlayedSeconds, held.PlayedAtSeconds).ShouldBe((at.Cycle, at.PlayedSeconds, at.PlayedAtSeconds));
             held.Cycle.ShouldBe(0f);
-            PlayedBy(held, 130 * Interval).ShouldBe(30 * Interval, 1e-9);
+            PlayedBy(held, 130 * DemoInterval).ShouldBe(30 * DemoInterval, 1e-12);
         }
         else
         {
@@ -166,6 +173,52 @@ public sealed class AnimationReview4ConformanceTests
         if (clientSide)
         {
             PlayedBy(drawn, 115 * Interval).ShouldBe(15 * Interval, 1e-6);
+        }
+    }
+
+    /// <summary>
+    /// **A client-side clock read at its own tick has played nothing** (B876 session 5c, the float-product class): the
+    /// engine's cycle starts at construction (`c_baseanimating.cpp:746-747`) and the first `FrameAdvance` spans nothing
+    /// (`:5487-5490`). The stamp was `tick * interval` in float while the clock reads `now × interval` in double; at 103 the
+    /// float product rounds BELOW the double (0.015f), so the rate change the same update notes landed after the start and
+    /// the clock played the gap. At 101 it rounds above — the control, green either way.
+    /// </summary>
+    [TestCase(103)]
+    [TestCase(101)]
+    public void PropsAt_AClientSidePropAtItsCreationTick_HasPlayedExactlyNothing(int created)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            Models, clientSideAnimated: true, (created, 1, [], 0.3f, null)));
+
+        ScenePose drawn = Drawn(timeline, created);
+
+        BitConverter.DoubleToInt64Bits(drawn.PlayedSeconds!.Value).ShouldBe(0L);
+    }
+
+    /// <summary>
+    /// **A flip's seed sampled from many threads at once is one cycle** (item 9, the cavecrew reviewer): the seed is
+    /// computed lazily and published through one immutable reference, so threads that race to compute it each publish the
+    /// same value and every reader sees that value or computes it again. Eight threads per fresh track, fifty
+    /// rounds, against a single-threaded read. The control: the seed is not the constructed 0, so an unpublished read
+    /// would show. *Limit*: x64's memory model makes a missing barrier unobservable here; what this can catch is a
+    /// seed that is not deterministic, or a publication that tears.
+    /// </summary>
+    [Test]
+    public void At_AFlipSeedSampledFromManyThreadsAtOnce_IsOneCycle()
+    {
+        byte[] demo = SyntheticAnimatingProp.Demo(
+            Models, [false, true], [null, null], (100, 1, [], 0.3f, 0), (110, 1, [], 0.6f, 0));
+        float alone = DemoTimeline.Build(demo).Props.ShouldHaveSingleItem().At(120d)!.Value.Cycle;
+        alone.ShouldNotBe(0f, "the control: a flip seeds what was drawn before it");
+
+        for (int round = 0; round < 50; round++)
+        {
+            ScenePropTrack track = DemoTimeline.Build(demo).Props.ShouldHaveSingleItem();
+            float[] seen = new float[8];
+
+            Parallel.For(0, seen.Length, index => seen[index] = track.At(120d)!.Value.Cycle);
+
+            seen.ShouldAllBe(cycle => BitConverter.SingleToInt32Bits(cycle) == BitConverter.SingleToInt32Bits(alone));
         }
     }
 

@@ -7619,9 +7619,13 @@ public sealed class DemoTimeline
         // `m_flCycle` at 0 (`c_baseanimating.cpp:746-747`), keeps it over every update (`:4648`, `:4689-4692`) and
         // `FrameAdvance` advances it from its first frame (`:5476-5546`), so its clock starts at the update that created it,
         // not at the recording's start. A track's first update is the client's creation of the entity.
+        //
+        // **Every stamp below is a double product** (B876 session 5c), as `NoteRate`'s and the clock's read
+        // (`now × IntervalPerTick`) are: `tick * interval` with a float interval rounds either side of the double, and at
+        // 103 below it, so the rate change noted by the same update landed after the start and the clock played the gap.
         if (fresh && track.ClientSideAnimated)
         {
-            track.AnimationStartSeconds = tick * interval;
+            track.AnimationStartSeconds = tick * (double)interval;
         }
 
         bool frameReset = false;
@@ -7642,7 +7646,7 @@ public sealed class DemoTimeline
         // (`:5021-5028`). A server-animated entity's restart is the wire's, as before.
         if (track.ClientSideAnimated ? frameReset : restarted)
         {
-            track.AnimationStartSeconds = tick * interval;
+            track.AnimationStartSeconds = tick * (double)interval;
         }
 
         // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
@@ -7671,7 +7675,7 @@ public sealed class DemoTimeline
             if (track.LastNoInterpolationParity is not null &&
                 noInterp != track.LastNoInterpolationParity)
             {
-                track.DiscontinuitySeconds = tick * interval;
+                track.DiscontinuitySeconds = tick * (double)interval;
             }
 
             track.LastNoInterpolationParity = noInterp;
@@ -7691,7 +7695,7 @@ public sealed class DemoTimeline
         {
             if (track.ChamberWasSettled && chamber.Current != chamber.Goal)
             {
-                track.ChamberStartedSeconds = tick * interval;
+                track.ChamberStartedSeconds = tick * (double)interval;
             }
 
             track.ChamberWasSettled = chamber.Current == chamber.Goal;

@@ -336,8 +336,9 @@ public sealed class AnimationReview3ConformanceTests
     /// <summary>
     /// **A flip to client-side animation keeps the cycle the client held** (item 8(a)): server-animated at 100 (0.3) and
     /// 116 (0.7), flipped at 120. `PreDataUpdate` saves `m_flOldCycle` (<c>c_baseanimating.cpp:4648</c>), the cycle drawn
-    /// the frame before, and the flip's `PostDataUpdate` puts it back (<c>:4689-4692</c>); `FrameAdvance` runs from the
-    /// flip's time (<c>:5480</c>). The frame before 120 had read 119, and drew the wire's blend at 120 − delay, linear
+    /// the frame before, and the flip's `PostDataUpdate` puts it back (<c>:4689-4692</c>); `FrameAdvance` reads
+    /// <c>curtime − m_flAnimTime</c> (<c>:5480</c>) from the last time the server sent, not the flip's (review 4 item 5(a);
+    /// the stamp is <c>:5525</c>). The frame before 120 had read 119, and drew the wire's blend at 120 − delay, linear
     /// with no sample before 100: 0.3 + 0.4 × (20 − delay) / 16, computed here by hand. The control stays server-animated
     /// and draws the wire's blend between 116 and 120, with no integrated clock.
     /// </summary>

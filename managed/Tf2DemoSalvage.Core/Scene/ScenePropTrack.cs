@@ -1940,8 +1940,8 @@ public sealed class ScenePropTrack
     /// <summary>When the animation now playing was stamped as having begun, in seconds.</summary>
     /// <remarks>
     /// **`C_BaseAnimating` measures its interval from a stamp, never from the start of time** —
-    /// <c>flInterval = ( curtime - m_flAnimTime )</c>, <c>c_baseanimating.cpp:5480</c>, re-stamped
-    /// on every advance. This project left the equivalent at zero for every prop, so `elapsed` was
+    /// <c>flInterval = ( curtime - m_flAnimTime )</c>, <c>c_baseanimating.cpp:5480</c> (the read), re-stamped
+    /// <c>m_flAnimTime = curtime</c> on every advance at <c>:5525</c> (the stamp). This project left the equivalent at zero for every prop, so `elapsed` was
     /// the whole recording: a one-shot animation was finished before its first frame drew, and a
     /// looping one had wrapped an arbitrary number of times.
     ///

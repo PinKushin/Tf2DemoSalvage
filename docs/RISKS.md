@@ -47868,7 +47868,9 @@ Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage
 - **Item 5(c), a sequence change keeps a client-side cycle** (`154ad6e62`): only the frame-reset toggle restamps it
   (`:4737-4748`, `:5021-5028`, *read*; *tested*). **Open in it**: `C_BaseObject::ResetClientsideFrame`'s 1.0 under
   reversed construction (`c_baseobject.cpp:740-743`).
-- **Item 9** (`010ead07b`): the flip seed is published through one `StrongBox` reference with `Volatile`; no race test.
+- **Item 9** (`010ead07b`): the flip seed is published through one `StrongBox` reference with `Volatile`. Race test
+  added in session 5c (`At_AFlipSeedSampledFromManyThreadsAtOnce_IsOneCycle`; sabotage: a thread-dependent seed reddens
+  it). x64's memory model hides a missing barrier, so the test catches a nondeterministic or torn seed, not a fence.
 - **Item 11, first half** (`154ad6e62`): `AnimationLatchesUncarried` deleted, 0 by construction.
 
 **Session 5b (2026-11-27, `fix/b876-r5b` from `f131d1653`; `fix/b876-r5` was checked out in another worktree)**:
@@ -47981,6 +47983,22 @@ Addresses belong to that build only.
   drawn, and the history is a delay line of drawn values (*read*). Under the skip grid, a frame's interpolation target
   `curtime − lerp` lies ~99 ticks after the previous frame's latch, so during a skip each frame draws its latest
   network value (*reasoned*, untested).
+- **The float-product class (session 5b's filing), done.** `AnimationStartSeconds` (creation and restart),
+  `DiscontinuitySeconds` and `ChamberStartedSeconds` were `tick * interval` with a float interval; now double products
+  like `NoteRate`'s. Only `AnimationStartSeconds` has a double reader at its own tick: every update also notes its rate,
+  so at a creation tick whose float product rounds BELOW the double (0.015f: 103-106, 111-115, 120-123, ... — about half of
+  all ticks, *arithmetic*), `WithClientClock` took the rate change as the later start and played the gap (`PlayedSeconds`
+  ≈ 2e-8 s at its own tick, not 0) (*tested*: `PropsAt_AClientSidePropAtItsCreationTick_HasPlayedExactlyNothing(103)`
+  red under the float product, 101 the control green either way). `DiscontinuitySeconds` is compared only with itself
+  (`EntityModels.Autoplay.cs`, every write on one route); `ChamberStartedSeconds` is carried, double on both sides now.
+  *Not measured through production on z1800/gullywash*: the share is arithmetic, and the error is ~2e-8 s of clock, below
+  any drawn difference; the stepped-vs-cold corpus assertion compares two routes that share the stamp, so it could not
+  see it. Two review-4 tests had written their expectations on 0.015d and passed only because 100 × 0.015f rounds to
+  exactly 1.5; they now use the demo's own interval, `(double)0.015f`.
+- **Item 13, done where it stood.** `:5480` is `FrameAdvance`'s READ (`flInterval = curtime − m_flAnimTime`); the stamp
+  is `:5525` (`m_flAnimTime = curtime`) (*read*). Corrected in `ScenePropTrack`'s `AnimationStartSeconds` remarks and
+  review 3's flip test (which said `FrameAdvance` runs "from the flip's time": it runs from the last time the server sent,
+  item 5(a)). The other `:5480` citations name the read and stand.
 - **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
   latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
   (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.
@@ -47998,8 +48016,7 @@ Addresses belong to that build only.
   exclusion, the per-frame client-side latch and the follower rule, so B891 (`fix/b891-r4`, its own
   `ClientSideFlipAtOrBefore`) deletes its copy at merge; record in B876 and B891; B880's kept tick-encoded times against
   `animationTime: state.AnimatedAtTick`.
-- **Item 13**: the `:5480` misread is NOT yet corrected where it stands (review 3's comments and record; the stamp is
-  `:5525`); review 4's new code cites `:5134-5146` and `:5476-5546`. Findings 116 is not yet updated for review 4.
+- **Item 13**: the `:5480` misread is corrected (session 5c, below). Findings 116 is not yet updated for review 4.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

@@ -119,3 +119,18 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     recorder's ownership, `cl_predict`), and a TF weapon is a `CBaseAnimating` with no layers (`tf_weaponbase.h:266-268`,
     `basecombatweapon_shared.h:121-123`, `econ_entity.h:35`). The control, the predicted schedule on a track still in the
     var map, does diverge after a trim (0.6 against 0.9), so the test can see one.
+11. **A seek is not a timeless recompute in TF2 either** (review 4, session 5c; *decompile* of the installed
+    `engine.dll`, PE stamp `0x6ac41507`). Review 4's per-frame rules — the latch `UpdateClientSideAnimation` makes every
+    frame (`c_baseanimating.cpp:5141-5142`) and `FrameAdvance` at the frame's rate (`:5492-5493`) — made a cold seek
+    look impossible to match without a frame model, so the question became what frames TF2 runs during
+    `demo_gototick`. The answer: whole host frames. `CDemoPlayer::ReadPacket` returns NULL on every 100th call while
+    skipping, so a client frame follows each chunk of at most 99 packets, and neither `_Host_RunFrame_Render` nor
+    `SCR_UpdateScreen` nor `FrameStageNotify( FRAME_RENDER_START )` checks for a skip; `host_frametime` has no skip branch;
+    each packet read while skipping resyncs the playback tick to the packet's. A backwards goto reloads the file and skips
+    from its start, a forwards one from where playback stands. So TF2's state after a seek depends on which way the seek
+    went, and the per-frame rules run at ~99-tick strides during one. The full read, with addresses: `docs/RISKS.md`
+    B876, session 5c Part A. *Interpolated*: the client tick following `net_Tick` while skipping is closed code not read.
+12. **A float tick product rounds either side of the double clock** (session 5c, *tested*, *arithmetic*). At 0.015f the
+    float `tick * interval` lies below the double for about half of all ticks (103-106, 111-115, ...), and a
+    client-side prop created at such a tick had played ~2e-8 s at its own creation, because the rate change noted by the
+    same update read as the later start. Every stamp is now a double product, as the clock's read is.
