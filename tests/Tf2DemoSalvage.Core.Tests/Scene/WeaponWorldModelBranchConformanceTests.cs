@@ -933,8 +933,8 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// **What `ReapplyProvision` and a release do** (review 5, item 3), the recorder's `vision_opt_in_flags` hook handed
     /// the list: a disguise weapon never provides (`tf_weaponbase.cpp:5710-5717`); a `provide_on_active` weapon provides only
     /// while `WEAPON_IS_ACTIVE` (`:5719-5734`); a deleted item's provision goes with it (`CEconEntity::UpdateOnRemove`,
-    /// `econ_entity.cpp:274-280`), so the new object later made in its slot — owning nothing, parity 0 — is not walked as
-    /// though it provided. Each has its control.
+    /// `econ_entity.cpp:274-280`), so the new object later made in its slot — owning nothing, with the old one's parity —
+    /// is not walked as though it provided. Each has its control.
     /// </summary>
     /// <param name="scenario">Which case.</param>
     /// <param name="listed">Whether the item is in the recorder's last hook.</param>
@@ -963,7 +963,10 @@ public sealed class WeaponWorldModelBranchConformanceTests
             {
                 0 => new ExtraItemFrame(recorder, 1),
                 1 => new ExtraItemFrame(null, 0, Deleted: true),
-                2 => new ExtraItemFrame(null, 0, Enters: true),
+
+                // Parity 1 again: the NEW object's old value is 0, so it reapplies — to no owner — and nothing stale of the
+                // old object's can survive by the parities happening to match.
+                2 => new ExtraItemFrame(null, 1, Enters: true),
                 _ => null,
             },
             _ => frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null,

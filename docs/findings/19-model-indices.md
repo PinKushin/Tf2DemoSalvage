@@ -143,6 +143,18 @@ the comment at `:159`; *not read further*). The constant is the
 engine's spelling again. **The wrong turn** was trusting that "Source normalises paths" — the filesystem does, the string
 table does not.
 
+## The index and the pointer are two things: `m_nModelIndexOverrides` (B873 review 5)
+
+*Read.* `C_BaseEntity::ValidateModelIndex` (`c_baseentity.cpp:2494-2532`) runs from every entity's `PostDataUpdate` and
+calls `SetModelByIndex` with an `m_nModelIndexOverrides` entry — Halloween's, Pyro's, Rome's by the local player's vision
+flags, then `VISION_MODE_NONE`'s whatever the flags — before falling back to `m_nModelIndex`. `SetModelByIndex` sets the
+model POINTER and leaves `m_nModelIndex` alone, so an entity can hold a model its own index does not name. A TF weapon's
+`UpdateModelIndex` and `OnDataChanged` compare against `m_nModelIndex`, not the pointer, so an override does not make them
+set the item's model again every update. *Measured*: on z1800 the only class sending a non-zero override is
+`CBaseAnimating` (339 values; the pickups the server sets per vision mode), and `CTFPlayer` sends 132 values, all 0.
+**The wrong turn**: review 4 measured every TF weapon class at 0 and concluded the build's skipping the field drew what
+the engine draws — true for weapons, and an undrawn override for every other entity, since the function is the base's.
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system

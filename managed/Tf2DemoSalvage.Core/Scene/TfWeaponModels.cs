@@ -150,7 +150,8 @@ internal sealed class TfWeaponModels
     private (int Slot, int Serial)? ReapplyProvision(
         EntityState item, bool tfWeapon, (int Slot, int Serial)? oldProvidee, in WeaponContext context)
     {
-        if (item.Integer(DisguiseWeaponFlagProperty) is 1 || item.OfDisguise())
+        // `m_bDisguiseWeapon` or `m_bDisguiseWearable`, whichever the class declares.
+        if (item.OfDisguise())
         {
             return oldProvidee;
         }
@@ -844,8 +845,6 @@ internal sealed class TfWeaponModels
     private const string ProvideOnActive = "provide_on_active";
 
     private const string ReapplyParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
-
-    private const string DisguiseWeaponFlagProperty = "DT_TFWeaponBase.m_bDisguiseWeapon";
 
     private const string OwnerEntityProperty = "DT_BaseEntity.m_hOwnerEntity";
 
