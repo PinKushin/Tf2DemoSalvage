@@ -134,7 +134,10 @@ public sealed class ModelResetConformanceTests
         public ModelFacts? FactsOf(string modelPath) => facts.GetValueOrDefault(modelPath);
 
         /// <summary>No weapons here: the no-install answer.</summary>
-        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public string? CreatedViewModel(WeaponModelQuestion question) => null;
     }
 
     /// <summary>

@@ -382,6 +382,266 @@ public sealed class WeaponItemModelResetConformanceTests
         facts.Asked.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// **A weapon whose owner the recorder watches `OBS_MODE_IN_EYE` takes its viewmodel and then its world model, every
+    /// update** (review 2, item 1): `UpdateModelIndex` sets `m_iViewModelIndex` before the latch (`tf_weaponbase.cpp:3466-3471`),
+    /// then `C_BaseCombatWeapon::OnDataChanged`'s else branch — the owner is not the local player — sets
+    /// `CalcOverrideModelIndex()`, `GetWorldModelIndex()` (`c_basecombatweapon.cpp:134-164`, `:505-518`): two `OnNewModel`
+    /// an update, ending on the item's one-parameter model. The control is the same spectator whose `m_hObserverTarget`
+    /// carries a stale serial (item 7): it watches nobody, and only the world model is ever set.
+    /// </summary>
+    /// <param name="liveSerial">Whether the spectator's handle carries the owner's own serial.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_AWeaponWatchedInEye_SetsItsViewmodelThenItsWorldModelEachUpdate(bool liveSerial)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 1);
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(Models, InEye(liveSerial), (0, 0, [0.5f, 0.5f], null, null), (10, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        if (liveSerial)
+        {
+            facts.FactsAsked.ShouldBe([WireModel, ItemModel, WireModel, ItemModel]);
+        }
+        else
+        {
+            facts.FactsAsked.ShouldBe([ItemModel], "the control: a stale target is no in-eye target");
+        }
+
+        Track(timeline).PoseParameterWidth.ShouldBe(1, "both end the update on the item's one-parameter world model");
+    }
+
+    /// <summary>
+    /// **Between the two sets, the parity block reads the VIEWMODEL** (review 2, item 1): a restart at 20 under a static-prop
+    /// item model resets the cycle when watched in-eye, because the two-parameter viewmodel set before the latch is no
+    /// static prop; the control, watching nobody, holds the static-prop item model and blends.
+    /// </summary>
+    /// <param name="liveSerial">Whether the spectator's handle carries the owner's own serial.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void At_ARestartWatchedInEye_ReadsTheViewmodelsStaticPropFlag(bool liveSerial)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                InEye(liveSerial),
+                (0, 0, [0.5f, 0.5f], 0.2f, 0),
+                (10, 0, [0.5f, 0.5f], 0.6f, 0),
+                (20, 0, [0.5f, 0.5f], 0.9f, 1)),
+            models: Facts(itemModelStatic: true, itemParameters: 2));
+
+        float cycle = Track(timeline).At(25d)!.Value.Cycle;
+
+        if (liveSerial)
+        {
+            cycle.ShouldBe(0.9f, "the viewmodel the parity block reads is no static prop, so the history resets");
+        }
+        else
+        {
+            cycle.ShouldBeInRange(0.61f, 0.89f, "the control: the static-prop item model keeps the history");
+        }
+    }
+
+    /// <summary>
+    /// **A weapon created in first person still caches its world model at the creating update** (review 2, item 3):
+    /// `CTFWeaponBase::OnDataChanged` asks `GetWorldModelIndex()` every update (`tf_weaponbase.cpp:3515`), so the item —
+    /// stated only from frame 1 — is not in the question, and the owner's switch to `OBS_MODE_CHASE` at frame 2 draws the
+    /// creating update's answer. The control is the same weapon created in third person, asked the same at creation.
+    /// </summary>
+    /// <param name="createdInFirstPerson">Whether the recorder owns the weapon.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_AWeaponCreatedInFirstPerson_CachesItsWorldModelAtCreation(bool createdInFirstPerson)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Medigun,
+                    ItemFromFrame = 1,
+                    OwnerClass = 5,
+                    OwnerObserverMode = ObserverModes.None,
+                    OwnerObserverModeChange = (2, ObserverChase),
+                    RecorderSlot = createdInFirstPerson ? SyntheticAnimatingProp.OwnerSlot - 1 : 20,
+                    ViewModelIndex = 1,
+                },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null),
+                (20, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.Asked.ShouldBe([(null, "CWeaponMedigun", (int?)5)]);
+    }
+
+    /// <summary>
+    /// **The owner's TEAM is asked** (review 2, item 4): `GetWorldModel` passes `GetTeamNumber()` beside the class to
+    /// `GetPlayerDisplayModel( iClass, iTeam )` (`tf_weaponbase.cpp:689-698`). The control is an owner that never states
+    /// one, team 0.
+    /// </summary>
+    /// <param name="team">The owner's `m_iTeamNum`, or null for unsent.</param>
+    /// <param name="expected">The team asked.</param>
+    [TestCase(3, 3)]
+    [TestCase(null, 0)]
+    public void Build_AWeaponsOwnersTeam_IsAsked(int? team, int expected)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 2);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec { Item = Medigun, OwnerClass = 5, OwnerTeam = team },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.Questions.Single().OwnerTeam.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **An empty name is index 0, which is not cached** (review 2, item 5): `if ( m_iCachedModelIndex == 0 )` asks again
+    /// (`tf_weaponbase.cpp:3597-3601`), so a bare weapon whose script names "" takes the item stated at frame 1. The control
+    /// is a NULL answer, -1, which is kept: the item is never set.
+    /// </summary>
+    /// <param name="scriptModel">The script's answer for no item.</param>
+    /// <param name="takesTheItem">Whether the later item's model is set.</param>
+    [TestCase("", true)]
+    [TestCase(null, false)]
+    public void Build_ABareWeaponWhoseScriptNamesNothing_TakesALaterItemOnlyForAnEmptyName(string? scriptModel, bool takesTheItem)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Answering(question =>
+            new WeaponModelAnswer(question.Item is null ? scriptModel : ItemModel, FromScript: question.Item is null));
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec { Item = Medigun, ItemFromFrame = 1 },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe(takesTheItem ? [ItemModel] : []);
+    }
+
+    /// <summary>
+    /// **When nothing names the weapon's own model, the wire's is set** (review 2, item 2): with no install answer and no
+    /// world model on the wire, the build does what it did before B873 rather than leave the weapon with none. The control
+    /// is the same weapon whose item the install names.
+    /// </summary>
+    /// <param name="installNames">Whether the install names the item's model.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Build_AWireModelAndNoAnswer_SetsTheWiresModel(bool installNames)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Naming(installNames ? ItemModel : null);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 1, [0.5f, 0.5f], null, null), (10, 1, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe([installNames ? ItemModel : WireModel]);
+    }
+
+    /// <summary>
+    /// **The script's model is the wire's `m_iWorldModelIndex`** (review 2, item 2): the server's `Precache` indexed the
+    /// same `szWorldModel` (`basecombatweapon_shared.cpp:248-318`), so for an invalid item the demo's own index wins over the
+    /// install's script. The control is a valid item's answer, which the wire does not replace.
+    /// </summary>
+    /// <param name="fromScript">Whether the install's answer is the script's.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_AScriptAnswerBesideAWireWorldModel_SetsTheWires(bool fromScript)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 1)
+            .Answering(_ => new WeaponModelAnswer(ItemModel, fromScript));
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec { Item = Medigun, WorldModelIndex = 2 },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe([fromScript ? OtherWireModel : ItemModel]);
+    }
+
+    /// <summary>
+    /// **A builder's creation sets its own viewmodel** (review 2, item 6): `C_TFWeaponBuilder::PostDataUpdate` replaces
+    /// `m_iViewModelIndex` at `DATA_UPDATE_CREATED` before its base (`c_tf_weapon_builder.cpp:175-190`), so the recorder's
+    /// own builder in first person sets the object's viewmodel. The control has no override, the wire's index.
+    /// </summary>
+    /// <param name="built">The override, or null for none.</param>
+    [TestCase(OtherWireModel)]
+    [TestCase(null)]
+    public void Build_TheRecordersOwnBuilder_SetsTheViewmodelItsCreationChose(string? built)
+    {
+        Recording facts = Facts(itemModelStatic: false, itemParameters: 1).Building(built);
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Medigun,
+                    OwnerClass = 9,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+                    ViewModelIndex = 1,
+                },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        facts.FactsAsked.ShouldBe([built ?? WireModel]);
+    }
+
+    /// <summary>
+    /// **A model set before the latch seeds the pose history with the values just unpacked** (B873 review 1's `arriving`,
+    /// review 2 item 13): `SetMaxCount`'s `Reset` reads `m_flPoseParameter`, already this update's. The Caber detonates at 20
+    /// in an update whose animation time is unchanged, so the latch adds no entry and the seeds are what is drawn: 0.7, the
+    /// update's. The control does not detonate, sets no model, and keeps 0.3.
+    /// </summary>
+    /// <param name="detonates">Whether the Caber detonates at 20.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void At_AModelSetBeforeAnUnchangedAnimationTime_SeedsTheUpdatesPose(bool detonates)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                [.. Models, CaberNormal, CaberBroken],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.StickBombClass,
+                    Item = 307,
+                    DetonatedFromFrame = detonates ? 2 : 3,
+                    AnimationTicks = [0, 10, 10],
+                },
+                (0, 0, [0.1f, 0.1f], null, null),
+                (10, 0, [0.3f, 0.3f], null, null),
+                (20, 0, [0.7f, 0.7f], null, null)),
+            models: Facts(itemModelStatic: false, itemParameters: 2));
+
+        Track(timeline).At(30d)!.Value.PoseParameters[0].ShouldBe(detonates ? 0.7f : 0.3f, 1e-5f);
+    }
+
+    /// <summary>A recorder spectating the owner in-eye, its target handle live or stale.</summary>
+    private static TfWeaponSpec InEye(bool liveSerial) => new()
+    {
+        Item = Medigun,
+        OwnerClass = 5,
+        RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+        WatcherTargetSerial = liveSerial ? SyntheticAnimatingProp.OwnerSerialNumber : SyntheticAnimatingProp.OwnerSerialNumber + 1,
+        ViewModelIndex = 1,
+    };
+
+    /// <summary>`OBS_MODE_CHASE` (`shareddefs.h`).</summary>
+    private const int ObserverChase = 5;
+
     /// <summary>The model precache table: none, the wire's model, another wire model, the item's model.</summary>
     private static readonly string[] Models = [string.Empty, WireModel, OtherWireModel, ItemModel];
 
@@ -415,16 +675,36 @@ public sealed class WeaponItemModelResetConformanceTests
             [CaberBroken] = new([false, false], StaticProp: false, SequenceLoops: null),
         });
 
-    /// <summary>Fixed facts that name one item model for every weapon, and record what they were asked.</summary>
+    /// <summary>
+    /// Fixed facts that name one item model for every weapon — null for an install that cannot say — and record what they
+    /// were asked.
+    /// </summary>
     private sealed class Recording(string? itemModel, IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
     {
-        public List<(int? Item, string? WeaponClass, int? PlayerClass)> Asked { get; } = [];
+        /// <summary>Every question `GetWorldModel` was asked, in order.</summary>
+        public List<WeaponModelQuestion> Questions { get; } = [];
+
+        /// <summary>The item, weapon class and owner class of each question.</summary>
+        public List<(int? Item, string? WeaponClass, int? PlayerClass)> Asked =>
+            [.. Questions.Select(question => (question.Item, question.WeaponClass, question.OwnerClass))];
 
         /// <summary>Every model whose facts the build asked — once per `OnNewModel`.</summary>
         public List<string> FactsAsked { get; } = [];
 
+        /// <summary>An answer computed per question, in place of the one item model.</summary>
+        public Func<WeaponModelQuestion, WeaponModelAnswer?>? Answer { get; init; }
+
+        /// <summary>What a builder's creation sets its viewmodel to; null for no override.</summary>
+        public string? Built { get; init; }
+
         /// <summary>The same facts, naming another item model.</summary>
         public Recording Naming(string? other) => new(other, facts);
+
+        /// <summary>The same facts, answering each question as <paramref name="answer"/> does.</summary>
+        public Recording Answering(Func<WeaponModelQuestion, WeaponModelAnswer?> answer) => new(itemModel, facts) { Answer = answer };
+
+        /// <summary>The same facts, a builder's creation setting <paramref name="viewModel"/>.</summary>
+        public Recording Building(string? viewModel) => new(itemModel, facts) { Built = viewModel };
 
         public ModelFacts? FactsOf(string modelPath)
         {
@@ -432,10 +712,18 @@ public sealed class WeaponItemModelResetConformanceTests
             return facts.GetValueOrDefault(modelPath);
         }
 
-        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass)
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question)
         {
-            Asked.Add((item, weaponClass, playerClass));
-            return itemModel;
+            Questions.Add(question);
+
+            if (Answer is { } answer)
+            {
+                return answer(question);
+            }
+
+            return itemModel is null ? null : new WeaponModelAnswer(itemModel, FromScript: false);
         }
+
+        public string? CreatedViewModel(WeaponModelQuestion question) => Built;
     }
 }

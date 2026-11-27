@@ -32,20 +32,59 @@ public interface IModelFacts
     public ModelFacts? FactsOf(string modelPath);
 
     /// <summary>
-    /// The model a TF weapon's client sets over the wire's: `CTFWeaponBase::GetWorldModel` (B873) — the item's `model_world`,
-    /// else its `model_player` for the holder's class, "" included; for an item the schema cannot name, the weapon script's.
+    /// `GetWorldModel()` of a TF weapon's client class (B873): `CTFWeaponBase::GetWorldModel` — the valid item's
+    /// `model_world`, else `GetPlayerDisplayModel( iClass, iTeam )` — and the overrides of it, `C_TFWeaponBuilder`'s and
+    /// `CPasstimeGun`'s; for an invalid item, the weapon script's `playermodel`.
     /// </summary>
-    /// <param name="item">The weapon's item definition index; null when the entity states none, an invalid item.</param>
-    /// <param name="weaponClass">The weapon's server class, for the script's answer.</param>
-    /// <param name="playerClass">The owner's class (`m_iClass`); null when it has no player owner, which the engine reads as 0.</param>
-    /// <returns>
-    /// The path; empty when the valid item names "" or no model for the class (`GetModelIndex` then -1); null when no
-    /// install can say, which leaves the decision to the wire.
-    /// </returns>
+    /// <param name="question">The weapon and its owner as the creating update left them.</param>
+    /// <returns>The answer; null when the install cannot say, which leaves the decision to the wire.</returns>
     /// <remarks>
     /// **Beside <see cref="FactsOf"/> because the two travel together**: a walk handed one and not the other draws a weapon's
     /// histories unlike the whole timeline does (B872's lesson). **Abstract, with no default** (B873 review 1): a default
     /// let a wrapper — the `pose-reset` probe's counting facts — drop it silently, so every implementer must answer.
     /// </remarks>
-    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass);
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question);
+
+    /// <summary>
+    /// What `C_TFWeaponBuilder::PostDataUpdate` sets `m_iViewModelIndex` to at `DATA_UPDATE_CREATED`, before its base runs
+    /// (`c_tf_weapon_builder.cpp:175-190`): `GetViewModel( 0 )` (`:385-401`), the object's `Viewmodel` from
+    /// `scripts/objects.txt` for a player-owned builder of a valid type that does not `UseItemInfo` (B873 review 2).
+    /// </summary>
+    /// <param name="question">The weapon and its owner as the creating update left them.</param>
+    /// <returns>The path; null when the override does not apply or names nothing, the wire's index standing.</returns>
+    /// <remarks>
+    /// The other branches return `BaseClass::GetViewModel()`, the server's own `Precache` answer, which the wire already
+    /// carries (*reasoned*: both sides run the same shared code on the same item).
+    /// </remarks>
+    public string? CreatedViewModel(WeaponModelQuestion question);
 }
+
+/// <summary>What a TF weapon's client asks its own class for its model (B873).</summary>
+/// <param name="WeaponClass">The server class, which names the client class and its script.</param>
+/// <param name="Item">`m_iItemDefinitionIndex`; null when the entity states none, an invalid item.</param>
+/// <param name="Attributes">The item's networked attributes, for `GetItemStyle()`; null for none.</param>
+/// <param name="OwnerClass">
+/// `m_iClass` of `ToTFPlayer( GetOwner() )`; null when the owner is no player, which `GetWorldModel` reads as class 0.
+/// </param>
+/// <param name="OwnerTeam">The owner's `GetTeamNumber()`; 0 when it has none (`tf_weaponbase.cpp:690-696`).</param>
+/// <param name="ObjectType">A builder's `m_iObjectType`; null when unsent, `BUILDER_INVALID_OBJECT`.</param>
+/// <param name="ServerConVar">The demo's replicated cvars at the update, null for one never set.</param>
+/// <param name="MapHolidayType">`m_nMapHolidayType`, 0 when unsent.</param>
+public sealed record WeaponModelQuestion(
+    string? WeaponClass,
+    int? Item,
+    EconAttributeWire? Attributes,
+    int? OwnerClass,
+    int OwnerTeam,
+    int? ObjectType,
+    Func<string, string?> ServerConVar,
+    int MapHolidayType);
+
+/// <summary>`GetWorldModel()`'s answer for a TF weapon (B873).</summary>
+/// <param name="Path">The model; null for the NULL pointer (`GetModelIndex` → -1), "" for an empty name (index 0).</param>
+/// <param name="FromScript">
+/// Whether it is the weapon script's `szWorldModel` — `CBaseCombatWeapon::GetWorldModel`, reached for an invalid item. The
+/// server's `Precache` indexed that same string into the networked `m_iWorldModelIndex`
+/// (`basecombatweapon_shared.cpp:248-318`), so the build prefers the demo's own wire to the install's script.
+/// </param>
+public readonly record struct WeaponModelAnswer(string? Path, bool FromScript);

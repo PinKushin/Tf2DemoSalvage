@@ -205,7 +205,8 @@ public sealed class GameContent
     /// What `OnNewModel` reads of each model, which the decode hands the track when an update sets one (B870); and which
     /// model a TF weapon's item sets, from the item schema (B873).
     /// </summary>
-    public StudioModelFacts ModelFacts => _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons.WorldModel);
+    public StudioModelFacts ModelFacts =>
+        _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons.WorldModel, Weapons.CreatedViewModel);
 
     private StudioModelFacts? _modelFacts;
 
@@ -235,10 +236,15 @@ public sealed class GameContent
         {
             pak = PakFile.ReadDirectory(mapFile);
         }
-        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception failure) when (Unreadable(failure))
         {
             log.LogWarning(failure, "{Message}", $"{Path.GetFileName(mapFile)}'s pakfile could not be listed, so its models have no facts");
             return ModelFacts;
+        }
+
+        if (pak.Rejected is { } why)
+        {
+            log.LogWarning("{Message}", $"{Path.GetFileName(mapFile)}'s pakfile is listed only in part: {why}");
         }
 
         if (pak.Count == 0)
@@ -253,14 +259,22 @@ public sealed class GameContent
                 {
                     return pak.ReadFile(path) ?? Archives.Read(path);
                 }
-                catch (Exception failure) when (failure is IOException or InvalidDataException)
+                catch (Exception failure) when (Unreadable(failure))
                 {
                     log.LogWarning(failure, "{Message}", $"{path} could not be read from {Path.GetFileName(mapFile)}'s pakfile");
                     return Archives.Read(path);
                 }
             },
-            Weapons.WorldModel);
+            Weapons.WorldModel,
+            Weapons.CreatedViewModel);
     }
+
+    /// <summary>
+    /// What a map file on disk can throw when read — the listing and each entry alike, since an entry is read from the same
+    /// file later (B873 review 2): the file gone or locked, its permissions changed, or its bytes not what they claim.
+    /// </summary>
+    private static bool Unreadable(Exception failure) =>
+        failure is IOException or InvalidDataException or UnauthorizedAccessException;
 
     /// <summary>What model is in a player's hands, from <c>items_game.txt</c>.</summary>
     /// <remarks>A real resolver that answers nothing when there is no install, never null (D83).</remarks>

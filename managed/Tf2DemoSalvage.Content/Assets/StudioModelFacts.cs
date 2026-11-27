@@ -13,9 +13,10 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// </summary>
 /// <param name="readFile">Opens a game file by path; null when absent.</param>
 /// <param name="weaponWorldModel">
-/// The item schema's <see cref="IModelFacts.WeaponWorldModel"/>, which this reader cannot answer from a model file (B873);
+/// The install's <see cref="IModelFacts.WeaponWorldModel"/>, which this reader cannot answer from a model file (B873);
 /// null for none, the no-install answer.
 /// </param>
+/// <param name="createdViewModel">The install's <see cref="IModelFacts.CreatedViewModel"/>; null for none.</param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
@@ -23,11 +24,15 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
 public sealed class StudioModelFacts(
-    Func<string, byte[]?> readFile, Func<int?, string?, int?, string?>? weaponWorldModel = null) : IModelFacts
+    Func<string, byte[]?> readFile,
+    Func<WeaponModelQuestion, WeaponModelAnswer?>? weaponWorldModel = null,
+    Func<WeaponModelQuestion, string?>? createdViewModel = null) : IModelFacts
 {
     /// <inheritdoc/>
-    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) =>
-        weaponWorldModel?.Invoke(item, weaponClass, playerClass);
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weaponWorldModel?.Invoke(question);
+
+    /// <inheritdoc/>
+    public string? CreatedViewModel(WeaponModelQuestion question) => createdViewModel?.Invoke(question);
 
     private readonly ConcurrentDictionary<string, ModelFacts?> _facts = new(StringComparer.Ordinal);
 

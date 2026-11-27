@@ -113,7 +113,7 @@ public sealed class ModelPrecache
     /// **The engine's name lookup is closed** (`engine/modelinfo.cpp` is not in the SDK); *interpolated* from the two tables
     /// <see cref="Path"/> reads and from `ivmodelinfo.h:90`'s split: a name the client cannot index is -1, which
     /// `CTFWeaponBase::GetWorldModelIndex` caches and `UpdateModelIndex` sets (B873). Case-insensitive, as Source's file
-    /// names are. A linear walk: asked once per weapon, and per update only for the Caber.
+    /// names are. A set lookup (<see cref="NameTable.Contains"/>), since the Caber asks every update.
     /// </remarks>
     public bool Names(string path) => _paths.Contains(path) || _dynamic.Contains(path);
 

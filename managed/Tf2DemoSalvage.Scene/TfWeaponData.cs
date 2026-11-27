@@ -223,6 +223,50 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         return (statusName, altMode?.Find("ModeName")?.Value, Math.Max(count, 0));
     }
 
+    /// <summary>
+    /// `CBaseCombatWeapon::GetWorldModel()` — the script's `szWorldModel`, its `playermodel` key (`weapon_parse.cpp:367`,
+    /// `basecombatweapon_shared.cpp:339-342`, B873 review 2).
+    /// </summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it, for the per-class script names.</param>
+    /// <returns>The value, "" when the key is absent (`GetString`'s default); null when no script is found.</returns>
+    public string? ScriptWorldModel(string serverClass, int? playerClass)
+    {
+        ArgumentNullException.ThrowIfNull(serverClass);
+
+        foreach (string candidate in WeaponScriptName.Candidates(serverClass, playerClass))
+        {
+            if (Script(candidate) is { } data)
+            {
+                return data.Find("playermodel")?.Value ?? string.Empty;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// `GetObjectInfo( type )`'s models (`tf_shareddefs.cpp:1501-1503`, B873 review 2): `Viewmodel`, `Playermodel` — ""
+    /// when absent, `ReadAndAllocStringValue` (`util_shared.cpp:1301-1311`) — and `UseItemInfo`.
+    /// </summary>
+    /// <param name="objectType">`OBJ_DISPENSER` 0 through `OBJ_ATTACHMENT_SAPPER` 3.</param>
+    /// <returns>The models; null for a type the file does not describe, or no file.</returns>
+    public (string ViewModel, string PlayerModel, bool UseItemInfo)? ObjectModels(int objectType)
+    {
+        if (objectType < 0 || objectType >= ObjectNames.Length)
+        {
+            return null;
+        }
+
+        _objects ??= read("scripts/objects.txt") is { } bytes ? KeyValuesTree.Load(bytes, "scripts/objects.txt", _ => null) : null;
+
+        return _objects?.Find(ObjectNames[objectType]) is { } info
+            ? (info.Find("Viewmodel")?.Value ?? string.Empty,
+                info.Find("Playermodel")?.Value ?? string.Empty,
+                Int(info.Find("UseItemInfo")?.Value, 0) > 0)
+            : null;
+    }
+
     /// <summary>`KeyValues::GetInt`: the value's leading integer, or the default when the key is absent.</summary>
     private static int Int(string? value, int fallback) => value is null ? fallback : Hud.PanelLayout.Atoi(value);
 

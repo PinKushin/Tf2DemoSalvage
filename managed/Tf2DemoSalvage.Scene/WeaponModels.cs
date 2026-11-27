@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -135,34 +136,120 @@ public sealed partial class WeaponModels
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
 
-    /// <summary>`CTFWeaponBase::GetWorldModel`: the model a TF weapon's client sets over its wire model (B873).</summary>
-    /// <param name="item">The item definition index, when the weapon states one.</param>
-    /// <param name="weaponClass">Its entity class, for the stock route.</param>
-    /// <param name="forClass">Which player class is holding it.</param>
-    /// <returns>
-    /// The path; empty when the item's answer is <c>""</c> or it names no model for the class, both -1 to
-    /// `GetModelIndex`; null when nothing names one.
-    /// </returns>
+    /// <summary>`GetWorldModel()` of a TF weapon's client class: the model it sets over its wire model (B873).</summary>
+    /// <param name="question">The weapon and its owner.</param>
+    /// <returns>The answer; null when this install cannot give one.</returns>
     /// <remarks>
-    /// **A valid item answers as it is** (tf_weaponbase.cpp:681-701): `GetWorldDisplayModel()` when it has one, else
-    /// `GetPlayerDisplayModel( iClass, iTeam )` — NULL included, which the script never replaces (B873 review 1). Only an
-    /// invalid item reaches `BaseClass::GetWorldModel`, the weapon script, whose stand-in here is the class route: a weapon
-    /// stating no item, or one this install's schema does not define (the demo's own game would; the install cannot say).
+    /// **`CPasstimeGun`** (tf_weapon_passtime_gun.cpp:842-849): the Halloween ball while `IsHolidayActive( kHoliday_Halloween )`,
+    /// else `tf_passtime_ball_model`, a replicated cvar (`passtime_convars.cpp:10-19`) — the demo's value, or its default.
+    /// **`C_TFWeaponBuilder`** (c_tf_weapon_builder.cpp:406-419): the object's `Playermodel` for a player-owned builder of a
+    /// valid type; `C_TFWeaponSapper` skips it (`:456-460`). **Otherwise `CTFWeaponBase::GetWorldModel`** (tf_weaponbase.cpp:
+    /// 681-701): a valid item's `GetWorldDisplayModel()`, else `GetPlayerDisplayModel( iClass, iTeam )` — the team and the
+    /// item's style decide a styled item's model (econ_item_view.cpp:924-970) — NULL included, which the script never
+    /// replaces; an invalid item — none stated, or one this install's schema does not define — reaches the script's
+    /// `playermodel`.
     /// </remarks>
-    public string? WorldModel(int? item, string? weaponClass, int? forClass)
+    public WeaponModelAnswer? WorldModel(WeaponModelQuestion question)
     {
+        ArgumentNullException.ThrowIfNull(question);
+
+        if (string.Equals(question.WeaponClass, PasstimeGunClass, StringComparison.Ordinal))
+        {
+            return new WeaponModelAnswer(
+                TfHolidays.IsHalloweenActive(question.ServerConVar, question.MapHolidayType, TfHolidays.WatcherClock)
+                    ? HalloweenBallModel
+                    : question.ServerConVar(PasstimeBallModelConVar) ?? PasstimeBallModel,
+                FromScript: false);
+        }
+
+        if (string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal) && BuiltObject(question) is { } built)
+        {
+            return ObjectModels(built) is { } objects ? new WeaponModelAnswer(objects.PlayerModel, FromScript: false) : null;
+        }
+
         if (Schema() is not { } schema)
         {
             return null;
         }
 
-        if (item is { } named && schema.HasDefinition(named))
+        if (question.Item is { } item && schema.HasDefinition(item))
         {
-            return schema.WorldDisplayModel(named) ?? schema.ModelFor(named, forClass ?? 0) ?? string.Empty;
+            int? style = TfItemView.From(
+                new SceneItem(0, question.WeaponClass, item, question.Attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
+
+            return new WeaponModelAnswer(
+                schema.WorldDisplayModel(item)
+                    ?? schema.PlayerDisplayModel(item, question.OwnerClass ?? 0, question.OwnerTeam, style),
+                FromScript: false);
         }
 
-        return For(null, weaponClass, forClass);
+        string? script;
+
+        lock (_scriptsLock)
+        {
+            script = question.WeaponClass is { } weaponClass ? Scripts.ScriptWorldModel(weaponClass, question.OwnerClass) : null;
+        }
+
+        return script is null ? null : new WeaponModelAnswer(script, FromScript: true);
     }
+
+    /// <summary>
+    /// What `C_TFWeaponBuilder::PostDataUpdate` sets `m_iViewModelIndex` to at creation (c_tf_weapon_builder.cpp:175-190):
+    /// `GetViewModel( 0 )`, the object's `Viewmodel` for a player-owned builder of a valid type without `UseItemInfo`
+    /// (`:385-401`); every other branch is the base's, which the server indexed already (B873 review 2).
+    /// </summary>
+    /// <param name="question">The weapon and its owner at creation.</param>
+    /// <returns>The path, or null when the wire's index stands.</returns>
+    public string? CreatedViewModel(WeaponModelQuestion question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+
+        return string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal)
+            && BuiltObject(question) is { } built
+            && ObjectModels(built) is { UseItemInfo: false, ViewModel: { Length: > 0 } viewModel }
+                ? viewModel
+                : null;
+    }
+
+    /// <summary>A builder's object, when `GetPlayerOwner()` is a player and `m_iObjectType != BUILDER_INVALID_OBJECT`.</summary>
+    private static int? BuiltObject(WeaponModelQuestion question) =>
+        question.OwnerClass is not null && question.ObjectType is { } type && type != BuilderInvalidObject ? type : null;
+
+    private (string ViewModel, string PlayerModel, bool UseItemInfo)? ObjectModels(int objectType)
+    {
+        lock (_scriptsLock)
+        {
+            return Scripts.ObjectModels(objectType);
+        }
+    }
+
+    /// <summary>The weapon and object scripts, read through the same files as the schema.</summary>
+    private TfWeaponData Scripts => _scripts ??= new TfWeaponData(_read);
+
+    private TfWeaponData? _scripts;
+
+    /// <summary>Guards <see cref="Scripts"/>, whose caches are plain dictionaries, against two decodes at once.</summary>
+    private readonly System.Threading.Lock _scriptsLock = new();
+
+    private static readonly EconAttributeWire NoAttributes = new([], [], HasValidItemId: false);
+
+    /// <summary>`C_TFWeaponBuilder`'s server class.</summary>
+    private const string BuilderClass = "CTFWeaponBuilder";
+
+    /// <summary>`BUILDER_INVALID_OBJECT` (tf_shareddefs.h:1558-1562).</summary>
+    private const int BuilderInvalidObject = 255;
+
+    /// <summary>`CPasstimeGun`'s server class.</summary>
+    private const string PasstimeGunClass = "CPasstimeGun";
+
+    /// <summary>`tf_passtime_ball_model`'s name.</summary>
+    private const string PasstimeBallModelConVar = "tf_passtime_ball_model";
+
+    /// <summary>`tf_passtime_ball_model`'s default (passtime_convars.cpp:19).</summary>
+    private const string PasstimeBallModel = "models/passtime/ball/passtime_ball.mdl";
+
+    /// <summary>`kHalloweenBallModel` (tf_weapon_passtime_gun.cpp:59).</summary>
+    private const string HalloweenBallModel = "models/passtime/ball/passtime_ball_halloween.mdl";
 
     /// <summary>Every weapon model any player holds at any point in a demo.</summary>
     /// <remarks>

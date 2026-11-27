@@ -140,8 +140,12 @@ public sealed class PakFile
     /// <remarks>
     /// **What the engine has before any entity packet**: the client loads the level, and mounts its pakfile at the head of
     /// <c>"GAME"</c> (<see cref="AheadOf"/>), while it signs on — before the first entity update — so every model it sets
-    /// is read through it. A whole lump runs to tens of megabytes on a custom map; the directory is a few kilobytes. An
-    /// LZMA-compressed lump has no directory without decompressing it, so that one is read whole.
+    /// is read through it. A whole lump runs to tens of megabytes on a custom map; the directory, measured over 151 installed
+    /// maps that pack a model, averages 223 KB and reaches 699 KB (`docs/measurements/2026-11-26-b873-pakfile-models.md`).
+    /// An LZMA-compressed lump has no directory without decompressing it, so that one is read whole.
+    ///
+    /// **A directory that does not fit is <see cref="Rejected"/>, never silent** (B873 review 2): a downloaded map is
+    /// untrusted, and an empty listing with no reason reads as a map that packs nothing.
     /// </remarks>
     public static PakFile ReadDirectory(string mapFile)
     {
@@ -181,7 +185,10 @@ public sealed class PakFile
 
         if (end < 0)
         {
-            return new PakFile(slice, length, none, directoryBytes: 0);
+            return new PakFile(slice, length, none, directoryBytes: 0)
+            {
+                Rejected = "no end-of-central-directory record in the pakfile lump's last 64 KB",
+            };
         }
 
         int count = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(end + 10));
@@ -190,13 +197,32 @@ public sealed class PakFile
 
         if ((long)start + size > length)
         {
-            return new PakFile(slice, length, none, directoryBytes: 0);
+            return new PakFile(slice, length, none, directoryBytes: 0)
+            {
+                Rejected = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the central directory claims {size:N0} bytes at {start:N0} of a {length:N0}-byte lump"),
+            };
         }
 
         byte[] directory = ReadAt(file, offset + start, (int)size);
+        Dictionary<string, PakEntry> entries = Entries(directory, 0, count, out int walked);
 
-        return new PakFile(slice, length, Entries(directory, 0, count), size);
+        return new PakFile(slice, length, entries, size)
+        {
+            Rejected = walked < count
+                ? string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the central directory names {count:N0} entries and its {size:N0} bytes hold {walked:N0}")
+                : null,
+        };
     }
+
+    /// <summary>
+    /// Why <see cref="ReadDirectory"/> listed less than the zip claims, or null when it listed all of it: no end record, a
+    /// directory past the lump, or one whose bytes stop before its count of entries.
+    /// </summary>
+    public string? Rejected { get; private init; }
 
     /// <summary>Reads exactly <paramref name="count"/> bytes at <paramref name="at"/>.</summary>
     private static byte[] ReadAt(FileStream file, long at, int count)
@@ -210,12 +236,16 @@ public sealed class PakFile
     }
 
     /// <summary>The central directory's entries, from <paramref name="start"/> in <paramref name="span"/>.</summary>
-    private static Dictionary<string, PakEntry> Entries(ReadOnlySpan<byte> span, int start, int count)
+    private static Dictionary<string, PakEntry> Entries(ReadOnlySpan<byte> span, int start, int count) =>
+        Entries(span, start, count, out _);
+
+    /// <summary>The same, saying how many of <paramref name="count"/> records the bytes held.</summary>
+    private static Dictionary<string, PakEntry> Entries(ReadOnlySpan<byte> span, int start, int count, out int walked)
     {
         Dictionary<string, PakEntry> entries = new(StringComparer.OrdinalIgnoreCase);
         int at = start;
 
-        for (int index = 0; index < count; index++)
+        for (walked = 0; walked < count; walked++)
         {
             if (at < 0 || at + 46 > span.Length ||
                 BinaryPrimitives.ReadUInt32LittleEndian(span[at..]) != CentralDirectorySignature)

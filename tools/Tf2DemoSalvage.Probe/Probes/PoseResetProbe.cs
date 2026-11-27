@@ -132,8 +132,10 @@ public sealed class PoseResetProbe : IProbe
         public SortedSet<string> Models { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Forwarded, so a weapon's item model is set here as in the viewer's build (B873 review 1).</summary>
-        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) =>
-            inner.WeaponWorldModel(item, weaponClass, playerClass);
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => inner.WeaponWorldModel(question);
+
+        /// <summary>Forwarded, as the world model is.</summary>
+        public string? CreatedViewModel(WeaponModelQuestion question) => inner.CreatedViewModel(question);
 
         public ModelFacts? FactsOf(string modelPath)
         {

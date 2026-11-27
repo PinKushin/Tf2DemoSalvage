@@ -1377,10 +1377,19 @@ public sealed class ScenePropTrack
     internal string? HeldModel { get; set; }
 
     /// <summary>
-    /// A TF weapon's `m_iCachedModelIndex` as a path, computed at its creating update and kept (`tf_weaponbase.cpp:3597-3601`);
-    /// empty for -1, and null until the install could name one (B873).
+    /// A TF weapon's `m_iCachedModelIndex` as a path (`tf_weaponbase.cpp:3597-3601`, B873): null while it is 0 — the
+    /// constructor's, or an empty name's — so the next `GetWorldModelIndex` asks again; empty for -1, kept for good.
     /// </summary>
     internal string? CachedWorldModel { get; set; }
+
+    /// <summary>
+    /// The viewmodel `C_TFWeaponBuilder::PostDataUpdate` set at creation (`c_tf_weapon_builder.cpp:175-190`, B873 review 2);
+    /// null when it set none.
+    /// </summary>
+    internal string? CreatedViewModel { get; set; }
+
+    /// <summary>The wire's `m_iViewModelIndex` at creation: a different later value replaces <see cref="CreatedViewModel"/>.</summary>
+    internal int? CreatedViewModelWire { get; set; }
 
     /// <summary>Whether the build has put this track in its props or players yet (B873): a bare TF weapon waits.</summary>
     internal bool InOutput { get; set; }

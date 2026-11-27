@@ -79,9 +79,17 @@ public sealed class StudioModelFactsTests
     [Test]
     public void WeaponWorldModel_WithAndWithoutTheSchema_IsItsAnswerOrNull()
     {
-        new StudioModelFacts(_ => null, (item, weapon, player) => $"{item} {weapon} {player}")
-            .WeaponWorldModel(211, "CWeaponMedigun", 5).ShouldBe("211 CWeaponMedigun 5");
-        new StudioModelFacts(_ => null).WeaponWorldModel(211, "CWeaponMedigun", 5).ShouldBeNull();
+        WeaponModelQuestion question = new("CWeaponMedigun", 211, null, 5, 2, null, _ => null, 0);
+
+        new StudioModelFacts(
+                _ => null,
+                asked => new WeaponModelAnswer($"{asked.Item} {asked.WeaponClass} {asked.OwnerClass}", FromScript: false),
+                asked => $"view {asked.Item}")
+            .ShouldSatisfyAllConditions(
+                facts => facts.WeaponWorldModel(question).ShouldBe(new WeaponModelAnswer("211 CWeaponMedigun 5", false)),
+                facts => facts.CreatedViewModel(question).ShouldBe("view 211"));
+        new StudioModelFacts(_ => null).WeaponWorldModel(question).ShouldBeNull();
+        new StudioModelFacts(_ => null).CreatedViewModel(question).ShouldBeNull();
     }
 
     /// <summary>

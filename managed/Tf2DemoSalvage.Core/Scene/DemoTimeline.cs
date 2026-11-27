@@ -4768,7 +4768,7 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, isSourceTv, modelFacts);
+                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -6773,15 +6773,7 @@ public sealed class DemoTimeline
                 // the same entity `m_hWeapon` already resolved — the festivizer on the gun in your
                 // own hands is the same list the world draw reads. Null when both lists are empty,
                 // so a bare weapon costs the dedup nothing.
-                IReadOnlyList<EconAttributeValue> local =
-                    carried.EconAttributes(EconAttributeList.Local);
-                IReadOnlyList<EconAttributeValue> forDemos =
-                    carried.EconAttributes(EconAttributeList.NetworkedForDemos);
-
-                if (local.Count > 0 || forDemos.Count > 0)
-                {
-                    weaponEcon = new EconAttributeWire(local, forDemos, ItemIdOf(carried) != SceneItem.InvalidItemId);
-                }
+                weaponEcon = EconWireOf(carried);
 
                 // The item view's own team, attributes or not: what its war paint is composited for (B754).
                 weaponTeam = ItemTeamOf(carried);
@@ -7067,6 +7059,7 @@ public sealed class DemoTimeline
         Dictionary<int, int> lastHeld,
         int? recorderSlot,
         bool isSourceTv,
+        Func<string, string?> serverConVar,
         IModelFacts? modelFacts)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
@@ -7701,10 +7694,44 @@ public sealed class DemoTimeline
         // **Whether this update SET the model** (B870): `SetModelPointer` runs `OnNewModel` only when the model differs
         // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`).
         //
-        // **Never for a TF weapon** (B873): `UpdateModelIndex` has already `SetModelIndex`ed its own model, writing
-        // `m_nModelIndex` (`c_baseentity.cpp:1775-1780`), so `ValidateModelIndex` → `SetModelByIndex( m_nModelIndex )`
-        // (`:2530`) sets that model again, a pointer already held. The wire's model never becomes the pointer.
-        bool modelSet = !tfWeapon
+        // **Never for a TF weapon whose own model the build could name** (B873): `UpdateModelIndex` has already
+        // `SetModelIndex`ed it, writing `m_nModelIndex` (`c_baseentity.cpp:1775-1780`), so `ValidateModelIndex` →
+        // `SetModelByIndex( m_nModelIndex )` (`:2530`) sets that model again, a pointer already held. When nothing could
+        // name it — no install and no wire world model (review 2) — the wire's is set, as before B873.
+        bool weaponModelNamed = false;
+        int? weaponOwner = null;
+        bool firstPerson = false;
+
+        if (tfWeapon)
+        {
+            if (state.JustCreated)
+            {
+                // A new entity's `m_iCachedModelIndex` is the constructor's 0 (`tf_weaponbase.cpp:335`).
+                track.CachedWorldModel = null;
+            }
+
+            weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
+            firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
+        }
+
+        WeaponModelQuestion? question = tfWeapon && modelFacts is not null
+            ? Question(state, weaponOwner, entities, serverConVar)
+            : null;
+
+        if (question is not null && state.JustCreated)
+        {
+            // `C_TFWeaponBuilder::PostDataUpdate` at `DATA_UPDATE_CREATED`, before its base (`c_tf_weapon_builder.cpp:175-190`).
+            track.CreatedViewModel = modelFacts!.CreatedViewModel(question);
+            track.CreatedViewModelWire = state.ViewModelIndex();
+        }
+
+        string? desired = question is not null
+            ? TfWeaponModel(state, track, firstPerson, precache, protocol, modelFacts!, question)
+            : null;
+
+        weaponModelNamed = desired is not null;
+
+        bool modelSet = !weaponModelNamed
             && !string.IsNullOrEmpty(model)
             && (fresh || !string.Equals(model, track.ModelPath, StringComparison.Ordinal));
 
@@ -7853,24 +7880,15 @@ public sealed class DemoTimeline
         // the owner's `m_iViewModelIndex` when `!pOwner->ShouldDrawThisPlayer()`, else `GetWorldModelIndex()` and
         // `SetSequence( 0 )` — "our world models never animate" — and `SetModelIndex`es it when `m_nModelIndex` differs
         // (`:3462-3484`). `SetModelIndex` → `SetModelPointer` runs `OnNewModel` on a different pointer, -1 included, which
-        // is no model (`c_baseentity.cpp:1775-1792`). `C_BaseCombatWeapon::OnDataChanged`'s override afterwards
-        // (`c_basecombatweapon.cpp:157-164`) asks the same `GetWorldModelIndex` and finds it held: a no-op here.
-        bool worldModelWeapon = false;
+        // is no model (`c_baseentity.cpp:1775-1792`). `C_BaseCombatWeapon::OnDataChanged` comes after the whole of it: see
+        // the end of this method, where a weapon watched in-eye takes its world model back.
+        bool worldModelWeapon = tfWeapon && !firstPerson;
 
-        if (tfWeapon)
+        if (desired is not null && !string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
         {
-            int? weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
-            bool firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
-            worldModelWeapon = !firstPerson;
-
-            if (modelFacts is not null
-                && TfWeaponModel(state, track, weaponOwner, firstPerson, entities, precache, protocol, modelFacts) is { } desired
-                && !string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
-            {
-                // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
-                // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
-                SetModel(track, desired, tick, modelFacts, state.PoseParameters());
-            }
+            // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
+            // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
+            SetModel(track, desired, tick, modelFacts, state.PoseParameters());
         }
 
         track.Add(
@@ -8120,6 +8138,54 @@ public sealed class DemoTimeline
         {
             track.SequenceRestarted(tick);
         }
+
+        if (question is not null)
+        {
+            WeaponDataChanged(state, track, weaponOwner, firstPerson, recorderSlot, isSourceTv, precache, protocol, modelFacts!, question, tick);
+        }
+    }
+
+    /// <summary>
+    /// `OnDataChanged` of a TF weapon, which runs after the whole of `PostDataUpdate` (B873 review 2): what it does to the
+    /// model.
+    /// </summary>
+    /// <remarks>
+    /// **Two calls of `GetWorldModelIndex`, both every update**: `C_BaseCombatWeapon::OnDataChanged`'s else branch
+    /// (`c_basecombatweapon.cpp:134-164`) and `CTFWeaponBase::OnDataChanged`'s skin test (`tf_weaponbase.cpp:3515`) — so
+    /// `m_iCachedModelIndex` is computed at the creating update even for a weapon drawn by its viewmodel (review 2, item 3).
+    ///
+    /// **The else branch sets the world model** when the weapon is not the local player's own seen in first person
+    /// (`bIsLocalPlayer &amp;&amp; ShouldDrawLocalPlayerViewModel()`, `:138-139`; `ShouldDrawLocalPlayerViewModel` is
+    /// `!ShouldDrawLocalPlayer()`, `:81-88`, which is `LocalPlayerInFirstPersonView()` at `cl_first_person_uses_world_model`'s
+    /// default, `c_baseplayer.cpp:1952-1961`). `CalcOverrideModelIndex` is then `GetWorldModelIndex()` (`:505-518`), set when
+    /// it is not -1 and differs. For a world-model weapon that is the model `UpdateModelIndex` set, a no-op; for a weapon
+    /// whose owner the local player watches `OBS_MODE_IN_EYE` it is not: `UpdateModelIndex` set the VIEWMODEL, the latch and
+    /// the parity block read it, and here the world model is set — two `OnNewModel` an update, ending on the world model,
+    /// and the next update's `UpdateModelIndex` sets the viewmodel again (review 2, item 1). No `SetSequence( 0 )` here.
+    /// </remarks>
+    private static void WeaponDataChanged(
+        EntityState state,
+        ScenePropTrack track,
+        int? owner,
+        bool firstPerson,
+        int? recorderSlot,
+        bool isSourceTv,
+        ModelPrecache precache,
+        int protocol,
+        IModelFacts modelFacts,
+        WeaponModelQuestion question,
+        int tick)
+    {
+        bool known = TryWorldModelIndex(state, track, precache, protocol, modelFacts, question, out string? world);
+
+        bool localsOwnInFirstPerson = firstPerson && !isSourceTv && owner is { } holder && holder == recorderSlot + 1;
+
+        if (localsOwnInFirstPerson || !known || world is null || string.Equals(world, track.HeldModel, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        SetModel(track, world, tick, modelFacts);
     }
 
     /// <summary>`SetModelPointer` with a different model: the client now holds it, and `OnNewModel` runs (B870, B873).</summary>
@@ -8165,6 +8231,14 @@ public sealed class DemoTimeline
     /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
     /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
     /// (`:642-682`), takes every weapon's world model here.
+    ///
+    /// **The watched target is `m_hObserverTarget` resolved with its serial** (review 2, item 7), as `GetObserverTarget()`'s
+    /// `EHANDLE` is: a stale handle watches nobody.
+    ///
+    /// **A weapon with no owner** — *interpolated, not read*: `UpdateModelIndex` calls `pOwner->ShouldDrawThisPlayer()` on
+    /// `ToBasePlayer( GetOwner() )` with no null test (`tf_weaponbase.cpp:3467-3468`), undefined behaviour on a null owner.
+    /// Taken as the world-model branch, the answer `InFirstPersonView` gives anything that is neither the local player nor
+    /// the one it watches.
     /// </remarks>
     private static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
     {
@@ -8178,66 +8252,182 @@ public sealed class DemoTimeline
 
         return holder == slot + 1
             ? mode is ObserverModes.None or ObserverModes.InEye
-            : mode == ObserverModes.InEye && local.ObserverTarget() == holder;
+            : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
+    }
+
+    /// <summary>What the weapon's client class asks of its item and owner, as this update left them (B873).</summary>
+    /// <param name="state">The weapon.</param>
+    /// <param name="owner">`GetOwner()`, resolved with its serial.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="serverConVar">The demo's replicated cvars now.</param>
+    /// <returns>The question.</returns>
+    /// <remarks>
+    /// `ToTFPlayer( GetOwner() )` is a player or nothing, and nothing is class 0 and team 0 (`tf_weaponbase.cpp:689-696`).
+    /// </remarks>
+    private static WeaponModelQuestion Question(
+        EntityState state, int? owner, EntityStateTable entities, Func<string, string?> serverConVar)
+    {
+        EntityState? player = owner is { } holder && entities.TryGet(holder, out EntityState? found)
+            && string.Equals(found.ClassName, PlayerClass, StringComparison.Ordinal)
+                ? found
+                : null;
+
+        return new WeaponModelQuestion(
+            state.ClassName,
+            state.ItemDefinitionIndex(),
+            EconWireOf(state),
+            player is null ? null : player.PlayerClass() ?? 0,
+            player?.Team() ?? 0,
+            state.ObjectType(),
+            serverConVar,
+            entities.OfClass(GameRulesClass).FirstOrDefault()?.Integer(MapHolidayTypeProperty) ?? 0);
+    }
+
+    /// <summary>`m_nMapHolidayType` (tf_gamerules.h:595).</summary>
+    private const string MapHolidayTypeProperty = "DT_TFGameRules.m_nMapHolidayType";
+
+    /// <summary>An item entity's networked attribute inputs; null when it states none (B252).</summary>
+    /// <param name="item">The item entity.</param>
+    /// <returns>The wire, or null.</returns>
+    private static EconAttributeWire? EconWireOf(EntityState item)
+    {
+        IReadOnlyList<EconAttributeValue> local = item.EconAttributes(EconAttributeList.Local);
+        IReadOnlyList<EconAttributeValue> forDemos = item.EconAttributes(EconAttributeList.NetworkedForDemos);
+
+        return local.Count > 0 || forDemos.Count > 0
+            ? new EconAttributeWire(local, forDemos, ItemIdOf(item) != SceneItem.InvalidItemId)
+            : null;
     }
 
     /// <summary>The model `UpdateModelIndex` wants for a TF weapon, as a path (B873).</summary>
     /// <param name="state">The weapon as of this update.</param>
     /// <param name="track">Its track, which holds the cached world model.</param>
-    /// <param name="owner">The owner's slot, resolved with its serial.</param>
     /// <param name="firstPerson">Whether the owner is seen in first person.</param>
-    /// <param name="entities">The entities as of this update.</param>
     /// <param name="precache">The model precache, which `modelinfo->GetModelIndex` reads.</param>
     /// <param name="protocol">The demo's protocol, for the index's packing.</param>
     /// <param name="modelFacts">What the install says, the item schema included.</param>
-    /// <returns>The path; empty for no model (-1 or 0); null when the install cannot name the world model.</returns>
+    /// <param name="question">The weapon and its owner now.</param>
+    /// <returns>The path; empty for no model (-1 or 0); null when nothing can name the world model.</returns>
     /// <remarks>
-    /// **First person**: `m_iViewModelIndex` as the wire last stated it, 0 when never (`tf_weaponbase.cpp:3468-3471`).
-    /// **The Caber**: `CTFStickBomb::GetWorldModelIndex` replaces the whole of the base's, uncached, with one of two
-    /// hard-coded models by `m_iDetonated` — not the item's `model_world` in either state (`tf_weapon_bottle.cpp:97-98`,
-    /// `:322-339`). **Any other**: `m_iCachedModelIndex`, set from `modelinfo->GetModelIndex( GetWorldModel() )` the first
-    /// time `GetWorldModelIndex` runs (`:3597-3601`) — this update's `PostDataUpdate` or `OnDataChanged` at the latest,
-    /// which reads it too (`:3516`) — so at the CREATING update, after its whole packet is unpacked, and never again: an
-    /// item or owner that arrives later does not change it. A name the tables cannot index is -1, kept, and set as no model.
+    /// **First person**: `m_iViewModelIndex` (`tf_weaponbase.cpp:3468-3471`) — the builder's own at creation until the
+    /// wire restates it (`c_tf_weapon_builder.cpp:175-190`), else the wire's, 0 when never stated. **Otherwise**
+    /// <see cref="TryWorldModelIndex"/>, -1 and 0 alike the NULL pointer.
     /// </remarks>
     private static string? TfWeaponModel(
         EntityState state,
         ScenePropTrack track,
-        int? owner,
         bool firstPerson,
-        EntityStateTable entities,
         ModelPrecache precache,
         int protocol,
-        IModelFacts modelFacts)
+        IModelFacts modelFacts,
+        WeaponModelQuestion question)
     {
         if (firstPerson)
         {
-            return precache.Path(ModelPrecache.Unpack(state.ViewModelIndex() ?? 0, protocol)) ?? string.Empty;
+            int? stated = state.ViewModelIndex();
+
+            return track.CreatedViewModel is { } built && stated == track.CreatedViewModelWire
+                ? built
+                : precache.Path(ModelPrecache.Unpack(stated ?? 0, protocol)) ?? string.Empty;
         }
 
-        if (string.Equals(state.ClassName, StickBombClass,StringComparison.Ordinal))
+        return TryWorldModelIndex(state, track, precache, protocol, modelFacts, question, out string? world)
+            ? world ?? string.Empty
+            : null;
+    }
+
+    /// <summary>`GetWorldModelIndex()` of a TF weapon, as a path (B873).</summary>
+    /// <param name="state">The weapon as of this update.</param>
+    /// <param name="track">Its track, which holds `m_iCachedModelIndex`.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="modelFacts">What the install says.</param>
+    /// <param name="question">The weapon and its owner now.</param>
+    /// <param name="model">The model: null for -1, "" for index 0, else the path.</param>
+    /// <returns>False when nothing can name it, so the caller keeps what the wire says.</returns>
+    /// <remarks>
+    /// **The Caber**: `CTFStickBomb::GetWorldModelIndex` replaces the whole of the base's, uncached, with one of two
+    /// hard-coded models by `m_iDetonated` (`tf_weapon_bottle.cpp:97-98`, `:322-339`). **Any other**:
+    /// `m_iCachedModelIndex` (`tf_weaponbase.cpp:3597-3607`), which `GetModelIndex( GetWorldModel() )` fills while it is 0 —
+    /// at the creating update, unless that answer was itself 0. **Three values, not two** (review 2, item 5): a name the
+    /// tables cannot index, or the NULL pointer, is -1 and kept for good; an EMPTY name is index 0 — the precache's own
+    /// placeholder, its entry 0 (*interpolated*: the engine's name lookup is closed) — so the next call asks again, and an
+    /// item stated later is then the answer.
+    /// </remarks>
+    private static bool TryWorldModelIndex(
+        EntityState state,
+        ScenePropTrack track,
+        ModelPrecache precache,
+        int protocol,
+        IModelFacts modelFacts,
+        WeaponModelQuestion question,
+        out string? model)
+    {
+        if (string.Equals(state.ClassName, StickBombClass, StringComparison.Ordinal))
         {
             string caber = state.Detonated() == 1 ? CaberBroken : CaberNormal;
 
-            return precache.Names(caber) ? caber : string.Empty;
+            model = precache.Names(caber) ? caber : null;
+            return true;
         }
 
-        if (state.JustCreated || track.CachedWorldModel is null)
+        if (track.CachedWorldModel is null)
         {
-            string? named = modelFacts.WeaponWorldModel(
-                track.ItemDefinitionIndex,
-                track.ClassName,
-                owner is { } holder && entities.TryGet(holder, out EntityState? player) ? player.PlayerClass() : null);
-
-            if (named is null)
+            if (!TryGetWorldModel(state, precache, protocol, modelFacts, question, out string? named))
             {
-                return null;
+                model = null;
+                return false;
             }
 
-            track.CachedWorldModel = precache.Names(named) ? named : string.Empty;
+            if (named is { Length: 0 })
+            {
+                // Index 0: not cached.
+                model = string.Empty;
+                return true;
+            }
+
+            track.CachedWorldModel = named is not null && precache.Names(named) ? named : string.Empty;
         }
 
-        return track.CachedWorldModel;
+        model = track.CachedWorldModel.Length == 0 ? null : track.CachedWorldModel;
+        return true;
+    }
+
+    /// <summary>`GetWorldModel()` of a TF weapon (B873, review 2 items 2 and 6).</summary>
+    /// <param name="state">The weapon as of this update.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="modelFacts">What the install says.</param>
+    /// <param name="question">The weapon and its owner now.</param>
+    /// <param name="named">The name: null for the NULL pointer.</param>
+    /// <returns>False when neither the install nor the wire can name it.</returns>
+    /// <remarks>
+    /// **The script's answer is on the wire** when the item is invalid: `CBaseCombatWeapon::GetWorldModel` is the script's
+    /// `szWorldModel` (`basecombatweapon_shared.cpp:339-342`, its `playermodel` key, `weapon_parse.cpp:367`), and the
+    /// server's `Precache` indexed that same string into `m_iWorldModelIndex` when it was not empty (`:248-318`). So the
+    /// demo's own index is preferred to the install's script, which may be a later build's. With no install at all the
+    /// wire's index — the server's `GetWorldModel()` at its `Precache`, owner-less (*interpolated* for a valid item) — is
+    /// the best answer there is, and is what the viewer set before B873.
+    /// </remarks>
+    private static bool TryGetWorldModel(
+        EntityState state,
+        ModelPrecache precache,
+        int protocol,
+        IModelFacts modelFacts,
+        WeaponModelQuestion question,
+        out string? named)
+    {
+        WeaponModelAnswer? answer = modelFacts.WeaponWorldModel(question);
+        string? wire = state.WorldModelIndex() is { } index ? precache.Path(ModelPrecache.Unpack(index, protocol)) : null;
+
+        if (answer is not { FromScript: false } && !string.IsNullOrEmpty(wire))
+        {
+            named = wire;
+            return true;
+        }
+
+        named = answer?.Path;
+        return answer is not null;
     }
 
     /// <summary>The Ullapool Caber's class, whose world model is hard-coded (`tf_weapon_bottle.cpp:322-339`).</summary>

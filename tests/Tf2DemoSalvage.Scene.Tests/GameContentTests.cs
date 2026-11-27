@@ -90,7 +90,8 @@ public sealed class GameContentTests
 
             GameContent install = GameContent.Open(folder, new RecordingLoggerFactory());
 
-            install.ModelFacts.WeaponWorldModel(1181, "CTFSlap", 7).ShouldBe(withSchema ? world : null);
+            install.ModelFacts.WeaponWorldModel(new Tf2DemoSalvage.Core.Scene.WeaponModelQuestion("CTFSlap", 1181, null, 7, 2, null, _ => null, 0))
+                .ShouldBe(withSchema ? new Tf2DemoSalvage.Core.Scene.WeaponModelAnswer(world, FromScript: false) : null);
         }
         finally
         {
@@ -122,6 +123,89 @@ public sealed class GameContentTests
                 withMap ? map : null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
             (level.FactsOf(packed) is not null).ShouldBe(withMap);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
+        }
+    }
+
+    /// <remarks>
+    /// **A map that cannot be listed is the install alone, said once** (B873 review 2, item 10): a file that is no BSP
+    /// throws `InvalidDataException` from the header, which the listing catches and reports; the facts handed back are the
+    /// install's own. A map whose directory does not fit is reported as listed in part. The control is a readable map,
+    /// which reports nothing.
+    /// </remarks>
+    [Test]
+    public void ModelFactsAt_AnUnreadableOrPartlyListedMap_IsReportedAndFallsBack()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "tf");
+        string root = Path.GetDirectoryName(folder)!;
+        string notAMap = Path.Combine(root, "not_a_map.bsp");
+        string partly = Path.Combine(root, "partly.bsp");
+        string good = Path.Combine(root, "good.bsp");
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            File.WriteAllText(notAMap, "this is not a BSP at all, though it is long enough to be read as one");
+            byte[] partlyBytes = MapPacking("models/a.mdl", StudioHeader());
+            // The end record's entry count, two bytes past the 22-byte record's tenth: one entry claimed as three.
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(partlyBytes.AsSpan(partlyBytes.Length - 22 + 10), 3);
+            File.WriteAllBytes(partly, partlyBytes);
+            File.WriteAllBytes(good, MapPacking("models/a.mdl", StudioHeader()));
+            GameContent install = GameContent.Open(folder, new RecordingLoggerFactory());
+            RecordingLogger log = new();
+
+            install.ModelFactsAt(notAMap, log).ShouldBeSameAs(install.ModelFacts);
+            log.Count("could not be listed").ShouldBe(1);
+
+            install.ModelFactsAt(partly, log).FactsOf("models/a.mdl").ShouldNotBeNull("the entry that is there is read");
+            log.Count("listed only in part").ShouldBe(1);
+
+            log.Clear();
+            _ = install.ModelFactsAt(good, log);
+            log.Lines.ShouldBeEmpty("the control");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <remarks>
+    /// **An entry the pakfile lists but cannot read falls back to the install, said** (B873 review 2, item 10): a local file
+    /// header that is not one throws `InvalidDataException` from `ReadFile`, inside the facts' reader, where the outer
+    /// listing's catch cannot reach — so the reader catches the same failures. The control is the same entry intact.
+    /// </remarks>
+    /// <param name="corrupt">Whether the entry's local header is overwritten.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ModelFactsAt_AnEntryThatCannotBeRead_FallsBackToTheInstallAndSaysSo(bool corrupt)
+    {
+        const string packed = "models/custom/broken.mdl";
+        string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "tf");
+        string map = Path.Combine(Path.GetDirectoryName(folder)!, "pl_broken.bsp");
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            byte[] bytes = MapPacking(packed, StudioHeader());
+
+            if (corrupt)
+            {
+                // The first entry's local file header starts the zip, right after the BSP header: break its signature.
+                bytes[8 + (64 * 16) + 4] = 0;
+            }
+
+            File.WriteAllBytes(map, bytes);
+            GameContent install = GameContent.Open(folder, new RecordingLoggerFactory());
+            RecordingLogger log = new();
+
+            Tf2DemoSalvage.Core.Scene.ModelFacts? facts = Should.NotThrow(() => install.ModelFactsAt(map, log).FactsOf(packed));
+
+            (facts is null).ShouldBe(corrupt, "the install has no such model, so the fallback answers none");
+            log.Count("could not be read from").ShouldBe(corrupt ? 1 : 0);
         }
         finally
         {

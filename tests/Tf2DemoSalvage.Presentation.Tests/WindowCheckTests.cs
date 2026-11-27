@@ -96,7 +96,10 @@ public sealed class WindowCheckTests
         }
 
         /// <summary>The no-install answer: no item model is named.</summary>
-        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public string? CreatedViewModel(WeaponModelQuestion question) => null;
     }
 
     /// <remarks>

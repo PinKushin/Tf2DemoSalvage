@@ -26,12 +26,6 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </remarks>
 public sealed class CorpusWeaponPoseWidthTests
 {
-    /// <summary>`TF_CLASS_MEDIC`.</summary>
-    private const int Medic = 5;
-
-    /// <summary>`TF_CLASS_HEAVYWEAPONS`.</summary>
-    private const int Heavy = 6;
-
     [Test]
     public void Build_TheMedigunsAndMinigunsInZ1800_HaveTheirItemModelsPoseWidth()
     {
@@ -50,11 +44,12 @@ public sealed class CorpusWeaponPoseWidthTests
 
         weapons.ShouldNotBeEmpty("the control: z1800's medics and heavies hold these");
 
+        weapons.Select(weapon => weapon.ItemDefinitionIndex ?? -1).Where(item => !ByHand.ContainsKey(item)).Distinct()
+            .ShouldBeEmpty("items with no hand-read model here; read items_game.txt and add each");
+
         foreach (ScenePropTrack weapon in weapons)
         {
-            int holder = weapon.ClassName == "CWeaponMedigun" ? Medic : Heavy;
-            string model = game.Weapons.WorldModel(weapon.ItemDefinitionIndex, weapon.ClassName, holder)
-                .ShouldNotBeNull($"the control: the install names entity {weapon.EntityIndex}'s item model");
+            string model = ByHand[weapon.ItemDefinitionIndex ?? -1];
             ModelFacts read = facts.FactsOf(model)
                 .ShouldNotBeNull($"the control: the install answers for {model}");
 
@@ -63,4 +58,33 @@ public sealed class CorpusWeaponPoseWidthTests
                 $"entity {weapon.EntityIndex}, item {weapon.ItemDefinitionIndex}, {model}");
         }
     }
+
+    /// <summary>
+    /// **Each item's model, read by hand from the shipped `items_game.txt`** (B873 review 2, item 11) — not computed by
+    /// `WeaponModels.WorldModel`, the rule under test, which would agree with itself. None of these items names a
+    /// `model_world` or a style, so the answer is its `model_player` (prefab-inherited where noted).
+    /// </summary>
+    /// <remarks>Read 2026-11-27 from the install's `tf/scripts/items/items_game.txt`, the items z1800's weapons state.</remarks>
+    private static readonly Dictionary<int, string> ByHand = new()
+    {
+        // Medi Guns: TF_WEAPON_MEDIGUN and the upgradeable one, prefab `weapon_medigun` (211's styles change only skins).
+        [29] = "models/weapons/c_models/c_medigun/c_medigun.mdl",
+        [211] = "models/weapons/c_models/c_medigun/c_medigun.mdl",
+
+        // The Kritzkrieg, prefab `weapon_kritzkrieg`.
+        [35] = "models/weapons/c_models/c_medigun/c_medigun.mdl",
+
+        // The Quick-Fix, its own `model_player`.
+        [411] = "models/weapons/c_models/c_proto_medigun/c_proto_medigun.mdl",
+
+        // Miniguns: TF_WEAPON_MINIGUN and the Carbonado Botkiller Mk.I, prefab `weapon_minigun`.
+        [15] = "models/weapons/c_models/c_minigun/c_minigun.mdl",
+        [900] = "models/weapons/c_models/c_minigun/c_minigun.mdl",
+
+        // The Iron Curtain, prefab `iron_curtain`.
+        [298] = "models/workshop/weapons/c_models/c_iron_curtain/c_iron_curtain.mdl",
+
+        // The Tomislav, prefab `weapon_tomislav` (its styles change only skins).
+        [424] = "models/workshop/weapons/c_models/c_tomislav/c_tomislav.mdl",
+    };
 }

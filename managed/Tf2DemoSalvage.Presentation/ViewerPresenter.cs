@@ -965,8 +965,15 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             GameContent game = _levels.Install(_maps.GameFolder);
 
+            // **The level's pakfile first, as the asynchronous load reads it** (B873 review 2): the installed map only — this
+            // load fetches nothing — and the install alone when there is none (D224).
             return Apply(DecodedDemo.Read(
-                path, _demoLog, interp: _settings.Interp, classes: game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts));
+                path,
+                _demoLog,
+                interp: _settings.Interp,
+                classes: game.ClassAnimation,
+                keepBytes: CheckWindows,
+                models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {
@@ -1036,9 +1043,24 @@ public sealed partial class ViewerPresenter : IDisposable
             // is the same crash the map fetch had.
             // **The map is found or fetched from the HEADER, in parallel with the decode** (B507): the fetch used to start
             // only after a decode of tens of seconds, and its read then raced the render loop off the load's barrier.
+            // **A fetch says so on the overlay** (B873 review 2): the decode waits for it below, so without this the overlay
+            // would read "decoding 0" for the whole download. Marshalled and waited for, so it lands before the decode can
+            // start — the decode awaits the very task that calls this — and dropped for a superseded load.
             Task<MapFetch> mapReady = _maps.PrepareAsync(
                 path,
-                mapName => _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it"),
+                mapName =>
+                {
+                    _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it");
+                    _view.OnUi(() =>
+                    {
+                        if (_loads.IsCurrent(ticket))
+                        {
+                            _view.ReportLoading(LoadingFetch, fraction: null);
+                        }
+
+                        return 0;
+                    });
+                },
                 _shutdown);
 
             // **The install is opened first, because the decode reads its class scripts** (B437): `DontDoAirwalk` and
@@ -1370,6 +1392,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The overlay's words for the map read.</summary>
     private const string LoadingMap = "Loading the map";
+
+    /// <summary>The overlay's words while the decode waits for a map being downloaded (B873 review 2).</summary>
+    public const string LoadingFetch = "Fetching the map";
 
     /// <summary>The overlay's words for the model and sound precache.</summary>
     private const string LoadingAssets = "Loading models and sounds";

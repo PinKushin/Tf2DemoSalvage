@@ -109,26 +109,105 @@ public sealed class WeaponModelsTests
 
     /// <remarks>
     /// **`CTFWeaponBase::GetWorldModel`, which the client sets over a weapon's wire model** (B873, tf_weaponbase.cpp:681-701):
-    /// a valid item's `model_world` first, then its `model_player` for the class, "" included — and a valid item that
-    /// names NO model for the class answers "" too, never the script (B873 review 1: `GetPlayerDisplayModel`'s NULL is
-    /// returned as it is). An item the schema cannot name falls to the class route, this project's stand-in for the
-    /// weapon script (`BaseClass::GetWorldModel`).
+    /// a valid item's `model_world` first, then its `model_player` for the class — "" as "", and NULL (no model for the
+    /// class) as null, never the script (`GetPlayerDisplayModel`'s NULL is returned as it is). An invalid item — none
+    /// stated, or one the schema cannot name — is `BaseClass::GetWorldModel`, the script's `playermodel` (review 2).
     /// </remarks>
     /// <param name="item">The weapon's item, or null for none stated.</param>
     /// <param name="weaponClass">The weapon's server class.</param>
     /// <param name="playerClass">The holder's class.</param>
-    /// <param name="expected">The model the client sets.</param>
-    [TestCase(GloveItem, GloveServerClass, Pyro, GloveWorldModel)]
-    [TestCase(RocketLauncherItem, RocketLauncherServerClass, 3, RocketLauncherModel)]
-    [TestCase(NoModelLauncherItem, RocketLauncherServerClass, 3, "")]
-    [TestCase(HatItem, RocketLauncherServerClass, Pyro, "")]
-    [TestCase(null, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
-    [TestCase(UnknownItem, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
+    /// <param name="expected">The model the client sets; null for the NULL pointer.</param>
+    /// <param name="fromScript">Whether the script answered.</param>
+    [TestCase(GloveItem, GloveServerClass, Pyro, GloveWorldModel, false)]
+    [TestCase(RocketLauncherItem, RocketLauncherServerClass, 3, RocketLauncherModel, false)]
+    [TestCase(NoModelLauncherItem, RocketLauncherServerClass, 3, "", false)]
+    [TestCase(HatItem, RocketLauncherServerClass, Pyro, null, false)]
+    [TestCase(null, RocketLauncherServerClass, 3, ScriptRocketLauncherModel, true)]
+    [TestCase(UnknownItem, RocketLauncherServerClass, 3, ScriptRocketLauncherModel, true)]
     public void WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript(
-        int? item, string weaponClass, int playerClass, string expected)
+        int? item, string weaponClass, int playerClass, string? expected, bool fromScript)
     {
-        Weapons().WorldModel(item, weaponClass, playerClass).ShouldBe(expected);
+        Weapons().WorldModel(Asked(weaponClass, item, playerClass)).ShouldBe(new WeaponModelAnswer(expected, fromScript));
     }
+
+    /// <remarks>
+    /// **The script's answer is "" when it names no `playermodel`** (`GetString`'s default, weapon_parse.cpp:367), and null
+    /// — the install cannot say — when no script is found at all.
+    /// </remarks>
+    [Test]
+    public void WorldModel_AnInvalidItemOfAClassWithNoScript_IsNullAndOfAScriptWithoutPlayermodelIsEmpty()
+    {
+        Weapons().WorldModel(Asked("CTFNoSuchWeapon", null, 3)).ShouldBeNull();
+        Weapons().WorldModel(Asked("CTFShovel", null, 3)).ShouldBe(new WeaponModelAnswer(string.Empty, FromScript: true));
+    }
+
+    /// <remarks>
+    /// **The owner's TEAM picks a styled item's model** (review 2, item 4): `GetPlayerDisplayModel( iClass, iTeam )` reads the
+    /// style's `model_player_per_class_blue` for blue (econ_item_view.cpp:924-970, tf_item_schema.cpp:1253), the style here
+    /// chosen by the definition's `item style override`. The control is the same item held by red.
+    /// </remarks>
+    /// <param name="team">The owner's team.</param>
+    /// <param name="expected">The model.</param>
+    [TestCase(Blue, BlueStyleModel)]
+    [TestCase(Red, RedStyleModel)]
+    public void WorldModel_AStyledItem_IsTheOwnersTeamsModel(int team, string expected)
+    {
+        Weapons().WorldModel(Asked(RocketLauncherServerClass, StyledItem, 3) with { OwnerTeam = team })
+            .ShouldBe(new WeaponModelAnswer(expected, FromScript: false));
+    }
+
+    /// <remarks>
+    /// **`C_TFWeaponBuilder::GetWorldModel`** (c_tf_weapon_builder.cpp:406-419): the object's `Playermodel` for a
+    /// player-owned builder of a valid type, whatever its item; no player owner, or `BUILDER_INVALID_OBJECT`, is the base's —
+    /// the item's model. **`PostDataUpdate`'s viewmodel** (`:175-190`) is the object's `Viewmodel` under the same guard and
+    /// unless it `UseItemInfo`; a sapper (`C_TFWeaponSapper`, `:447-460`) skips both.
+    /// </remarks>
+    [Test]
+    public void WorldModel_ABuilder_IsItsObjectsModelOnlyForAPlayerOwnerAndAValidType()
+    {
+        WeaponModels weapons = Weapons();
+        WeaponModelQuestion builder = Asked("CTFWeaponBuilder", RocketLauncherItem, 9) with { ObjectType = 0 };
+
+        weapons.WorldModel(builder).ShouldBe(new WeaponModelAnswer(DispenserPlayerModel, FromScript: false));
+        weapons.CreatedViewModel(builder).ShouldBe(DispenserViewModel);
+        weapons.WorldModel(builder with { OwnerClass = null }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
+        weapons.WorldModel(builder with { ObjectType = 255 }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
+        weapons.CreatedViewModel(builder with { ObjectType = 3 }).ShouldBeNull("the sapper object uses its item's info");
+        weapons.WorldModel(builder with { WeaponClass = "CTFWeaponSapper" }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
+        weapons.CreatedViewModel(builder with { WeaponClass = "CTFWeaponSapper" }).ShouldBeNull();
+    }
+
+    /// <remarks>
+    /// **`CPasstimeGun::GetWorldModel`** (tf_weapon_passtime_gun.cpp:842-849): `tf_passtime_ball_model` — the demo's
+    /// replicated value, else its default — and the Halloween ball while the holiday is forced on.
+    /// </remarks>
+    [Test]
+    public void WorldModel_ThePasstimeGun_IsTheBallCvarOrTheHalloweenBall()
+    {
+        WeaponModels weapons = Weapons();
+        WeaponModelQuestion gun = Asked("CPasstimeGun", null, 1) with
+        {
+            ServerConVar = name => name == "tf_force_holidays_off" ? "1" : null,
+        };
+
+        weapons.WorldModel(gun).ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball.mdl", false));
+        weapons.WorldModel(gun with { ServerConVar = name => name switch
+            {
+                "tf_force_holidays_off" => "1",
+                "tf_passtime_ball_model" => "models/custom_ball.mdl",
+                _ => null,
+            },
+        }).ShouldBe(new WeaponModelAnswer("models/custom_ball.mdl", false));
+        weapons.WorldModel(gun with { ServerConVar = name => name == "tf_forced_holiday" ? "2" : null })
+            .ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball_halloween.mdl", false));
+    }
+
+    private static WeaponModelQuestion Asked(string weaponClass, int? item, int? playerClass) =>
+        new(weaponClass, item, null, playerClass, Red, null, _ => null, 0);
+
+    private const int Red = 2;
+
+    private const int Blue = 3;
 
     [Test]
     public void For_WithNoInstall_AnswersNullAndSaysWhyOnce()
@@ -321,8 +400,39 @@ public sealed class WeaponModelsTests
             .ShouldContain(GloveWorldModel);
     }
 
-    /// <summary>A resolver over a hand-authored schema.</summary>
-    private static WeaponModels Weapons() => new(_ => Schema(), new RecordingLogger());
+    /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
+    private static WeaponModels Weapons() => new(Files, new RecordingLogger());
+
+    private static byte[]? Files(string path) => path switch
+    {
+        "scripts/items/items_game.txt" => Schema(),
+        "scripts/tf_weapon_rocketlauncher.txt" => Encoding.UTF8.GetBytes(
+            $$"""WeaponData { "printname" "#TF_Weapon_RocketLauncher" "playermodel" "{{ScriptRocketLauncherModel}}" }"""),
+        "scripts/tf_weapon_shovel.txt" => Encoding.UTF8.GetBytes("""WeaponData { "printname" "#TF_Weapon_Shovel" }"""),
+        "scripts/objects.txt" => Encoding.UTF8.GetBytes(
+            $$"""
+            "Objects"
+            {
+                "OBJ_DISPENSER" { "Viewmodel" "{{DispenserViewModel}}" "Playermodel" "{{DispenserPlayerModel}}" }
+                "OBJ_ATTACHMENT_SAPPER" { "UseItemInfo" "1" "Viewmodel" "models/v_sapper.mdl" "Playermodel" "models/w_sapper.mdl" }
+            }
+            """),
+        _ => null,
+    };
+
+    /// <summary>The rocket launcher script's `playermodel`.</summary>
+    private const string ScriptRocketLauncherModel = "models/weapons/w_models/w_rocketlauncher_script.mdl";
+
+    private const string DispenserViewModel = "models/weapons/v_models/v_toolbox_engineer.mdl";
+
+    private const string DispenserPlayerModel = "models/weapons/w_models/w_toolbox.mdl";
+
+    /// <summary>An item whose style 0 — chosen by its definition's `item style override` — differs by team.</summary>
+    private const int StyledItem = 2001;
+
+    private const string RedStyleModel = "models/red_style.mdl";
+
+    private const string BlueStyleModel = "models/blue_style.mdl";
 
     private static ScenePlayer Soldier() =>
         new(EntityIndex: 3, X: 0f, Y: 0f, Z: 0f, Team: SceneTeams.Red, Health: 200, PlayerClass: 3);
@@ -362,8 +472,30 @@ public sealed class WeaponModelsTests
             $$"""
             "items_game"
             {
+                "attributes"
+                {
+                    "542" { "name" "item style override" }
+                }
                 "items"
                 {
+                    "{{StyledItem}}"
+                    {
+                        "name"              "A Styled Launcher"
+                        "item_class"        "tf_weapon_rocketlauncher"
+                        "model_player"      "{{RocketLauncherModel}}"
+                        "visuals"
+                        {
+                            "styles"
+                            {
+                                "0"
+                                {
+                                    "model_player_per_class" { "soldier" "{{RedStyleModel}}" }
+                                    "model_player_per_class_blue" { "soldier" "{{BlueStyleModel}}" }
+                                }
+                            }
+                        }
+                        "static_attrs" { "item style override" "0" }
+                    }
                     "{{RocketLauncherItem}}"
                     {
                         "name"              "The Rocket Launcher"

@@ -85,15 +85,18 @@ public sealed class ViewerPresenterTests
         Loader(new SettingsPresenter(NullLoggerFactory.Instance, settings ?? new ViewerSettings(), Path.Combine(_folder, "settings.cfg")), spectateWho);
 
     private (ViewerPresenter Loader, FakeLoadView View, FakePlaybackView Transport) Loader(
-        SettingsPresenter settingsOwner, string? spectateWho = null, Microsoft.Extensions.Logging.ILoggerFactory? loggers = null)
+        SettingsPresenter settingsOwner,
+        string? spectateWho = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggers = null,
+        Func<MapDownloader>? downloader = null)
     {
         FakeLoadView view = new();
         FakePlaybackView transport = new();
-#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here fetches one.
+#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here downloads one.
         MapProvider maps = new(
             Path.Combine(_folder, "no-steam-library.vdf"),
             Path.Combine(_folder, "maps"),
-            static () => throw new InvalidOperationException("no test here downloads a map"),
+            downloader ?? (static () => throw new InvalidOperationException("no test here downloads a map")),
             gameFolder: static () => null);
 #pragma warning restore CA2000
 
@@ -307,6 +310,32 @@ public sealed class ViewerPresenterTests
                 (nameof(ILoadView.HideLoading), true, false),
             ]);
             loader.LoadsInFlight.ShouldBe(0);
+        }
+    }
+
+    /// <remarks>
+    /// **A map being fetched says so before the decode starts** (B873 review 2, item 8): the decode waits for the map, so the
+    /// overlay reads "Fetching the map" after the load's first report and before any of the decode's own. The fetch here
+    /// fails at once — the downloader cannot be built — and the load carries on mapless (D224). The control is the
+    /// installed-map load above, whose calls hold no fetch.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_AMapThatIsFetched_ReportsTheFetchBeforeTheDecode()
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        using (loader)
+        {
+            DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("fetched")).ConfigureAwait(false);
+
+            result.Loaded.ShouldBeTrue(result.Message);
+
+            List<string> reports = [.. view.Names.Where(name => name.StartsWith("Report: ", StringComparison.Ordinal))];
+
+            reports.Take(2).ShouldBe(["Report: " + FakeLoadView.Decoding, "Report: " + ViewerPresenter.LoadingFetch]);
+            reports.Skip(2).ShouldNotContain("Report: " + ViewerPresenter.LoadingFetch, "reported once, before the decode");
         }
     }
 

@@ -1415,6 +1415,13 @@ public sealed partial class EntityState
     /// <summary>The Ullapool Caber's `m_iDetonated` (`tf_weapon_bottle.cpp:83-89`, B873); null for any other weapon.</summary>
     public int? Detonated() => Integer("DT_TFWeaponStickBomb.m_iDetonated");
 
+    /// <summary>A builder's `m_iObjectType` (`c_tf_weapon_builder.h:86`, B873 review 2); null for any other weapon or unsent.</summary>
+    /// <remarks>
+    /// In `DT_BuilderLocalData`, which `SendProxy_SendLocalWeaponDataTable` sends to the owner alone
+    /// (`tf_weapon_builder.cpp:32-40`): every other builder stays at its constructor's `BUILDER_INVALID_OBJECT`.
+    /// </remarks>
+    public int? ObjectType() => Integer("DT_BuilderLocalData.m_iObjectType");
+
     /// <summary>The table a weapon's own properties arrive under.</summary>
     private const string WeaponTable = "DT_BaseCombatWeapon";
 
@@ -2442,6 +2449,10 @@ public sealed partial class EntityState
     /// turns "nobody" into entity 2047, a legal index.
     /// </remarks>
     public int? ObserverTarget() => Slot(Integer($"{BasePlayerTable}.m_hObserverTarget"));
+
+    /// <summary>`m_hObserverTarget` raw, serial included, for <see cref="EntityStateTable.Resolve"/> (B873 review 2).</summary>
+    /// <remarks>`GetObserverTarget()` is an `EHANDLE`, which compares the serial against the slot's occupant.</remarks>
+    public int? ObserverTargetHandle() => Integer($"{BasePlayerTable}.m_hObserverTarget");
 
     /// <summary>The entity's render colour and alpha, when it says.</summary>
     /// <returns><c>m_clrRender</c> as a packed <c>color32</c>, or <c>null</c> when never sent.</returns>

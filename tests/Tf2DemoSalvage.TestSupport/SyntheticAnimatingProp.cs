@@ -190,6 +190,14 @@ internal static class SyntheticAnimatingProp
                 AddWeapon(flat, properties, weapon, index);
             }
 
+            if (weapon?.AnimationTicks is { } animated)
+            {
+                // As the lag path above: an animation time beside a simulation time on the packet tick.
+                int networkBase = EntityState.NetworkBase(tick, EntityIndex);
+                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((animated[index] - networkBase) & 0xff)));
+                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
             EntityUpdateType kind = kinds?[index] ?? (index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta);
@@ -203,25 +211,45 @@ internal static class SyntheticAnimatingProp
 
             bool isDelta = index > 0 && fullPackets?.Contains(index) != true;
 
-            // The owner first, entities being encoded in ascending slot order; it exists from the first packet on.
-            DecodedEntity[] updated = weapon?.OwnerClass is { } playerClass && index == 0
-                ? [Owner(decoder, playerClass, weapon.OwnerObserverMode), prop]
-                : [prop];
+            // The watcher and the owner first, entities being encoded in ascending slot order; both exist from the first
+            // packet on, and the owner is restated at the frame its observer mode changes.
+            List<DecodedEntity> updated = [];
 
-            byte[] body = decoder.EncodeEntities(updated, [], isDelta, 0, out int bits);
+            if (weapon?.WatcherTargetSerial is { } targetSerial && index == 0)
+            {
+                updated.Add(Watcher(decoder, targetSerial));
+            }
+
+            if (weapon?.OwnerClass is { } playerClass)
+            {
+                if (index == 0)
+                {
+                    updated.Add(Owner(decoder, playerClass, weapon.OwnerObserverMode, weapon.OwnerTeam));
+                }
+                else if (weapon.OwnerObserverModeChange is { } change && change.Frame == index)
+                {
+                    updated.Add(OwnerMode(decoder, change.Mode));
+                }
+            }
+
+            updated.Add(prop);
+
+            byte[] body = decoder.EncodeEntities([.. updated], [], isDelta, 0, out int bits);
 
             PacketEntitiesMessage entities = new(
                 MaxEntries: 64,
                 IsDelta: isDelta,
                 DeltaFromTick: isDelta ? frames[index - 1].Tick : null,
                 BaselineIndex: false,
-                UpdatedEntries: updated.Length,
+                UpdatedEntries: updated.Count,
                 LengthBits: bits,
                 UpdateBaseline: false,
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            INetMessage[] messages = animationLag is null ? [entities] : [new NetTickMessage(tick, 0, 0), entities];
+            INetMessage[] messages = animationLag is null && weapon?.AnimationTicks is null
+                ? [entities]
+                : [new NetTickMessage(tick, 0, 0), entities];
 
             commands.Add(serverInfo is not null
                 ? SyntheticDemo.PacketAfter(serverInfo, tick, messages)
@@ -260,10 +288,15 @@ internal static class SyntheticAnimatingProp
         {
             properties.Add(Property(flat, "m_iDetonated", PropertyValue.FromInt(index >= detonated ? 1 : 0)));
         }
+
+        if (weapon.WorldModelIndex is { } world)
+        {
+            properties.Add(Property(flat, "m_iWorldModelIndex", PropertyValue.FromInt(world)));
+        }
     }
 
-    /// <summary>The owner's creating update: its class, and its observer mode when one is given.</summary>
-    private static DecodedEntity Owner(EntityDecoder decoder, int playerClass, int? observerMode)
+    /// <summary>The owner's creating update: its class, its team, and its observer mode when one is given.</summary>
+    private static DecodedEntity Owner(EntityDecoder decoder, int playerClass, int? observerMode, int? team)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
         List<DecodedProperty> properties = [Property(flat, "m_iClass", PropertyValue.FromInt(playerClass))];
@@ -273,9 +306,41 @@ internal static class SyntheticAnimatingProp
             properties.Add(Property(flat, "m_iObserverMode", PropertyValue.FromInt(mode)));
         }
 
+        if (team is { } number)
+        {
+            properties.Add(Property(flat, "m_iTeamNum", PropertyValue.FromInt(number)));
+        }
+
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
         return new DecodedEntity(OwnerIndex, PlayerClassId, OwnerSerial, EntityUpdateType.Enter, properties);
+    }
+
+    /// <summary>The owner's update that changes its observer mode.</summary>
+    private static DecodedEntity OwnerMode(EntityDecoder decoder, int observerMode) =>
+        new(
+            OwnerIndex,
+            PlayerClassId,
+            0,
+            EntityUpdateType.Delta,
+            [Property(decoder.FlattenedFor(PlayerClassId), "m_iObserverMode", PropertyValue.FromInt(observerMode))]);
+
+    /// <summary>
+    /// The recorder as a spectator watching the owner `OBS_MODE_IN_EYE`, its `m_hObserverTarget` carrying
+    /// <paramref name="targetSerial"/>; the owner's own is <see cref="OwnerSerial"/>.
+    /// </summary>
+    private static DecodedEntity Watcher(EntityDecoder decoder, int targetSerial)
+    {
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
+        List<DecodedProperty> properties =
+        [
+            Property(flat, "m_iObserverMode", PropertyValue.FromInt(ObserverModes.InEye)),
+            Property(flat, "m_hObserverTarget", PropertyValue.FromInt((targetSerial << EdictBits) | OwnerIndex)),
+        ];
+
+        properties.Sort((left, right) => left.Index.CompareTo(right.Index));
+
+        return new DecodedEntity(WatcherIndex, PlayerClassId, WatcherSerial, EntityUpdateType.Enter, properties);
     }
 
     /// <summary>A POV recording's server info, its local player at <paramref name="playerSlot"/>.</summary>
@@ -358,6 +423,7 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Int, "m_hOwner", 1, string.Empty, 0f, 0f, 21, 0),
                 new SendProperty(SendPropType.Int, "m_iViewModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_iWorldModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
                 new SendProperty(SendPropType.DataTable, "item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0),
             ]),
             new SendTable("DT_TFWeaponBase", NeedsDecoder: false,
@@ -390,9 +456,15 @@ internal static class SyntheticAnimatingProp
             new SendTable("DT_BasePlayer", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_iObserverMode", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.Int, "m_hObserverTarget", 1, string.Empty, 0f, 0f, 21, 0),
+            ]),
+            new SendTable("DT_BaseCombatCharacter", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iTeamNum", 1, string.Empty, 0f, 0f, 6, 0),
             ]),
             new SendTable("DT_TFPlayer", NeedsDecoder: true,
             [
+                new SendProperty(SendPropType.DataTable, "bcc", 1, "DT_BaseCombatCharacter", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "baseplayer", 1, "DT_BasePlayer", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_PlayerClass", 1, "DT_TFPlayerClassShared", 0f, 0f, 0, 0),
             ]),
@@ -427,6 +499,17 @@ internal static class SyntheticAnimatingProp
 
     /// <summary>The owner's slot, as a test names it.</summary>
     public const int OwnerSlot = OwnerIndex;
+
+    /// <summary>The spectator watching the owner in-eye, below the owner so it is encoded first.</summary>
+    private const int WatcherIndex = 2;
+
+    private const int WatcherSerial = 1;
+
+    /// <summary>The watcher's slot, as a test names it: a POV demo recorded by it has local player slot one less.</summary>
+    public const int WatcherSlot = WatcherIndex;
+
+    /// <summary>The owner's serial, as a test names it.</summary>
+    public const int OwnerSerialNumber = OwnerSerial;
 }
 
 /// <summary>What <see cref="SyntheticAnimatingProp.Weapon"/> builds (B873).</summary>
@@ -464,4 +547,22 @@ internal sealed record TfWeaponSpec
 
     /// <summary>The first frame whose `m_iDetonated` is 1 (0 before), or null to send none.</summary>
     public int? DetonatedFromFrame { get; init; }
+
+    /// <summary>The owner's `m_iTeamNum`, or null for unsent.</summary>
+    public int? OwnerTeam { get; init; }
+
+    /// <summary>The frame at which the owner's `m_iObserverMode` becomes the mode given, or null for never.</summary>
+    public (int Frame, int Mode)? OwnerObserverModeChange { get; init; }
+
+    /// <summary>
+    /// The serial a spectator's `m_hObserverTarget` carries as it watches the owner in-eye, from the first packet; null for
+    /// no spectator. <see cref="SyntheticAnimatingProp.OwnerSerialNumber"/> is the owner's own.
+    /// </summary>
+    public int? WatcherTargetSerial { get; init; }
+
+    /// <summary>`m_iWorldModelIndex` every frame states, or null.</summary>
+    public int? WorldModelIndex { get; init; }
+
+    /// <summary>Each frame's `m_flAnimTime` as a demo tick, one per frame; null to send none.</summary>
+    public IReadOnlyList<int>? AnimationTicks { get; init; }
 }
