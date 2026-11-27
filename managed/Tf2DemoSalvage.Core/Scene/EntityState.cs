@@ -1578,8 +1578,8 @@ public sealed partial class EntityState
     /// (<c>c_baseanimating.cpp:1831</c>) — and to reset cycle interpolation at <c>:4738</c>. The
     /// viewmodel carries both because it is a <c>C_BaseAnimating</c> that also has viewmodel rules.
     ///
-    /// Decoded and not yet acted on: this viewer does not blend between sequences, so there is no
-    /// transitioner for it to feed. Recorded here rather than left out so the gap is visible.
+    /// Carried to the viewmodel's pose (B880), where the transitioner keys a restart on it at the
+    /// viewmodel's bone setup, as it does for any <c>C_BaseAnimating</c>.
     /// </remarks>
     public int? ViewmodelNewSequenceParity() =>
         Integer($"{ViewModelTable}.m_nNewSequenceParity");

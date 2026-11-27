@@ -804,7 +804,7 @@ public sealed partial class EntityModelSet
 
         // **`MaintainSequenceTransitions`, here and only here** (B880): `StandardBlendingRules` calls it inside `SetupBones`
         // (`c_baseanimating.cpp:1990`), so the queue is compared and stamped at each setup, not each simulated frame.
-        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
+        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Jumped, pending.Transitions);
 
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 

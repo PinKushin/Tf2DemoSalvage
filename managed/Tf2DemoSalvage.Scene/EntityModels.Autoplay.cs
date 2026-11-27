@@ -372,6 +372,7 @@ public sealed partial class EntityModelSet
     /// <param name="sequence">The sequence it is playing now.</param>
     /// <param name="cycle">Where that sequence's cycle stands.</param>
     /// <param name="seconds">Demo time now.</param>
+    /// <param name="jumped">Whether this simulated frame is a no-interpolation frame (<see cref="PendingBlend.Jumped"/>).</param>
     /// <param name="fading">
     /// Emptied, then given a root per sequence still fading, the most recently left first, as the engine accumulates them.
     /// The entity's own list, refilled each frame (B589).
@@ -398,7 +399,8 @@ public sealed partial class EntityModelSet
     /// neither updates nor compares its queue — its last setup's sequence, cycle, time and parity stand until the next.
     /// </remarks>
     private void TransitionsFor(
-        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float cycle, double seconds, List<FadingRoot> fading)
+        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float cycle, double seconds, bool jumped,
+        List<FadingRoot> fading)
     {
         fading.Clear();
 
@@ -409,10 +411,10 @@ public sealed partial class EntityModelSet
         }
 
         if (!_currentSequence.TryGetValue(
-            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, int Parity, double JumpedAt) was))
+            prop.EntityIndex, out (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate) was))
         {
             _currentSequence[prop.EntityIndex] =
-                (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.DiscontinuitySeconds);
+                (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
             return;
         }
@@ -429,21 +431,17 @@ public sealed partial class EntityModelSet
         // writes `m_nPrevNewSequenceParity` there (`:1835`) and nowhere else in a running entity. The timeline's
         // `AnimationStartSeconds` was compared here before, and it is not the same signal: it also moves on a client-side
         // entity's `m_bClientSideFrameReset` (which `SetCycle( 0 )`s and forces no transition), and it counts eight starts
-        // between two setups as a restart where the 3-bit counter has come back to the stored value.
+        // between two setups as a restart where the 3-bit counter has come back to the stored value. **A second store of
+        // the setup's parity beside B878's `BoneSetup.ParityThen`, deliberately**: that one is the newest update's, for the
+        // cycle history the timeline keeps; this one is the drawn pose's, as its sequence is — the two fields the
+        // transitioner compares must come from one moment.
         bool restarted = prop.Pose.NewSequenceParity != was.Parity;
 
-        // **The other half of the same guard, and it was quoted here while only half of it ran**
-        // (B346). `bInterpolate` is `!IsNoInterpolationFrame()` (`c_baseanimating.cpp:1832`), which
-        // is `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) — a
-        // networked parity whose declaration says what it is for: "Call this to cause a
-        // discontinuity (teleport)" (`baseentity.h:878`).
-        //
-        // **Exact, for the reason the restart stamp above is exact**: a time the timeline wrote
-        // once and this copies verbatim, not a computed quantity. A tolerance would merge two
-        // discontinuities a frame apart.
-#pragma warning disable S1244
-        bool jumped = prop.Pose.DiscontinuitySeconds != was.JumpedAt;
-#pragma warning restore S1244
+        // **The other half of the same guard** (B346): `bInterpolate` is `!IsNoInterpolationFrame()`
+        // (`c_baseanimating.cpp:1832`), `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) —
+        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). `jumped` is the simulated frame's reading
+        // (`PendingBlend.Jumped`), not one since the last setup, which would widen a teleport over a whole cull (B880
+        // review 1, Fable); the engine's own reading — the newest update toggled — is B875's.
 
         if (was.Sequence != sequence || restarted)
         {
@@ -482,10 +480,10 @@ public sealed partial class EntityModelSet
                     TransitionsCreated++;
 
                     // **Pushed as `UpdateCurrent` last left it** (B712): `CheckForSequenceChange` restamps nothing, so its
-                    // `m_flLayerAnimtime` and `m_flCycle` are the last frame it was current (`sequence_Transitioner.cpp:36-65`,
-                    // `:94-97`). Stamped with this frame's time, a change seen across a seek's gap faded at full weight.
+                    // `m_flLayerAnimtime`, `m_flCycle` and `m_flPlaybackRate` are the last setup's
+                    // (`sequence_Transitioner.cpp:36-65`, `:94-97`) — the rate too, not this frame's (B880 review 1, Fable).
                     queue.Add(new FadingSequence(
-                        was.Sequence, was.Cycle, was.Seconds, window, prop.Pose.PlaybackRate));
+                        was.Sequence, was.Cycle, was.Seconds, window, was.PlaybackRate));
                 }
             }
 
@@ -499,7 +497,7 @@ public sealed partial class EntityModelSet
         }
 
         _currentSequence[prop.EntityIndex] =
-            (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.DiscontinuitySeconds);
+            (sequence, cycle, seconds, prop.Pose.NewSequenceParity, prop.Pose.PlaybackRate);
 
         for (int index = queue.Count - 1; index >= 0; index--)
         {
@@ -745,7 +743,7 @@ public sealed partial class EntityModelSet
     /// was rather than restarting; the time is `m_flLayerAnimtime`, which its fade is measured from (B712). The parity is
     /// `m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1835`).
     /// </remarks>
-    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, double JumpedAt)>
+    private readonly Dictionary<int, (int Sequence, float Cycle, double Seconds, int Parity, float PlaybackRate)>
         _currentSequence = [];
 
     /// <summary>Walks one entity's events for this frame.</summary>

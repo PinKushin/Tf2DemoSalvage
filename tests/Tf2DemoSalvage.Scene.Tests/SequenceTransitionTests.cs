@@ -298,7 +298,7 @@ public sealed class SequenceTransitionTests
         models.Instances(drawn, [], seconds: 4.95d);
         models.Instances(drawn, [], seconds: 5d);
 
-        models.LayersOf(4).ShouldNotBeNull().Single().Sequence.ShouldBe(0, "still fading from the setup at 4.95");
+        models.LayersOf(4).ShouldNotBeNull().Single().Sequence.ShouldBe(0, "pushed at the 4.95 setup with the 4.9 setup's cycle, still fading");
     }
 
     /// <summary>
@@ -312,21 +312,66 @@ public sealed class SequenceTransitionTests
     public void Instances_EightRestartsWhileCulled_QueueNothing()
     {
         EntityModelSet models = new() { Geometry = _ => Frames() };
-        List<SceneProp> drawn = [Playing(sequence: 0)];
+        List<SceneProp> drawn = [Playing(sequence: 0, clientSide: false)];
 
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
+        // A server-animated prop: a client-side-animated one also runs `CheckForSequenceChange` at each update
+        // (`ClientSideAnimationChanged`, `c_baseanimating.cpp:4729-4734`, `:5110-5127`), which this test is not about (B883).
         for (int start = 1; start <= 8; start++)
         {
-            drawn[0] = Playing(sequence: 0, startedAt: start / 100d, parity: start & 7);
+            drawn[0] = Playing(sequence: 0, startedAt: start / 100d, parity: start & 7, clientSide: false);
             models.Instances(drawn, [], seconds: start / 100d, frustum: LookingAwayFromTheOrigin());
-            models.Posed.ShouldBe(0, $"the control on the cull (culled {models.Culled}, unjudgeable {models.Unjudgeable}, simulated {models.Simulated})");
+            models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
         }
 
         models.Instances(drawn, [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("the parity came back to the setup's: no forced change");
+    }
+
+    /// <summary>
+    /// **A new model empties the transitioner** (B880 review 1, the cavecrew reviewer): `OnNewModel` runs
+    /// `m_SequenceTransitioner.RemoveAll()` (`c_baseanimating.cpp:1026`), the current blend with it, so the next setup
+    /// pushes nothing of the old model's sequence. The same change on the same model fades (the control,
+    /// <see cref="Instances_AfterASequenceChange_KeepsTheOldSequenceFading"/>).
+    /// </summary>
+    [Test]
+    public void Instances_ASequenceChangeWithANewModel_FadesNothing()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, path: "models/props_gameplay/resupply_locker_other.mdl");
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0.05d);
+
+        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("the new model's transitioner starts empty");
+    }
+
+    /// <summary>
+    /// **The outgoing sequence keeps the playback rate its last setup stamped** (B880 review 1, Fable): `UpdateCurrent`
+    /// writes `m_flPlaybackRate` with the cycle and animtime (`sequence_Transitioner.cpp:94-97`), and the push carries it.
+    /// Set up at 0 at rate 1; at 0.05 the sequence changes and the rate is 2. The fading sequence advances 0.05 s at rate 1
+    /// from cycle 0 — 0.05 on this one-second loop — where this frame's rate would make it 0.1.
+    /// </summary>
+    [Test]
+    public void Instances_TheOutgoingSequence_AdvancesAtTheLastSetupsRate()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, rate: 2f);
+        models.Instances(drawn, [], seconds: 0.05d);
+
+        models.LayersOf(4).ShouldNotBeNull().Single().Cycle.ShouldBe(0.05f, 1e-4f);
     }
 
     /// <summary>A camera 200 units along +X looking further along it, so the prop at the origin is behind it.</summary>
@@ -352,11 +397,16 @@ public sealed class SequenceTransitionTests
     /// </param>
     /// <param name="parity">`m_nNewSequenceParity` as the update states it, which the server bumps on every start.</param>
     /// <returns>The prop.</returns>
-    internal static SceneProp Playing(int sequence, double startedAt = 0d, double jumpedAt = 0d, int parity = 0) =>
+    /// <param name="rate">`m_flPlaybackRate`.</param>
+    /// <param name="clientSide">Whether the prop animates itself (`m_bClientSideAnimation`).</param>
+    /// <param name="path">Its model.</param>
+    internal static SceneProp Playing(
+        int sequence, double startedAt = 0d, double jumpedAt = 0d, int parity = 0, float rate = 1f, bool clientSide = true,
+        string path = "models/props_gameplay/resupply_locker.mdl") =>
         new(
             4,
-            "models/props_gameplay/resupply_locker.mdl",
-            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            path,
+            ScenePropTrack.Classify(path),
             new ScenePose
             {
                 Sequence = sequence,
@@ -364,9 +414,10 @@ public sealed class SequenceTransitionTests
                 AnimationStartSeconds = startedAt,
                 DiscontinuitySeconds = jumpedAt,
                 NewSequenceParity = parity,
+                PlaybackRate = rate,
             },
             null,
-            ClientSideAnimated: true);
+            ClientSideAnimated: clientSide);
 
     /// <summary>A model with three sequences and real animation bytes behind them.</summary>
     /// <remarks>

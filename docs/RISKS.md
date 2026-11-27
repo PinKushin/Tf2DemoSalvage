@@ -47461,6 +47461,55 @@ drawn throughout that still fades; eight restarts while culled queue nothing; th
 signals by parity. Sabotages: the transitioner run in the simulate pass again reddened both culled tests; counting any
 start time as a restart reddened the wrap test. *Not verified by looking.*
 
+**Review 1** (Codex: no findings; Fable, Sonnet, the cavecrew reviewer). Fixed on the branch:
+
+- **The no-interpolation test is per simulated frame.** The first version compared the jump time with the last
+  SETUP's, so a jump any time while culled emptied the queue at the next setup. `CheckForSequenceChange` reads
+  `IsNoInterpolationFrame()` (`sequence_Transitioner.cpp:43`), which is this frame's parity only, so `PendingBlend.Jumped`
+  is now set per simulated frame. Which frames the engine treats as no-interpolation frames is B875's question.
+- **The push carries the last setup's playback rate.** `UpdateCurrent` stamps `m_flPlaybackRate` with the cycle and
+  animtime (`sequence_Transitioner.cpp:94-97`), so the pushed blend advances at that rate, not this frame's. Test:
+  `Instances_TheOutgoingSequence_AdvancesAtTheLastSetupsRate` (0.05, where this frame's rate gives 0.1).
+- **A new model empties the queue.** `OnNewModel` runs `m_SequenceTransitioner.RemoveAll()` (`c_baseanimating.cpp:1026`);
+  `EntityFor` now drops the entity's queue and stored blend on a model change. Test:
+  `Instances_ASequenceChangeWithANewModel_FadesNothing`.
+- **The viewmodel's parity is tested to its pose**: `Build_EachViewmodelsSequenceParity_ReachesItsPose`, main and off hand.
+- **The restart tests use a server-animated prop**, since a client-side-animated one also checks at update time (B883).
+- Stale comments: `ViewmodelNewSequenceParity`'s remarks, `TransitionsOf`, findings 04's accessor table,
+  `SequenceParityConformanceTests`' header.
+
+Recorded, not changed:
+
+- **The second parity store.** `_currentSequence` holds the parity the last setup compared, as
+  `m_nPrevNewSequenceParity` (`:1835`); the cycle history's reset keeps its own (`LastSequenceParity`, `:4738`), because
+  the engine compares the same field at two different times.
+- **Off-screen setups are not traced.** The engine also sets up bones for an undrawn entity that an attachment,
+  a shadow or a hitbox query reaches; this viewer counts only the world pass's setups (B878's `BoneSetups`). Where such a
+  setup runs, the engine stamps the transitioner and this viewer does not.
+- **A blend stamped without a real setup.** `BeforeBuild` stamps before the build's own early returns (a model with no
+  bones, a bone-mask cache hit). The engine's `StandardBlendingRules` also runs only past `SetupBones`' own returns; an
+  exact match of those guards is *not traced*.
+- **Seek**: a rewind clears the queue through `ForgetEntities` (`FramePresenter.Seek.cs` `BeginRebuild`), *read*.
+- **Players**: the player pose sets no `NewSequenceParity`, so a player's same-sequence restart forces no transition
+  (B884).
+
+## B884 — a player's drawn pose carries no m_nNewSequenceParity, so a same-sequence restart forces no transition (2026-11-26) — OPEN
+
+Found in B880 review 1 (Fable), *not read beyond the call*. `MaintainSequenceTransitions` runs for every
+`C_BaseAnimating` at setup, players included, with `bForceNewSequence = m_nNewSequenceParity != m_nPrevNewSequenceParity`
+(`c_baseanimating.cpp:1831`). The viewer's player pose (`PlayerProps`) sets no `NewSequenceParity`, so the transitioner
+sees a constant parity. Not read: whether TF's player send table sends the field (`SendPropExclude` in
+`tf_player.cpp`), and whether the client's anim state bumps it on a player's own `ResetSequence`. Fix shape: read both;
+if the client or the wire changes it, carry it to the player pose. *Not fixed*.
+
+## B883 — a client-side-animated entity also checks for a sequence change at each update (2026-11-26) — OPEN
+
+Found in B880 review 1 (the cavecrew reviewer), *read*. Besides `MaintainSequenceTransitions` at setup, an entity with
+`m_bClientSideAnimation` runs `m_SequenceTransitioner.CheckForSequenceChange` from `ClientSideAnimationChanged`
+(`c_baseanimating.cpp:4729-4734`, `:5110-5127`) when an update arrives. So such an entity can push a transition at
+update time while undrawn, which B880's setup-only transitioner does not do. Fix shape: read both call sites' arguments
+(force flag, interpolate flag), then a conformance test of an update-time push on a culled client-side prop. *Not fixed*.
+
 ## B877 — a full (non-delta) packet keeps every entity it omits, and each restated entity's track memory, where the engine recreates all (2026-11-26) — OPEN
 
 Found in B871 review 3 (Fable), corrected in review 4 (Fable, the cavecrew reviewer), *read*: on an uncompressed update
