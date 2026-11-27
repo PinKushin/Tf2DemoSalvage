@@ -47463,7 +47463,15 @@ read*). Two halves survive where the engine's recreation would not:
    (`DemoTimeline.RecordProp`), so after a full packet it keeps the old clock whenever the toggle is unchanged (or
    absent from the rebuilt bag). `OnNewModel` also does not run (`modelSet` needs a new track or a changed
    path), where a recreated entity holds no model and runs it; for an unchanged model its pose reset equals
-   `ResetLatched`'s at the same tick, so that part draws nothing different (*reasoned*).
+   `ResetLatched`'s at the same tick (*reasoned*) — but **not its controllers** (B876): `OnNewModel` overwrites the live
+   `m_flEncodedController` with `SetBoneController( i, 0.0 )` (`c_baseanimating.cpp:1148`), which `ResetLatched` then
+   seeds, so a recreated entity holds the model's zero for every controller the packet does not restate.
+3. **A restated entity's controllers and layers take a restore** (from B885, moved here by B876 review 1): the same
+   track's next `ScenePropTrack.Add` is not its first, so `PreDataUpdate`'s restore from the last networked value runs
+   (`ReceiveControllers`) where the recreated entity's `DATA_UPDATE_CREATED` skips it (`c_baseentity.cpp:2161-2166`), and its
+   layer watchers continue where the new entity's are new. Every field is written either way — an `Enter` carries
+   everything (`EntityState.AnimationSentBy`) — so what differs is the controllers' `OnNewModel` zero above and the
+   layers' histories, which a new track gives.
 
 Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project managed/Tf2DemoSalvage.Cli -c Release --
 <demo> -t -o out.txt -q`, then a count of `svc_packetentities delta 0` lines, beside `delta 1`): all 15 gcor demos
@@ -47472,7 +47480,24 @@ Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project ma
 shape: on a non-delta packet, end every track and drop every table entry the packet does not restate, and start a new
 track for every one it does — whose clock then starts at the packet, as the recreated entity's cycle does; confirm the order against a disassembly of `CL_ProcessPacketEntities` first.
 
-## B887 — the layers' guard is recorded per whole tick, and the no-view rule for an earlier pair is arithmetic (2026-11-27) — OPEN
+## B891 — an entity that states no animation time latches its cycle and pose parameters every update (2026-11-27) — OPEN
+
+Found in B876 review 1, *read*. `PostDataUpdate` latches every `LATCH_ANIMATION_VAR` only when `animTimeChanged`
+(`m_flAnimTime != m_flOldAnimTime`, `c_baseentity.cpp:2570`, `:2584-2587`), and a client-side-animated entity's send table
+omits the time (`SendProxy_AnimTime` asserts it is not encoded), so on such an entity — every TF2 player, and anything
+else whose `m_bClientSideAnimation` is set — `m_iv_flCycle` and `m_iv_flPoseParameter` never latch after `ResetLatched`.
+`DemoTimeline.RecordProp` stamps those two with the packet tick when the entity states no time, so `ScenePropTrack.Add`
+latches them on every update. B876 review 1 gates the controllers and the layers on the engine's test
+(`animationTimeStated`); the cycle and the pose parameters keep the fallback, because a player's are drawn from the
+client's own animation state rather than from these histories and the change reaches every player. Fix shape: gate both
+on `animationTimeStated` too, with the live-value rule `UnlatchedWrites` gives the controllers, after measuring what a
+player's drawn pose reads from them. *Not fixed*.
+
+## B887 — the layers' guard is recorded per whole tick, and the no-view rule for an earlier pair is arithmetic (2026-11-27) — FIXED
+
+**Fixed inside B876 (review 1, 2026-11-27)**: B876's own work, so finished on its branch (D261) — see B876's review 1
+paragraph for all three parts and their tests.
+
 
 Found writing B876, *reasoned*. A view's `BoneSetups.NoteSetUp` takes the frame's tick floored, so the pair its
 `CheckForLayerChanges` record names is the one bracketed at the whole tick, where a frame between ticks brackets at its
@@ -47489,12 +47514,24 @@ entries. *Not fixed*.
 Found writing B876, *read*. `OnNewModel` writes `SetBoneController( i, 0.0 )` into the live `m_flEncodedController`
 (`c_baseanimating.cpp:1148`) on every model set. On a creation `ResetLatched` makes it the history (fixed in B876); on a
 later update it is transient — the next `PreDataUpdate` restores the networked value (`c_baseentity.cpp:2164-2167`) — but
-until then `Interp_Interpolate` writes the live value only for a variable whose `m_bNeedsToInterpolate` is set
-(`c_baseentity.cpp:2828-2829`), so a controller that did not change on that update draws the encoded zero for one update
+until then `Interp_Interpolate` writes the variable only while its `m_bNeedsToInterpolate` is set
+(`c_baseentity.cpp:879-880`), so a controller that did not change on that update draws the encoded zero for one update
 interval. This project draws the interpolated history then. Needs `m_bNeedsToInterpolate` per variable, which B860's
 settle machinery approximates. *Not fixed*.
 
-## B885 — a re-entry or a recreation re-sends every field, which the track's "sent" test misses (2026-11-27) — OPEN
+**Wider than the model change (B876 review 1)**: ANY write the latch does not follow draws live once the variable has
+stopped interpolating — an update that carries a controller or a layer field without changing the animation time
+(`animTimeChanged`, `c_baseentity.cpp:2570`) restores the last networked value and unpacks over it, and the live value is
+what draws until the next latch makes the variable interpolate again (`:2829-2830`). B876 review 1 models this for a
+variable that has NOT latched since its reset (`ScenePropTrack.UnlatchedWrites`) — every controller and layer of an entity
+that states no animation time; after a variable's first latch the interpolated history is drawn, which is this entry.
+
+## B885 — a re-entry or a recreation re-sends every field, which the track's "sent" test misses (2026-11-27) — FIXED
+
+**Closed by B876 review 1 (2026-11-27)**: the re-entry half was B876's own and is fixed there — the decoder's list of the
+properties each update carried, `EntityState.AnimationSentBy` (everything on an `Enter`), replaces the compare of two
+states. The recreation half is B877's: a recreation is a new entity, which B877's new track per restated entity makes.
+
 
 Found writing B876, *reasoned*. The controller and layer histories store the client's values: restored from the last
 networked value, then the fields the delta carried (B876). A field counts as sent when its bits differ from the previous
@@ -47557,6 +47594,65 @@ overwrite), B887 (the guard record per whole tick; the no-view rule's arithmetic
 modelled: `m_flOverlayPrevEventCycle`'s reset (`:281`), the layers' animation events, which this project does not fire.
 *Not verified by looking.*
 
+**Review 1 (2026-11-27, `fix/b876-r2` — the branch above was checked out in another worktree; Fable, Sonnet, the cavecrew
+reviewer, Codex).** Read further: `PostDataUpdate`'s `animTimeChanged` gate (`c_baseentity.cpp:2570-2590`),
+`AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:887-897`: `m_bClientSideAnimation` adds `EXCLUDE_AUTO_INTERPOLATE`
+to the CYCLE alone, so it does not touch the controllers or the layers), `AddVar` (`:6372-6416`, `m_bNeedsToInterpolate`
+set at registration), `Interp_Interpolate` (`:861-893`), `Interp_Reset`/`ResetLatched` (`:5866-5885`), `NoteChanged`
+(`interpolatedvar.h:627-665`), the three-index `GetInterpolationInfo` (`:892-907`, whose `oldest` is taken whenever valid),
+and `SetBoneController`/`FindController`/`Studio_SetController` (`c_baseanimating.cpp:5971-5982`,
+`bone_setup.cpp:4975-5044`).
+
+- **A real-demo assertion** (`LayerInterpolationCorpusTests`, z1800, 3,000 ticks): 48 layered prop draws, 29 layers drawn
+  strictly between the two keyframes around their moment, and a nonzero `m_flPrevCycle` decoded under that name — the
+  production wiring (`DemoTimeline`'s `LayerElements`) is now the only thing that makes it pass. **Controllers have no
+  such assertion and cannot have one**: TF2's content declares none — every model the 2013 SourceTV foundry demo draws,
+  buildings included, declares zero (measured, `StudioBoneControllers.cs`) — so the synthetic tests are their evidence.
+- **The latch is `animTimeChanged`, and an entity that states no animation time never latches its controllers or its
+  layers** (`Add(…, animationTimeStated, sent)`; the build passes whether `m_flAnimTime` was ever stated). Its histories
+  are `ResetLatched`'s; they stop interpolating the first frame whose target reaches the reset, and from then the live
+  value — the reset's networked value restored and each update's carried fields over it — draws at each update's arrival
+  (`ScenePropTrack.UnlatchedWrites`; an empty history draws the live value from the first update). What a latched
+  variable's later unlatched write does is B886, widened; the cycle and the pose parameters' same gate is B891, filed.
+- **What an update carried is the decoder's list** (`EntityState.AnimationSentBy`: an `Enter` is everything), replacing
+  the compare of two states (B243); a track's first update writes everything. B885's re-entry half is closed by it; its
+  recreation half moved to B877, whose "draws nothing different" is corrected for the controllers.
+- **B887, all three parts, here** (D261): a view records its setup at the frame's own tick under the schedule the frame
+  sampled with (`DemoTimeline.NoteBonesSetUp` → `BoneSetups.NoteSetUp(track, tick, schedule)`); with no view, whether the
+  guard ran on a pair is answered by walking the frames that could bracket it (`FramesBracket`), and the element's flag by
+  walking the frames after each sequence change, newest first; and `Motion` settles a layer on the entries as the guards
+  left them (`LayersSettled`, `COMPARE_HISTORY` on the rewritten older entry and third sample). *Arithmetic*: every delay
+  is a whole number of ticks (`DelayTicksFor`, `InterpolationSchedule.TicksAt`) and every changetime a tick, so a frame
+  between ticks brackets the pair its floored tick does — part 1 changes no answer today and is kept as the engine's
+  rule; the test that moves is the schedule's (item 10).
+- **A view's guard from a setup after the moment drawn — a seek back — is not believed** (`LayerGuard.At`): the no-view
+  rule answers in its place (*our choice*; the engine never seeks back), and the next setup drops it.
+- **The guard's `fabs( t0 - t1 ) > 0.001f`** is transcribed (`t0 != t1 ? … : 0`); a bracket of two entries always has
+  `t0 > t1` on ticks, so the zero arm is unreachable here and stays as the engine wrote it.
+- **Performance, no behaviour change**: `PoseKeyframes.SameValues`/`WithoutLists` include `LayerElements`, so a layered
+  prop's rest is shared again (D217); a model declaring no controller skips the controller history (nothing reads it);
+  `TrimBefore` walks the layer lives with no lambda and no empty list; `LayerGuardsAt` copies the record only when it
+  writes; `LayersAt` assembles on the stack and allocates only the answer.
+- **Dead code**: `ReceiveLayers`' `created` arm is gone (a creation's elements are all new watchers, which take the
+  fields the update carried over the constructor's zeros); `ModelBoneController.Encode` became `EncodeZero`, keeping only
+  the arms zero reaches.
+- **The `Describe` path** (a model the build reaches only through the view) keeps a four-wide controller history with no
+  loops and no zero: B873 part 3.
+
+Tested by `LayerControllerReviewConformanceTests` (28) and `AnimationLayerStateTests` (2 new), plus the corpus test.
+Sabotaged one at a time, each reddening exactly the tests named: the `LayerElements` wiring emptied and `m_flPrevCycle`
+renamed (the corpus test, each); the animation-time gate ignored and the live draw inverted (the two no-animation-time
+tests, each); the controllers' and the layers' sent mask ignored (the created controller test and the restated-equal
+false case; the no-animation-time layer test and the layer false case); `num` forced to 0 and the extrapolation's
+looping inverted (both extrapolation cases, each); the no-view pair walk inverted (the rewritten third sample, the settle
+true case); `Before` ignored (the later-guard test); the future bound removed (the scrubbed-back and two-changes tests);
+the walk's sequence test removed (the flushed test); the settle read from stored entries (the settle true case); the
+controllers' and the layers' settle terms skipped (their Motion tests; the layers' also the false case); the shrink not
+ending a watcher (the shrink test); `ResetLatched` not resetting the layers (the reset test); `FindController` ignoring
+the input (the out-of-order test); the rotation wrap arms disabled (the 200..400 and −500..−300 cases); the width capped
+at one (the two-controller and out-of-order tests); the setup's schedule replaced by the track's (the longer-delay case);
+the decoder's weight bit moved (the `AnimationSentBy` delta test). *Not verified by looking.*
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
@@ -47605,7 +47701,13 @@ install's archives. (1) A weapon whose wire names no model — `CWeaponMedigun`,
 (`ScenePropTrack.ItemDefinitionIndex`) — is drawn from its item, so the build never sees a model set and its pose history
 is never resized; the engine's client sets the item's model and runs `OnNewModel` (*the client-side SetModel path is
 inferred, not read*). (2) A map's own `.mdl` packed in its BSP pakfile is not in `Archives.Read`, and the map loads in
-parallel with the decode (B507), so its facts are null. Both get no resize, and keep whatever the track's previous
+parallel with the decode (B507), so its facts are null. (3) **A model the build reaches only through the view's
+`Describe`** (`ViewerPresenter`'s `ModelResolved` → `DemoTimeline.OnNewModel(entity, looping, staticProp, sequenceLoops)`,
+B876 review 1): the call carries the pose-parameter loops, the static-prop flag and the sequence loops, not the model's
+bone controllers or `IsSequenceLooping` as written, so its `m_iv_flEncodedController` keeps the constructor's width of
+four, no looping flag and no `SetBoneController( i, 0.0 )` zero, and its layers' guard sees no sequence loop (the
+controllers are B876's, `c_baseanimating.cpp:1140-1149`). The facts are not at hand there: the view's resolution hands no
+`ModelBoneController` list across. Both get no resize, and keep whatever the track's previous
 model said — its static-prop exemption and its sequence looping — or nothing for a first model, until the view restates
 the flags; after a static-prop model, every cycle reset the engine would run is skipped (B870 review 2, Fable). Fix shape: resolve the item's model in the
 build (the item schema is already in `GameContent`), and give the facts the map's pakfile once it is read — or read the
