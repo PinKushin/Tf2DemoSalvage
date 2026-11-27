@@ -7619,6 +7619,15 @@ public sealed class DemoTimeline
             track.ClientSideAnimated = clientSide != 0;
         }
 
+        // **A client-side-animated entity's cycle runs from its creation** (B876 review 3, item 8): the client constructs
+        // `m_flCycle` at 0 (`c_baseanimating.cpp:746-747`), keeps it over every update (`:4648`, `:4689-4692`) and
+        // `FrameAdvance` advances it from its first frame (`:5476-5546`), so its clock starts at the update that created it,
+        // not at the recording's start. A track's first update is the client's creation of the entity.
+        if (fresh && track.ClientSideAnimated)
+        {
+            track.AnimationStartSeconds = tick * interval;
+        }
+
         if (state.ClientSideFrameReset() is { } reset)
         {
             restarted |= track.LastFrameReset is not null

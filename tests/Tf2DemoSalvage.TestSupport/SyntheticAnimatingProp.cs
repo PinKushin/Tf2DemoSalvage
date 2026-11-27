@@ -20,6 +20,25 @@ internal static class SyntheticAnimatingProp
 
     private const int ClassId = 0;
 
+    /// <summary>A server info at the default protocol stating TF2's tick interval, 0.015 s.</summary>
+    private static ServerInfoMessage ServerInfo(DemoSchema schema) => new(
+        NetworkProtocol: SyntheticDemo.DefaultProtocol,
+        ServerCount: 1,
+        IsSourceTv: true,
+        IsDedicated: true,
+        MapCrc: 0,
+        MaxClasses: (ushort)schema.ServerClasses.Count,
+        MapHash: new byte[16],
+        PlayerSlot: 0,
+        MaxPlayers: 2,
+        IntervalPerTick: 0.015f,
+        Platform: 'w',
+        GameDirectory: "tf",
+        Map: "synthetic",
+        Skybox: "sky_tf2_04",
+        ServerName: "synthetic",
+        IsReplay: false);
+
     /// <summary>One update per frame: tick, model precache index (into <paramref name="models"/>), pose, cycle, parity.</summary>
     /// <param name="models">The model precache table; index 0 is the engine's "no model" and should be empty.</param>
     /// <param name="frames">The updates; the first creates the entity.</param>
@@ -53,7 +72,18 @@ internal static class SyntheticAnimatingProp
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Demo(models, animationLag, kinds, fullPackets: null, frames);
+        Demo(models, animationLag, kinds, fullPackets: null, clientSideAnimated: false, frames);
+
+    /// <summary>The same, each update stating `m_bClientSideAnimation` 1 (B876 review 3).</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        bool clientSideAnimated,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag: null, kinds: null, fullPackets: null, clientSideAnimated, frames);
 
     /// <summary>The same, with the frames whose packet is full (non-delta) named; the first always is.</summary>
     /// <param name="models">The model precache table.</param>
@@ -67,6 +97,23 @@ internal static class SyntheticAnimatingProp
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag, kinds, fullPackets, clientSideAnimated: false, frames);
+
+    /// <summary>The general form.</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="animationLag">How far `m_flAnimTime` trails the packet tick; null for none.</param>
+    /// <param name="kinds">One per frame; null for `Enter` first and `Delta` after.</param>
+    /// <param name="fullPackets">The indices of the frames sent in a full packet besides the first; null for none.</param>
+    /// <param name="clientSideAnimated">Whether every update states `m_bClientSideAnimation` 1.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        int? animationLag,
+        IReadOnlyList<EntityUpdateType>? kinds,
+        IReadOnlySet<int>? fullPackets,
+        bool clientSideAnimated,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
     {
         if (kinds is not null && kinds.Count != frames.Length)
@@ -78,14 +125,22 @@ internal static class SyntheticAnimatingProp
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
-        List<DemoCommand> commands =
-        [
-            SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
-                0,
-                SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 8)),
-            SyntheticDemo.DataTables(schema),
-        ];
+        CreateStringTableMessage precache = SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 8);
+
+        // A client-side-animated prop's clock is demo time, so its demo states TF2's tick interval in `svc_ServerInfo`
+        // (B876 review 3); the others keep the interval-less header every earlier test was written against.
+        List<DemoCommand> commands = clientSideAnimated
+            ?
+            [
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(schema)),
+                SyntheticDemo.PacketAfter(ServerInfo(schema), 0, precache),
+                SyntheticDemo.DataTables(schema),
+            ]
+            :
+            [
+                SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, precache),
+                SyntheticDemo.DataTables(schema),
+            ];
 
         for (int index = 0; index < frames.Length; index++)
         {
@@ -124,6 +179,11 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
             }
 
+            if (clientSideAnimated)
+            {
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
             EntityUpdateType kind = kinds?[index] ?? (index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta);
@@ -150,9 +210,11 @@ internal static class SyntheticAnimatingProp
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            commands.Add(animationLag is null
-                ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, entities)
-                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(tick, 0, 0), entities));
+            INetMessage[] messages = animationLag is null ? [entities] : [new NetTickMessage(tick, 0, 0), entities];
+
+            commands.Add(clientSideAnimated
+                ? SyntheticDemo.PacketAfter(ServerInfo(schema), tick, messages)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
@@ -193,6 +255,7 @@ internal static class SyntheticAnimatingProp
             new SendTable("DT_BaseAnimating", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
             new SendTable("DT_ServerAnimationData", NeedsDecoder: false,
             [

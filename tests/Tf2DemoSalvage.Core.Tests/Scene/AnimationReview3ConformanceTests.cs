@@ -254,6 +254,66 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
+    /// **A client-side-animated cycle never takes the wire's, across a latch change** (item 8): 0.3 at creation and 0.7
+    /// latched at 10 on a new time. `PreDataUpdate` saves the client's cycle (<c>c_baseanimating.cpp:4648</c>) and
+    /// `PostDataUpdate` puts it back (<c>:4689-4692</c>), from 0 at construction (<c>:746-747</c>), so the seed handed to the
+    /// client's advance is 0 before, at and after the latch. The server-animated twin draws the wire's cycles.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void At_AClientSideAnimatedCycleAcrossALatchChange_IsNeverTheWires(bool clientSide)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/resupply_locker.mdl")
+        {
+            ClientSideAnimated = clientSide,
+        };
+
+        track.Stamp(0);
+        track.Add(0, new ScenePose { Cycle = 0.3f });
+        track.Add(10, new ScenePose { X = 1f, Cycle = 0.7f });
+
+        float[] drawn = [track.At(5d)!.Value.Cycle, track.At(12d)!.Value.Cycle, track.At(30d)!.Value.Cycle];
+
+        drawn.ShouldBe(clientSide ? [0f, 0f, 0f] : [0.3f, 0.3f + (0.4f * (12 - Delay) / 10f), 0.7f], tolerance: 1e-6f);
+    }
+
+    /// <summary>
+    /// **Its clock starts at its creation** (item 8): a client-side-animated prop created at tick 100 of a recording
+    /// advances from 0 there (`FrameAdvance` from the constructed 0, <c>:5476-5546</c>), so the start the timeline hands
+    /// the client's advance is tick 100's time, and a later update stating another cycle moves neither it nor the seed.
+    /// Stamped at the recording's start (0, the old default), a prop that entered late drew a phase it never had.
+    /// </summary>
+    [Test]
+    public void PropsAt_AClientSideAnimatedPropCreatedLate_ClocksItsCycleFromItsCreation()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            clientSideAnimated: true,
+            (100, 1, [], 0.3f, null),
+            (110, 1, [], 0.7f, null)));
+
+        // The control: the build read the flag, and the first keyframe is the creation at 100.
+        ScenePropTrack track = timeline.Props.ShouldHaveSingleItem();
+        (track.FactsAt(105).ClientSideAnimated, track.FirstTick).ShouldBe((true, 100));
+
+        ScenePose early = Drawn(timeline, 105);
+        ScenePose late = Drawn(timeline, 112);
+
+        early.AnimationStartSeconds.ShouldBe(100 * Interval, 1e-4);
+        late.AnimationStartSeconds.ShouldBe(early.AnimationStartSeconds);
+        (early.Cycle, late.Cycle).ShouldBe((0f, 0f));
+    }
+
+    private static ScenePose Drawn(DemoTimeline timeline, int tick)
+    {
+        List<SceneProp> drawn = [];
+
+        timeline.PropsAt(tick, drawn);
+
+        return drawn.ShouldHaveSingleItem().Pose;
+    }
+
+    /// <summary>
     /// **A resize arms; only a listing interpolates** (item 7, Fable): element 0 settled, drawing 10's live 0.8. At 20 the
     /// vector grows, re-arming it (`AddVar`, <c>c_baseentity.cpp:6404</c>). If the update also moves the entity, its
     /// simulation latch lists it (<c>:2832-2835</c>) and the reset's 0.4 is interpolated again; if it neither moves nor

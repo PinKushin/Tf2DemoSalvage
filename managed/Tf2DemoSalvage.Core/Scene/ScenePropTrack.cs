@@ -3365,8 +3365,9 @@ public sealed class ScenePropTrack
 
         if (FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget))
         {
-            // Nothing had been received yet, so the first stated pose is all a client would have.
-            return _keyframes.FirstPose;
+            // Nothing had been received yet, so the first stated pose is all a client would have — its cycle the client's
+            // own 0 when it animates itself (review 3, item 8).
+            return FactsAt(tick).ClientSideAnimated ? _keyframes.FirstPose with { Cycle = 0f } : _keyframes.FirstPose;
         }
 
         // **The pair comes from the SIMULATION HISTORY, chosen by changetime** (B382, B377). The history
@@ -3537,10 +3538,14 @@ public sealed class ScenePropTrack
         Bracketing? posePair = _poseParameters.Bracket(poseTarget, now);
         float poseFraction = Fraction(_poseParameters, posePair, poseTarget);
 
-        // **A client-side-animated entity's cycle is the client's**: `PostDataUpdate` puts back `m_flOldCycle` over
-        // whatever arrived (`c_baseanimating.cpp:4689-4692`), so the history's sample is handed over unblended, as before.
-        // Otherwise the interpolated cycle, or the live value once `m_iv_flCycle` has stopped interpolating (`LiveValue`).
-        float cycle = animationFrom.Cycle;
+        // A server-animated entity's cycle is the interpolated one, or the live value once `m_iv_flCycle` has stopped
+        // interpolating (`LiveValue`). Until review 3 a client-side-animated one handed over the history's sample — the
+        // wire's cycle, which the engine never draws for it.
+        // **A client-side-animated cycle never takes the wire's** (B876 review 3, item 8): `PreDataUpdate` saves the client's
+        // own cycle (`c_baseanimating.cpp:4648`) and `PostDataUpdate` puts it back over whatever arrived (`:4689-4692`), from 0
+        // at construction (`:746-747`); `FrameAdvance` then advances it from there (`:5476-5546`). So the seed handed to the
+        // client's advance is 0, counted from the clock the timeline stamps at creation and at each frame reset.
+        float cycle = 0f;
 
         if (!FactsAt(tick).ClientSideAnimated)
         {
