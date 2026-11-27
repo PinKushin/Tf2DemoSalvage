@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -19,11 +20,13 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <c>rise</c> and to 18 at <c>rise + 25</c> under the default `cl_updaterate` 20, so 0.5 s and 0.9 s; the delays it
 /// prints are read off the schedule itself, not restated. The **control** is the same track under a constant delay.
 ///
-/// **Which samples replay is carried from the code that replays** (B243): <c>InterpolatedHistory.FloorsReplayed</c> is
-/// counted where the replay starts, so a sample is "replaying" when that counter moved during it, and the frames walked
-/// are <c>FramesReplayed</c>'s. Each sample is timed alone and the means are per class — replaying, not replaying — so
-/// no mean mixes the two. Samples run in playback order, a fresh schedule read per tick as the viewer asks once per
-/// frame; each path is the best of three runs on a freshly built track. Routes: `At` alone, `Motion` alone, and both
+/// **Which samples ask a floor is carried from the code** (B243): <c>InterpolatedHistory.FloorsAsked</c> is counted on
+/// entry, so a sample "asks" when it moved; <c>FloorsReplayed</c> counts only memo misses (review 13: until then it was
+/// counted before the lookup, and what the figures called "replaying" was "asking"), and the frames walked are
+/// <c>FramesReplayed</c>'s. Each sample is timed alone and classed. Samples run in playback order, a fresh schedule read
+/// per tick as the viewer asks once per frame; every configuration is warmed up once, then run in six rounds alternating
+/// forward and backward, each on a freshly built track, and reported as the median of the rounds' medians with their
+/// range (review 13, Fable F6). Routes: `At` alone, `Motion` alone, and both
 /// (the viewer runs both per frame), each with no view and with a view whose unseen reset at <c>rise</c> sends the cycle
 /// through the anchored copy (<c>CopiesBuilt</c> says how many copies were built). Reports and asserts nothing (D126).
 /// </remarks>
@@ -58,21 +61,57 @@ public sealed class PruneReplayCostProbe : IProbe
             $"{rise}, {rising.TicksAt(rise + 25)} from {rise + 25} (a frame draws under the step its frame start knew, so each " +
             $"from the tick after); samples {rise + 1}-{rise + 100}"));
 
+        List<(Route Path, bool View, InterpolationSchedule Schedule, bool Rising)> configurations = [];
+
         foreach (Route path in (Route[])[Route.At, Route.Motion, Route.Both])
         {
             foreach (bool view in (bool[])[false, true])
             {
-                Result risen = Best(ticks, rise, rising, path, view);
-                Result flat = Best(ticks, rise, constant, path, view);
-
-                output.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{path,-6} {(view ? "view" : "no view"),-7}: {risen.Replaying} replaying samples, mean " +
-                    $"{risen.ReplayingMicros:0.000} us, median {risen.ReplayingMedian:0.000}, max {risen.ReplayingMax:0.000}; " +
-                    $"{risen.FramesReplayed} frames replayed, " +
-                    $"{risen.CopiesBuilt} copies built; {risen.Quiet} other samples at {risen.QuietMicros:0.000} us; " +
-                    $"constant delay {flat.QuietMicros:0.000} us ({flat.Replaying} replaying)"));
+                configurations.Add((path, view, rising, true));
+                configurations.Add((path, view, constant, false));
             }
+        }
+
+        // **Every configuration warmed up once, then measured in rounds whose order alternates** (B891 review 13, Fable F6):
+        // a fixed order with no warm-up let the JIT and the caches favour whichever ran later — "both" came out cheaper than
+        // either path alone, which cannot be. Each round runs every configuration on a freshly built track; even rounds go
+        // forward and odd rounds backward, so each configuration's neighbours differ, and the report is the median of the
+        // rounds' medians with the range across rounds beside it.
+        const int rounds = 6;
+
+        foreach ((Route path, bool view, InterpolationSchedule schedule, _) in configurations)
+        {
+            Run(ticks, rise, schedule, path, view);
+        }
+
+        List<Result>[] results = [.. configurations.Select(_ => new List<Result>())];
+
+        for (int round = 0; round < rounds; round++)
+        {
+            for (int step = 0; step < configurations.Count; step++)
+            {
+                int index = round % 2 == 0 ? step : configurations.Count - 1 - step;
+                (Route path, bool view, InterpolationSchedule schedule, _) = configurations[index];
+                results[index].Add(Run(ticks, rise, schedule, path, view));
+            }
+        }
+
+        for (int index = 0; index < configurations.Count; index++)
+        {
+            (Route path, bool view, _, bool risen) = configurations[index];
+            List<Result> runs = results[index];
+            double[] medians = [.. runs.Select(run => risen ? run.ReplayingMedian : run.QuietMedian).Order()];
+            Result first = runs[0];
+
+            string counts = risen
+                ? string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{first.Replaying} samples asking a floor ({first.Missed} missed the memo, {first.FramesReplayed} frames replayed, {first.CopiesBuilt} copies built); per asking sample")
+                : string.Create(CultureInfo.InvariantCulture, $"{first.Quiet} samples;");
+
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{path,-6} {(view ? "view" : "no view"),-7} {(risen ? "rise" : "constant"),-8}: {counts} median of {rounds} rounds' medians {medians[medians.Length / 2]:0.000} us, range {medians[0]:0.000}-{medians[^1]:0.000}; max sample {runs.Max(run => run.Max):0.000} us"));
         }
     }
 
@@ -84,8 +123,8 @@ public sealed class PruneReplayCostProbe : IProbe
     }
 
     private readonly record struct Result(
-        int Replaying, double ReplayingMicros, double ReplayingMedian, double ReplayingMax, int Quiet, double QuietMicros,
-        long FramesReplayed, long CopiesBuilt);
+        int Replaying, double ReplayingMedian, int Quiet, double QuietMedian, double Max, long Missed, long FramesReplayed,
+        long CopiesBuilt);
 
     private static ServerConVars Ratio(int value)
     {
@@ -97,26 +136,6 @@ public sealed class PruneReplayCostProbe : IProbe
             new KeyValuePair<string, string>("sv_client_max_interp_ratio", text),
         ]));
         return vars;
-    }
-
-    /// <summary>The run with the least time per replaying sample of three, each on a freshly built track.</summary>
-    private static Result Best(int ticks, int rise, InterpolationSchedule schedule, Route path, bool view)
-    {
-        Result? best = null;
-
-        for (int run = 0; run < 3; run++)
-        {
-            Result result = Run(ticks, rise, schedule, path, view);
-
-            if (best is not { } so || Score(result) < Score(so))
-            {
-                best = result;
-            }
-        }
-
-        return best!.Value;
-
-        static double Score(Result result) => result.Replaying > 0 ? result.ReplayingMicros : result.QuietMicros;
     }
 
     private static Result Run(int ticks, int rise, InterpolationSchedule schedule, Route path, bool view)
@@ -142,14 +161,14 @@ public sealed class PruneReplayCostProbe : IProbe
         BoneSetup? setup = view ? new BoneSetup(rise, 1, rise) : null;
         long frames = InterpolatedHistory.FramesReplayed;
         long copies = InterpolatedHistory.CopiesBuilt;
+        long missed = InterpolatedHistory.FloorsReplayed;
         List<long> replayingSamples = [];
-        double quietTicks = 0d;
-        int quiet = 0;
+        List<long> quietSamples = [];
 
         for (int tick = rise + 1; tick <= rise + 100; tick++)
         {
             InterpolationSchedule frame = schedule.AsOf(ScenePropTrack.UnannouncedRead(tick));
-            long floors = InterpolatedHistory.FloorsReplayed;
+            long floors = InterpolatedHistory.FloorsAsked;
             long started = Stopwatch.GetTimestamp();
 
             if (path != Route.At)
@@ -164,35 +183,27 @@ public sealed class PruneReplayCostProbe : IProbe
 
             long elapsed = Stopwatch.GetTimestamp() - started;
 
-            if (InterpolatedHistory.FloorsReplayed != floors)
+            if (InterpolatedHistory.FloorsAsked != floors)
             {
                 replayingSamples.Add(elapsed);
             }
             else
             {
-                quiet++;
-                quietTicks += elapsed;
+                quietSamples.Add(elapsed);
             }
         }
 
         double micros = 1e6d / Stopwatch.Frequency;
-        int replaying = replayingSamples.Count;
-        long total = 0;
-
-        foreach (long sample in replayingSamples)
-        {
-            total += sample;
-        }
-
         replayingSamples.Sort();
+        quietSamples.Sort();
 
         return new Result(
-            replaying,
-            replaying > 0 ? total * micros / replaying : 0d,
-            replaying > 0 ? replayingSamples[replaying / 2] * micros : 0d,
-            replaying > 0 ? replayingSamples[^1] * micros : 0d,
-            quiet,
-            quiet > 0 ? quietTicks * micros / quiet : 0d,
+            replayingSamples.Count,
+            replayingSamples.Count > 0 ? replayingSamples[replayingSamples.Count / 2] * micros : 0d,
+            quietSamples.Count,
+            quietSamples.Count > 0 ? quietSamples[quietSamples.Count / 2] * micros : 0d,
+            Math.Max(replayingSamples.Count > 0 ? replayingSamples[^1] : 0, quietSamples.Count > 0 ? quietSamples[^1] : 0) * micros,
+            InterpolatedHistory.FloorsReplayed - missed,
             InterpolatedHistory.FramesReplayed - frames,
             InterpolatedHistory.CopiesBuilt - copies);
     }

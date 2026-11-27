@@ -70,7 +70,7 @@ public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<f
 /// work in both directions."*
 ///
 /// **After a delay rise the prune is visible, so it is answered too** (B860): the delayed target can fall below what the
-/// earlier frames' cuts left, and <see cref="PrunedFloor(double, int, int, int, Func{int, double}, Func{int, bool})"/> answers the oldest entry the engine would still hold.
+/// earlier frames' cuts left, and <see cref="PrunedFloor"/> answers the oldest entry the engine would still hold.
 /// </remarks>
 public sealed class InterpolatedHistory
 {
@@ -1749,57 +1749,22 @@ public sealed class InterpolatedHistory
     /// interpolates, and a latch's own prune at that frame keeps the bracket it reads. **Frames a tick apart** (B869): the
     /// frame before the drawn one is the last that pruned.
     /// </remarks>
-    public int? PrunedFloor(
-        double threshold, int cutAt, int lastFrame, int arrivedBy, Func<int, double> cutOf, Func<int, bool> prunes)
-    {
-        ArgumentNullException.ThrowIfNull(cutOf);
-        ArgumentNullException.ThrowIfNull(prunes);
-
-        int last = LastReceivedAtOrBefore(arrivedBy);
-
-        if (last < 0)
-        {
-            return null;
-        }
-
-        Interlocked.Increment(ref s_floorsReplayed);
-
-        int start = StartBefore(
-            threshold, cutAt, _generationStarts[last], index => CutBefore(index, cutAt, cutOf, prunes));
-
-        // From the furthest-aiming frame itself, so its own latches prune in turn too.
-        for (int frame = cutAt; frame <= lastFrame; frame++)
-        {
-            start = Replay(start, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
-            Interlocked.Increment(ref s_framesReplayed);
-        }
-
-        return OldestLive(start, last, arrivedBy);
-    }
-
-    /// <summary>
-    /// <see cref="PrunedFloor(double, int, int, int, Func{int, double}, Func{int, bool})"/>, remembering each frame's
-    /// replayed start so a later sample replays only the frames it adds (B891 review 12).
-    /// </summary>
     /// <param name="variable">
     /// What fixes <paramref name="cutOf"/> and <paramref name="prunes"/> as functions of the frame alone: the schedule
-    /// instance and the variable's components. Two calls with equal keys must pass the same two functions.
+    /// instance and the variable's components. Two calls with equal keys must pass the same two functions; a fresh key
+    /// replays from scratch, which is how the tests compare against an unmemoized replay (B891 review 13 deleted the
+    /// separate unmemoized overload, read only by tests, D180).
     /// </param>
-    /// <param name="threshold">The cut of <paramref name="cutAt"/>.</param>
-    /// <param name="cutAt">The furthest-aiming pruning frame.</param>
-    /// <param name="lastFrame">The last frame whose prune counts.</param>
-    /// <param name="arrivedBy">The tick being played.</param>
-    /// <param name="cutOf">A frame's cut.</param>
-    /// <param name="prunes">Whether a frame pruned this variable at all.</param>
-    /// <returns>As the unmemoized overload, which it equals.</returns>
     /// <remarks>
+    /// **Memoized: each frame's replayed start is remembered**, so a later sample replays only the frames it adds (B891
+    /// review 12).
     /// **Exact because every frame's replay is a function of the history and the frame alone**: `StartBefore` reads only
     /// entries received before <paramref name="cutAt"/> and the generation, and `Replay` of a frame reads the appends
     /// received by it and flush ticks, which a later append moves only to a tick after that frame — so the start after
     /// frame F is the same whichever later tick asks, and consecutive samples differ by the frames between them. The
     /// tick asked enters only through the generation (a key part) and the final live-entry walk, which runs every call.
-    /// Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to the unmemoized
-    /// replay by <c>PrunedFloorMemoTests</c>.
+    /// Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to a fresh key's replay
+    /// by <c>PrunedFloorMemoTests</c>.
     /// </remarks>
     internal int? PrunedFloor(
         (object Schedule, int First, int Count) variable, double threshold, int cutAt, int lastFrame, int arrivedBy,
@@ -1815,7 +1780,7 @@ public sealed class InterpolatedHistory
             return null;
         }
 
-        Interlocked.Increment(ref s_floorsReplayed);
+        Interlocked.Increment(ref s_floorsAsked);
         int generation = _generationStarts[last];
         (object, int, int, int, double, int) key = (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
 
@@ -1837,6 +1802,9 @@ public sealed class InterpolatedHistory
             known = starts?.Count ?? 0;
             from = known > 0 ? starts![^1] : -1;
         }
+
+        // A miss: this call replays frames (B891 review 13, Haiku — counted before the lookup, a hit read as a replay).
+        Interlocked.Increment(ref s_floorsReplayed);
 
         // **The replay runs outside the lock** (B891 review 12, the profile): its `prunes` callback takes the same lock for
         // the settle cursors, and a nested acquire went through `Monitor`'s slow path on every frame. What it computes is a
@@ -1895,13 +1863,22 @@ public sealed class InterpolatedHistory
     /// </summary>
     internal Action? BeforeFloorMerge { get; set; }
 
-    /// <summary>How many times a pruned floor was computed, the replay reached, across every history (B891 review 12).</summary>
+    /// <summary>How many times a pruned floor was asked for, across every history (B891 review 13).</summary>
     /// <remarks>
-    /// **Carried from the code that ran it, for the cost probe** (B243): counted where the replay starts, so a sample that
-    /// asked for a floor is told apart from one that did not without restating the window's arithmetic. Static because
-    /// the replay may run on the anchored copy, which no caller holds.
+    /// **Carried from the code that ran it, for the cost probe** (B243): counted on entry, so a sample that asked for a floor
+    /// is told apart from one that did not without restating the window's arithmetic. Static because the floor may be asked
+    /// of the anchored copy, which no caller holds.
+    /// </remarks>
+    internal static long FloorsAsked => Interlocked.Read(ref s_floorsAsked);
+
+    /// <summary>How many floor requests missed the memo and replayed frames, across every history (B891 review 13).</summary>
+    /// <remarks>
+    /// Counted after the memo lookup, on a miss only. Until review 13 this counter was taken before the lookup, so a memo
+    /// hit read as a replay and every cost figure classed "replaying" was in fact "asked" (Haiku).
     /// </remarks>
     internal static long FloorsReplayed => Interlocked.Read(ref s_floorsReplayed);
+
+    private static long s_floorsAsked;
 
     /// <summary>How many frames a pruned floor's replay walked, across every history: the replay's actual work.</summary>
     internal static long FramesReplayed => Interlocked.Read(ref s_framesReplayed);

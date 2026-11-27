@@ -92,7 +92,7 @@ public sealed class PrunedFloorMemoTests
 
         void Compare(int tick)
         {
-            int? fresh = history.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt);
+            int? fresh = history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt);
             int? memoized = history.PrunedFloor(key, threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt);
 
             memoized.ShouldBe(fresh, $"seed {seed}, cut at {cutAt}, tick {tick}");
@@ -154,6 +154,29 @@ public sealed class PrunedFloorMemoTests
     }
 
     /// <summary>
+    /// **The replay counter counts misses only** (B891 review 13, Haiku): the same floor asked twice under one key is two
+    /// asks and one replay; a third ask one frame further misses again. Before review 13 the counter was taken before the
+    /// lookup and read 3 here. Not run beside other tests, since the counters are process-wide.
+    /// </summary>
+    [Test]
+    [NonParallelizable]
+    public void FloorsReplayed_AMemoHit_IsNotAReplay()
+    {
+        Scenario scenario = Build(7);
+        InterpolatedHistory history = scenario.History;
+        (object, int, int) key = (new object(), 0, 1);
+        double threshold = scenario.CutOf(60);
+        long asked = InterpolatedHistory.FloorsAsked;
+        long replayed = InterpolatedHistory.FloorsReplayed;
+
+        history.PrunedFloor(key, threshold, 60, 70, 71, scenario.CutOf, scenario.PrunesAt);
+        history.PrunedFloor(key, threshold, 60, 70, 71, scenario.CutOf, scenario.PrunesAt);
+        history.PrunedFloor(key, threshold, 60, 71, 72, scenario.CutOf, scenario.PrunesAt);
+
+        (InterpolatedHistory.FloorsAsked - asked, InterpolatedHistory.FloorsReplayed - replayed).ShouldBe((3L, 2L));
+    }
+
+    /// <summary>
     /// **The hand-run two-latch table** (Fable, B891 review 12): changetimes 1-6 received 1-6, then latch A then latch B on
     /// tick 10, cut 8 on frame 10; each latch flushes entries at or after its changetime (`AddToHead`,
     /// <c>interpolatedvar.h:707-718</c>) and then prunes, keeping the newest entry below the cut and two more (<c>:791</c>).
@@ -180,9 +203,10 @@ public sealed class PrunedFloorMemoTests
         history.Add(a, 10, [a / 100f]);
         history.Add(b, 10, [b / 100f]);
 
-        history.PrunedFloor(8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true).ShouldBe(floor, "fresh");
-        history.PrunedFloor((new object(), 0, 1), 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
-            .ShouldBe(floor, "memoized");
+        (object, int, int) key = (new object(), 0, 1);
+        history.PrunedFloor(key, 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true).ShouldBe(floor, "fresh");
+        history.PrunedFloor(key, 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+            .ShouldBe(floor, "memoized: the same key again, a hit");
     }
 
     /// <summary>
@@ -235,8 +259,8 @@ public sealed class PrunedFloorMemoTests
 
             int cutAt = Math.Max(time, tick - 10);
             double threshold = scenario.CutOf(cutAt);
-            cached.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt)
-                .ShouldBe(built.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt), at);
+            cached.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt)
+                .ShouldBe(built.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt), at);
             compared++;
         }
 

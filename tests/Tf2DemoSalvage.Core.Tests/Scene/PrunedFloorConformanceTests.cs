@@ -222,9 +222,9 @@ public sealed class PrunedFloorConformanceTests
     {
         InterpolatedHistory history = TwoLatchesOnOneTick();
 
-        history.PrunedFloor(8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+        history.PrunedFloor((new object(), 0, -1), 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
             .ShouldBe(4, "the latches on the furthest-aiming frame");
-        history.PrunedFloor(8d, 11, 11, 11, frame => frame >= 10 ? 8d : -100d, _ => true)
+        history.PrunedFloor((new object(), 0, -1), 8d, 11, 11, 11, frame => frame >= 10 ? 8d : -100d, _ => true)
             .ShouldBe(4, "the latches on a frame before it");
     }
 
