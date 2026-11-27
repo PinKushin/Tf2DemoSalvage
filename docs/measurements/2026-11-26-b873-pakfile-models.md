@@ -28,8 +28,9 @@ fails silently would show as many maps with large lumps and nothing listed. The 
 
 ## Environment
 
-The owner's machine; the installed TF2 at `F:`; branch `fix/b873-r1`. Load not recorded (a directory read is I/O on a few
-kilobytes per map).
+The owner's machine; the installed TF2 at `F:`; branch `fix/b873-r1`. Load not recorded (a directory read is I/O on
+223 KB a map on average, 699 KB at most — the Result's own figures; "a few kilobytes" was written here before the run and
+was wrong, corrected in B873 review 2).
 
 ## Result
 
@@ -196,8 +197,23 @@ Raw output:
 242 maps; 151 pack a .mdl (9999 in all); directories 53,884,453 B in all, largest 699,001 B; lumps 6,477,375,984 B in all; listing every directory took 4416 ms
 ```
 
+## Corrections (B873 review 2, 2026-11-27)
+
+- **This record was committed WITH the code, not before it** (`4a871e84e`, after `5eaa127b2` whose reader it measured):
+  the Observation, Question, Method and Control sections were not on the branch before the run, so nothing here was
+  pre-registered in the repository's history.
+- **The control named above was `koth_harvest_final` and the run used `ctf_tinybine`.** The Control section required the
+  whole-lump comparison "when it packs a model", and `koth_harvest_final` is not in the raw output — it packs no `.mdl`, so
+  its census line was never printed and there was nothing to compare against. `ctf_tinybine` was taken as the first map in
+  the output that does pack one. The substitution was made at run time and was not written down then.
+- **The directory is not "a few kilobytes"**: the mean is 53,884,453 B / 242 = 222,663 B (223 KB), the largest 699,001 B
+  (`pl_embargo`). The Environment line and `PakFile.ReadDirectory`'s remark said "a few kilobytes" and are corrected.
+- **The 0.83% understates an LZMA lump's cost.** `ReadDirectory` reads an LZMA-compressed lump whole and decompresses it,
+  reporting a directory of 0 B, so such a map adds its whole lump to the reads and nothing to the "directories" total.
+  How many of the 242 lumps are LZMA was not counted; the ratio holds only for the uncompressed ones.
+
 ## Verdict
 
 Most installed maps pack a model: 151 of 242 (62%), so a decode without the pakfile gave models no facts on most maps,
 and B873 part 2 was no edge case. Reading the central directory is what makes doing it at decode cheap: on average 0.22 MB
-and 18 ms a map, against a 27 MB average lump. So `PakFile.ReadDirectory` stays the decode's reader.
+and 18 ms a map, against a 27 MB average lump (an LZMA lump excepted, read whole — see Corrections). So `PakFile.ReadDirectory` stays the decode's reader.

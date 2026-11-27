@@ -47193,6 +47193,29 @@ whose wire states neither model nor item (the 2007 SourceTV specimen has them) i
 world model, but the build lists it among the props only once one is named — `KindOf` has no answer for it, and listing it
 failed `DemoTimelinePropsTests.Build_FindsModelsOnEveryEra`; its histories are kept from creation. *Not fixed*.
 
+**Corrected by B873 review 2 (2026-11-27, `fix/b873-r2`), *read*.** "`OnDataChanged`'s override is then a no-op" above is
+wrong for a weapon whose owner the recorder watches in-eye: its else branch sets the world model after the parity block
+(B873 review 2, item 1) — now modelled. **(5), the census, is done** (clangd now parses the TF tree): of
+`C_TFWeaponBase`'s subclasses, `C_TFWeaponBuilder` overrides `PostDataUpdate` — calling its base after setting
+`m_iViewModelIndex` at creation (`c_tf_weapon_builder.cpp:175-190`) — and `GetWorldModel` (`:406-419`); `C_TFWeaponSapper`
+undoes both (`:447-460`); `CPasstimeGun` overrides `GetWorldModel` (`tf_weapon_passtime_gun.cpp:842-849`); `CTFStickBomb`
+`GetWorldModelIndex` (modelled in review 1). All four are now modelled (B873 review 2, item 6). **(8) is closed**: a
+TF weapon with neither model nor item takes the wire's `m_iWorldModelIndex` — the server's `Precache` of the script's
+model — else the install's script `playermodel`, else the wire's model as before B873. **What a demo cannot answer, and
+why**, beside (1)-(4), (6) and (7) above:
+
+- **`UpdateModelIndex`'s other two callers**: `C_TFPlayer::ForceTempForceDraw` (`c_tf_player.cpp:9866-9910`) and
+  `FlushAllPlayerVisibilityState` (`:9912-9963`). The first is called from `viewrender.cpp:3282`, `:3298` — the
+  watcher's own render — and the second from `ForceTempForceDraw` and `ThirdPersonSwitch` (`:9861-9864`), the watcher's
+  camera switching first/third person. Both are moments of the viewer, not the recording: a demo holds no such event.
+  Each would set the active weapon's model between updates, an `OnNewModel` the build does not run.
+- **`CPasstimeGun`'s Halloween ball** is read with the demo's forced-holiday cvars and `m_nMapHolidayType`, and the
+  calendar half with the WATCHER's clock (`TfHolidays.WatcherClock`), as the game does — a demo watched in October draws
+  the Halloween ball. Taken as the engine takes it; noted because it is the watcher's, not the recording's.
+- **A builder's `m_iObjectType` for any player but the recorder** is never sent (`DT_BuilderLocalData`,
+  `SendProxy_SendLocalWeaponDataTable`, `tf_weapon_builder.cpp:32-40`), so the engine's own client keeps
+  `BUILDER_INVALID_OBJECT` and the base's model for them too: not a gap, the engine's answer.
+
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -47509,6 +47532,16 @@ Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project ma
 shape: on a non-delta packet, end every track and drop every table entry the packet does not restate, and start a new
 track for every one it does — whose clock then starts at the packet, as the recreated entity's cycle does; confirm the order against a disassembly of `CL_ProcessPacketEntities` first.
 
+**A TF weapon's model state is a third half** (B873 review 2, item 15, *read*): the recreated `C_TFWeaponBase` holds the
+NULL model and `m_iCachedModelIndex` 0 (constructor, `tf_weaponbase.cpp:335`), so its `UpdateModelIndex` asks
+`GetWorldModel()` again with the packet's owner and item and runs `OnNewModel` for whatever it sets — even the same model.
+The build resets the track's `CachedWorldModel` there (keyed on `EntityState.JustCreated`, which every `Enter` of a full
+packet sets, `EntityStateTable.cs`), so the world model IS re-asked with the packet's owner and item; but it keeps
+`HeldModel`, so an unchanged model runs no `OnNewModel` where the engine's new entity, holding NULL, runs it. For an
+unchanged model that resize equals `ResetLatched`'s at the same tick (*reasoned*, as for the wire model above), so
+nothing drawn differs. The fix is the same as the rest of this entry — a new track per restated entity — and is filed
+here rather than special-cased in B873.
+
 ## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
@@ -47668,6 +47701,79 @@ and on a real demo `CorpusWeaponPoseWidthTests` (z1800: every medigun's and mini
 width). Not tested: the `Schema()` lock (a race test would be flaky by design); and the before-latch seeding (`arriving`) —
 sabotaged, nothing reddened: the latch appends its own entry at the same tick, newer than the three seeds, unless the
 update's animation time is unchanged, which the weapon fixture cannot yet send. *Not verified by looking.*
+
+**Review 2 (2026-11-27, `fix/b873-r2`, from `4a871e84e`; `fix/b873-r1` was checked out in another worktree), *read*.**
+Fifteen items; each engine function was read again with clangd, which now parses the TF tree.
+
+1. **A weapon whose owner the recorder watches in-eye takes BOTH models every update.** Review 1's note that
+   `C_BaseCombatWeapon::OnDataChanged` is a no-op was wrong for this case: its else branch runs whenever the weapon is not
+   the local player's own seen in first person (`bIsLocalPlayer && ShouldDrawLocalPlayerViewModel()`,
+   `c_basecombatweapon.cpp:134-164`; `ShouldDrawLocalPlayerViewModel` is `!C_BasePlayer::ShouldDrawLocalPlayer()`, `:81-88`,
+   which at the cvar's default is `LocalPlayerInFirstPersonView()`, `c_baseplayer.cpp:1952-1961`), and `CalcOverrideModelIndex`
+   is then `GetWorldModelIndex()` (`:505-518`). So `UpdateModelIndex` sets `m_iViewModelIndex` before the latch, the latch and
+   the parity block read the VIEWMODEL, and `OnDataChanged` sets the world model after them: two `OnNewModel` an update,
+   ending on the world model; the next update's `UpdateModelIndex` sets the viewmodel again. `SetSequence( 0 )` is not
+   called on that path. Modelled in `DemoTimeline.WeaponDataChanged`.
+2. **No answer leaves the wire's model set.** `modelSet` was suppressed for every TF weapon; now only when the build named
+   the weapon's own model. And the script's answer is the wire's when it has one: `CBaseCombatWeapon::GetWorldModel` is
+   the script's `szWorldModel` (`basecombatweapon_shared.cpp:339-342`, `playermodel`, `weapon_parse.cpp:367`), which the
+   server's `Precache` indexed into the networked `m_iWorldModelIndex` (`:248-318`). The install's script
+   (`TfWeaponData.ScriptWorldModel`) answers only when the wire states none; the class route is no longer the stand-in.
+   With neither, the wire's model is set, as before B873. `IModelFacts.WeaponWorldModel` now takes a `WeaponModelQuestion`
+   and answers a `WeaponModelAnswer` (path, NULL as null, "" as "", and whether the script answered).
+3. **The cache is computed at the creating update in first person too**: `CTFWeaponBase::OnDataChanged` calls
+   `GetWorldModelIndex()` every update (`tf_weaponbase.cpp:3515`).
+4. **The owner's team is asked**, and the item's style with it: `GetPlayerDisplayModel( iClass, iTeam )` reads the team
+   only through a style's per-team block (`econ_item_view.cpp:924-970`), the style from `GetItemStyle()`'s attributes
+   (`:731-784`, `TfItemView.Style`), so `WeaponModels.WorldModel` asks `ItemSchema.PlayerDisplayModel` with both.
+5. **`m_iCachedModelIndex` has three values**: unset — the constructor's 0 (`:335`) — is recomputed on every call; an
+   EMPTY name indexes to 0, the precache's placeholder entry (*interpolated*: the engine's lookup is closed), so it stays
+   unset and a later item is then the answer; a NULL name or one the tables lack is -1, kept for good. Review 1 cached
+   "" for both.
+6. **Overrides**: `C_TFWeaponBuilder::PostDataUpdate` sets `m_iViewModelIndex` to the object's `Viewmodel` at creation
+   (`c_tf_weapon_builder.cpp:175-190`, `:385-401`), kept until the wire restates another; `C_TFWeaponBuilder::GetWorldModel`
+   is the object's `Playermodel` for a player-owned builder of a valid type (`:406-419`) — `m_iObjectType` is in
+   `DT_BuilderLocalData`, sent to the owner alone (`tf_weapon_builder.cpp:32-40`), so every other builder keeps its
+   constructor's `BUILDER_INVALID_OBJECT` and the base's model; `C_TFWeaponSapper` skips both (`:447-460`);
+   `CPasstimeGun::GetWorldModel` is the Halloween ball or `tf_passtime_ball_model`, a replicated cvar
+   (`tf_weapon_passtime_gun.cpp:842-849`, `passtime_convars.cpp:10-19`), read from the demo's cvars. The two other
+   `UpdateModelIndex` callers are B882's.
+7. **`m_hObserverTarget` is resolved with its serial.** SourceTV: `tf_weaponbase.cpp:3614-3616` returns 0 only with no
+   local TF player, and an STV demo has one — the SourceTV client's own spectator `CTFPlayer`, team 1
+   (`docs/memory/sourcetv-has-a-local-player.md`) — whose team fails `iLocalTeam > LAST_SHARED_TEAM`, so the disguise
+   branch is not taken and the base index is returned: the build's answer already. A null owner's
+   `pOwner->ShouldDrawThisPlayer()` is undefined behaviour in the engine; the world-model branch is *interpolated*.
+8. **The overlay says "Fetching the map"** while the decode waits for a download (`ViewerPresenter.LoadingFetch`). The
+   wait stays: **its cost is serial** — a fetched map's whole download now precedes the decode, where B507 had them in
+   parallel. Not measured.
+9. **The Caber's precache lookup is a set** (`NameTable.Contains`), built on the first ask after a change.
+10. **`PakFile.Rejected`** says why a directory was listed in part (no end record, a directory past the lump, a count its
+    bytes do not hold), and `GameContent.ModelFactsAt` logs it; the per-entry reader catches what the listing catches.
+11. **`CorpusWeaponPoseWidthTests` reads each item's model by hand** from `items_game.txt` (eight items on z1800).
+12. **The synchronous `LoadDemo` reads the installed map's pakfile** (`MapProvider.Installed`); it fetches nothing.
+13. **The `arriving` seeding is tested**: the weapon fixture sends an animation time, and a Caber detonating at an update
+    whose animation time is unchanged draws the update's pose, 0.7, where the control keeps 0.3.
+14. **The measurement record was committed with the code, not before it**, and its pre-registered control
+    (`koth_harvest_final`) packs no `.mdl`, so `ctf_tinybine` was used; the directory is 223 KB a map on average, 699 KB at
+    most, not "a few kilobytes"; an LZMA lump is read whole, so 0.83% understates. All corrected in the record.
+15. **A full packet's recreation** (B877): the engine's new weapon also starts with `m_iCachedModelIndex` 0 and the NULL
+    pointer, so it asks `GetWorldModel` again with the packet's owner and item and runs `OnNewModel`. The build re-asks
+    (its cache resets on `JustCreated`, which a full packet's `Enter` sets) but keeps `HeldModel`, so an unchanged model
+    runs no `OnNewModel`. Filed in B877 with the rest of that entry's track memory, not fixed here.
+
+Tested by `WeaponItemModelResetConformanceTests` (42), `WeaponModelsTests.WorldModel_*` (12 cases),
+`PakFileTests.ReadDirectory_*` (4), `GameContentTests.ModelFactsAt_*` (5 cases), `MapProviderTests.Installed_*`,
+`ViewerPresenterTests.LoadDemoAsync_AMapThatIsFetched_ReportsTheFetchBeforeTheDecode`,
+`StudioModelFactsTests.WeaponWorldModel_*`, `ModelPrecacheTests.Names_AfterAnEntryIsAddedOrReplaced_AnswersTheTableAsItNowIs`,
+and `CorpusWeaponPoseWidthTests`. **Sabotaged, each by an exact inverse edit, each reddening its own test**: the in-eye
+world-model set skipped (in-eye `True`); the cache skipped in first person (`…CreatedInFirstPerson…(True)`); the team
+dropped (`…OwnersTeam_IsAsked(3,3)`); an empty name cached (`…OnlyForAnEmptyName("",True)`); the wire fallback removed
+(`…NoAnswer_SetsTheWiresModel(False)`); a script answer kept over the wire (`…SetsTheWires(True)`); the builder's
+viewmodel dropped (the builder test); the observer target unresolved (both stale-serial controls); `arriving` dropped
+(`…SeedsTheUpdatesPose(True)`); the name set never invalidated (`Names_…`); the team ignored in `WeaponModels`
+(`…StyledItem…(3, blue)`); the entry reader's catch narrowed (`…EntryThatCannotBeRead…(True)`); a truncated directory
+not rejected (`…DoesNotFit…`); the fetch report removed (`…ReportsTheFetchBeforeTheDecode`); `Installed` answering ""
+(`Installed_…`). *Not verified by looking.*
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
