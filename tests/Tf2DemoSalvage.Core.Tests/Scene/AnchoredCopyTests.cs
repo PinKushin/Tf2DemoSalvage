@@ -68,9 +68,9 @@ public sealed class AnchoredCopyTests
     }
 
     /// <summary>
-    /// **Each of the three entries is checked, not the first alone** (review 4, Fable): latches received at 35 with
-    /// animation times 35, 36, 37 holding 0.35, 0.40, 0.35. The first and the last look like the reset's; the middle one is
-    /// a change the engine's three-0.35 list never had.
+    /// **More than the first entry is checked** (review 4, Fable): latches received at 35 with animation times 35, 36, 37
+    /// holding 0.35, 0.40, 0.35. The first looks like a reset's entry; the middle one is a change the engine's three-0.35
+    /// list never had.
     /// </summary>
     [Test]
     public void AnchoredCopy_LatchesWhoseFirstLooksLikeAReset_AreBuilt()
@@ -79,6 +79,96 @@ public sealed class AnchoredCopyTests
         history.Add(35, 35, Seed);
         history.Add(36, 35, [0.40f, 0f]);
         history.Add(37, 35, Seed);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **The third entry is checked** (review 5, the cavecrew reviewer and Sonnet): three unflushed entries received and
+    /// changed at 35, the first two holding the seed, the third another value — the reset's first two and something else.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_AResetsFirstTwoAndAnotherThird_AreBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Add(35, 35, Seed, flushNewer: false);
+        history.Add(35, 35, Seed, flushNewer: false);
+        history.Add(35, 35, [0.40f, 0f], flushNewer: false);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **The middle entry's value is checked** (review 5, Fable): three unflushed entries received and changed at 35, the
+    /// first and the third holding the seed, the middle another value.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_AnotherValueBetweenTwoResetEntries_IsBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Add(35, 35, Seed, flushNewer: false);
+        history.Add(35, 35, [0.40f, 0f], flushNewer: false);
+        history.Add(35, 35, Seed, flushNewer: false);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **Fewer than three entries are not a reset** (review 5, Fable): one latch received and changed at 35 holding the
+    /// seed; the anchor's seed is the generation's first entry, not its third.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_OneEntryAtTheAnchorsTick_IsBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Add(35, 35, Seed);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A reset a trim cut into is not the engine's three** (review 5, Fable): a stored reset at 35, a latch at 40, and a
+    /// trim that drops the reset's first entry. The generation now starts at its second, so the anchor's seed is not its
+    /// third, and the copy rebuilds the three.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_AStoredResetCutByATrim_IsBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Reset(35, Seed);
+        history.Add(40, 40, [0.40f, 0f]);
+        history.DropReceivedBefore(cut: 36, tail: 2);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **The arrival is checked** (review 5, Sonnet): three unflushed entries changed at 35 holding the seed, but received
+    /// at 34 — not the reset at 35, whose entries carry its `curtime` as both.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_ResetLikeEntriesReceivedBeforeTheAnchor_AreBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Add(35, 34, Seed, flushNewer: false);
+        history.Add(35, 34, Seed, flushNewer: false);
+        history.Add(35, 34, Seed, flushNewer: false);
+
+        history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A flushed entry is not the reset's** (review 5, the cavecrew reviewer): three latches received and changed at 35
+    /// holding the seed, each flushing the one before (`AddToHead`'s `bFlushNewer`), so one is live where the reset's
+    /// `AddToHead( …, false )` keeps three (`interpolatedvar.h:746-748`).
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_ThreeSameTickLatchesEachFlushingTheLast_AreBuilt()
+    {
+        InterpolatedHistory history = new(width: 2);
+        history.Add(35, 35, Seed);
+        history.Add(35, 35, Seed);
+        history.Add(35, 35, Seed);
 
         history.AnchoredCopy(history.AnchorAt(35, Seed)!.Value, arrivedBy: 40).ShouldNotBeNull();
     }

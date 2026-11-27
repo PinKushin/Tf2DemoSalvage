@@ -47503,6 +47503,23 @@ are. Sabotage, one at a time, each reddening only its own test: the seed check w
 reset); the changetime check removed (three latches); only the first entry checked (the lookalike); the skip disabled
 (the stored reset). *Not verified by looking.*
 
+Review 5 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer: low findings, no drawn difference). **The skip did
+not read whether an entry was still live.** Three latches received and changed at the anchor's tick holding the seed,
+each flushing the one before (`AddToHead`'s `bFlushNewer`), passed every check with one live entry where `Reset()`'s
+`AddToHead( …, false )` keeps three (`interpolatedvar.h:746-748`); so did a stored reset cut by a trim whose remaining
+entries a same-tick latch flushed. Unreached by the timeline, which latches only when the animation time changes and
+latches before its resets, and with no drawn difference found (one entry or three at one changetime bracket alike), but
+the skip claimed to answer only for the engine's list. Now each of the three must also be live past the anchor's tick:
+every entry the engine's list adds later arrives after it, so a flush by then came from something that list never held.
+Also unpinned: the arrival clause (every fixture received at 35), the seed clause's lower half (no fixture had fewer than
+three), and each entry beyond the first; and review 4's lookalike test, whose later entries also failed the changetime
+clause, was described as isolating the value. `AnchoredCopyTests` is now 11, adding: a reset's first two and another
+third; another value between two reset entries; one entry at the anchor's tick; a stored reset cut by a trim; reset-like
+entries received before the anchor; three same-tick latches each flushing the last. Sabotage, one at a time, each
+reddening only its own test: the flush check removed (three flushing latches); the arrival check removed (received
+before); the seed check weakened to `>` (one entry); the loop stopped before the third entry (another third).
+`AnchoredCopy`'s summary now names the stored-reset null. *Not verified by looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls

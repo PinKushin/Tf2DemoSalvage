@@ -753,7 +753,8 @@ public sealed class InterpolatedHistory
     /// <summary>
     /// The engine's list after an unseen reset (B878) as a history of its own: `Reset()`'s three entries at the anchor,
     /// then every latch received after the anchor's seed by <paramref name="arrivedBy"/>, each flushing as `AddToHead` does.
-    /// Null where the stored history already holds a reset received after the anchor — its own walk is then the engine's.
+    /// Null where the stored history's own walk is already the engine's: it holds a reset received after the anchor, or
+    /// its newest generation is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart.
     /// </summary>
     /// <param name="anchor">The reset.</param>
     /// <param name="arrivedBy">The tick being played.</param>
@@ -817,8 +818,12 @@ public sealed class InterpolatedHistory
 
         for (int entry = start; entry < start + ResetEntries; entry++)
         {
+            // **And live past the anchor's tick** (review 5, the cavecrew reviewer and Sonnet): `Reset()` adds without
+            // flushing (`AddToHead( …, false )`, `interpolatedvar.h:746-748`), and every entry the engine's list adds later arrives after the anchor, so
+            // an entry flushed by the anchor's tick was flushed by something that list never held — three same-tick latches
+            // each flushing the one before, or a reset entry a same-tick latch flushed under a trim.
             if (_received[entry] != anchor.Time || _changeTimes[entry] != anchor.Time ||
-                !SameBits(ValuesAt(entry), anchor.Values.Span))
+                _flushedAt[entry] <= anchor.Time || !SameBits(ValuesAt(entry), anchor.Values.Span))
             {
                 return false;
             }
