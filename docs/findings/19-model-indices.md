@@ -197,6 +197,33 @@ keeps the translation of the update it was played with.
 `CTFPlayer`), so no real item registered a provision, and every synthetic provision test passed reading the same wrong
 name. The test that would have caught it reads the build's own count on a real demo (`CorpusProvisionTests`).
 
+## Two flag sets a packet, and a fallback that is the wire's (B873 review 7)
+
+*Read*, then tested synthetically. **The frame that reads a packet and the frames after it compute different flags**, and
+review 6 knew it — it called `UpdateLocalPlayerVisionFlags` twice a packet — but noted both at one tick, and the second
+replaced the first. So the receiving frame's flags existed for exactly as long as it took to overwrite them: a TF weapon,
+whose `OnDataChanged` translated with them, read back the LATER record by its update's tick, and a Rainblower updated in
+the very packet that registered its owner's goggles drew as the Rainblower, where the engine kept the plain flamethrower
+until the weapon's next update. The fix does not look the flags up at all: the update CARRIES the flags it used
+(`VisionModels.Updated`), and the history keeps both records, the view choosing by the tick its frame had read through
+(`FRAME_START`, B860) — a packet above that tick is this frame's, so it draws with the receiving flags.
+
+**The fallback was the wrong model.** `C_BaseEntity::ValidateModelIndex` ends in `SetModelByIndex( m_nModelIndex )`
+(`c_baseentity.cpp:2494-2532`), and an override sets only the pointer. Review 6 fell back to the stamp's model, which at an
+update is that pointer — so a pickup validated under Pyro at its update kept the birthday model after Pyro went off. Every
+measurement that compared "drawn under a flag" against that same stamp model inherited it (review 6's 48/24/245/107); the
+`vision-choices` probe now resolves through `VisionModels.Resolve` with a positive control per column.
+
+**A wearable's model never follows the wire after its creation.** `CTFWearable::ValidateModelIndex` sets
+`m_nModelIndex = GetWorldModelIndex()`, and with no translation row that is `m_nWorldModelIndex` itself
+(`tf_item_wearable.cpp:508`) — so a later wire change is written over at the next draw. Only a wearable has the
+B.A.S.E. Jumper branch; `C_TFAmmoPack::GetWorldModelIndex` (`c_tf_ammo_pack.cpp:94-111`) has none.
+
+**One `g_nLocalPlayerVisionFlags`.** The scene computed its own flags for item hiding and the holiday lights — the
+recorder's worn grants ORed — which answered 0 for every SourceTV recording and ignored the watcher's
+`tf_spectate_pyrovision`, the freeze cam, the providers' order and Rome. It is deleted: every reader takes the frame's one
+value, as every engine reader takes the one global.
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system

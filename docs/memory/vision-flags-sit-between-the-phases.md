@@ -1,6 +1,6 @@
 ---
 name: vision-flags-sit-between-the-phases
-description: "Vision flags are computed per FRAME (after a packet's PostDataUpdates, again in every frame after); ValidateModelIndex runs at every DRAW; the parity key is DT_AttributeContainer on items (B873 reviews 5-6)."
+description: "Vision flags per FRAME, two records a packet (receiving, after), a weapon carries the flags its update used; ValidateModelIndex at every DRAW, falling back to the WIRE model; parity key DT_AttributeContainer (B873 reviews 5-7)."
 metadata:
   node_type: memory
   type: project
@@ -12,12 +12,19 @@ metadata:
 `ProcessOnDataChangedEvents()` at `:2194`, both after the frame's packets ran their `PostDataUpdate`s. So the frame that
 reads packet N translates its `OnDataChanged`s with flags from N's state and the providers registered through N-1.
 **Every frame after it re-runs the computation** with the providers N's `OnDataChanged`s registered (review 6), and those
-are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. The build notes both per packet.
+are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. **Both are KEPT** (review 7): review 6 noted both
+at one tick and the second overwrote the first, so a weapon's update read back the post-`OnDataChanged` flags and no frame
+could draw the receiving one. Now `LocalVisionHistory.Note(tick, receiving, after)`; the view picks by the tick its frame
+had READ through (a packet above it is this frame's → receiving); a TF weapon carries the flags its `OnDataChanged` USED
+(`VisionModels.Updated`) and never looks them up. Two packets at one tick: first receiving, last after; a backwards
+packet is noted at the last tick.
 
 **`ValidateModelIndex` runs at every draw** (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3194-3196`;
 `UpdateWearables`, `c_baseplayer.cpp:2906`): an override or a wearable's/ammo pack's translation follows the drawn
 frame's flags, an update or not. The build keeps the choices (`VisionModels`) and the flags per frame
-(`LocalVisionHistory`); the scene resolves at the draw. A TF weapon's world-model translation is different: made at an
+(`LocalVisionHistory`); the scene resolves at the draw. Fallback: the WIRE's `m_nModelIndex` (`VisionModels.Wire`), never
+the update's validated pointer — an override sets the pointer only. One `g_nLocalPlayerVisionFlags`: item hiding, holiday
+lights, drawn models all read the frame's value; the scene's own `ViewerFlags` is deleted (review 7). A TF weapon's world-model translation is different: made at an
 update (`UpdateModelIndex`/`OnDataChanged`), kept until the next.
 
 The watcher's `tf_spectate_pyrovision` is read every frame (`c_tf_player.cpp:8083`) — the view ORs it in; nothing is

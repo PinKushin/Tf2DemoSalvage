@@ -47327,6 +47327,18 @@ items that ARE on the wire, and one the viewer can answer:
   B873, whose items do not read it.
 - **Rome and the taunt slot are the no-coordinator answers, not "never" and "null"** (items 5-6): see B873 review 6.
 
+**Changed by B873 review 7 (2026-11-27, `fix/b873-r7`).**
+
+- **Out of here, fixed in B873**: the second computation of the local flags (`ViewerFlags` deleted; one value a frame,
+  review 7 item 2); a row-less wearable whose wire changes later (it draws its creation model, item 9d).
+- **The frame that reads a packet is modelled now** (items 1, 9c): the build keeps the receiving frame's flags and the
+  later frames' per packet, and the view picks by the tick its frame had read through. What stays here is unchanged in
+  kind: a frame rate below the tick rate, or a skip, folds several packets into one frame whose single computation the
+  build cannot reproduce (it keeps the first packet's receiving record and the last's later record at a repeated tick).
+- **Pose histories and the cvar** (item 6): see B873 review 7, item 6, for the target set's measured pose parameters.
+- **The view-time `UpdateModelIndex`** of `FlushAllPlayerVisibilityState` / `ForceTempForceDraw` (`viewrender.cpp:3282`,
+  `:3298`) stays here, out of B873's scope (Sonnet, review 7).
+
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -48274,6 +48286,77 @@ moment source's cvar unread (one wiring case each). **Observed, not investigated
 `LoadDemoAsync_ANewerLoad_SupersedesTheOlderAndTakesTheProgressDownOnce` (`LoadsInFlight` 1 where 2 was asserted right
 after two async starts); the run before passed it, and it passed alone three times — a race in the assertion's timing,
 which this review's change to the load (the deleted cvar snapshot) does not obviously touch. *Not verified by looking.*
+
+**Review 7 (2026-11-27, `fix/b873-r7` from `ee539b8b0`; `fix/b873-r6` was checked out in another worktree), *read* unless
+marked.** Five reviewers (Fable, Sonnet, the cavecrew reviewer, Haiku; Sonnet's own list as S1-S7). SDK searches for
+callers or overrides are PowerShell `Select-String` over `src/game` (clangd indexes the tree only in part).
+
+1. **A weapon's update-time flags were read back from the wrong record** (Fable, cavecrew; with 9c, Haiku). Review 6
+   called `UpdateVisionFlags` twice a packet — before `DataChanged` and after — and `LocalVisionHistory.Note` replaced the
+   record at a repeated tick, so `History.At(UpdatedAt)` returned the post-`OnDataChanged` flags: a Rainblower updated in
+   the packet that registered its owner's goggles drew the Rainblower, where the engine's `OnDataChanged` translated with
+   the flags computed before the goggles registered (`cdll_client_int.cpp:2151`, `:2194`) and kept the plain flamethrower
+   until the next update. Now the update CARRIES the flags it used (`VisionModels.Updated`, a `VisionUpdate` of tick and
+   `LocalVisionFlags`) and the view adds only the cvar it was played with. **The history keeps both records** (`Note(tick,
+   receiving, after)`), and the view says which frame it draws by the tick the frame had READ through (`FRAME_START`,
+   B860): a packet above it is this frame's, drawn with the receiving flags; a frame after it, with the later ones. Review 6
+   item 2's comment ("every frame after the packet's") is corrected to say the build computes once a packet for all of them.
+2. **One `g_nLocalPlayerVisionFlags`** (Fable, cavecrew; D261, DRY). `VisionVisibility.ViewerFlags` and the scene's
+   `VisionGrantedBy` are deleted: item hiding, holiday lights (`EffectEntities` reads the scene's value) and drawn models all
+   read the frame's one value. With no recording computed (no install facts), the holiday alone, as before. Its four unit
+   tests went with it; `VisionVisibilityWiringTests` now drives the scene by the frame's flags (SourceTV with Pyro and with
+   Rome) and shows a recorder's worn grant the frame lacks no longer counts. The stale remark in `VisionVisibility` is gone.
+3. **Production wiring and output-level assertions** (cavecrew). `MomentPresenterTests.Show_TheSourcesVisionFlags_*`
+   sees a pickup's drawn model and the filtered item follow the source's flags through the presenter and the scene;
+   `CorpusProvisionTests.Draw_ARecordingsPickupsUnderForcedPyro_*` resolves every real pickup stamp on z1800 and the 2026
+   gullywash under forced Pyro and none (*measured*: both pass). Sabotaged: the presenter's `Vision = source.VisionFrameAt`
+   set to null, and the scene's `ValidateModels` skipped — each reddened the presenter test (and the second the scene's).
+4. **`vision-choices` resolves through `VisionModels.Resolve`** with a positive control per column (cavecrew; with 9b).
+   Re-run figures: see the measurement line below.
+5. **The Presentation flake** (Fable, cavecrew). Cause, *read*: the older 111-tick decode could marshal and count itself
+   down in `LoadDemoAsync`'s `finally` before the second call counted itself up — writing the newer demo between the two
+   calls widened the window — so `LoadsInFlight` read 1. The test writes both demos first and holds every marshal behind a
+   gate it opens after the count. Sabotaged: the hold dropped and the older awaited before the newer starts — the race
+   reproduced deterministically, the count 1; restored, five runs green.
+6. **Pose histories and the cvar** (Fable, cavecrew). The `vision-poses` probe lists the target set (the server's
+   `SetModelIndexOverride` models, the five translation rows, the two packs) beside each source through the install's
+   `FactsOf`: see the measurement line below.
+7. **Small.** The ammo pack never takes the parachute branch (`c_tf_ammo_pack.cpp:94-111`), gated on the wearable classes.
+   `m_nWorldModelIndex` is kept per client object (`TfWeaponModels.CreationModel`) before any early return, not on a track a
+   creating update with no origin never reaches. `ConVarPlayback.Observe` takes the tick the frame READ (`_frameRead`, the
+   presenter's), and a players-only replay asks no vision frame — the one-call-per-drawn-frame contract stated on the
+   class. A full packet resets the local player's freeze-cam state (`c_baseplayer.cpp:455`, `:504`). `CorpusProvisionTests`
+   floors near the measured counts (z1800 1,088 → floor 1,080; gullywash 449 → 440, *measured*). A "" (NULL pointer)
+   override is tested (`ValidateModels_APickupWithAnUnprecachedOverride_*`). The `DT_AttributeManager` fallback in
+   `ItemChanged` is deleted (D180): a player returns first, and his is the only container keyed so.
+8. **The full-packet rule is one call** (`DemoTimeline.ApplyPacket`): `ReleasedAll` and `Apply(inFullPacket)` together.
+   B880 (`fix/b880-r9`, merging first) adds "an entity a full packet omits is destroyed" there; that merge reduces this
+   branch's half to B880's rule. **Until B880 merges this branch's half is incomplete** (9e): an omitted entity's
+   providers are released while it stays drawn.
+9. **Decode cost**: see the measurement line below.
+9b. **The fallback is the wire's `m_nModelIndex`** (Haiku, blocking): `VisionModels.Wire`, set from the update's wire model
+   (null for a TF weapon, whose `m_nModelIndex` is the model the scene holds). The 48/24/245/107 figures of review 6 are
+   replaced (item 4).
+9d. **A row-less wearable draws its creation model** (`tf_item_wearable.cpp:508`); "this build follows" is corrected.
+S1. **A re-entry keeps the client's `m_iState`** unless it receives the field (its baseline overlaid by its wire, as
+   `RecordProp` reads it); a creation or a full packet's `Enter` replaces it. S2. **`m_hOldActiveWeapon` is a handle**
+   (slot and serial). S3. Two packets at one tick keep the first receiving and last later record; a backwards packet is
+   noted at the last tick. S4. `TimelineFingerprint` hashes each track's stamped model and vision choices and the local
+   flags; the mid-freeze snapshot test compares fingerprints. S5. A redrawn prop's copy is reused while its cached sample
+   and model stand (`ValidatedProps`). S6. `GetBool` goes through a float (`convar.cpp:792`, `:802`). S7. Gullywash
+   covered, floors set. **Out of scope, B882**: the view-time `UpdateModelIndex` of `FlushAllPlayerVisibilityState` /
+   `ForceTempForceDraw` (`viewrender.cpp:3282`, `:3298`).
+
+Tested by the tests named above. **Sabotaged, each by an exact inverse edit and restored** (analyzers off for the
+sabotage builds only): the weapon's used flags ignored; `At` always the later record; the float step dropped; the wire
+fallback dropped; the ammo pack let into the parachute branch; the active-weapon change compared by slot; every `Enter`
+taken as receiving `m_iState`; the repeated tick's receiving record replaced; the backwards clamp removed; the row-less
+branch disabled; the freeze-cam reset removed; `LocalVisionHistory` shared by `StateCopy`; the presenter's vision line, the
+scene's validation and the one value; the players-only guard; the `ValidatedProps` reuse. Each reddened its named test.
+**Two survived first and the TESTS were strengthened**: the backwards clamp (15 and 25 answered alike either way; tick 20
+now asked) and the freeze-cam reset (the fixture's full packet dropped the observer mode). **An instrument fault caught by
+its count**: the fingerprint's reflection walk recursed into `VisionModels.AtCreation` (a property returning a new record)
+until the test host died, reporting "Passed!" with 16-19 tests unrun; `AtCreation` is a method now.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
