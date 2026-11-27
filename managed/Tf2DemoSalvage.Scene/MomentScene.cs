@@ -621,7 +621,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
         if (info.Vision is { } frame)
         {
-            ValidateModels(_drawn, players, frame);
+            ValidateModels(_drawn, players, frame, _validated);
         }
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
@@ -1684,7 +1684,13 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <param name="drawn">The props.</param>
     /// <param name="players">This moment's players, for a parachute owner's condition.</param>
     /// <param name="frame">The frame's vision flags.</param>
-    internal static void ValidateModels(List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame)
+    /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
+    /// <remarks>
+    /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
+    /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
+    /// </remarks>
+    internal static void ValidateModels(
+        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
     {
         for (int index = 0; index < drawn.Count; index++)
         {
@@ -1710,9 +1716,11 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
             {
-                drawn[index] = prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+                drawn[index] = validated?.Copy(prop, model) ?? prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
             }
         }
+
+        validated?.EndFrame();
     }
 
     /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
@@ -1834,6 +1842,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// (`cdll_util.cpp:125`); <c>TF_VISION_FILTER_PYRO</c> is 1 (B478).
     /// </summary>
     public int ViewerVisionFlags { get; private set; }
+
+    /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
+    private readonly ValidatedProps _validated = new();
 
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
