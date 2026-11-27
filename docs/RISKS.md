@@ -47745,13 +47745,51 @@ Engine side written up in findings 116.
   and the clock starts at the creating update. **Not modelled**: the cycle a flip to client-side keeps (the build cannot
   sample the frame before without breaking build-before-sample), and a prop's rate change mid-sequence (the closed form).
 
-**Review 3's second round, not done** (the owner's list, 2026-11-27; the session's context ran out):
-- Item 6: the 15,250 vs 15,251 comparison, update by update on z1800 across the two builds.
-- Item 11: sabotage-proven tests for the cycle, controller and layer wakes; `MergedArray`; the `_poseNetworked`
-  clear/reseed on a width change; `LiveValue.DropBefore`; the gcor POV players-unchanged output check.
-- Item 5's assumptions: every `ShouldInterpolate` override for the classes this path serves; `cl_interp_all` from the
-  watcher's cvar store (D190) or why it is 0; a follower's wire move type (`BaseInterpolatePart1`, `:2845-2850`); a trim
-  under another schedule, tested or shown impossible.
+**Review 3's second round** (the owner's list, 2026-11-27; round 4 on `fix/b876-r4b` from `0e3d1df2f`, because
+`fix/b876-r4` was checked out in another worktree):
+- **Item 6, answered** (the builds at `0e3d1df2f` and `49f440640`, Release, under the lock, *measured*): a temporary per-update dump (entity,
+  tick, wire-axis `m_flAnimTime`, carried, latched, created, client-side), added to scratch copies of both builds and
+  never committed, gives 472,886 updates on z1800 for each. **Not one line differs**: both builds latch the same 15,251
+  updates, every one carried. The 15,250 was neither build's. It was the earlier session's "fix reverted" experiment,
+  16,879 latches less 1,629 uncarried, whose gate compared the **demo-axis** changetime. Emulated from the head's dump
+  on the **wire's** axis, a gate that latches on any stated change, carried or not, selects the same 15,251 updates. So
+  no uncarried update ever changes the wire-axis value, and all 1,629 uncarried latches came from the demo-axis offset
+  moving with the packet (*arithmetic over the measured dump*). *Interpolated*: the net one fewer carried latch is an
+  uncarried demo-axis latch moving `_statedAnimationTime` onto the value a later carried update then matched. The dump
+  holds no demo-axis value, so that update is not named. **The engine's build is the head's**: only a carried time's
+  receive proxy changes `m_flAnimTime` (`c_baseentity.cpp:316`), and `animTimeChanged` compares the network's value
+  (`:2570`).
+- **Item 11, done except the output check** (`5d04b6d33`): wake tests for the cycle, controllers and layers (the pose
+  had one); the reseed on a width change, with a no-resize control; `MergedArray`'s bit-equal reuse and its per-update
+  cache; `LiveValue.DropBefore` at a cut on an arming. The `Array.Clear` beside the reseed was unread, since every reader
+  reads below the width the copy covers, so it went. **Found on the way**: the keyframe store's sharing
+  (`PoseKeyframes.SameValues`, D217) compared the pose-parameter and controller lists as floats, so a stated +0 after
+  a −0 was held as the −0. They are now compared by bits. *The scalars and the layer records still compare by
+  `float.Equals`*, which calls −0 and +0 equal. That is the same fault and is open.
+  **Not done**: the gcor POV players-unchanged output check.
+- **Item 5, (a)-(c) done** (`be2ec3d80`). (a) clangd finds three `ShouldInterpolate` definitions: `C_BaseEntity`,
+  `C_BasePlayer` (players are not prop tracks) and `C_SpotlightEnd` (not animating), so the served classes use the base
+  rule (`:3029-3053`). Each `AddToInterpolationList` call now lists only under it, answered by the timeline's
+  `Interpolates` of that update's stated pose, lazily because the move-child clause reads every track. The view entity
+  is taken as none of these props. `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` is a viewmodel's (`baseviewmodel_shared.cpp:44`),
+  which is not a prop track either. (b) `cl_interp_all` is the watcher's (D190): declared in `EngineConVars` (`"0"`,
+  flags 0, `c_baseentity.cpp:82`), read and saved by the viewer's config, and carried through `ClientInterp.All` to
+  `InterpolationSchedule.InterpolateAll`. Under it a listed entity never leaves the list (`:2869-2870`). (c) The
+  follower's move type is the wire's `movetype` (`server/baseentity.cpp:290`, `RecvProxy_MoveType` `:397-400`), or
+  `Clear()`'s `MOVETYPE_NONE` until stated. **Not done, (d)**: a trim under another schedule is neither tested nor
+  shown impossible. `TrimBefore`'s only production caller is the checkpoint trim (`DemoTimeline`, D217), and whether a
+  windowed sample can run under a schedule other than the track's own — a weapon's predicted schedule, B860 — was not
+  established.
+- **Item 8, not done**: (a) the cycle a flip to client-side keeps; (b) a playback-rate change mid-sequence. Read for
+  both: `FrameAdvance` adds `interval × cyclerate × m_flPlaybackRate` per frame (`c_baseanimating.cpp:5492-5493`) with
+  the latest received rate, not the delayed keyframe's. A flip seeds from `m_flOldCycle`, the cycle the client held the
+  frame before (`:4648`, `:4689-4692`): the interpolated or live value the server-animated regime drew. The fix needs an
+  integral of the playback rate from the clock's start, kept per update by the track, with the Scene multiplying it by
+  `cyclerate`, plus a lazily sampled pre-flip seed. Neither was built this round. After the item 5 and 11 changes, not after an item 8 fix
+  (*measured*, Debug): Core 3,514 passed, 40 skipped, 3,554 total; Content 2,121 passed, 29 skipped, 2,150 total;
+  Scene 5,438 of 5,438; Presentation 2,338 of 2,338; Corpus with `TF2DEMOSALVAGE_GCOR_ONLY=1` 153 passed, 93
+  skipped, 246 total; Rendering's cvar and round-trip tests 52 of 52. The build has 0 warnings. **No performance
+  claim** is made for round 4: the frame measurement is the lead's, before the gate.
 - **Item 10**: `LayersAt` keeps an answer only when every element drew live and compares bits; `LiveValue.WriteAfter` is a
   binary search; the live merge returns the stated list when bit-equal. **Found on the way**: `LiveValue.Wrote`'s
   equal-value skip compared floats, so a −0 written after a +0 was dropped — now bits. The false allocation claims of
@@ -47771,9 +47809,8 @@ prediction never ending; the carried term dropped (two drift cases); the demo-ax
 marker never drawn live (the head test, the fingerprint); no trim carry (the trim test, the fingerprint); every arm
 listed (the unlisted resize case); the follower inverted (the follower case); the walk's stop restored (the rise test);
 the walk's schedule replaced (both rise tests); the layer walk on stored entries (the guard-made-equal test); the
-float-equal write skip and a never-matching reuse compare (the reuse test, each). **Not done from item 11**: separate
-sabotage tests for the cycle, controller and layer wakes, `MergedArray`, the `_poseNetworked` reseed and
-`LiveValue.DropBefore`, and the POV players-unchanged output check. *Not verified by looking.*
+float-equal write skip and a never-matching reuse compare (the reuse test, each). Round 4's tests and sabotages are
+listed in `5d04b6d33` and `be2ec3d80`. *Not verified by looking.*
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

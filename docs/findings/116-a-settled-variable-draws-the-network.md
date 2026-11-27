@@ -73,4 +73,20 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
 6. **Review 2 treated a predicted entity as one that only does not latch**; it still restored the last networked value
    each update and interpolated what it had. The var-map removal above is what the engine does (review 3).
 7. **`animTimeChanged` was compared on the demo's axis**, where the stamp moves with the packet's demo-to-network offset;
-   it compares `m_flAnimTime` itself, and only a carried time can change (review 3).
+   it compares `m_flAnimTime` itself, and only a carried time can change (review 3). **What the demo axis cost, measured**
+   (round 4, z1800): the builds before and after the fix latch the same 15,251 updates, all 472,886 updates identical in a
+   per-update dump. On the wire's axis even a gate that ignores "carried" picks those same 15,251, so no uncarried update
+   ever changes the network's value (*measured, arithmetic over the dump*). The 1,629 uncarried latches, and the 15,250
+   carried ones left beside them, were the demo axis alone. *Interpolated*: the one carried latch that axis lost followed
+   an uncarried latch that moved the stored time onto the value the carried update then matched. The dump does not hold
+   the demo-axis value, so that update is not named.
+8. **A client-side-animated cycle was handed the wire's value** (review 3, item 8), and the wire's value never reaches
+   the engine's drawn cycle. `PreDataUpdate` saves the client's `m_flCycle` (`c_baseanimating.cpp:4648`), and
+   `PostDataUpdate` puts it back over whatever the unpack wrote, every update the flag is set (`:4689-4692`). The
+   constructor starts it at 0 (`:746-747`), and `FrameAdvance` alone moves it (`:5476-5546`). A prop has no
+   server-intended correction (`c_baseanimating.h:430-431`). Two consequences are read but not yet built (round 4):
+   - A flip to client-side keeps `m_flOldCycle`, the cycle the client held the frame before, which is the interpolated
+     or live value the server-animated regime drew. It is not 0 and not the wire's.
+   - The advance is `interval × cyclerate × m_flPlaybackRate` per frame (`:5492-5493`), with the newest received rate.
+     A rate change mid-sequence bends the phase from its arrival onward. A closed form multiplying all the elapsed time
+     by the current rate rewrites the phase already played.
