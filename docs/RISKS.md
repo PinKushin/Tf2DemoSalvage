@@ -47532,6 +47532,18 @@ stored walk's `LastListedTarget` reaches frames before the reset, where the engi
 clamp the target to the reset where the engine's lies below every entry — both hold the oldest entry, so nothing drawn
 differs (Fable, reasoned). *Not verified by looking.*
 
+Review 7 (Codex, Sonnet: no findings; the cavecrew reviewer, Fable: the review-6 non-identity). The two disagreed on it:
+the cavecrew reviewer read a later latch becoming the stored walk's floor (a drawn difference), Sonnet read the floors as
+bounded by the generation (none), and Fable read the drawn value as equal but the settle answer as different (`Motion`
+settled on the skip, unsettled on the copy). **Measured instead of argued**: `At_AResetAfterTheRiseWithLatchesAfter_
+SkipAndCopyAgree` drives a stored-reset track (the skip) and its twin with none (the copy) through a reset after the rise
+with a latch every tick to 70, the animation time 20 behind, 5 behind, level, 2 and 10 ahead — every tick's drawn cycle
+agrees; `Motion_AResetAfterTheRiseWithNoLatchAfter_SettlesAsTheEngine` (origin held, so the cycle decides) — skip, copy
+and no view all report changing at every tick 52-88, the engine's answer for a target below every entry. A
+`LastListedTarget` bounded at the generation's reset (`ClearHistory`, `interpolatedvar.h:742`) was tried and changed
+neither answer, so it is not in: it would be code no test can fail. `AnchoredCopy`'s summary now states the measured
+equality in place of "nothing drawn differs". *Not verified by looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls

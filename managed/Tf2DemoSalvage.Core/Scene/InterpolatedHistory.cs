@@ -757,7 +757,9 @@ public sealed class InterpolatedHistory
     /// its newest generation is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart. One
     /// known non-identity, B860's and older than B879 (review 6, Fable): for a reset after a delay rise, the stored walk's
     /// `LastListedTarget` reaches frames before the reset, where the engine's `ClearHistory` stopped, so it can clamp the
-    /// target to the reset where the engine's is below every entry; both hold the oldest entry, so nothing drawn differs.
+    /// target up where the engine's is below every entry. Measured equal through the skip and the copy, with latches after
+    /// the reset and the animation time 20 behind to 10 ahead, on every tick's drawn cycle and on `Motion`'s answer
+    /// (`AnchoredRiseConformanceTests`, review 7).
     /// </summary>
     /// <param name="anchor">The reset.</param>
     /// <param name="arrivedBy">The tick being played.</param>

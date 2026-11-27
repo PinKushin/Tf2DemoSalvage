@@ -4,7 +4,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// When <see cref="InterpolatedHistory.AnchoredCopy"/> answers that the stored history already IS the engine's list for a
-/// view's reset (null), and when it builds the list (B879 reviews 2-4). The engine's list after `Reset()` is three
+/// view's reset (null), and when it builds the list (B879 reviews 2-6). The engine's list after `Reset()` is three
 /// entries at the reset's `curtime` holding the value it seeded (`interpolatedvar.h:740-751`), then each later latch.
 /// </summary>
 public sealed class AnchoredCopyTests
