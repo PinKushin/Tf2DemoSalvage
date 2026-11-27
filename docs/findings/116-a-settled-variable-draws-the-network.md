@@ -13,12 +13,33 @@ latched or not.
 
 Three things set the flag, and one thing that looks as if it should does not:
 
-- `AddVar` creates every entry with it set (`c_baseentity.cpp:6406`) — at construction, and for a layer element again at
+- `AddVar` creates every entry with it set (`c_baseentity.cpp:6404`) — at construction, and for a layer element again at
   every resize, because `ResizeAnimationLayerCallback` removes every surviving watcher and re-adds it
-  (`c_baseanimatingoverlay.cpp:84-108`; `RemoveVar` deletes the map entry, `c_baseentity.cpp:6424-6441`).
+  (`c_baseanimatingoverlay.cpp:84-108`; `RemoveVar` deletes the map entry, `c_baseentity.cpp:6424-6441`). Also when
+  prediction ends, and for the cycle when `m_bClientSideAnimation` flips (below).
 - A latch whose `NoteChanged` found the value different from the history's head (`interpolatedvar.h:633-639`;
   `c_baseentity.cpp:2828-2829`). A latch of an equal value appends an entry and arms nothing.
-- A clock that ran backwards re-arms everything (`:863-871`), which a forward-playing client does not hit.
+- A clock that ran backwards re-arms everything (`:863-871`). A forward-playing client reaches it rarely, not never:
+  ragdoll creation sets bones up at `curtime − boneDt` (`ForceSetupBonesAtTime`, `c_baseanimating.cpp:4775-4781`). Not
+  modelled here.
+
+**An armed variable is written only while its entity is on `g_InterpolationList`** (review 3). The list is joined by a
+latch (`OnLatchInterpolatedVariables`, `c_baseentity.cpp:2832-2835`) and by `OnNewModel` (`c_baseanimating.cpp:1156-1157`),
+each under `ShouldInterpolate()`, and left on the first frame every armed variable reports no more changes
+(`:2925-2928`). So an arm that is not a latch — a resize, prediction ending, a client-side animation flip — on an entity
+that has left the list writes nothing until something lists it again, and the live value draws. **A follower is never
+interpolated at all**: `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for `IsFollowingEntity()` (bone merge,
+`MOVETYPE_NONE`, a move parent; `:3176-3179`) before `Interp_Interpolate` (`:2845-2850`).
+
+**A predicted entity's cycle, pose parameters and controllers are not in the var map at all** (review 3).
+`C_BaseAnimating::SetPredictable` → `UpdateRelevantInterpolatedVars` removes them while `GetPredictable()`
+(`c_baseanimating.cpp:856-912`): nothing restores them before an update, nothing resets or interpolates them, and the
+latch never runs for a predicted entity, so the live value persists across updates and draws. `CheckInitPredictable` at
+the end of `PostDataUpdate` (`c_baseentity.cpp:2622`) makes a recorder's weapon predicted the update its owner becomes the
+local player; `CTFWeaponBase::OnDataChanged` shuts prediction down when the owner changes (`tf_weaponbase.cpp:3509-3512`),
+and `AddBaseAnimatingInterpolatedVars` re-adds them armed. The layers' watchers are not in that list and stay; a
+predicted entity's update stores every remaining entry's last networked value instead of latching
+(`OnStoreLastNetworkedValue`, `:2593-2597`, `:2768-2797`).
 - **`Reset` does not.** `ClearHistory` and three `AddToHead`s at `curtime` (`interpolatedvar.h:740-751`); the map entry
   is untouched (`Interp_Reset`, `c_baseentity.cpp:5865-5875`). A reset of a settled variable leaves it drawing live.
 
@@ -42,5 +63,14 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
    after a 100-tick base rollover an untouched time moved by 100 and read as changed — a latch the engine never makes,
    since only a carried property's receive proxy runs. The decoder's own remark said "never recomputed later"; the code
    recomputed. Measured on z1800 in `docs/RISKS.md` B876 review 2.
-4. **A per-frame allocation that rose after a change was read as a regression**; it was the same total spread over fewer
-   frames (`docs/measurements/2026-11-27-b876-review-1-frame.md`, correction).
+4. **A per-frame allocation that rose after a change was read as a regression**, and review 2 "corrected" it by
+   multiplying by frames and reading a fall. Both compared runs over different frames and ticks; review 3 withdrew both
+   and measured over a fixed tick range (`docs/measurements/2026-11-27-b876-review-3-frame.md`).
+5. **"Latched or not" was true of the engine and not of the model** (review 3, Fable). Review 2 drew the live value after
+   an unlatched write only; a latch that changed nothing left a marker that sampled the history, and a spline through an
+   older entry bent off the settled value (0.2, 0.6, 0.6 drew about 0.67 where the engine draws 0.6). A latch's value is
+   the history's head and now draws as any live value does — B864's case, closed for the animation variables.
+6. **Review 2 treated a predicted entity as one that only does not latch**; it still restored the last networked value
+   each update and interpolated what it had. The var-map removal above is what the engine does (review 3).
+7. **`animTimeChanged` was compared on the demo's axis**, where the stamp moves with the packet's demo-to-network offset;
+   it compares `m_flAnimTime` itself, and only a carried time can change (review 3).

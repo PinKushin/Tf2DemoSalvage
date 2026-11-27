@@ -47672,9 +47672,9 @@ written up in findings 116.
   variable's first frame from its arming finds no more changes (`SettleFrame`, each frame under its own schedule, memoized),
   an update after that frame draws its live value — restore plus what it carried — latched before or not. This is B886's
   widened half, done here; B886 keeps the model change's overwrite. Live writes are stamped with the arrival; `Motion`
-  wakes at each (`LiveWriteAfter`). `FramesBracket` walks under the caller's schedule. **Its bound** — the walk stops
-  once the target passes the newer entry, so a delay rise that brings the target back before it is not followed — is
-  *our bound*, open.
+  wakes at each (`LiveWriteAfter`). `FramesBracket` walks under the caller's schedule. Its bound — the walk stopped
+  once the target passed the newer entry, so a delay rise that brought the target back before it was not followed — was
+  a divergence, not a bound of ours: closed by review 3 (item 4).
 - **The restore after a track's first update** (item 5): a track begun on an entity the client already held seeds the last
   networked value with the whole state (controllers, cycle, pose parameters, layers), where it restored zeros; a
   creation's `ResetLatched` copies the same value. Output-level: `PropsAt_ANeverLatchedLayerUpdatedInOneField_…`
@@ -47683,11 +47683,11 @@ written up in findings 116.
   returns; `LiveDrawn` reads its live value first and walks nothing for a variable that latches every update (a latch is a
   marker, no array); the controllers' and pose parameters' live answer is merged once per stored write (`MergedArray`,
   documented as an aliased read-only array); `LayersAt` keeps its last answer while the elements are equal (one array per
-  miss — an interpolating layered prop pays it every frame). *Measured*, paired Release on z1800
-  (`docs/measurements/2026-11-27-b876-review-2-frame.md`): total allocation per 20-second run 1,234 MB before, 1,089 MB
-  after; `sample` 0.7-0.9 ms before, 0.6-0.7 after (measurements/2026-11-27-b876-review-2-frame.md); frame time
-  inconclusive — the after run began at 100% machine load.
-  Review 1's record is corrected: its total allocation fell too (1,494 → 1,373 MB).
+  miss — an interpolating layered prop pays it every frame). Measured paired Release on z1800
+  (`docs/measurements/2026-11-27-b876-review-2-frame.md`): **inconclusive** — the after run began at 100% machine load and
+  the two runs covered different frames and ticks. (This paragraph first claimed total allocation fell, 1,234 → 1,089 MB,
+  and "corrected" review 1's record the same way; review 3 withdrew both, since totals over different frames compare no
+  better than per-frame figures.)
 - **Tests and records** (items 7-8): the build's two arguments have an output-level test through `DemoTimeline.Build`
   (`PropsAt_ABuiltPropStatingNoAnimationTime_…`); the controller bit, the three-digit ordinal and both list shapes of
   `AnimationSentBy` are tested; the two guard tests have controls (a twin whose guard ran differs); the corpus test asserts
@@ -47703,6 +47703,60 @@ arm skipped (the resize case); the first-update seed skipped (the `PropsAt` laye
 controller bit shifted (two decode tests); the ordinal widened (three decode tests); every latch re-arming (the unchanged
 latch test); `update >= settled` (the resize case); the cycle's latch always re-arming (the unchanged cycle test).
 *Not verified by looking.*
+
+**Review 3 (2026-11-27, `fix/b876-r4` from `49f440640` — `fix/b876-r3` was checked out in another worktree; Fable, Sonnet,
+the cavecrew reviewer, Codex).** Read further: `SetPredictable` → `UpdateRelevantInterpolatedVars` and
+`Remove`/`AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:856-912`), `CheckInitPredictable`
+(`c_baseentity.cpp:2674-2713`), `CTFWeaponBase::OnDataChanged`'s `ShutdownPredictable` (`tf_weaponbase.cpp:3509-3512`),
+`OnStoreLastNetworkedValue` (`c_baseentity.cpp:2768-2797`), `AddVar` (`:6370-6417`; `m_bNeedsToInterpolate = true` is
+`:6404`, which earlier records cited as `:6406`), `BaseInterpolatePart1` and `IsFollowingEntity` (`:2838-2873`,
+`:3176-3179`), the listing calls (`:2832-2835`, `c_baseanimating.cpp:1156-1157`), `GetInterpolationInfo`
+(`interpolatedvar.h:799-879`), `C_BaseAnimating::PreDataUpdate`/`PostDataUpdate`'s `m_flOldCycle` (`:4648`, `:4689-4697`).
+Engine side written up in findings 116.
+
+- **Item 1, predicted entities**: the cycle, pose parameters and controllers leave the var map while predicted — no
+  restore, no reset, no interpolation, the live value draws (`ScenePropTrack.SetPredictable`, called by the build after
+  each update with `GetPredictable()` as the update left it). Prediction ending re-adds them armed. The layers stay in the
+  map and take `OnStoreLastNetworkedValue`. Not modelled: `UpdateRelevantInterpolatedVars`' other removal terms (no model
+  or no sequences, client-created).
+- **Item 2**: a settled variable draws its live value after a latch that changed nothing (the history's head), as after
+  an unlatched write; review 2's "latched or not" was true of the engine and not of the model. **This closes B864 for the
+  four animation variables**; B864 stays open for origin and angles, whose sampler does not use the live draw.
+- **Item 3**: one layer settle rule (`LayerSettles`, `COMPARE_HISTORY` on the entries the guards rewrote), used by
+  `Motion` and by the walk that finds a layer's settle frame for the live draw.
+- **Item 4**: the guard walk follows a delay rise back to a pair it had passed (closes review 2's "*our bound*").
+- **Item 5**: a trim carries each kept arm's first interpolated frame and settle frame from the untrimmed track, under the
+  track's own schedule, and primes the history's cursor with them. Another schedule still rescans after a trim.
+- **Item 6, 9**: `animTimeChanged` compares `m_flAnimTime` on the wire's axis (`Add` takes the raw `int? animationTime`),
+  only for a carried time; a client-side-animated entity latches on any carried time (its frames re-stamp the time).
+  `Add` returns the gate's own `(Latched, Carried)`, which the build's counter reads. **The counter's 0 is now 0 by
+  construction** (the gate requires the carried term); its sabotage is the carried term dropped. *Not done*: the gcor run
+  of `animation-latches` on both points of view and the 15,250-vs-15,251 explanation (below).
+- **Item 7**: an armed variable is written only while the entity is listed; an arm that is not a listing (resize,
+  prediction ending, client-side flip) takes effect at the next listing when the entity had left the list, and the live
+  value draws until then. A bone-merged entity with a parent never interpolates its animation variables. *Assumed*:
+  `ShouldInterpolate` true at a listing; `cl_interp_all` not modelled; the follower's move type not read.
+- **Item 8, part**: the client-side flip re-arms `m_iv_flCycle` (`AddVar`'s `EXCLUDE_AUTO_INTERPOLATE` change), and the
+  latch above. **Not settled**: whether the drawn cycle of a client-side-animated prop diverges. Read: `PreDataUpdate`
+  saves the client's cycle (`:4648`) and `PostDataUpdate` puts it back (`:4689-4692`), from 0 at construction
+  (`:746-747`) — the wire's cycle never reaches `m_flCycle`. `ScenePropTrack.At` hands over the history's sample at the
+  delayed target, which `EntityModelSet.Simulate` advances; whether Simulate seeds from it was not read, so no test pins it.
+- **Item 10**: `LayersAt` keeps an answer only when every element drew live and compares bits; `LiveValue.WriteAfter` is a
+  binary search; the live merge returns the stated list when bit-equal. **Found on the way**: `LiveValue.Wrote`'s
+  equal-value skip compared floats, so a −0 written after a +0 was dropped — now bits. The false allocation claims of
+  reviews 1 and 2 are withdrawn in both measurement records.
+
+Tested by `AnimationReview3ConformanceTests` (20) and the re-spaced looping control; the fingerprint re-recorded with its
+control (a latch's marker never drawn live returns 0x218063165807FBC5); the trim-copy count with the listings and the
+primed cursors. Sabotaged one at a time, each reddening only the tests named: the removed-variable restore made
+unconditional (three predicted tests); the removal term dropped from the live draw (removed mid-interpolation);
+prediction never ending; the carried term dropped (two drift cases); the demo-axis compare (one drift case); a latch's
+marker never drawn live (the head test, the fingerprint); no trim carry (the trim test, the fingerprint); every arm
+listed (the unlisted resize case); the follower inverted (the follower case); the walk's stop restored (the rise test);
+the walk's schedule replaced (both rise tests); the layer walk on stored entries (the guard-made-equal test); the
+float-equal write skip and a never-matching reuse compare (the reuse test, each). **Not done from item 11**: separate
+sabotage tests for the cycle, controller and layer wakes, `MergedArray`, the `_poseNetworked` reseed and
+`LiveValue.DropBefore`, and the POV players-unchanged output check. *Not verified by looking.*
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
@@ -48083,6 +48137,8 @@ that left the variable alone sits in the history, a target between the variable'
 sample equal to the older and a third, earlier sample that differs, and the hermite bends off the held value. Scenario
 (Fable): X slides to 400 by tick 40 and settles at frame 48; a latch at 49 only turns; with no rise, ticks 50-57 draw X off
 400. B860 holds such a variable only in the frames after a delay rise. *Not measured* how large or how common the bend is.
+**B876 review 3 closes it for the cycle, pose parameters, controllers and layers** (a settled variable draws its live
+value after an unchanged latch, `ScenePropTrack.LiveDrawn`); origin and angles, sampled without the live draw, remain.
 Fix shape: apply B860's per-variable armed state (`LatestChange`, `SettleFrame`) in `At` generally — a variable not re-armed
 since it settled is sampled at its last change — with a conformance test predicting 400 at 50-57. *Not fixed*.
 
