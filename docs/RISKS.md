@@ -47415,6 +47415,25 @@ arrival beside the stamp — the running maximum of packet ticks for a packet, a
 (`lastPacketTick + 1`, or the start before any packet, `DemoTimeline`'s `SetConVarMessage` case). *Not verified by
 looking.*
 
+## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — OPEN
+
+Found in B879 review 9 (Fable), *read* and computed by hand, not run. `ScenePropTrack.LastListedTarget` keeps the listed
+frame with the FURTHEST target and `PrunedFloor` takes that frame's cut. But the engine prunes cumulatively — every
+listed frame and every latch runs `RemoveEntriesPreviousTo( curtime − amount − EXTRA )` on the list as it stands then
+(`interpolatedvar.h:1057`, `:667`), and a removed entry never returns — so the oldest entry left is the LATEST floor any
+pruning frame produced, not the floor of the furthest-aiming one. They differ when the furthest-aiming frame's cut prunes
+nothing that matters: a reset's own frame (its three entries are stamped at its own tick, above its cut), or a frame
+before entries that arrive late (they were not there to prune). Fixtures (`AnchoredRiseConformanceTests`' second-rise
+shape, ratio 18, the animation time 20 behind): the parity change at 50, where the engine's list is 31..55 at frame 75,
+cut 37.67, keeping 37, 36, 35, so it holds 0.55 from 76 — ours takes frame 50 (target 42), no floor, the oldest live
+entry 31, 0.51, on the skip, the copy and no view alike; with no parity change at all, frame 50 keeps 30, 29, 28, later
+arrivals count as held, 0.48 against 0.55. B860 review 11 called late arrivals held "undrawable"; `PrunedFloor`'s remark
+already says a second rise makes them drawable ("reasoned, not measured") — this is that case, now with numbers. Fix
+shape: the floor is the maximum of each pruning frame's own kept floor over the entries present at that frame (pruning is
+monotone, indices stable), not the floor of the furthest target; keep the walk's early exit only where it is sound, and
+mind a trimmed generation's first kept frame, which is a real cutting frame. Conformance tests from the two fixtures
+first. *Not fixed*.
+
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
 Found in B878 review 1 (the cavecrew reviewer), *read*. `ScenePropTrack.At` computes the cycle's target and its
@@ -47570,6 +47589,19 @@ no test can fail" is withdrawn. Tests: `Motion_AResetAfterTheRiseAfterASteppedAn
 and `At_ASecondRiseInsideTheFirstsWindow_HoldsTheEnginesCut` (ratio 18 through 90, ratio 14 through 81). Sabotage: the
 bound removed reddened exactly those three cases; the bound read at the frame before the sampled tick, not the tick,
 reddened the settle test at 52. *Not verified by looking.*
+
+Review 9 (Codex: no findings; Sonnet, the cavecrew reviewer: low; Fable: one medium, older than B879). The bound holds
+for every way a generation starts — `Reset()`, `ResetLatched`, `SetMaxCount` and a first-ever entry all stamp the
+arrival, and a trim-clamped start lies where `LatestArrival` already answered null — and for every floor and settle
+consumer, each bounded by the generation. Two things it does not do, recorded: (1) **the walk keeps the frame with the
+furthest target, which need not be the frame whose cut the engine draws** — a reset's own frame, or a frame before late
+arrivals, prunes nothing of the list that follows and still wins, masking a later frame's real cut (Fable: a second rise
+with the parity change moved to 50 draws 0.51 where the engine holds 0.55, and with no reset at all 0.48 against 0.55,
+on every route alike). It is B860's floor rule and predates B879, so it is filed as **B891** with those fixtures.
+(2) The tests reach the bound through the cycle history only; the origin and pose-parameter histories run the same
+function, and a creation reset clears all three at once, so none can be isolated through `Motion` — the cycle's tests
+are that function's tests. `AnchoredCopy`'s summary no longer claims the stored walk is the engine's list (B891 is a
+counterexample); `GenerationArrival`'s names the first-ever entry. *Not verified by looking.*
 
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 

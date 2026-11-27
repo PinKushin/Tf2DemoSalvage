@@ -755,8 +755,8 @@ public sealed class InterpolatedHistory
     /// then every latch received after the anchor's seed by <paramref name="arrivedBy"/>, each flushing as `AddToHead` does.
     /// Null where the stored history's own walk is already the engine's: it holds a reset received after the anchor, or
     /// its newest generation is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart. The
-    /// stored walk answers as the engine's list does because `LastListedTarget` stops at the generation's `ClearHistory`
-    /// (B879 review 8); before that it reached frames before the reset and could settle or floor otherwise.
+    /// stored walk then holds the same entries as the engine's list, and `LastListedTarget` stops at the generation's
+    /// `ClearHistory` (B879 review 8), so the two prune alike; the floor rule both share is B891's.
     /// </summary>
     /// <param name="anchor">The reset.</param>
     /// <param name="arrivedBy">The tick being played.</param>
@@ -806,7 +806,8 @@ public sealed class InterpolatedHistory
 
     /// <summary>
     /// When the generation holding the newest entry received by <paramref name="arrivedBy"/> began: its first entry's
-    /// arrival — for a `Reset()` or a `SetMaxCount`, the `ClearHistory` before which no frame's prune reached this list.
+    /// arrival — for a `Reset()` or a `SetMaxCount`, the `ClearHistory` before which no frame's prune reached this list;
+    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway.
     /// </summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>The arrival, or null when nothing has arrived.</returns>
