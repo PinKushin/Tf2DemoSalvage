@@ -47595,6 +47595,34 @@ lines unless marked:
 - Process: while waiting on the lock this round, PID 1392 — another agent's `run-exclusive.ps1` waiter — was stopped by
   mistake (matched on `run-exclusive` alone); from now on a process is stopped only after its parent and full command line
   are read.
+- **Where the remaining cost went, profiled** (*measured*, `dotnet-trace collect --profile dotnet-sampled-thread-time` on
+  the Release `prune-replay-cost`, `dotnet-trace report … topN`; shares are of the whole run, of which building the tracks
+  is most): with the replay memoized, the replaying samples' time sat in `TargetFor` (6.1% inclusive), and in it
+  `LastListedTarget`'s walk back to the furthest-aiming frame (2.72% exclusive, repeated every frame for every variable on
+  both paths), `PrunedFloor`'s lock taken again inside its own replay callback (`Monitor.Enter_Slowpath` 1.21%), and the
+  one cold anchored-copy build (1.67%). Fixed, all this branch's code:
+  - **`Motion` and `At` share one computation of the targets per frame** (`ScenePropTrack.TargetsAt`, kept only inside a
+    rise's reach, boxed into one field so a concurrent reader sees a whole value). `SharedTargetsTests.MotionAndAt_
+    SharingTheFramesTargets_AnswerBitwiseAsEachAlone` (200 random tracks with rests, repeated values and a restart at
+    50-60, under no view and a view's unseen reset; each path asked after the other against fresh tracks asked one path
+    under one view): bitwise equal. Sabotage: the view's setup dropped from the key reddened 3 seeds and 2 B879 fixtures;
+    a cached value perturbed by 0.001 reddened 199 of 200.
+  - **`LastListedTarget` extends its last answer frame by frame**: the walk returns the latest pruning frame with the
+    greatest target through the frame asked, so the answer through F is F − 1's, replaced by F's own when F pruned and aimed
+    at least as far; a scrub back walks afresh (`WalkBack`, the old walk). `LastListedTarget_ExtendedFrameByFrame_
+    IsTheWalkBacksFrame` (200 random tracks, origin, angles and cycle, every half tick) and `MotionAndAt_
+    SampledForwardOrBackward_AnswerBitwiseAlike`. Sabotage: the extension counting every frame as pruning reddened 193 of
+    200; ties going to the earlier frame reddened 200. **The tie direction changes the frame, not the floor** — both frames
+    share a cut and the replay is exact from either — so only the direct test can see it.
+  - **`PrunedFloor`'s replay runs outside the lock**, appending what it computed afterwards.
+  - Tried and **reverted**: `System.Threading.Lock` for `_memoLock` — no measurable change at the load available.
+  **Before → after**, medians per replaying sample, µs, `613d15b61` against this commit's build run alternately under the
+  exclusive lock, the machine's CPU load printed beside each run (100% in round 1, 84-96% in round 2 — other agents' work,
+  so absolute values are inflated and only the pairs compare): `At` no view 63.1 → 22.6, 43.7 → 21.4; `At` view 63.6 →
+  36.4, 57.8 → 24.7; `Motion` 53.5 → 23.5, 30.5 → 19.2; `Motion` view 55.8 → 21.8, 22.1 → 16.3; both paths 68.9 → 18.4,
+  45.8 → 10.6; both with a view 42.1 → 18.7, 39.2 → 9.0. Constant-delay control 2-9 µs. **Still above the 0.01 ms bar
+  under this load**; the second profile names what is left in the targets: the memo lock's slow path (2.61%) and the cold
+  copy build (1.88%, once per reset, its sample peaking at 0.3-0.7 ms). Not attributed further.
 - Docs: `PrunedFloor`'s and `CutBefore`'s remarks and the conformance file's summary now say per prune (each latch's,
   after its own flush), not per frame; `Replay`'s parameter is `prunes`. *Not verified by looking.*
 
