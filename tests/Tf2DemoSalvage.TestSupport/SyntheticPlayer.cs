@@ -287,9 +287,7 @@ internal static class SyntheticPlayer
     /// Player 1 whose `m_ubInterpolationFrame` is sent on some snapshots only, beside player 2 sent on every one (B880 review 3).
     /// </summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
-    /// <param name="snapshots">
-    /// Each snapshot's tick and player 1's parity, or null where this packet does not update player 1. The first must carry it.
-    /// </param>
+    /// <param name="snapshots">One per packet; the first must update player 1 and carry its parity.</param>
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
     /// <remarks>
@@ -298,7 +296,7 @@ internal static class SyntheticPlayer
     /// (`c_baseentity.h:2164-2167`). `SendPropInt( SENDINFO( m_ubInterpolationFrame ), NOINTERP_PARITY_MAX_BITS,
     /// SPROP_UNSIGNED )` (`baseentity.cpp:273`), two bits.
     /// </remarks>
-    public static byte[] DemoOfInterpolationFrames(float intervalPerTick, params (int Tick, int? NoInterp)[] snapshots)
+    public static byte[] DemoOfInterpolationFrames(float intervalPerTick, params InterpolationSnapshot[] snapshots)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
 
@@ -321,19 +319,28 @@ internal static class SyntheticPlayer
 
         for (int index = 0; index < snapshots.Length; index++)
         {
-            (int tick, int? noInterp) = snapshots[index];
+            (int tick, bool updated, int? noInterp, bool unplacedFull) = snapshots[index];
             List<DecodedEntity> entities = [];
 
-            if (noInterp is { } parity)
-            {
-                Dictionary<string, PropertyValue> values = new()
-                {
-                    ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f + tick, 0f),
-                    ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                    ["m_ubInterpolationFrame"] = PropertyValue.FromInt(parity),
-                };
+            // A full packet restates every entity as an Enter, whose bag is rebuilt (`EntityStateTable.Apply`'s `Forget`).
+            bool full = index == 0 || unplacedFull;
 
-                if (index == 0)
+            if (updated || full)
+            {
+                Dictionary<string, PropertyValue> values = [];
+
+                if (!unplacedFull)
+                {
+                    values["m_vecOrigin"] = PropertyValue.FromVectorXY(64f + tick, 0f);
+                    values["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f);
+                }
+
+                if (noInterp is { } parity)
+                {
+                    values["m_ubInterpolationFrame"] = PropertyValue.FromInt(parity);
+                }
+
+                if (full)
                 {
                     values["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
                     values["m_lifeState"] = PropertyValue.FromInt(0);
@@ -342,7 +349,7 @@ internal static class SyntheticPlayer
                 entities.Add(Entity(decoder, PlayerClassId, 1, values) with
                 {
                     SerialNumber = 1,
-                    UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                    UpdateType = full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
                 });
             }
 
@@ -352,7 +359,7 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
             };
 
-            if (index == 0)
+            if (full)
             {
                 bystander["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Blu);
                 bystander["m_lifeState"] = PropertyValue.FromInt(0);
@@ -361,18 +368,18 @@ internal static class SyntheticPlayer
             entities.Add(Entity(decoder, PlayerClassId, 2, bystander) with
             {
                 SerialNumber = 2,
-                UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                UpdateType = full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
             });
 
-            byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: !full, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
-                    IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : snapshots[index - 1].Tick,
                     BaselineIndex: false,
                     UpdatedEntries: entities.Count,
                     LengthBits: bits,
@@ -382,6 +389,16 @@ internal static class SyntheticPlayer
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
+
+    /// <summary>One packet of <see cref="DemoOfInterpolationFrames"/> (B880 reviews 3 and 4).</summary>
+    /// <param name="Tick">The packet's tick.</param>
+    /// <param name="Updated">Whether it updates player 1, with a new position; false leaves player 1 out of the packet.</param>
+    /// <param name="NoInterp">Player 1's parity, or null where the update omits it as an unchanged field.</param>
+    /// <param name="UnplacedFull">
+    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the timeline's player loop
+    /// skips it on that packet (`DemoTimeline`'s origin guard).
+    /// </param>
+    public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
 
     /// <summary>One player whose conditions change over several snapshots (B336).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>

@@ -147,11 +147,6 @@ public sealed class PlayerCompletenessTests
         DisguiseMaskClass: 5,
         IsEnemy: true,
 
-        // **When this player last teleported or respawned** (B346), non-zero so losing it reads as
-        // "never jumped" rather than as a default — and distinct from every other clock here, since
-        // a discontinuity is its own event.
-        DiscontinuitySeconds: 6.5d,
-
         // Non-zero, so losing it reads as level rather than as a default.
         EyePitch: 21f,
 

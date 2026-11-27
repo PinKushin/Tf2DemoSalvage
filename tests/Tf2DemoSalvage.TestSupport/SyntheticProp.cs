@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -182,15 +183,40 @@ internal static class SyntheticProp
     public static byte[] Demo(
         bool clientSideAnimation,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[]
-            frames) => Demo(clientSideAnimation, nextBot: false, frames);
+            frames) => Demo(clientSideAnimation, nextBot: false, unplacedFull: null, frames);
+
+    /// <summary>
+    /// A server-animated prop whose packets at <paramref name="unplacedFull"/> are full packets restating it with only its
+    /// model and no-interp parity (B880 review 4).
+    /// </summary>
+    /// <param name="unplacedFull">The ticks whose packet is such a restatement.</param>
+    /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
+    /// <returns>The demo's bytes.</returns>
+    /// <remarks>
+    /// **A full packet rebuilds the entity's bag** (`EntityStateTable.Apply`'s `Forget`, B877), so the restatement leaves
+    /// it with no origin and no parent, and `DemoTimeline.RecordProp` returns before recording a pose — an update the
+    /// engine still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`).
+    /// </remarks>
+    public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        return Demo(
+            clientSideAnimation: false,
+            nextBot: false,
+            unplacedFull,
+            [.. frames.Select(frame => (frame.Tick, 0, 0, 0, frame.NoInterp, 0))]);
+    }
 
     /// <summary>A one-frame demo of the prop as a NextBot: its class's base chain reaches <c>DT_NextBot</c> (B739).</summary>
     /// <returns>The demo's bytes.</returns>
-    public static byte[] NextBotDemo() => Demo(clientSideAnimation: false, nextBot: true, (1, 0, 0, 0, 0, 0));
+    public static byte[] NextBotDemo() =>
+        Demo(clientSideAnimation: false, nextBot: true, unplacedFull: null, (1, 0, 0, 0, 0, 0));
 
     private static byte[] Demo(
         bool clientSideAnimation,
         bool nextBot,
+        IReadOnlySet<int>? unplacedFull,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[] frames)
     {
         ArgumentNullException.ThrowIfNull(frames);
@@ -261,25 +287,37 @@ internal static class SyntheticProp
                 Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
             ];
 
+            bool unplaced = unplacedFull?.Contains(tick) == true;
+            bool full = index == 0 || unplaced;
+
+            if (unplaced)
+            {
+                properties =
+                [
+                    Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)),
+                    Property(flat, "m_ubInterpolationFrame", PropertyValue.FromInt(noInterp)),
+                ];
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
             DecodedEntity prop = new(
                 PropEntityIndex,
                 PropClassId,
                 SerialNumber: 3,
-                index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
                 properties);
 
             byte[] body = decoder.EncodeEntities(
-                [prop], [], isDelta: index > 0, 0, out int bits);
+                [prop], [], isDelta: !full, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
-                    IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? frames[index - 1].Tick : null,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : frames[index - 1].Tick,
                     BaselineIndex: false,
                     UpdatedEntries: 1,
                     LengthBits: bits,

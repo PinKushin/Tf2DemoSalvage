@@ -44,13 +44,6 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `TF_COND_COMPETITIVE_WINNER`, which turns certain stands into `ACT_MP_COMPETITIVE_WINNERSTATE` after the weapon's
 /// table (`tf_playeranimstate.cpp:142-151`).
 /// </param>
-/// <param name="DiscontinuitySeconds">
-/// When this player last JUMPED — a teleport or a respawn — so a sequence change at that moment
-/// cuts rather than cross-fading (B346). `CheckForSequenceChange` empties the transition queue on
-/// <c>(seqdesc.flags &amp; STUDIO_SNAP) || !bInterpolate</c> (<c>sequence_Transitioner.cpp:41</c>),
-/// and <c>bInterpolate</c> is the networked <c>m_ubInterpolationFrame</c> parity holding still.
-/// Zero means never, which is what a player who is not teleported reports.
-/// </param>
 /// <param name="Conditions">
 /// The five <c>m_nPlayerCond</c> bitfields, read as <c>CTFPlayerShared::InCond</c> does.
 /// </param>
@@ -192,7 +185,6 @@ public readonly record struct ScenePlayer(
     PlayerActivity? JumpActivity = null,
     PlayerActivityOverride ActivityOverride = PlayerActivityOverride.None,
     bool CompetitiveWinner = false,
-    double DiscontinuitySeconds = 0d,
 
     // **The spy disguise, and the side we are on.** `C_TFPlayer::ValidateModelIndex` and `GetSkin`
     // both branch on `InCond( TF_COND_DISGUISED ) && IsEnemyPlayer()`, so all three travel
@@ -3696,11 +3688,6 @@ public sealed class DemoTimeline
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
-        private readonly Dictionary<int, int> jumpParity;
-
-        /// <summary>The players whose newest update toggled `m_ubInterpolationFrame` (B880 review 3).</summary>
-        private readonly HashSet<int> noInterpolationFrame;
-        private readonly Dictionary<int, int> jumpedAt;
         private readonly Dictionary<int, (int Tick, float X, float Y, float Z)> lastHeight;
         private readonly Dictionary<int, FeetYaw> feet;
 
@@ -3837,8 +3824,7 @@ public sealed class DemoTimeline
         /// </summary>
         /// <remarks>
         /// What starts fresh with the object: its animation state (feet yaw, gesture slots, jump, air walk, deployed pose),
-        /// the burn effect's start time (<c>m_flBurnEffectStartTime</c>, zero in the constructor), the interpolation
-        /// parity history and the position history its velocity is estimated from, and the weapon last seen in its hand.
+        /// the burn effect's start time (<c>m_flBurnEffectStartTime</c>, zero in the constructor), the position history its velocity is estimated from, and the weapon last seen in its hand.
         /// The share-when-unchanged caches (<c>carriedBefore</c> and the rest) compare by value and need nothing.
         /// </remarks>
         private void SettlePlayerOccupants()
@@ -3853,9 +3839,6 @@ public sealed class DemoTimeline
                     rendered.Remove(slot);
                     overhead.Remove(slot);
                     lastHeight.Remove(slot);
-                    jumpParity.Remove(slot);
-                    noInterpolationFrame.Remove(slot);
-                    jumpedAt.Remove(slot);
                     burningSince.Remove(slot);
                     lastHeld.Remove(slot);
                     gestures.Forget(slot);
@@ -4105,21 +4088,6 @@ public sealed class DemoTimeline
         // it is history and only this in-order loop can keep it.
         overlayConditions = default;
         screenOverlay = null;
-
-        // **When each player last JUMPED — a teleport or a respawn** (B346). The wire carries
-        // `m_ubInterpolationFrame`, a parity whose value means nothing and whose CHANGE means a
-        // discontinuity: `IncrementInterpolationFrame` (`baseentity.cpp:8471`), declared under the
-        // comment "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`).
-        //
-        // **Players need their own tracker even though props have one**, and that is the whole
-        // reason this exists. Measured on `tf2-2026-pub-pov-cheater`: of 332 sends that change the
-        // field on a live entity, ALL 332 are `CTFPlayer` — so the prop-track path stamped zero
-        // across 570 tracks while every unit test passed. A player is not a prop track.
-        jumpParity = [];
-        noInterpolationFrame = [];
-
-        // The stamp itself, in ticks, carried onto the player the same way the two above are.
-        jumpedAt = [];
 
         // Where each player was last tick, so a vertical speed can be differenced. The client does
         // the same: GetOuterAbsVelocity calls EstimateAbsVelocity on the client, which estimates
@@ -5104,40 +5072,6 @@ public sealed class DemoTimeline
                     burningSince.Remove(player.EntityIndex);
                 }
 
-                // **The discontinuity parity, watched for a CHANGE** (B346). The first value seen
-                // is not one: a player entering the world already carries whatever parity it had,
-                // and treating that as a jump would clear the transition queue for every player on
-                // the frame they appear. Measured: 12,929 of 13,261 sends are on an ENTER update.
-                //
-                // **And whether this player's NEWEST UPDATE toggled it** (B880 review 3): `IsNoInterpolationFrame()` holds
-                // from the toggling update until the entity's next one (`c_baseentity.h:2164-2167`, the old copied only in
-                // `PreDataUpdate`, `c_baseentity.cpp:2198`). This loop visits every player each packet, so only a player
-                // this packet updated (`touchedEntities`) restates it; the rest keep their last update's answer.
-                bool updated = touchedEntities.Contains(player.EntityIndex);
-
-                if (updated)
-                {
-                    noInterpolationFrame.Remove(player.EntityIndex);
-                }
-
-                if (player.NoInterpolationParity() is { } noInterp)
-                {
-                    if (jumpParity.TryGetValue(player.EntityIndex, out int wasParity) &&
-                        noInterp != wasParity)
-                    {
-                        jumpedAt[player.EntityIndex] = command.Tick;
-
-                        // Only when this packet updated the player: a change first seen later (the loop skips a player
-                        // with no origin) was an earlier update's, and the player's newest update is not known to toggle.
-                        if (updated)
-                        {
-                            noInterpolationFrame.Add(player.EntityIndex);
-                        }
-                    }
-
-                    jumpParity[player.EntityIndex] = noInterp;
-                }
-
                 // **The rise, differenced from the last height this player was seen at.** Only the
                 // upward component matters: the air-walk test is on velocity.z alone.
                 float? rising = null;
@@ -5407,13 +5341,6 @@ public sealed class DemoTimeline
 
                     ActivityOverride: activityTable,
                     CompetitiveWinner: player.Conditions().Has(PlayerConditions.CompetitiveWinner),
-
-                    // **In seconds, like every other clock on this record**, so the consumer
-                    // compares stamps rather than converting ticks itself (B346).
-                    DiscontinuitySeconds:
-                        jumpedAt.TryGetValue(player.EntityIndex, out int jumpTick)
-                            ? jumpTick * interval
-                            : 0d,
                     EyePitch: lookingAt,
                     WaterLevel: player.WaterLevel(),
                     MaxSpeed: player.MaxSpeed(),
@@ -5482,7 +5409,11 @@ public sealed class DemoTimeline
                     // Which C_TFPlayer this is: a newcomer in the slot is another object (B727).
                     SerialNumber: player.SerialNumber)
                 {
-                    NoInterpolationFrame = noInterpolationFrame.Contains(player.EntityIndex),
+                    // **`IsNoInterpolationFrame()`, the entity's own** (B880 review 4): the old parity is copied at every
+                    // data update in `EntityStateTable.Apply`, as `PreDataUpdate` does (`c_baseentity.cpp:2198`), so the
+                    // answer holds until the next update however many packets this loop skipped the player in (B346:
+                    // all 332 changing sends measured on `tf2-2026-pub-pov-cheater` are `CTFPlayer`'s).
+                    NoInterpolationFrame = player.IsNoInterpolationFrame(),
 
                     // **Handed the last frame's instance whenever every value is the same** (D217), the way
                     // `SameAsBefore` shares the item lists: 1,498 MB of f12's 2,948 MB timeline was this half,
@@ -7665,26 +7596,13 @@ public sealed class DemoTimeline
         // does not do — `IncrementInterpolationFrame` touches no sequence state at all
         // (`baseentity.cpp:8471`).
         //
-        // **Kept current whether or not it fired, like both signals above**, since the stored value
-        // must track the wire or the next genuine change is missed. And the FIRST value seen is not
-        // a change: an entity entering the world already carries whatever parity it had.
-        //
-        // **And whether THIS update toggled it, carried on this update's pose** (B880 review 3): `IsNoInterpolationFrame()`
-        // holds from the toggling update until the entity's next (`c_baseentity.h:2164-2167`, the old copied only in
-        // `PreDataUpdate`, `c_baseentity.cpp:2198`), and every update reaches here and records a pose.
-        bool noInterpolationFrame = false;
-
-        if (state.NoInterpolationParity() is { } noInterp)
-        {
-            if (track.LastNoInterpolationParity is not null &&
-                noInterp != track.LastNoInterpolationParity)
-            {
-                track.DiscontinuitySeconds = tick * interval;
-                noInterpolationFrame = true;
-            }
-
-            track.LastNoInterpolationParity = noInterp;
-        }
+        // **Whether THIS update toggled it, carried on this update's pose** (B880 review 3): `IsNoInterpolationFrame()`
+        // holds from the toggling update until the entity's next (`c_baseentity.h:2164-2167`). **Read off the entity, not
+        // kept on the track** (B880 review 4): the old value is copied at every data update in `EntityStateTable.Apply`, as
+        // `PreDataUpdate` does (`c_baseentity.cpp:2198`), so an update that returned above (a viewmodel, no origin and no
+        // parent, no model and no item) still advances it, and the next pose recorded is not flagged by a stale one. The
+        // first value an entity holds is not a change (B346).
+        bool noInterpolationFrame = state.IsNoInterpolationFrame();
 
         // **The chamber's clock, stamped the frame the two tubes first differ** (B348), which is
         // exactly what `OnDataChanged` does (`tf_weapon_grenadelauncher.cpp:626`):
@@ -7872,10 +7790,8 @@ public sealed class DemoTimeline
                 // since the server stamped it rather than since the recording opened.
                 AnimationStartSeconds = track.AnimationStartSeconds,
 
-                // **When it last jumped**, so a sequence change at that moment cuts (B346).
-                DiscontinuitySeconds = track.DiscontinuitySeconds,
-
-                // **Whether this update toggled it**, which the transitioner reads until the next update (B880 review 3).
+                // **Whether this update toggled the parity**, which the transitioner reads until the next update — the
+                // cut B346 wired (B880 reviews 3 and 4).
                 NoInterpolationFrame = noInterpolationFrame,
 
                 // **A minigun's wind-up state, which is what spins its barrel** (B347).

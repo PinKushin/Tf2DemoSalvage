@@ -27445,10 +27445,14 @@ tests were green throughout, and the probe reported a confident zero.
 ticks 3400–3800, **2 queues cleared by a discontinuity** against a control of 35 sequence changes
 and 33 cross-fades queued. The half that was missing now fires on a real recording.
 
-**Superseded mechanism (B880 review 3):** the transitioner no longer compares `DiscontinuitySeconds` between frames.
-Each update's pose carries `NoInterpolationFrame` (the update toggled the parity), held until the entity's next update
-as `IsNoInterpolationFrame()` is (`c_baseentity.h:2164-2167`, `c_baseentity.cpp:2198`), and the bone setup reads it.
-The stamp stays for the sound schedule, and its first-sighting rule below is unchanged.
+**Superseded mechanism (B880 reviews 3 and 4):** the transitioner no longer compares `DiscontinuitySeconds` between
+frames. Each update's pose carries `NoInterpolationFrame` (the update toggled the parity), held until the entity's next
+update as `IsNoInterpolationFrame()` is (`c_baseentity.h:2164-2167`), and the bone setup reads it. The old value is
+`EntityState.OldNoInterpolationParity`, copied in `EntityStateTable.Apply` on every data update as `PreDataUpdate` copies
+it (`c_baseentity.cpp:2198`); the per-player `jumpParity`/`jumpedAt` and the track's `LastNoInterpolationParity` are
+gone. **`DiscontinuitySeconds` is deleted** (review 4, D180): review 3 kept it "for the sound schedule", which was wrong —
+`SoundSchedule.Jumped` is a seek flag and never read it, and nothing else in production did. The first-sighting rule
+below is unchanged.
 
 **Evidence class: read-from-source** for the guard and every bump site, **measured** for the wire
 census, the player/prop split and the clear counts.
@@ -47539,7 +47543,7 @@ Recorded, not changed:
   visits every player each packet, so only a player in the packet's update (`touchedEntities`) restates the flag
   (`ScenePlayer.NoInterpolationFrame`), and `PlayerProps.Add` carries it to the pose. `TransitionsFor` reads the drawn
   pose's flag at the setup; `PendingBlend.Jumped`, `Saw` and the skip path's `PendingFor` call are gone.
-  `DiscontinuitySeconds` stays for the sound schedule. Tested by `NoInterpolationFrameConformanceTests` (a prop and a
+  ~~`DiscontinuitySeconds` stays for the sound schedule~~ — wrong, nothing read it; deleted in review 4. Tested by `NoInterpolationFrameConformanceTests` (a prop and a
   player between their toggling update and the next: true; at the next: false; a player absent from a packet keeps it),
   `SequenceTransitionTests` (a jump and a change in one update, culled or skipped, drawn before another update: one clear,
   nothing fading; a later non-toggling update before the draw: fades; the review-2 tests kept), and
@@ -47559,6 +47563,45 @@ Recorded, not changed:
 - **The first sighting is still not a toggle** (B346's rule). The engine's new entity compares against a zeroed old
   value, so a created entity with a nonzero counter is a no-interpolation frame there (B875); its transition queue is
   empty, so nothing drawn differs.
+
+**Review 4** (Fable, the cavecrew reviewer; Codex: none). Fixed on the branch (`fix/b880-r4`, from `b5cd3e623`; `fix/b880-r3`
+was checked out in another worktree):
+
+- **The old parity is copied where the engine copies it, once per data update.** `PreDataUpdate` runs
+  `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`) for every data update; a `Leave` runs
+  only `NotifyShouldTransmit( SHOULDTRANSMIT_END )` (`c_baseentity.cpp:2073-2134`), no `PreDataUpdate`. The branch kept
+  the old value in two consumers that skip updates: the player loop advanced `jumpParity` only past its `!IsVisible`
+  and origin `continue`s, and `RecordProp` kept `LastNoInterpolationParity` on the track below its early returns (a
+  viewmodel, no origin and no parent, no model and no item). A toggle on a skipped update left the old value stale, so
+  the next recorded update was flagged where the engine reports false. Now `EntityState.OldNoInterpolationParity` is set
+  in `EntityStateTable.Apply`, the one path every update passes, before `Forget` and the update's values, on every
+  update but a `Leave`; `EntityState.IsNoInterpolationFrame()` is `old != now`, null old (a new object) being no toggle.
+  The player loop and `RecordProp` read it; `jumpParity`, `jumpedAt`, the `touchedEntities` guard (whose inner
+  `if (updated)` could not be false) and the track's field are gone. Not visible while dormant: a `Leave` copies nothing,
+  so the flag holds as the engine's does.
+- **`DiscontinuitySeconds` deleted** (D180). Review 3 kept it "for the sound schedule"; `SoundSchedule.Jumped` is a seek
+  flag and never read it, and nothing in production did — only copies (`ScenePropTrack.At`, `PlayerProps.Add`,
+  `RecordProp`, the player record) and `TransitionProbe`. The texts that said otherwise (`ScenePose`'s remarks, B346's
+  "Superseded mechanism", review 3 above) are corrected. `TransitionProbe` counts flagged keyframes and each rise of a
+  player's flag; `DiscontinuityStampTests` asserts the flag on each keyframe.
+- **The corpus oracle is the raw update stream** (`NoInterpolationFrameCorpusTests`): the test decodes `z1800` itself
+  and keeps its own last parity per entity from each update's wire properties (a delta that sends a different value
+  toggles; one that omits the field does not; a new object's first value does not; a re-entry left to its baseline is
+  skipped), then requires every track's pose at each update, and every player frame at the player's newest update,
+  to carry that answer — so a flag stuck past the next update fails there. Denominators asserted nonzero. Measured
+  2026-11-27: 842 toggling of 473,228 track updates compared; 835 toggling player updates and 849 flagged of 330,034
+  player frames compared.
+- **New synthetic cases** (`NoInterpolationFrameConformanceTests`): a player toggled at 100 and moved at 200 by a delta
+  that omits the parity is not flagged at 200; a player restated at 100 by a full packet with no origin (the loop skips
+  it, the control asserts no frame) and placed at 200 is not flagged at 200; a prop restated likewise at 660 (no pose,
+  asserted) is not flagged at 1320. Fixtures: `SyntheticPlayer.InterpolationSnapshot`, `SyntheticProp.Demo(unplacedFull, …)`.
+- **`Instances_AJumpInsideASkipThenAChangeDrawn_Fades` deleted.** Written for review 2's `PendingBlend.Saw`, which is
+  gone: its sequence does not change inside the skip, so its control could not fail, and the culled variant
+  (`Instances_AJumpWhileCulledThenAChangeDrawn_Fades`, which tests that the setup reads only the drawn pose's flag) covers
+  the rest.
+
+Recorded, not changed: `RecordProp`'s other per-update memories (`LastSequenceParity`, `LastFrameReset`) also sit below
+its early returns; they are B878's and the restart signal's, outside this entry, *not traced* for a stale case.
 
 ## B889 — a model that goes skinned, baked, then the same skinned model again keeps its transition queue (2026-11-27) — OPEN
 
@@ -47612,8 +47655,9 @@ read*). Two halves survive where the engine's recreation would not:
    `EntityState.Forget()` (clears the properties and econ) and applies the baseline first (`EntityStateTable.cs`,
    `Forget`); what `Forget` keeps — the sequence, a cached wearable key, the tick-encoded time fields that every apply
    recomputes — does not change that (review 5, Sonnet). B871 resets its interpolation histories. But the same-serial
-   track continues, with `LastSequenceParity`, `LastFrameReset`, `LastNoInterpolationParity`, `AnimationStartSeconds`,
-   `DiscontinuitySeconds` and `ChamberWasSettled` from before the packet, where the engine's entity is NEW, and a new
+   track continues, with `LastSequenceParity`, `LastFrameReset`, `AnimationStartSeconds` and `ChamberWasSettled` from
+   before the packet — and the entity's `OldNoInterpolationParity` is copied before `Forget` (B880 review 4), so the
+   interpolation parity too compares against the held value — where the engine's entity is NEW, and a new
    entity compares against its CONSTRUCTED values, *read* (review 5, Fable; the cavecrew reviewer):
    `C_BaseEntity::operator new` zeroes the allocation (`c_baseentity.cpp:3835-3842`) and the `C_BaseAnimating`
    constructor sets `m_nPrevNewSequenceParity = -1` (`c_baseanimating.cpp:716`). So the parity compare (`:4738`) always
@@ -47676,7 +47720,7 @@ Found reading the engine for B871, *read*, not measured; corrected by B871's rev
 What the next update then does depends on its changetime: one stamped at or before the last reset frame flushes the
 three reset entries (`AddToHead`'s flush, `interpolatedvar.h:704-719`), so the value SNAPS at that update's arrival; one past
 it blends from the last reset frame. This project carries the parity only to empty the transition queue (B346,
-`DiscontinuitySeconds`); its histories interpolate across the jump, so a teleported or respawned entity slides from its
+`EntityState.IsNoInterpolationFrame`, B880 review 4); its histories interpolate across the jump, so a teleported or respawned entity slides from its
 old place for an interpolation delay. **Frame-dependent**: the parity's last reset is the last frame before the next
 update, so the model needs a frame clock — B860's schedule models frames a tick apart. Fix shape: the player's reset at
 the arrival; the parity's (including a nonzero counter on creation) held re-stamped to the next update's arrival less

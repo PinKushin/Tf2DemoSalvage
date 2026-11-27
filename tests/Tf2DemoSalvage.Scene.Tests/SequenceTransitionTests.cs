@@ -209,7 +209,7 @@ public sealed class SequenceTransitionTests
         models.Instances(drawn, [], seconds: 0d);
 
         // The sequence changes AND the entity jumped, in the same update.
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
+        drawn[0] = Playing(sequence: 1, noInterp: true);
 
         models.Instances(drawn, [], seconds: 0.05d);
 
@@ -223,27 +223,25 @@ public sealed class SequenceTransitionTests
     /// <remarks>
     /// **The control, and it is what makes the test above about the JUMP.** The same sequence
     /// change from an update that did not toggle the parity must still fade — otherwise a guard that cleared the queue
-    /// unconditionally would satisfy the assertion above and no cross-fade would ever survive. The stamp is set, so a
-    /// guard that read "ever jumped" fails here too.
+    /// unconditionally would satisfy the assertion above and no cross-fade would ever survive.
     /// </remarks>
     [Test]
     public void Instances_WhenTheEntityDidNotJump_StillFades()
     {
         EntityModelSet models = new() { Geometry = _ => Frames() };
 
-        List<SceneProp> drawn = [Playing(sequence: 0, jumpedAt: 0.05d)];
+        List<SceneProp> drawn = [Playing(sequence: 0)];
 
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        // The stamp is unchanged between the two frames — an entity that jumped once, earlier,
-        // and has not jumped since.
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
+        // The update carrying the change did not toggle the parity.
+        drawn[0] = Playing(sequence: 1);
 
         models.Instances(drawn, [], seconds: 0.05d);
 
         models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(
-            1, "the stamp did not move, so this is an ordinary sequence change");
+            1, "the parity did not move, so this is an ordinary sequence change");
 
         models.QueuesClearedByADiscontinuity.ShouldBe(0);
     }
@@ -264,36 +262,11 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 0, jumpedAt: 0.05d, noInterp: true);
+        drawn[0] = Playing(sequence: 0, noInterp: true);
         models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
         models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
-        models.Instances(drawn, [], seconds: 0.1d);
-
-        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
-        models.QueuesClearedByADiscontinuity.ShouldBe(0);
-    }
-
-    /// <summary>
-    /// **A jump inside a skip does not cut the first drawn change after it** (B880 review 2, the cavecrew reviewer): set up
-    /// at 0; a skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>) at 0.03 with the jump and 0.06 with no update
-    /// since; at 0.1 drawn, the sequence changed by a later, non-toggling update. As above, the engine pushes: one root, no
-    /// clear.
-    /// </summary>
-    [Test]
-    public void Instances_AJumpInsideASkipThenAChangeDrawn_Fades()
-    {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
-        List<SceneProp> drawn = [Playing(sequence: 0)];
-
-        models.Add(drawn, _ => Frames());
-        models.Instances(drawn, [], seconds: 0d);
-
-        drawn[0] = Playing(sequence: 0, jumpedAt: 0.03d, noInterp: true);
-        Skip(models, drawn, 0.03d, 0.06d);
-
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d);
+        drawn[0] = Playing(sequence: 1);
         models.Instances(drawn, [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
@@ -317,7 +290,7 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
+        drawn[0] = Playing(sequence: 1, noInterp: true);
         models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
         models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
 
@@ -341,11 +314,11 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
+        drawn[0] = Playing(sequence: 1, noInterp: true);
         models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
         models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
+        drawn[0] = Playing(sequence: 1);
         models.Instances(drawn, [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
@@ -365,7 +338,7 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d, noInterp: true);
+        drawn[0] = Playing(sequence: 1, noInterp: true);
         Skip(models, drawn, 0.03d, 0.06d);
 
         models.Instances(drawn, [], seconds: 0.1d);
@@ -386,10 +359,10 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d, noInterp: true);
+        drawn[0] = Playing(sequence: 1, noInterp: true);
         Skip(models, drawn, 0.03d, 0.06d);
 
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d);
+        drawn[0] = Playing(sequence: 1);
         models.Instances(drawn, [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
@@ -560,10 +533,6 @@ public sealed class SequenceTransitionTests
     /// <param name="startedAt">
     /// When that run of the animation began — the timeline's record of the restart signal.
     /// </param>
-    /// <param name="jumpedAt">
-    /// When the entity last teleported or respawned — the timeline's record of the no-interp
-    /// parity moving (B346). Zero means never, which is what an entity that stays put reports.
-    /// </param>
     /// <param name="noInterp">
     /// Whether the newest update toggled the no-interp parity — `IsNoInterpolationFrame()` (B880 review 3).
     /// </param>
@@ -573,7 +542,7 @@ public sealed class SequenceTransitionTests
     /// <param name="clientSide">Whether the prop animates itself (`m_bClientSideAnimation`).</param>
     /// <param name="path">Its model.</param>
     internal static SceneProp Playing(
-        int sequence, double startedAt = 0d, double jumpedAt = 0d, int parity = 0, float rate = 1f, bool clientSide = true,
+        int sequence, double startedAt = 0d, int parity = 0, float rate = 1f, bool clientSide = true,
         string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false) =>
         new(
             4,
@@ -584,7 +553,6 @@ public sealed class SequenceTransitionTests
                 Sequence = sequence,
                 Cycle = 0f,
                 AnimationStartSeconds = startedAt,
-                DiscontinuitySeconds = jumpedAt,
                 NoInterpolationFrame = noInterp,
                 NewSequenceParity = parity,
                 PlaybackRate = rate,

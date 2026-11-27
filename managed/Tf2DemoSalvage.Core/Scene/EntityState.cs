@@ -1669,6 +1669,30 @@ public sealed partial class EntityState
     public int? NoInterpolationParity() =>
         Integer($"{BaseEntityTable}.m_ubInterpolationFrame");
 
+    /// <summary>
+    /// `m_ubOldInterpolationFrame`: the parity this entity held before its newest data update (B880 review 4).
+    /// </summary>
+    /// <remarks>
+    /// **Copied where the engine copies it, once per data update**: `PreDataUpdate` runs
+    /// `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`) before the update's values land,
+    /// and nothing else writes it. `EntityStateTable.Apply` is this project's one path for every update, so the copy sits
+    /// there — every update the engine processes advances it, whatever a later loop skips. A `Leave` carries no data and
+    /// runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`), so it
+    /// copies nothing. Null on a new object: the first sighting is not a toggle (B346's rule; the engine compares
+    /// against a zeroed old value, B875).
+    /// </remarks>
+    internal int? OldNoInterpolationParity { get; set; }
+
+    /// <summary>`IsNoInterpolationFrame()`: the newest data update changed the parity (B880 review 4).</summary>
+    /// <remarks>
+    /// `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2164-2167`), so it holds from the toggling
+    /// update until the entity's next data update, however many frames lie between. The value means nothing and it wraps
+    /// (`baseentity.cpp:8473`), so only the comparison matters.
+    /// </remarks>
+    /// <returns>True from a toggling update until the next.</returns>
+    public bool IsNoInterpolationFrame() =>
+        OldNoInterpolationParity is { } old && NoInterpolationParity() is { } now && old != now;
+
     /// <summary>The five condition bitfields, read as <c>CTFPlayerShared::InCond</c> does.</summary>
     /// <remarks>
     /// **All five, because 31 of `DT_TFPlayerShared`'s 66 fields live past the first.**

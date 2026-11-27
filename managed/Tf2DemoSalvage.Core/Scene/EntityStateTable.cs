@@ -198,6 +198,16 @@ public sealed class EntityStateTable
         // a recreation's would be (`Forget`); what a full packet omits, and a track's own memory, are kept — B877.
         state.JustCreated = statesSerial && (created || inFullPacket);
 
+        // **`PreDataUpdate`'s copy of the interpolation parity, before this update's values land** (B880 review 4):
+        // `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`), on every data update and only on
+        // one — a `Leave` runs no `PreDataUpdate`. Here because every update passes here; a consumer that skips an entity
+        // on some packets cannot then miss the change. Before `Forget`, so a full packet's restatement compares against
+        // the value held (B877 records the engine's recreation).
+        if (entity.UpdateType != EntityUpdateType.Leave)
+        {
+            state.OldNoInterpolationParity = state.NoInterpolationParity();
+        }
+
         // **The entity's state, not the snapshot's bits, and the two differ on every Enter.** An
         // entity entering the visible set is a delta against its class's instance baseline and
         // omits everything equal to it, so `entity.Properties` is what the wire carried rather
