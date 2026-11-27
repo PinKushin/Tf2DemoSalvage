@@ -1918,10 +1918,9 @@ public sealed class ScenePropTrack
         int now = (int)Math.Floor(tick);
 
         // The same targets `At` samples at, per engine variable (B860), the cycle's under the view's reset (B878, B879).
-        HistoryAnchor? anchor = CycleAnchor(tick, setup);
         double target = TargetFor(_simulation, tick, schedule, OriginVariable);
         double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
-        double animationTarget = CycleTargetFor(tick, schedule, anchor, out _);
+        double animationTarget = CycleTargetFor(tick, schedule, setup, known: null, out _);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
@@ -1953,7 +1952,7 @@ public sealed class ScenePropTrack
         bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && Settled(_simulation, target, now, OriginVariable)
             && Settled(_simulation, anglesTarget, now, AnglesVariable)
-            && (anchor is { } reset
+            && (CycleAnchor(tick, setup) is { } reset
                 ? _animation.BracketAnchored(animationTarget, now, reset, CycleVariable.First, CycleVariable.Count)
                     is not { NoMoreChanges: false }
                 : Settled(_animation, animationTarget, now, CycleVariable))
@@ -2615,19 +2614,23 @@ public sealed class ScenePropTrack
     /// <summary>The cycle's target, read off the engine's list when a view's reset is in force and a rise is in reach (B879).</summary>
     /// <param name="tick">The tick asked for.</param>
     /// <param name="schedule">The delay schedule the frame interpolates under.</param>
-    /// <param name="anchor">The view's unseen reset, or null.</param>
+    /// <param name="setup">What the view last knew of this track's setup, or null.</param>
+    /// <param name="known">The view's unseen reset when the caller has it already, else null to find it here.</param>
     /// <param name="floor">As <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/>.</param>
     /// <returns>The target.</returns>
     /// <remarks>
     /// **The rise's held target and pruned floor are the engine list's** (B879): after an unseen `Reset()` the engine's
     /// variable holds the reset's three entries and the later latches, and both its re-arm (`NoteChanged` against the
     /// head, `interpolatedvar.h:636`) and its prune (`:1057`, `:667`) read that list, not the one the stored history kept.
-    /// The plain target is that list's too when no rise is in reach, so the copy is built only then.
+    /// The plain target is that list's too when no rise is in reach, so the reset is looked for and the copy built only
+    /// then (review 2: `Motion` runs per track per frame).
     /// </remarks>
-    private double CycleTargetFor(double tick, InterpolationSchedule schedule, HistoryAnchor? anchor, out int? floor)
+    private double CycleTargetFor(
+        double tick, InterpolationSchedule schedule, BoneSetup? setup, HistoryAnchor? known, out int? floor)
     {
-        if (anchor is { } reset && schedule.LastRiseAtOrBefore(tick) is not null &&
+        if (setup is not null && schedule.LastRiseAtOrBefore(tick) is not null &&
             tick - schedule.TicksAt(tick) < schedule.MaxTargetBefore(tick) &&
+            (known ?? CycleAnchor(tick, setup)) is { } reset &&
             _animation.AnchoredCopy(reset, (int)Math.Floor(tick)) is { } engines)
         {
             return TargetFor(engines, tick, schedule, CycleVariable, out floor);
@@ -2824,7 +2827,7 @@ public sealed class ScenePropTrack
         // The moment being drawn, one interpolation window behind the moment being asked for, per engine variable (B860).
         double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
         double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
-        double animationTarget = CycleTargetFor(tick, schedule, anchor, out int? animationFloor);
+        double animationTarget = CycleTargetFor(tick, schedule, setup, anchor, out int? animationFloor);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor);
 
         if (FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget))

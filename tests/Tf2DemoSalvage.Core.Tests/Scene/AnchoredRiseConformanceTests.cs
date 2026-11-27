@@ -88,7 +88,18 @@ public sealed class AnchoredRiseConformanceTests
         track.Add(31, new ScenePose { Cycle = 0.20f, NewSequenceParity = 1 }, appliedAt: 31, animationAppliedAt: 31);
 
         CycleAt(track, 55, new BoneSetup(30, 1, 30)).ShouldBe(0.20f);
-        CycleAt(track, 55, null).ShouldBe(0.20f, "the control: no view");
+    }
+
+    /// <summary>
+    /// **A kept reset after the rise** (B879 review 2, Sonnet): parity starts at 52, after the rise at 50; the view kept the
+    /// reset at 55. The engine's list is the reset at 55 (0.55) and any latch after it; at 60 the target, 26, is below the
+    /// reset, which it holds — whether or not latches follow (to 60, or none after 55).
+    /// </summary>
+    [Test]
+    public void At_AKeptResetAfterTheRise_HoldsTheReset()
+    {
+        CycleAt(Cycling(last: 60, startsAt: 52), 60, new BoneSetup(55, 1, 55)).ShouldBe(0.55f);
+        CycleAt(Cycling(last: 55, startsAt: 52), 60, new BoneSetup(55, 1, 55)).ShouldBe(0.55f, "no latch after the reset");
     }
 
     /// <summary>

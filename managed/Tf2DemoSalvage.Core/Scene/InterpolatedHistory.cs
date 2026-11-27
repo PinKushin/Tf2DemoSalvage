@@ -775,6 +775,16 @@ public sealed class InterpolatedHistory
             return null;
         }
 
+        // **A reset the stored history ran itself, at the anchor's tick with the anchor's seed, IS the engine's list** (B879
+        // review 2, Fable): the timeline stores the parity change that a view kept as its anchor, so for an ordinary seen
+        // restart the copy would rebuild the generation already held — every latch since, on every sample in a rise.
+        int start = _generationStarts[available];
+
+        if (_received[start] == anchor.Time && SameBits(ValuesAt(start), anchor.Values.Span))
+        {
+            return null;
+        }
+
         InterpolatedHistory copy = new(_width, _storesPrefix);
         _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
         copy.Reset(anchor.Time, anchor.Values.Span);

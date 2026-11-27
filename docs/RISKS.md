@@ -47453,6 +47453,25 @@ Sabotage: the copy refused (stored history used) reddened exactly the three revi
 controls are the stored history's own reading, not an engine client that saw every update (a hand-built track stores no
 reset of its own). *Not verified by looking.*
 
+Review 2 (Codex, Fable, Sonnet, the cavecrew reviewer): no correctness break. Sonnet checked `At` with a bone setup
+against an independent brute-force model of the engine's cycle list (updates, flush, prune, reset on the view's stale
+parity, the re-arm against the head, settle; one and two rises; animation time behind and ahead) — 55,472 exact
+comparisons, 0 mismatches, where the copy disabled gave 7 in the first 17,000. Codex's three points do not hold on
+reading: latches received at the anchor's own tick precede that update's `Reset()` and are cleared by it, so the copy
+starts after the seed correctly; an anchor's seed is never past `available`, which the guard checks before indexing;
+and the gate is the exact negation of `TargetFor`'s early return. Changed: `Motion` looks for the view's reset only while
+a rise is in reach (it runs per track per frame), and the copy is skipped where the stored history's own reset is the
+anchor — same tick, same seed — which is the ordinary seen restart, so a kept anchor no longer rebuilds every latch since
+it. Added: a kept reset after the rise holds the reset (0.55, with and without latches after it). Removed: a control
+that could not fail. **`Motion` is not pinned by a test of its own**: on the fixtures here it reports the track
+changing with or without a view — B860's held target sits on an entry whose spline neighbour differs, so `Settled`
+answers no either way — so its `Changing` cannot discriminate; it takes its cycle target from the same
+`CycleTargetFor` the `At` tests pin. Recorded, not changed: the copy's first entry is a generation start, which
+`LatestChange` counts as a change where the engine's `Reset()` arms nothing — every stretch where the two disagree holds
+the one seed value, so no drawn value differs (Fable, the cavecrew reviewer); `_anchorValues` is one buffer per track,
+safe because the setup-taking `At` and `Motion` run under the timeline's `_sampling` lock (Sonnet). *Not verified by
+looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls
