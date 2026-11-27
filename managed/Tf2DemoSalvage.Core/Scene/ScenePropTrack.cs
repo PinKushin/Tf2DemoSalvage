@@ -1330,7 +1330,9 @@ public sealed class ScenePropTrack
         /// <param name="live">The value.</param>
         public void Wrote(int at, ReadOnlySpan<float> live)
         {
-            if (live.SequenceEqual(_last))
+            // Bits, not floats (review 3): a −0 written over a +0 is a different value to the engine's `memcpy`ed live value,
+            // and `SequenceEqual` on floats called them equal and dropped it.
+            if (MemoryMarshal.AsBytes(live).SequenceEqual(MemoryMarshal.AsBytes(_last.AsSpan())))
             {
                 return;
             }
@@ -3003,17 +3005,17 @@ public sealed class ScenePropTrack
         Collect(_poseParameters, _poseWrites, WholeVariable);
         Collect(_controllers, _controllerWrites, WholeVariable);
 
-        foreach (List<LayerLife>? lives in _layerLives)
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
         {
-            for (int index = 0; lives is not null && index < lives.Count; index++)
+            for (int index = 0; _layerLives[element] is { } lives && index < lives.Count; index++)
             {
-                Collect(lives[index].History, lives[index].Writes, WholeVariable);
+                Collect(lives[index].History, lives[index].Writes, LayerVariable, lives[index], element);
             }
         }
 
         return carries;
 
-        void Collect(InterpolatedHistory history, LiveValue writes, HistoryVariable variable)
+        void Collect(InterpolatedHistory history, LiveValue writes, HistoryVariable variable, LayerLife? layer = null, int element = -1)
         {
             if (writes.ArmedBy(cut) is not { } armed)
             {
@@ -3021,7 +3023,9 @@ public sealed class ScenePropTrack
             }
 
             int? effective = EffectiveArm(writes, armed, cut, Interpolation);
-            int? settled = effective is { } from ? SettleFrame(history, from, cut, Interpolation, variable) : null;
+            int? settled = effective is { } from
+                ? SettleFrameOf(history, variable, layer, element, from, cut, Interpolation)
+                : null;
 
             carries.Add(new SettleCarry(history, writes, variable, armed, effective, settled));
         }
@@ -4751,15 +4755,15 @@ public sealed class ScenePropTrack
             (!removed && _declaredControllers is not 0 && Unsettled(_controllers, _controllerWrites, WholeVariable)) ||
             LayersUnsettled();
 
-        bool Unsettled(InterpolatedHistory history, LiveValue writes, HistoryVariable variable) =>
+        bool Unsettled(InterpolatedHistory history, LiveValue writes, HistoryVariable variable, LayerLife? layer = null, int element = -1) =>
             writes.ArmedBy(frame) is { } armed && EffectiveArm(writes, armed, frame, schedule) is { } from &&
-            SettleFrame(history, from, frame, schedule, variable) is null;
+            SettleFrameOf(history, variable, layer, element, from, frame, schedule) is null;
 
         bool LayersUnsettled()
         {
             for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
             {
-                if (LifeAt(element, frame) is { } life && Unsettled(life.History, life.Writes, WholeVariable))
+                if (LifeAt(element, frame) is { } life && Unsettled(life.History, life.Writes, WholeVariable, life, element))
                 {
                     return true;
                 }
@@ -5065,11 +5069,14 @@ public sealed class ScenePropTrack
     /// (`RemoveBaseAnimatingInterpolatedVars`, <c>c_baseanimating.cpp:898-912</c>): the live value draws, from the update
     /// that made it predictable (<see cref="SetPredictable"/>). The layers stay in the map.
     /// </remarks>
-    /// <param name="removable">Whether the variable is one prediction removes from the var map (not a layer).</param>
+    /// <param name="layer">A layer element's watcher, which prediction leaves in the map and settles by its own rule; else null.</param>
+    /// <param name="element">The layer element.</param>
     private int? LiveDrawn(
         InterpolatedHistory history, LiveValue writes, Bracketing? pair, int now, InterpolationSchedule schedule, HistoryVariable variable,
-        bool removable = true)
+        LayerLife? layer = null, int element = -1)
     {
+        bool removable = layer is null;
+
         // A latch's value is its history entry; before a trim's cut that entry may be gone, and nothing asked there is drawn.
         if (NewestUpdateAtOrBefore(now) is not { } update || !writes.NotedBy(update) ||
             (writes.LiveAt(update) is null && history.NewestReceivedBy(update) < 0))
@@ -5085,7 +5092,9 @@ public sealed class ScenePropTrack
             return update;
         }
 
-        return SettleFrame(history, from, now, schedule, variable) is { } settled && update > settled ? update : null;
+        return SettleFrameOf(history, variable, layer, element, from, now, schedule) is { } settled && update > settled
+            ? update
+            : null;
     }
 
     /// <summary>The live value an update left: its stored write, or a latch's entry — the history's newest by then (review 3).</summary>
@@ -5185,6 +5194,7 @@ public sealed class ScenePropTrack
         // **One allocation, the answer** (review 1): the elements are assembled on the stack.
         Span<SceneAnimationLayer> drawn = stackalloc SceneAnimationLayer[SceneAnimationLayers.MaximumOverlays];
         bool changed = false;
+        bool allLive = true;
         int now = (int)Math.Floor(tick);
 
         for (int element = 0; element < count; element++)
@@ -5196,9 +5206,11 @@ public sealed class ScenePropTrack
                 continue;
             }
 
-            SceneAnimationLayer value = LayerAt(life, element, tick, schedule, stated[element], setup);
+            SceneAnimationLayer value = LayerAt(life, element, tick, schedule, stated[element], setup, out bool live);
 
-            if (value != stated[element])
+            allLive &= live;
+
+            if (!SameLayerBits(value, stated[element]))
             {
                 drawn[element] = value;
                 changed = true;
@@ -5210,9 +5222,16 @@ public sealed class ScenePropTrack
             return from.Layers;
         }
 
-        // **The last answer, while the elements are the same** (review 2): a settled entity drawing live values asks the
-        // same elements every frame, and accumulating them allocated a list each time. Swapped as one reference.
-        if (_drawnLayers is { } last && drawn[..count].SequenceEqual(last.Elements))
+        // **The last answer, while the elements are the same bits** (reviews 2-3): a settled entity drawing live values asks
+        // the same elements every frame, and accumulating them allocated a list each time. **Kept only when every element
+        // drew live** (review 3): an interpolating element changes every frame, so a kept answer would never be hit and its
+        // copy is paid on every miss. Compared bitwise, the `memcmp` sense (a −0 is not a +0). Swapped as one reference.
+        if (!allLive)
+        {
+            return SceneAnimationLayers.AccumulatedOnStack(drawn[..count]);
+        }
+
+        if (_drawnLayers is { } last && SameLayerBits(drawn[..count], last.Elements))
         {
             return last.Answer;
         }
@@ -5223,6 +5242,32 @@ public sealed class ScenePropTrack
 
         return answer;
     }
+
+    /// <summary>Whether two element lists hold the same bits (review 3): the floats compared as integers.</summary>
+    private static bool SameLayerBits(ReadOnlySpan<SceneAnimationLayer> first, SceneAnimationLayer[] second)
+    {
+        if (first.Length != second.Length)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < first.Length; index++)
+        {
+            if (!SameLayerBits(first[index], second[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether two layers hold the same bits: the floats compared as integers (review 3).</summary>
+    private static bool SameLayerBits(in SceneAnimationLayer a, in SceneAnimationLayer b) =>
+        a.Order == b.Order && a.Sequence == b.Sequence && a.Element == b.Element &&
+        BitConverter.SingleToInt32Bits(a.Cycle) == BitConverter.SingleToInt32Bits(b.Cycle) &&
+        BitConverter.SingleToInt32Bits(a.Weight) == BitConverter.SingleToInt32Bits(b.Weight) &&
+        BitConverter.SingleToInt32Bits(a.PrevCycle) == BitConverter.SingleToInt32Bits(b.PrevCycle);
 
     /// <summary>The layers <see cref="LayersAt"/> last assembled, and the elements they came from (review 2).</summary>
     private DrawnLayers? _drawnLayers;
@@ -5245,7 +5290,8 @@ public sealed class ScenePropTrack
     /// sample — looping if the flag says so.
     /// </remarks>
     private SceneAnimationLayer LayerAt(
-        LayerLife life, int element, double tick, InterpolationSchedule schedule, SceneAnimationLayer stated, BoneSetup? setup)
+        LayerLife life, int element, double tick, InterpolationSchedule schedule, SceneAnimationLayer stated, BoneSetup? setup,
+        out bool drawnLive)
     {
         InterpolatedHistory history = life.History;
         double target = TargetFor(history, tick, schedule, WholeVariable, out int? floor);
@@ -5254,9 +5300,13 @@ public sealed class ScenePropTrack
 
         // An empty history writes nothing (`if (!GetInterpolationInfo( … )) return`, `interpolatedvar.h:973-974`), and a
         // settled one stops writing: the live value draws (reviews 1-2).
-        if (LiveDrawn(history, life.Writes, bracket, now, schedule, WholeVariable, removable: false) is { } update)
+        drawnLive = false;
+
+        if (LiveDrawn(history, life.Writes, bracket, now, schedule, WholeVariable, life, element) is { } update)
         {
             ReadOnlySpan<float> live = LiveValues(history, life.Writes, update);
+
+            drawnLive = true;
 
             return Layer(live, live[LayerCycle], live[LayerWeight], element);
         }
@@ -5607,41 +5657,77 @@ public sealed class ScenePropTrack
     /// </remarks>
     private bool LayersSettled(double tick, InterpolationSchedule schedule, int now, BoneSetup? setup)
     {
-        Span<float> older = stackalloc float[LayerComponents];
-        Span<float> oldest = stackalloc float[LayerComponents];
-
         for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
         {
-            if (LifeAt(element, now) is not { } life)
-            {
-                continue;
-            }
-
-            InterpolatedHistory history = life.History;
-            double target = TargetFor(history, tick, schedule, WholeVariable, out int? floor);
-
-            if (history.Bracket(target, now) is not { NoMoreChanges: false } pair)
-            {
-                continue;
-            }
-
-            // Not the head, or a single entry still ahead of the target: time is rising toward a change.
-            if (pair.Older == pair.Newer || !history.IsHead(pair.Newer, now))
-            {
-                return false;
-            }
-
-            bool hasOldest = Guarded(life, element, pair, floor, tick, schedule, setup, guardRunsNow: false, older, oldest, out _);
-            ReadOnlySpan<float> newer = history.ValuesAt(pair.Newer);
-            bool spline = hasOldest && history.ChangeTimeAt(pair.Older) > history.ChangeTimeAt(pair.Oldest);
-
-            if (!SameBits(newer, older) || (spline && !SameBits(newer, oldest)))
+            if (LifeAt(element, now) is { } life && !LayerSettles(life, element, tick, now, schedule, setup))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether one element's `Interpolate` finds no more changes at a moment: the one rule, for `Motion` and for the walk
+    /// that finds the frame a layer settled (review 3, item 3).
+    /// </summary>
+    /// <remarks>
+    /// **`COMPARE_HISTORY` on the entries the guards left** (<c>interpolatedvar.h:862-870</c>): the newer entry must be the
+    /// head and equal the older — and the third sample under a spline — as `CheckForLayerChanges` rewrote them, not as
+    /// stored. Nothing to bracket counts as settled, as <see cref="Settled"/> has it.
+    /// </remarks>
+    private bool LayerSettles(LayerLife life, int element, double tick, int now, InterpolationSchedule schedule, BoneSetup? setup)
+    {
+        InterpolatedHistory history = life.History;
+        double target = TargetFor(history, tick, schedule, WholeVariable, out int? floor);
+
+        if (history.Bracket(target, now) is not { NoMoreChanges: false } pair)
+        {
+            return true;
+        }
+
+        // Not the head, or a single entry still ahead of the target: time is rising toward a change.
+        if (pair.Older == pair.Newer || !history.IsHead(pair.Newer, now))
+        {
+            return false;
+        }
+
+        Span<float> older = stackalloc float[LayerComponents];
+        Span<float> oldest = stackalloc float[LayerComponents];
+        bool hasOldest = Guarded(life, element, pair, floor, tick, schedule, setup, guardRunsNow: false, older, oldest, out _);
+        ReadOnlySpan<float> newer = history.ValuesAt(pair.Newer);
+        bool spline = hasOldest && history.ChangeTimeAt(pair.Older) > history.ChangeTimeAt(pair.Oldest);
+
+        return SameBits(newer, older) && (!spline || SameBits(newer, oldest));
+    }
+
+    /// <summary>The memo key of a layer element's settle walk, apart from the stored-entry rule's (review 3, item 3).</summary>
+    private static readonly HistoryVariable LayerVariable = new(-2, -1);
+
+    /// <summary>
+    /// The first frame from an arming through <paramref name="last"/> that settled a variable — a layer element by
+    /// <see cref="LayerSettles"/>, every other by its stored entries — memoized on its history.
+    /// </summary>
+    private int? SettleFrameOf(
+        InterpolatedHistory history, HistoryVariable variable, LayerLife? layer, int element, int changed, int last,
+        InterpolationSchedule schedule)
+    {
+        if (layer is null)
+        {
+            return SettleFrame(history, changed, last, schedule, variable);
+        }
+
+        // Each frame at its own frame start, with no view: every frame sets the bones up (B887).
+        return history.SettleFrame(
+            schedule,
+            LayerVariable.First,
+            LayerVariable.Count,
+            changed,
+            last,
+            (Track: this, Life: layer, Element: element, Schedule: schedule),
+            static (frame, state) => state.Track.LayerSettles(
+                state.Life, state.Element, frame, frame, state.Schedule.AsOf(UnannouncedRead(frame)), setup: null));
     }
 
     /// <summary>`memcmp` of two entries (`COMPARE_HISTORY`, <c>interpolatedvar.h:865</c>).</summary>

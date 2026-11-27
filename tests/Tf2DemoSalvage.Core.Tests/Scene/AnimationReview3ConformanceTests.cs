@@ -202,6 +202,58 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
+    /// **A layer settles by the entries the guard rewrote** (item 3, the cavecrew reviewer): sequence 5 @0 and 7 @10, each
+    /// cycle 0.5, prev cycle 0.5, weight 1. The frame at 10 brackets the pair; its bone setup runs `CheckForLayerChanges`,
+    /// making the older entry sequence 7, cycle 0.5 (the newer's prev cycle) and weight 1 — the newer exactly. So the frame
+    /// at 11 finds no more changes (`COMPARE_HISTORY`, <c>interpolatedvar.h:862-870</c>), and a cycle of 0.8 written at 12
+    /// without a new time draws. Settling on the stored entries waits for the target to reach 10, at 18, and drew 0.5.
+    /// </summary>
+    [Test]
+    public void At_ALayerTheGuardMadeEqual_DrawsAWriteAfterItSettled()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer five = new(0, 5, 0.5f, 1f, Element: 0, PrevCycle: 0.5f);
+
+        track.Add(0, Layered(five));
+        track.Add(10, Layered(five with { Sequence = 7 }) with { X = 1f });
+        track.Add(
+            12, Layered(five with { Sequence = 7, Cycle = 0.8f }) with { X = 2f }, 12, 10, 10,
+            new AnimationSent(0, UInt128.One << 1) { AnimationTime = true }, predictable: false);
+
+        track.At(12d)!.Value.Layers.ShouldHaveSingleItem().Cycle.ShouldBe(0.8f);
+    }
+
+    /// <summary>
+    /// **A settled layered prop's answer is reused while its elements hold the same bits** (item 10): two frames drawing
+    /// one live update share one list. A later update writing the weight as −0 where it was +0 — equal as floats, not as
+    /// bits — gets a new answer carrying the −0, as the engine's `memcmp` would tell the two apart.
+    /// </summary>
+    [Test]
+    public void At_ASettledLayeredProp_ReusesItsAnswerOnlyForTheSameBits()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer layer = new(0, 3, 0.2f, 0.5f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3) { AnimationTime = true };
+
+        track.Add(0, Layered(layer));
+        track.Add(10, Layered(layer with { Weight = 0f }) with { X = 1f }, 10, 0, 0, weight, predictable: false);
+        // 20 carries nothing while its state says 0.9: the restore leaves the creation's 0.5 live, unlike what is stated, so
+        // the drawn list is assembled — and kept for the next frame drawing the same update.
+        track.Add(20, Layered(layer with { Weight = 0.9f }) with { X = 1.5f }, 20, 0, 0, default, predictable: false);
+        track.Add(30, Layered(layer with { Weight = -0f }) with { X = 2f }, 30, 0, 0, weight, predictable: false);
+
+        BitConverter.SingleToInt32Bits(track.At(12d)!.Value.Layers.ShouldHaveSingleItem().Weight).ShouldBe(0);
+
+        IReadOnlyList<SceneAnimationLayer> first = track.At(21d)!.Value.Layers;
+        IReadOnlyList<SceneAnimationLayer> second = track.At(22d)!.Value.Layers;
+        float negative = track.At(31d)!.Value.Layers.ShouldHaveSingleItem().Weight;
+
+        first.ShouldHaveSingleItem().Weight.ShouldBe(0.5f);
+        second.ShouldBeSameAs(first);
+        BitConverter.SingleToInt32Bits(negative).ShouldBe(BitConverter.SingleToInt32Bits(-0f));
+    }
+
+    /// <summary>
     /// **A resize arms; only a listing interpolates** (item 7, Fable): element 0 settled, drawing 10's live 0.8. At 20 the
     /// vector grows, re-arming it (`AddVar`, <c>c_baseentity.cpp:6404</c>). If the update also moves the entity, its
     /// simulation latch lists it (<c>:2832-2835</c>) and the reset's 0.4 is interpolated again; if it neither moves nor
