@@ -47335,7 +47335,9 @@ items that ARE on the wire, and one the viewer can answer:
   later frames' per packet, and the view picks by the tick its frame had read through. What stays here is unchanged in
   kind: a frame rate below the tick rate, or a skip, folds several packets into one frame whose single computation the
   build cannot reproduce (it keeps the first packet's receiving record and the last's later record at a repeated tick).
-- **Pose histories and the cvar** (item 6): see B873 review 7, item 6, for the target set's measured pose parameters.
+- **Pose histories and the cvar** (item 6): closed by measurement — every model a vision choice swaps in has the same
+  pose parameters as the one it replaces (B873 review 7, *measured*, 23 pairs), so the draw-time `OnNewModel` would not
+  resize any history.
 - **The view-time `UpdateModelIndex`** of `FlushAllPlayerVisibilityState` / `ForceTempForceDraw` (`viewrender.cpp:3282`,
   `:3298`) stays here, out of B873's scope (Sonnet, review 7).
 
@@ -48346,6 +48348,21 @@ S1. **A re-entry keeps the client's `m_iState`** unless it receives the field (i
    and model stand (`ValidatedProps`). S6. `GetBool` goes through a float (`convar.cpp:792`, `:802`). S7. Gullywash
    covered, floors set. **Out of scope, B882**: the view-time `UpdateModelIndex` of `FlushAllPlayerVisibilityState` /
    `ForceTempForceDraw` (`viewrender.cpp:3282`, `:3298`).
+
+**Measured** (2026-11-27, this head's Release probe; under `run-exclusive.ps1 -Shared` — the exclusive slot stayed busy
+for over an hour behind other agents' shared runs, so the timings below share the machine and carry its load):
+- Item 4, `vision-choices`, *measured*: positive control 1 in every column (Pyro, Halloween, Rome, per-draw translation,
+  update translation, parachute). z1800: 3,592 tracks, 48 with a choice, a different model under Pyro 48, Halloween 24,
+  Rome 0, translations 0 and 0, parachutes 0; provisions 725. Gullywash: 5,054 tracks, 245, 245, 107, 0, 0, 0, 0;
+  provisions 325. The same counts as review 6's, now through the scene's own `Resolve` against the wire fallback — on
+  these recordings every stamp with a choice had its wire model as its validated model at the update.
+- Item 6, `vision-poses`, *measured*: all 23 source → target pairs (the nine pickup overrides, the eight MvM tank and
+  carrier overrides, the five translation rows, the B.A.S.E. Jumper's two packs) have identical pose-parameter lists —
+  0 or the tank's 1, loop flags equal; control `heavy.mdl` 6. **No history needs to follow the drawn model**; closed.
+- Item 9, decode with the install's facts (`map-fetch-cost`), base `e1f645d07` against this head, alternating, three
+  reps, CPU load per run 2-90%: z1800 base 48.23, 41.98, 39.56 s, head 48.23, 36.41, 51.05 s; gullywash base 161.76,
+  167.65, 154.25 s, head 142.80, 206.53, 151.80 s. **Nothing resolvable above the noise** (±25% between reps of one
+  build), so `VisionOf`'s per-update lookups were left as they are; a quiet-machine re-measure is the follow-up.
 
 Tested by the tests named above. **Sabotaged, each by an exact inverse edit and restored** (analyzers off for the
 sabotage builds only): the weapon's used flags ignored; `At` always the later record; the float step dropped; the wire
