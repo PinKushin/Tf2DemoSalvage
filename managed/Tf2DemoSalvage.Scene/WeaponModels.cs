@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Scene;
 /// held weapons never send <c>m_iItemDefinitionIndex</c> at all, so the weapon's own class is used
 /// to find the stock item instead. Together they answered for 56 of 56.
 /// </remarks>
-public sealed partial class WeaponModels
+public sealed partial class WeaponModels : IWeaponModelFacts
 {
     private readonly Func<string, byte[]?> _read;
     private readonly ILogger _render;
@@ -146,10 +146,13 @@ public sealed partial class WeaponModels
     /// valid type; `C_TFWeaponSapper` skips it (`:456-460`). **Otherwise `CTFWeaponBase::GetWorldModel`** (tf_weaponbase.cpp:
     /// 681-701): a valid item's `GetWorldDisplayModel()`, else `GetPlayerDisplayModel( iClass, iTeam )` — the team and the
     /// item's style decide a styled item's model (econ_item_view.cpp:924-970) — NULL included, which the script never
-    /// replaces; an invalid item — none stated, or one this install's schema does not define — reaches the script's
-    /// `playermodel`.
+    /// replaces; an invalid item reaches the script's `playermodel`.
+    ///
+    /// **Valid is `m_bInitialized`** (`CEconItemView::IsValid()`, econ_item_view.h:217, networked :189/:202 — B873 review 3,
+    /// item 4), not "this install defines it": a valid item the schema lacks has no static data, so `GetWorldDisplayModel()`
+    /// and `GetPlayerDisplayModel()` both return NULL (econ_item_view.cpp:1034-1041, :925-927) and the model is NULL, -1.
     /// </remarks>
-    public WeaponModelAnswer? WorldModel(WeaponModelQuestion question)
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question)
     {
         ArgumentNullException.ThrowIfNull(question);
 
@@ -167,13 +170,18 @@ public sealed partial class WeaponModels
             return ObjectModels(built) is { } objects ? new WeaponModelAnswer(objects.PlayerModel, FromScript: false) : null;
         }
 
-        if (Schema() is not { } schema)
+        if (question.ItemValid)
         {
-            return null;
-        }
+            if (Schema() is not { } schema)
+            {
+                return null;
+            }
 
-        if (question.Item is { } item && schema.HasDefinition(item))
-        {
+            if (question.Item is not { } item || !schema.HasDefinition(item))
+            {
+                return new WeaponModelAnswer(null, FromScript: false);
+            }
+
             int? style = TfItemView.From(
                 new SceneItem(0, question.WeaponClass, item, question.Attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
 
@@ -194,22 +202,116 @@ public sealed partial class WeaponModels
     }
 
     /// <summary>
-    /// What `C_TFWeaponBuilder::PostDataUpdate` sets `m_iViewModelIndex` to at creation (c_tf_weapon_builder.cpp:175-190):
-    /// `GetViewModel( 0 )`, the object's `Viewmodel` for a player-owned builder of a valid type without `UseItemInfo`
-    /// (`:385-401`); every other branch is the base's, which the server indexed already (B873 review 2).
+    /// `GetViewModel( 0 )` of a builder or a sapper at its creation, which `C_TFWeaponBuilder::PostDataUpdate` indexes into
+    /// `m_iViewModelIndex` (c_tf_weapon_builder.cpp:175-190, B873 reviews 2-3).
     /// </summary>
     /// <param name="question">The weapon and its owner at creation.</param>
-    /// <returns>The path, or null when the wire's index stands.</returns>
+    /// <returns>The name; null when the install cannot say, or for any other class.</returns>
+    /// <remarks>
+    /// `C_TFWeaponBuilder::GetViewModel` (`:385-401`): no player owner → `CTFWeaponBase::GetViewModel`; a valid object type
+    /// → its `UseItemInfo` ? `CTFWeaponBase::GetViewModel` : its `Viewmodel`; an invalid type → `CTFWeaponBase::GetViewModel`.
+    /// `C_TFWeaponSapper::GetViewModel` (`:447-451`) is always `CTFWeaponBase::GetViewModel`.
+    /// </remarks>
     public string? CreatedViewModel(WeaponModelQuestion question)
     {
         ArgumentNullException.ThrowIfNull(question);
 
-        return string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal)
-            && BuiltObject(question) is { } built
-            && ObjectModels(built) is { UseItemInfo: false, ViewModel: { Length: > 0 } viewModel }
-                ? viewModel
-                : null;
+        if (string.Equals(question.WeaponClass, SapperClass, StringComparison.Ordinal))
+        {
+            return BaseViewModel(question);
+        }
+
+        if (!string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (BuiltObject(question) is not { } built)
+        {
+            return BaseViewModel(question);
+        }
+
+        return ObjectModels(built) switch
+        {
+            null => null,
+            { UseItemInfo: true } => BaseViewModel(question),
+            { } objects => objects.ViewModel,
+        };
     }
+
+    /// <summary>
+    /// `CTFWeaponBase::GetViewModel( 0 )` (tf_weaponbase.cpp:649-676): with a player owner and a valid item that attaches to
+    /// hands, the class's hand model — the Gunslinger's arms when `wrench_builds_minisentry` hooks nonzero on him; else the
+    /// script's `viewmodel`, which is also `CBaseCombatWeapon::GetViewModel()` for no player owner.
+    /// </summary>
+    private string? BaseViewModel(WeaponModelQuestion question)
+    {
+        if (question.OwnerClass is { } playerClass && question.ItemValid && question.Item is { } item
+            && Schema() is { } schema && schema.HasDefinition(item) && schema.AttachesToHands(item))
+        {
+            // `CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` into an int: the float, truncated.
+            int handIndex = (int)AttributeHook(MiniSentryAttribute, 0f, question.OwnerSources ?? []);
+
+            return handIndex == 0 ? Hands?.Invoke(playerClass) : GunslingerArms;
+        }
+
+        lock (_scriptsLock)
+        {
+            return question.WeaponClass is { } weaponClass ? Scripts.ScriptViewModel(weaponClass, question.OwnerClass) : null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public string? TauntProp(int tauntItem, int playerClass) => Schema()?.TauntProp(tauntItem, playerClass);
+
+    /// <inheritdoc/>
+    /// <remarks>Each item's list is `IterateAttributes` (<see cref="EconAttributes.Iterate"/>), as <see cref="AttributeHooks"/> walks it.</remarks>
+    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+
+        if (Schema() is not { } schema)
+        {
+            return value;
+        }
+
+        foreach (AttributeSource source in sources)
+        {
+            if (source.Own is { } own)
+            {
+                value = schema.Apply(own, attributeClass, value);
+                continue;
+            }
+
+            IReadOnlyList<EconAttributeValue> definitionAttributes =
+                source.Item is { } definition ? schema.DefinitionAttributesFor(definition) : [];
+
+            value = schema.Apply(
+                EconAttributes.Iterate(
+                    source.Wire?.Local ?? [],
+                    source.Wire?.NetworkedForDemos ?? [],
+                    source.Wire?.HasValidItemId ?? false,
+                    definitionAttributes),
+                attributeClass,
+                value);
+        }
+
+        return value;
+    }
+
+    /// <inheritdoc/>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        TfHolidays.IsHalloweenOrFullMoonActive(serverConVar, mapHolidayType, TfHolidays.WatcherClock);
+
+    /// <summary>A class's first-person hands (`GetHandModelName( 0 )`), from its class script; null without one.</summary>
+    public Func<int, string?>? Hands { get; init; }
+
+    /// <summary>`g_HACK_GunslingerEngineerArmsOverride` (tf_playerclass_shared.cpp:159), forward-slashed as the precache holds names.</summary>
+    private const string GunslingerArms = "models/weapons/c_models/c_engineer_gunslinger.mdl";
+
+    private const string MiniSentryAttribute = "wrench_builds_minisentry";
+
+    private const string SapperClass = "CTFWeaponSapper";
 
     /// <summary>A builder's object, when `GetPlayerOwner()` is a player and `m_iObjectType != BUILDER_INVALID_OBJECT`.</summary>
     private static int? BuiltObject(WeaponModelQuestion question) =>

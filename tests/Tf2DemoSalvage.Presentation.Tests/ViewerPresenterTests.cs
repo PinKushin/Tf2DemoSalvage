@@ -326,17 +326,122 @@ public sealed class ViewerPresenterTests
             new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
             downloader: static () => throw new ArgumentException("no download in tests"));
 
+        // **Posted, as the window's thread would run it** (review 3, item 13): a context that runs each post where it is
+        // posted keeps the order observable here, as the window's one message queue keeps it in the viewer.
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throwOnFirstPost: false));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("fetched")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+
+                List<string> reports = [.. view.Names.Where(name => name.StartsWith("Report: ", StringComparison.Ordinal))];
+
+                reports.Take(2).ShouldBe(["Report: " + FakeLoadView.Decoding, "Report: " + ViewerPresenter.LoadingFetch]);
+                reports.Skip(2).ShouldNotContain("Report: " + ViewerPresenter.LoadingFetch, "reported once, before the decode");
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **A fetch report that cannot be posted ends nothing** (review 3, item 13): a closing window's queue throws
+    /// `InvalidOperationException` or `ObjectDisposedException`, which the map's task does not catch, so a report thrown
+    /// through it failed the whole load. Now it is logged and dropped, and the load carries on — never marshalled with
+    /// `Invoke` from the pool thread, which threw for a closing form and ran inline against a form with no handle. The
+    /// control posts normally and reports the fetch.
+    /// </remarks>
+    /// <param name="throws">Whether the first post — the fetch report — throws.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LoadDemoAsync_AFetchReportThatCannotBePosted_StillLoads(bool throws)
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throws));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("closing")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+                view.Names.Contains("Report: " + ViewerPresenter.LoadingFetch).ShouldBe(!throws);
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **The synchronous load reads the installed map's pakfile too** (B873 review 2, item 12; review 3, item 12): its decode
+    /// is handed `ModelFactsAt( installed map )`, not the install's own facts. Seen through the facts the demo was read
+    /// with: a map packing a model gives facts of its own; the control, a map packing nothing, is the install's.
+    /// </remarks>
+    /// <param name="packs">Whether the installed map packs a model.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LoadDemo_AnInstalledMapThatPacksAModel_DecodesWithTheMapsFacts(bool packs)
+    {
+        File.WriteAllBytes(
+            Path.Combine(_folder, "maps", Map + ".bsp"),
+            SyntheticBsp.Build(packs ? new Dictionary<int, byte[]> { [40] = Packing("models/packed.mdl") } : []));
+
+        (ViewerPresenter loader, _, _) = Loader();
+
         using (loader)
         {
-            DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("fetched")).ConfigureAwait(false);
+            loader.LoadDemo(WriteDemo("packed")).Loaded.ShouldBeTrue();
 
-            result.Loaded.ShouldBeTrue(result.Message);
+            bool installs = ReferenceEquals(loader.DecodedWith.ShouldNotBeNull(), loader.Game.ShouldNotBeNull().ModelFacts);
 
-            List<string> reports = [.. view.Names.Where(name => name.StartsWith("Report: ", StringComparison.Ordinal))];
-
-            reports.Take(2).ShouldBe(["Report: " + FakeLoadView.Decoding, "Report: " + ViewerPresenter.LoadingFetch]);
-            reports.Skip(2).ShouldNotContain("Report: " + ViewerPresenter.LoadingFetch, "reported once, before the decode");
+            installs.ShouldBe(!packs);
         }
+    }
+
+    /// <summary>A zip storing one file, as a BSP's pakfile lump holds it.</summary>
+    private static byte[] Packing(string path)
+    {
+        using MemoryStream zip = new();
+
+        using (System.IO.Compression.ZipArchive archive = new(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream entry = archive.CreateEntry(path, System.IO.Compression.CompressionLevel.NoCompression).Open();
+            entry.Write([1, 2, 3, 4]);
+        }
+
+        return zip.ToArray();
+    }
+
+    /// <summary>Runs each post where it is posted; optionally throws on the first, as a closing window's queue does.</summary>
+    private sealed class InlineContext(bool throwOnFirstPost) : SynchronizationContext
+    {
+        private int _posts;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            if (throwOnFirstPost && Interlocked.Increment(ref _posts) == 1)
+            {
+                throw new InvalidOperationException("the window is closing");
+            }
+
+            d(state);
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
     }
 
     /// <remarks>

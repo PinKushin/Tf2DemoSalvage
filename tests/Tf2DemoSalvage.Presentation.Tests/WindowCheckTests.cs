@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -100,6 +101,15 @@ public sealed class WindowCheckTests
 
         /// <summary>The no-install answer.</summary>
         public string? CreatedViewModel(WeaponModelQuestion question) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public string? TauntProp(int tauntItem, int playerClass) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value;
+
+        /// <summary>The no-install answer.</summary>
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     /// <remarks>

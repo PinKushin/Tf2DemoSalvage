@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -104,7 +105,7 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<string> models,
         TfWeaponSpec weapon,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Build(models, animationLag: null, kinds: null, fullPackets: null, weapon, frames);
+        Build(models, animationLag: null, kinds: null, weapon.FullPackets, weapon, frames);
 
     private static byte[] Build(
         IReadOnlyList<string> models,
@@ -127,11 +128,11 @@ internal static class SyntheticAnimatingProp
 
         if (weapon is not null)
         {
-            classId = string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal) ? StickBombClassId : WeaponClassId;
+            classId = WeaponClassIdOf(weapon.ClassName);
         }
 
         // A recording made from a player slot is a POV demo whose local player is that slot: its `svc_ServerInfo` says so.
-        ServerInfoMessage? serverInfo = weapon?.RecorderSlot is { } recorder ? ServerInfo(recorder, schema) : null;
+        ServerInfoMessage? serverInfo = weapon?.RecorderSlot is { } recorder ? ServerInfo(recorder, schema, weapon.SourceTv) : null;
 
         List<DemoCommand> commands =
         [
@@ -211,25 +212,69 @@ internal static class SyntheticAnimatingProp
 
             bool isDelta = index > 0 && fullPackets?.Contains(index) != true;
 
-            // The watcher and the owner first, entities being encoded in ascending slot order; both exist from the first
-            // packet on, and the owner is restated at the frame its observer mode changes.
+            // In ascending slot order: the game rules, the watcher, the owner, the disguise weapon, the weapon. Each exists
+            // from the first packet on; a full packet restates all of them, as the engine's does.
             List<DecodedEntity> updated = [];
+            EntityUpdateType restated = isDelta ? EntityUpdateType.Delta : EntityUpdateType.Enter;
 
-            if (weapon?.WatcherTargetSerial is { } targetSerial && index == 0)
+            if (weapon?.GameRules == true && (index == 0 || !isDelta))
             {
-                updated.Add(Watcher(decoder, targetSerial));
+                updated.Add(new DecodedEntity(
+                    GameRulesIndex,
+                    GameRulesClassId,
+                    1,
+                    EntityUpdateType.Enter,
+                    [Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(0))]));
+            }
+
+            if (weapon is not null && Watching(decoder, weapon, index, isDelta) is { } watcher)
+            {
+                updated.Add(watcher);
             }
 
             if (weapon?.OwnerClass is { } playerClass)
             {
-                if (index == 0)
+                if (index == 0 || !isDelta)
                 {
-                    updated.Add(Owner(decoder, playerClass, weapon.OwnerObserverMode, weapon.OwnerTeam));
+                    updated.Add(Owner(decoder, playerClass, weapon, index));
                 }
-                else if (weapon.OwnerObserverModeChange is { } change && change.Frame == index)
+                else if (OwnerUpdate(decoder, weapon, index) is { } ownerUpdate)
                 {
-                    updated.Add(OwnerMode(decoder, change.Mode));
+                    updated.Add(ownerUpdate);
                 }
+            }
+
+            if (weapon?.DisguiseWeapon is { } disguise && (index == 0 || !isDelta))
+            {
+                IReadOnlyList<FlatProperty> disguiseFlat = decoder.FlattenedFor(WeaponClassIdOf(disguise.ClassName));
+                List<DecodedProperty> disguiseProperties =
+                [
+                    Property(disguiseFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(disguise.Item)),
+                    Property(disguiseFlat, "m_hOwner", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
+                    Property(disguiseFlat, "m_hOwnerEntity", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
+                ];
+
+                disguiseProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                updated.Add(new DecodedEntity(
+                    DisguiseWeaponIndex, WeaponClassIdOf(disguise.ClassName), DisguiseSerial, EntityUpdateType.Enter, disguiseProperties));
+            }
+
+            if (weapon?.OwnedItem is { } ownedItem && (index == 0 || !isDelta))
+            {
+                IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
+                List<DecodedProperty> itemProperties =
+                [
+                    Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(ownedItem.Item)),
+                    Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt((1 << EdictBits) | ownedItem.Owner)),
+                ];
+
+                itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                updated.Add(new DecodedEntity(OwnedItemIndex, WeaponClassId, 1, EntityUpdateType.Enter, itemProperties));
+            }
+
+            if (kind == EntityUpdateType.Delta && restated == EntityUpdateType.Enter)
+            {
+                prop = prop with { UpdateType = EntityUpdateType.Enter, SerialNumber = 3 };
             }
 
             updated.Add(prop);
@@ -247,13 +292,20 @@ internal static class SyntheticAnimatingProp
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            INetMessage[] messages = animationLag is null && weapon?.AnimationTicks is null
+            List<INetMessage> messages = animationLag is null && weapon?.AnimationTicks is null
                 ? [entities]
                 : [new NetTickMessage(tick, 0, 0), entities];
 
+            // A model precached mid-recording: the whole table restated with it appended, before this frame's entities.
+            if (weapon?.PrecachedAt is { } added && added.Frame == index)
+            {
+                messages.Insert(0, SyntheticDemo.UpdateTable(
+                    0, [.. models.Append(added.Name).Select(name => (name, (IReadOnlyList<byte>)[]))], maxEntries: 8));
+            }
+
             commands.Add(serverInfo is not null
-                ? SyntheticDemo.PacketAfter(serverInfo, tick, messages)
-                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
+                ? SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages])
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, [.. messages]));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
@@ -274,14 +326,26 @@ internal static class SyntheticAnimatingProp
                 flat, "m_hOwner", PropertyValue.FromInt(((weapon.OwnerHandleSerial ?? OwnerSerial) << EdictBits) | OwnerIndex)));
         }
 
-        if (weapon.ViewModelIndex is { } viewmodel)
+        if ((weapon.ViewModelIndexFrames is { } viewmodels ? viewmodels[index] : weapon.ViewModelIndex) is { } viewmodel)
         {
             properties.Add(Property(flat, "m_iViewModelIndex", PropertyValue.FromInt(viewmodel)));
         }
 
-        if (weapon.Sequence is { } sequence)
+        if ((weapon.SequenceFrames is { } sequences ? sequences[index] : weapon.Sequence) is { } sequence)
         {
             properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(sequence)));
+        }
+
+        if (weapon.ItemInitialized is { } initialized)
+        {
+            properties.Add(Property(flat, "m_bInitialized", PropertyValue.FromInt(initialized ? 1 : 0)));
+        }
+
+        if (weapon.WireAttribute is { } attribute)
+        {
+            properties.Add(Property(flat, "lengthprop20", PropertyValue.FromInt(1)));
+            properties.Add(Property(flat, "m_iAttributeDefinitionIndex", PropertyValue.FromInt(attribute.Definition)));
+            properties.Add(Property(flat, "m_iRawValue32", PropertyValue.FromInt(BitConverter.SingleToInt32Bits(attribute.Value))));
         }
 
         if (weapon.DetonatedFromFrame is { } detonated)
@@ -295,59 +359,120 @@ internal static class SyntheticAnimatingProp
         }
     }
 
-    /// <summary>The owner's creating update: its class, its team, and its observer mode when one is given.</summary>
-    private static DecodedEntity Owner(EntityDecoder decoder, int playerClass, int? observerMode, int? team)
+    /// <summary>
+    /// The owner's creating update, or its restatement in a full packet: its class, team and observer mode when given,
+    /// and whatever <see cref="TfWeaponSpec.OwnerFrames"/> states at this frame.
+    /// </summary>
+    private static DecodedEntity Owner(EntityDecoder decoder, int playerClass, TfWeaponSpec weapon, int index)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
-        List<DecodedProperty> properties = [Property(flat, "m_iClass", PropertyValue.FromInt(playerClass))];
+        Dictionary<string, int> stated = new(StringComparer.Ordinal) { ["m_iClass"] = playerClass };
 
-        if (observerMode is { } mode)
+        if (weapon.OwnerObserverMode is { } mode)
         {
-            properties.Add(Property(flat, "m_iObserverMode", PropertyValue.FromInt(mode)));
+            stated["m_iObserverMode"] = mode;
         }
 
-        if (team is { } number)
+        if (weapon.OwnerTeam is { } number)
         {
-            properties.Add(Property(flat, "m_iTeamNum", PropertyValue.FromInt(number)));
+            stated["m_iTeamNum"] = number;
         }
 
-        properties.Sort((left, right) => left.Index.CompareTo(right.Index));
+        foreach ((string name, int value) in weapon.OwnerFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
 
-        return new DecodedEntity(OwnerIndex, PlayerClassId, OwnerSerial, EntityUpdateType.Enter, properties);
+        return new DecodedEntity(OwnerIndex, PlayerClassId, OwnerSerial, EntityUpdateType.Enter, Properties(flat, stated));
     }
 
-    /// <summary>The owner's update that changes its observer mode.</summary>
-    private static DecodedEntity OwnerMode(EntityDecoder decoder, int observerMode) =>
-        new(
-            OwnerIndex,
-            PlayerClassId,
-            0,
-            EntityUpdateType.Delta,
-            [Property(decoder.FlattenedFor(PlayerClassId), "m_iObserverMode", PropertyValue.FromInt(observerMode))]);
+    /// <summary>The owner's later update: a changed observer mode and whatever this frame states; null for none.</summary>
+    private static DecodedEntity? OwnerUpdate(EntityDecoder decoder, TfWeaponSpec weapon, int index)
+    {
+        Dictionary<string, int> stated = new(StringComparer.Ordinal);
+
+        if (weapon.OwnerObserverModeChange is { } change && change.Frame == index)
+        {
+            stated["m_iObserverMode"] = change.Mode;
+        }
+
+        foreach ((string name, int value) in weapon.OwnerFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
+
+        return stated.Count == 0
+            ? null
+            : new DecodedEntity(OwnerIndex, PlayerClassId, 0, EntityUpdateType.Delta, Properties(decoder.FlattenedFor(PlayerClassId), stated));
+    }
 
     /// <summary>
-    /// The recorder as a spectator watching the owner `OBS_MODE_IN_EYE`, its `m_hObserverTarget` carrying
-    /// <paramref name="targetSerial"/>; the owner's own is <see cref="OwnerSerial"/>.
+    /// The watcher at this frame: a spectator watching the owner `OBS_MODE_IN_EYE` with a target carrying
+    /// <see cref="TfWeaponSpec.WatcherTargetSerial"/>, or one stating <see cref="TfWeaponSpec.WatcherFrames"/>; null for
+    /// none.
     /// </summary>
-    private static DecodedEntity Watcher(EntityDecoder decoder, int targetSerial)
+    private static DecodedEntity? Watching(EntityDecoder decoder, TfWeaponSpec weapon, int index, bool isDelta)
     {
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
-        List<DecodedProperty> properties =
-        [
-            Property(flat, "m_iObserverMode", PropertyValue.FromInt(ObserverModes.InEye)),
-            Property(flat, "m_hObserverTarget", PropertyValue.FromInt((targetSerial << EdictBits) | OwnerIndex)),
-        ];
+        Dictionary<string, int> stated = new(StringComparer.Ordinal);
+
+        if (weapon.WatcherTargetSerial is { } targetSerial && (index == 0 || !isDelta))
+        {
+            stated["m_iObserverMode"] = ObserverModes.InEye;
+            stated["m_hObserverTarget"] = (targetSerial << EdictBits) | OwnerIndex;
+        }
+
+        foreach ((string name, int value) in weapon.WatcherFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
+
+        bool enters = index == 0 || !isDelta;
+
+        if (stated.Count == 0 && !(enters && weapon.WatcherFrames is not null))
+        {
+            return null;
+        }
+
+        return new DecodedEntity(
+            WatcherIndex,
+            PlayerClassId,
+            enters ? WatcherSerial : 0,
+            enters ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+            Properties(flat, stated));
+    }
+
+    /// <summary>Named values as decoded properties, in the schema's order.</summary>
+    private static List<DecodedProperty> Properties(IReadOnlyList<FlatProperty> flat, Dictionary<string, int> stated)
+    {
+        List<DecodedProperty> properties = [];
+
+        foreach ((string name, int value) in stated)
+        {
+            properties.Add(Property(flat, name, PropertyValue.FromInt(value)));
+        }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-        return new DecodedEntity(WatcherIndex, PlayerClassId, WatcherSerial, EntityUpdateType.Enter, properties);
+        return properties;
     }
 
+    /// <summary>The class id a weapon class name is encoded with; every weapon class shares one send table.</summary>
+    private static int WeaponClassIdOf(string className) => className switch
+    {
+        StickBombClass => StickBombClassId,
+        FlameThrowerClass => FlameThrowerClassId,
+        RevengeShotgunClass => RevengeShotgunClassId,
+        BuilderClass => BuilderClassId,
+        SapperClass => SapperClassId,
+        _ => WeaponClassId,
+    };
+
     /// <summary>A POV recording's server info, its local player at <paramref name="playerSlot"/>.</summary>
-    private static ServerInfoMessage ServerInfo(int playerSlot, DemoSchema schema) => new(
+    private static ServerInfoMessage ServerInfo(int playerSlot, DemoSchema schema, bool sourceTv) => new(
         NetworkProtocol: SyntheticDemo.DefaultProtocol,
         ServerCount: 1,
-        IsSourceTv: false,
+        IsSourceTv: sourceTv,
         IsDedicated: true,
         MapCrc: 0,
         MaxClasses: (ushort)schema.ServerClasses.Count,
@@ -415,9 +540,30 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
             ]),
+            // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
+            new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iAttributeDefinitionIndex", 1, string.Empty, 0f, 0f, 16, 0),
+                new SendProperty(SendPropType.Int, "m_iRawValue32", 1, string.Empty, 0f, 0f, 32, 0),
+            ]),
+            new SendTable("_LPT_m_Attributes_20", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "lengthprop20", 1, string.Empty, 0f, 0f, 5, 0),
+            ]),
+            new SendTable("_ST_m_Attributes_20", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "lengthproxy", 1, "_LPT_m_Attributes_20", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "000", 1, "DT_ScriptCreatedAttribute", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_AttributeList", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "m_Attributes", 1, "_ST_m_Attributes_20", 0f, 0f, 0, 0),
+            ]),
             new SendTable("DT_ScriptCreatedItem", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_iItemDefinitionIndex", 1, string.Empty, 0f, 0f, 16, 0),
+                new SendProperty(SendPropType.Int, "m_bInitialized", 1, string.Empty, 0f, 0f, 1, 0),
+                new SendProperty(SendPropType.DataTable, "m_AttributeList", 1, "DT_AttributeList", 0f, 0f, 0, 0),
             ]),
             new SendTable("DT_BaseCombatWeapon", NeedsDecoder: false,
             [
@@ -462,11 +608,26 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Int, "m_iTeamNum", 1, string.Empty, 0f, 0f, 6, 0),
             ]),
+            new SendTable("DT_TFPlayerShared", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_nPlayerCond", 1, string.Empty, 0f, 0f, 20, 0),
+                new SendProperty(SendPropType.Int, "m_iTauntIndex", 1, string.Empty, 0f, 0f, 8, 0),
+                new SendProperty(SendPropType.Int, "m_hDisguiseWeapon", 1, string.Empty, 0f, 0f, 21, 0),
+            ]),
             new SendTable("DT_TFPlayer", NeedsDecoder: true,
             [
                 new SendProperty(SendPropType.DataTable, "bcc", 1, "DT_BaseCombatCharacter", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "baseplayer", 1, "DT_BasePlayer", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_PlayerClass", 1, "DT_TFPlayerClassShared", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_Shared", 1, "DT_TFPlayerShared", 0f, 0f, 0, 0),
+
+                // `m_nActiveTauntSlot` is signed: `LOADOUT_POSITION_INVALID` is -1.
+                new SendProperty(SendPropType.Int, "m_nActiveTauntSlot", 0, string.Empty, 0f, 0f, 8, 0),
+                new SendProperty(SendPropType.Int, "m_iTauntItemDefIndex", 1, string.Empty, 0f, 0f, 16, 0),
+            ]),
+            new SendTable("DT_TFGameRules", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.Int, "m_nMapHolidayType", 1, string.Empty, 0f, 0f, 4, 0),
             ]),
         ],
         [
@@ -474,7 +635,42 @@ internal static class SyntheticAnimatingProp
             new ServerClass(WeaponClassId, "CWeaponMedigun", "DT_WeaponMedigun"),
             new ServerClass(PlayerClassId, "CTFPlayer", "DT_TFPlayer"),
             new ServerClass(StickBombClassId, StickBombClass, "DT_TFWeaponStickBomb"),
+            new ServerClass(FlameThrowerClassId, FlameThrowerClass, "DT_WeaponMedigun"),
+            new ServerClass(RevengeShotgunClassId, RevengeShotgunClass, "DT_WeaponMedigun"),
+            new ServerClass(BuilderClassId, BuilderClass, "DT_WeaponMedigun"),
+            new ServerClass(SapperClassId, SapperClass, "DT_WeaponMedigun"),
+            new ServerClass(GameRulesClassId, "CTFGameRulesProxy", "DT_TFGameRules"),
         ]);
+
+    /// <summary>`CTFFlameThrower`, `CTFShotgun_Revenge`, `CTFWeaponBuilder`, `CTFWeaponSapper` (B873 review 3).</summary>
+    public const string FlameThrowerClass = "CTFFlameThrower";
+
+    public const string RevengeShotgunClass = "CTFShotgun_Revenge";
+
+    public const string BuilderClass = "CTFWeaponBuilder";
+
+    public const string SapperClass = "CTFWeaponSapper";
+
+    private const int FlameThrowerClassId = 4;
+
+    private const int RevengeShotgunClassId = 5;
+
+    private const int BuilderClassId = 6;
+
+    private const int SapperClassId = 7;
+
+    private const int GameRulesClassId = 8;
+
+    /// <summary>The game rules proxy's slot, below every player.</summary>
+    private const int GameRulesIndex = 1;
+
+    /// <summary>The disguise weapon's slot, between the owner and the weapon.</summary>
+    public const int DisguiseWeaponIndex = 5;
+
+    private const int DisguiseSerial = 1;
+
+    /// <summary>A plain item another player owns (the recorder's vision item), between the owner and the weapon.</summary>
+    public const int OwnedItemIndex = 6;
 
     /// <summary>The weapon's class (B873).</summary>
     private const int WeaponClassId = 1;
@@ -565,4 +761,40 @@ internal sealed record TfWeaponSpec
 
     /// <summary>Each frame's `m_flAnimTime` as a demo tick, one per frame; null to send none.</summary>
     public IReadOnlyList<int>? AnimationTicks { get; init; }
+
+    /// <summary>What the owner states at each frame beyond the above (conditions, taunt, disguise), by property name.</summary>
+    public Func<int, IReadOnlyDictionary<string, int>?>? OwnerFrames { get; init; }
+
+    /// <summary>What the watcher (slot <see cref="SyntheticAnimatingProp.WatcherSlot"/>) states at each frame; null for none.</summary>
+    public Func<int, IReadOnlyDictionary<string, int>?>? WatcherFrames { get; init; }
+
+    /// <summary>The item view's `m_bInitialized` every frame states, or null to send none.</summary>
+    public bool? ItemInitialized { get; init; }
+
+    /// <summary>The frames sent in a full packet besides the first; null for none.</summary>
+    public IReadOnlySet<int>? FullPackets { get; init; }
+
+    /// <summary>Each frame's `m_nSequence`, null where unsent; overrides <see cref="Sequence"/>.</summary>
+    public IReadOnlyList<int?>? SequenceFrames { get; init; }
+
+    /// <summary>Each frame's `m_iViewModelIndex`, null where unsent; overrides <see cref="ViewModelIndex"/>.</summary>
+    public IReadOnlyList<int?>? ViewModelIndexFrames { get; init; }
+
+    /// <summary>Whether a game rules proxy exists from the first packet: `GameRules()` is not null.</summary>
+    public bool GameRules { get; init; }
+
+    /// <summary>The owner's disguise weapon, created at slot <see cref="SyntheticAnimatingProp.DisguiseWeaponIndex"/>.</summary>
+    public (string ClassName, int Item)? DisguiseWeapon { get; init; }
+
+    /// <summary>An item whose `m_hOwnerEntity` is the entity <c>Owner</c>, at slot <see cref="SyntheticAnimatingProp.OwnedItemIndex"/>.</summary>
+    public (int Item, int Owner)? OwnedItem { get; init; }
+
+    /// <summary>One attribute in the item's own networked list every frame states; null for none.</summary>
+    public (int Definition, float Value)? WireAttribute { get; init; }
+
+    /// <summary>Whether the recording's `svc_ServerInfo` says SourceTV.</summary>
+    public bool SourceTv { get; init; }
+
+    /// <summary>A model the precache gains at a frame, appended to the table.</summary>
+    public (int Frame, string Name)? PrecachedAt { get; init; }
 }

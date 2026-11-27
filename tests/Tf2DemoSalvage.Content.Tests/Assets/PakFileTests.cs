@@ -122,6 +122,7 @@ public sealed class PakFileTests
             listed.ReadFile("materials/b.vmt").ShouldBe(material);
             listed.DirectoryBytes.ShouldBeInRange(1, zip.Length - 1);
             listed.LumpBytes.ShouldBe(zip.Length);
+            listed.ReadWhole.ShouldBeFalse("the control: a zip lump is read by its directory");
         }
         finally
         {
@@ -164,6 +165,9 @@ public sealed class PakFileTests
             listed.Paths.Single().ShouldBe("models/props/lzma.mdl", StringCompareShould.IgnoreCase);
             listed.ReadFile("models/props/lzma.mdl").ShouldBe(Encoding.ASCII.GetBytes("packed in an LZMA lump"));
             listed.Rejected.ShouldBeNull();
+
+            // The census's control (B873 review 3, item 15): the instrument that counts LZMA lumps fires on one.
+            listed.ReadWhole.ShouldBeTrue("an LZMA lump is read whole");
         }
         finally
         {

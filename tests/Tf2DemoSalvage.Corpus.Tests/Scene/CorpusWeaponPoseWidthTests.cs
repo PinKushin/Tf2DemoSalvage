@@ -56,6 +56,10 @@ public sealed class CorpusWeaponPoseWidthTests
             weapon.PoseParameterWidth.ShouldBe(
                 System.Math.Max(1, read.PoseParameterLoops.Count),
                 $"entity {weapon.EntityIndex}, item {weapon.ItemDefinitionIndex}, {model}");
+
+            // **And the model itself** (B873 review 3, item 12): a width matches any model of the same parameter count, so
+            // the path the build set — the client's held model, carried — is read beside it.
+            weapon.HeldModel.ShouldBe(model, $"entity {weapon.EntityIndex}, item {weapon.ItemDefinitionIndex}");
         }
     }
 

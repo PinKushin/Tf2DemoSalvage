@@ -12,27 +12,34 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// What `C_BaseAnimating::OnNewModel` reads of a model, from the installed game's files, for the build (B870).
 /// </summary>
 /// <param name="readFile">Opens a game file by path; null when absent.</param>
-/// <param name="weaponWorldModel">
-/// The install's <see cref="IModelFacts.WeaponWorldModel"/>, which this reader cannot answer from a model file (B873);
-/// null for none, the no-install answer.
+/// <param name="weapons">
+/// The install's <see cref="IWeaponModelFacts"/>, which this reader cannot answer from a model file (B873); null for none,
+/// the no-install answer: no model, no prop, the hook's value unchanged, no holiday.
 /// </param>
-/// <param name="createdViewModel">The install's <see cref="IModelFacts.CreatedViewModel"/>; null for none.</param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
 /// `STUDIO_LOOPING`. The same reads `PropModels` makes when it loads a model to draw, without the geometry. Cached per path:
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
-public sealed class StudioModelFacts(
-    Func<string, byte[]?> readFile,
-    Func<WeaponModelQuestion, WeaponModelAnswer?>? weaponWorldModel = null,
-    Func<WeaponModelQuestion, string?>? createdViewModel = null) : IModelFacts
+public sealed class StudioModelFacts(Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null) : IModelFacts
 {
     /// <inheritdoc/>
-    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weaponWorldModel?.Invoke(question);
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weapons?.WeaponWorldModel(question);
 
     /// <inheritdoc/>
-    public string? CreatedViewModel(WeaponModelQuestion question) => createdViewModel?.Invoke(question);
+    public string? CreatedViewModel(WeaponModelQuestion question) => weapons?.CreatedViewModel(question);
+
+    /// <inheritdoc/>
+    public string? TauntProp(int tauntItem, int playerClass) => weapons?.TauntProp(tauntItem, playerClass);
+
+    /// <inheritdoc/>
+    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
+        weapons?.AttributeHook(attributeClass, value, sources) ?? value;
+
+    /// <inheritdoc/>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        weapons?.HalloweenOrFullMoon(serverConVar, mapHolidayType) ?? false;
 
     private readonly ConcurrentDictionary<string, ModelFacts?> _facts = new(StringComparer.Ordinal);
 

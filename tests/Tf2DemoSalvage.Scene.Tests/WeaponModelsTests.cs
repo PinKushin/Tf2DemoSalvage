@@ -111,7 +111,8 @@ public sealed class WeaponModelsTests
     /// **`CTFWeaponBase::GetWorldModel`, which the client sets over a weapon's wire model** (B873, tf_weaponbase.cpp:681-701):
     /// a valid item's `model_world` first, then its `model_player` for the class — "" as "", and NULL (no model for the
     /// class) as null, never the script (`GetPlayerDisplayModel`'s NULL is returned as it is). An invalid item — none
-    /// stated, or one the schema cannot name — is `BaseClass::GetWorldModel`, the script's `playermodel` (review 2).
+    /// stated — is `BaseClass::GetWorldModel`, the script's `playermodel` (review 2); a VALID item the schema cannot name
+    /// has no static data, so both of `GetWorldModel`'s item calls return NULL (review 3, item 4): the NULL model.
     /// </remarks>
     /// <param name="item">The weapon's item, or null for none stated.</param>
     /// <param name="weaponClass">The weapon's server class.</param>
@@ -123,11 +124,120 @@ public sealed class WeaponModelsTests
     [TestCase(NoModelLauncherItem, RocketLauncherServerClass, 3, "", false)]
     [TestCase(HatItem, RocketLauncherServerClass, Pyro, null, false)]
     [TestCase(null, RocketLauncherServerClass, 3, ScriptRocketLauncherModel, true)]
-    [TestCase(UnknownItem, RocketLauncherServerClass, 3, ScriptRocketLauncherModel, true)]
+    [TestCase(UnknownItem, RocketLauncherServerClass, 3, null, false)]
     public void WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript(
         int? item, string weaponClass, int playerClass, string? expected, bool fromScript)
     {
-        Weapons().WorldModel(Asked(weaponClass, item, playerClass)).ShouldBe(new WeaponModelAnswer(expected, fromScript));
+        Weapons().WeaponWorldModel(Asked(weaponClass, item, playerClass)).ShouldBe(new WeaponModelAnswer(expected, fromScript));
+    }
+
+    /// <remarks>
+    /// **Validity is the item view's `m_bInitialized`** (`CEconItemView::IsValid()`, econ_item_view.h:217; review 3, item 4),
+    /// not whether this install defines the item: a known item whose view says uninitialised is the script's model; an
+    /// item the schema lacks whose view says initialised is NULL — its `GetStaticData()` is NULL, and so are
+    /// `GetWorldDisplayModel` and `GetPlayerDisplayModel` (econ_item_view.cpp:1034-1041, :925-927). The control is the same
+    /// known item initialised: its own model.
+    /// </remarks>
+    /// <param name="item">The stated item.</param>
+    /// <param name="initialized">`m_bInitialized`.</param>
+    /// <param name="expected">The model; null for NULL.</param>
+    /// <param name="fromScript">Whether the script answered.</param>
+    [TestCase(RocketLauncherItem, false, ScriptRocketLauncherModel, true)]
+    [TestCase(UnknownItem, true, null, false)]
+    [TestCase(RocketLauncherItem, true, RocketLauncherModel, false)]
+    public void WorldModel_TheItemViewsInitializedFlag_DecidesValidity(int item, bool initialized, string? expected, bool fromScript)
+    {
+        Weapons().WeaponWorldModel(Asked(RocketLauncherServerClass, item, 3) with { ItemInitialized = initialized })
+            .ShouldBe(new WeaponModelAnswer(expected, fromScript));
+    }
+
+    /// <remarks>
+    /// **A style chosen by a NETWORKED attribute reaches the model a weapon holds, end to end** (review 3, item 12): the
+    /// build reads the item's own attribute list off the wire (`EconWireOf`), the question carries it, and `GetItemStyle()`
+    /// takes the networked `item style override` over the definition's (`IterateAttributes`, econ_item_view.cpp:731-784).
+    /// The control is the same weapon stating no attribute, which keeps the definition's style 0.
+    /// </remarks>
+    /// <param name="wireStyle">The networked style, or null for none.</param>
+    /// <param name="expected">The model the weapon holds.</param>
+    [TestCase(1f, WireStyleOneModel)]
+    [TestCase(null, WireStyleZeroModel)]
+    public void Build_AStyleTheWireChooses_IsTheModelTheWeaponHolds(float? wireStyle, string expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
+                [string.Empty, WireStyleZeroModel, WireStyleOneModel],
+                new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
+                {
+                    ClassName = "CTFRocketLauncher",
+                    Item = WireStyledItem,
+                    WireAttribute = wireStyle is { } style ? (542, style) : null,
+                },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, Weapons()));
+
+        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
+            .HeldModel.ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **The style's per-class model is asked BEFORE its common `model_player`** (`CEconItemView::GetPlayerDisplayModel`,
+    /// econ_item_view.cpp:940-947; review 3, item 9): a style declaring both draws its class's. The control is a class the
+    /// style has no per-class entry for, which falls to the style's common model.
+    /// </remarks>
+    /// <param name="playerClass">The owner's class.</param>
+    /// <param name="expected">The model.</param>
+    [TestCase(3, BothStyleSoldierModel)]
+    [TestCase(1, BothStyleCommonModel)]
+    public void WorldModel_AStyleWithBothModels_IsItsPerClassModelFirst(int playerClass, string expected)
+    {
+        Weapons().WeaponWorldModel(Asked(RocketLauncherServerClass, BothStyleItem, playerClass))
+            .ShouldBe(new WeaponModelAnswer(expected, FromScript: false));
+    }
+
+    /// <remarks>
+    /// **`GetViewModel( 0 )` of a builder or a sapper at creation, every branch** (review 3, item 3):
+    /// `C_TFWeaponBuilder::GetViewModel` (c_tf_weapon_builder.cpp:385-401) — the object's `Viewmodel` for a valid type
+    /// that does not `UseItemInfo`; `CTFWeaponBase::GetViewModel` (tf_weaponbase.cpp:649-676) for one that does, for an
+    /// invalid type, and always for a sapper (`:447-451`): the class's hands for a valid item attaching to hands — the
+    /// Gunslinger's arms when `wrench_builds_minisentry` hooks nonzero on the owner — else the script's `viewmodel`; with
+    /// no player owner, the script's.
+    /// </remarks>
+    [Test]
+    public void CreatedViewModel_ABuilderOrSapper_IsEachBranchOfGetViewModel()
+    {
+        WeaponModels weapons = new(Files, new RecordingLogger()) { Hands = playerClass => $"hands/{playerClass}.mdl" };
+        WeaponModelQuestion builder = Asked("CTFWeaponBuilder", GloveItem, 9) with { ObjectType = 0 };
+        AttributeSource gunslinger = new(GunslingerItem, null, null);
+
+        weapons.ShouldSatisfyAllConditions(
+            () => weapons.CreatedViewModel(builder).ShouldBe(DispenserViewModel, "a valid object without UseItemInfo"),
+            () => weapons.CreatedViewModel(builder with { ObjectType = 3 }).ShouldBe("hands/9.mdl", "UseItemInfo: the base's hands"),
+            () => weapons.CreatedViewModel(builder with { ObjectType = 255 }).ShouldBe("hands/9.mdl", "an invalid type"),
+            () => weapons.CreatedViewModel(builder with { ObjectType = 3, OwnerSources = [gunslinger] })
+                .ShouldBe(GunslingerArms, "the Gunslinger hooks the arms"),
+            () => weapons.CreatedViewModel(builder with { Item = RocketLauncherItem, ObjectType = 255 })
+                .ShouldBe(BuilderScriptViewModel, "no hands: the script's viewmodel"),
+            () => weapons.CreatedViewModel(builder with { OwnerClass = null })
+                .ShouldBe(BuilderScriptViewModel, "no player owner: the script's"),
+            () => weapons.CreatedViewModel(builder with { WeaponClass = "CTFWeaponSapper" })
+                .ShouldBe("hands/9.mdl", "a sapper skips the object's"),
+            () => weapons.CreatedViewModel(builder with { WeaponClass = RocketLauncherServerClass }).ShouldBeNull("no override"));
+    }
+
+    /// <remarks>
+    /// **A taunt's prop is `GetProp( iClass )` while `GetPropIntroScene( iClass )` is unset** (tf_weaponbase.cpp:3571-3578):
+    /// the heavy's entry here; the scout's has an intro scene and so no prop; an item without a `taunt` block has none.
+    /// </remarks>
+    [Test]
+    public void TauntProp_AClassWithAndWithoutAnIntroScene_IsThePropOrNull()
+    {
+        WeaponModels weapons = Weapons();
+
+        weapons.ShouldSatisfyAllConditions(
+            () => weapons.TauntProp(TauntItem, 6).ShouldBe(TauntPropModel),
+            () => weapons.TauntProp(TauntItem, 1).ShouldBeNull("an intro scene"),
+            () => weapons.TauntProp(RocketLauncherItem, 6).ShouldBeNull("no taunt block"));
     }
 
     /// <remarks>
@@ -137,8 +247,8 @@ public sealed class WeaponModelsTests
     [Test]
     public void WorldModel_AnInvalidItemOfAClassWithNoScript_IsNullAndOfAScriptWithoutPlayermodelIsEmpty()
     {
-        Weapons().WorldModel(Asked("CTFNoSuchWeapon", null, 3)).ShouldBeNull();
-        Weapons().WorldModel(Asked("CTFShovel", null, 3)).ShouldBe(new WeaponModelAnswer(string.Empty, FromScript: true));
+        Weapons().WeaponWorldModel(Asked("CTFNoSuchWeapon", null, 3)).ShouldBeNull();
+        Weapons().WeaponWorldModel(Asked("CTFShovel", null, 3)).ShouldBe(new WeaponModelAnswer(string.Empty, FromScript: true));
     }
 
     /// <remarks>
@@ -152,7 +262,7 @@ public sealed class WeaponModelsTests
     [TestCase(Red, RedStyleModel)]
     public void WorldModel_AStyledItem_IsTheOwnersTeamsModel(int team, string expected)
     {
-        Weapons().WorldModel(Asked(RocketLauncherServerClass, StyledItem, 3) with { OwnerTeam = team })
+        Weapons().WeaponWorldModel(Asked(RocketLauncherServerClass, StyledItem, 3) with { OwnerTeam = team })
             .ShouldBe(new WeaponModelAnswer(expected, FromScript: false));
     }
 
@@ -168,13 +278,10 @@ public sealed class WeaponModelsTests
         WeaponModels weapons = Weapons();
         WeaponModelQuestion builder = Asked("CTFWeaponBuilder", RocketLauncherItem, 9) with { ObjectType = 0 };
 
-        weapons.WorldModel(builder).ShouldBe(new WeaponModelAnswer(DispenserPlayerModel, FromScript: false));
-        weapons.CreatedViewModel(builder).ShouldBe(DispenserViewModel);
-        weapons.WorldModel(builder with { OwnerClass = null }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
-        weapons.WorldModel(builder with { ObjectType = 255 }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
-        weapons.CreatedViewModel(builder with { ObjectType = 3 }).ShouldBeNull("the sapper object uses its item's info");
-        weapons.WorldModel(builder with { WeaponClass = "CTFWeaponSapper" }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
-        weapons.CreatedViewModel(builder with { WeaponClass = "CTFWeaponSapper" }).ShouldBeNull();
+        weapons.WeaponWorldModel(builder).ShouldBe(new WeaponModelAnswer(DispenserPlayerModel, FromScript: false));
+        weapons.WeaponWorldModel(builder with { OwnerClass = null }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
+        weapons.WeaponWorldModel(builder with { ObjectType = 255 }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
+        weapons.WeaponWorldModel(builder with { WeaponClass = "CTFWeaponSapper" }).ShouldBe(new WeaponModelAnswer(RocketLauncherModel, false));
     }
 
     /// <remarks>
@@ -190,15 +297,15 @@ public sealed class WeaponModelsTests
             ServerConVar = name => name == "tf_force_holidays_off" ? "1" : null,
         };
 
-        weapons.WorldModel(gun).ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball.mdl", false));
-        weapons.WorldModel(gun with { ServerConVar = name => name switch
+        weapons.WeaponWorldModel(gun).ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball.mdl", false));
+        weapons.WeaponWorldModel(gun with { ServerConVar = name => name switch
             {
                 "tf_force_holidays_off" => "1",
                 "tf_passtime_ball_model" => "models/custom_ball.mdl",
                 _ => null,
             },
         }).ShouldBe(new WeaponModelAnswer("models/custom_ball.mdl", false));
-        weapons.WorldModel(gun with { ServerConVar = name => name == "tf_forced_holiday" ? "2" : null })
+        weapons.WeaponWorldModel(gun with { ServerConVar = name => name == "tf_forced_holiday" ? "2" : null })
             .ShouldBe(new WeaponModelAnswer("models/passtime/ball/passtime_ball_halloween.mdl", false));
     }
 
@@ -409,6 +516,8 @@ public sealed class WeaponModelsTests
         "scripts/tf_weapon_rocketlauncher.txt" => Encoding.UTF8.GetBytes(
             $$"""WeaponData { "printname" "#TF_Weapon_RocketLauncher" "playermodel" "{{ScriptRocketLauncherModel}}" }"""),
         "scripts/tf_weapon_shovel.txt" => Encoding.UTF8.GetBytes("""WeaponData { "printname" "#TF_Weapon_Shovel" }"""),
+        "scripts/tf_weapon_builder.txt" => Encoding.UTF8.GetBytes(
+            $$"""WeaponData { "printname" "#TF_Weapon_Builder" "viewmodel" "{{BuilderScriptViewModel}}" }"""),
         "scripts/objects.txt" => Encoding.UTF8.GetBytes(
             $$"""
             "Objects"
@@ -475,9 +584,57 @@ public sealed class WeaponModelsTests
                 "attributes"
                 {
                     "542" { "name" "item style override" }
+                    "124" { "name" "mod wrench builds minisentry" "attribute_class" "wrench_builds_minisentry" "description_format" "value_is_additive" }
                 }
                 "items"
                 {
+                    "{{BothStyleItem}}"
+                    {
+                        "name"              "A Launcher Styled Both Ways"
+                        "item_class"        "tf_weapon_rocketlauncher"
+                        "visuals"
+                        {
+                            "styles"
+                            {
+                                "0"
+                                {
+                                    "model_player" "{{BothStyleCommonModel}}"
+                                    "model_player_per_class" { "soldier" "{{BothStyleSoldierModel}}" }
+                                }
+                            }
+                        }
+                        "static_attrs" { "item style override" "0" }
+                    }
+                    "{{WireStyledItem}}"
+                    {
+                        "name"              "A Launcher Styled Over The Wire"
+                        "item_class"        "tf_weapon_rocketlauncher"
+                        "visuals"
+                        {
+                            "styles"
+                            {
+                                "0" { "model_player" "{{WireStyleZeroModel}}" }
+                                "1" { "model_player" "{{WireStyleOneModel}}" }
+                            }
+                        }
+                        "static_attrs" { "item style override" "0" }
+                    }
+                    "{{GunslingerItem}}"
+                    {
+                        "name"              "A Gunslinger"
+                        "item_class"        "tf_weapon_robot_arm"
+                        "static_attrs" { "mod wrench builds minisentry" "1" }
+                    }
+                    "{{TauntItem}}"
+                    {
+                        "name"              "A Taunt With A Prop"
+                        "item_class"        "tf_wearable"
+                        "taunt"
+                        {
+                            "custom_taunt_prop_per_class" { "heavy" "{{TauntPropModel}}" "scout" "models/scout_prop.mdl" }
+                            "custom_taunt_prop_scene_per_class" { "scout" "scenes/scout_prop_intro.vcd" }
+                        }
+                    }
                     "{{StyledItem}}"
                     {
                         "name"              "A Styled Launcher"
@@ -570,4 +727,31 @@ public sealed class WeaponModelsTests
 
     /// <summary>`TF_CLASS_PYRO`, the Hot Hand's only class.</summary>
     private const int Pyro = 7;
+
+    /// <summary>An item whose style 0 names both a common `model_player` and a soldier's own (review 3, item 9).</summary>
+    private const int BothStyleItem = 2002;
+
+    private const string BothStyleCommonModel = "models/both_common.mdl";
+
+    private const string BothStyleSoldierModel = "models/both_soldier.mdl";
+
+    /// <summary>An item with two styles, 0 by its definition; the wire may choose 1.</summary>
+    private const int WireStyledItem = 2003;
+
+    private const string WireStyleZeroModel = "models/wire_style_zero.mdl";
+
+    private const string WireStyleOneModel = "models/wire_style_one.mdl";
+
+    /// <summary>An item carrying `wrench_builds_minisentry` 1, as the Gunslinger does.</summary>
+    private const int GunslingerItem = 142;
+
+    /// <summary>`g_HACK_GunslingerEngineerArmsOverride`, forward-slashed.</summary>
+    private const string GunslingerArms = "models/weapons/c_models/c_engineer_gunslinger.mdl";
+
+    private const string BuilderScriptViewModel = "models/weapons/v_models/v_builder_script.mdl";
+
+    /// <summary>A taunt item with a prop for the heavy and an intro scene for the scout.</summary>
+    private const int TauntItem = 30000;
+
+    private const string TauntPropModel = "models/heavy_taunt_prop.mdl";
 }

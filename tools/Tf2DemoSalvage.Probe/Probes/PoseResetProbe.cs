@@ -137,6 +137,17 @@ public sealed class PoseResetProbe : IProbe
         /// <summary>Forwarded, as the world model is.</summary>
         public string? CreatedViewModel(WeaponModelQuestion question) => inner.CreatedViewModel(question);
 
+        /// <summary>Forwarded.</summary>
+        public string? TauntProp(int tauntItem, int playerClass) => inner.TauntProp(tauntItem, playerClass);
+
+        /// <summary>Forwarded.</summary>
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
+            inner.AttributeHook(attributeClass, value, sources);
+
+        /// <summary>Forwarded.</summary>
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+            inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
+
         public ModelFacts? FactsOf(string modelPath)
         {
             Asked++;

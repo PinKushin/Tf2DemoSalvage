@@ -206,7 +206,7 @@ public sealed class GameContent
     /// model a TF weapon's item sets, from the item schema (B873).
     /// </summary>
     public StudioModelFacts ModelFacts =>
-        _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons.WorldModel, Weapons.CreatedViewModel);
+        _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons);
 
     private StudioModelFacts? _modelFacts;
 
@@ -265,8 +265,7 @@ public sealed class GameContent
                     return Archives.Read(path);
                 }
             },
-            Weapons.WorldModel,
-            Weapons.CreatedViewModel);
+            Weapons);
     }
 
     /// <summary>
@@ -334,7 +333,7 @@ public sealed class GameContent
             classes,
             archives.IsEmpty
                 ? WeaponModels.None(render)
-                : new WeaponModels(archives.Read, render))
+                : new WeaponModels(archives.Read, render) { Hands = playerClass => classes?.Hands(playerClass) })
         {
             Surfaces = ReadSurfaces(archives, assets),
         };

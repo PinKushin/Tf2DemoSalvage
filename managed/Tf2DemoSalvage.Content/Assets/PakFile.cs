@@ -140,9 +140,10 @@ public sealed class PakFile
     /// <remarks>
     /// **What the engine has before any entity packet**: the client loads the level, and mounts its pakfile at the head of
     /// <c>"GAME"</c> (<see cref="AheadOf"/>), while it signs on — before the first entity update — so every model it sets
-    /// is read through it. A whole lump runs to tens of megabytes on a custom map; the directory, measured over 151 installed
-    /// maps that pack a model, averages 223 KB and reaches 699 KB (`docs/measurements/2026-11-26-b873-pakfile-models.md`).
-    /// An LZMA-compressed lump has no directory without decompressing it, so that one is read whole.
+    /// is read through it. A whole lump runs to tens of megabytes on a custom map; the directory averages 263 KB over the 151
+    /// installed maps that pack a model (223 KB over all 242) and reaches 699 KB
+    /// (`docs/measurements/2026-11-26-b873-pakfile-models.md`). An LZMA-compressed lump has no directory without decompressing
+    /// it, so that one is read whole (<see cref="ReadWhole"/>) — none of the 242, measured.
     ///
     /// **A directory that does not fit is <see cref="Rejected"/>, never silent** (B873 review 2): a downloaded map is
     /// untrusted, and an empty listing with no reason reads as a map that packs nothing.
@@ -166,8 +167,10 @@ public sealed class PakFile
         if (ReadAt(file, lump.Offset, 4).AsSpan().SequenceEqual("LZMA"u8))
         {
             byte[] raw = ReadAt(file, lump.Offset, lump.Length);
+            PakFile whole = Read(BspLumpData.Read(raw, new BspLump(0, raw.Length, lump.Version)));
 
-            return Read(BspLumpData.Read(raw, new BspLump(0, raw.Length, lump.Version)));
+            whole.ReadWhole = true;
+            return whole;
         }
 
         int tailLength = Math.Min(lump.Length, 22 + 0xFFFF);
@@ -217,6 +220,12 @@ public sealed class PakFile
                 : null,
         };
     }
+
+    /// <summary>
+    /// Whether <see cref="ReadDirectory"/> read the whole lump — an LZMA-compressed one, which has no directory without
+    /// decompressing it — rather than its directory alone; an instrument, set where the read was chosen (B873 review 3).
+    /// </summary>
+    public bool ReadWhole { get; private set; }
 
     /// <summary>
     /// Why <see cref="ReadDirectory"/> listed less than the zip claims, or null when it listed all of it: no end record, a

@@ -81,15 +81,37 @@ public sealed class StudioModelFactsTests
     {
         WeaponModelQuestion question = new("CWeaponMedigun", 211, null, 5, 2, null, _ => null, 0);
 
-        new StudioModelFacts(
-                _ => null,
-                asked => new WeaponModelAnswer($"{asked.Item} {asked.WeaponClass} {asked.OwnerClass}", FromScript: false),
-                asked => $"view {asked.Item}")
+        new StudioModelFacts(_ => null, new Echo())
             .ShouldSatisfyAllConditions(
                 facts => facts.WeaponWorldModel(question).ShouldBe(new WeaponModelAnswer("211 CWeaponMedigun 5", false)),
-                facts => facts.CreatedViewModel(question).ShouldBe("view 211"));
-        new StudioModelFacts(_ => null).WeaponWorldModel(question).ShouldBeNull();
-        new StudioModelFacts(_ => null).CreatedViewModel(question).ShouldBeNull();
+                facts => facts.CreatedViewModel(question).ShouldBe("view 211"),
+                facts => facts.TauntProp(30000, 6).ShouldBe("prop 30000 6"),
+                facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(2f),
+                facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeTrue());
+
+        StudioModelFacts none = new(_ => null);
+
+        none.ShouldSatisfyAllConditions(
+            facts => facts.WeaponWorldModel(question).ShouldBeNull(),
+            facts => facts.CreatedViewModel(question).ShouldBeNull(),
+            facts => facts.TauntProp(30000, 6).ShouldBeNull(),
+            facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"),
+            facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse());
+    }
+
+    /// <summary>Answers each weapon question with what it was asked, so a forwarding reader is seen to forward.</summary>
+    private sealed class Echo : IWeaponModelFacts
+    {
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) =>
+            new($"{question.Item} {question.WeaponClass} {question.OwnerClass}", FromScript: false);
+
+        public string? CreatedViewModel(WeaponModelQuestion question) => $"view {question.Item}";
+
+        public string? TauntProp(int tauntItem, int playerClass) => $"prop {tauntItem} {playerClass}";
+
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value + 1f;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => true;
     }
 
     /// <summary>

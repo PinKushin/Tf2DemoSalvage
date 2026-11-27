@@ -45,6 +45,9 @@ public sealed class PakModelCensusProbe : IProbe
         long largestDirectory = 0;
         long lumpBytes = 0;
         long elapsedTicks = 0;
+        long modelMapDirectoryBytes = 0;
+        int readWhole = 0;
+        long readWholeBytes = 0;
 
         foreach (string map in folders.Where(Directory.Exists)
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*.bsp"))
@@ -74,13 +77,21 @@ public sealed class PakModelCensusProbe : IProbe
                     CultureInfo.InvariantCulture, $"  CONTROL: {Path.GetFileName(map)} lists nothing in a {pak.LumpBytes:N0}-byte lump"));
             }
 
+            if (pak.ReadWhole)
+            {
+                // The decode reads an LZMA lump whole, which `PakFile` says where it chose the read (review 3, item 15).
+                readWhole++;
+                readWholeBytes += pak.LumpBytes;
+            }
+
             if (packed > 0)
             {
                 withModels++;
                 models += packed;
+                modelMapDirectoryBytes += pak.DirectoryBytes;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"  {Path.GetFileName(map)}: {packed} .mdl of {pak.Count} entries, directory {pak.DirectoryBytes:N0} B, lump {pak.LumpBytes:N0} B"));
+                    $"  {Path.GetFileName(map)}: {packed} .mdl of {pak.Count} entries, directory {pak.DirectoryBytes:N0} B, lump {pak.LumpBytes:N0} B{(pak.ReadWhole ? ", LZMA, read whole" : string.Empty)}"));
             }
 
             directoryBytes += pak.DirectoryBytes;
@@ -93,5 +104,11 @@ public sealed class PakModelCensusProbe : IProbe
             $"{maps} maps; {withModels} pack a .mdl ({models} in all); directories {directoryBytes:N0} B in all, largest " +
             $"{largestDirectory:N0} B; lumps {lumpBytes:N0} B in all; listing every directory took " +
             $"{System.Diagnostics.Stopwatch.GetElapsedTime(0, elapsedTicks).TotalMilliseconds:F0} ms"));
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"over the {withModels} that pack a .mdl, directories {modelMapDirectoryBytes:N0} B, " +
+            $"{(withModels == 0 ? 0 : modelMapDirectoryBytes / withModels):N0} B a map; {readWhole} lumps LZMA, read whole, " +
+            $"{readWholeBytes:N0} B"));
     }
 }

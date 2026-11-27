@@ -230,7 +230,19 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     /// <param name="serverClass">The weapon's server class.</param>
     /// <param name="playerClass">Who holds it, for the per-class script names.</param>
     /// <returns>The value, "" when the key is absent (`GetString`'s default); null when no script is found.</returns>
-    public string? ScriptWorldModel(string serverClass, int? playerClass)
+    public string? ScriptWorldModel(string serverClass, int? playerClass) => ScriptString(serverClass, playerClass, "playermodel");
+
+    /// <summary>
+    /// `CBaseCombatWeapon::GetViewModel()` — the script's `szViewModel`, its `viewmodel` key (`weapon_parse.cpp:366`, B873
+    /// review 3).
+    /// </summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it, for the per-class script names.</param>
+    /// <returns>The value, "" when the key is absent; null when no script is found.</returns>
+    public string? ScriptViewModel(string serverClass, int? playerClass) => ScriptString(serverClass, playerClass, "viewmodel");
+
+    /// <summary>`pKeyValuesData->GetString( key )` of the weapon's script: "" when absent, null with no script.</summary>
+    private string? ScriptString(string serverClass, int? playerClass, string key)
     {
         ArgumentNullException.ThrowIfNull(serverClass);
 
@@ -238,7 +250,7 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
         {
             if (Script(candidate) is { } data)
             {
-                return data.Find("playermodel")?.Value ?? string.Empty;
+                return data.Find(key)?.Value ?? string.Empty;
             }
         }
 

@@ -4,6 +4,8 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
+using Recording = Tf2DemoSalvage.Core.Tests.Scene.RecordingWeaponFacts;
+
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
@@ -296,7 +298,10 @@ public sealed class WeaponItemModelResetConformanceTests
                     Item = Medigun,
                     OwnerClass = 5,
                     OwnerObserverMode = ObserverModes.None,
-                    RecorderSlot = recordedByOwner ? SyntheticAnimatingProp.OwnerSlot - 1 : 20,
+
+                    // The other slot is a player too: with no local player at all the engine's answer is 0 (review 3).
+                    RecorderSlot = recordedByOwner ? SyntheticAnimatingProp.OwnerSlot - 1 : SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = _ => null,
                     ViewModelIndex = 1,
                 },
                 (0, 0, [0.2f, 0.4f], null, null),
@@ -587,11 +592,14 @@ public sealed class WeaponItemModelResetConformanceTests
                 Models,
                 new TfWeaponSpec
                 {
+                    ClassName = SyntheticAnimatingProp.BuilderClass,
                     Item = Medigun,
                     OwnerClass = 9,
                     OwnerObserverMode = ObserverModes.None,
                     RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
-                    ViewModelIndex = 1,
+
+                    // Stated at creation only: a later delta carrying it would write the wire's over the override (review 3).
+                    ViewModelIndexFrames = [1, null],
                 },
                 (0, 0, [0.5f, 0.5f], null, null),
                 (10, 0, [0.5f, 0.5f], null, null)),
@@ -675,55 +683,4 @@ public sealed class WeaponItemModelResetConformanceTests
             [CaberBroken] = new([false, false], StaticProp: false, SequenceLoops: null),
         });
 
-    /// <summary>
-    /// Fixed facts that name one item model for every weapon — null for an install that cannot say — and record what they
-    /// were asked.
-    /// </summary>
-    private sealed class Recording(string? itemModel, IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
-    {
-        /// <summary>Every question `GetWorldModel` was asked, in order.</summary>
-        public List<WeaponModelQuestion> Questions { get; } = [];
-
-        /// <summary>The item, weapon class and owner class of each question.</summary>
-        public List<(int? Item, string? WeaponClass, int? PlayerClass)> Asked =>
-            [.. Questions.Select(question => (question.Item, question.WeaponClass, question.OwnerClass))];
-
-        /// <summary>Every model whose facts the build asked — once per `OnNewModel`.</summary>
-        public List<string> FactsAsked { get; } = [];
-
-        /// <summary>An answer computed per question, in place of the one item model.</summary>
-        public Func<WeaponModelQuestion, WeaponModelAnswer?>? Answer { get; init; }
-
-        /// <summary>What a builder's creation sets its viewmodel to; null for no override.</summary>
-        public string? Built { get; init; }
-
-        /// <summary>The same facts, naming another item model.</summary>
-        public Recording Naming(string? other) => new(other, facts);
-
-        /// <summary>The same facts, answering each question as <paramref name="answer"/> does.</summary>
-        public Recording Answering(Func<WeaponModelQuestion, WeaponModelAnswer?> answer) => new(itemModel, facts) { Answer = answer };
-
-        /// <summary>The same facts, a builder's creation setting <paramref name="viewModel"/>.</summary>
-        public Recording Building(string? viewModel) => new(itemModel, facts) { Built = viewModel };
-
-        public ModelFacts? FactsOf(string modelPath)
-        {
-            FactsAsked.Add(modelPath);
-            return facts.GetValueOrDefault(modelPath);
-        }
-
-        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question)
-        {
-            Questions.Add(question);
-
-            if (Answer is { } answer)
-            {
-                return answer(question);
-            }
-
-            return itemModel is null ? null : new WeaponModelAnswer(itemModel, FromScript: false);
-        }
-
-        public string? CreatedViewModel(WeaponModelQuestion question) => Built;
-    }
 }
