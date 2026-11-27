@@ -973,7 +973,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 interp: _settings.Interp,
                 classes: game.ClassAnimation,
                 keepBytes: CheckWindows,
-                models: game.ModelFactsAt(_maps.Installed(path), _demoLog).ForWatcher(DecodeConVars())));
+                models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {
@@ -1082,8 +1082,6 @@ public sealed partial class ViewerPresenter : IDisposable
             // **The decode waits for the map** (B873 part 2): the engine has the level's pakfile mounted before the first
             // entity packet, so the model facts read it first. An installed map's task finished long ago; one being fetched
             // is waited for as the engine waits for it, and a map that cannot be had is the install alone (D224).
-            Func<string, string?> watcher = DecodeConVars();
-
             DecodedDemo decoded = await Task
                 .Run(
                     async () =>
@@ -1098,7 +1096,7 @@ public sealed partial class ViewerPresenter : IDisposable
                             interp,
                             game.ClassAnimation,
                             keepBytes: CheckWindows,
-                            models: game.ModelFactsAt(map.Path, demoLog).ForWatcher(watcher));
+                            models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
                 .ConfigureAwait(false);
@@ -1408,92 +1406,6 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The overlay's words while the decode waits for a map being downloaded (B873 review 2).</summary>
     public const string LoadingFetch = "Fetching the map";
-
-    /// <summary>
-    /// The watcher's cvars the decode reads (`IModelFacts.WatcherConVar`), snapshotted on this thread when a load starts
-    /// (B873 review 4, item 7).
-    /// </summary>
-    /// <returns>A lookup of the values as they are now; null for a cvar the watcher did not set.</returns>
-    /// <remarks>
-    /// **A snapshot, not the live store**: the decode runs on the pool beside the frame that writes the store, and every
-    /// build of the recording — the straight one, the window walk, a resume — must read one value (B438). A change made
-    /// after the load is not seen until the demo is opened again, where the engine reads it every frame (B882).
-    /// </remarks>
-    private Func<string, string?> DecodeConVars()
-    {
-        Dictionary<string, string?> values = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string name in DecodeReadConVars)
-        {
-            values[name] = _demoSystems.ClientConVars?.Invoke(name);
-        }
-
-        return name => values.GetValueOrDefault(name);
-    }
-
-    /// <summary>Every watcher cvar the decode reads: `tf_spectate_pyrovision` (`c_tf_player.cpp:8080-8087`).</summary>
-    private static readonly string[] DecodeReadConVars = ["tf_spectate_pyrovision"];
-
-    /// <summary>
-    /// Re-decodes the open demo when a watcher cvar the decode reads now differs from the value it was decoded with, and
-    /// returns to the tick it was showing (B873 review 5, item 6). Called once a frame.
-    /// </summary>
-    /// <param name="reload">The reload started; a finished nothing-selected result when none was.</param>
-    /// <returns>Whether a reload started: false when nothing changed, no demo is open, or a load is already in flight.</returns>
-    /// <remarks>
-    /// **The engine reads `tf_spectate_pyrovision` every frame** (`c_tf_player.cpp:8083`, in `GetVisionFilterFlags`, which
-    /// `UpdateLocalPlayerVisionFlags` calls each frame), so a console change mid-playback takes effect at once. The decode
-    /// reads it into the timeline, so the timeline is rebuilt with the new value. *Divergence, recorded*: the rebuilt
-    /// timeline applies the new value to the packets before the change as well, where the engine's client kept the models
-    /// those packets had set until the next update set another; a rewind in the engine replays them with the value as it
-    /// is then, which the rebuild matches. No decode is cached between opens (`DecodedDemo.Read` runs on every load), so
-    /// a re-open always reads the value current at the open.
-    /// </remarks>
-    public bool TryReloadIfDecodeConVarsChanged(out Task<DemoLoadResult> reload)
-    {
-        reload = NoReload;
-
-        if (LoadInFlight || _demo?.Path is not { } path || DecodedWith is not { } decodedWith)
-        {
-            return false;
-        }
-
-        foreach (string name in DecodeReadConVars)
-        {
-            if (!string.Equals(decodedWith.WatcherConVar(name), _demoSystems.ClientConVars?.Invoke(name), StringComparison.OrdinalIgnoreCase))
-            {
-                reload = ReloadAt(path, _jumps.Position is { } position ? (int)position : null);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>What <see cref="TryReloadIfDecodeConVarsChanged"/> hands back when it starts nothing.</summary>
-    private static readonly Task<DemoLoadResult> NoReload =
-        Task.FromResult(new DemoLoadResult(DemoLoadOutcome.Superseded, "Nothing to reload."));
-
-    /// <summary>Opens <paramref name="path"/> again and seeks to <paramref name="tick"/> once it is shown.</summary>
-    private async Task<DemoLoadResult> ReloadAt(string path, int? tick)
-    {
-        DemoLoadResult result = await LoadDemoAsync(path).ConfigureAwait(false);
-
-        if (result.Loaded && tick is { } at)
-        {
-            _view.OnUi(() =>
-            {
-                if (string.Equals(DemoPath, path, StringComparison.Ordinal))
-                {
-                    _jumps.Seek(at);
-                }
-
-                return 0;
-            });
-        }
-
-        return result;
-    }
 
     /// <summary>The overlay's words for the model and sound precache.</summary>
     private const string LoadingAssets = "Loading models and sounds";

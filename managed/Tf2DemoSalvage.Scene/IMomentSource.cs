@@ -109,6 +109,14 @@ public interface IMomentSource
     /// <returns>`TF_VISION_FILTER_HALLOWEEN` (2) during Halloween or a full moon, else 0.</returns>
     public int HolidayVisionFlagsAt(double tick) => 0;
 
+    /// <summary>
+    /// The local player's vision flags for the frame drawing a tick, the watcher's `tf_spectate_pyrovision` read now (B873
+    /// review 6, items 2-3); null for a source with no recording.
+    /// </summary>
+    /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
+    /// <returns>The frame's flags, or null.</returns>
+    public VisionFrame? VisionFrameAt(double tick) => null;
+
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>The scenario; 4 is Hightower.</returns>
@@ -274,6 +282,30 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The arrows bolts left standing, which the map load finds (B415); null before a map is read.</summary>
     /// <remarks>A supplier read per call, for the reason every other one here is: the map is read on its own schedule.</remarks>
     public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
+
+    /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
+    public Func<string, string?>? WatcherConVar { get; set; }
+
+    /// <summary>`tf_spectate_pyrovision` as each update was played, for a TF weapon's translation (B873 review 6, item 3).</summary>
+    private readonly ConVarPlayback _spectatePyrovision = new();
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
+    /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
+    /// </remarks>
+    public VisionFrame? VisionFrameAt(double tick)
+    {
+        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
+
+        _spectatePyrovision.Observe(tick, spectatePyrovision);
+
+        (int vision, int weaponVision) = timeline.LocalVision.At(tick, spectatePyrovision);
+
+        return new VisionFrame(vision, weaponVision, timeline.LocalVision, _spectatePyrovision);
+    }
+
+    private const string SpectatePyrovision = "tf_spectate_pyrovision";
 
     /// <summary>The viewer's demo player, whose viewpoint places a point-of-view demo's recorder (B56, B442).</summary>
     /// <remarks>

@@ -2768,6 +2768,24 @@ public sealed class DemoTimeline
     public bool IsSourceTv { get; private init; }
 
     /// <summary>
+    /// How many times the build ran `AddProvider` — an econ entity's provision registered with a player (B873 review 6,
+    /// item 1): an instrument, the count the build itself made, so a test reads it rather than recomputing it.
+    /// </summary>
+    internal int ProvisionsRegistered { get; private init; }
+
+    /// <summary>
+    /// How many times an econ entity's `m_iReapplyProvisionParity` changed and its provision was reapplied (B873 review 6,
+    /// item 1) — the build's own count, apart from the `provide_on_active` reapplications an active-weapon switch makes.
+    /// </summary>
+    internal int ParityReapplications { get; private init; }
+
+    /// <summary>
+    /// The local player's vision flags per frame, the watcher's `tf_spectate_pyrovision` left to the view (B873 review 6):
+    /// what `ValidateModelIndex` and a TF weapon's translation read. Empty with no model facts, which compute none.
+    /// </summary>
+    public LocalVisionHistory LocalVision { get; private init; } = new();
+
+    /// <summary>
     /// The demo's `svc_ServerInfo` map name as written — the level the client loads, which `engine->GetLevelName()` answers
     /// as `maps/NAME.bsp` (B733); null with no ServerInfo.
     /// </summary>
@@ -4043,6 +4061,14 @@ public sealed class DemoTimeline
             {
                 predictsForOwner.Add(serverClass.Id);
             }
+
+            // `CTFWearable` and `C_TFAmmoPack` set `m_nModelIndex = GetWorldModelIndex()` before the base's
+            // `ValidateModelIndex` (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`; B873 review 6, item 4).
+            if (SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable")
+                || string.Equals(serverClass.TableName, "DT_AmmoPack", StringComparison.Ordinal))
+            {
+                weaponModels.TranslatesEachDraw.Add(serverClass.Id);
+            }
         }
 
         // **Every player's gesture slots, filled from the temp entity stream** (B282). Not per
@@ -4692,6 +4718,12 @@ public sealed class DemoTimeline
                 // entity's own state is the same either way.
                 IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
+                // A full packet destroys every client entity, those it omits included (B873 review 6, item 8).
+                if (!snapshot.IsDelta)
+                {
+                    weaponModels.ReleasedAll();
+                }
+
                 foreach (DecodedEntity entity in decoded)
                 {
                     entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
@@ -4808,8 +4840,14 @@ public sealed class DemoTimeline
 
                     // `OnRenderStart`: `UpdateLocalPlayerVisionFlags()` (`cdll_client_int.cpp:2151`), then
                     // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
-                    weaponModels.UpdateVisionFlags(packetContext);
+                    weaponModels.UpdateVisionFlags(packetContext, command.Tick);
                     DataChanged(decoded, entities, packetContext, weaponCalls, predictsForOwner, command.Tick, modelFacts, weaponModels);
+
+                    // **Every frame after the packet's computes the flags again** (B873 review 6, item 2): a frame that reads no
+                    // packet still runs `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this packet's
+                    // `OnDataChanged`s registered — and those are the flags the draws until the next packet, and that packet's
+                    // `PostDataUpdate`s, read. At the viewer's target frame rate, above the tick rate, there is such a frame.
+                    weaponModels.UpdateVisionFlags(packetContext, command.Tick);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -6237,6 +6275,9 @@ public sealed class DemoTimeline
             PacketAcknowledgements = packetAcknowledgements.HandOut(),
             MapCrc = mapCrc,
             IsSourceTv = isSourceTv,
+            ProvisionsRegistered = weaponModels.ProvisionsAdded,
+            ParityReapplications = weaponModels.ParityReapplications,
+            LocalVision = weaponModels.Vision,
             LevelName = levelName,
             MapHash = mapHash,
             NetworkProtocol = header.NetworkProtocol,
@@ -7456,9 +7497,29 @@ public sealed class DemoTimeline
             ? null
             : TfWeaponModels.ModelIndexOverride(state, precache, protocol, weaponModels.VisionFlags);
 
-        if (!tfWeapon && overridden is not null)
+        // **And every draw validates again** (B873 review 6, items 2 and 4): what the draw chooses among — the overrides, a
+        // wearable's or ammo pack's translated creation model, a parachute's pack — is kept on the track for the view to
+        // resolve with that frame's flags. The update's own validation, for the histories, is the same rule with this
+        // frame's flags. `m_nWorldModelIndex` is the model the creating update left (the wire's `m_nModelIndex`).
+        string? wireModel = model;
+        string? creationModel = wireModel;
+
+        if (!state.JustCreated)
         {
-            model = overridden;
+            creationModel = tracks.TryGetValue(entity.EntityIndex, out ScenePropTrack? existing) && existing.Continues(state.SerialNumber)
+                ? existing.CreationModel
+                : null;
+        }
+        VisionModels? vision = TfWeaponModels.VisionOf(
+            state, creationModel, weaponModels.TranslatesEachDraw.Contains(entity.ClassId), precache, protocol, entities);
+
+        if (!tfWeapon && (state.JustCreated ? vision?.AtCreation : vision) is { } update)
+        {
+            bool parachuteActive = update.ParachuteOwner is { } wearer
+                && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
+            string validated = update.Resolve(model ?? string.Empty, weaponModels.VisionFlags, weaponModels.WeaponVisionFlags, parachuteActive);
+
+            model = model is null && validated.Length == 0 ? null : validated;
         }
 
         // **Which econ item this is, when it is one.** A weapon's model comes from the item schema
@@ -7551,6 +7612,14 @@ public sealed class DemoTimeline
         // that omits its item and be told which one it is on a later update.
         track.ItemDefinitionIndex = item ?? track.ItemDefinitionIndex;
         track.ClassName = state.ClassName ?? track.ClassName;
+
+        // `m_nWorldModelIndex = m_nModelIndex` in the creating `OnDataChanged` (B873 review 6, item 4); stamped below.
+        if (state.JustCreated)
+        {
+            track.CreationModel = wireModel;
+        }
+
+        track.Vision = vision;
 
         // **A NextBot gets no IK** (B739, `SchemaClasses.UsesNoIk`): a fact of its class, kept with the class.
         track.NoIk = noIk.Contains(entity.ClassId);
@@ -8284,6 +8353,15 @@ public sealed class DemoTimeline
         IModelFacts modelFacts,
         TfWeaponModels weaponModels)
     {
+        // A received `m_iState` was written at the receive, before any `OnDataChanged` (B873 review 6, item 9).
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (entity.UpdateType is EntityUpdateType.Enter || Carries(entity.Properties, CombatWeaponTable, WeaponStateProperty))
+            {
+                weaponModels.WeaponStateReceived(entity.EntityIndex);
+            }
+        }
+
         foreach (DecodedEntity entity in decoded)
         {
             if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
@@ -8295,14 +8373,35 @@ public sealed class DemoTimeline
             if (string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
             {
                 weaponModels.PlayerChanged(state);
+                weaponModels.ActiveWeaponChanged(state, tfWeapons, context);
             }
 
             weaponModels.ItemChanged(state, tfWeapons.Contains(state.ClassId), context);
 
-            if (weaponCalls.Remove(entity.EntityIndex, out WeaponCall weapon) && weaponModels.AfterUpdate(ref weapon) is { } world)
+            if (!weaponCalls.Remove(entity.EntityIndex, out WeaponCall weapon))
+            {
+                continue;
+            }
+
+            if (weaponModels.AfterUpdate(ref weapon) is { } world)
             {
                 // No `SetSequence( 0 )` on this path.
                 SetModel(weapon.Track, world, tick, modelFacts);
+            }
+
+            // **The translation this update made, both ways, for the view** (B873 review 6, item 3): `m_nModelIndex` holds
+            // it until the next update, chosen by the weapon flags of THIS frame — whose `tf_spectate_pyrovision` is the
+            // watcher's, so the view picks with the value this update was played with.
+            if (!weapon.FirstPerson
+                && TfWeaponModels.WeaponTranslation(weapon.TranslatedFrom, context.Precache) is { } translation
+                && string.Equals(
+                    weapon.Track.ClientModelIndex,
+                    (weaponModels.WeaponVisionFlags & VisionModels.PyroFlag) != 0 ? translation.Pyro : translation.Plain,
+                    StringComparison.Ordinal))
+            {
+                weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
+                    with { World = translation.Plain, WorldPyro = translation.Pyro, UpdatedAt = tick };
+                weapon.Track.Stamp(tick);
             }
         }
 
@@ -8330,6 +8429,11 @@ public sealed class DemoTimeline
     }
 
     private const string ViewModelIndexProperty = "m_iViewModelIndex";
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
+    private const string WeaponStateProperty = "m_iState";
 
     private const string BaseAnimatingTable = "DT_BaseAnimating";
 
@@ -9312,7 +9416,8 @@ public sealed class DemoTimeline
             EffectsReceived: facts.EffectsReceived,
             TeamNumber: facts.TeamNumber,
             ExtraWearable: facts.ExtraWearable,
-            ExtraWearableViewModel: facts.ExtraWearableViewModel);
+            ExtraWearableViewModel: facts.ExtraWearableViewModel,
+            Vision: facts.Vision);
 
     private sealed partial class Builder
     {

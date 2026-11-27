@@ -1,0 +1,136 @@
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>One drawn frame's local vision flags (B873 review 6, items 2-3): what <see cref="VisionModels.Resolve"/> reads.</summary>
+/// <param name="Vision">`g_nLocalPlayerVisionFlags` of the frame.</param>
+/// <param name="WeaponVision">`g_nLocalPlayerVisionFlagsWeaponsCheck` of the frame.</param>
+/// <param name="History">The recording's flags per frame, for a TF weapon's update.</param>
+/// <param name="Playback">The watcher's `tf_spectate_pyrovision` as each update was played.</param>
+public sealed record VisionFrame(int Vision, int WeaponVision, LocalVisionHistory History, ConVarPlayback Playback)
+{
+    /// <summary>The model drawn for a prop's choices this frame.</summary>
+    /// <param name="model">The prop's `m_nModelIndex` model.</param>
+    /// <param name="vision">Its choices.</param>
+    /// <param name="parachuteActive">Whether its parachute owner holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
+    /// <returns>The model; "" for the NULL pointer.</returns>
+    /// <remarks>
+    /// A TF weapon's translation takes the weapon flags of the frame that played its update, with the cvar as it was then
+    /// (<see cref="ConVarPlayback"/>); everything else takes this frame's.
+    /// </remarks>
+    public string Resolve(string model, VisionModels vision, bool parachuteActive)
+    {
+        System.ArgumentNullException.ThrowIfNull(vision);
+
+        int weaponVision = vision.UpdatedAt is { } at
+            ? History.At(at, Playback.PlayedWith(at)).WeaponVision
+            : WeaponVision;
+
+        return vision.Resolve(model, Vision, weaponVision, parachuteActive);
+    }
+}
+
+/// <summary>
+/// What `ValidateModelIndex` chooses among at every draw (B873 review 6, items 2, 4, 5): the entity's
+/// `m_nModelIndexOverrides`, and for a wearable or an ammo pack its `GetWorldModelIndex()`, all decided by the local
+/// player's vision flags of THAT frame.
+/// </summary>
+/// <param name="Halloween">`m_nModelIndexOverrides[VISION_MODE_HALLOWEEN]` as a model; null when not above 0.</param>
+/// <param name="Pyro">`[VISION_MODE_PYRO]`, likewise.</param>
+/// <param name="Rome">`[VISION_MODE_ROME]`, likewise.</param>
+/// <param name="None">`[VISION_MODE_NONE]`, likewise.</param>
+/// <param name="World">
+/// The model `GetWorldModelIndex()` translates to with no Pyro weapon flag: a wearable's or ammo pack's every draw, or a
+/// TF weapon's at its last update; null when no translation applies and `m_nModelIndex` stands.
+/// </param>
+/// <param name="WorldPyro">What it translates to with `TF_VISION_FILTER_PYRO` in the weapon flags.</param>
+/// <param name="UpdatedAt">For a TF weapon, the update whose flags chose between the two; null for a per-draw choice.</param>
+/// <param name="ParachuteOwner">A B.A.S.E. Jumper's owner, whose `TF_COND_PARACHUTE_ACTIVE` chooses; null otherwise.</param>
+/// <param name="ParachuteOpen">The open pack's model ("" for an index the tables lack).</param>
+/// <param name="ParachuteClosed">The closed pack's.</param>
+/// <remarks>
+/// **Every draw, not every update**: `C_BaseAnimating::DrawModel` calls `ValidateModelIndex()` before it draws
+/// (`c_baseanimating.cpp:3194-3196`), and `C_BasePlayer::UpdateWearables` before a wearable's visibility
+/// (`c_baseplayer.cpp:2906`); `IsLocalPlayerUsingVisionFilterFlags` reads `g_nLocalPlayerVisionFlags`, which
+/// `UpdateLocalPlayerVisionFlags` sets once a frame (`cdll_util.cpp:87-125`). So a pickup created and never updated
+/// takes its Pyro model from the first frame Pyrovision is on, with no update of its own — read here at the drawn tick.
+/// A TF weapon's world model is different: `C_BaseCombatWeapon` has no `ValidateModelIndex` override, and its
+/// translation is `CTFWeaponBase::UpdateModelIndex`'s and `OnDataChanged`'s, at an update (B873 review 3, item 5).
+/// </remarks>
+public sealed record VisionModels(
+    string? Halloween,
+    string? Pyro,
+    string? Rome,
+    string? None,
+    string? World,
+    string? WorldPyro,
+    int? UpdatedAt = null,
+    int? ParachuteOwner = null,
+    string? ParachuteOpen = null,
+    string? ParachuteClosed = null)
+{
+    /// <summary>`TF_VISION_FILTER_PYRO`, `TF_VISION_FILTER_HALLOWEEN`, `TF_VISION_FILTER_ROME` (`shareddefs.h:977-979`).</summary>
+    public const int PyroFlag = 1;
+
+    /// <summary>`TF_VISION_FILTER_HALLOWEEN`.</summary>
+    public const int HalloweenFlag = 2;
+
+    /// <summary>
+    /// The choices of the creating update's own validation: `m_nWorldModelIndex` is still 0 in its `PostDataUpdate`, so
+    /// `GetWorldModelIndex()` returns `m_nModelIndex` before the parachute or the translation (`tf_item_wearable.cpp:454-455`,
+    /// `c_tf_ammo_pack.cpp:96-97`).
+    /// </summary>
+    public VisionModels AtCreation => this with { World = null, WorldPyro = null, ParachuteOwner = null };
+
+    /// <summary>`TF_VISION_FILTER_ROME`.</summary>
+    public const int RomeFlag = 4;
+
+    /// <summary>The model drawn: `ValidateModelIndex` of the class, in the engine's order.</summary>
+    /// <param name="model">`m_nModelIndex` as the build set it, which stands when nothing here applies.</param>
+    /// <param name="vision">`g_nLocalPlayerVisionFlags` of the drawn frame.</param>
+    /// <param name="weaponVision">
+    /// `g_nLocalPlayerVisionFlagsWeaponsCheck`: of the drawn frame for a per-draw choice, of <see cref="UpdatedAt"/>'s
+    /// frame for a TF weapon.
+    /// </param>
+    /// <param name="parachuteActive">Whether <see cref="ParachuteOwner"/> holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
+    /// <returns>The model; "" for the NULL pointer.</returns>
+    /// <remarks>
+    /// `C_BaseEntity::ValidateModelIndex` (`c_baseentity.cpp:2494-2532`): Halloween's override while the flags hold
+    /// Halloween, Pyro's while they hold Pyro, Rome's while they hold Rome, each only when above 0; then the none-mode
+    /// override; then `m_nModelIndex` — which `CTFWearable` (`tf_item_wearable.cpp:510-516`) and `C_TFAmmoPack`
+    /// (`c_tf_ammo_pack.cpp:112-118`) first set to `GetWorldModelIndex()`: the parachute's pack by its owner's condition,
+    /// else `TranslateEffectForVisionFilter( "weapons", … )` of the creation model (`tf_gamerules.cpp:17475-17513`).
+    /// </remarks>
+    public string Resolve(string model, int vision, int weaponVision, bool parachuteActive = false)
+    {
+        if ((vision & HalloweenFlag) != 0 && Halloween is { } halloween)
+        {
+            return halloween;
+        }
+
+        if ((vision & PyroFlag) != 0 && Pyro is { } pyro)
+        {
+            return pyro;
+        }
+
+        if ((vision & RomeFlag) != 0 && Rome is { } rome)
+        {
+            return rome;
+        }
+
+        if (None is { } none)
+        {
+            return none;
+        }
+
+        if (ParachuteOwner is not null)
+        {
+            return (parachuteActive ? ParachuteOpen : ParachuteClosed) ?? string.Empty;
+        }
+
+        if (World is { } world)
+        {
+            return (weaponVision & PyroFlag) != 0 && WorldPyro is { } translated ? translated : world;
+        }
+
+        return model;
+    }
+}

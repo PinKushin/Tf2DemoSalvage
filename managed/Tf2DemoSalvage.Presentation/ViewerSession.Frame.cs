@@ -813,13 +813,6 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void Simulate()
     {
-        // A watcher cvar the decode reads, changed since the open, rebuilds the timeline (B873 review 5, item 6); the load
-        // is the presenter's to keep, as any open's is.
-        if (_presenter.TryReloadIfDecodeConVarsChanged(out Task<DemoLoadResult> reload))
-        {
-            Loading = reload;
-        }
-
         // **The demo's clock waits while a skip reads ahead** (B708): the frame's work is the skip's batch, and the frame it lands on
         // shows the tick asked for, with playback going on from there by the next frame's time and not the walk's.
         if (_presenter.StepSkip())

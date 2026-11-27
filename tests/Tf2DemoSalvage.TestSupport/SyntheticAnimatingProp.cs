@@ -313,10 +313,15 @@ internal static class SyntheticAnimatingProp
                 IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
                 List<DecodedProperty> itemProperties =
                 [
-                    Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(extra.Item)),
                     Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt(said.Owner is { } owner ? (1 << EdictBits) | owner : InvalidHandle)),
                     Property(itemFlat, "m_iReapplyProvisionParity", PropertyValue.FromInt(said.Parity)),
                 ];
+
+                // Definition 0, the stock Bat, is what a zeroed baseline holds: a delta never states it (B873 review 6).
+                if (extra.Item != 0)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(extra.Item)));
+                }
 
                 if (said.State is { } itemState)
                 {
@@ -530,7 +535,12 @@ internal static class SyntheticAnimatingProp
 
         foreach ((string name, int value) in stated)
         {
-            properties.Add(Property(flat, name, PropertyValue.FromInt(value)));
+            // `table.name` names an element of an array table, whose own name ("000") several tables share.
+            int dot = name.IndexOf('.', StringComparison.Ordinal);
+
+            properties.Add(dot > 0
+                ? Property(flat, name[(dot + 1)..], PropertyValue.FromInt(value), name[..dot])
+                : Property(flat, name, PropertyValue.FromInt(value)));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -548,6 +558,8 @@ internal static class SyntheticAnimatingProp
         BuilderClass => BuilderClassId,
         SapperClass => SapperClassId,
         FlameBallClass => FlameBallClassId,
+        AmmoPackClass => AmmoPackClassId,
+        WearableClass => WearableClassId,
         _ => WeaponClassId,
     };
 
@@ -650,8 +662,10 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_bInitialized", 1, string.Empty, 0f, 0f, 1, 0),
                 new SendProperty(SendPropType.DataTable, "m_AttributeList", 1, "DT_AttributeList", 0f, 0f, 0, 0),
             ]),
-            // `CAttributeManager`'s parity, under the table name the real recordings key it by (z1800's trace, B873 review 5).
-            new SendTable("DT_AttributeManager", NeedsDecoder: false,
+            // An econ entity's `CAttributeContainer` parity, under the table its real items key it by: `DT_AttributeContainer`
+            // (`attribute_manager.cpp:62-74`; z1800's trace, every `m_hOuter` of a `CTFWearable` or TF weapon, B873 review 6
+            // item 1). Review 5 named it `DT_AttributeManager`, which only a PLAYER's container is keyed by on the wire.
+            new SendTable("DT_AttributeContainer", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_iReapplyProvisionParity", 1, string.Empty, 0f, 0f, 3, 0),
             ]),
@@ -670,7 +684,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_iWorldModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
                 new SendProperty(SendPropType.Int, "m_iState", 1, string.Empty, 0f, 0f, 3, 0),
                 new SendProperty(SendPropType.DataTable, "item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0),
-                new SendProperty(SendPropType.DataTable, "attributemanager", 1, "DT_AttributeManager", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_AttributeManager", 1, "DT_AttributeContainer", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
             ]),
             new SendTable("DT_TFWeaponBase", NeedsDecoder: false,
@@ -709,6 +723,15 @@ internal static class SyntheticAnimatingProp
             new SendTable("DT_BaseCombatCharacter", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_iTeamNum", 1, string.Empty, 0f, 0f, 6, 0),
+                // `m_hActiveWeapon` and two elements of `m_hMyWeapons` (B873 review 6, item 9); a test names an element
+                // `m_hMyWeapons.000`, its table and name.
+                new SendProperty(SendPropType.Int, "m_hActiveWeapon", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.DataTable, "m_hMyWeapons", 1, "m_hMyWeapons", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("m_hMyWeapons", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "000", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.Int, "001", 1, string.Empty, 0f, 0f, 21, 0),
             ]),
             new SendTable("DT_TFPlayerShared", NeedsDecoder: false,
             [
@@ -733,6 +756,16 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_nMapHolidayType", 1, string.Empty, 0f, 0f, 4, 0),
                 new SendProperty(SendPropType.Int, "m_bPlayingMannVsMachine", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
+            // `CTFAmmoPack` and `CTFWearable`, the prop's fields beneath their own tables (B873 review 6, item 4): what
+            // matters is the table name the build recognises their `ValidateModelIndex` by.
+            new SendTable("DT_AmmoPack", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "baseclass", 1, "DT_DynamicProp", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_TFWearable", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "baseclass", 1, "DT_DynamicProp", 0f, 0f, 0, 0),
+            ]),
         ],
         [
             new ServerClass(ClassId, "CDynamicProp", "DT_DynamicProp"),
@@ -745,10 +778,22 @@ internal static class SyntheticAnimatingProp
             new ServerClass(SapperClassId, SapperClass, "DT_WeaponMedigun"),
             new ServerClass(GameRulesClassId, "CTFGameRulesProxy", "DT_TFGameRules"),
             new ServerClass(FlameBallClassId, FlameBallClass, "DT_WeaponMedigun"),
+            new ServerClass(AmmoPackClassId, AmmoPackClass, "DT_AmmoPack"),
+            new ServerClass(WearableClassId, WearableClass, "DT_TFWearable"),
         ]);
 
     /// <summary>`CDynamicProp`: a <see cref="TfWeaponSpec"/> naming it builds the plain prop, its weapon fields ignored.</summary>
     public const string DynamicPropClass = "CDynamicProp";
+
+    /// <summary>`CTFAmmoPack`: the plain prop under `DT_AmmoPack` (B873 review 6, item 4).</summary>
+    public const string AmmoPackClass = "CTFAmmoPack";
+
+    /// <summary>`CTFWearable`: the plain prop under `DT_TFWearable` (B873 review 6, item 4).</summary>
+    public const string WearableClass = "CTFWearable";
+
+    private const int AmmoPackClassId = 10;
+
+    private const int WearableClassId = 11;
 
     /// <summary>`CTFWeaponFlameBall`, `CTFFlameThrower`'s one subclass (B873 review 4, item 10).</summary>
     public const string FlameBallClass = "CTFWeaponFlameBall";

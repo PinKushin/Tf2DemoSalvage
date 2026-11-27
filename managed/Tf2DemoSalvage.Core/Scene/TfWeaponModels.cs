@@ -78,11 +78,13 @@ internal sealed class TfWeaponModels
     /// (D180; review 5, item 10). **An active slot reads the player's `Inventory()`** —
     /// `GetCacheServerItemInLoadout` (`:4914-4920`), an inventory the client requests from the game coordinator by the
     /// player's SteamID (`UpdateInventory`, `:4133-4153`). This viewer has no game coordinator, and even a recorder
-    /// rewatching his own demo would be answered with his loadout of TODAY, not the recording's; so the lookup is null and
-    /// the view is left as it was, the engine's own branch for that answer — for every player, the recorder included
-    /// (review 5, item 4, *read*; review 4's recorder special case is reverted). A refused taunt (`HandleTauntCommand` sets
-    /// the slot before `PlayTauntSceneFromItem` can return false, `tf_player.cpp:18268-18273`, `:17428`) changes the slot
-    /// alone and reaches the same branch.
+    /// rewatching his own demo would be answered with his loadout of TODAY, not the recording's. **The lookup is not
+    /// null** (review 6, item 6, *read*; review 5 said it was): `Inventory()` is the member `&amp;m_Inventory`
+    /// (`c_tf_player.h:842`), and an inventory with nothing from the coordinator answers a taunt slot with the invalidated
+    /// default item (<see cref="BaseItemIsTheDefault"/>), which the view is set to — so a taunt by definition then one by
+    /// slot leaves no taunt prop. For every player, the recorder included. A refused taunt (`HandleTauntCommand` sets the
+    /// slot before `PlayTauntSceneFromItem` can return false, `tf_player.cpp:18268-18273`, `:17428`) changes the slot alone
+    /// and reaches the same branch.
     /// </remarks>
     public void PlayerChanged(EntityState player)
     {
@@ -95,14 +97,41 @@ internal sealed class TfWeaponModels
 
         int? view = previous.View;
 
-        if (!player.JustCreated && (slot != previous.Slot || definition != previous.Definition) && slot == InvalidLoadoutPosition)
+        if (!player.JustCreated && (slot != previous.Slot || definition != previous.Definition))
         {
-            // `Init( m_iTauntItemDefIndex, AE_UNIQUE, 1 )`.
-            view = definition;
+            if (slot == InvalidLoadoutPosition)
+            {
+                // `Init( m_iTauntItemDefIndex, AE_UNIQUE, 1 )`.
+                view = definition;
+            }
+            else if (BaseItemIsTheDefault(player.PlayerClass() ?? 0, slot))
+            {
+                // `m_TauntEconItemView = *GetCacheServerItemInLoadout(…)`: the invalidated `m_pDefaultItem` (review 6, item 6).
+                view = null;
+            }
         }
 
         _taunts[player.EntityIndex] = new TauntItem(player.SerialNumber, slot, definition, view);
     }
+
+    /// <summary>
+    /// Whether `GetCacheServerItemInLoadout( iClass, iSlot )` answers the invalidated `m_pDefaultItem` for a player whose
+    /// inventory holds nothing from the game coordinator (B873 review 6, item 6).
+    /// </summary>
+    /// <remarks>
+    /// `tf_item_inventory.cpp:1473-1492`: NULL for a slot outside `[0, CLASS_LOADOUT_POSITION_COUNT)` or a class outside
+    /// `[TF_FIRST_NORMAL_CLASS, TF_LAST_NORMAL_CLASS)`; otherwise the cached server loadout's item, which with no coordinator
+    /// is `LOADOUT_SLOT_USE_BASE_ITEM` everywhere — `m_CachedServerLoadoutItems` is a copy of `m_LoadoutItems` (`:897-900`),
+    /// which the constructor fills with it (`:858`) — so `GetBaseItemForClass`. That returns `m_pDefaultItem`, made
+    /// `Invalidate()`d (`:241-242`), for every slot from `LOADOUT_POSITION_HEAD` on (`:705-706`) but the action slot, which
+    /// may first find a stock spellbook, grappling hook or canteen (`:670-703`). A taunt slot — the only kind the server
+    /// sets `m_nActiveTauntSlot` to — is past both. **Not modelled**: the action slot's stock items and a slot below the head,
+    /// whose base item is a stock weapon; no server path sets the active taunt slot to either, and the view is then left as
+    /// it was, as a NULL answer leaves it.
+    /// </remarks>
+    private static bool BaseItemIsTheDefault(int playerClass, int slot) =>
+        playerClass is >= FirstNormalClass and < LastNormalClass
+        && slot is >= LoadoutPositionHead and < ClassLoadoutPositionCount and not LoadoutPositionAction;
 
     /// <summary>
     /// An econ entity's `CAttributeManager::OnDataChanged` (`attribute_manager.cpp:146-160`): `ReapplyProvision()` when
@@ -118,23 +147,113 @@ internal sealed class TfWeaponModels
     /// </remarks>
     public void ItemChanged(EntityState item, bool tfWeapon, in WeaponContext context)
     {
-        if (IsPlayer(item) || item.ItemDefinitionIndex() is null)
+        // **Not gated on a stated definition** (review 6, item 10): every `CEconEntity` has its attribute manager, and the
+        // stock Bat is definition 0, which a delta from a zeroed baseline never states. An entity with no
+        // `CAttributeContainer` has no parity and never reaches a change.
+        if (IsPlayer(item))
         {
             return;
         }
 
-        int parity = item.Integer(ReapplyParityProperty) ?? 0;
+        // By name, whichever table the class declares it in (B873 review 6, item 1): an item's `CAttributeContainer` is
+        // `DT_AttributeContainer` (`attribute_manager.cpp:62-74`), a player's is keyed `DT_AttributeManager` on the wire —
+        // *measured*, z1800's trace: 771 `DT_AttributeContainer.m_hOuter` on wearables and weapons, 33 `DT_AttributeManager`
+        // on `CTFPlayer`. Review 5 read the player's key alone, so no real item ever registered a provision.
+        int parity = item.Integer(ContainerParityProperty) ?? item.Integer(ManagerParityProperty) ?? 0;
         ProvisionState held = _provisionStates.TryGetValue(item.EntityIndex, out ProvisionState known)
             ? known
             : new ProvisionState(0, null);
 
         if (parity != held.Parity)
         {
+            ParityReapplications++;
             held = new ProvisionState(parity, ReapplyProvision(item, tfWeapon, held.Providee, context));
         }
 
         _provisionStates[item.EntityIndex] = held;
     }
+
+    /// <summary>
+    /// `C_TFPlayer::OnDataChanged`'s active-weapon block (`c_tf_player.cpp:4842-4866`): when `m_hActiveWeapon` differs from
+    /// `m_hOldActiveWeapon`, `UpdateClientData()` gives each weapon its client state, and a TF weapon whose state changes
+    /// runs `OnActiveStateChanged` — which reapplies a `provide_on_active` weapon's provision whatever its parity (B873
+    /// review 6, item 9).
+    /// </summary>
+    /// <param name="player">The player as this packet left him.</param>
+    /// <param name="tfWeapons">The classes that are a `CTFWeaponBase`.</param>
+    /// <param name="context">The recording.</param>
+    /// <remarks>
+    /// `C_BasePlayer::UpdateClientData` walks `m_hMyWeapons` (`c_baseplayer.cpp:2041-2049`);
+    /// `CBaseCombatWeapon::UpdateClientData` (`basecombatweapon_shared.cpp:1064-1094`) takes `WEAPON_IS_ONTARGET` or
+    /// `WEAPON_IS_ACTIVE` for the active weapon by the player's `m_fOnTarget`, `WEAPON_IS_CARRIED_BY_PLAYER` for the rest, and
+    /// calls `OnActiveStateChanged` only when that differs from the weapon's `m_iState` — the wire's, or the client's own
+    /// since. `CTFWeaponBase::OnActiveStateChanged` (`tf_weaponbase.cpp:1368-1378`) hooks `provide_on_active` and calls
+    /// `ReapplyProvision()` on 1. `m_hOldActiveWeapon` starts NULL, so a created player with a weapon runs it too.
+    /// *Read, not modelled here*: the speed and bodygroup halves of `OnActiveStateChanged`, which draw nothing this build
+    /// sets. `m_hMyWeapons` is taken by slot, without its serial.
+    /// </remarks>
+    public void ActiveWeaponChanged(EntityState player, HashSet<int> tfWeapons, in WeaponContext context)
+    {
+        int? active = context.Entities.Resolve(player.ActiveWeaponHandle());
+        int? old = !player.JustCreated && _oldActiveWeapons.TryGetValue(player.EntityIndex, out (int Serial, int? Active) held)
+            && held.Serial == player.SerialNumber
+                ? held.Active
+                : null;
+
+        _oldActiveWeapons[player.EntityIndex] = (player.SerialNumber, active);
+
+        if (old == active)
+        {
+            return;
+        }
+
+        int activeState = (player.Integer(OnTargetProperty) ?? 0) != 0 ? WeaponIsOnTarget : WeaponIsActive;
+
+        foreach (int slot in player.MyWeapons())
+        {
+            if (!context.Entities.TryGet(slot, out EntityState? weapon))
+            {
+                continue;
+            }
+
+            int state = slot == active ? activeState : WeaponIsCarriedByPlayer;
+
+            if (ClientWeaponState(weapon) == state)
+            {
+                continue;
+            }
+
+            _clientWeaponStates[slot] = (weapon.SerialNumber, state);
+
+            if (tfWeapons.Contains(weapon.ClassId) && ProvidesOnActive(weapon, context))
+            {
+                ProvisionState provision = _provisionStates.GetValueOrDefault(slot);
+                _provisionStates[slot] = provision with { Providee = ReapplyProvision(weapon, tfWeapon: true, provision.Providee, context) };
+            }
+        }
+    }
+
+    /// <summary>A weapon's received `m_iState` replaces the client's own (review 6, item 9).</summary>
+    /// <param name="weapon">The weapon's slot.</param>
+    public void WeaponStateReceived(int weapon) => _clientWeaponStates.Remove(weapon);
+
+    /// <summary>The weapon's client `m_iState`: what `UpdateClientData` last set, until the wire's next; else the wire's.</summary>
+    private int? ClientWeaponState(EntityState weapon) =>
+        _clientWeaponStates.TryGetValue(weapon.EntityIndex, out (int Serial, int State) set) && set.Serial == weapon.SerialNumber
+            ? set.State
+            : weapon.WeaponState();
+
+    /// <summary>`CALL_ATTRIB_HOOK_INT( iProvideMode, provide_on_active )` is 1.</summary>
+    private static bool ProvidesOnActive(EntityState weapon, in WeaponContext context) =>
+        (int)MathF.Round(
+            context.Facts.AttributeHook(ProvideOnActive, 0f, [new AttributeSource(weapon.ItemDefinitionIndex(), EconWireOf(weapon), null)]),
+            MidpointRounding.ToEven) == 1;
+
+    /// <summary>Each player's `m_hOldActiveWeapon`, by slot, with his serial.</summary>
+    private readonly Dictionary<int, (int Serial, int? Active)> _oldActiveWeapons = [];
+
+    /// <summary>Each weapon's `m_iState` as the client's `UpdateClientData` last set it, with its serial.</summary>
+    private readonly Dictionary<int, (int Serial, int State)> _clientWeaponStates = [];
 
     /// <summary>
     /// `ReapplyProvision()` of an econ entity and its overrides: `CTFWeaponBase`'s (`tf_weaponbase.cpp:5708-5740`),
@@ -156,11 +275,7 @@ internal sealed class TfWeaponModels
             return oldProvidee;
         }
 
-        if (tfWeapon
-            && (int)MathF.Round(
-                context.Facts.AttributeHook(ProvideOnActive, 0f, [new AttributeSource(item.ItemDefinitionIndex(), EconWireOf(item), null)]),
-                MidpointRounding.ToEven) == 1
-            && item.WeaponState() != WeaponIsActive)
+        if (tfWeapon && ProvidesOnActive(item, context) && ClientWeaponState(item) != WeaponIsActive)
         {
             // `StopProvidingTo( GetPlayerOwner() ); m_hOldProvidee = NULL;`
             if (OwnerPlayer(item, context.Entities) is { } playerOwner)
@@ -196,10 +311,23 @@ internal sealed class TfWeaponModels
             }
 
             list.Add(item.EntityIndex);
+            ProvisionsAdded++;
         }
 
         return owner;
     }
+
+    /// <summary>The classes whose `ValidateModelIndex` first sets `m_nModelIndex = GetWorldModelIndex()`: wearables, ammo packs.</summary>
+    public HashSet<int> TranslatesEachDraw { get; } = [];
+
+    /// <summary>`g_nLocalPlayerVisionFlagsWeaponsCheck` as the last frame computed it.</summary>
+    public int WeaponVisionFlags => _weaponVision;
+
+    /// <summary>How many times `AddProvider` ran: the build's own count, for <see cref="DemoTimeline.ProvisionsRegistered"/>.</summary>
+    public int ProvisionsAdded { get; private set; }
+
+    /// <summary>How many times an item's parity changed and `ReapplyProvision` ran for it (`attribute_manager.cpp:146-160`).</summary>
+    public int ParityReapplications { get; private set; }
 
     /// <summary>`RemoveProvider`: `m_Providers.FindAndFastRemove( pProvider )` (`attribute_manager.cpp:232-249`).</summary>
     private void RemoveProvider(int providee, int item)
@@ -218,8 +346,8 @@ internal sealed class TfWeaponModels
     /// <param name="entityIndex">The slot.</param>
     /// <remarks>
     /// `CEconEntity::UpdateOnRemove` sets no owner and runs `ReapplyProvision()` (`econ_entity.cpp:274-280`), which takes the
-    /// item out of its providee's list; a released player's own `m_Providers` goes with it. *Interpolated*: that a client
-    /// release runs `UpdateOnRemove` (`C_BaseEntity::Release`, in the engine's delete path).
+    /// item out of its providee's list; a released player's own `m_Providers` goes with it. *Read* (review 6, item 10):
+    /// `C_BaseEntity::Release` calls `UpdateOnRemove()` before `delete this` (`c_baseentity.cpp:1253-1270`).
     /// </remarks>
     public void Released(int entityIndex)
     {
@@ -229,6 +357,23 @@ internal sealed class TfWeaponModels
         }
 
         _providers.Remove(entityIndex);
+        _clientWeaponStates.Remove(entityIndex);
+        _oldActiveWeapons.Remove(entityIndex);
+    }
+
+    /// <summary>
+    /// A full (non-delta) packet: the engine destroys every client entity and recreates only what the packet lists
+    /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`), so every econ entity's
+    /// `UpdateOnRemove` takes its provision with it and every player's `m_Providers` goes (B873 review 6, item 8). The
+    /// decoder emits no `Delete` for an entity a full packet omits (`EntityDecoder.Decode` reads removals only from a delta),
+    /// so <see cref="Released"/> alone reached only the listed ones.
+    /// </summary>
+    public void ReleasedAll()
+    {
+        _provisionStates.Clear();
+        _providers.Clear();
+        _clientWeaponStates.Clear();
+        _oldActiveWeapons.Clear();
     }
 
     /// <summary>
@@ -237,6 +382,7 @@ internal sealed class TfWeaponModels
     /// and its `OnDataChanged`s (B873 review 5, item 1).
     /// </summary>
     /// <param name="context">The recording as of this packet.</param>
+    /// <param name="tick">The packet's tick, which the frame reading it draws.</param>
     /// <remarks>
     /// **The order is `OnRenderStart`'s** (`cdll_client_int.cpp:2135-2194`): `UpdateLocalPlayerVisionFlags()` at `:2151`,
     /// `ProcessOnDataChangedEvents()` at `:2194`, both after the frame's packets have run their `PostDataUpdate`s. So a
@@ -258,7 +404,7 @@ internal sealed class TfWeaponModels
     /// viewer's target; a slower frame, a timescale above 1 or a skip folds several into one — the watcher's frame timing,
     /// which the build cannot know (B882).
     /// </remarks>
-    public void UpdateVisionFlags(in WeaponContext context)
+    public void UpdateVisionFlags(in WeaponContext context, int tick)
     {
         EntityState? local = LocalPlayer(context);
         bool freezeFraming = local?.ObserverMode() == ObserverModes.FreezeCam;
@@ -268,7 +414,7 @@ internal sealed class TfWeaponModels
             // `m_nForceVisionFilterFlags = player->GetVisionFilterFlags()` of the observer target, a player.
             _forcedVision = context.Entities.Resolve(local!.ObserverTargetHandle()) is { } target
                 && context.Entities.TryGet(target, out EntityState? killer) && IsPlayer(killer)
-                    ? VisionFilterFlags(killer, local, context)
+                    ? VisionFilterFlags(killer, context)
                     : 0;
         }
         else if (!freezeFraming && _wasFreezeFraming)
@@ -280,18 +426,22 @@ internal sealed class TfWeaponModels
 
         // `g_nLocalPlayerVisionFlags = GetVisionFilterFlags( false )`; the weapons' check returns the forced flags first
         // (`if ( bWeaponsCheck && m_nForceVisionFilterFlags != 0 )`, `c_tf_player.cpp:8048-8051`), else the same flags.
-        _vision = local is null ? 0 : VisionFilterFlags(local, local, context);
+        _vision = local is null ? 0 : VisionFilterFlags(local, context);
         _weaponVision = local is not null && _forcedVision != 0 ? _forcedVision : _vision;
+
+        // `if ( GetTeamNumber() == TEAM_SPECTATOR )` of the local player, where the watcher's `tf_spectate_pyrovision` joins
+        // (`c_tf_player.cpp:8080-8087`): kept beside the flags so the view adds the cvar per frame (review 6, item 3).
+        Vision.Note(tick, _vision, local?.Team() == SpectatorTeam, local is null ? 0 : _forcedVision);
     }
+
+    /// <summary>
+    /// The local player's vision flags as each frame computed them, without the watcher's `tf_spectate_pyrovision`, which
+    /// the view adds (B873 review 6, items 2-3).
+    /// </summary>
+    public LocalVisionHistory Vision { get; } = new();
 
     /// <summary>`g_nLocalPlayerVisionFlags` as the last frame computed it: what `ValidateModelIndex` reads (review 5, item 5).</summary>
     public int VisionFlags => _vision;
-
-    /// <summary>`ConVar::GetBool()`, which is `!!GetInt()`: the value read as a float, truncated, nonzero.</summary>
-    private static bool IsTrue(string? value) =>
-        value is not null
-        && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float number)
-        && (int)number != 0;
 
     /// <summary>
     /// `CTFWeaponBase::UpdateModelIndex` (`tf_weaponbase.cpp:3462-3484`): the model wanted before the latch.
@@ -333,6 +483,8 @@ internal sealed class TfWeaponModels
     /// </remarks>
     public string? AfterUpdate(ref WeaponCall call)
     {
+        call.TranslatedFrom = null;
+
         bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
 
         bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
@@ -362,32 +514,138 @@ internal sealed class TfWeaponModels
     /// <returns>The override's model; null for none.</returns>
     /// <remarks>
     /// In the engine's order, each when above 0: `VISION_MODE_HALLOWEEN`'s while the local player's flags hold
-    /// `TF_VISION_FILTER_HALLOWEEN`, `VISION_MODE_PYRO`'s while they hold `TF_VISION_FILTER_PYRO`, then
-    /// `VISION_MODE_NONE`'s whatever the flags. **The `ROME` branch is not modelled**: its flag is never set (see
-    /// <see cref="VisionFilterFlags"/>). Every entity runs it — `C_BaseEntity::PostDataUpdate`, `:2609` — with
-    /// `IsLocalPlayerUsingVisionFilterFlags( flag )`, the non-weapon flags, which the freeze cam never forces.
+    /// `TF_VISION_FILTER_HALLOWEEN`, `VISION_MODE_PYRO`'s while they hold `TF_VISION_FILTER_PYRO`, `VISION_MODE_ROME`'s while
+    /// they hold `TF_VISION_FILTER_ROME` (review 6, item 5: the Hardy Laurel's `vision opt in flags` is 4), then
+    /// `VISION_MODE_NONE`'s whatever the flags. Every entity runs it — `C_BaseEntity::PostDataUpdate`, `:2609` — with
+    /// `IsLocalPlayerUsingVisionFilterFlags( flag )`, the non-weapon flags, which the freeze cam never forces. This is the
+    /// UPDATE's validation, for the histories `OnNewModel` sizes; every DRAW validates again with that frame's flags
+    /// (<see cref="VisionModels.Resolve"/>, review 6, item 2).
     /// </remarks>
-    internal static string? ModelIndexOverride(EntityState state, ModelPrecache precache, int protocol, int vision)
+    internal static string? ModelIndexOverride(EntityState state, ModelPrecache precache, int protocol, int vision) =>
+        ((vision & HalloweenVision) != 0 ? OverridePath(state, VisionModeHalloween, precache, protocol) : null)
+        ?? ((vision & PyroVision) != 0 ? OverridePath(state, VisionModePyro, precache, protocol) : null)
+        ?? ((vision & VisionModels.RomeFlag) != 0 ? OverridePath(state, VisionModeRome, precache, protocol) : null)
+        ?? OverridePath(state, VisionModeNone, precache, protocol);
+
+    /// <summary>
+    /// What `ValidateModelIndex` will choose among at each draw of an entity, as this update left it (B873 review 6,
+    /// items 2, 4, 5); null when no vision flag can change its model.
+    /// </summary>
+    /// <param name="state">The entity.</param>
+    /// <param name="creationModel">`m_nWorldModelIndex` as the draws see it: the model its creating update left.</param>
+    /// <param name="translatesEachDraw">Whether its class is a `CTFWearable` or a `C_TFAmmoPack`.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <param name="protocol">The demo's protocol.</param>
+    /// <param name="entities">The entities, for a parachute's owner.</param>
+    /// <returns>The choices; null for none.</returns>
+    /// <remarks>
+    /// **The overrides**, every entity's but a player's (`c_baseentity.cpp:2494-2532`). A player runs the base too, after
+    /// `C_TFPlayer::ValidateModelIndex` sets his class model (`c_tf_player.cpp:8988-9040`), but *read*, PowerShell
+    /// `Select-String` over the SDK's `game` tree: every server caller of `SetModelIndexOverride` is a tank
+    /// (`tf_tank_boss.cpp:107`, `:340`, `:350`, `:372`, `:394`, `:655`), a pickup (`entity_ammopack.h:41-108`,
+    /// `entity_healthkit.h:44-168`) or a prop (`props.cpp:1952-1953`), never a player — so his overrides stay 0, as measured
+    /// (B873 review 5). **`GetWorldModelIndex()`** of a wearable or ammo pack (`tf_item_wearable.cpp:452-509`,
+    /// `c_tf_ammo_pack.cpp:94-111`): `m_nWorldModelIndex` is `m_nModelIndex` as its creating `OnDataChanged` left it
+    /// (`tf_item_wearable.cpp:796-806`, `c_tf_ammo_pack.cpp:59-91`), 0 before — so the creating update's own validation, in
+    /// its `PostDataUpdate`, takes `m_nModelIndex` untranslated (the caller's <see cref="VisionModels.AtCreation"/>), and
+    /// every draw, the first included, translates the creation model by the frame's weapon flags. A B.A.S.E. Jumper's pack is its owner's `TF_COND_PARACHUTE_ACTIVE`, before any
+    /// translation. **Not modelled**: the VR headset's alternate model (`:457-471`, `m_bUsingVRHeadset` and the item's
+    /// `GetPlayerDisplayModelAlt`), filed (B882); and a wearable whose wire later changes `m_nModelIndex` with no translation
+    /// row, which the engine replaces by its creation model at every validate and this build follows (filed, B882).
+    /// </remarks>
+    internal static VisionModels? VisionOf(
+        EntityState state,
+        string? creationModel,
+        bool translatesEachDraw,
+        ModelPrecache precache,
+        int protocol,
+        EntityStateTable entities)
     {
-        int? chosen =
-            ((vision & HalloweenVision) != 0 ? Positive(state.Integer(OverrideKeys[VisionModeHalloween])) : null)
-            ?? ((vision & PyroVision) != 0 ? Positive(state.Integer(OverrideKeys[VisionModePyro])) : null)
-            ?? Positive(state.Integer(OverrideKeys[VisionModeNone]));
+        if (IsPlayer(state))
+        {
+            return null;
+        }
 
-        return chosen is { } index ? precache.Path(ModelPrecache.Unpack(index, protocol)) ?? string.Empty : null;
+        string? halloween = OverridePath(state, VisionModeHalloween, precache, protocol);
+        string? pyro = OverridePath(state, VisionModePyro, precache, protocol);
+        string? rome = OverridePath(state, VisionModeRome, precache, protocol);
+        string? none = OverridePath(state, VisionModeNone, precache, protocol);
 
-        static int? Positive(int? index) => index is > 0 ? index : null;
+        string? world = null;
+        string? worldPyro = null;
+        int? parachuteOwner = null;
+        string? open = null;
+        string? closed = null;
+
+        if (translatesEachDraw && creationModel is { Length: > 0 } created)
+        {
+            if (IsParachute(created) && entities.Resolve(state.Integer(OwnerEntityProperty)) is { } owner
+                && entities.TryGet(owner, out EntityState? holder) && IsPlayer(holder))
+            {
+                parachuteOwner = owner;
+                open = Index(ParachuteOpenModel, precache) ?? string.Empty;
+                closed = Index(ParachuteClosedModel, precache) ?? string.Empty;
+            }
+            else if (WeaponTranslations.TryGetValue(created, out (string? Plain, string? Pyro) row))
+            {
+                // `TranslateEffectForVisionFilter` with and without the Pyro block; a different pointer is looked up again.
+                world = row.Plain is null ? created : Index(row.Plain, precache) ?? string.Empty;
+                worldPyro = row.Pyro is null ? world : Index(row.Pyro, precache) ?? string.Empty;
+            }
+        }
+
+        return halloween is null && pyro is null && rome is null && none is null && world is null && parachuteOwner is null
+            ? null
+            : new VisionModels(halloween, pyro, rome, none, world, worldPyro, null, parachuteOwner, open, closed);
     }
+
+    /// <summary>
+    /// A TF weapon's translated world model, chosen at an update by that frame's weapon flags (B873 review 6, item 3):
+    /// both answers, for the view to pick by the flags the update was played with.
+    /// </summary>
+    /// <param name="cached">`m_iCachedModelIndex`'s model, which `C_BaseCombatWeapon::GetWorldModelIndex` translates.</param>
+    /// <param name="precache">The model precache.</param>
+    /// <returns>The two answers; null when no translation row names the model.</returns>
+    internal static (string Plain, string Pyro)? WeaponTranslation(string? cached, ModelPrecache precache)
+    {
+        if (cached is not { Length: > 0 } name || !WeaponTranslations.TryGetValue(name, out (string? Plain, string? Pyro) row))
+        {
+            return null;
+        }
+
+        string plain = row.Plain is null ? name : Index(row.Plain, precache) ?? string.Empty;
+        string pyro = row.Pyro is null ? plain : Index(row.Pyro, precache) ?? string.Empty;
+
+        return (plain, pyro);
+    }
+
+    private static bool IsParachute(string model) =>
+        string.Equals(model, ParachuteOpenModel, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(model, ParachuteClosedModel, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>One `m_nModelIndexOverrides` element as a model: null when not above 0, "" for an index the precache lacks.</summary>
+    private static string? OverridePath(EntityState state, int mode, ModelPrecache precache, int protocol) =>
+        state.Integer(OverrideKeys[mode]) is > 0 and var index
+            ? precache.Path(ModelPrecache.Unpack(index, protocol)) ?? string.Empty
+            : null;
 
     /// <summary>`m_nModelIndexOverrides`' elements, by `VISION_MODE_*` (`shareddefs.h:982-990`), as the decode keys them.</summary>
     private static readonly string[] OverrideKeys =
-        ["m_nModelIndexOverrides.000", "m_nModelIndexOverrides.001", "m_nModelIndexOverrides.002"];
+        ["m_nModelIndexOverrides.000", "m_nModelIndexOverrides.001", "m_nModelIndexOverrides.002", "m_nModelIndexOverrides.003"];
 
     private const int VisionModeNone = 0;
 
     private const int VisionModePyro = 1;
 
     private const int VisionModeHalloween = 2;
+
+    /// <summary>`VISION_MODE_ROME` (`shareddefs.h:987`), slot 3 (B873 review 6, item 5).</summary>
+    private const int VisionModeRome = 3;
+
+    /// <summary>The B.A.S.E. Jumper's two packs, as `CTFWearable::GetWorldModelIndex` names them (`tf_item_wearable.cpp:475-476`).</summary>
+    private const string ParachuteOpenModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack_open.mdl";
+
+    private const string ParachuteClosedModel = "models/workshop/weapons/c_models/c_paratooper_pack/c_paratrooper_pack.mdl";
 
     /// <summary>
     /// `C_TFWeaponBuilder::PostDataUpdate` at creation, and what later updates do to it (B873 reviews 2-3).
@@ -514,6 +772,7 @@ internal sealed class TfWeaponModels
         }
 
         model = Translate(cached, call.Context);
+        call.TranslatedFrom = cached;
         return true;
     }
 
@@ -663,36 +922,35 @@ internal sealed class TfWeaponModels
     /// forced flags left to the caller.
     /// </summary>
     /// <param name="player">The player asked.</param>
-    /// <param name="local">The local player, for `IsLocalPlayer()`.</param>
     /// <param name="context">The recording.</param>
     /// <remarks>
     /// <list type="bullet">
     /// <item>`vision_opt_in_flags` hooked on the player: its own list, then what provides to it (<see cref="Sources"/>).</item>
-    /// <item>For the local player on `TEAM_SPECTATOR`, `tf_spectate_pyrovision` — the WATCHER's cvar (`:8080-8087`).</item>
+    /// <item>For the local player on `TEAM_SPECTATOR`, `tf_spectate_pyrovision` — the WATCHER's cvar (`:8080-8087`), read
+    /// every frame: added by the view (<see cref="LocalVisionHistory.At"/>), never here (review 6, item 3).</item>
     /// <item>`TF_VISION_FILTER_HALLOWEEN` while `IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`:8092-8095`), for ANY
     /// player — so a killer's forced flags carry it, and a nonzero forced value replaces the recorder's own (`:8048`): a
     /// holiday-only killer suppresses the recorder's Pyrovision (B873 review 5, item 2; review 4's deletion of the bit, on
     /// "no reader tests it", missed that the bit makes the forced value nonzero). `ValidateModelIndex` tests it too.</item>
     /// <item>`TF_VISION_FILTER_ROME` under MvM, `IsSharedVisionAvailable( TF_VISION_FILTER_ROME )` and
-    /// `tf_romevision_opt_in` (`:8098-8103`) — **never set**, *read*: the shared vision flags start at
-    /// `TF_VISION_FILTER_NONE` (`tf_shared_content_manager.cpp`, `Init`) and only `OfferSharedVision` queues a grant, which
-    /// nothing in the client calls (clangd: no caller, with `IsSharedVisionAvailable`'s own caller in `c_tf_player.cpp`
-    /// found as the control). Not modelled (D180); `Build_AnMvmKillerOptedIntoRome_ForcesNoRomeBit` pins the answer.</item>
+    /// `tf_romevision_opt_in` (`:8098-8103`) — **never set with no game coordinator**, *read*: the shared vision flags
+    /// start at `TF_VISION_FILTER_NONE` (`tf_shared_content_manager.cpp`, `Init`), and `OfferSharedVision` is called only
+    /// from `CTFPlayerInventory::SOCreated` for a Hardy Laurel (`tf_item_inventory.cpp:1271-1290`, `CLIENT_DLL`), a
+    /// coordinator inventory event a demo viewer never receives — the same class of answer as the taunt slot. (Review 5
+    /// said "no caller"; clangd had not indexed that file — review 6, item 5, PowerShell `Select-String`.) The Rome bit
+    /// still arrives through the opt-in hook: the Hardy Laurel's `vision opt in flags` is 4. Not modelled (D180);
+    /// `Build_TheKillersHolidayAndRomeBits_AreTheEnginesInTheForcedFlags` pins the answer.</item>
     /// <item>`tf_replay_pyrovision` replaces all of it only under `IsPlayingReplayDemo()`, the replay system's playback,
     /// which `playdemo` is not.</item>
     /// </list>
     /// </remarks>
-    private static int VisionFilterFlags(EntityState player, EntityState local, in WeaponContext context)
+    private static int VisionFilterFlags(EntityState player, in WeaponContext context)
     {
         int flags = (int)MathF.Round(
             context.Facts.AttributeHook(VisionOptInFlags, 0f, Sources(player, context)), MidpointRounding.ToEven);
 
-        if (player.EntityIndex == local.EntityIndex && local.Team() == SpectatorTeam
-            && IsTrue(context.Facts.WatcherConVar(SpectatePyrovision)))
-        {
-            flags |= PyroVision;
-        }
-
+        // The local spectator's `tf_spectate_pyrovision` is the WATCHER's, read every frame (`:8083`): the view adds it
+        // (`LocalVisionHistory.At`), so the build never depends on it (B873 review 6, item 3).
         // `TFGameRules()->IsHolidayActive(…)`: no game rules, no holiday.
         if (GameRules(context.Entities) is not null
             && context.Facts.HalloweenOrFullMoon(context.ServerConVar, MapHolidayType(context.Entities)))
@@ -785,9 +1043,10 @@ internal sealed class TfWeaponModels
         {
             foreach (int index in providers)
             {
-                if (context.Entities.TryGet(index, out EntityState? item) && item.ItemDefinitionIndex() is { } definition)
+                // Definition 0 when unstated: the stock Bat a zeroed baseline never names (review 6, item 10).
+                if (context.Entities.TryGet(index, out EntityState? item))
                 {
-                    sources.Add(new AttributeSource(definition, EconWireOf(item), null));
+                    sources.Add(new AttributeSource(item.ItemDefinitionIndex() ?? 0, EconWireOf(item), null));
                 }
             }
         }
@@ -839,16 +1098,35 @@ internal sealed class TfWeaponModels
     /// <summary>`LOADOUT_POSITION_INVALID`.</summary>
     private const int InvalidLoadoutPosition = -1;
 
-    /// <summary>`WEAPON_IS_ACTIVE`.</summary>
+    /// <summary>`LOADOUT_POSITION_HEAD`, `LOADOUT_POSITION_ACTION`, `CLASS_LOADOUT_POSITION_COUNT` (`tf_item_constants.h:47-81`).</summary>
+    private const int LoadoutPositionHead = 7;
+
+    private const int LoadoutPositionAction = 9;
+
+    private const int ClassLoadoutPositionCount = 19;
+
+    /// <summary>`TF_FIRST_NORMAL_CLASS`, `TF_LAST_NORMAL_CLASS` (`tf_shareddefs.h:198-199`): scout, civilian.</summary>
+    private const int FirstNormalClass = 1;
+
+    private const int LastNormalClass = 10;
+
+    /// <summary>`WEAPON_IS_CARRIED_BY_PLAYER`, `WEAPON_IS_ACTIVE`, `WEAPON_IS_ONTARGET` (`shareddefs.h:294-298`).</summary>
+    private const int WeaponIsCarriedByPlayer = 1;
+
     private const int WeaponIsActive = 2;
+
+    private const int WeaponIsOnTarget = 0x40;
+
+    /// <summary>`m_fOnTarget`, sent to the local player alone (`player.cpp:8117`, `:8132`).</summary>
+    private const string OnTargetProperty = "DT_LocalPlayerExclusive.m_fOnTarget";
 
     private const string ProvideOnActive = "provide_on_active";
 
-    private const string ReapplyParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
+    private const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
+
+    private const string ManagerParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
 
     private const string OwnerEntityProperty = "DT_BaseEntity.m_hOwnerEntity";
-
-    private const string SpectatePyrovision = "tf_spectate_pyrovision";
 
     private const string SetWeaponMode = "set_weapon_mode";
 
@@ -933,6 +1211,9 @@ internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, 
 
     /// <summary>The question, built the first time something asks it.</summary>
     public WeaponModelQuestion Question => _question ??= TfWeaponModels.Question(State, Context);
+
+    /// <summary>The model `C_BaseCombatWeapon::GetWorldModelIndex` last translated this update, or null (B873 review 6, item 3).</summary>
+    public string? TranslatedFrom { get; set; }
 
     /// <summary>Whether `GetWorldModel()` was asked this update.</summary>
     public bool WorldModelAsked { get; set; }

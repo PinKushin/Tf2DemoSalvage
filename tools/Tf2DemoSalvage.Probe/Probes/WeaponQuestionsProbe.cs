@@ -90,8 +90,6 @@ public sealed class WeaponQuestionsProbe : IProbe
         public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
             inner.AttributeHook(attributeClass, value, sources);
 
-        public string? WatcherConVar(string name) => inner.WatcherConVar(name);
-
         public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
             inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
 

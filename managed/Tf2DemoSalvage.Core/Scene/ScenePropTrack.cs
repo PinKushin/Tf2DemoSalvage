@@ -718,6 +718,7 @@ public readonly record struct ScenePose
 /// <param name="TeamNumber">The entity's own <c>m_iTeamNum</c>, or null: an item's <c>GetTeamNumber()</c> (B69).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 /// <param name="Collision">
 /// Its collision box (<c>m_vecMins</c>/<c>m_vecMaxs</c>), for a child's <c>WorldSpaceCenter</c> of it (B69); null where the
 /// box is not carried, which centres on the origin.
@@ -945,7 +946,11 @@ public sealed record SceneProp(
     // **A weapon's extra wearables** (B69): `m_hExtraWearable` and `m_hExtraWearableViewModel`, slot and serial, which its
     // attached effects hang from (`econ_entity.cpp:1611-1645`). Undereferenced; null for everything else.
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null);
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+
+    // **What `ValidateModelIndex` chooses among at every draw** (B873 review 6, item 2): resolved by the scene with the
+    // drawn frame's vision flags; null for an entity whose model no flag can change.
+    VisionModels? Vision = null);
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>
@@ -967,6 +972,7 @@ public sealed record SceneProp(
 /// <param name="EffectsReceived">The last update that carried <c>m_fEffects</c>, or the creation (B69 h).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 public readonly record struct ScenePropFacts(
     string ModelPath,
     int? ItemDefinitionIndex,
@@ -986,7 +992,8 @@ public readonly record struct ScenePropFacts(
     int? Received = null,
     int EffectsReceived = 0,
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null)
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+    VisionModels? Vision = null)
 {
     /// <summary>Which of Valve's model types the path names — <see cref="ScenePropTrack.Kind"/>'s rule.</summary>
     public SceneModelKind Kind => ScenePropTrack.KindOf(ModelPath, ItemDefinitionIndex);
@@ -1504,7 +1511,14 @@ public sealed class ScenePropTrack
     private ScenePropFacts Current() => new(
         ModelPath, ItemDefinitionIndex, ClassName, OfDisguise, TeamNumber,
         AttachedTo, BoneMerged, OwnedBy, AttachmentPoint, Econ, ClientSideAnimated, ItemTeam,
-        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel);
+        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel,
+        Vision);
+
+    /// <summary>What `ValidateModelIndex` chooses among at every draw, as this update left it (B873 review 6); null for none.</summary>
+    public VisionModels? Vision { get; internal set; }
+
+    /// <summary>The wire's `m_nModelIndex` at the creating update: a wearable's or ammo pack's `m_nWorldModelIndex` (B873 review 6).</summary>
+    internal string? CreationModel { get; set; }
 
     /// <summary>An econ item's last update tick, which makes every update of one a stamp of its own (B69); null otherwise.</summary>
     /// <remarks>

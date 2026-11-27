@@ -74,8 +74,6 @@ public sealed class DecodedDemoTests
         public float AttributeHook(
             string attributeClass, float value, IReadOnlyList<Tf2DemoSalvage.Core.Scene.AttributeSource> sources) => value;
 
-        public string? WatcherConVar(string name) => null;
-
         public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 

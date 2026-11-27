@@ -154,6 +154,12 @@ public readonly record struct MomentInfo(
     /// </summary>
     public Func<int, int?>? DormantSince { get; init; }
 
+    /// <summary>
+    /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
+    /// item 2); null for a caller with no recording, which validates nothing.
+    /// </summary>
+    public VisionFrame? Vision { get; init; }
+
     /// <summary>How far into the demo this moment is, in seconds.</summary>
     /// <remarks>
     /// **Demo time, from the demo's own tick interval rather than an assumed 66.67.** The cycle of

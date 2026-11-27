@@ -16,7 +16,6 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// The install's <see cref="IWeaponModelFacts"/>, which this reader cannot answer from a model file (B873); null for none,
 /// the no-install answer: no model, no prop, the hook's value unchanged.
 /// </param>
-/// <param name="watcherConVar">The watcher's own cvars (<see cref="IModelFacts.WatcherConVar"/>); null for all at their defaults.</param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
@@ -24,25 +23,16 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
 public sealed class StudioModelFacts(
-    Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null, Func<string, string?>? watcherConVar = null) : IModelFacts
+    Func<string, byte[]?> readFile, IWeaponModelFacts? weapons = null) : IModelFacts
 {
-    /// <inheritdoc/>
-    public string? WatcherConVar(string name) => watcherConVar?.Invoke(name);
-
-    /// <summary>The same facts — the same cache of model headers — read with the watcher's cvars (B873 review 4, item 7).</summary>
-    /// <param name="conVars">The watcher's cvars as the decode should read them.</param>
-    /// <returns>Facts answering <see cref="WatcherConVar"/> from <paramref name="conVars"/>.</returns>
-    public StudioModelFacts ForWatcher(Func<string, string?> conVars) =>
-        new(readFile, weapons, conVars) { Cache = Cache };
-
     /// <summary>
-    /// The reader these facts open files through — the install's archives, or a level's pakfile ahead of them — kept by
-    /// <see cref="ForWatcher"/>: an instrument, so a caller can say which facts a decode read without comparing objects.
+    /// The reader these facts open files through — the install's archives, or a level's pakfile ahead of them: an
+    /// instrument, so a caller can say which facts a decode read without comparing objects.
     /// </summary>
     public Func<string, byte[]?> Reader => readFile;
 
-    /// <summary>The per-path header cache, shared with the facts this was made from.</summary>
-    private ConcurrentDictionary<string, ModelFacts?> Cache { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>The per-path header cache.</summary>
+    private ConcurrentDictionary<string, ModelFacts?> Cache { get; } = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
     public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => weapons?.WeaponWorldModel(question);

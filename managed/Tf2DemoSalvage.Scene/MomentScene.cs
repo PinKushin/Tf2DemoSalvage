@@ -616,6 +616,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
 
+        // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
+        // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
+        // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
+        if (info.Vision is { } frame)
+        {
+            ValidateModels(_drawn, players, frame);
+        }
+
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
         // declared once per side. The scene knows the players; the model set does not, which is why
@@ -1670,6 +1678,44 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         return 0f;
     }
+
+    /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
+    /// <param name="drawn">The props.</param>
+    /// <param name="players">This moment's players, for a parachute owner's condition.</param>
+    /// <param name="frame">The frame's vision flags.</param>
+    internal static void ValidateModels(List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame)
+    {
+        for (int index = 0; index < drawn.Count; index++)
+        {
+            SceneProp prop = drawn[index];
+
+            if (prop.Vision is not { } vision)
+            {
+                continue;
+            }
+
+            bool parachuteActive = false;
+
+            if (vision.ParachuteOwner is { } owner)
+            {
+                for (int playerAt = 0; playerAt < players.Count; playerAt++)
+                {
+                    parachuteActive |= players[playerAt].EntityIndex == owner
+                        && players[playerAt].Conditions.Has(ParachuteActiveCondition);
+                }
+            }
+
+            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+
+            if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
+            {
+                drawn[index] = prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+            }
+        }
+    }
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
 
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>

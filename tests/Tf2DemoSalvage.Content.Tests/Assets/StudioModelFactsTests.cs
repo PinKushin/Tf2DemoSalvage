@@ -88,8 +88,7 @@ public sealed class StudioModelFactsTests
                 facts => facts.TauntProp(30000, 6).ShouldBe("prop 30000 6"),
                 facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(2f),
                 facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeTrue("forwarded"),
-                facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse("forwarded, with its argument"),
-                facts => facts.WatcherConVar("tf_spectate_pyrovision").ShouldBeNull("no watcher's cvars given"));
+                facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse("forwarded, with its argument"));
 
         StudioModelFacts none = new(_ => null);
 
@@ -99,29 +98,6 @@ public sealed class StudioModelFactsTests
             facts => facts.TauntProp(30000, 6).ShouldBeNull(),
             facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"),
             facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeFalse("no install: no holiday"));
-    }
-
-    /// <summary>
-    /// **The watcher's cvars ride on the facts, and the copy shares the header cache** (B873 review 4, item 7): a model read
-    /// once is not read again by the facts made for the watcher. The control is the original, which answers no cvar.
-    /// </summary>
-    [Test]
-    public void ForWatcher_ACvarAndTheCache_AreAnsweredAndShared()
-    {
-        int reads = 0;
-        StudioModelFacts install = new(_ =>
-        {
-            reads++;
-            return null;
-        });
-
-        _ = install.FactsOf("models/a.mdl");
-        StudioModelFacts watcher = install.ForWatcher(name => name == "tf_spectate_pyrovision" ? "1" : null);
-        _ = watcher.FactsOf("models/a.mdl");
-
-        reads.ShouldBe(1, "the header cache is shared");
-        watcher.WatcherConVar("tf_spectate_pyrovision").ShouldBe("1");
-        install.WatcherConVar("tf_spectate_pyrovision").ShouldBeNull();
     }
 
     /// <summary>Answers each weapon question with what it was asked, so a forwarding reader is seen to forward.</summary>

@@ -50,7 +50,7 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         new(other, facts)
         {
             Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
-            Watcher = Watcher, Holiday = Holiday,
+            Holiday = Holiday,
         };
 
     /// <summary>The same facts, answering each question as <paramref name="answer"/> does.</summary>
@@ -58,7 +58,7 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         new(itemModel, facts)
         {
             Answer = answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
-            Watcher = Watcher, Holiday = Holiday,
+            Holiday = Holiday,
         };
 
     /// <summary>The same facts, a builder's creation naming <paramref name="viewModel"/>.</summary>
@@ -66,7 +66,7 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         new(itemModel, facts)
         {
             Answer = Answer, Built = viewModel, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
-            Watcher = Watcher, Holiday = Holiday,
+            Holiday = Holiday,
         };
 
     public ModelFacts? FactsOf(string modelPath)
@@ -135,11 +135,6 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         return attributeClass == "set_weapon_mode" ? 3f : 1f;
     }
 
-    /// <summary>The watcher's cvars, by name; none set by default.</summary>
-    public IReadOnlyDictionary<string, string> Watcher { get; init; } = new Dictionary<string, string>();
-
-    public string? WatcherConVar(string name) => Watcher.GetValueOrDefault(name);
-
     /// <summary>Whether `IsHolidayActive( kHoliday_HalloweenOrFullMoon )` answers true; false by default.</summary>
     public bool Holiday { get; init; }
 
@@ -150,6 +145,6 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
         new(itemModel, facts)
         {
             Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
-            Watcher = Watcher, Holiday = Holiday, ProvidesOnActive = ProvidesOnActive,
+            Holiday = Holiday, ProvidesOnActive = ProvidesOnActive,
         };
 }

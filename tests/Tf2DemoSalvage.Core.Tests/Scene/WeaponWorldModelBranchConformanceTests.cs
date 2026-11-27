@@ -697,6 +697,54 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A taunt slot after a VALID view invalidates it** (review 6, item 6): `GetCacheServerItemInLoadout` is not a null
+    /// lookup — with no game coordinator it answers a taunt slot with `GetBaseItemForClass`'s `m_pDefaultItem`, made
+    /// `Invalidate()`d (`tf_item_inventory.cpp:1473-1492`, `:705-706`, `:241-242`), and `UpdateTauntItem` copies it
+    /// (`c_tf_player.cpp:4914-4920`). So a taunt by definition (slot -1, `Init`: the prop) followed by one by slot leaves no
+    /// prop, and the weapon goes back to its item's model. Controls: the slot left at -1 keeps the valid view, and a slot
+    /// out of `[0, CLASS_LOADOUT_POSITION_COUNT)` is a NULL answer that keeps it too.
+    /// </summary>
+    /// <param name="secondSlot">`m_nActiveTauntSlot` in the second taunt: 11 `LOADOUT_POSITION_TAUNT`, -1 none, 30 out of range.</param>
+    /// <param name="expected">The weapon's model after it.</param>
+    [TestCase(11, ItemModel)]
+    [TestCase(-1, TauntProp)]
+    [TestCase(30, TauntProp)]
+    public void Build_ATauntSlotAfterAValidTauntView_InvalidatesTheViewUnlessTheAnswerIsNull(int secondSlot, string expected)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 6,
+                    OwnerObserverMode = 5,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnerFrames = frame => frame switch
+                    {
+                        0 => Taunt(NoTauntItem, taunting: false, tauntIndex: 0),
+                        1 => new Dictionary<string, int>
+                        {
+                            ["m_nPlayerCond"] = Taunting,
+                            ["m_iTauntIndex"] = 1,
+                            ["m_nActiveTauntSlot"] = -1,
+                            ["m_iTauntItemDefIndex"] = TauntItem,
+                        },
+                        2 => new Dictionary<string, int> { ["m_nActiveTauntSlot"] = secondSlot },
+                        _ => null,
+                    },
+                },
+                Frames(4)),
+            models: facts);
+
+        facts.FactsAsked.ShouldContain(TauntProp, "the control: the taunt by definition set the prop");
+        Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **The flags are computed every frame, whatever the precache holds** (review 4, item 6): the recorder's Pyrovision
     /// is known by the frame after packet 0, so a Rainblower whose model enters the precache with packet 1 — where it is
     /// created — keeps its own model. Gated on the precache naming a translatable model, the flags were 0 then and the
@@ -749,13 +797,12 @@ public sealed class WeaponWorldModelBranchConformanceTests
     [TestCase(false, 2, "1", Flamethrower)]
     [TestCase(true, 1, "0.5", Flamethrower)]
     [TestCase(true, 1, "2.5", Rainblower)]
+    [TestCase(true, 1, "1abc", Rainblower)]
+    [TestCase(true, 1, "abc", Flamethrower)]
     public void Build_TheWatchersSpectatePyrovision_TranslatesForASpectatorLocalPlayer(
         bool sourceTv, int team, string? cvar, string expected)
     {
-        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
-        {
-            Watcher = cvar is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["tf_spectate_pyrovision"] = cvar },
-        };
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
 
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
@@ -773,7 +820,8 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        Track(timeline).HeldModel.ShouldBe(expected);
+        // The build never reads the cvar (review 6, item 3): the view adds it, `atof`-truncated as `GetBool` reads it.
+        Drawn(timeline, Track(timeline), timeline.LastTick, LocalVisionHistory.IsTrue(cvar)).ShouldBe(expected);
     }
 
     /// <summary>
@@ -801,10 +849,10 @@ public sealed class WeaponWorldModelBranchConformanceTests
         {
             Pyrovision = killerFlags == 1 ? new HashSet<int> { VisionItem } : new HashSet<int>(),
             HalloweenBit = killerFlags == 2 ? new HashSet<int> { VisionItem } : new HashSet<int>(),
-            Watcher = new Dictionary<string, string> { ["tf_spectate_pyrovision"] = "1" },
         };
 
-        ModelsByTick(FreezeDemo(killerFlags == 2 ? 1 : 2, freezes, ownsVisionItem: true), facts).ShouldBe(expected);
+        ModelsByTick(FreezeDemo(killerFlags == 2 ? 1 : 2, freezes, ownsVisionItem: true), facts, spectatePyrovision: true)
+            .ShouldBe(expected);
     }
 
     /// <summary>
@@ -813,8 +861,11 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// for any player, so a killer holding nothing forces 2 — nonzero, so it replaces the recorder's Pyrovision — and the
     /// plain flamethrower is drawn through the freeze cam. Review 4 deleted the bit ("no reader tests it") and drew the
     /// Rainblower. **Rome**: an MvM game with the watcher's `tf_romevision_opt_in` forces nothing, because
-    /// `IsSharedVisionAvailable( TF_VISION_FILTER_ROME )` is never true (`OfferSharedVision` has no caller) — the
-    /// Rainblower stays. The control: no holiday, no MvM.
+    /// `IsSharedVisionAvailable( TF_VISION_FILTER_ROME )` is false with no game coordinator — `OfferSharedVision` is called
+    /// only from `CTFPlayerInventory::SOCreated` for a Hardy Laurel (`tf_item_inventory.cpp:1271-1290`), a coordinator
+    /// inventory event a demo viewer never receives (review 6, item 5; review 5 said "no caller", wrongly) — the Rainblower
+    /// stays. Rome by the Hardy Laurel's own `vision opt in flags` 4 is `Resolve_ANonzeroRomeOverride_*`. The control: no
+    /// holiday, no MvM.
     /// </summary>
     /// <param name="holiday">Whether the holiday is active.</param>
     /// <param name="romeOptIn">Whether the game is MvM and the watcher opted into Romevision.</param>
@@ -824,17 +875,11 @@ public sealed class WeaponWorldModelBranchConformanceTests
     [TestCase(false, false, new[] { Rainblower, Rainblower, Rainblower, Rainblower })]
     public void Build_TheKillersHolidayAndRomeBits_AreTheEnginesInTheForcedFlags(bool holiday, bool romeOptIn, string[] expected)
     {
-        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
-        {
-            Holiday = holiday,
-            Watcher = new Dictionary<string, string>
-            {
-                ["tf_spectate_pyrovision"] = "1",
-                ["tf_romevision_opt_in"] = romeOptIn ? "1" : "0",
-            },
-        };
+        // `tf_romevision_opt_in` is never read: the `IsSharedVisionAvailable` before it is false with no game coordinator.
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Holiday = holiday };
 
-        ModelsByTick(FreezeDemo(1, freezes: true, ownsVisionItem: false, mannVsMachine: romeOptIn), facts).ShouldBe(expected);
+        ModelsByTick(FreezeDemo(1, freezes: true, ownsVisionItem: false, mannVsMachine: romeOptIn), facts, spectatePyrovision: true)
+            .ShouldBe(expected);
     }
 
     /// <summary>
@@ -911,12 +956,16 @@ public sealed class WeaponWorldModelBranchConformanceTests
         RecordingWeaponFacts straight = facts.Copy();
         _ = DemoTimeline.Build(demo, models: straight);
 
-        // Each packet's flags see the providers its PREDECESSOR's `OnDataChanged`s registered (review 5, item 1).
+        // Each packet's frame sees the providers its PREDECESSOR's `OnDataChanged`s registered (review 5, item 1); the frames
+        // after it, the packet's own (review 6, item 2) — two hooks a packet, the packet's frame then the next frame's.
         straight.ShouldSatisfyAllConditions(
-            () => straight.VisionSources[0].ShouldBeEmpty("packet 0's flags: nothing registered yet"),
-            () => straight.VisionSources[1].ShouldBe([7001, 7002, 7003], "packet 1's: registered by packet 0, the control"),
-            () => straight.VisionSources[2].ShouldBe([7003, 7002], "packet 2's: A fast-removed by packet 1"),
-            () => straight.VisionSources[^1].ShouldBe([7003, 7002, 7001], "packet 3's: A appended by packet 2"));
+            () => straight.VisionSources[0].ShouldBeEmpty("packet 0's frame: nothing registered yet"),
+            () => straight.VisionSources[1].ShouldBe([7001, 7002, 7003], "the frames after packet 0, the control"),
+            () => straight.VisionSources[2].ShouldBe([7001, 7002, 7003], "packet 1's frame: registered by packet 0"),
+            () => straight.VisionSources[3].ShouldBe([7003, 7002], "the frames after packet 1: A fast-removed"),
+            () => straight.VisionSources[4].ShouldBe([7003, 7002], "packet 2's frame"),
+            () => straight.VisionSources[5].ShouldBe([7003, 7002, 7001], "the frames after packet 2: A appended"),
+            () => straight.VisionSources[^1].ShouldBe([7003, 7002, 7001], "after packet 3"));
 
         int commands = DemoTimeline.CommandCount(demo);
 
@@ -927,6 +976,141 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
             resumed.VisionSources[^1].ShouldBe([7003, 7002, 7001], $"resumed after {at}");
         }
+    }
+
+    /// <summary>
+    /// **A full packet releases what it omits** (review 6, item 8): the engine destroys every client entity on a non-delta
+    /// packet and recreates only what it lists (`iclientnetworkable.h:99-101`), and the decoder emits no `Delete` for the rest.
+    /// An item providing to the recorder from packet 0 that a full packet 2 does not list is destroyed with its old parity
+    /// and providee; re-entering at packet 3 with the same parity it is a NEW object — old parity 0 — so it reapplies and
+    /// provides again. Kept instead, its held parity equals the wire's and it never re-registers with the recorder, whom the
+    /// full packet recreated with an empty list. The control: packet 2 a delta, the item never destroyed, still providing.
+    /// </summary>
+    /// <param name="full">Whether packet 2 is a full packet.</param>
+    /// <param name="expected">The recorder's providers at the end.</param>
+    [TestCase(true, new[] { 7001 })]
+    [TestCase(false, new[] { 7001 })]
+    public void Build_AFullPacketOmittingAProvider_ReleasesItsProvision(bool full, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    FullPackets = full ? new HashSet<int> { 2 } : null,
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7001, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(recorder, 1),
+                            3 => new ExtraItemFrame(recorder, 1, Enters: true),
+                            _ => null,
+                        }),
+                    ],
+                },
+                Frames(4)),
+            models: facts);
+
+        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **Definition 0 provides like any other** (review 6, item 10): the stock Bat's `m_iItemDefinitionIndex` is 0, which a
+    /// delta from a zeroed baseline never states, and every `CEconEntity` registers its provision on a parity change
+    /// whatever its definition. It joins the recorder's list as definition 0. The control: definition 7001, stated.
+    /// </summary>
+    /// <param name="item">The item's definition.</param>
+    [TestCase(0)]
+    [TestCase(7001)]
+    public void Build_AnItemWhoseDefinitionIsUnstatedZero_StillProvides(int item)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    ExtraItems = [new ExtraItem(8, item, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null)],
+                },
+                Frames(2)),
+            models: facts);
+
+        facts.VisionSources[^1].ShouldBe([item]);
+    }
+
+    /// <summary>
+    /// **A `provide_on_active` weapon reapplies on the client's own state change, whatever its parity** (review 6, item 9):
+    /// `C_TFPlayer::OnDataChanged` runs `UpdateClientData()` when `m_hActiveWeapon` changes (`c_tf_player.cpp:4842-4866`),
+    /// which gives each of `m_hMyWeapons` its client state and calls `OnActiveStateChanged` on a change
+    /// (`basecombatweapon_shared.cpp:1064-1094`) — and that calls `ReapplyProvision()` for `provide_on_active` 1
+    /// (`tf_weaponbase.cpp:1368-1378`). The recorder switches to the weapon at packet 1 with no parity bump and no `m_iState`
+    /// on the wire: it provides from then. Controls: no switch, where it stays holstered and provides nothing; and the
+    /// switch to a weapon without the attribute, which never stopped providing.
+    /// </summary>
+    /// <param name="switches">Whether the recorder makes item 8 active at packet 1.</param>
+    /// <param name="providesOnActive">Whether item 8's `provide_on_active` is 1.</param>
+    /// <param name="expected">The recorder's providers at the end.</param>
+    [TestCase(true, true, new[] { 7002, 7001 })]
+    [TestCase(false, true, new[] { 7002 })]
+    [TestCase(true, false, new[] { 7001, 7002 })]
+    public void Build_AnActiveWeaponSwitch_ReappliesAProvideOnActiveWeapon(bool switches, bool providesOnActive, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
+        {
+            ProvidesOnActive = providesOnActive ? new HashSet<int> { 7001 } : new HashSet<int>(),
+        };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        const int Holstered = 1;
+
+        _ = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int>
+                        {
+                            ["m_iTeamNum"] = 2,
+                            ["m_hMyWeapons.000"] = (1 << 11) | 8,
+                            ["m_hMyWeapons.001"] = (1 << 11) | 9,
+                            ["m_hActiveWeapon"] = (1 << 11) | 9,
+                        },
+                        1 when switches => new Dictionary<string, int> { ["m_hActiveWeapon"] = (1 << 11) | 8 },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7001, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1, State: Holstered) : null),
+                        new ExtraItem(9, 7002, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null),
+                    ],
+                },
+                Frames(3)),
+            models: facts);
+
+        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>
@@ -1102,6 +1286,131 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **`ValidateModelIndex` runs at every DRAW, with that frame's flags** (review 6, item 2): `C_BaseAnimating::DrawModel`
+    /// validates before drawing (`c_baseanimating.cpp:3194-3196`). A pickup created in packet 0 and never updated takes its
+    /// Pyro override from the first frame after the packet, whose flags hold the goggles this packet's `OnDataChanged`
+    /// registered — though the update's own validation, in its `PostDataUpdate`, read the flags before them and set the
+    /// wire's model. And the watcher turning `tf_spectate_pyrovision` on swaps it with no update at all. Controls: no
+    /// goggles and the cvar off; a recorder on a playing team, whom the cvar does not reach.
+    /// </summary>
+    /// <param name="goggles">Whether the recorder carries Pyrovision goggles, registered in packet 0.</param>
+    /// <param name="team">The recorder's team: 1 a spectator, 2 a player.</param>
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` at the draw.</param>
+    /// <param name="drawn">The model drawn at packet 0's tick.</param>
+    [TestCase(true, 2, false, BubbleWand)]
+    [TestCase(false, 2, false, WireModel)]
+    [TestCase(false, 1, true, BubbleWand)]
+    [TestCase(false, 1, false, WireModel)]
+    [TestCase(false, 2, true, WireModel)]
+    public void Draw_APickupCreatedAndNeverUpdated_TakesTheFramesPyroOverride(
+        bool goggles, int team, bool spectatePyrovision, string drawn)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel())
+        {
+            Pyrovision = goggles ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = team } : null,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                    Overrides = _ => [0, 3, 0, 0],
+                },
+                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: facts);
+
+        ScenePropTrack track = Track(timeline);
+
+        track.ShouldSatisfyAllConditions(
+            () => track.HeldModel.ShouldBe(WireModel, "the update validated with the flags of the frame before it"),
+            () => Drawn(timeline, track, 0d, spectatePyrovision).ShouldBe(drawn));
+    }
+
+    /// <summary>
+    /// **A wearable and an ammo pack draw their CREATION model translated by the frame's weapon flags** (review 6, item 4):
+    /// `CTFWearable::ValidateModelIndex` and `C_TFAmmoPack::ValidateModelIndex` set `m_nModelIndex = GetWorldModelIndex()`
+    /// before the base (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`), and that is
+    /// `TranslateEffectForVisionFilter( "weapons", … )` of `m_nWorldModelIndex` — the model the creating `OnDataChanged` left
+    /// (`tf_item_wearable.cpp:796-806`, `c_tf_ammo_pack.cpp:59-91`). So a dropped Rainblower's pack is the plain flamethrower
+    /// to a watcher without Pyrovision, from its first draw, and the Demoman's bombs are the Pyroland bottle to one with it.
+    /// The creating update's own validation is untranslated (`m_nWorldModelIndex` is 0 in its `PostDataUpdate`). Controls:
+    /// the other vision for each, and a `CDynamicProp` of the same model, which has no such override.
+    /// </summary>
+    /// <param name="className">The entity's class.</param>
+    /// <param name="model">The model it is created with.</param>
+    /// <param name="goggles">Whether the recorder carries Pyrovision goggles.</param>
+    /// <param name="drawn">The model drawn at its creation's tick.</param>
+    [TestCase(SyntheticAnimatingProp.AmmoPackClass, Rainblower, false, Flamethrower)]
+    [TestCase(SyntheticAnimatingProp.AmmoPackClass, Rainblower, true, Rainblower)]
+    [TestCase(SyntheticAnimatingProp.WearableClass, DemoBombs, true, DemoBottle)]
+    [TestCase(SyntheticAnimatingProp.WearableClass, DemoBombs, false, DemoBombs)]
+    [TestCase(SyntheticAnimatingProp.DynamicPropClass, Rainblower, false, Rainblower)]
+    public void Draw_AWearableOrAmmoPack_IsItsCreationModelTranslatedByTheFrame(
+        string className, string model, bool goggles, string drawn)
+    {
+        string[] models = [.. Models, DemoBombs, DemoBottle];
+        RecordingWeaponFacts facts = new(ItemModel, models.Where(name => name.Length > 0).ToDictionary(
+            name => name, _ => new ModelFacts([false, false], StaticProp: false, SequenceLoops: null), StringComparer.Ordinal))
+        {
+            Pyrovision = goggles ? new HashSet<int> { VisionItem } : new HashSet<int>(),
+        };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                models,
+                new TfWeaponSpec
+                {
+                    ClassName = className,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.WatcherSlot),
+                },
+                (0, Array.IndexOf(models, model), new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: facts);
+
+        ScenePropTrack track = Track(timeline);
+
+        track.ShouldSatisfyAllConditions(
+            () => track.HeldModel.ShouldBe(model, "the creating update validates untranslated"),
+            () => Drawn(timeline, track, 0d, spectatePyrovision: false).ShouldBe(drawn));
+    }
+
+    /// <summary>
+    /// **A B.A.S.E. Jumper's pack is its owner's `TF_COND_PARACHUTE_ACTIVE`, at every draw** (`tf_item_wearable.cpp:473-494`;
+    /// review 6, item 4): checked before the translation, and only once `m_nWorldModelIndex` is set. Control: the owner's
+    /// condition off.
+    /// </summary>
+    /// <param name="active">Whether the owner's parachute is active at the draw.</param>
+    /// <param name="drawn">The model drawn.</param>
+    [TestCase(true, "open")]
+    [TestCase(false, "closed")]
+    public void Resolve_AParachutePack_IsTheOwnersConditionsModel(bool active, string drawn) =>
+        new VisionModels(null, null, null, null, null, null, ParachuteOwner: 3, ParachuteOpen: "open", ParachuteClosed: "closed")
+            .Resolve("closed", 0, 0, active)
+            .ShouldBe(drawn);
+
+    /// <summary>
+    /// **`VISION_MODE_ROME` is the third override, chosen by `TF_VISION_FILTER_ROME`** (`c_baseentity.cpp:2515-2522`,
+    /// `shareddefs.h:979`, `:987`; review 6, item 5): the Hardy Laurel's `vision opt in flags` is 4 in the shipped
+    /// `items_game.txt`, so a recorder wearing it holds the bit with no shared vision at all. Halloween and Pyro come first;
+    /// the none-mode override after. Controls: Rome's override with no Rome flag, and with both Pyro and Rome flags.
+    /// </summary>
+    /// <param name="vision">The frame's `g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(VisionModels.RomeFlag, Guitar)]
+    [TestCase(0, ItemModel)]
+    [TestCase(VisionModels.RomeFlag | VisionModels.PyroFlag, BubbleWand)]
+    public void Resolve_ANonzeroRomeOverride_IsDrawnUnderTheRomeFlag(int vision, string expected) =>
+        new VisionModels(null, BubbleWand, Guitar, ItemModel, null, null).Resolve(WireModel, vision, 0).ShouldBe(expected);
+
+    /// <summary>
     /// **A TF weapon's override sets the pointer and leaves `m_nModelIndex`** (review 5, item 5): `ValidateModelIndex` runs
     /// after `UpdateModelIndex`, `SetModelByIndex`es the override, and the next `UpdateModelIndex` compares its model with
     /// `m_nModelIndex` — still the item's — so it sets nothing, and `OnNewModel` runs once for each pointer: the item's, then
@@ -1165,7 +1474,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// The model the weapon holds after each packet, in tick order: the recording built through every command, each build
     /// on a fresh copy of <paramref name="facts"/>, the last stop at a tick taken as that packet's.
     /// </summary>
-    private static string?[] ModelsByTick(byte[] demo, RecordingWeaponFacts facts)
+    private static string?[] ModelsByTick(byte[] demo, RecordingWeaponFacts facts, bool spectatePyrovision = false)
     {
         SortedDictionary<int, string?> byTick = [];
 
@@ -1175,11 +1484,26 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
             if (timeline.Props.SingleOrDefault(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex) is { } track)
             {
-                byTick[timeline.LastTick] = track.HeldModel;
+                byTick[timeline.LastTick] = Drawn(timeline, track, timeline.LastTick, spectatePyrovision);
             }
         }
 
         return [.. byTick.Values];
+    }
+
+    /// <summary>
+    /// The model a track DRAWS at a tick (B873 review 6, items 2-3): its held model through `ValidateModelIndex` with the
+    /// frame's flags — the watcher's `tf_spectate_pyrovision` as given, read now and for every update played since.
+    /// </summary>
+    private static string? Drawn(DemoTimeline timeline, ScenePropTrack track, double tick, bool spectatePyrovision)
+    {
+        ConVarPlayback playback = new();
+        playback.Observe(tick, spectatePyrovision);
+        (int vision, int weaponVision) = timeline.LocalVision.At(tick, spectatePyrovision);
+
+        return track.FactsAt(tick).Vision is { } choices
+            ? new VisionFrame(vision, weaponVision, timeline.LocalVision, playback).Resolve(track.HeldModel ?? string.Empty, choices, false)
+            : track.HeldModel;
     }
 
     /// <summary>
