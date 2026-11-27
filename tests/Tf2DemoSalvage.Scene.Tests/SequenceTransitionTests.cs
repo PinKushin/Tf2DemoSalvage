@@ -138,9 +138,8 @@ public sealed class SequenceTransitionTests
     /// (<c>c_baseanimating.cpp:1831</c>) — a counter the server bumps on every `SetSequence`, so a
     /// cabinet opened twice restarts twice and only the counter says the second one began.
     ///
-    /// **Comparing sequence numbers alone makes a replay SNAP.** Reaching here, the restart has
-    /// already been turned into a new `AnimationStartSeconds` by the timeline, which is the same
-    /// event one hop later and the only copy of it this layer sees.
+    /// **Comparing sequence numbers alone makes a replay SNAP.** The parity itself is compared, as the engine compares it
+    /// (B880), not the timeline's `AnimationStartSeconds`, which is the same event one hop later but counts a wrap.
     /// </remarks>
     [Test]
     public void Instances_WhenTheSameSequenceRestarts_KeepsTheOutgoingInstanceFading()
@@ -152,7 +151,7 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 0, startedAt: 0.05d);
+        drawn[0] = Playing(sequence: 0, startedAt: 0.05d, parity: 1);
 
         models.Instances(drawn, [], seconds: 0.05d);
 
@@ -248,6 +247,100 @@ public sealed class SequenceTransitionTests
         models.QueuesClearedByADiscontinuity.ShouldBe(0);
     }
 
+    /// <summary>
+    /// **The transitioner is updated only where the bones are set up** (B880): `MaintainSequenceTransitions` runs inside
+    /// `StandardBlendingRules` (`c_baseanimating.cpp:1990`), which `SetupBones` alone calls, and `UpdateCurrent` stamps
+    /// the current blend's `m_flLayerAnimtime` there (`sequence_Transitioner.cpp:94-97`). Set up at 0, culled to 4.9,
+    /// the sequence changes at 4.95 (culled), set up at 5.0: `CheckForSequenceChange` pushes the outgoing sequence as
+    /// the setup at 0 left it (`:36-65`), and five seconds past a 0.2 second window it is removed (`:103-113`). Nothing
+    /// fades. Updated on every simulated frame, the outgoing sequence was stamped 4.9 and still faded at 5.0.
+    /// </summary>
+    [Test]
+    public void Instances_ASequenceChangeWhileCulled_FadesFromTheLastSetup()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        foreach (double seconds in new[] { 0.5d, 1d, 2d, 3d, 4d, 4.9d })
+        {
+            models.Instances(drawn, [], seconds: seconds, frustum: LookingAwayFromTheOrigin());
+        }
+
+        drawn[0] = Playing(sequence: 1);
+        models.Instances(drawn, [], seconds: 4.95d, frustum: LookingAwayFromTheOrigin());
+        models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
+        models.Instances(drawn, [], seconds: 5d);
+
+        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("faded from the setup at 0, five seconds ago");
+    }
+
+    /// <summary>
+    /// **The control: drawn throughout, the same change fades** — the setup at 4.9 stamped the outgoing sequence, and the
+    /// change at 4.95 pushed it; at 5.0 it is a tenth of a second into its 0.2 second window.
+    /// </summary>
+    [Test]
+    public void Instances_ASequenceChangeWhileDrawn_FadesFromTheFrameBefore()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+
+        foreach (double seconds in new[] { 0d, 0.5d, 1d, 2d, 3d, 4d, 4.9d })
+        {
+            models.Instances(drawn, [], seconds: seconds);
+        }
+
+        drawn[0] = Playing(sequence: 1);
+        models.Instances(drawn, [], seconds: 4.95d);
+        models.Instances(drawn, [], seconds: 5d);
+
+        models.LayersOf(4).ShouldNotBeNull().Single().Sequence.ShouldBe(0, "still fading from the setup at 4.95");
+    }
+
+    /// <summary>
+    /// **A wrap the setups did not see forces nothing** (B880): `bForceNewSequence` is `m_nNewSequenceParity !=
+    /// m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`), the parity at the last setup (`:1835`). Set up at 0 with
+    /// parity 0; culled while the server starts the sequence eight times (parity 1 to 7, then 0 — the 3-bit counter,
+    /// `:5574`); set up at 0.1: the parity equals the setup's and the sequence number is the same, so nothing is pushed.
+    /// The timeline's start time moved — reading it instead faded a restart the engine does not see.
+    /// </summary>
+    [Test]
+    public void Instances_EightRestartsWhileCulled_QueueNothing()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        for (int start = 1; start <= 8; start++)
+        {
+            drawn[0] = Playing(sequence: 0, startedAt: start / 100d, parity: start & 7);
+            models.Instances(drawn, [], seconds: start / 100d, frustum: LookingAwayFromTheOrigin());
+            models.Posed.ShouldBe(0, $"the control on the cull (culled {models.Culled}, unjudgeable {models.Unjudgeable}, simulated {models.Simulated})");
+        }
+
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("the parity came back to the setup's: no forced change");
+    }
+
+    /// <summary>A camera 200 units along +X looking further along it, so the prop at the origin is behind it.</summary>
+    private static ViewFrustum LookingAwayFromTheOrigin() =>
+        ViewFrustum.PerspectiveFromAspect(
+            origin: (200f, 0f, 0f),
+            forward: (1f, 0f, 0f),
+            right: (0f, -1f, 0f),
+            up: (0f, 0f, 1f),
+            nearZ: 7f,
+            farZ: 1000f,
+            fovX: 90f,
+            aspect: 1f);
+
     /// <summary>A prop playing one sequence, client-side animated so its cycle advances.</summary>
     /// <param name="sequence">Which sequence it plays.</param>
     /// <param name="startedAt">
@@ -257,8 +350,9 @@ public sealed class SequenceTransitionTests
     /// When the entity last teleported or respawned — the timeline's record of the no-interp
     /// parity moving (B346). Zero means never, which is what an entity that stays put reports.
     /// </param>
+    /// <param name="parity">`m_nNewSequenceParity` as the update states it, which the server bumps on every start.</param>
     /// <returns>The prop.</returns>
-    internal static SceneProp Playing(int sequence, double startedAt = 0d, double jumpedAt = 0d) =>
+    internal static SceneProp Playing(int sequence, double startedAt = 0d, double jumpedAt = 0d, int parity = 0) =>
         new(
             4,
             "models/props_gameplay/resupply_locker.mdl",
@@ -269,6 +363,7 @@ public sealed class SequenceTransitionTests
                 Cycle = 0f,
                 AnimationStartSeconds = startedAt,
                 DiscontinuitySeconds = jumpedAt,
+                NewSequenceParity = parity,
             },
             null,
             ClientSideAnimated: true);
@@ -306,6 +401,10 @@ public sealed class SequenceTransitionTests
             Skinned: model with
             {
                 Models = [AnimatedStudioBytes.OneSecondLoop(animations: 3, sequences: 3)],
-            });
+            })
+        {
+            // Render bounds, so a frustum can judge it (B880's culled tests); with none the cull draws it.
+            HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f),
+        };
     }
 }

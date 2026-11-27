@@ -238,7 +238,7 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin),
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, started, skin, weapon.NewSequenceParity),
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -359,7 +359,7 @@ public sealed class ViewmodelScene
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin),
+                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, offHandStarted, skin, offHand.NewSequenceParity),
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
@@ -474,10 +474,12 @@ public readonly record struct ViewmodelPlacement(
     /// <param name="skin">
     /// Which skin family, from the owner's team — <c>CEconItemView::GetSkin( iTeam, bViewmodel )</c>.
     /// </param>
+    /// <param name="newSequenceParity">`m_nNewSequenceParity`, which the transitions key on (B880).</param>
     public ScenePose PoseFor(
-        int sequence, float playbackRate, double animationStartSeconds = 0d, int skin = 0) =>
+        int sequence, float playbackRate, double animationStartSeconds = 0d, int skin = 0, int newSequenceParity = 0) =>
         new()
         {
+            NewSequenceParity = newSequenceParity,
             Skin = skin,
             X = X,
             Y = Y,

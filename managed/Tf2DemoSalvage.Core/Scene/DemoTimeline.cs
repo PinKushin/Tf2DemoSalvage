@@ -6829,7 +6829,8 @@ public sealed class DemoTimeline
                 weaponEcon,
                 ownerFlips,
                 weaponTeam,
-                entity.EntityIndex);
+                entity.EntityIndex,
+                entity.ViewmodelNewSequenceParity() ?? (seen ? before.NewSequenceParity : 0));
 
             // Unchanged since this entity was last sampled, so there is nothing new to record.
             if (seen && before == weapon)

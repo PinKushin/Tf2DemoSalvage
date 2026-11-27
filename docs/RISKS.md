@@ -47424,7 +47424,7 @@ rise inside the window after such a reset can then hold or floor the target agai
 hold. No test combines the two. Fix shape: derive the cycle's target and floor from the anchored list when an anchor is
 in force; a conformance test of a rise across an unseen reset.
 
-## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
+## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — FIXED
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls
 `CheckForSequenceChange( hdr, GetSequence(), m_nNewSequenceParity != m_nPrevNewSequenceParity, … )`
@@ -47433,6 +47433,33 @@ unseen gets a forced transition at its first setup after. Players included: thei
 transitioner is not. `EntityModels.Autoplay.cs` records the forced transition as not reproduced. Fix shape: read
 `CSequenceTransitioner` with a non-empty queue, then drive the viewer's transition from `BoneSetups` as the cycle's reset
 is.
+
+**Read 2026-11-26.** `CheckForSequenceChange` (`sequence_Transitioner.cpp:17-72`) acts only when the current blend has
+an animtime (`:38`), i.e. once `UpdateCurrent` (`:75-115`) has stamped it at a setup; on a change or a forced change it
+pushes the current blend AS THE LAST SETUP LEFT IT — sequence, cycle, `m_flLayerAnimtime` — with the fade window
+`MIN( prev fadeouttime, new fadeintime )` (`:51`), or empties the queue on `STUDIO_SNAP` or a no-interpolation frame
+(`:43-47`). `UpdateCurrent` then weighs every queued blend by `GetFadeout( flCurTime )` from that animtime and removes
+the spent (`:101-114`). `MaintainSequenceTransitions` runs only from `StandardBlendingRules` (`c_baseanimating.cpp:1990`),
+inside `SetupBones`, and writes `m_nPrevNewSequenceParity` right after (`:1835`). **The viewer ran its transitioner
+in the simulate pass, every frame, for every entity** — culled ones included — under a comment calling it "a
+divergence kept (D131)", which D131 (the leaf system) does not decide. So a sequence change on an undrawn entity faded
+from the last SIMULATED frame, where the engine fades from the last SETUP: after a long cull the engine's push is long
+spent and draws nothing, ours faded at full weight. And the restart signal was the timeline's `AnimationStartSeconds`,
+which moves on a client-side entity's `m_bClientSideFrameReset` too (a `SetCycle( 0 )`, no transition) and counts eight
+starts between two setups that bring the 3-bit parity back to the stored one.
+
+**Fixed 2026-11-26** (branch `fix/b880-transitions-at-setup`). `TransitionsFor` runs in `BuildBlend`, the bone build
+(after the static-prop return, which runs no `StandardBlendingRules`), so it is compared and stamped only at a setup;
+its restart test is `NewSequenceParity != the parity it stored`, the engine's `bForceNewSequence`. The viewmodel's pose
+now carries its own `m_nNewSequenceParity` (`SceneViewmodel.NewSequenceParity`, read from the wire): the server bumps it
+through `ResetSequenceInfo` on every `SendViewModelMatchingSequence` (`baseviewmodel_shared.cpp:357-379`,
+`baseanimating.cpp:1001`), so a re-fire still forces its transition. Players set no `AnimationStartSeconds`, so they had no restart signal before;
+whether a player's drawn pose carries the wire's `m_nNewSequenceParity` is *not traced* (if it does not, a same-sequence
+restart on a player forces no transition, as before). Tested by `SequenceTransitionTests`: a change
+while culled (the cull's control: nothing posed) fades from the setup at 0 and draws nothing at 5.0, against a control
+drawn throughout that still fades; eight restarts while culled queue nothing; the same-sequence restart test now
+signals by parity. Sabotages: the transitioner run in the simulate pass again reddened both culled tests; counting any
+start time as a restart reddened the wrap test. *Not verified by looking.*
 
 ## B877 — a full (non-delta) packet keeps every entity it omits, and each restated entity's track memory, where the engine recreates all (2026-11-26) — OPEN
 

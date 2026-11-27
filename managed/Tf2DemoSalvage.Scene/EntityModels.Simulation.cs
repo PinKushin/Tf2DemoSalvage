@@ -394,12 +394,11 @@ public sealed partial class EntityModelSet
             // **Into the skeleton's own list, emptied and refilled** (B574): the engine accumulates into the bone
             // setup's arrays, and a new list here each frame was the corpse worker's `PoseLayer[]` churn. Every reader
             // of `Layers` reads it within the frame.
-            // **The layers and IK rules are built when the bones are** (finding 102): `StandardBlendingRules` runs inside
-            // `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), so an entity nobody draws or asks for builds none this
-            // frame. Only `TransitionsFor` runs here, because its queue watches every frame's sequence for a change and
-            // moving it would change what an entity re-entering the view blends — a divergence kept, not ported (D131).
+            // **The layers, IK rules and transitions are built when the bones are** (finding 102, B880):
+            // `StandardBlendingRules` runs inside `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), and
+            // `MaintainSequenceTransitions` with it (`:1990`), so an entity nobody draws or asks for builds none this frame
+            // and its transition queue stands as its last setup left it.
             PendingBlend pending = PendingFor(prop.EntityIndex, animating);
-            TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
             pending.Set(prop, skinned, sequence, phase, poseValues, seconds, still);
 
 
@@ -802,6 +801,11 @@ public sealed partial class EntityModelSet
             posed.IkErrors = none;
             return;
         }
+
+        // **`MaintainSequenceTransitions`, here and only here** (B880): `StandardBlendingRules` calls it inside `SetupBones`
+        // (`c_baseanimating.cpp:1990`), so the queue is compared and stamped at each setup, not each simulated frame.
+        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
+
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 
         // Those are the main sequence's `pos2` pass, which its own blend weighs when it is not a copy (B740).
