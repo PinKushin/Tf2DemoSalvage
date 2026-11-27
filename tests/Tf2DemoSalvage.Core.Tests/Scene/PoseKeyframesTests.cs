@@ -35,6 +35,48 @@ public sealed class PoseKeyframesTests
         second.PoseParameters.ShouldBe([0.5f, 0.75f]);
     }
 
+    /// <remarks>
+    /// **A +0 stated after a −0 reads back as the +0** (B876 review 3, second round): the record's equality calls them
+    /// equal, so the scalars and the layer records shared the −0. Each field kind: a float scalar (the cycle), a nullable
+    /// float (the speed), a double (the animation start) and a layer record's weight. The first keyframe keeps its −0, the
+    /// control that the store kept what it was given.
+    /// </remarks>
+    [TestCase("cycle")]
+    [TestCase("speed")]
+    [TestCase("start")]
+    [TestCase("layer")]
+    public void Keyframes_APositiveZeroAfterANegativeZero_ReadsBackThePositiveZero(string field)
+    {
+        ScenePropTrack track = new(1, "models/a.mdl");
+
+        ScenePose Stated(float zero) => field switch
+        {
+            "cycle" => new ScenePose { Cycle = zero },
+            "speed" => new ScenePose { Speed = zero },
+            "start" => new ScenePose { AnimationStartSeconds = zero },
+            _ => new ScenePose { LayerElements = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.5f, Weight: zero)] },
+        };
+
+        long Read(int index)
+        {
+            ScenePose pose = track.Keyframes[index].Pose;
+
+            return field switch
+            {
+                "cycle" => BitConverter.SingleToInt32Bits(pose.Cycle),
+                "speed" => BitConverter.SingleToInt32Bits(pose.Speed!.Value),
+                "start" => BitConverter.DoubleToInt64Bits(pose.AnimationStartSeconds),
+                _ => BitConverter.SingleToInt32Bits(pose.LayerElements[0].Weight),
+            };
+        }
+
+        track.Add(10, Stated(-0f) with { X = 1f });
+        track.Add(11, Stated(0f) with { X = 2f });
+
+        bool wide = field == "start";
+        (Read(0), Read(1)).ShouldBe((wide ? BitConverter.DoubleToInt64Bits(-0d) : BitConverter.SingleToInt32Bits(-0f), 0L));
+    }
+
     /// <remarks>**No sharing across a change**: a rest that differs anywhere reads back as its own.</remarks>
     [Test]
     public void Keyframes_RestDiffersInOneListValue_ReadsBackItsOwnValues()

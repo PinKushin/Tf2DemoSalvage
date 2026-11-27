@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -120,13 +122,94 @@ internal sealed class PoseKeyframes
     /// **The float lists by their bits** (B876 review 3, item 11): `float`'s equality calls −0 and +0 equal, so a stated +0
     /// after a −0 was stored as the −0, and a live value merged over it compared against the wrong list.
     /// </remarks>
+    /// <remarks>
+    /// **And the scalars and the layer records by their bits too** (B876 review 3, second round): the record's own equality
+    /// compares a float field with `float.Equals`, the same −0/+0 fault. Every float, double and float-or-double tuple
+    /// property of the pose is compared by bits on top of the record's equality, found by reflection once, so a field added
+    /// later is covered. *Not covered*: the floats inside the nested sprite, beam, trail, rope and gesture records.
+    /// </remarks>
     internal static bool SameValues(ScenePose left, ScenePose right) =>
         SameBits(left.PoseParameters, right.PoseParameters)
-        && left.Layers.SequenceEqual(right.Layers)
-        && left.LayerElements.SequenceEqual(right.LayerElements)
+        && SameLayers(left.Layers, right.Layers)
+        && SameLayers(left.LayerElements, right.LayerElements)
         && SameBits(left.BoneControllers, right.BoneControllers)
         && (left.Gestures is null ? right.Gestures is null : right.Gestures is not null && left.Gestures.SequenceEqual(right.Gestures))
-        && WithoutLists(left) == WithoutLists(right);
+        && WithoutLists(left) == WithoutLists(right)
+        && SameScalarBits(left, right);
+
+    /// <summary>Every float-valued property of two poses, compared by bits; built once.</summary>
+    private static readonly Func<ScenePose, ScenePose, bool> SameScalarBits = BuildScalarBits();
+
+    private static Func<ScenePose, ScenePose, bool> BuildScalarBits()
+    {
+        ParameterExpression left = Expression.Parameter(typeof(ScenePose), "left");
+        ParameterExpression right = Expression.Parameter(typeof(ScenePose), "right");
+        Expression all = Expression.Constant(true);
+
+        // One comparer per float-carrying type, by its own method group, so no private member is looked up by name.
+        Dictionary<Type, MethodInfo> comparers = new MethodInfo[]
+        {
+            ((Func<float, float, bool>)SameBit).Method,
+            ((Func<float?, float?, bool>)SameBit).Method,
+            ((Func<double, double, bool>)SameBit).Method,
+            ((Func<double?, double?, bool>)SameBit).Method,
+            ((Func<(float, float, float)?, (float, float, float)?, bool>)SameBit).Method,
+            ((Func<(int, int, double)?, (int, int, double)?, bool>)SameBit).Method,
+        }.ToDictionary(method => method.GetParameters()[0].ParameterType);
+
+        foreach (PropertyInfo property in typeof(ScenePose).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (comparers.TryGetValue(property.PropertyType, out MethodInfo? same))
+            {
+                all = Expression.AndAlso(
+                    all, Expression.Call(same, Expression.Property(left, property), Expression.Property(right, property)));
+            }
+        }
+
+        return Expression.Lambda<Func<ScenePose, ScenePose, bool>>(all, left, right).Compile();
+    }
+
+    private static bool SameBit(float left, float right) =>
+        BitConverter.SingleToInt32Bits(left) == BitConverter.SingleToInt32Bits(right);
+
+    private static bool SameBit(float? left, float? right) =>
+        left is { } value ? right is { } other && SameBit(value, other) : right is null;
+
+    private static bool SameBit(double left, double right) =>
+        BitConverter.DoubleToInt64Bits(left) == BitConverter.DoubleToInt64Bits(right);
+
+    private static bool SameBit(double? left, double? right) =>
+        left is { } value ? right is { } other && SameBit(value, other) : right is null;
+
+    private static bool SameBit((float, float, float)? left, (float, float, float)? right) =>
+        left is { } value
+            ? right is { } other && SameBit(value.Item1, other.Item1) && SameBit(value.Item2, other.Item2) && SameBit(value.Item3, other.Item3)
+            : right is null;
+
+    private static bool SameBit((int, int, double)? left, (int, int, double)? right) =>
+        left is { } value ? right is { } other && value == other && SameBit(value.Item3, other.Item3) : right is null;
+
+    private static bool SameLayers(IReadOnlyList<SceneAnimationLayer> left, IReadOnlyList<SceneAnimationLayer> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < left.Count; index++)
+        {
+            SceneAnimationLayer one = left[index];
+            SceneAnimationLayer other = right[index];
+
+            if (one != other || !SameBit(one.Cycle, other.Cycle) || !SameBit(one.Weight, other.Weight)
+                || !SameBit(one.PrevCycle, other.PrevCycle))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool SameBits(IReadOnlyList<float> left, IReadOnlyList<float> right)
     {
