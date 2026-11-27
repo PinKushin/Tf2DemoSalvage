@@ -330,6 +330,12 @@ public sealed class InterpolatedHistory
     /// </remarks>
     public (int Received, int FlushedAt) ArrivalAt(int index) => (_received[index], _flushedAt[index]);
 
+    /// <summary>The first entry of the generation an entry belongs to, as the walks bound by it (B891 review 12).</summary>
+    /// <param name="index">Which entry.</param>
+    /// <returns>That generation's first stored entry.</returns>
+    /// <remarks>For a probe telling `Reset()`'s three apart from latches, carried rather than inferred (B243).</remarks>
+    internal int GenerationStartAt(int index) => _generationStarts[index];
+
     /// <summary>One entry's components, in the order they were appended.</summary>
     /// <param name="index">Which entry, oldest first.</param>
     /// <returns>Exactly the width the history had when this entry was added.</returns>
@@ -1532,7 +1538,10 @@ public sealed class InterpolatedHistory
     /// <param name="cutAt">The frame whose cut is being taken; only frames before it are asked.</param>
     /// <param name="cutOf">A frame's cut: its target less the extra history kept.</param>
     /// <param name="prunes">Whether a frame pruned this variable at all: listed, or reading a latch.</param>
-    /// <returns>True when some such frame from the entry's arrival on held three live entries newer than it below its cut.</returns>
+    /// <returns>
+    /// True when some prune of such a frame from the entry's arrival on — each latch's after its own flush, or the frame's
+    /// own with no latch — held three live entries newer than it below its cut.
+    /// </returns>
     /// <remarks>
     /// `Truncate( i + 3 )` keeps the newest entry below the cut and two more (<c>interpolatedvar.h:782-795</c>), so an entry
     /// is deleted exactly when three live entries newer than it are below the cut. An entry that arrived before this one
@@ -1630,8 +1639,9 @@ public sealed class InterpolatedHistory
     /// <remarks>
     /// **The engine prunes the list as it stands, at every pruning frame, and a removed entry never returns** (B891,
     /// Fable): `RemoveEntriesPreviousTo` at `Interpolate` (<c>interpolatedvar.h:1057</c>) and at a latch (<c>:667</c>),
-    /// `Truncate( i + 3 )` (<c>:791</c>). So an entry is gone exactly when some pruning frame at or after its arrival
-    /// held three live entries newer than it below that frame's cut; the floor is not any one frame's, neither the
+    /// `Truncate( i + 3 )` (<c>:791</c>). So an entry is gone exactly when some prune at or after its arrival — each latch's
+    /// own, on the list right after that latch's flush, or a listed frame's with no latch (B891 review 11) — held three
+    /// live entries newer than it below that prune's cut; the floor is not any one frame's, neither the
     /// furthest-aiming (which may prune nothing: a reset's own entries sit above its cut) nor a maximum of each frame's
     /// kept floor (a later arrival stamped below that is held, since `AddToHead` flushes only newer entries, <c>:707-718</c>).
     /// </remarks>

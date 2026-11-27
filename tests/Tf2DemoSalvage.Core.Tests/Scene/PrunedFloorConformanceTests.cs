@@ -11,8 +11,9 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// listed (`interpolatedvar.h:1057`; a settled variable is skipped, `c_baseentity.cpp:879-887`) and at every latch
 /// (`NoteChanged`, `:667`), and it keeps the first entry older than the cut and two more (`Truncate( i + 3 )`, `:791`).
 /// `AddToHead` flushes every entry newer than a late one (`:707-718`), and a target older than every entry held answers
-/// the oldest (`:877-882`). So an entry is gone exactly when some pruning frame at or after its arrival held three live
-/// entries newer than it below that frame's cut — whichever frame aimed furthest.
+/// the oldest (`:877-882`). So an entry is gone exactly when some prune at or after its arrival — each latch's own, on the
+/// list right after that latch's flush, or a listed frame's with no latch — held three live entries newer than it below
+/// that prune's cut, whichever frame aimed furthest.
 ///
 /// Fixture (the second-rise shape of <see cref="AnchoredRiseConformanceTests"/>, by hand): the delay is 8 ticks through
 /// 50, 34 from 51 and 61 from 76 (<see cref="AnchoredRiseConformanceTests.TwoRises"/> with ratio 18; frame F aims at
