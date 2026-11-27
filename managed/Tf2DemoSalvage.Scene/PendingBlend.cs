@@ -51,10 +51,10 @@ internal sealed class PendingBlend(AnimatingEntity entity)
     /// transition (`IsNoInterpolationFrame()`, `c_baseanimating.cpp:1832`), kept per SIMULATED frame (B880).
     /// </summary>
     /// <remarks>
-    /// The engine's test holds from the update that toggled the parity until the entity's next update
-    /// (`c_baseentity.h:2166`, the old copied in `PreDataUpdate`), whether or not anything set the bones up between. Read
-    /// at the setup since B880, a jump stamped once and compared against the last SETUP widened it to a whole cull; kept
-    /// per simulated frame, as before B880, it is the frame that read the toggling update.
+    /// **Not yet the engine's span** (B875): its test holds from the update that toggled the parity until the entity's
+    /// next update (`c_baseentity.h:2164-2167`, the old copied in `PreDataUpdate`, `c_baseentity.cpp:2198`), however many
+    /// frames that is; this holds it one frame. Read at the setup, a stamp compared against the last SETUP widened it to a
+    /// whole cull (B880 review 1); every simulated frame advances the baseline, a skip's included (<see cref="Saw"/>, review 2).
     /// </remarks>
     public bool Jumped { get; private set; }
 
@@ -64,12 +64,23 @@ internal sealed class PendingBlend(AnimatingEntity entity)
     /// <summary>Records this frame's inputs and marks them unconsumed.</summary>
     public void Set(SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float phase, float[] parameters, double seconds, bool still = false)
     {
+        Jumped = Saw(prop.Pose.DiscontinuitySeconds);
+        (Prop, Skinned, Sequence, Phase, Parameters, Seconds, Still, Ready) = (prop, skinned, sequence, phase, parameters, seconds, still, true);
+    }
+
+    /// <summary>A simulated frame's discontinuity stamp, against the frame before.</summary>
+    /// <param name="discontinuity">This frame's stamp.</param>
+    /// <returns>Whether it moved.</returns>
+    /// <remarks>Called by every simulated frame, a skip's too, which sets no inputs (B880 review 2).</remarks>
+    public bool Saw(double discontinuity)
+    {
         // **Exact**: a stamp the timeline wrote once and this copies verbatim (B346).
 #pragma warning disable S1244
-        Jumped = _lastDiscontinuity is { } last && prop.Pose.DiscontinuitySeconds != last;
+        bool moved = _lastDiscontinuity is { } last && discontinuity != last;
 #pragma warning restore S1244
-        _lastDiscontinuity = prop.Pose.DiscontinuitySeconds;
-        (Prop, Skinned, Sequence, Phase, Parameters, Seconds, Still, Ready) = (prop, skinned, sequence, phase, parameters, seconds, still, true);
+        _lastDiscontinuity = discontinuity;
+
+        return moved;
     }
 }
 

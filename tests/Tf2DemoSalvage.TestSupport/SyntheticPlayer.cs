@@ -3689,6 +3689,9 @@ internal static class SyntheticPlayer
             ["m_flPlaybackRate"] = PropertyValue.FromFloat(1f),
             ["m_nViewModelIndex"] = PropertyValue.FromInt(slot),
 
+            // A value no default reads as (B880 review 2): the counter `SendViewModelMatchingSequence` bumps.
+            ["m_nNewSequenceParity"] = PropertyValue.FromInt(5),
+
             // Always sent, hidden or not, because the engine sends the whole field and a fixture
             // that omitted it when clear would not distinguish "no flags" from "never said".
             ["m_fEffects"] = PropertyValue.FromInt(hidden ? 0x020 : 0),
@@ -3729,6 +3732,9 @@ internal static class SyntheticPlayer
                     // slot 1 arrive as -1 and the fixture would agree with a reader that never
                     // matched it.
                     UnsignedInt("m_nViewModelIndex", bits: 1),
+
+                    // `EF_PARITY_BITS`, three, as `baseviewmodel_shared.cpp` sends it.
+                    UnsignedInt("m_nNewSequenceParity", bits: 3),
 
                     // **Ten bits unsigned, and the reason this table needed correcting.** NOBASE
                     // means a viewmodel inherits no DT_BaseEntity, and this project read that as

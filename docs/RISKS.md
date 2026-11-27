@@ -47465,8 +47465,8 @@ start time as a restart reddened the wrap test. *Not verified by looking.*
 
 - **The no-interpolation test is per simulated frame.** The first version compared the jump time with the last
   SETUP's, so a jump any time while culled emptied the queue at the next setup. `CheckForSequenceChange` reads
-  `IsNoInterpolationFrame()` (`sequence_Transitioner.cpp:43`), which is this frame's parity only, so `PendingBlend.Jumped`
-  is now set per simulated frame. Which frames the engine treats as no-interpolation frames is B875's question.
+  `IsNoInterpolationFrame()` (`sequence_Transitioner.cpp:43`), so `PendingBlend.Jumped` is now set per simulated frame.
+  (Review 2 corrected this line's first wording, "this frame's parity only": the engine's test is update-scoped, below.)
 - **The push carries the last setup's playback rate.** `UpdateCurrent` stamps `m_flPlaybackRate` with the cycle and
   animtime (`sequence_Transitioner.cpp:94-97`), so the pushed blend advances at that rate, not this frame's. Test:
   `Instances_TheOutgoingSequence_AdvancesAtTheLastSetupsRate` (0.05, where this frame's rate gives 0.1).
@@ -47484,8 +47484,9 @@ Recorded, not changed:
   `m_nPrevNewSequenceParity` (`:1835`); the cycle history's reset keeps its own (`LastSequenceParity`, `:4738`), because
   the engine compares the same field at two different times.
 - **Off-screen setups are not traced.** The engine also sets up bones for an undrawn entity that an attachment,
-  a shadow or a hitbox query reaches; this viewer counts only the world pass's setups (B878's `BoneSetups`). Where such a
-  setup runs, the engine stamps the transitioner and this viewer does not.
+  a shadow or a hitbox query reaches. This viewer's `BeforeBuild` stamps the transitioner on every root build, a
+  query's included (`AnimatingEntity.cs`, `EntityModels.Instances.cs`; review 2, Sonnet), so what is *not traced* is
+  whether the set of entities built matches the engine's — and B878's `BoneSetups` count is a different one.
 - **A blend stamped without a real setup.** `BeforeBuild` stamps before the build's own early returns (a model with no
   bones, a bone-mask cache hit). The engine's `StandardBlendingRules` also runs only past `SetupBones`' own returns; an
   exact match of those guards is *not traced*.
@@ -47493,14 +47494,61 @@ Recorded, not changed:
 - **Players**: the player pose sets no `NewSequenceParity`, so a player's same-sequence restart forces no transition
   (B884).
 
+**Review 2** (Codex: one finding; Fable, Sonnet, the cavecrew reviewer). Fixed on the branch:
+
+- **A skip's frames advance the jump baseline.** A `SimulatesOnly` frame left before `PendingBlend.Set`, so a jump inside
+  a skip read as the first drawn frame's after it, the widened jump again over a skip (Fable, Sonnet, the cavecrew
+  reviewer). `PendingBlend.Saw` now runs on every simulated frame.
+- **The per-frame jump is tested.** Both earlier jump tests drew every frame, so they passed under round 1's defect too.
+  New: `Instances_AJumpWhileCulledThenAChangeDrawn_Fades` and `Instances_AJumpInsideASkipThenAChangeDrawn_Fades` — a later
+  update carries the change, so its `PreDataUpdate` copies the interpolation parity's old value and the engine pushes.
+  Sabotages: the skip frame's `Saw` removed reddened the skip test; round 1's compare-against-the-last-setup restored
+  reddened both.
+- **The wire-to-viewmodel hop is tested**: the synthetic viewmodel sends `m_nNewSequenceParity` 5 and
+  `ViewmodelAt_AViewmodelsSequenceParity_IsTheWires` reads it off the timeline; the line replaced by 0 reddened it.
+
+Recorded, not changed:
+
+- **The engine's no-interpolation test holds until the entity's next update** (`c_baseentity.h:2164-2167`, the old copied
+  only in `PreDataUpdate`, `c_baseentity.cpp:2198`; Fable): ours holds one simulated frame. Culled on the toggling
+  update's frame and drawn on the next, before another update, the engine empties the queue and ours pushes; a frame
+  spanning the toggling update and a later one, the engine pushes and ours clears. That frame clock is B875's, which now
+  names the transitioner as a consumer.
+- **A first simulated frame has no baseline** (Codex): it reports no jump. The engine's queue is empty at the first setup
+  (`CheckForSequenceChange` acts only once a setup stamped an animtime, `sequence_Transitioner.cpp:38`), so nothing drawn
+  differs.
+- Two model-change gaps the clear does not reach, filed: B888 (the viewmodel's target changes) and B889 (a model baked
+  then skinned again).
+
+## B889 — a model that goes skinned, baked, then the same skinned model again keeps its transition queue (2026-11-27) — OPEN
+
+Found in B880 review 2 (Sonnet, the cavecrew reviewer), *read*. `EntityFor` clears the queue on a model change
+(`OnNewModel`'s `RemoveAll()`, `c_baseanimating.cpp:1026`), but `SimulateEach` skips `EntityFor` for a baked model, so
+`_entityModels` still names the first skinned model when it returns; the engine ran `OnNewModel` twice. Visible only
+inside a fade window (0.2 s). Fix shape: clear on every model change the track records, not only where a skinned entry
+is reached. *Not fixed*.
+
+## B888 — switching the in-eye target between two players of one class keeps the viewmodel's transition queue (2026-11-27) — OPEN
+
+Found in B880 review 2 (Fable), *read to the missing serial*. `ViewmodelScene` props carry no serial, so `Occupy` never
+forgets `ArmsEntityIndex`; following a different player of the same class keeps `_currentSequence`, and the next setup
+fades from the previous target's sequence at about full weight. The engine draws a different `C_BaseViewModel`, with its
+own queue. Fix shape: key the viewmodel's transition state by the viewmodel entity the timeline names (B771's
+`EntityIndex`), so a new target is a new entity. *Not fixed*.
+
 ## B884 — a player's drawn pose carries no m_nNewSequenceParity, so a same-sequence restart forces no transition (2026-11-26) — OPEN
 
-Found in B880 review 1 (Fable), *not read beyond the call*. `MaintainSequenceTransitions` runs for every
-`C_BaseAnimating` at setup, players included, with `bForceNewSequence = m_nNewSequenceParity != m_nPrevNewSequenceParity`
-(`c_baseanimating.cpp:1831`). The viewer's player pose (`PlayerProps`) sets no `NewSequenceParity`, so the transitioner
-sees a constant parity. Not read: whether TF's player send table sends the field (`SendPropExclude` in
-`tf_player.cpp`), and whether the client's anim state bumps it on a player's own `ResetSequence`. Fix shape: read both;
-if the client or the wire changes it, carry it to the player pose. *Not fixed*.
+Found in B880 review 1 (Fable); read in review 2 (Fable, Sonnet, the cavecrew reviewer). `MaintainSequenceTransitions`
+runs for every `C_BaseAnimating` at setup, players included, with `bForceNewSequence = m_nNewSequenceParity !=
+m_nPrevNewSequenceParity` (`c_baseanimating.cpp:1831`). The viewer's player pose (`PlayerProps`) sets no
+`NewSequenceParity`, so the transitioner sees a constant parity. **The field is sent for players**: `tf_player.cpp:769-781`
+excludes `m_flPoseParameter`, `m_flPlaybackRate`, `m_nSequence`, `m_nBody`, `m_flCycle` and `m_flAnimTime`, not it, and
+`baseanimating.cpp:253` sends it. **And the client bumps it locally**: `C_BaseAnimating::ResetSequenceInfo`
+(`c_baseanimating.cpp:5574`) increments it, `c_tf_player.cpp:3848` declares it a predicted field, and the anim state calls
+`ResetSequence` on a differing sequence or activity (`multiplayer_animstate.cpp:1144`, `:1171`, `:1192`). So the client's
+value is a local counter the wire overwrites at each update, and carrying the wire value alone would pair a server parity
+with a client-chosen sequence. Fix shape: model the local bump where the viewer's anim state resets a sequence, and the
+wire's overwrite at each update; conformance tests of both. *Not fixed*.
 
 ## B883 — a client-side-animated entity also checks for a sequence change at each update (2026-11-26) — OPEN
 
@@ -47579,6 +47627,9 @@ Found reading the engine for B871, *read*, not measured; corrected by B871's rev
 - **A player's no-interpolation update resets at the ARRIVAL**, in `PostDataUpdate`: `engine->IsPaused() ||
   bForceEFNoInterp` (`c_baseplayer.cpp:956-961`, `bForceEFNoInterp` taken at `:843`) — not frame-dependent — besides its
   frame resets (`:1329-1332`, `:2191-2194`).
+- **The sequence transitioner reads the same test** (B880 review 2, Fable): `CheckForSequenceChange`'s `bInterpolate` is
+  `!IsNoInterpolationFrame()` (`c_baseanimating.cpp:1832`), true from the toggling update until the entity's next one.
+  `PendingBlend.Jumped` holds it for one simulated frame; the frame clock this entry needs is its clock too.
 
 What the next update then does depends on its changetime: one stamped at or before the last reset frame flushes the
 three reset entries (`AddToHead`'s flush, `interpolatedvar.h:704-719`), so the value SNAPS at that update's arrival; one past

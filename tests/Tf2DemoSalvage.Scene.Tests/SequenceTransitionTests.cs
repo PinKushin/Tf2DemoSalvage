@@ -248,6 +248,60 @@ public sealed class SequenceTransitionTests
     }
 
     /// <summary>
+    /// **A jump on a culled frame does not cut a later change** (B880 review 2, Fable and Sonnet): set up at 0; the entity
+    /// jumps at 0.05 while culled; at 0.1 an update changes the sequence, drawn, the stamp unchanged. That update's
+    /// `PreDataUpdate` copies the interpolation parity's old value (`c_baseentity.cpp:2198`), so `IsNoInterpolationFrame()`
+    /// is false and `CheckForSequenceChange` pushes (`sequence_Transitioner.cpp:41-63`): one fading root, no clear. A jump
+    /// compared against the last SETUP (review 1's defect) cleared it.
+    /// </summary>
+    [Test]
+    public void Instances_AJumpWhileCulledThenAChangeDrawn_Fades()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 0, jumpedAt: 0.05d);
+        models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
+        models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
+        models.QueuesClearedByADiscontinuity.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// **A jump inside a skip does not cut the first drawn change after it** (B880 review 2, the cavecrew reviewer): set up
+    /// at 0; a skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>) at 0.03 with the jump and 0.06 after it; at 0.1
+    /// drawn, the sequence changed by a later update. As above, the engine pushes: one root, no clear.
+    /// </summary>
+    [Test]
+    public void Instances_AJumpInsideASkipThenAChangeDrawn_Fades()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 0, jumpedAt: 0.03d);
+        models.SimulatesOnly = true;
+        models.Instances(drawn, [], seconds: 0.03d);
+        models.Instances(drawn, [], seconds: 0.06d);
+        models.SimulatesOnly = false;
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d);
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
+        models.QueuesClearedByADiscontinuity.ShouldBe(0);
+    }
+
+    /// <summary>
     /// **The transitioner is updated only where the bones are set up** (B880): `MaintainSequenceTransitions` runs inside
     /// `StandardBlendingRules` (`c_baseanimating.cpp:1990`), which `SetupBones` alone calls, and `UpdateCurrent` stamps
     /// the current blend's `m_flLayerAnimtime` there (`sequence_Transitioner.cpp:94-97`). Set up at 0, culled to 4.9,

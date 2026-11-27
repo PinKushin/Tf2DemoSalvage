@@ -39,6 +39,18 @@ public sealed class TimelineViewmodelTests
         weapon.Sequence.ShouldBe(7);
     }
 
+    /// <summary>
+    /// **The wire's `m_nNewSequenceParity` reaches the viewmodel record** (B880 review 2, Fable and Sonnet): the
+    /// transitioner keys a restart on it at the viewmodel's setup (`c_baseanimating.cpp:1831`). The fixture sends 5.
+    /// </summary>
+    [Test]
+    public void ViewmodelAt_AViewmodelsSequenceParity_IsTheWires()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: Follower));
+
+        timeline.ViewmodelAt(66, Follower).ShouldNotBeNull().NewSequenceParity.ShouldBe(5);
+    }
+
     /// <remarks>
     /// **The viewmodel names its own entity** (B771): a `CTFWearableVM` follows `pOwner->GetViewModel()`
     /// (`econ_wearable.cpp:185-192`), so its move parent is this slot, and the first-person pass finds it by it. The
