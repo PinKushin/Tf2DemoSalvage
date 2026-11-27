@@ -47520,6 +47520,18 @@ reddening only its own test: the flush check removed (three flushing latches); t
 before); the seed check weakened to `>` (one entry); the loop stopped before the third entry (another third).
 `AnchoredCopy`'s summary now names the stored-reset null. *Not verified by looking.*
 
+Review 6 (Codex, Sonnet: no findings; the cavecrew reviewer, Fable: low test and record gaps). The only test answering
+null had nothing after the reset, so a flush check widened to any flush at all (`!= Never`) passed every test while
+refusing — and rebuilding on every sample — a true reset a later latch flushed; and review 5's record named a trimmed
+reset a same-tick latch flushed, which no test built (the trim test is refused by its seed and arrival, not the flush).
+Added: a stored reset a later latch flushed, not copied (the widened check reddened it alone); a trimmed reset a
+same-tick latch flushed, copied (the flush check removed reddened it and the three-latch test). The seed clause is also
+the loop's bounds guard, so its sabotage reddens the one-entry test by a read past the end; said where the test is.
+`AnchoredCopy`'s summary names one known non-identity, older than B879 (B860's): for a reset after a delay rise, the
+stored walk's `LastListedTarget` reaches frames before the reset, where the engine's `ClearHistory` stopped, so it can
+clamp the target to the reset where the engine's lies below every entry — both hold the oldest entry, so nothing drawn
+differs (Fable, reasoned). *Not verified by looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls
