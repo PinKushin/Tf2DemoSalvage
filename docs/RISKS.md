@@ -47424,6 +47424,10 @@ arrival beside the stamp — the running maximum of packet ticks for a packet, a
 (`lastPacketTick + 1`, or the start before any packet, `DemoTimeline`'s `SetConVarMessage` case). *Not verified by
 looking.*
 
+**B880 review 6**: the no-interpolation flag store (`ScenePropTrack._noInterpolationFrames`) is keyed by arrival, the
+running maximum of every update this track received — pose or not, since a pose-less update adds no run to `_updates` —
+as `_updates` is (B878's rule), not by the raw stamp. The keyframes still take the stamp; the rest of this entry stands.
+
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — OPEN
 
 Found in B878 review 1 (the cavecrew reviewer), *read*. `ScenePropTrack.At` computes the cycle's target and its
@@ -47618,11 +47622,12 @@ its early returns; they are B878's and the restart signal's, outside this entry,
   flagged at all. Now the track holds every data update's flag (`ScenePropTrack._noInterpolationFrames`, a
   `HeldValues<bool>` set by `Add` and, for an update recording no pose, by `NoInterpolationUpdate` before
   `RecordProp`'s returns), and `At` applies the newest update's flag on every path out. Trimmed with the track.
-- **A re-entry whose wire omits the parity decodes it from the baseline, 0 where none states it.** The client entity is
+- ~~**A re-entry whose wire omits the parity decodes it from the baseline, 0 where none states it.** The client entity is
   a zeroed allocation (`C_BaseEntity::operator new`, `c_baseentity.cpp:3835-3842`), and an `Enter` decodes from its
   baseline (`EffectiveProperties`), so after `Forget` an absent field is 0 — a held nonzero parity toggles, as in the
-  engine. `EntityState.HeldNoInterpolationParity` (`?? 0`) is what is copied and compared; the old value stays null only
-  on a new object (B346's first-sighting rule).
+  engine.~~ — wrong, *unread*: `operator new` runs only at allocation, and a same-serial re-entry keeps the object;
+  review 6 read `CL_CopyNewEntity` and the field keeps its held value. `EntityState.HeldNoInterpolationParity` is what is
+  copied and compared; the old value stays null only on a new object (B346's first-sighting rule).
 - **The `Leave` guard is tested**: entered 0, toggled 1, left — still flagged; a later delta omitting the parity — not.
   Through the timeline too: the pose recorded at the `Leave` keeps the toggling update's flag.
 - **The corpus oracle models the baseline**: an `Enter`'s parity is read from the decoder's merge of baseline and wire,
@@ -47644,7 +47649,69 @@ no-pose tests; the comparison against a null-skipping `now` reddened the re-entr
 reddened it too (after its control was strengthened — a new object entering with 0 could not fail). Measured
 2026-11-27 on `z1800`: 850 toggling of 473,324 track updates compared, 88 of them re-entries whose parity came from the
 baseline (review 4: 842 of 473,228, those skipped); 843 toggling player updates, 857 flagged of 330,042 player frames.
-*Not verified by looking.*
+*Not verified by looking.* (Review 6: the "88" are re-entries whose BASELINE stated the parity; none fell to a default.)
+
+**Review 6** (Fable, the cavecrew reviewer, Sonnet, Codex). Fixed on the branch (`fix/b880-r6`, from `833e81949`;
+`fix/b880-r5` was checked out in another worktree):
+
+- **The production sampler now carries the update's flag.** Review 5 applied it only in `ScenePropTrack.At`, and
+  `DemoTimeline.DeriveSample` builds a non-blending track's prop (paused, the view entity's, off the interpolation set)
+  from `Held`, the keyframe's flag; a blending track re-ran `At` only at wakes, and `HeldChangesAfter`/`Motion` knew
+  keyframes, facts and the end but not `_noInterpolationFrames`, so a pose-less update woke nothing. A settled or held
+  prop kept a stale flag, and a toggle on a pose-less update never surfaced, while a cold `PropsAt` answered right. Now
+  `Held` and `At` share `WithUpdateFlag`, and `HeldChangesAfter` adds `_noInterpolationFrames.ChangesAfter` as a wake.
+- **The re-entry rule is read, and review 5's was wrong.** engine.dll x64, PE stamp `0x6A0CF620` (the build in
+  `D:\ghidra-proj`; the installed one is `0x6AC41507`, B727's): `CL_CopyNewEntity` is `FUN_180087c40` (its
+  `CL_CopyNewEntity->fromBuf` string at `0x180376db0`, referenced at `0x180087e89`). When the slot's object has the
+  enter's serial it is kept, and `PreDataUpdate` is called on it (vtable `+0x30`, with `DATA_UPDATE_DATATABLE_CHANGED`);
+  `fromBuf` is the stored per-entity baseline when the packet is a delta and the slot's stored class matches, else the
+  class baseline. Without the update-baseline flag, `RecvTable_Decode` (`FUN_18018a080`, named by its "table '%s'
+  missing a decoder" error) decodes `fromBuf` into the object and then the wire; with it, the two are merged
+  (`FUN_18018a5e0`), stored as the slot's baseline, and decoded once. `RecvTable_Decode` reads property indices from the
+  buffer and writes only those — nothing zeroes the rest. So a same-serial re-entry keeps any field neither the baseline
+  nor the wire states; 0 is only a new object's (`operator new`). `EntityState.HeldNoInterpolationParity` is the newest
+  value stated, carried across `Forget` (which still wipes every other property: B895). The test's no-baseline case now
+  expects no toggle.
+- **Measured on `z1800`** (`NoInterpolationFrameCorpusTests`, the split asked for): of 473,324 track updates compared,
+  469,053 deltas (843 toggling), 4,175 new objects (none), 8 same-serial re-entries whose wire stated the parity (7
+  toggling), 88 whose baseline stated it (none toggling), **0 that fell to a default or the held value**, and 0
+  same-serial `Enter`s in a full packet (counted apart now, not as re-entries). So neither review 5's rule nor this one
+  changes any `z1800` update; the rule rests on the read. Stepped `PropsAt` over the whole recording: 40 flagged of
+  16,630,422 drawn prop frames, each its entity's newest update's flag.
+- **The corpus oracle is not independent of the baseline rule**: it reads the decoder's `EffectiveProperties` and restates
+  the first-sighting and kept-on-re-entry rules; its doc comment now says so. It stays as the check of the
+  `PreDataUpdate` copy at every update, the `Leave` guard, and the track carrying the entity's answer.
+- **The trim of the flag store is tested** (`TrimBefore_AfterSeveralToggles_KeepsTheFlagInForceAndDropsTheOlder`: eight
+  alternating updates, a cut at 15 keeps three, 15's true in force).
+- **No copy of the pose per call**: `WithUpdateFlag` copies only when the flag differs from the pose's, and the search is
+  skipped on a track no update ever flagged.
+- **B881: the flag store is keyed by arrival** (the running maximum of every update of the track, pose or not), as
+  `_updates` is; tested by `Held_AnUpdateStampedBehindTheNewest_CountsAtItsArrival`.
+
+Tested by `NoInterpolationFrameConformanceTests.PropsAt_SteppedAcrossAnUpdateThatRecordsNoPose_MatchesColdAndTheNewestUpdatesFlag`
+(both no-pose directions, playing and paused: a stepped `PropsAt` per tick from 600 to 1400 reading
+`SceneProp.Pose.NoInterpolationFrame` against the predicted flag, and a fresh timeline cold at eight ticks around each
+update), the trim and arrival tests above, the re-entry test, and
+`NoInterpolationFrameCorpusTests.PropsAt_SteppedOverARealRecording_DrawsEachPropsNewestUpdatesFlag`. Sabotages: `Held`
+returning the keyframe's flag reddened both paused cases and the arrival test; the flag's wake removed from
+`HeldChangesAfter` reddened all four stepped cases (the `z1800` walk stayed green — no drawn prop there has a pose-less
+toggle — so its control was `WithUpdateFlag` forced false, which reddened it at prop 659, tick 2294); the trim's
+`DropBefore` deleted reddened the trim test; the store keyed by the raw stamp reddened the arrival test (those two in one
+run, each its own test); the held parity zeroed at `Forget` (review 5's rule) reddened the re-entry test. Core 3437
+passed of 3477 (40 skipped), Scene 5449, Presentation 2338, Corpus (gcor) 155 passed of 248 (93 skipped), 0 failed;
+build 0 warnings. *Not verified by looking.*
+
+## B895 — an `Enter` forgets every property, where the engine keeps the ones neither its baseline nor its wire states (2026-11-27) — OPEN
+
+Found in B880 review 6, *read* (engine.dll x64, PE stamp `0x6A0CF620`): a same-serial `Enter` keeps the client object
+(`CL_CopyNewEntity`, `FUN_180087c40`), and `RecvTable_Decode` (`FUN_18018a080`) writes only the properties its buffer
+names, so a field the chosen baseline and the wire both omit keeps its held value. `EntityState.Forget` (B245) wipes
+every property on every `Enter`, so such a field reads as unknown here. B880 carries the interpolation parity across the
+wipe; nothing else is. Whether any real baseline omits a field is not measured: on `z1800`, every same-serial re-entry
+that omitted the parity on the wire had it in its baseline (88 of 88). B245's bonesaw (`m_iState` held ACTIVE across
+eight re-entries) needs re-reading against this: the stored per-entity baseline would state `m_iState` if an earlier
+enter did, *not traced*. Fix shape: measure, per field, how often a re-entry's baseline and wire both omit it; then
+make `Forget` keep what the engine keeps. A full packet's restatement is B877's.
 
 ## B892 — a client-side frame reset toggled on an update that records no pose restarts the animation at the next recorded update (2026-11-27) — OPEN
 

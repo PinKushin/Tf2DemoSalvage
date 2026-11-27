@@ -106,6 +106,30 @@ public sealed class PoseKeyframesTests
     }
 
     /// <remarks>
+    /// **A trim keeps the no-interpolation flag in force at the cut and drops the older ones** (B880 review 6): eight
+    /// updates at 10..17 alternate the flag, false first, so each is a change held; a cut at 15 keeps 15 (true, in force
+    /// there), 16 and 17 — three of eight.
+    /// </remarks>
+    [Test]
+    public void TrimBefore_AfterSeveralToggles_KeepsTheFlagInForceAndDropsTheOlder()
+    {
+        ScenePropTrack track = new(1, "models/a.mdl");
+
+        for (int tick = 10; tick <= 17; tick++)
+        {
+            track.Add(tick, Pose(tick, 4) with { NoInterpolationFrame = tick % 2 == 1 });
+        }
+
+        track.NoInterpolationFlagsHeld.ShouldBe(8, "the control: every update changed the flag");
+
+        track.TrimBefore(15);
+
+        track.NoInterpolationFlagsHeld.ShouldBe(3, "15, 16 and 17 are kept; 10 to 14 are dropped");
+        track.Held(15d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("15's update, in force at the cut");
+        track.Held(16d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("16's update");
+    }
+
+    /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a track grown to 1,000 keyframes and trimmed near its end copies
     /// one stored array exactly as long as the keyframes it kept, not the 1,024 it grew to.
     /// </remarks>

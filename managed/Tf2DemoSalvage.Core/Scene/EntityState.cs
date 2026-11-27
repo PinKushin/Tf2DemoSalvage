@@ -1683,13 +1683,25 @@ public sealed partial class EntityState
     /// </remarks>
     internal int? OldNoInterpolationParity { get; set; }
 
-    /// <summary>`m_ubInterpolationFrame` as the client entity holds it: the wire's value, or 0 where none landed (B880 review 5).</summary>
+    /// <summary>
+    /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, kept across a re-entry that states
+    /// none, or 0 on an object that never had one (B880 reviews 5 and 6).
+    /// </summary>
     /// <remarks>
-    /// **Zero, not unknown, where neither the update nor its baseline states it**: the client entity is a zeroed allocation
-    /// (`C_BaseEntity::operator new`, `c_baseentity.cpp:3835-3842`), and a re-entry decodes from its baseline, so a field the
-    /// baseline lacks reads 0 after `Forget` — a held nonzero parity then toggles, as it does in the engine.
+    /// **A re-entry KEEPS a value neither the baseline nor the wire states** — *read* in `engine.dll` (x64, PE stamp
+    /// `0x6A0CF620`, the build in `D:\ghidra-proj`), B880 review 6, which reverses review 5's zero. `CL_CopyNewEntity`
+    /// (`FUN_180087c40`) keeps the slot's object when the enter's serial equals its handle's, and calls `PreDataUpdate`
+    /// on it; it then decodes the chosen baseline (`fromBuf`) and the wire into that same object — two calls of
+    /// `RecvTable_Decode` (`FUN_18018a080`), or one of the merged buffer when the enter updates the stored baseline. That
+    /// decode reads property indices from the buffer and writes only those, and nothing zeroes the rest, so a field both
+    /// omit keeps its held value. Zero only where the object is new: `C_BaseEntity::operator new` zeroes it
+    /// (`c_baseentity.cpp:3835-3842`). `Forget` wipes every property (B245, whose wider rule is B895), so the parity is
+    /// carried across it here.
     /// </remarks>
-    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? 0;
+    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? _parityHeldAcrossEnter;
+
+    /// <summary>The parity held when an `Enter` last wiped the properties; 0 on a new object.</summary>
+    private int _parityHeldAcrossEnter;
 
     /// <summary>`IsNoInterpolationFrame()`: the newest data update changed the parity (B880 review 4).</summary>
     /// <remarks>
@@ -3183,6 +3195,8 @@ public sealed partial class EntityState
     /// </remarks>
     internal void Forget()
     {
+        // The interpolation parity outlives the wipe, as the engine's kept object holds it (B880 review 6).
+        _parityHeldAcrossEnter = HeldNoInterpolationParity;
         _properties.Clear();
         _econ[0] = _econ[1] = null;
     }

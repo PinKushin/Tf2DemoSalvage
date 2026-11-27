@@ -189,14 +189,86 @@ public sealed class NoInterpolationFrameConformanceTests
     }
 
     /// <summary>
-    /// **A re-entry whose wire and baseline omit the parity decodes it as 0** (B880 review 5): the client entity is zeroed
-    /// (`c_baseentity.cpp:3835-3842`) and a re-entry decodes from its baseline, so a held 1 toggles to 0. With a baseline
-    /// stating 1, it does not; a NEW object's first sighting never does (B346).
+    /// **What the renderer reads, stepped and cold, both no-pose directions** (B880 review 6): `PropsAt` stepped forward
+    /// a tick at a time, playing and paused, against a fresh timeline asked cold at each tick, reading
+    /// `SceneProp.Pose.NoInterpolationFrame` (what `EntityModels.Autoplay` hands the transitioner). The update at 1320
+    /// records no pose: after a toggle at 660 it ends the flag; on its own it starts one. A stationary prop's blended track
+    /// settles, so only a wake re-samples it at 1320, and a paused frame draws it from `Held`, not `At`.
+    /// </summary>
+    /// <param name="togglesAt660">Whether 660's update toggles (then 1320's restates) rather than 1320's toggling.</param>
+    /// <param name="interpolating">False for a paused client, which samples every track through `Held`.</param>
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public void PropsAt_SteppedAcrossAnUpdateThatRecordsNoPose_MatchesColdAndTheNewestUpdatesFlag(
+        bool togglesAt660, bool interpolating)
+    {
+        byte[] demo = SyntheticProp.Demo(
+            new HashSet<int> { 1320 },
+            (Tick: 0, NoInterp: 0),
+            (Tick: 660, NoInterp: togglesAt660 ? 1 : 0),
+            (Tick: 1320, NoInterp: 1));
+
+        DemoTimeline stepped = DemoTimeline.Build(demo);
+        stepped.Props.Single(one => one.EntityIndex == Prop).Keyframes
+            .ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+
+        List<SceneProp> props = [];
+        List<SceneProp> cold = [];
+        int compared = 0;
+
+        for (int tick = 600; tick <= 1400; tick++)
+        {
+            stepped.PropsAt(tick, props, interpolating: interpolating);
+
+            bool expected = togglesAt660 ? tick is >= 660 and < 1320 : tick >= 1320;
+            bool drawn = props.Single(prop => prop.EntityIndex == Prop).Pose.NoInterpolationFrame;
+
+            drawn.ShouldBe(expected, $"stepped at tick {tick}");
+
+            // Cold at the ticks either side of each update; a build per tick is the cost of a fresh timeline.
+            if (tick is 659 or 660 or 661 or 1000 or 1319 or 1320 or 1321 or 1400)
+            {
+                DemoTimeline.Build(demo).PropsAt(tick, cold, interpolating: interpolating);
+                cold.Single(prop => prop.EntityIndex == Prop).Pose.NoInterpolationFrame
+                    .ShouldBe(drawn, $"cold against stepped at tick {tick}");
+                compared++;
+            }
+        }
+
+        compared.ShouldBe(8, "the control: every cold tick was compared");
+    }
+
+    /// <summary>
+    /// **The flag is keyed by arrival, not stamp** (B880 review 6, B881): toggled at 10 (a pose), restated at 12 with no
+    /// pose, then a packet stamped 11 — behind the newest — ends it. `PreDataUpdate` runs when the packet is read, and the
+    /// player reads to the running maximum of packet ticks, so the end arrives at 12: still flagged at 11.
+    /// </summary>
+    [Test]
+    public void Held_AnUpdateStampedBehindTheNewest_CountsAtItsArrival()
+    {
+        ScenePropTrack track = new(Prop, "models/a.mdl");
+
+        track.Add(10, new ScenePose { X = 1f, NoInterpolationFrame = true });
+        track.NoInterpolationUpdate(12, noInterpolationFrame: true);
+        track.NoInterpolationUpdate(11, noInterpolationFrame: false);
+
+        track.Held(11d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("the update stamped 11 arrived at 12");
+        track.Held(12d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("it ended the flag at its arrival");
+    }
+
+    /// <summary>
+    /// **A same-serial re-entry keeps a parity its wire and baseline omit** (B880 review 6, reversing review 5's zero):
+    /// `CL_CopyNewEntity` (engine.dll `FUN_180087c40`, PE stamp `0x6A0CF620`) keeps the object and decodes the baseline and
+    /// the wire into it with `RecvTable_Decode` (`FUN_18018a080`), which writes only the properties its buffer names. So
+    /// with no baseline field the held 1 stays (no toggle); a baseline stating 1 gives 1 to 1, one stating 0 toggles. A
+    /// NEW object's first sighting never toggles (B346).
     /// </summary>
     [Test]
     public void IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue()
     {
-        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeTrue("no baseline field: 1 to 0");
+        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeFalse("no baseline field: the held 1 is kept");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(1)).ShouldBeFalse("the baseline states 1: 1 to 1");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(0)).ShouldBeTrue("the baseline states 0: 1 to 0");
 

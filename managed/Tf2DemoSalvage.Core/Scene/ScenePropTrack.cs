@@ -1440,15 +1440,33 @@ public sealed class ScenePropTrack
     /// </remarks>
     private readonly HeldValues<bool> _noInterpolationFrames = new();
 
+    /// <summary>The newest arrival any data update of this track was keyed at, pose or not (B880 review 6, B881).</summary>
+    private int _updateArrival = int.MinValue;
+
+    /// <summary>Whether any update ever toggled the parity: false lets <see cref="NoInterpolationFrameAt"/> skip its search.</summary>
+    private bool _everNoInterpolationFrame;
+
     /// <summary>Records whether the data update received at a tick toggled the interpolation parity.</summary>
-    /// <param name="tick">The tick it was received.</param>
+    /// <param name="tick">The tick it was stamped with.</param>
     /// <param name="noInterpolationFrame">The entity's `IsNoInterpolationFrame()` after it.</param>
-    internal void NoInterpolationUpdate(int tick, bool noInterpolationFrame) =>
-        _noInterpolationFrames.Set(tick, noInterpolationFrame);
+    /// <remarks>
+    /// **Keyed by ARRIVAL, the running maximum of this track's updates, as `_updates` is** (B880 review 6, B878's rule):
+    /// `PreDataUpdate` runs when the packet is read, and the player reads up to the running maximum of packet ticks. The
+    /// update runs' maximum alone misses a pose-less update, which adds no run, so the maximum here spans both.
+    /// </remarks>
+    internal void NoInterpolationUpdate(int tick, bool noInterpolationFrame)
+    {
+        _updateArrival = Math.Max(_updateArrival, tick);
+        _everNoInterpolationFrame |= noInterpolationFrame;
+        _noInterpolationFrames.Set(_updateArrival, noInterpolationFrame);
+    }
+
+    /// <summary>How many flag changes the track holds — for the trim's test (B880 review 6).</summary>
+    internal int NoInterpolationFlagsHeld => _noInterpolationFrames.Count;
 
     /// <summary>The flag the newest data update at or before a tick left; false before the first.</summary>
-    private bool NoInterpolationFrameAt(double tick) =>
-        _noInterpolationFrames.TryAt(tick, out bool flagged) && flagged;
+    private bool NoInterpolationFrameAt(int tick) =>
+        _everNoInterpolationFrame && _noInterpolationFrames.TryAt(tick, out bool flagged) && flagged;
 
     private readonly HeldValues<SceneCollision> _collisions = new();
 
@@ -2070,10 +2088,14 @@ public sealed class ScenePropTrack
 
     /// <summary>The next tick at which <see cref="Held"/> can answer differently, or infinity when never.</summary>
     /// <param name="tick">The moment being sampled.</param>
-    /// <returns>The track's birth, its next keyframe, or its end — whichever comes first after the tick.</returns>
+    /// <returns>
+    /// The track's birth, its next keyframe, its next identity fact, its next no-interpolation flag, or its end — whichever
+    /// comes first after the tick.
+    /// </returns>
     /// <remarks>
     /// **Everything a track's state fields and its visibility can do between two samples.** `Held` is the
-    /// keyframe at or before the tick, and `Alive` bounds it, so its answer moves only at those three.
+    /// keyframe at or before the tick with the newest update's flag (B880 review 6), and `Alive` bounds it, so its answer
+    /// moves only at those.
     /// Shared by <see cref="Motion(double, bool, InterpolationSchedule, BoneSetup?)"/>, whose own state wakes these are, and by a move PARENT whose
     /// interpolation turns on this track's visibility (B438): `ShouldInterpolate`'s fourth clause asks a
     /// child, so the parent has to be looked at again when the child's answer can change.
@@ -2096,6 +2118,10 @@ public sealed class ScenePropTrack
 
         // **An identity change is a state boundary too** (B548): a model swap with an unchanged pose adds no keyframe.
         next = Math.Min(next, _facts.ChangesAfter(tick));
+
+        // **So is a data update's no-interpolation flag** (B880 review 6): an update that records no pose adds no keyframe
+        // and no history entry, yet `Held` and `At` answer its flag from its tick.
+        next = Math.Min(next, _noInterpolationFrames.ChangesAfter(tick));
 
         // **The track's own death, which is an EVENT and not a prediction.** `Alive` stops answering at
         // `_endTick`, so a track still has to be looked at once more to be dropped. Leaving it out kept a
@@ -2274,7 +2300,7 @@ public sealed class ScenePropTrack
         int arrived = previous is { } newest ? Math.Max(tick, newest.Last) : tick;
 
         // Every update's flag, a restatement's included, which `At` reads rather than the keyframe's (B880 review 5).
-        _noInterpolationFrames.Set(tick, pose.NoInterpolationFrame);
+        NoInterpolationUpdate(arrived, pose.NoInterpolationFrame);
 
         if (previous is { } same && same.Parity == pose.NewSequenceParity && arrived == same.Last)
         {
@@ -2799,12 +2825,24 @@ public sealed class ScenePropTrack
     /// <param name="setup">What the view last knew of this track's setup; null for no view (every update seen).</param>
     /// <returns>The pose.</returns>
     internal ScenePose? At(double tick, InterpolationSchedule schedule, BoneSetup? setup) =>
-        Sample(tick, schedule, setup) is { } pose
-            // **The newest data update's flag, not the keyframe's, on every path out** (B880 review 5): an update that
-            // recorded no pose still ended the previous update's flag, and only `_noInterpolationFrames` saw it. Not
-            // interpolated or delayed (review 3): the engine's test is the newest update's.
-            ? pose with { NoInterpolationFrame = NoInterpolationFrameAt(Math.Floor(tick)) }
-            : null;
+        // **The newest data update's flag, not the keyframe's, on every path out** (B880 review 5): an update that
+        // recorded no pose still ended the previous update's flag, and only `_noInterpolationFrames` saw it. Not
+        // interpolated or delayed (review 3): the engine's test is the newest update's.
+        Sample(tick, schedule, setup) is { } pose ? WithUpdateFlag(pose, (int)Math.Floor(tick)) : null;
+
+    /// <summary>A pose carrying the flag the newest data update at or before a tick left (B880 reviews 5 and 6).</summary>
+    /// <remarks>
+    /// **Shared by <see cref="At(double, InterpolationSchedule, BoneSetup?)"/> and <see cref="Held"/>**, the two samplers the
+    /// timeline draws from: a track off the interpolation set (paused, the view entity's, not visible) is drawn from
+    /// <see cref="Held"/>, which answered the keyframe's flag until review 6. Copies the large pose only when the flag
+    /// differs, which is almost never (review 6: the project counts a frame cost above 0.01 ms).
+    /// </remarks>
+    private ScenePose WithUpdateFlag(ScenePose pose, int tick)
+    {
+        bool flagged = NoInterpolationFrameAt(tick);
+
+        return pose.NoInterpolationFrame == flagged ? pose : pose with { NoInterpolationFrame = flagged };
+    }
 
     /// <summary><see cref="At(double, InterpolationSchedule, BoneSetup?)"/> before the update-scoped flag is applied.</summary>
     private ScenePose? Sample(double tick, InterpolationSchedule schedule, BoneSetup? setup)
@@ -3242,7 +3280,10 @@ public sealed class ScenePropTrack
         // tick while `Held` changed answer `delay` ticks later. Measured on
         // `PropsAt_SteppedForward...MatchesAFreshTimelineEverywhere`, the door read 0 where a cold
         // timeline read 64 — at tick 158, which is its keyframe at 150 plus the eight-tick delay.
-        return AtKeyframe((int)Math.Floor(tick));
+        int now = (int)Math.Floor(tick);
+
+        // The newest update's flag, as `At` carries it (B880 review 6): a held track is drawn from this, not from `At`.
+        return AtKeyframe(now) is { } stated ? WithUpdateFlag(stated, now) : null;
     }
 
     /// <summary>Advances the animation cycle, allowing for both wrapping and sequence changes.</summary>

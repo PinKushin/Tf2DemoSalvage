@@ -202,9 +202,10 @@ public sealed class EntityStateTable
         // `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`), on every data update and only on
         // one — a `Leave` runs no `PreDataUpdate`. Here because every update passes here; a consumer that skips an entity
         // on some packets cannot then miss the change. Before `Forget`, so a full packet's restatement compares against
-        // the value held (B877 records the engine's recreation). **The held value, 0 where none landed** (B880 review 5): a
-        // re-entry decoded from a baseline without the field reads 0 (`HeldNoInterpolationParity`), so a held nonzero
-        // parity toggles; null only on a new object, whose first sighting is not a toggle (B346).
+        // the value held (B877 records the engine's recreation). **The held value** (`HeldNoInterpolationParity`, B880
+        // review 6, read in `CL_CopyNewEntity`): a same-serial re-entry keeps the object, so a parity neither its baseline
+        // nor its wire states stays as held and does not toggle; null only on a new object, whose first sighting is not a
+        // toggle (B346).
         if (entity.UpdateType != EntityUpdateType.Leave)
         {
             state.OldNoInterpolationParity = created ? null : state.HeldNoInterpolationParity;

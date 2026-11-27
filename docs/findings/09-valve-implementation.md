@@ -381,6 +381,12 @@ itself.**
 
 1. **An entering entity is REPLACED, not merged into.** Whatever the baseline and the update do not
    between them state is at the baseline's value, not at what the reader last accumulated.
+   **Corrected 2026-11-27 (B880 review 6, read):** true only for what the baseline states. A same-serial
+   enter keeps the client object, and the decode (`RecvTable_Decode`, `FUN_18018a080` in the build with PE
+   stamp `0x6A0CF620`) reads property indices from its buffer and writes only those — once for the
+   baseline and once for the wire, or once for their merge when the enter updates the stored baseline. A
+   field NEITHER states keeps the value the object held. Replaced is the reading for a field the baseline
+   carries; for one it omits, it is merged into. Whether real baselines omit fields is B895.
 2. **The per-entity baseline is preferred, and it is checked against the class.** That is
    `EntityBaselineSlots.For(slot, entityIndex, classId, isDelta)` line for line — including the
    delta condition, which exists because a full snapshot is the server saying "forget what you had".
