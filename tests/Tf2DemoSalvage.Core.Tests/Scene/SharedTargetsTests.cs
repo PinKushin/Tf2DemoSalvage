@@ -1,0 +1,247 @@
+using System;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// `Motion` and `At` share one computation of the four targets per frame, and each answers bitwise what it answers alone
+/// (B891 review 12).
+/// </summary>
+/// <remarks>
+/// **A property test over random tracks**, because the claim is universal: the targets are a function of the track, the
+/// tick, the schedule and the view's setup, so the order of the two calls — or whether the other ran at all — cannot
+/// change either answer. Each seed builds three identical tracks; on each tick one asks `Motion` then `At`, one asks `At`
+/// alone and one `Motion` alone, at whole and half ticks, with and without a view whose unseen reset sends the cycle
+/// through the anchored copy. Tracks: an update every tick 0-160, changetimes up to 25 ticks behind or 5 ahead, the
+/// origin, yaw, cycle and one pose parameter drawn from small sets (so latches repeat values) and often held, and the
+/// sequence parity changing once at 50-60 and at random ticks after 20 (stored as the timeline's reset or not); the delay
+/// steps 8 → 34 → 11-61 at 50 and 75.
+/// </remarks>
+public sealed class SharedTargetsTests
+{
+    private const int Ticks = 160;
+
+    /// <summary>A random track; <paramref name="resetAt"/> and <paramref name="parityAtReset"/> name its first restart after 45.</summary>
+    private static ScenePropTrack Build(int seed, out int? resetAt, out int parityAtReset)
+    {
+        Random random = new(seed);
+        bool stores = random.NextDouble() < 0.5d;
+        int parity = 0;
+        resetAt = null;
+        parityAtReset = 0;
+
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(random.Next(11, 19)),
+        };
+
+        float x = 0f;
+        float yaw = 0f;
+        float cycle = 0f;
+        float pose = 0f;
+
+        // One restart forced inside the first rise's reach, where a view's unseen reset sends the cycle through the copy.
+        int forced = random.Next(50, 61);
+
+        // Rests with no update, so frames with no arrival prune only when the variable is listed.
+        int restUntil = -1;
+
+        for (int tick = 0; tick <= Ticks; tick++)
+        {
+            if (tick > 0 && tick != forced && tick <= restUntil)
+            {
+                continue;
+            }
+
+            if (random.NextDouble() < 0.08d)
+            {
+                restUntil = tick + random.Next(1, 16);
+            }
+
+            if (random.NextDouble() < 0.7d)
+            {
+                // Values from a small set, so a latch can repeat one held before a reset (B879's first mechanism).
+                (x, yaw, cycle, pose) = (random.Next(4) * 10f, random.Next(4) * 90f, random.Next(4) / 10f, random.Next(3) / 4f);
+            }
+
+            bool restart = tick == forced || (tick > 20 && random.NextDouble() < 0.05d);
+            parity += restart ? 1 : 0;
+
+            if (restart && resetAt is null && tick > 45)
+            {
+                resetAt = tick;
+                parityAtReset = parity % 2;
+            }
+
+            int simulationLag = random.NextDouble() < 0.2d ? random.Next(-5, 26) : random.Next(0, 3);
+            int animationLag = random.NextDouble() < 0.2d ? random.Next(-5, 26) : random.Next(0, 3);
+            ScenePose stated = new()
+            {
+                X = x,
+                Yaw = yaw,
+                Cycle = cycle,
+                PoseParameters = [pose],
+                NewSequenceParity = parity % 2,
+            };
+
+            track.Add(tick, stated, appliedAt: tick - simulationLag, animationAppliedAt: tick - animationLag);
+
+            if (restart && stores)
+            {
+                track.SequenceRestarted(tick);
+            }
+        }
+
+        return track;
+    }
+
+    private static InterpolationSchedule ScheduleAt(ScenePropTrack track, double tick) =>
+        track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+
+    private static void ShouldBeBitwise(ScenePose? actual, ScenePose? expected, string at)
+    {
+        actual.HasValue.ShouldBe(expected.HasValue, at);
+
+        if (actual is not { } a || expected is not { } e)
+        {
+            return;
+        }
+
+        float[] left = [a.X, a.Y, a.Z, a.Pitch, a.Yaw, a.Roll, a.Cycle];
+        float[] right = [e.X, e.Y, e.Z, e.Pitch, e.Yaw, e.Roll, e.Cycle];
+
+        for (int index = 0; index < left.Length; index++)
+        {
+            BitConverter.SingleToInt32Bits(left[index]).ShouldBe(BitConverter.SingleToInt32Bits(right[index]), $"{at}, field {index}");
+        }
+
+        a.PoseParameters.Count.ShouldBe(e.PoseParameters.Count, at);
+
+        for (int index = 0; index < a.PoseParameters.Count; index++)
+        {
+            BitConverter.SingleToInt32Bits(a.PoseParameters[index])
+                .ShouldBe(BitConverter.SingleToInt32Bits(e.PoseParameters[index]), $"{at}, pose {index}");
+        }
+    }
+
+    /// <summary>Each path's answer with the other run first equals its answer alone, bitwise, on every sampled tick.</summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void MotionAndAt_SharingTheFramesTargets_AnswerBitwiseAsEachAlone([Range(0, 199)] int seed)
+    {
+        ScenePropTrack both = Build(seed, out int? resetAt, out int parity);
+
+        // A view that kept the reset as its anchor, as `AnchoredRiseConformanceTests` builds one: the copy or the skip.
+        BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
+
+        // The shared track is asked under every view each tick; each view's control tracks only ever under that view, `At`
+        // alone on one and `Motion` alone on the other, so a sharing keyed on less than the view's setup shows.
+        ScenePropTrack[] atAlone = [.. views.Select(view => Build(seed, out _, out _))];
+        ScenePropTrack[] motionAlone = [.. views.Select(view => Build(seed, out _, out _))];
+        int compared = 0;
+
+        for (double tick = 1d; tick <= Ticks; tick += 0.5d)
+        {
+            for (int index = 0; index < views.Length; index++)
+            {
+                BoneSetup? view = views[index];
+                string at = $"seed {seed}, tick {tick}, view {view}";
+                InterpolationSchedule schedule = ScheduleAt(both, tick);
+
+                (bool Changing, double NextWake) shared = both.Motion(tick, blend: true, schedule, view);
+                ScenePose? sharedPose = both.At(tick, schedule, view);
+                ScenePose? alonePose = atAlone[index].At(tick, ScheduleAt(atAlone[index], tick), view);
+                (bool Changing, double NextWake) aloneMotion =
+                    motionAlone[index].Motion(tick, blend: true, ScheduleAt(motionAlone[index], tick), view);
+
+                ShouldBeBitwise(sharedPose, alonePose, at);
+                shared.Changing.ShouldBe(aloneMotion.Changing, at);
+                BitConverter.DoubleToInt64Bits(shared.NextWake).ShouldBe(BitConverter.DoubleToInt64Bits(aloneMotion.NextWake), at);
+                compared++;
+            }
+        }
+
+        compared.ShouldBeGreaterThan(0);
+    }
+
+    /// <summary>
+    /// **The kept furthest-aiming pruning frame, extended a frame at a time, is the walk back's frame** (B891 review 12): on
+    /// each random track's origin, angles and cycle, `LastListedTarget` asked at every half tick in playback order — so
+    /// each call extends the kept answer — against `WalkBack` from the same frame, which walks afresh. Asked at every tick,
+    /// not only inside a rise's reach, so frames that aim further than the kept best keep arriving and each one's prune
+    /// test (an arrival on it, or the variable listed) decides; the rests in the generator give frames with no arrival.
+    /// </summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void LastListedTarget_ExtendedFrameByFrame_IsTheWalkBacksFrame([Range(0, 199)] int seed)
+    {
+        ScenePropTrack track = Build(seed, out _, out _);
+        (InterpolatedHistory History, ScenePropTrack.HistoryVariable Variable, string Name)[] variables =
+        [
+            (track.Simulation, ScenePropTrack.OriginVariable, "origin"),
+            (track.Simulation, ScenePropTrack.AnglesVariable, "angles"),
+            (track.Animation, ScenePropTrack.CycleVariable, "cycle"),
+        ];
+        int found = 0;
+
+        foreach ((InterpolatedHistory history, ScenePropTrack.HistoryVariable variable, string name) in variables)
+        {
+            for (double tick = 1d; tick <= Ticks; tick += 0.5d)
+            {
+                InterpolationSchedule schedule = ScheduleAt(track, tick);
+                int cleared = history.GenerationArrival((int)Math.Floor(tick)) ?? int.MinValue;
+                (double Target, int Frame)? walked =
+                    ScenePropTrack.WalkBack(history, (int)Math.Ceiling(tick) - 1, cleared, schedule, variable);
+
+                ScenePropTrack.LastListedTarget(history, tick, schedule, variable).ShouldBe(walked, $"seed {seed}, {name}, tick {tick}");
+                found += walked is null ? 0 : 1;
+            }
+        }
+
+        found.ShouldBeGreaterThan(0, "nothing pruned, so nothing was compared");
+    }
+
+    /// <summary>
+    /// **The furthest-aiming frame extended frame by frame equals the walk back** (B891 review 12): one track per view is
+    /// sampled in playback order, extending the kept answer a frame at a time; its twin is sampled in reverse, where every
+    /// tick is a scrub back and walks afresh. `At` and `Motion` agree bitwise at every tick.
+    /// </summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void MotionAndAt_SampledForwardOrBackward_AnswerBitwiseAlike([Range(0, 199)] int seed)
+    {
+        Build(seed, out int? resetAt, out int parity);
+        BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
+        int count = (Ticks * 2) - 1;
+
+        foreach (BoneSetup? view in views)
+        {
+            ScenePropTrack forward = Build(seed, out _, out _);
+            ScenePropTrack backward = Build(seed, out _, out _);
+            ScenePose?[] poses = new ScenePose?[count];
+            (bool Changing, double NextWake)[] motions = new (bool, double)[count];
+
+            for (int step = 0; step < count; step++)
+            {
+                double tick = 1d + (step * 0.5d);
+                InterpolationSchedule schedule = ScheduleAt(forward, tick);
+                motions[step] = forward.Motion(tick, blend: true, schedule, view);
+                poses[step] = forward.At(tick, schedule, view);
+            }
+
+            for (int step = count - 1; step >= 0; step--)
+            {
+                double tick = 1d + (step * 0.5d);
+                string at = $"seed {seed}, tick {tick}, view {view}";
+                InterpolationSchedule schedule = ScheduleAt(backward, tick);
+                (bool Changing, double NextWake) motion = backward.Motion(tick, blend: true, schedule, view);
+
+                ShouldBeBitwise(backward.At(tick, schedule, view), poses[step], at);
+                motion.Changing.ShouldBe(motions[step].Changing, at);
+                BitConverter.DoubleToInt64Bits(motion.NextWake).ShouldBe(BitConverter.DoubleToInt64Bits(motions[step].NextWake), at);
+            }
+        }
+    }
+}

@@ -1317,8 +1317,43 @@ public sealed class InterpolatedHistory
         /// <remarks>One per schedule step, variable, furthest-aiming frame and generation, freed only by a trim.</remarks>
         public Dictionary<(object Schedule, int First, int Count, int CutAt, double Threshold, int Generation), List<int>> Floors { get; } = [];
 
+        /// <summary>The furthest-aiming pruning frame through a frame, per schedule step, variable and generation.</summary>
+        public Dictionary<(object Schedule, int First, int Count, int Cleared), FurthestPruning> Furthest { get; } = [];
+
         /// <summary>The engine's list after each unseen reset, by the reset's tick and seed, with the value it seeded.</summary>
         public Dictionary<(int Time, int Seed), (float[] Values, InterpolatedHistory Copy)> Copies { get; } = [];
+    }
+
+    /// <summary>The latest pruning frame aiming furthest among those through <see cref="Through"/>, or none (B891 review 12).</summary>
+    /// <param name="Through">The last frame the answer covers.</param>
+    /// <param name="Target">That frame's target.</param>
+    /// <param name="Frame">That frame.</param>
+    /// <param name="Found">Whether any frame through it pruned.</param>
+    internal readonly record struct FurthestPruning(int Through, double Target, int Frame, bool Found);
+
+    /// <summary>What <c>ScenePropTrack.LastListedTarget</c> last answered for a key, if anything (B891 review 12).</summary>
+    /// <param name="key">The schedule step, the variable's components and the generation's arrival.</param>
+    /// <param name="known">The answer, through some frame.</param>
+    /// <returns>Whether one is kept.</returns>
+    /// <remarks>Valid once the history is built, as the settle cursors are; a trim clears it.</remarks>
+    internal bool TryFurthest((object Schedule, int First, int Count, int Cleared) key, out FurthestPruning known)
+    {
+        lock (_memoLock)
+        {
+            known = default;
+            return _memos is { } memos && memos.Furthest.TryGetValue(key, out known);
+        }
+    }
+
+    /// <summary>Keeps <see cref="TryFurthest"/>'s answer for a key.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="answer">The answer.</param>
+    internal void KeepFurthest((object Schedule, int First, int Count, int Cleared) key, FurthestPruning answer)
+    {
+        lock (_memoLock)
+        {
+            (_memos ??= new Memos()).Furthest[key] = answer;
+        }
     }
 
     /// <summary>
@@ -1724,31 +1759,63 @@ public sealed class InterpolatedHistory
 
         Interlocked.Increment(ref s_floorsReplayed);
         int generation = _generationStarts[last];
-        int start;
+        (object, int, int, int, double, int) key = (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
+
+        // starts[k] is the list's start after frames cutAt .. cutAt + k − 1. Wanted: k = lastFrame − cutAt + 1.
+        int wanted = Math.Max(0, lastFrame - cutAt + 1);
+        int known;
+        int from;
 
         lock (_memoLock)
         {
             Memos memos = _memos ??= new Memos();
-            (object, int, int, int, double, int) key =
-                (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
+
+            if (memos.Floors.TryGetValue(key, out List<int>? starts) && wanted < starts.Count)
+            {
+                return OldestLive(starts[wanted], last, arrivedBy);
+            }
+
+            known = starts?.Count ?? 0;
+            from = known > 0 ? starts![^1] : -1;
+        }
+
+        // **The replay runs outside the lock** (B891 review 12, the profile): its `prunes` callback takes the same lock for
+        // the settle cursors, and a nested acquire went through `Monitor`'s slow path on every frame. What it computes is a
+        // function of the key and the frames alone, so a thread that extended the list meanwhile computed the same values.
+        List<int> added = [];
+
+        if (known == 0)
+        {
+            from = StartBefore(threshold, cutAt, generation, index => CutBefore(index, cutAt, cutOf, prunes));
+            added.Add(from);
+        }
+
+        for (int frame = cutAt + Math.Max(known, 1) - 1; frame <= lastFrame; frame++)
+        {
+            from = Replay(from, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
+            added.Add(from);
+            Interlocked.Increment(ref s_framesReplayed);
+        }
+
+        lock (_memoLock)
+        {
+            Memos memos = _memos ??= new Memos();
 
             if (!memos.Floors.TryGetValue(key, out List<int>? starts))
             {
-                starts = [StartBefore(threshold, cutAt, generation, index => CutBefore(index, cutAt, cutOf, prunes))];
+                starts = [];
                 memos.Floors[key] = starts;
             }
 
-            // starts[k] is the list's start after frames cutAt .. cutAt + k − 1.
-            for (int frame = cutAt + starts.Count - 1; frame <= lastFrame; frame++)
+            // Append only what is past what the list holds now: equal values, whoever computed them first. A list shorter
+            // than the one read was dropped by a trim in between and cannot be extended from here.
+            for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
             {
-                starts.Add(Replay(starts[^1], frame, frame == cutAt ? threshold : cutOf(frame), prunes));
-                Interlocked.Increment(ref s_framesReplayed);
+                starts.Add(added[index]);
             }
-
-            start = starts[Math.Clamp(lastFrame - cutAt + 1, 0, starts.Count - 1)];
         }
 
-        return OldestLive(start, last, arrivedBy);
+        return OldestLive(from, last, arrivedBy);
     }
 
     /// <summary>How many times a pruned floor was computed, the replay reached, across every history (B891 review 12).</summary>
