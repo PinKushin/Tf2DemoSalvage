@@ -48029,6 +48029,64 @@ Addresses belong to that build only.
   `animationTime: state.AnimatedAtTick`.
 - **Item 13**: the `:5480` misread is corrected (session 5c, below). Findings 116 is not yet updated for review 4.
 
+**Session 5d (2026-11-27, `fix/b876-r5d` from `32f8f462d`; `fix/b876-r5c` was checked out in another worktree) — Part A's
+two inferred parts closed; the grid build designed, NOT built (context).** Same `engine.dll` (PE `0x6ac41507`).
+- **The read loop above `_Host_RunFrame_Client`, closed.** `_Host_RunFrame_Client` (`0x1801a71a0`) calls `CL_ReadPackets`
+  (`0x18008e4f0`, telemetry `cl_main.cpp` line `0x202`) first. It bumps the client tick (`DAT_180538a14 += 1`; the server
+  tick follows it when `IsClockCorrectionEnabled`, `0x180165f20`, is false), then, while the demo player
+  `IsPlayingBack` (vtable `+0x30`) and the netchannel exists, calls the netchannel's vtable `+0x118`
+  (telemetry zone `"ReadPacket"`, line `0x21c`). That is `CNetChan::ProcessPlayback` (`0x1801d2870`):
+  `while ((packet = demoplayer->ReadPacket()) != NULL)` (vtable `+0x98`) { flow stats; `PacketStart`; `ProcessMessages`,
+  breaking on failure; `PacketEnd` } (*decompile*). So one client frame per NULL, as Part A argued.
+- **The client tick after each packet, closed — with one condition.** `net_Tick` → `CClockDriftMgr::SetServerTick`
+  (`0x180165fa0`; `cl_clock_correction_force_server_tick` read at `0x180165ffe`): at its default 999, the client tick is
+  set to `nTick − simTicksThisFrame + 1` unless clock correction is enabled AND the client tick is nonzero AND within
+  `cl_clockdrift_max_ms / interval + 0.5` ticks of it (*decompile*). Correction is enabled only with `cl_clock_correction`
+  and either the threaded host mode (`DAT_1807531a8`, set by `0x1801a4860` only with an active local server of more than
+  one client) or `NET_IsMultiplayer()` (`DAT_18077b528`). That flag is set only by `Host_NewGame` (`0x1801a3f00`,
+  `maxplayers > 1`) and `connect` (`0x18008c540`), cleared by the `disconnect` command (`0x1801aa190`) and
+  `NET_Shutdown` (`0x1801daf40`); nothing in the demo player sets it (callers of `NET_SetMultiplayer`, `0x1801dae80`,
+  listed) (*decompile*). **So in a fresh game, or after `disconnect`, the client tick is each packet's tick**, and a skip
+  frame's `curtime` is the last packet's tick. *Divergence the viewer cannot see*: a user who `playdemo`s straight from a
+  live server without `disconnect` keeps correction on, and the client tick then lags the packets by up to
+  `cl_clockdrift_max_ms / interval + 0.5` ticks (a cvar setting; its default was not read this session). Recorded, not
+  modelled. The timeline's axis is the command
+  tick, the packet's `net_Tick` is the server tick: the frame time on the server's axis is 5(e)'s, after B880.
+- **What the grid build must do — the design, read, for the next session.** (1) **The grid counts packets, not
+  `_frames`**: `_frames` merges every packet of one tick into one frame (`Builder.Run`, the `frames[^1].Tick >=
+  command.Tick` branch), and the signon packets count toward the first batch (a backwards goto reloads and skips from the
+  file's first command, `0x180074e10`). So the Builder counts every `Packet` and `Signon` command and keeps the tick of
+  each 99th: frame k's time is that tick. `FrameStart`'s B860 batch (`SkipBatchPackets = 100`, over `_frames`) is the same
+  quantity estimated, and moves onto it (B860's tests run on `ForTracks` timelines with no commands, so they keep the
+  estimate there or gain a grid). (2) **One per-frame rule** for a client-side clock, run over the grid cold and over the
+  viewer's real frames stepped: each frame `cycle += (f − m_flAnimTime) × cps(sequence at f) × rate at f`, stamp
+  `m_flAnimTime = f`, nothing below 0.001 s (`:5480-5525`). Its edges, *read*: **creation** — `m_flAnimTime` is never sent
+  for a client-side entity (`baseentity.cpp:148-157`), so the first frame on the list advances nothing and stamps
+  (`:5487-5490`): the clock starts at the first frame at or after the creation tick, not the tick (today
+  `AnimationStartSeconds = tick × interval`); **frame reset** — `SetCycle(0)` only (`c_baseanimating.h:348`), so the next
+  frame integrates from the frame before the reset; **flip** — from `ClockFrom` (5(a)); **rate and sequence changes** —
+  apply to the whole interval of the first frame that reads them (5(d), 5(f)). (3) **The cold grid cannot ship without the
+  stepped rule**: with the grid in `WithClientClock` alone, every viewer frame would show "a cold seek to this frame", and a
+  rate change at c would jump the drawn cycle by `(c − previous grid frame) × Δrate × cps` — up to 99 ticks' worth —
+  during ordinary playback. So Scene's `EntityModelSet.Advance` (players only today, `prop.Pose.Speed is null` returns
+  the closed form) must run for client-side props too, reseeding from Core's cold value on a seek or first frame and on a
+  creation or flip, zeroing with one frame's advance on a frame reset, and continuing through a sequence change. Its
+  seek test today is a 1 s jump; a backwards goto in TF2 is always a cold reload. (4) **The sequence's cycle rate in
+  Core**: `GetSequenceCycleRate` is `1 / SequenceDuration` with `Studio_Duration( hdr, seq, m_flPoseParameter )`, so it
+  depends on the pose parameters drawn that frame; Core needs it per sequence for the cold segments before the current
+  sequence (`ModelFacts` gains it from the model, as Scene's `BlendedCyclesPerSecond` computes it — one implementation in
+  Content), and the current sequence's stays Scene's. (5) Callers of the cold path, by engine operation: the viewer's seek
+  and the D257 rewind rebuild are a backwards `demo_gototick` (grid from the file start); B438's cached walk and the
+  checkpoints' windows sample `At` at a tick and must give the same grid answer — the grid is the Builder's state, so a
+  window resumed from a checkpoint carries the packet count (`StateCopy` copies Builder fields).
+- **Item 4 under the grid** (*reasoned*, not built): during a skip each frame's interpolation target `f − lerp` lies ~99
+  ticks after the previous frame's latch, so the cold value is the latest network value; stepped, the latch makes the
+  history a delay line of what was drawn (session 5b). It needs the same frame source as (2).
+- **Not done this session (open, in order)**: the grid build and its conformance test (cold seek = a stepped walk on the
+  grid frames); item 4; items 5(d)/5(f) with `ModelFacts`' cycle rate; the output-level corpus assertion through
+  `PropsAt` (z1800 and a modern match). Still for session 5e: 5(c)'s 1.0, item 3's Trim fixture, items 7, 8, 10, 11, 12;
+  5(e) waits on B880.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

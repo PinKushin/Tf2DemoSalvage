@@ -129,8 +129,19 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     each packet read while skipping resyncs the playback tick to the packet's. A backwards goto reloads the file and skips
     from its start, a forwards one from where playback stands. So TF2's state after a seek depends on which way the seek
     went, and the per-frame rules run at ~99-tick strides during one. The full read, with addresses: `docs/RISKS.md`
-    B876, session 5c Part A. *Interpolated*: the client tick following `net_Tick` while skipping is closed code not read.
+    B876, session 5c Part A. The client tick following `net_Tick` while skipping was *interpolated* here; item 13 closes it.
 12. **A float tick product rounds either side of the double clock** (session 5c, *tested*, *arithmetic*). At 0.015f the
     float `tick * interval` lies below the double for about half of all ticks (103-106, 111-115, ...), and a
     client-side prop created at such a tick had played ~2e-8 s at its own creation, because the rate change noted by the
     same update read as the later start. Every stamp is now a double product, as the clock's read is.
+13. **The skip's client clock, closed, and what it does to a client-side cycle** (session 5d, *disassembly/decompile* of
+    the same `engine.dll`, PE stamp `0x6ac41507`). The read loop is `CL_ReadPackets` (`0x18008e4f0`) calling the
+    netchannel's `ProcessPlayback` (`0x1801d2870`), which loops `ReadPacket` until it returns NULL; and each packet's
+    `net_Tick` sets the client tick to that packet's tick (`CClockDriftMgr::SetServerTick`, `0x180165fa0`) whenever clock
+    correction is off — which it is in a fresh game, because only `Host_NewGame` and `connect` turn on the multiplayer
+    flag it needs and `disconnect` turns it off. So a skip frame's `curtime` is the last packet's tick. The part that was
+    not expected: **a client-side entity's clock starts at the first FRAME after its creation, not at the creation
+    tick**. The server never sends its `m_flAnimTime` (`SendProxy_ClientSideAnimation`, `baseentity.cpp:148-157`), so the
+    first `FrameAdvance` finds it zero, advances nothing (`c_baseanimating.cpp:5487-5490`) and stamps that frame's time
+    (`:5525`). During a skip that frame can be up to 99 packets later. A frame reset, the other way, does not restamp: the
+    next frame integrates from the frame before the reset. *Reasoned from the read*; not observed in TF2, not built.
