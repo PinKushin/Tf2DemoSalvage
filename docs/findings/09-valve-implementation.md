@@ -387,6 +387,15 @@ itself.**
    baseline and once for the wire, or once for their merge when the enter updates the stored baseline. A
    field NEITHER states keeps the value the object held. Replaced is the reading for a field the baseline
    carries; for one it omits, it is merged into. Whether real baselines omit fields is B895.
+   **Settled 2026-11-27 (B880 review 7), on the installed build** (PE stamp `0x6AC41507`: `CL_CopyNewEntity` is
+   `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`, `GetClassBaseline` `FUN_1800696d0`): the same structure, and no
+   zeroing pass anywhere on the path. And they do omit fields, *measured*: 94 of `z1800`'s 109 class baselines leave a
+   property unstated — the ones a send proxy withholds, `m_flCycle` and `m_flAnimTime` on a client-side-animated entity,
+   `m_PredictableID` — so a re-entry keeps those at whatever the client object holds. **The wrong turn, kept:** B245
+   read the bonesaw's re-entries keeping `m_iState` ACTIVE as proof that an `Enter` forgets. It was this reader's
+   buffer that was missing (B896): no `instancebaseline` entry for `CTFBonesaw` reaches it, while the engine — which
+   errors fatally without one — must have held a buffer that restated the state. Where a buffer is held, every weapon
+   re-entry states `m_iState`.
 2. **The per-entity baseline is preferred, and it is checked against the class.** That is
    `EntityBaselineSlots.For(slot, entityIndex, classId, isDelta)` line for line — including the
    delta condition, which exists because a full snapshot is the server saying "forget what you had".

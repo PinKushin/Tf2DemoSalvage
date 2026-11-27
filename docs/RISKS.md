@@ -19402,7 +19402,11 @@ data.
 
 The engine settled it, read out of `engine.dll` because the SDK ships no engine networking. Written
 up in full in `docs/findings/09-valve-implementation.md`; the operative part is that
-`CL_CopyNewEntity` picks a buffer to decode FROM and never uses what the client is holding.
+`CL_CopyNewEntity` picks a buffer to decode FROM ~~and never uses what the client is holding~~ — **corrected by B880
+review 7** (the installed engine.dll, PE stamp `0x6AC41507`, `FUN_180088f40`): it decodes that buffer INTO the object
+the client is holding when the serial matches, writing only the fields the buffer names, so a field the buffer omits
+keeps its held value. Change 1 below is therefore right only for a new object and for a buffer this reader does not
+hold (B895, B896); the bonesaw is the second case.
 
 **Three changes, and the third is the one that is easy to miss:**
 
@@ -47683,8 +47687,9 @@ baseline (review 4: 842 of 473,228, those skipped); 843 toggling player updates,
   `PreDataUpdate` copy at every update, the `Leave` guard, and the track carrying the entity's answer.
 - **The trim of the flag store is tested** (`TrimBefore_AfterSeveralToggles_KeepsTheFlagInForceAndDropsTheOlder`: eight
   alternating updates, a cut at 15 keeps three, 15's true in force).
-- **No copy of the pose per call**: `WithUpdateFlag` copies only when the flag differs from the pose's, and the search is
-  skipped on a track no update ever flagged.
+- ~~**No copy of the pose per call**: `WithUpdateFlag` copies only when the flag differs from the pose's~~ — wrong
+  (review 7): `ScenePose` is a record struct, so the call copied it in and out; now taken by `in`, one copy on return.
+  The search is skipped on a track no update ever flagged.
 - **B881: the flag store is keyed by arrival** (the running maximum of every update of the track, pose or not), as
   `_updates` is; tested by `Held_AnUpdateStampedBehindTheNewest_CountsAtItsArrival`.
 
@@ -47701,7 +47706,102 @@ run, each its own test); the held parity zeroed at `Forget` (review 5's rule) re
 passed of 3477 (40 skipped), Scene 5449, Presentation 2338, Corpus (gcor) 155 passed of 248 (93 skipped), 0 failed;
 build 0 warnings. *Not verified by looking.*
 
-## B895 — an `Enter` forgets every property, where the engine keeps the ones neither its baseline nor its wire states (2026-11-27) — OPEN
+**Review 7** (branch `fix/b880-r7`, from `f22df4b34`; `fix/b880-r6` was checked out in another worktree):
+
+- **The re-entry rule, settled on the INSTALLED build and reconciled with B245.** engine.dll x64, PE stamp `0x6AC41507`
+  (Ghidra project `tf2enginex64-1007`; review 6 read `0x6A0CF620`), *read*: `CL_CopyNewEntity` is `FUN_180088f40` (its
+  `CL_CopyNewEntity->fromBuf` string at `0x180378df0`, referenced at `0x180089189`). A slot object whose serial matches
+  is kept and `PreDataUpdate`d (vtable `+0x30`) with 1, `DATA_UPDATE_DATATABLE_CHANGED`; a new one gets 0. `fromBuf` is
+  the stored per-entity baseline when the packet is a delta and its class matches, else `GetClassBaseline`
+  (`FUN_1800696d0`), which ends in a fatal `Error` when the `instancebaseline` table has no entry. Without the
+  update-baseline flag, `RecvTable_Decode` (`FUN_18018b740`) runs on `fromBuf` and then on the wire; with it,
+  `FUN_18018bca0` merges them, the merge is stored (`FUN_18006be00`) and decoded once. `RecvTable_Decode` reads a
+  property index, decodes that property into the object, and loops to the end marker; its fifth argument only gates a
+  statistics call. **No zeroing pass** exists on the path, so a field neither buffer names keeps the object's value —
+  and real baselines omit fields (B895: 94 of `z1800`'s 109 class baselines). **The bonesaw**: the engine's buffer
+  restated `m_iState`, so TF2 did not draw it stale (*interpolated* from the measurement below: wherever this reader
+  holds the buffer, no re-entry omits it); this reader holds no buffer for it (B896), and keeping the held ACTIVE is
+  what drew two weapons. **One rule** (B895, fixed here): a same-serial `Enter` in a delta packet keeps every property;
+  a new object, a full packet's restatement and a re-entry from a buffer this reader lacks start empty
+  (`IEntityBaselines.HoldsTheBaselineOf`; a slot carries whether it was merged from a held buffer). Review 6's parity
+  carry (`_parityHeldAcrossEnter`) is deleted, the rule covering it.
+- **B880's own fields under that rule** (*measured*, `reentry-fields`, re-entries that state a field by neither
+  buffer, split by whether the buffer is held): `m_nNewSequenceParity`, `m_nSequence`, `m_ubInterpolationFrame` and
+  `m_iState` — **0 from a held buffer** on `z1800` (of 118, 238, 96, 8 declaring re-entries), on
+  `demostf-cp_gullywash_f9` (443, 473, 443, 2) and on `tf2-2026-pub-pov-clean` (13,670, 13,899, 17,420, 4,413). Every
+  omission there (5,152, 3,825, 5,428, 1,480) is from a buffer this reader lacks, which forgets as before. So no
+  re-entry is drawn differently through these fields. **What does change**: fields a held buffer omits are now kept —
+  on `z1800` `m_PredictableID`, `m_bIsPlayerSimulated` (96), `m_flAnimTime` and `m_flCycle` (88). Every cycle-keeping
+  re-entry is client-side animated and holds a cycle of 0, the value forgetting gave (`z1800` 88 of 88, `gullywash` 441
+  of 441, `pub-pov-clean` 7,053 of 7,053), so the drawn pose does not move; `NoInterpolationFrameCorpusTests` keeps
+  review 6's counts (850 toggling of 473,324; 40 flagged of 16,630,422 stepped). Tested by
+  `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld` (four field kinds, held
+  and not), `NoInterpolationFrameConformanceTests.IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue`
+  (a held baseline without the field, and a lacked one) and
+  `CheckpointLayeringTests.HoldsTheBaselineOf_AnEnterAndItsSlot_FollowTheClassBaselineItWasMergedFrom`.
+- **A full packet's same-serial `Enter` is a new object** (B877): its old parity is null, a first sighting, and it keeps
+  nothing; `Apply_ASameSerialEnterInAFullPacket_IsANewObject`, against the same `Enter` in a delta packet.
+  `SyntheticProp`'s pose-less restatement is now a delta-packet re-entry from no held baseline, since a full packet's
+  compares no parity.
+- **One arrival for the track's stores** (B881): `Add` keys `_updates` by `_updateArrival`, which a pose-less update
+  advances as well, as the flag store is keyed. `SequenceParityAt_APoseUpdateStampedBehindAPoselessOne_CountsAtItsArrival`
+  (pose at 10, pose-less 12, pose 11: the parity changes at 12). The keyframes still take the stamp (B881).
+- **`WithUpdateFlag` takes the pose by `in`**; review 6's "no copy per call" corrected in place above.
+- **The first-person viewmodel's interpolation parity: read, nothing to carry.** `DT_BaseViewModel` is a `NOBASE`
+  table (`baseviewmodel_shared.cpp:555-597`) with no `DT_BaseEntity`, so `m_ubInterpolationFrame` is never sent for a
+  viewmodel; its object holds the zeroed 0 and `PreDataUpdate` copies 0 over 0, so `C_BaseViewModel::AddEntity`'s
+  `ResetLatched` (`c_baseviewmodel.cpp:498-505`) never fires from the wire, and `ViewmodelScene.PoseFor`'s constant false
+  is the engine's answer. No viewmodel file calls `IncrementInterpolationFrame`, `Teleport` or adds `EF_NOINTERP`; a path
+  through player or weapon code is *not traced* (and could not reach the wire anyway).
+- Texts: `EntityState.Forget`'s and `HeldNoInterpolationParity`'s remarks, `EntityStateTable`'s "anything the baseline
+  and the update both omit is at its default", B245's "never uses what the client is holding", B871's "`CL_CopyNewEntity`
+  is closed", B877, findings 09, and the `z1800` stepped walk's remarks (it holds the flag on a real recording, not the
+  wake — the four synthetic stepped cases do; it took 2 min 7 s of a 4 min 48 s gcor Corpus run, shared with three
+  other `z1800` walks).
+
+Sabotages, each an exact inverse edit, the three suites run together (30 tests): keeping on a lacked buffer reddened
+12 (the four field kinds, the re-entry parity test, and the seven no-pose cases whose fixture relies on the forget);
+forgetting on every `Enter` (review 6's rule) reddened 6 (the four field kinds, the re-entry parity test, the
+full-packet test); the full packet's old parity not nulled reddened the full-packet test alone; a slot always held
+reddened the decoder test's no-baseline case alone; the runs keyed by the old arrival reddened the arrival test alone.
+Core 3445 passed of 3485 (40 skipped), Scene 5449, Presentation 2338, Corpus (gcor) 155 passed of 248 (93 skipped), 0
+failed; build 0 warnings. *Not verified by looking.*
+
+## B896 — this reader lacks class baselines the engine must hold, so some re-entries decode from a partial buffer (2026-11-27) — OPEN
+
+Found in B880 review 7, *measured* (`reentry-fields`). `GetClassBaseline` failing is a fatal `Error` in the installed
+engine.dll (`FUN_1800696d0`, PE stamp `0x6AC41507`: `GetDynamicBaseline: FindStringIndex(%s-%s) failed.`), so every
+entity the engine decodes against a class baseline has one. On `tf2-2026-pub-pov-clean` — which the game plays
+(findings 09) — the `instancebaseline` table reaching this reader names 68 of 363 classes (`CTFBonesaw`, class 190,
+never), and 2,185 of 23,703 same-serial re-entries, 951 of 4,338 creations and 84 of 1,399 full-packet restatements
+find no baseline at all; a per-entity slot first merged from the wire alone is as partial. `z1800` and
+`demostf-cp_gullywash_f9` find one for every `Enter`. Whether the table's entries are lost here (a string-table update
+not routed or not decoded — 71 of 587 updates are routed to it) or the recording itself starts after them is *not
+traced*. Consequence: such a re-entry cannot keep what its buffer omits (B895's rule), because the engine's buffer
+would have restated it, so `EntityStateTable` forgets it to the default instead (`IEntityBaselines.HoldsTheBaselineOf`)
+— B245's bonesaw is this case. Fix shape: find where the entries go; then every slot is known and the fallback is dead.
+
+## B895 — an `Enter` forgets every property, where the engine keeps the ones neither its baseline nor its wire states (2026-11-27) — FIXED (B880 review 7)
+
+**Fixed 2026-11-27 on `fix/b880-r7`.** The installed engine.dll (x64, PE stamp `0x6AC41507`) read: `CL_CopyNewEntity`
+(`FUN_180088f40`) keeps a same-serial object (`PreDataUpdate` with `DATA_UPDATE_DATATABLE_CHANGED`) and decodes the
+chosen baseline then the wire into it — or their merge once, when the enter updates the stored baseline — with
+`RecvTable_Decode` (`FUN_18018b740`), whose loop reads a property index from the buffer, decodes that one property,
+and stops at the end marker; its fifth argument only gates a statistics call. No zeroing pass exists on the path.
+**And real baselines omit fields** (*measured*, `reentry-fields`): on `z1800`, 94 of 109 class baselines leave a
+flattened property unstated, and 96 of 118 re-entries leave one — `m_PredictableID` and `m_bIsPlayerSimulated` (96),
+`m_flAnimTime` and `m_flCycle` (88); `demostf-cp_gullywash_f9`, 443 of 443 (`m_flCycle` 441). None of B880's fields:
+`m_nNewSequenceParity`, `m_ubInterpolationFrame` and `m_iState` are stated on every re-entry of both recordings (118,
+96 and 8 on `z1800`; 443, 443 and 2). So `Forget` was wrong for every field, and the rule is one:
+`EntityStateTable.Apply` keeps every property on a same-serial `Enter` in a delta packet, and forgets on a new object,
+on a full packet's restatement (recreated, B877), and where this reader does not hold the engine's buffer (B896). The
+interpolation parity's own carry (B880 review 6) is gone, since the rule covers it. B245's bonesaw re-checked: its
+re-entries on `tf2-2026-pub-pov-clean` find no held buffer (B896), so they forget and `m_iState` reads its default, as
+B245 measured; kept, the last-sent ACTIVE would return. Tested by
+`ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld` (four field kinds, held and
+not) and `NoInterpolationFrameConformanceTests`. *Not verified by looking.*
+
+The original entry:
 
 Found in B880 review 6, *read* (engine.dll x64, PE stamp `0x6A0CF620`): a same-serial `Enter` keeps the client object
 (`CL_CopyNewEntity`, `FUN_180087c40`), and `RecvTable_Decode` (`FUN_18018a080`) writes only the properties its buffer
@@ -47779,8 +47879,11 @@ read*). Two halves survive where the engine's recreation would not:
    `Forget`); what `Forget` keeps — the sequence, a cached wearable key, the tick-encoded time fields that every apply
    recomputes — does not change that (review 5, Sonnet). B871 resets its interpolation histories. But the same-serial
    track continues, with `LastSequenceParity`, `LastFrameReset`, `AnimationStartSeconds` and `ChamberWasSettled` from
-   before the packet — and the entity's `OldNoInterpolationParity` is copied before `Forget` (B880 review 4), so the
-   interpolation parity too compares against the held value — where the engine's entity is NEW, and a new
+   before the packet — ~~and the entity's `OldNoInterpolationParity` is copied before `Forget` (B880 review 4), so the
+   interpolation parity too compares against the held value~~ (fixed in B880 review 7: a full packet's same-serial
+   `Enter` is `JustCreated`, its old parity null, a first sighting as on any new object, and it forgets every property
+   rather than keep what the restatement omits; `NoInterpolationFrameConformanceTests.Apply_ASameSerialEnterInAFullPacket_IsANewObject`)
+   — where the engine's entity is NEW, and a new
    entity compares against its CONSTRUCTED values, *read* (review 5, Fable; the cavecrew reviewer):
    `C_BaseEntity::operator new` zeroes the allocation (`c_baseentity.cpp:3835-3842`) and the `C_BaseAnimating`
    constructor sets `m_nPrevNewSequenceParity = -1` (`c_baseanimating.cpp:716`). So the parity compare (`:4738`) always
@@ -47923,9 +48026,12 @@ and the simulation history at the track (128.57 where 150). Each sabotage redden
 can now send a lagging `m_flAnimTime` (with `m_flSimulationTime` and `net_Tick`, which the decode needs). The other
 family of `ResetLatched` callers — no-interpolation and teleport frames, including a creation with a nonzero counter —
 is B875; a track beginning after its entity's creation (no model or origin until then) still lacks that entity's
-earlier history, as before. A same-serial re-entry in a delta packet is not reset: that a dormant entity's re-entry is
+earlier history, as before. A same-serial re-entry in a delta packet is not reset: ~~that a dormant entity's re-entry is
 not `DATA_UPDATE_CREATED` is *interpolated* — `CL_CopyNewEntity` is closed, and `iclientnetworkable.h:36` reads "created
-+and+ entered the pvs" with the entered-PVS kind commented out (review 2, Sonnet). Review 3 (Codex: no findings;
++and+ entered the pvs" with the entered-PVS kind commented out (review 2, Sonnet)~~ — *read* since (B880 reviews 6 and 7,
+the installed engine.dll x64 PE stamp `0x6AC41507`): `CL_CopyNewEntity` (`FUN_180088f40`) keeps a slot object whose
+serial matches and calls its `PreDataUpdate` (vtable `+0x30`) with 1, `DATA_UPDATE_DATATABLE_CHANGED`; only a newly
+created object gets 0, `DATA_UPDATE_CREATED`. Review 3 (Codex: no findings;
 Fable, Sonnet, the cavecrew reviewer): the full-packet creation above, with `JustCreated_ASameSerialEnterInAFullPacket_IsTrueAndInADeltaPacketFalse`
 and `At_ASameSerialEnterInAFullPacket_StartsAtTheArrival` (0.714 at 52; its control, the same frames in a delta packet,
 draws what a hand-built unreset track draws), whose wiring sabotage reddened it; a delta for a slot the table never held

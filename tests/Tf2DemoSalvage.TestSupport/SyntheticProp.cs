@@ -186,16 +186,18 @@ internal static class SyntheticProp
             frames) => Demo(clientSideAnimation, nextBot: false, unplacedFull: null, leaves: null, frames);
 
     /// <summary>
-    /// A server-animated prop whose packets at <paramref name="unplacedFull"/> are full packets restating it with only its
-    /// model and no-interp parity (B880 review 4).
+    /// A server-animated prop whose packets at <paramref name="unplacedFull"/> restate it — a same-serial `Enter` in a delta
+    /// packet — with only its model and no-interp parity (B880 reviews 4 and 7).
     /// </summary>
     /// <param name="unplacedFull">The ticks whose packet is such a restatement.</param>
     /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
     /// <returns>The demo's bytes.</returns>
     /// <remarks>
-    /// **A full packet rebuilds the entity's bag** (`EntityStateTable.Apply`'s `Forget`, B877), so the restatement leaves
-    /// it with no origin and no parent, and `DemoTimeline.RecordProp` returns before recording a pose — an update the
-    /// engine still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`).
+    /// **The fixture holds no class baseline**, so the restatement is decoded from a buffer this reader does not hold
+    /// (`EntityStateTable.Apply`'s `Forget`, B896): it leaves the prop with no origin and no parent, and
+    /// `DemoTimeline.RecordProp` returns before recording a pose — an update the engine still runs `PreDataUpdate` for
+    /// (`c_baseentity.cpp:2198`), on the object it kept. Until review 7 this was a FULL packet, whose `Enter` is a new
+    /// object and compares no parity (B877, B346). The parameter keeps its name.
     /// </remarks>
     public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames) =>
         Demo(unplacedFull, new HashSet<int>(), frames);
@@ -303,7 +305,11 @@ internal static class SyntheticProp
 
             bool unplaced = unplacedFull?.Contains(tick) == true;
             bool leaving = leaves?.Contains(tick) == true;
-            bool full = index == 0 || unplaced;
+
+            // A restatement is an `Enter` in a DELTA packet (B880 review 7): a full packet's `Enter` is a new object, whose
+            // parity is a first sighting (B877, B346), where these tests need the kept object's `PreDataUpdate`.
+            bool full = index == 0;
+            bool entering = full || unplaced;
 
             if (unplaced)
             {
@@ -321,7 +327,7 @@ internal static class SyntheticProp
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            EntityUpdateType kind = full ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+            EntityUpdateType kind = entering ? EntityUpdateType.Enter : EntityUpdateType.Delta;
 
             if (leaving)
             {

@@ -202,13 +202,12 @@ public sealed class EntityStateTable
         // `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`), on every data update and only on
         // one — a `Leave` runs no `PreDataUpdate`. Here because every update passes here; a consumer that skips an entity
         // on some packets cannot then miss the change. Before `Forget`, so a full packet's restatement compares against
-        // the value held (B877 records the engine's recreation). **The held value** (`HeldNoInterpolationParity`, B880
-        // review 6, read in `CL_CopyNewEntity`): a same-serial re-entry keeps the object, so a parity neither its baseline
-        // nor its wire states stays as held and does not toggle; null only on a new object, whose first sighting is not a
-        // toggle (B346).
+        // the value held. **Null on every object the engine makes NEW** (B880 review 7): a new slot or serial, and a
+        // full packet's same-serial `Enter`, which the engine recreates as a zeroed allocation (B877) — its first sighting
+        // is not a toggle (B346). Otherwise the held value; a re-entry keeps it unless its buffer restates it (below).
         if (entity.UpdateType != EntityUpdateType.Leave)
         {
-            state.OldNoInterpolationParity = created ? null : state.HeldNoInterpolationParity;
+            state.OldNoInterpolationParity = created || state.JustCreated ? null : state.HeldNoInterpolationParity;
         }
 
         // **The entity's state, not the snapshot's bits, and the two differ on every Enter.** An
@@ -256,15 +255,24 @@ public sealed class EntityStateTable
         // `CL_PreserveExistingEntity` for one that did not change. Only the middle one is a delta
         // against what the client already holds.
         //
-        // **So an Enter forgets first.** Anything the baseline and the update both omit is at its
-        // default, not at whatever this reader last accumulated — which is the rule
-        // `docs/memory/sentinels-conflate-unknown-with-answer.md` states for the wire generally.
+        // **What the baseline and the update both omit: kept on a re-entry, the default on a new object** (B880
+        // review 7, B895; this paragraph said "an Enter forgets first" until then, which was half right). Read in the
+        // installed engine.dll (x64, PE stamp `0x6AC41507`): `CL_CopyNewEntity` (`FUN_180088f40`) keeps the slot's
+        // object when the serial matches and decodes the chosen baseline and the wire INTO it with `RecvTable_Decode`
+        // (`FUN_18018b740`), which writes only the property indices its buffer names — no zeroing pass. A field neither
+        // names keeps the object's value. And baselines do omit fields: on `z1800`, 94 of 109 class baselines leave at
+        // least one flattened property unstated (`m_flCycle`, `m_flAnimTime`, `m_PredictableID` — the ones a send proxy
+        // withholds), so 96 of 118 re-entries leave one unstated. So a same-serial re-entry in a delta packet keeps
+        // every property; a new object, or a full packet's restatement (recreated, B877), starts empty.
         //
-        // Measured cost of not doing it: a `CTFBonesaw` last stated `m_iState 2` at tick 8060 was
-        // still ACTIVE six thousand ticks and eight PVS transitions later, because its class has no
-        // instance baseline at all — 68 of 363 do — and every `ENTER` carried the owner, the move
-        // parent, the world model and the whole attribute list while saying nothing about the
-        // state. Its owner drew a medigun and a melee weapon in the same hand.
+        // **Except where this reader does not hold the engine's buffer** (`HoldsTheBaselineOf`, B896): the engine always
+        // has one (a missing class baseline is a fatal `Error`), so an omission there says nothing about the engine's
+        // decode, and the default stands in. That is B245's bonesaw: on `tf2-2026-pub-pov-clean` no `instancebaseline`
+        // entry for `CTFBonesaw` reaches this reader, its slot was merged from the wire alone, and every re-entry omitted
+        // `m_iState` — kept, the last-sent ACTIVE drew a medigun and a melee weapon in one hand. Wherever a baseline IS
+        // held (`z1800`, `demostf-cp_gullywash_f9`), every re-entry states `m_iState` (8 of 8, 2 of 2), so the engine's
+        // re-entry most likely restated it from its buffer and TF2 did not draw it stale — *interpolated* from those two
+        // recordings, since this one's buffer is the one not held.
         //
         // **The paragraphs above are B231 and they were RIGHT about what they measured.** Rebuilding
         // a door from the CLASS baseline does take the gate off its door — `CDynamicProp`'s
@@ -277,7 +285,11 @@ public sealed class EntityStateTable
         if (entity.UpdateType == EntityUpdateType.Enter)
         {
             properties = _baselines.EffectiveProperties(entity);
-            state.Forget();
+
+            if (state.JustCreated || !_baselines.HoldsTheBaselineOf(entity))
+            {
+                state.Forget();
+            }
         }
 
         // A decoded list hands over its key and value without building the property and its definition (D217 step 4).

@@ -167,6 +167,37 @@ public sealed class ReentryPreservesStateTests
         state.RenderMode().ShouldBe(3);
     }
 
+    /// <summary>
+    /// **A re-entry keeps every property its held baseline and its wire both omit** (B880 review 7, B895), one case per
+    /// field kind B880 reads or B245 measured. Read in the installed engine.dll (x64, PE stamp `0x6AC41507`):
+    /// `CL_CopyNewEntity` (`FUN_180088f40`) keeps a same-serial object and decodes the chosen baseline and the wire into
+    /// it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the indices its buffer names — no zeroing pass.
+    /// The control is the same re-entry against a baseline this reader does NOT hold (B896): the engine's buffer would
+    /// have restated the field, so the reader forgets it rather than keep a value it cannot vouch for (B245's bonesaw).
+    /// </summary>
+    /// <param name="table">The declaring send table.</param>
+    /// <param name="name">The networked field.</param>
+    [TestCase("DT_BaseAnimating", "m_nNewSequenceParity")]
+    [TestCase("DT_BaseAnimating", "m_nSequence")]
+    [TestCase("DT_BaseCombatWeapon", "m_iState")]
+    [TestCase("DT_BaseEntity", "m_ubInterpolationFrame")]
+    public void Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld(string table, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        foreach (bool held in new[] { true, false })
+        {
+            EntityStateTable states = new(new FixedBaselines([], held));
+
+            states.Apply(Enter(serial: 91, Property(table, name, 2)));
+            states.Apply(Leave(serial: 0));
+            states.Apply(Enter(serial: 91, Property("moveparent", NoParent)));
+            states.TryGet(1, out EntityState? state).ShouldBeTrue();
+
+            state.Integer($"{table}.{name}").ShouldBe(held ? 2 : null, $"baseline held: {held}");
+        }
+    }
+
     private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>
         new(1, ClassId, serial, EntityUpdateType.Enter, properties);
 
@@ -180,11 +211,13 @@ public sealed class ReentryPreservesStateTests
     private static FixedBaselines Baselines(params DecodedProperty[] properties) =>
         new FixedBaselines(properties);
 
-    private static DecodedProperty Property(string name, int value) =>
+    private static DecodedProperty Property(string name, int value) => Property("DT_BaseEntity", name, value);
+
+    private static DecodedProperty Property(string table, string name, int value) =>
         new(name.GetHashCode(System.StringComparison.Ordinal) & 0xFF,
             new FlatProperty(
                 new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0),
-                "DT_BaseEntity",
+                table,
                 null),
             PropertyValue.FromInt(value));
 
@@ -232,9 +265,11 @@ public sealed class ReentryPreservesStateTests
                 ? [.. checkpoint.Values]
                 : entity.Properties;
         }
+
+        public bool HoldsTheBaselineOf(DecodedEntity entity) => true;
     }
 
-    private sealed class FixedBaselines(IReadOnlyList<DecodedProperty> baseline) : IEntityBaselines
+    private sealed class FixedBaselines(IReadOnlyList<DecodedProperty> baseline, bool held = true) : IEntityBaselines
     {
         public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity)
         {
@@ -259,5 +294,7 @@ public sealed class ReentryPreservesStateTests
 
             return [.. merged.Values];
         }
+
+        public bool HoldsTheBaselineOf(DecodedEntity entity) => held;
     }
 }

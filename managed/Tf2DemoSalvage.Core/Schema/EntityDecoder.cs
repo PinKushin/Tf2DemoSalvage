@@ -227,8 +227,7 @@ public sealed class EntityDecoder : IEntityBaselines
     /// entry left by one entity could be handed to a different entity in the same slot, which is
     /// the failure this whole mechanism is careful about everywhere else.
     /// </remarks>
-    private readonly Dictionary<int, (int ClassId, IReadOnlyList<DecodedProperty> Properties)>
-        _snapshotBaselines = [];
+    private readonly Dictionary<int, EntityBaselineSlots.Stored> _snapshotBaselines = [];
 
     /// <summary>
     /// Entity indices the most recent delta snapshot reported as removed.
@@ -310,7 +309,7 @@ public sealed class EntityDecoder : IEntityBaselines
                     header.BaselineIndex, entityIndex, entity.ClassId, header.IsDelta)
                     is { } stored)
             {
-                _snapshotBaselines[entityIndex] = (entity.ClassId, stored);
+                _snapshotBaselines[entityIndex] = stored;
             }
         }
 
@@ -323,7 +322,7 @@ public sealed class EntityDecoder : IEntityBaselines
             // buffer the entity was decoded from, and that is the class baseline whenever no
             // per-entity slot applied. Handed as a delegate because the resolution lives here —
             // `_snapshotBaselines` is filled above and cleared on the next `Decode`.
-            _baselineSlots.Update(header.BaselineIndex, entities, EffectiveProperties);
+            _baselineSlots.Update(header.BaselineIndex, entities, EffectiveProperties, HoldsTheBaselineOf);
         }
 
         // Where the entity section ended, so an encoder can be checked against what the decoder
@@ -1080,9 +1079,7 @@ public sealed class EntityDecoder : IEntityBaselines
         // choosing give identical results — measured on `cp_fulgur` at tick 14000, 560 props either
         // way, the doors `kRenderNone` either way — so the divergence was removed rather than kept
         // as insurance.
-        if (_snapshotBaselines.TryGetValue(
-                entity.EntityIndex,
-                out (int ClassId, IReadOnlyList<DecodedProperty> Properties) resolved)
+        if (_snapshotBaselines.TryGetValue(entity.EntityIndex, out EntityBaselineSlots.Stored resolved)
             && resolved.ClassId == entity.ClassId)
         {
             baseline = resolved.Properties;
@@ -1093,6 +1090,27 @@ public sealed class EntityDecoder : IEntityBaselines
         return baseline is null || baseline.Count == 0
             ? entity.Properties
             : BaselineMerge.Overlay(baseline, entity.Properties);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// **The buffer `EffectiveProperties` chose, and whether this reader holds all of it** (B880 review 7): the per-entity
+    /// slot when one applies, known when it was merged from a known buffer; else the class baseline, known when the
+    /// `instancebaseline` table gave one. The engine always has one — `GetClassBaseline` failing is a fatal `Error`
+    /// (`FUN_1800696d0`, engine.dll x64 PE stamp `0x6AC41507`) — so an unknown buffer is this reader missing what the
+    /// engine decoded (B896), not an entity decoded from nothing.
+    /// </remarks>
+    public bool HoldsTheBaselineOf(DecodedEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        if (_snapshotBaselines.TryGetValue(entity.EntityIndex, out EntityBaselineSlots.Stored resolved)
+            && resolved.ClassId == entity.ClassId)
+        {
+            return resolved.Known;
+        }
+
+        return Baseline(entity.ClassId) is not null;
     }
 
     /// <summary>Flattens every class now, so <see cref="FlattenedFor"/> only reads its cache from then on.</summary>

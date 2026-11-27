@@ -81,9 +81,17 @@ public sealed class NoInterpolationFrameCorpusTests
     /// <summary>
     /// **What the renderer reads, stepped** (B880 review 6): `PropsAt` walked forward a tick at a time over the whole
     /// recording, and every drawn prop's `Pose.NoInterpolationFrame` — what `EntityModels.Autoplay` hands the
-    /// transitioner — is the flag of its entity's newest update. The stepped sampler re-derives a settled or held track
-    /// only at wakes, so a flag that changes without one is stale here and nowhere else.
+    /// transitioner — is the flag of its entity's newest update.
     /// </summary>
+    /// <remarks>
+    /// **What it holds, and what it does not** (B880 review 7): the stepped sampler's flag agrees with the raw update
+    /// stream on a real recording, every drawn frame. It does NOT hold the flag's wake: no drawn prop on `z1800` has a
+    /// toggle on a pose-less update, so deleting the wake from `HeldChangesAfter` leaves this green (review 6's sabotage);
+    /// the wake is held by the four synthetic cases of
+    /// `NoInterpolationFrameConformanceTests.PropsAt_SteppedAcrossAnUpdateThatRecordsNoPose_MatchesColdAndTheNewestUpdatesFlag`.
+    /// Its cost in the gate: one straight build and a tick-by-tick walk of the whole recording (16.6 million drawn prop
+    /// frames), measured below in the commit that records it.
+    /// </remarks>
     [Test]
     public void PropsAt_SteppedOverARealRecording_DrawsEachPropsNewestUpdatesFlag()
     {

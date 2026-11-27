@@ -107,6 +107,38 @@ public sealed class CheckpointLayeringTests
             .ShouldBe(3, "the checkpoint is the later statement about this entity");
     }
 
+    /// <summary>
+    /// **Whether this reader holds the buffer an `Enter` decodes from** (B880 review 7, B896): the class baseline when it
+    /// has one; a slot only when that slot was merged from a held buffer. The engine always has a class baseline (a
+    /// missing one is a fatal `Error`, `FUN_1800696d0`), so a slot merged from the wire alone — the class baseline lost
+    /// here — is partial, and a field it omits says nothing. Four cases: no class baseline (the first `Enter`, then a
+    /// re-entry against the slot it stored), and the same with one.
+    /// </summary>
+    /// <param name="classBaseline">Whether the class baseline is held.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void HoldsTheBaselineOf_AnEnterAndItsSlot_FollowTheClassBaselineItWasMergedFrom(bool classBaseline)
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+
+        if (classBaseline)
+        {
+            decoder.SetBaseline(
+                ClassId, EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(10))]));
+        }
+
+        DecodedEntity first = Decode(decoder, slot: false, updateBaseline: true,
+            Entity(EntityUpdateType.Enter, new DecodedProperty(1, flat[1], PropertyValue.FromInt(1587610))));
+        decoder.HoldsTheBaselineOf(first).ShouldBe(classBaseline, "the first Enter decodes from the class baseline");
+
+        DecodedEntity returning = Decode(decoder, slot: true, updateBaseline: false, Entity(EntityUpdateType.Enter));
+
+        decoder.EffectiveProperties(returning).ShouldContain(
+            property => property.Index == 1, "the control: the re-entry decoded from the slot the first Enter stored");
+        decoder.HoldsTheBaselineOf(returning).ShouldBe(classBaseline, "the slot is as held as what it was merged from");
+    }
+
     // **A test was written here claiming a checkpoint must carry values a DELTA changed, and it was
     // wrong about the protocol** — worth recording, because the reasoning behind it is the sort that
     // sounds airtight. It said: a weapon is deployed and holstered by deltas, so a checkpoint built

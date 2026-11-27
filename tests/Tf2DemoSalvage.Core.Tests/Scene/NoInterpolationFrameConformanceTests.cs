@@ -96,8 +96,9 @@ public sealed class NoInterpolationFrameConformanceTests
     }
 
     /// <summary>
-    /// **The same for a prop: a toggle on an update `RecordProp` returns early for** (B880 review 4): at 660 a full packet
-    /// restates the prop with parity 1 and no origin or parent, so no pose is recorded; at 1320 a delta places it with
+    /// **The same for a prop: a toggle on an update `RecordProp` returns early for** (B880 review 4): at 660 a re-entry
+    /// decoded from no held baseline (B896; a full packet until review 7) restates the prop with parity 1 and no origin
+    /// or parent, so no pose is recorded; at 1320 a delta places it with
     /// parity 1. The engine's `PreDataUpdate` ran at 660, so 1320's pose is not flagged. A parity kept on the track, past
     /// those returns, compared 1320's 1 against 0's 0.
     /// </summary>
@@ -155,7 +156,7 @@ public sealed class NoInterpolationFrameConformanceTests
 
     /// <summary>
     /// **A flag ends at an update that records no pose** (B880 review 5): toggled at 660 (a pose), restated at 1320 by a
-    /// full packet with no origin (no pose, asserted) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
+    /// re-entry with no origin (no pose, asserted; `SyntheticProp`'s restatement) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
     /// ended the flag; the keyframe drawn at 1320 is still 660's, which carried it.
     /// </summary>
     [Test]
@@ -173,7 +174,7 @@ public sealed class NoInterpolationFrameConformanceTests
 
     /// <summary>
     /// **And a toggle on an update that records no pose is flagged from it** (B880 review 5): placed at 660 with parity 0,
-    /// restated at 1320 by a full packet with no origin and parity 1. The engine's test is 1320's update's: true.
+    /// restated at 1320 by a re-entry with no origin and parity 1 (`SyntheticProp`'s restatement). The engine's test is 1320's update's: true.
     /// </summary>
     [Test]
     public void At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt()
@@ -259,18 +260,41 @@ public sealed class NoInterpolationFrameConformanceTests
     }
 
     /// <summary>
-    /// **A same-serial re-entry keeps a parity its wire and baseline omit** (B880 review 6, reversing review 5's zero):
-    /// `CL_CopyNewEntity` (engine.dll `FUN_180087c40`, PE stamp `0x6A0CF620`) keeps the object and decodes the baseline and
-    /// the wire into it with `RecvTable_Decode` (`FUN_18018a080`), which writes only the properties its buffer names. So
-    /// with no baseline field the held 1 stays (no toggle); a baseline stating 1 gives 1 to 1, one stating 0 toggles. A
-    /// NEW object's first sighting never toggles (B346).
+    /// **One arrival for every update store of the track** (B880 review 7, B881): a pose update at 10, a pose-less update
+    /// stamped 12, then a pose update stamped 11 with a new sequence parity. The 11 arrives at 12 — the running maximum of
+    /// this track's updates, the pose-less one included — so the update runs, which B878's reset and the transitioner's
+    /// restart read, name the new parity from 12, as the flag store does; at 11 the newest arrived update is 10's.
+    /// </summary>
+    [Test]
+    public void SequenceParityAt_APoseUpdateStampedBehindAPoselessOne_CountsAtItsArrival()
+    {
+        ScenePropTrack track = new(Prop, "models/a.mdl");
+
+        track.Add(10, new ScenePose { X = 1f, NewSequenceParity = 0 });
+        track.NoInterpolationUpdate(12, noInterpolationFrame: false);
+        track.Add(11, new ScenePose { X = 1f, NewSequenceParity = 1, NoInterpolationFrame = true });
+
+        track.SequenceParityAt(11).ShouldBe(0, "the update stamped 11 arrived at 12, after the pose-less one");
+        track.SequenceParityAt(12).ShouldBe(1, "it counts at its arrival");
+        track.Held(11d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("the flag store agrees: not yet at 11");
+        track.Held(12d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("the flag store agrees: from 12");
+    }
+
+    /// <summary>
+    /// **A same-serial re-entry keeps a parity its wire and baseline omit** (B880 reviews 6 and 7): `CL_CopyNewEntity`
+    /// (installed engine.dll `FUN_180088f40`, PE stamp `0x6AC41507`) keeps the object and decodes the baseline and the wire
+    /// into it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the properties its buffer names. So a held
+    /// baseline without the field keeps the held 1 (no toggle); a baseline stating 1 gives 1 to 1, one stating 0 toggles;
+    /// a baseline this reader does not hold (B896) forgets, so the parity reads 0 and 1 to 0 toggles. A NEW object's
+    /// first sighting never toggles (B346).
     /// </summary>
     [Test]
     public void IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue()
     {
-        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeFalse("no baseline field: the held 1 is kept");
+        IsNoInterpolationFrameAtReEntry(new ParityBaseline(null)).ShouldBeFalse("a held baseline without it: 1 is kept");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(1)).ShouldBeFalse("the baseline states 1: 1 to 1");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(0)).ShouldBeTrue("the baseline states 0: 1 to 0");
+        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeTrue("no buffer held: forgotten, 1 to 0");
 
         EntityStateTable table = new(EntityBaselines.None);
         // A new object entering with 1, where its zeroed allocation held 0: the engine would toggle (B875), B346 does not.
@@ -278,6 +302,30 @@ public sealed class NoInterpolationFrameConformanceTests
         table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 4, EntityUpdateType.Enter, [Parity(1)]));
         table.TryGet(Prop, out EntityState? created).ShouldBeTrue();
         created.IsNoInterpolationFrame().ShouldBeFalse("a new serial is a new object: no toggle on its first sighting");
+    }
+
+    /// <summary>
+    /// **A full packet's same-serial `Enter` is a NEW object** (B880 review 7, B877): the engine recreates every entity on
+    /// an uncompressed update (`iclientnetworkable.h:99-101`), a zeroed allocation, so its parity is a first sighting and
+    /// compares nothing (B346) — and nothing the restatement omits is kept, however a held baseline omits it. The same
+    /// `Enter` in a delta packet is the control: it keeps the object, so its 0 against the held 1 toggles, and an omitted
+    /// property survives.
+    /// </summary>
+    [Test]
+    public void Apply_ASameSerialEnterInAFullPacket_IsANewObject()
+    {
+        foreach (bool inFullPacket in new[] { true, false })
+        {
+            EntityStateTable table = new(new ParityBaseline(null));
+
+            table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [Parity(1), Other(7)]));
+            table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [Parity(0)]), inFullPacket);
+            table.TryGet(Prop, out EntityState? state).ShouldBeTrue();
+
+            state.JustCreated.ShouldBe(inFullPacket);
+            state.IsNoInterpolationFrame().ShouldBe(!inFullPacket, $"in a full packet: {inFullPacket}");
+            state.Integer($"DT_BaseEntity.{OtherName}").ShouldBe(inFullPacket ? null : 7, $"in a full packet: {inFullPacket}");
+        }
     }
 
     /// <summary>Enter with 1, leave, re-enter the same serial with nothing on the wire; the flag after.</summary>
@@ -293,6 +341,17 @@ public sealed class NoInterpolationFrameConformanceTests
         return state.IsNoInterpolationFrame();
     }
 
+    /// <summary>A property no baseline here states, to see what an `Enter` keeps.</summary>
+    private const string OtherName = "m_iTextureFrameIndex";
+
+    /// <summary>`m_iTextureFrameIndex` on `DT_BaseEntity`, at flattened index 1.</summary>
+    private static DecodedProperty Other(int value) =>
+        new(1, new FlatProperty(
+                new SendProperty(SendPropType.Int, OtherName, 0, string.Empty, 0f, 0f, 8, 0),
+                "DT_BaseEntity",
+                null),
+            PropertyValue.FromInt(value));
+
     /// <summary>`m_ubInterpolationFrame` on `DT_BaseEntity`.</summary>
     private static DecodedProperty Parity(int value) =>
         new(0, new FlatProperty(
@@ -301,11 +360,15 @@ public sealed class NoInterpolationFrameConformanceTests
                 null),
             PropertyValue.FromInt(value));
 
-    /// <summary>A baseline stating only the parity, under an entering entity's own properties.</summary>
-    private sealed class ParityBaseline(int parity) : IEntityBaselines
+    /// <summary>A held baseline stating only the parity (or nothing, for null), under an entering entity's own properties.</summary>
+    private sealed class ParityBaseline(int? parity) : IEntityBaselines
     {
         public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity) =>
-            entity.UpdateType == EntityUpdateType.Enter && entity.Properties.Count == 0 ? [Parity(parity)] : entity.Properties;
+            entity.UpdateType == EntityUpdateType.Enter && entity.Properties.Count == 0 && parity is { } value
+                ? [Parity(value)]
+                : entity.Properties;
+
+        public bool HoldsTheBaselineOf(DecodedEntity entity) => true;
     }
 
     /// <summary>Player 1 in the frame at a tick.</summary>

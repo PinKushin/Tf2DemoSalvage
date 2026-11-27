@@ -1450,9 +1450,10 @@ public sealed class ScenePropTrack
     /// <param name="tick">The tick it was stamped with.</param>
     /// <param name="noInterpolationFrame">The entity's `IsNoInterpolationFrame()` after it.</param>
     /// <remarks>
-    /// **Keyed by ARRIVAL, the running maximum of this track's updates, as `_updates` is** (B880 review 6, B878's rule):
-    /// `PreDataUpdate` runs when the packet is read, and the player reads up to the running maximum of packet ticks. The
-    /// update runs' maximum alone misses a pose-less update, which adds no run, so the maximum here spans both.
+    /// **Keyed by ARRIVAL, the running maximum of this track's own update ticks, as `_updates` is** (B880 reviews 6 and 7,
+    /// B878's rule): `PreDataUpdate` runs when the packet is read, and the player reads up to the running maximum of packet
+    /// ticks. The update runs' maximum alone misses a pose-less update, which adds no run, so this maximum spans both and
+    /// `Add` keys the runs by it too.
     /// </remarks>
     internal void NoInterpolationUpdate(int tick, bool noInterpolationFrame)
     {
@@ -2296,8 +2297,11 @@ public sealed class ScenePropTrack
         // at the newest's tick, the runs stay ordered for their searches, and nothing ends a build (as `HeldValues.Set`,
         // B878 review 7 — reversing review 6's assert). The keyframes keep the raw stamp, and a signon's update is stamped
         // with the server's tick where it arrived before every packet — both for every store of the track at once: B881.
+        // **One arrival for the runs and the flag store** (B880 review 7): `_updateArrival` spans every update of the
+        // track, a pose-less one included, which adds no run — so a pose update stamped behind a pose-less one counts at
+        // the pose-less one's arrival in both stores, not behind it in the runs alone.
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
-        int arrived = previous is { } newest ? Math.Max(tick, newest.Last) : tick;
+        int arrived = Math.Max(tick, _updateArrival);
 
         // Every update's flag, a restatement's included, which `At` reads rather than the keyframe's (B880 review 5).
         NoInterpolationUpdate(arrived, pose.NoInterpolationFrame);
@@ -2834,10 +2838,12 @@ public sealed class ScenePropTrack
     /// <remarks>
     /// **Shared by <see cref="At(double, InterpolationSchedule, BoneSetup?)"/> and <see cref="Held"/>**, the two samplers the
     /// timeline draws from: a track off the interpolation set (paused, the view entity's, not visible) is drawn from
-    /// <see cref="Held"/>, which answered the keyframe's flag until review 6. Copies the large pose only when the flag
-    /// differs, which is almost never (review 6: the project counts a frame cost above 0.01 ms).
+    /// <see cref="Held"/>, which answered the keyframe's flag until review 6. **The pose is a record struct, so a call
+    /// copies it** — review 6 said it did not (review 7). Taken by `in`, so the argument is not copied; the return is,
+    /// once, as every sampler that hands back a <see cref="ScenePose"/> copies it; and a `with` builds a second copy
+    /// only when the flag differs, which is almost never.
     /// </remarks>
-    private ScenePose WithUpdateFlag(ScenePose pose, int tick)
+    private ScenePose WithUpdateFlag(in ScenePose pose, int tick)
     {
         bool flagged = NoInterpolationFrameAt(tick);
 

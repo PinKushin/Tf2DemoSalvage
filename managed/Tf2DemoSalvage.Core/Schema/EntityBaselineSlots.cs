@@ -52,8 +52,13 @@ internal sealed class EntityBaselineSlots
     /// state through exactly the door <c>EntityStateTable</c> already closed for serials.
     /// </param>
     /// <param name="Properties">Its full state, baseline and update already merged.</param>
-    private readonly record struct Stored(
-        int ClassId, IReadOnlyList<DecodedProperty> Properties);
+    /// <param name="Known">
+    /// Whether the buffer it was merged from was one this reader holds — a class baseline, or a slot that was itself
+    /// known (B880 review 7). A slot merged from the wire alone, because the class baseline the engine used is missing
+    /// here (B896), is as partial as that wire, so a field it omits says nothing about what the engine decoded.
+    /// </param>
+    internal readonly record struct Stored(
+        int ClassId, IReadOnlyList<DecodedProperty> Properties, bool Known);
 
     /// <summary>Slot 0 and slot 1, each keyed by entity index.</summary>
     private readonly Dictionary<int, Stored>[] _slots = [[], []];
@@ -73,7 +78,7 @@ internal sealed class EntityBaselineSlots
     /// however much this holds. Honouring a stored baseline there would merge state the server has
     /// already assumed the client discarded.
     /// </remarks>
-    public IReadOnlyList<DecodedProperty>? For(
+    public Stored? For(
         bool slot, int entityIndex, int classId, bool isDelta)
     {
         if (!isDelta || !_slots[slot ? 1 : 0].TryGetValue(entityIndex, out Stored stored))
@@ -81,7 +86,7 @@ internal sealed class EntityBaselineSlots
             return null;
         }
 
-        return stored.ClassId == classId ? stored.Properties : null;
+        return stored.ClassId == classId ? stored : null;
     }
 
     /// <summary>Rebuilds the other array from this snapshot, as <c>update_baseline</c> asks.</summary>
@@ -93,6 +98,7 @@ internal sealed class EntityBaselineSlots
     /// and stores the result, and `fromBuf` is the CLASS baseline whenever no per-entity slot
     /// applied.
     /// </param>
+    /// <param name="known">Whether the buffer an entering entity was decoded from is one this reader holds.</param>
     /// <remarks>
     /// **The whole array is copied across before anything is written into it**, which is the step
     /// that is invisible until it is missing. Without it, one snapshot's entities would erase every
@@ -109,7 +115,8 @@ internal sealed class EntityBaselineSlots
     public void Update(
         bool slot,
         IReadOnlyList<DecodedEntity> entities,
-        Func<DecodedEntity, IReadOnlyList<DecodedProperty>> effective)
+        Func<DecodedEntity, IReadOnlyList<DecodedProperty>> effective,
+        Func<DecodedEntity, bool> known)
     {
         Dictionary<int, Stored> from = _slots[slot ? 1 : 0];
         Dictionary<int, Stored> into = _slots[slot ? 0 : 1];
@@ -143,7 +150,7 @@ internal sealed class EntityBaselineSlots
             //
             // That difference is what B248's layering was compensating for downstream. Taking the
             // effective properties here fixes it at the source, which is where the engine fixes it.
-            into[entity.EntityIndex] = new Stored(entity.ClassId, effective(entity));
+            into[entity.EntityIndex] = new Stored(entity.ClassId, effective(entity), known(entity));
         }
     }
 }

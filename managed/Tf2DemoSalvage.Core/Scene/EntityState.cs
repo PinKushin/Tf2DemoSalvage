@@ -1678,30 +1678,26 @@ public sealed partial class EntityState
     /// and nothing else writes it. `EntityStateTable.Apply` is this project's one path for every update, so the copy sits
     /// there — every update the engine processes advances it, whatever a later loop skips. A `Leave` carries no data and
     /// runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`), so it
-    /// copies nothing. Null on a new object: the first sighting is not a toggle (B346's rule; the engine compares
+    /// copies nothing. Null on a new object — a new slot or serial, and a full packet's same-serial `Enter`, which the
+    /// engine recreates (B877, B880 review 7): the first sighting is not a toggle (B346's rule; the engine compares
     /// against a zeroed old value, B875).
     /// </remarks>
     internal int? OldNoInterpolationParity { get; set; }
 
     /// <summary>
-    /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, kept across a re-entry that states
-    /// none, or 0 on an object that never had one (B880 reviews 5 and 6).
+    /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, or 0 on an object that never had
+    /// one (B880 reviews 5 to 7).
     /// </summary>
     /// <remarks>
-    /// **A re-entry KEEPS a value neither the baseline nor the wire states** — *read* in `engine.dll` (x64, PE stamp
-    /// `0x6A0CF620`, the build in `D:\ghidra-proj`), B880 review 6, which reverses review 5's zero. `CL_CopyNewEntity`
-    /// (`FUN_180087c40`) keeps the slot's object when the enter's serial equals its handle's, and calls `PreDataUpdate`
-    /// on it; it then decodes the chosen baseline (`fromBuf`) and the wire into that same object — two calls of
-    /// `RecvTable_Decode` (`FUN_18018a080`), or one of the merged buffer when the enter updates the stored baseline. That
-    /// decode reads property indices from the buffer and writes only those, and nothing zeroes the rest, so a field both
-    /// omit keeps its held value. Zero only where the object is new: `C_BaseEntity::operator new` zeroes it
-    /// (`c_baseentity.cpp:3835-3842`). `Forget` wipes every property (B245, whose wider rule is B895), so the parity is
-    /// carried across it here.
+    /// **A re-entry keeps a value neither the baseline nor the wire states, as every property does** — *read* in the
+    /// installed engine.dll (x64, PE stamp `0x6AC41507`; review 6 read `0x6A0CF620` and found the same): `CL_CopyNewEntity`
+    /// (`FUN_180088f40`) keeps the slot's object when the serial matches, and `RecvTable_Decode` (`FUN_18018b740`) writes
+    /// only the indices its buffer names. `EntityStateTable.Apply` keeps every property on such a re-entry (B895, review 7),
+    /// so the parity needs no carry of its own; review 6's carry across `Forget` is gone. Zero where the object is new
+    /// (`C_BaseEntity::operator new` zeroes it, `c_baseentity.cpp:3835-3842`), and where this reader lacks the engine's
+    /// buffer and so forgets (B896).
     /// </remarks>
-    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? _parityHeldAcrossEnter;
-
-    /// <summary>The parity held when an `Enter` last wiped the properties; 0 on a new object.</summary>
-    private int _parityHeldAcrossEnter;
+    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? 0;
 
     /// <summary>`IsNoInterpolationFrame()`: the newest data update changed the parity (B880 review 4).</summary>
     /// <remarks>
@@ -3176,18 +3172,15 @@ public sealed partial class EntityState
         }
     }
 
-    /// <summary>Forgets every networked property, for an entity being decoded from a baseline.</summary>
+    /// <summary>Forgets every networked property, for an entity the engine would hold as a NEW object.</summary>
     /// <remarks>
-    /// **`CL_CopyNewEntity` decodes an entering entity FROM ITS BASELINE**, which is a starting
-    /// point rather than an overlay — the engine's own assert strings name three separate paths
-    /// (`CL_CopyNewEntity: GetClassBaseline(%d) failed.`, `CL_CopyExistingEntity: missing client
-    /// entity %d.`, `CL_PreserveExistingEntity`), and only the middle one is a delta against what
-    /// the client already holds.
-    ///
-    /// Without this an entity that leaves and re-enters the potentially visible set keeps every
-    /// value the baseline and the update both omit. Measured: a `CTFBonesaw` last stated
-    /// `m_iState 2` at tick 8060 was still ACTIVE six thousand ticks and eight PVS transitions
-    /// later, so its owner drew a medigun and a melee weapon in the same hand (B245).
+    /// **Not for every `Enter`** (B880 review 7, B895; B245 called it for all of them). `CL_CopyNewEntity` (installed
+    /// engine.dll x64, PE stamp `0x6AC41507`, `FUN_180088f40`) keeps a same-serial object and decodes its baseline and
+    /// wire into it, writing only what each names (`RecvTable_Decode`, `FUN_18018b740`), so a re-entry keeps what both
+    /// omit. `EntityStateTable.Apply` calls this for a new object, a full packet's restatement (the engine recreates
+    /// it, B877), and a re-entry whose buffer this reader does not hold (B896) — the last because the engine's buffer
+    /// would have restated what this one omits, as B245's bonesaw showed: kept, its last-sent `m_iState 2` drew it
+    /// ACTIVE beside the medigun for eight PVS transitions.
     ///
     /// **The sequence counter is deliberately NOT reset.** It orders writes so the most recent
     /// table wins for a value two exclusive tables both carry, and restarting it would make a
@@ -3195,8 +3188,6 @@ public sealed partial class EntityState
     /// </remarks>
     internal void Forget()
     {
-        // The interpolation parity outlives the wipe, as the engine's kept object holds it (B880 review 6).
-        _parityHeldAcrossEnter = HeldNoInterpolationParity;
         _properties.Clear();
         _econ[0] = _econ[1] = null;
     }
