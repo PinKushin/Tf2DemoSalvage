@@ -47736,11 +47736,22 @@ Engine side written up in findings 116.
   prediction ending, client-side flip) takes effect at the next listing when the entity had left the list, and the live
   value draws until then. A bone-merged entity with a parent never interpolates its animation variables. *Assumed*:
   `ShouldInterpolate` true at a listing; `cl_interp_all` not modelled; the follower's move type not read.
-- **Item 8, part**: the client-side flip re-arms `m_iv_flCycle` (`AddVar`'s `EXCLUDE_AUTO_INTERPOLATE` change), and the
-  latch above. **Not settled**: whether the drawn cycle of a client-side-animated prop diverges. Read: `PreDataUpdate`
-  saves the client's cycle (`:4648`) and `PostDataUpdate` puts it back (`:4689-4692`), from 0 at construction
-  (`:746-747`) — the wire's cycle never reaches `m_flCycle`. `ScenePropTrack.At` hands over the history's sample at the
-  delayed target, which `EntityModelSet.Simulate` advances; whether Simulate seeds from it was not read, so no test pins it.
+- **Item 8**: the client-side flip re-arms `m_iv_flCycle` (`AddVar`'s `EXCLUDE_AUTO_INTERPOLATE` change), and the
+  latch above. **The drawn cycle diverged, and is fixed** (`0786e1764`): Scene's client advance draws
+  `Pose.Cycle + (seconds − AnimationStartSeconds) × rate` (`EntityModels.Layers.cs:44`), and `Pose.Cycle` was the
+  wire's cycle and the start the recording's. The engine never takes the wire's cycle — `PreDataUpdate` saves the client's
+  (`:4648`), `PostDataUpdate` puts it back (`:4689-4692`), the constructor starts it at 0 (`:746-747`), `FrameAdvance`
+  advances it (`:5476-5546`, no server-intended correction for a prop, `c_baseanimating.h:430-431`). Now the seed is 0
+  and the clock starts at the creating update. **Not modelled**: the cycle a flip to client-side keeps (the build cannot
+  sample the frame before without breaking build-before-sample), and a prop's rate change mid-sequence (the closed form).
+
+**Review 3's second round, not done** (the owner's list, 2026-11-27; the session's context ran out):
+- Item 6: the 15,250 vs 15,251 comparison, update by update on z1800 across the two builds.
+- Item 11: sabotage-proven tests for the cycle, controller and layer wakes; `MergedArray`; the `_poseNetworked`
+  clear/reseed on a width change; `LiveValue.DropBefore`; the gcor POV players-unchanged output check.
+- Item 5's assumptions: every `ShouldInterpolate` override for the classes this path serves; `cl_interp_all` from the
+  watcher's cvar store (D190) or why it is 0; a follower's wire move type (`BaseInterpolatePart1`, `:2845-2850`); a trim
+  under another schedule, tested or shown impossible.
 - **Item 10**: `LayersAt` keeps an answer only when every element drew live and compares bits; `LiveValue.WriteAfter` is a
   binary search; the live merge returns the stated list when bit-equal. **Found on the way**: `LiveValue.Wrote`'s
   equal-value skip compared floats, so a −0 written after a +0 was dropped — now bits. The false allocation claims of
