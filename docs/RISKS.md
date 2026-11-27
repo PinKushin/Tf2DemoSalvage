@@ -47632,7 +47632,9 @@ and `SetBoneController`/`FindController`/`Studio_SetController` (`c_baseanimatin
 - **Performance, no behaviour change**: `PoseKeyframes.SameValues`/`WithoutLists` include `LayerElements`, so a layered
   prop's rest is shared again (D217); a model declaring no controller skips the controller history (nothing reads it);
   `TrimBefore` walks the layer lives with no lambda and no empty list; `LayerGuardsAt` copies the record only when it
-  writes; `LayersAt` assembles on the stack and allocates only the answer.
+  writes; `LayersAt` assembles on the stack and allocates only the answer; a never-latched controller array is drawn
+  without a copy. Measured before and after on z1800: inconclusive, and allocation per frame read higher after
+  (`docs/measurements/2026-11-27-b876-review-1-frame.md`).
 - **Dead code**: `ReceiveLayers`' `created` arm is gone (a creation's elements are all new watchers, which take the
   fields the update carried over the constructor's zeros); `ModelBoneController.Encode` became `EncodeZero`, keeping only
   the arms zero reaches.
