@@ -6,6 +6,7 @@ using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
@@ -49,18 +50,24 @@ public sealed class PoseResetProbe : IProbe
 
         int every = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 33;
 
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder() is not { } folder)
+        MapLocator locator = new(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder);
+
+        if (locator.FindGameFolder() is not { } folder)
         {
             output.WriteLine("The game could not be found.");
             return;
         }
 
         GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
-        Counting facts = new(game.ModelFacts);
         byte[] file = File.ReadAllBytes(path);
 
+        // The level's facts, the map's pakfile first, as the viewer's decode reads them (B873 part 2).
+        StudioModelFacts level = game.ModelFactsAt(
+            locator.Find(Core.Container.DemoHeader.Parse(file).MapName), NullLogger.Instance);
+        Counting facts = new(level);
+
         DemoTimeline with = DemoTimeline.Build(file, models: facts);
-        DemoTimeline again = DemoTimeline.Build(file, models: game.ModelFacts);
+        DemoTimeline again = DemoTimeline.Build(file, models: level);
         DemoTimeline without = DemoTimeline.Build(file);
 
         output.WriteLine(string.Create(
@@ -123,6 +130,10 @@ public sealed class PoseResetProbe : IProbe
         public int Answered { get; private set; }
 
         public SortedSet<string> Models { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Forwarded, so a weapon's item model is set here as in the viewer's build (B873 review 1).</summary>
+        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) =>
+            inner.WeaponWorldModel(item, weaponClass, playerClass);
 
         public ModelFacts? FactsOf(string modelPath)
         {

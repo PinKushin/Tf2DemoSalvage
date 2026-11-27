@@ -1401,6 +1401,20 @@ public sealed partial class EntityState
     /// </remarks>
     public int? WeaponState() => Integer($"{WeaponTable}.m_iState");
 
+    /// <summary>A weapon's `m_hOwner`, the raw handle `C_BaseCombatWeapon::GetOwner` resolves (B873); null when unsent.</summary>
+    /// <remarks>
+    /// **Not <see cref="Owner"/>**: `GetOwner()` reads `m_hOwner` of `DT_BaseCombatWeapon`, and `CTFWeaponBase::GetWorldModel`
+    /// and `UpdateModelIndex` take the owner from it (`tf_weaponbase.cpp:3466`, `:690`). Raw, so the caller resolves it with
+    /// its serial (<see cref="EntityStateTable.Resolve"/>) as the client's `EHANDLE` does.
+    /// </remarks>
+    public int? WeaponOwnerHandle() => Integer($"{WeaponTable}.m_hOwner");
+
+    /// <summary>A weapon's `m_iViewModelIndex`, the model `UpdateModelIndex` sets in first person (B873); null when unsent.</summary>
+    public int? ViewModelIndex() => Integer($"{WeaponTable}.m_iViewModelIndex");
+
+    /// <summary>The Ullapool Caber's `m_iDetonated` (`tf_weapon_bottle.cpp:83-89`, B873); null for any other weapon.</summary>
+    public int? Detonated() => Integer("DT_TFWeaponStickBomb.m_iDetonated");
+
     /// <summary>The table a weapon's own properties arrive under.</summary>
     private const string WeaponTable = "DT_BaseCombatWeapon";
 

@@ -4768,7 +4768,7 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, modelFacts);
+                        lastHeld, recorderSlot, isSourceTv, modelFacts);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -7066,6 +7066,7 @@ public sealed class DemoTimeline
         TailList<SceneRagdoll> replaced,
         Dictionary<int, int> lastHeld,
         int? recorderSlot,
+        bool isSourceTv,
         IModelFacts? modelFacts)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
@@ -7416,13 +7417,19 @@ public sealed class DemoTimeline
         // of them state their item. 211 is the stock Medi Gun.
         int? item = state.ItemDefinitionIndex();
 
+        // **A TF weapon — `DT_TFWeaponBase` — always has a model on the client** (B873): `CTFWeaponBase::PostDataUpdate`
+        // runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), which sets the weapon's world model whatever the wire
+        // said, the weapon script's when no item is stated (`:681-701`). So one is tracked from its creating update even when
+        // the wire names neither model nor item, which is where `m_iCachedModelIndex` is computed (below).
+        bool tfWeapon = predictsForOwner.Contains(entity.ClassId);
+
         // **A null model is not the end of the road for something that says which ITEM it is**
         // (B231). This returned outright, so a medigun — no `m_nModelIndex`, no
         // `m_iWorldModelIndex`, item 211 — produced no track at all, and every medigun on every
         // other player went undrawn. `WeaponModels.For` has resolved exactly this for the viewmodel
         // and the followed player since B222; the weapon entities other players carry were the one
         // caller that never asked.
-        if (model is null && item is null)
+        if (model is null && item is null && !tfWeapon)
         {
             return;
         }
@@ -7468,7 +7475,25 @@ public sealed class DemoTimeline
             // Narrow deliberately — an item index, not merely "has an owner" — so the false
             // missing-asset alarm the split exists to prevent stays prevented. A track with no
             // model AND no item still has nothing anyone could resolve.
-            (string.IsNullOrEmpty(model) && item is null ? players : props).Add(track);
+            //
+            // **A TF weapon with neither is kept but listed nowhere yet** (B873): its creating update is where its
+            // `m_iCachedModelIndex` is computed, so the track must exist then, but nothing here can name the script's
+            // model to draw it by (`KindOf` has no answer). It joins the props the first update that names one.
+            if (!string.IsNullOrEmpty(model) || item is not null)
+            {
+                props.Add(track);
+                track.InOutput = true;
+            }
+            else if (!tfWeapon)
+            {
+                players.Add(track);
+                track.InOutput = true;
+            }
+        }
+        else if (!track.InOutput && (!string.IsNullOrEmpty(model) || item is not null))
+        {
+            props.Add(track);
+            track.InOutput = true;
         }
 
         // Kept current for the same reason the model is: an entity can be created from a baseline
@@ -7557,8 +7582,10 @@ public sealed class DemoTimeline
         // boolean "should reset" would restart on every update where it happened to be one.
         // **A first sighting is not a restart.** An entity's opening update states whatever value
         // it holds, and treating that as a change would stamp the clock for every prop the moment
-        // it appears — wrong for one that has been idling since the map loaded. **But the engine's new entity DOES
-        // compare its first values**, against −1 and `false` (B878, open).
+        // it appears — wrong for one that has been idling since the map loaded. **The engine's new entity does compare its
+        // first values**, against −1 and `false`, and neither draws differently here: the forced transition does nothing on an
+        // empty queue and the frame reset sets the cycle it already has; the cycle HISTORY's reset is the view's (B878,
+        // `BoneSetups`).
         bool restarted = false;
 
         // **Held until after the keyframe is added, because the engine's reset runs after the latch.**
@@ -7672,10 +7699,13 @@ public sealed class DemoTimeline
         // (2 0 -59), and the track never heard it. Nine other entities took the same identity.
         //
         // **Whether this update SET the model** (B870): `SetModelPointer` runs `OnNewModel` only when the model differs
-        // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`). A TF weapon
-        // holds its item's model instead (B873); a wire model equal to it re-runs `OnNewModel` with the same header, which
-        // resizes nothing and restates the same flags, so the wire's last is compared here.
-        bool modelSet = !string.IsNullOrEmpty(model)
+        // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`).
+        //
+        // **Never for a TF weapon** (B873): `UpdateModelIndex` has already `SetModelIndex`ed its own model, writing
+        // `m_nModelIndex` (`c_baseentity.cpp:1775-1780`), so `ValidateModelIndex` → `SetModelByIndex( m_nModelIndex )`
+        // (`:2530`) sets that model again, a pointer already held. The wire's model never becomes the pointer.
+        bool modelSet = !tfWeapon
+            && !string.IsNullOrEmpty(model)
             && (fresh || !string.Equals(model, track.ModelPath, StringComparison.Ordinal));
 
         track.Follow(model);
@@ -7817,6 +7847,32 @@ public sealed class DemoTimeline
         // other entity shared.
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
 
+        // **`CTFWeaponBase::UpdateModelIndex`, BEFORE everything `PostDataUpdate` does** (B873): the override runs it and only
+        // then `BaseClass::PostDataUpdate` (`tf_weaponbase.cpp:3455-3460`) — so before the latch, `ValidateModelIndex`, the
+        // created block's `ResetLatched` and the parity block, all of which therefore read the model set here. It takes
+        // the owner's `m_iViewModelIndex` when `!pOwner->ShouldDrawThisPlayer()`, else `GetWorldModelIndex()` and
+        // `SetSequence( 0 )` — "our world models never animate" — and `SetModelIndex`es it when `m_nModelIndex` differs
+        // (`:3462-3484`). `SetModelIndex` → `SetModelPointer` runs `OnNewModel` on a different pointer, -1 included, which
+        // is no model (`c_baseentity.cpp:1775-1792`). `C_BaseCombatWeapon::OnDataChanged`'s override afterwards
+        // (`c_basecombatweapon.cpp:157-164`) asks the same `GetWorldModelIndex` and finds it held: a no-op here.
+        bool worldModelWeapon = false;
+
+        if (tfWeapon)
+        {
+            int? weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
+            bool firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
+            worldModelWeapon = !firstPerson;
+
+            if (modelFacts is not null
+                && TfWeaponModel(state, track, weaponOwner, firstPerson, entities, precache, protocol, modelFacts) is { } desired
+                && !string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
+            {
+                // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
+                // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
+                SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+            }
+        }
+
         track.Add(
             tick,
             new ScenePose
@@ -7865,7 +7921,8 @@ public sealed class DemoTimeline
                 HeadScale = state.BoneScales().Head ?? 1f,
                 TorsoScale = state.BoneScales().Torso ?? 1f,
                 HandScale = state.BoneScales().Hand ?? 1f,
-                Sequence = state.AnimationSequence() ?? 0,
+                // A TF weapon drawn by its world model is `SetSequence( 0 )` before every latch (B873, above).
+                Sequence = worldModelWeapon ? 0 : state.AnimationSequence() ?? 0,
 
                 // The third factor in Valve's advance, c_baseanimating.cpp:5493. Retained and
                 // decoded since the whitelist was written, and read by nothing until now.
@@ -7970,6 +8027,9 @@ public sealed class DemoTimeline
                 // twice while its sequence number never moves.
                 ResetEventsParity = state.ResetEventsParity() ?? 0,
 
+                // The engine's zeroed member when never sent (B878): compared at the next bone setup.
+                NewSequenceParity = state.NewSequenceParity() ?? 0,
+
                 // **Skin defaults to 0 because 0 is a real skin**, the model's first family, and a
                 // delta-compressed format only sends what changed from it.
                 //
@@ -8060,46 +8120,27 @@ public sealed class DemoTimeline
         {
             track.SequenceRestarted(tick);
         }
-
-        // **`OnDataChanged`, after all of `PostDataUpdate` above: a TF weapon takes its ITEM's world model** (B873).
-        // `C_BaseCombatWeapon::OnDataChanged` sets `CalcOverrideModelIndex()` — `GetWorldModelIndex()` — when it is not -1
-        // and differs (`c_basecombatweapon.cpp:157-164`, `:505-518`), through `SetModelIndex` → `SetModelPointer` →
-        // `OnNewModel` (`c_baseentity.cpp:1775-1792`). `CTFWeaponBase::GetWorldModelIndex` indexes `GetWorldModel()` once,
-        // into `m_iCachedModelIndex` (`tf_weaponbase.cpp:3597-3607`): the valid item's `model_world`, else its
-        // `model_player` for the owner's class (`:681-701`). An item naming "" indexes nothing, -1, and sets nothing.
-        //
-        // *Not modelled* (B882): the local player's own weapon in first person skips the override
-        // (`c_basecombatweapon.cpp:138-139`) — not drawn then, so only its histories differ — and the overrides that depend
-        // on the moment or the viewer:
-        // a taunt prop, a disguise weapon, the Caber's broken model, the bubble wand and the Frontier Justice guitar.
-        if (modelFacts is not null && combatWeapons.Contains(entity.ClassId))
-        {
-            track.CachedWorldModel ??= modelFacts.WeaponWorldModel(
-                track.ItemDefinitionIndex,
-                track.ClassName,
-                state.Owner() is { } ownerSlot && entities.TryGet(ownerSlot, out EntityState? holder) ? holder.PlayerClass() : null)
-                ?? string.Empty;
-
-            if (track.CachedWorldModel.Length > 0
-                && !string.Equals(track.CachedWorldModel, track.HeldModel, StringComparison.Ordinal))
-            {
-                SetModel(track, track.CachedWorldModel, tick, modelFacts);
-            }
-        }
     }
 
     /// <summary>`SetModelPointer` with a different model: the client now holds it, and `OnNewModel` runs (B870, B873).</summary>
-    private static void SetModel(ScenePropTrack track, string model, int tick, IModelFacts? modelFacts)
+    /// <param name="track">The entity's track.</param>
+    /// <param name="model">The model; empty for none — index -1 or 0, a NULL pointer.</param>
+    /// <param name="tick">The update's arrival.</param>
+    /// <param name="modelFacts">What the install says of each model.</param>
+    /// <param name="arriving">The pose parameters unpacked, when the model is set before the update's latch.</param>
+    private static void SetModel(
+        ScenePropTrack track, string model, int tick, IModelFacts? modelFacts, IReadOnlyList<float>? arriving = null)
     {
         track.HeldModel = model;
 
-        if (modelFacts?.FactsOf(model) is { } facts)
+        if (model.Length > 0 && modelFacts?.FactsOf(model) is { } facts)
         {
-            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops);
+            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops, arriving);
         }
         else if (modelFacts is not null && !model.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
         {
-            // A brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is not (B873).
+            // No model, a brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is
+            // not (B873). `OnNewModel` with no header returns before `SetMaxCount` (`c_baseanimating.cpp:1042-1043`).
             track.NoStudioHeader();
         }
         else if (modelFacts is not null)
@@ -8108,6 +8149,105 @@ public sealed class DemoTimeline
             track.FactsUnknown();
         }
     }
+
+    /// <summary>`!pOwner->ShouldDrawThisPlayer()` for a weapon's owner, as far as the demo can say (B873).</summary>
+    /// <param name="owner">The owner's slot, resolved with its serial; null for none.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="recorderSlot">The recorder's player slot, the POV demo's local player.</param>
+    /// <param name="isSourceTv">Whether the demo is a SourceTV recording.</param>
+    /// <returns>Whether the owner is seen in first person, so its weapon takes its viewmodel.</returns>
+    /// <remarks>
+    /// `ShouldDrawThisPlayer` is `!InFirstPersonView()` while `cl_first_person_uses_world_model` is 0, its default
+    /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
+    /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
+    /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
+    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
+    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
+    /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
+    /// (`:642-682`), takes every weapon's world model here.
+    /// </remarks>
+    private static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
+    {
+        if (isSourceTv || owner is not { } holder || recorderSlot is not { } slot
+            || !entities.TryGet(slot + 1, out EntityState? local))
+        {
+            return false;
+        }
+
+        int mode = local.ObserverMode() ?? ObserverModes.None;
+
+        return holder == slot + 1
+            ? mode is ObserverModes.None or ObserverModes.InEye
+            : mode == ObserverModes.InEye && local.ObserverTarget() == holder;
+    }
+
+    /// <summary>The model `UpdateModelIndex` wants for a TF weapon, as a path (B873).</summary>
+    /// <param name="state">The weapon as of this update.</param>
+    /// <param name="track">Its track, which holds the cached world model.</param>
+    /// <param name="owner">The owner's slot, resolved with its serial.</param>
+    /// <param name="firstPerson">Whether the owner is seen in first person.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="precache">The model precache, which `modelinfo->GetModelIndex` reads.</param>
+    /// <param name="protocol">The demo's protocol, for the index's packing.</param>
+    /// <param name="modelFacts">What the install says, the item schema included.</param>
+    /// <returns>The path; empty for no model (-1 or 0); null when the install cannot name the world model.</returns>
+    /// <remarks>
+    /// **First person**: `m_iViewModelIndex` as the wire last stated it, 0 when never (`tf_weaponbase.cpp:3468-3471`).
+    /// **The Caber**: `CTFStickBomb::GetWorldModelIndex` replaces the whole of the base's, uncached, with one of two
+    /// hard-coded models by `m_iDetonated` — not the item's `model_world` in either state (`tf_weapon_bottle.cpp:97-98`,
+    /// `:322-339`). **Any other**: `m_iCachedModelIndex`, set from `modelinfo->GetModelIndex( GetWorldModel() )` the first
+    /// time `GetWorldModelIndex` runs (`:3597-3601`) — this update's `PostDataUpdate` or `OnDataChanged` at the latest,
+    /// which reads it too (`:3516`) — so at the CREATING update, after its whole packet is unpacked, and never again: an
+    /// item or owner that arrives later does not change it. A name the tables cannot index is -1, kept, and set as no model.
+    /// </remarks>
+    private static string? TfWeaponModel(
+        EntityState state,
+        ScenePropTrack track,
+        int? owner,
+        bool firstPerson,
+        EntityStateTable entities,
+        ModelPrecache precache,
+        int protocol,
+        IModelFacts modelFacts)
+    {
+        if (firstPerson)
+        {
+            return precache.Path(ModelPrecache.Unpack(state.ViewModelIndex() ?? 0, protocol)) ?? string.Empty;
+        }
+
+        if (string.Equals(state.ClassName, StickBombClass,StringComparison.Ordinal))
+        {
+            string caber = state.Detonated() == 1 ? CaberBroken : CaberNormal;
+
+            return precache.Names(caber) ? caber : string.Empty;
+        }
+
+        if (state.JustCreated || track.CachedWorldModel is null)
+        {
+            string? named = modelFacts.WeaponWorldModel(
+                track.ItemDefinitionIndex,
+                track.ClassName,
+                owner is { } holder && entities.TryGet(holder, out EntityState? player) ? player.PlayerClass() : null);
+
+            if (named is null)
+            {
+                return null;
+            }
+
+            track.CachedWorldModel = precache.Names(named) ? named : string.Empty;
+        }
+
+        return track.CachedWorldModel;
+    }
+
+    /// <summary>The Ullapool Caber's class, whose world model is hard-coded (`tf_weapon_bottle.cpp:322-339`).</summary>
+    private const string StickBombClass = "CTFStickBomb";
+
+    /// <summary>`TF_WEAPON_STICKBOMB_NORMAL_MODEL`, `tf_weapon_bottle.cpp:97`.</summary>
+    private const string CaberNormal = "models/workshop/weapons/c_models/c_caber/c_caber.mdl";
+
+    /// <summary>`TF_WEAPON_STICKBOMB_BROKEN_MODEL`, `tf_weapon_bottle.cpp:98`.</summary>
+    private const string CaberBroken = "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl";
     }
 
     /// <summary>Every model that existed at a tick, with the pose it held then.</summary>
@@ -8148,8 +8288,13 @@ public sealed class DemoTimeline
     /// (`:2845`). A paused frame therefore shows the last stated pose with no delay, which is a
     /// different pose from the one playback shows at the same tick, not the same one frozen (B399).
     /// </param>
+    /// <param name="setups">
+    /// The drawing view's record of bone setups (B878), or null for a reader that draws nothing: with it, each track's cycle
+    /// history is reset where the engine's would be for what that view has set up. Another instance than the last call's
+    /// resyncs, as another view entity does.
+    /// </param>
     public void PropsAt(
-        double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true)
+        double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true, BoneSetups? setups = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -8160,16 +8305,52 @@ public sealed class DemoTimeline
         // what the sampling below guarantees, and `DemoTimelineSampleOrderTests` holds it to.
         lock (_sampling)
         {
-            Sample(tick, into, viewEntity, interpolating);
+            Sample(tick, into, viewEntity, interpolating, setups);
         }
     }
+
+    /// <summary>Tells a view's record which live tracks it set bones up for this frame (B878).</summary>
+    /// <param name="setups">The view's record, as passed to <see cref="PropsAt"/>.</param>
+    /// <param name="entities">The entity indices the frame posed.</param>
+    /// <param name="tick">The frame's tick.</param>
+    /// <remarks>
+    /// **After the frame's sample, as the engine sets bones up after it interpolates** — and the setup stores the parity of
+    /// the newest update then (`m_nPrevNewSequenceParity = m_nNewSequenceParity`, `c_baseanimating.cpp:1835`).
+    /// </remarks>
+    public void NoteBonesSetUp(BoneSetups setups, IReadOnlySet<int> entities, double tick)
+    {
+        ArgumentNullException.ThrowIfNull(setups);
+        ArgumentNullException.ThrowIfNull(entities);
+
+        lock (_sampling)
+        {
+            int at = (int)Math.Floor(tick);
+
+            foreach (int ordinal in _live)
+            {
+                ScenePropTrack track = _props[ordinal];
+
+                if (entities.Contains(track.EntityIndex))
+                {
+                    setups.NoteSetUp(track, at);
+                }
+            }
+        }
+    }
+
+    /// <summary>The bone-setup record the kept sample was taken under (B878).</summary>
+    private BoneSetups? _sampledSetups;
 
     /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
     private readonly Lock _sampling = new();
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
-    private void Sample(double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating)
+    private void Sample(double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
     {
+        bool newSetups = !ReferenceEquals(setups, _sampledSetups);
+
+        _sampledSetups = setups;
+
         into.Clear();
 
         // **The signature stays abstract on purpose.** CA1002 refuses `List<T>` in a public API and
@@ -8217,7 +8398,7 @@ public sealed class DemoTimeline
         _sampledSteps = steps;
 
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }
@@ -8523,7 +8704,7 @@ public sealed class DemoTimeline
             // Mid-lerp tracks are blend-sampled by construction: `Motion` only reports a track
             // changing under blended sampling. Hidden is re-read because it is a field of the
             // pose, discrete at the keyframe the lerp is walking away from.
-            SetLive(track, track.At(tick, track.SampledUnder ?? ScheduleFor(track, tick, _sampledRead)) is { Hidden: false } pose
+            SetLive(track, SampleAt(track, tick, track.SampledUnder ?? ScheduleFor(track, tick, _sampledRead)) is { Hidden: false } pose
                 ? BuildProp(track, tick, pose, recorderTeam)
                 : null);
         }
@@ -8628,7 +8809,7 @@ public sealed class DemoTimeline
         InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
 
         track.SampledUnder = schedule;
-        (bool changing, double nextWake) = track.Motion(tick, blend, schedule);
+        (bool changing, double nextWake) = track.Motion(tick, blend, schedule, _sampledSetups?.For(track));
 
         nextWake = Math.Min(nextWake, revisit);
 
@@ -8639,7 +8820,7 @@ public sealed class DemoTimeline
             nextWake = Math.Min(nextWake, WeaponLifeChangesAfter(weapon, tick));
         }
 
-        ScenePose? sampled = blend ? track.At(tick, schedule) : stated;
+        ScenePose? sampled = blend ? SampleAt(track, tick, schedule) : stated;
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
         SetLive(track, sampled is { Hidden: false } pose
@@ -8665,6 +8846,10 @@ public sealed class DemoTimeline
             _wakes.Enqueue(track, nextWake);
         }
     }
+
+    /// <summary>A blended sample as the drawing view sees it (B878).</summary>
+    private ScenePose? SampleAt(ScenePropTrack track, double tick, InterpolationSchedule schedule) =>
+        track.At(tick, schedule, _sampledSetups?.For(track));
 
     /// <summary><c>C_BaseEntity::ShouldInterpolate</c>, all four clauses (B385).</summary>
     /// <param name="asked">The track being asked about.</param>
@@ -9170,7 +9355,7 @@ public sealed class DemoTimeline
     /// </remarks>
     /// <param name="interpolating">
     /// False while paused, exactly as for <see cref="PropsAt(double, ICollection{SceneProp}, int?,
-    /// bool)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
+    /// bool, BoneSetups?)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
     /// is registered on <c>C_BaseEntity</c> like any other entity's (B399).
     /// </param>
     /// <param name="viewpoint">

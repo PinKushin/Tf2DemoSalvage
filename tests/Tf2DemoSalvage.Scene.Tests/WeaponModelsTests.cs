@@ -109,8 +109,10 @@ public sealed class WeaponModelsTests
 
     /// <remarks>
     /// **`CTFWeaponBase::GetWorldModel`, which the client sets over a weapon's wire model** (B873, tf_weaponbase.cpp:681-701):
-    /// a valid item's `model_world` first, then its `model_player` for the class, "" included; an item the schema cannot
-    /// name falls to the class route, this project's stand-in for the weapon script (`BaseClass::GetWorldModel`).
+    /// a valid item's `model_world` first, then its `model_player` for the class, "" included — and a valid item that
+    /// names NO model for the class answers "" too, never the script (B873 review 1: `GetPlayerDisplayModel`'s NULL is
+    /// returned as it is). An item the schema cannot name falls to the class route, this project's stand-in for the
+    /// weapon script (`BaseClass::GetWorldModel`).
     /// </remarks>
     /// <param name="item">The weapon's item, or null for none stated.</param>
     /// <param name="weaponClass">The weapon's server class.</param>
@@ -119,6 +121,7 @@ public sealed class WeaponModelsTests
     [TestCase(GloveItem, GloveServerClass, Pyro, GloveWorldModel)]
     [TestCase(RocketLauncherItem, RocketLauncherServerClass, 3, RocketLauncherModel)]
     [TestCase(NoModelLauncherItem, RocketLauncherServerClass, 3, "")]
+    [TestCase(HatItem, RocketLauncherServerClass, Pyro, "")]
     [TestCase(null, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
     [TestCase(UnknownItem, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
     public void WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript(

@@ -64,6 +64,8 @@ public sealed class DecodedDemoTests
     private sealed class NoFacts : Tf2DemoSalvage.Core.Scene.IModelFacts
     {
         public Tf2DemoSalvage.Core.Scene.ModelFacts? FactsOf(string modelPath) => null;
+
+        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
     }
 
     private sealed class NoScripts : Tf2DemoSalvage.Core.Scene.IClassAnimationScripts

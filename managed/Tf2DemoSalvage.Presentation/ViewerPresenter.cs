@@ -1045,14 +1045,25 @@ public sealed partial class ViewerPresenter : IDisposable
             // `DontDoNewJump` are anim-state inputs the demo does not carry. **Prepared here, published on the UI thread
             // below** (B603): the worker opens it and loads its catalogs, and `Install` hands the five things the frame
             // reads to their systems between frames, so no frame sees some set and others not.
+            //
+            // **The decode waits for the map** (B873 part 2): the engine has the level's pakfile mounted before the first
+            // entity packet, so the model facts read it first. An installed map's task finished long ago; one being fetched
+            // is waited for as the engine waits for it, and a map that cannot be had is the install alone (D224).
             DecodedDemo decoded = await Task
                 .Run(
-                    () =>
+                    async () =>
                     {
                         GameContent game = _levels.Prepare(_maps.GameFolder);
+                        MapFetch map = await mapReady.ConfigureAwait(false);
 
                         return DecodedDemo.Read(
-                            path, demoLog, progress.Report, interp, game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts);
+                            path,
+                            demoLog,
+                            progress.Report,
+                            interp,
+                            game.ClassAnimation,
+                            keepBytes: CheckWindows,
+                            models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
                 .ConfigureAwait(false);

@@ -38,10 +38,14 @@ public interface IModelFacts
     /// <param name="item">The weapon's item definition index; null when the entity states none, an invalid item.</param>
     /// <param name="weaponClass">The weapon's server class, for the script's answer.</param>
     /// <param name="playerClass">The owner's class (`m_iClass`); null when it has no player owner, which the engine reads as 0.</param>
-    /// <returns>The path; empty when the item names "" ; null when no install can say, which sets nothing.</returns>
+    /// <returns>
+    /// The path; empty when the valid item names "" or no model for the class (`GetModelIndex` then -1); null when no
+    /// install can say, which leaves the decision to the wire.
+    /// </returns>
     /// <remarks>
     /// **Beside <see cref="FactsOf"/> because the two travel together**: a walk handed one and not the other draws a weapon's
-    /// histories unlike the whole timeline does (B872's lesson). The default is the no-install answer.
+    /// histories unlike the whole timeline does (B872's lesson). **Abstract, with no default** (B873 review 1): a default
+    /// let a wrapper — the `pose-reset` probe's counting facts — drop it silently, so every implementer must answer.
     /// </remarks>
-    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
+    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass);
 }

@@ -132,6 +132,9 @@ public sealed class ModelResetConformanceTests
     private sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
     {
         public ModelFacts? FactsOf(string modelPath) => facts.GetValueOrDefault(modelPath);
+
+        /// <summary>No weapons here: the no-install answer.</summary>
+        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
     }
 
     /// <summary>

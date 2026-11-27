@@ -1,9 +1,12 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Content.Tests.Assets;
 
@@ -93,6 +96,69 @@ public sealed class PakFileTests
         Random.Shared.NextBytes(rubbish);
 
         Should.NotThrow(() => PakFile.Read(rubbish));
+    }
+
+    /// <summary>
+    /// **A map's pakfile listed from its file reads as the whole lump does** (B873 part 2): every path, and each entry's
+    /// bytes, stored or deflated — through the central directory alone, which is smaller than the lump. The control is
+    /// the whole-lump reader over the same zip.
+    /// </summary>
+    [Test]
+    public void ReadDirectory_AMapsPakfile_ListsAndReadsEveryEntryAsTheWholeLumpDoes()
+    {
+        byte[] model = Encoding.UTF8.GetBytes(new string('m', 4096));
+        byte[] material = Encoding.UTF8.GetBytes("\"UnlitGeneric\" { }");
+        byte[] zip = Zip(CompressionLevel.Optimal, ("models/props/a.mdl", model), ("materials/b.vmt", material));
+        string map = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bsp");
+
+        File.WriteAllBytes(map, MapWithPakfile(zip));
+
+        try
+        {
+            PakFile listed = PakFile.ReadDirectory(map);
+
+            listed.Paths.Order().ShouldBe(PakFile.Read(zip).Paths.Order());
+            listed.ReadFile("models/props/a.mdl").ShouldBe(model);
+            listed.ReadFile("materials/b.vmt").ShouldBe(material);
+            listed.DirectoryBytes.ShouldBeInRange(1, zip.Length - 1);
+            listed.LumpBytes.ShouldBe(zip.Length);
+        }
+        finally
+        {
+            File.Delete(map);
+        }
+    }
+
+    /// <summary>**A map with an empty pakfile lump lists nothing**, which is most of Valve's own maps' answer.</summary>
+    [Test]
+    public void ReadDirectory_AMapWithNoPakfile_HoldsNothing()
+    {
+        string map = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bsp");
+
+        File.WriteAllBytes(map, MapWithPakfile([]));
+
+        try
+        {
+            PakFile.ReadDirectory(map).Count.ShouldBe(0);
+        }
+        finally
+        {
+            File.Delete(map);
+        }
+    }
+
+    /// <summary>A version-20 BSP whose only lump is the pakfile, lump 40, right after the header.</summary>
+    private static byte[] MapWithPakfile(byte[] zip)
+    {
+        byte[] file = new byte[BspHeader.SizeBytes + zip.Length];
+
+        "VBSP"u8.CopyTo(file);
+        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), 20);
+        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(8 + (PakFile.LumpIndex * 16)), BspHeader.SizeBytes);
+        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(8 + (PakFile.LumpIndex * 16) + 4), zip.Length);
+        zip.CopyTo(file, BspHeader.SizeBytes);
+
+        return file;
     }
 
     private static byte[] Zip(CompressionLevel level, params (string Name, byte[] Content)[] files)

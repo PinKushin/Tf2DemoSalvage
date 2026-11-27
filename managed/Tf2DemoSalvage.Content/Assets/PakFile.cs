@@ -56,17 +56,36 @@ public sealed class PakFile
     private const ushort MethodDeflate = 8;
     private const ushort MethodLzma = 14;
 
-    private readonly ReadOnlyMemory<byte> _zip;
+    /// <summary>Reads <c>length</c> bytes of the zip at <c>at</c>, both already checked against <see cref="_length"/>.</summary>
+    private readonly Func<long, int, ReadOnlyMemory<byte>> _slice;
+    private readonly long _length;
     private readonly Dictionary<string, PakEntry> _entries;
 
     private PakFile(ReadOnlyMemory<byte> zip, Dictionary<string, PakEntry> entries)
+        : this((at, length) => zip.Slice((int)at, length), zip.Length, entries, directoryBytes: 0)
     {
-        _zip = zip;
+    }
+
+    private PakFile(
+        Func<long, int, ReadOnlyMemory<byte>> slice, long length, Dictionary<string, PakEntry> entries, long directoryBytes)
+    {
+        _slice = slice;
+        _length = length;
         _entries = entries;
+        DirectoryBytes = directoryBytes;
     }
 
     /// <summary>How many files the pakfile holds.</summary>
     public int Count => _entries.Count;
+
+    /// <summary>The lump's size in bytes: the whole zip.</summary>
+    public long LumpBytes => _length;
+
+    /// <summary>
+    /// The central directory's size as <see cref="ReadDirectory"/> read it — the bytes it took to list the pakfile; 0 for
+    /// a pakfile read whole.
+    /// </summary>
+    public long DirectoryBytes { get; }
 
     /// <summary>Every path inside it.</summary>
     public IEnumerable<string> Paths => _entries.Keys;
@@ -106,6 +125,94 @@ public sealed class PakFile
 
         int count = BinaryPrimitives.ReadUInt16LittleEndian(span[(end + 10)..]);
         int start = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[(end + 16)..]);
+
+        return new PakFile(zip, Entries(span, start, count));
+    }
+
+    /// <summary>
+    /// Lists a map's pakfile from its file, reading only the BSP header, the zip's end record and its central directory;
+    /// each entry is read from the file when it is asked for (B873 part 2).
+    /// </summary>
+    /// <param name="mapFile">The map's path.</param>
+    /// <returns>The pakfile, which may be empty.</returns>
+    /// <exception cref="IOException">The file cannot be read.</exception>
+    /// <exception cref="InvalidDataException">The header or the lump does not fit the file.</exception>
+    /// <remarks>
+    /// **What the engine has before any entity packet**: the client loads the level, and mounts its pakfile at the head of
+    /// <c>"GAME"</c> (<see cref="AheadOf"/>), while it signs on — before the first entity update — so every model it sets
+    /// is read through it. A whole lump runs to tens of megabytes on a custom map; the directory is a few kilobytes. An
+    /// LZMA-compressed lump has no directory without decompressing it, so that one is read whole.
+    /// </remarks>
+    public static PakFile ReadDirectory(string mapFile)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mapFile);
+
+        using FileStream file = File.OpenRead(mapFile);
+        byte[] headerBytes = ReadAt(file, 0, BspHeader.SizeBytes);
+        // Every lump is validated against the file's length there, the pakfile's included.
+        BspLump lump = BspHeader.Parse(headerBytes, file.Length).Lump(LumpIndex);
+
+        Dictionary<string, PakEntry> none = new(StringComparer.OrdinalIgnoreCase);
+
+        if (lump.Length < 22)
+        {
+            return new PakFile(ReadOnlyMemory<byte>.Empty, none);
+        }
+
+        if (ReadAt(file, lump.Offset, 4).AsSpan().SequenceEqual("LZMA"u8))
+        {
+            byte[] raw = ReadAt(file, lump.Offset, lump.Length);
+
+            return Read(BspLumpData.Read(raw, new BspLump(0, raw.Length, lump.Version)));
+        }
+
+        int tailLength = Math.Min(lump.Length, 22 + 0xFFFF);
+        byte[] tail = ReadAt(file, (long)lump.Offset + lump.Length - tailLength, tailLength);
+        int end = FindEndOfCentralDirectory(tail);
+        long offset = lump.Offset;
+        long length = lump.Length;
+
+        Func<long, int, ReadOnlyMemory<byte>> slice = (at, count) =>
+        {
+            using FileStream entry = File.OpenRead(mapFile);
+
+            return ReadAt(entry, offset + at, count);
+        };
+
+        if (end < 0)
+        {
+            return new PakFile(slice, length, none, directoryBytes: 0);
+        }
+
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(end + 10));
+        uint size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(end + 12));
+        uint start = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(end + 16));
+
+        if ((long)start + size > length)
+        {
+            return new PakFile(slice, length, none, directoryBytes: 0);
+        }
+
+        byte[] directory = ReadAt(file, offset + start, (int)size);
+
+        return new PakFile(slice, length, Entries(directory, 0, count), size);
+    }
+
+    /// <summary>Reads exactly <paramref name="count"/> bytes at <paramref name="at"/>.</summary>
+    private static byte[] ReadAt(FileStream file, long at, int count)
+    {
+        byte[] bytes = new byte[count];
+
+        file.Position = at;
+        file.ReadExactly(bytes);
+
+        return bytes;
+    }
+
+    /// <summary>The central directory's entries, from <paramref name="start"/> in <paramref name="span"/>.</summary>
+    private static Dictionary<string, PakEntry> Entries(ReadOnlySpan<byte> span, int start, int count)
+    {
+        Dictionary<string, PakEntry> entries = new(StringComparer.OrdinalIgnoreCase);
         int at = start;
 
         for (int index = 0; index < count; index++)
@@ -140,7 +247,7 @@ public sealed class PakFile
             at += 46 + nameLength + extraLength + commentLength;
         }
 
-        return new PakFile(zip, entries);
+        return entries;
     }
 
     /// <summary>Whether the pakfile holds a path.</summary>
@@ -195,34 +302,34 @@ public sealed class PakFile
             // Stryker restore all
         }
 
-        ReadOnlySpan<byte> span = _zip.Span;
-        int at = (int)entry.LocalHeader;
+        long at = entry.LocalHeader;
 
-        if (at < 0 || at + 30 > span.Length ||
-            BinaryPrimitives.ReadUInt32LittleEndian(span[at..]) != LocalHeaderSignature)
+        if (at + 30 > _length ||
+            BinaryPrimitives.ReadUInt32LittleEndian(_slice(at, 4).Span) != LocalHeaderSignature)
         {
             throw new InvalidDataException($"'{path}' does not start with a local file header.");
         }
 
         // The local header repeats the name and extra lengths, and they are NOT required to match
         // the central directory's - the data starts after the local copies.
-        int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(at + 26)..]);
-        int extraLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(at + 28)..]);
-        int data = at + 30 + nameLength + extraLength;
+        ReadOnlySpan<byte> local = _slice(at, 30).Span;
+        int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(local[26..]);
+        int extraLength = BinaryPrimitives.ReadUInt16LittleEndian(local[28..]);
+        long data = at + 30 + nameLength + extraLength;
 
-        if (data < 0 || (long)data + entry.Compressed > span.Length)
+        if (data + entry.Compressed > _length)
         {
             // Stryker disable all : the String mutator wraps the interpolated literal in a ternary
             // that cannot bind to string.Create's interpolated-string handler (CS1620), and Safe
             // Mode then drops every mutation in this method — B410.
             throw new InvalidDataException(string.Create(
                 CultureInfo.InvariantCulture,
-                $"'{path}' claims {entry.Compressed:N0} bytes at {data} of a {span.Length:N0}-byte zip."));
+                $"'{path}' claims {entry.Compressed:N0} bytes at {data} of a {_length:N0}-byte zip."));
 
             // Stryker restore all
         }
 
-        ReadOnlyMemory<byte> payload = _zip.Slice(data, (int)entry.Compressed);
+        ReadOnlyMemory<byte> payload = _slice(data, (int)entry.Compressed);
 
         return entry.Method switch
         {

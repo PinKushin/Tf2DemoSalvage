@@ -98,6 +98,70 @@ public sealed class GameContentTests
         }
     }
 
+    /// <remarks>
+    /// **A level's model facts read the map's pakfile first** (B873 part 2): the engine has the level's pakfile mounted
+    /// before the first entity packet, so a model only the map packs has its facts at the update that sets it. The control
+    /// is the same install with no map, the decode's answer before this fix, which has none.
+    /// </remarks>
+    /// <param name="withMap">Whether the level's map is handed over.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ModelFactsAt_AModelOnlyTheMapPacks_HasFactsOnlyWithTheMap(bool withMap)
+    {
+        const string packed = "models/custom/only_in_the_map.mdl";
+        string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "tf");
+        string map = Path.Combine(Path.GetDirectoryName(folder)!, "pl_custom.bsp");
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            File.WriteAllBytes(map, MapPacking(packed, StudioHeader()));
+            GameContent install = GameContent.Open(folder, new RecordingLoggerFactory());
+
+            Content.Assets.StudioModelFacts level = install.ModelFactsAt(
+                withMap ? map : null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+            (level.FactsOf(packed) is not null).ShouldBe(withMap);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
+        }
+    }
+
+    /// <summary>A 512-byte studio header with no pose parameters: `IDST`, version 48.</summary>
+    private static byte[] StudioHeader()
+    {
+        byte[] file = new byte[512];
+        "IDST"u8.CopyTo(file);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), 48);
+
+        return file;
+    }
+
+    /// <summary>A version-20 BSP whose pakfile, lump 40, stores one file.</summary>
+    private static byte[] MapPacking(string path, byte[] content)
+    {
+        using MemoryStream zip = new();
+
+        using (System.IO.Compression.ZipArchive archive = new(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream entry = archive.CreateEntry(path, System.IO.Compression.CompressionLevel.NoCompression).Open();
+            entry.Write(content);
+        }
+
+        const int header = 8 + (64 * 16) + 4;
+        byte[] file = new byte[header + zip.Length];
+
+        "VBSP"u8.CopyTo(file);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), 20);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(8 + (40 * 16)), header);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(8 + (40 * 16) + 4), (int)zip.Length);
+        zip.ToArray().CopyTo(file, header);
+
+        return file;
+    }
+
     [Test]
     public void Open_WithNoLoggers_Refuses()
     {

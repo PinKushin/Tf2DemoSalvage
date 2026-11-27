@@ -106,6 +106,17 @@ public sealed class ModelPrecache
         return DynamicSlot(modelIndex) is { } slot ? _dynamic.Name(slot) : null;
     }
 
+    /// <summary>Whether <c>modelinfo-&gt;GetModelIndex( path )</c> finds the model: in the precache or <c>DynamicModels</c>.</summary>
+    /// <param name="path">The model path.</param>
+    /// <returns>True when either table names it; false is the engine's -1.</returns>
+    /// <remarks>
+    /// **The engine's name lookup is closed** (`engine/modelinfo.cpp` is not in the SDK); *interpolated* from the two tables
+    /// <see cref="Path"/> reads and from `ivmodelinfo.h:90`'s split: a name the client cannot index is -1, which
+    /// `CTFWeaponBase::GetWorldModelIndex` caches and `UpdateModelIndex` sets (B873). Case-insensitive, as Source's file
+    /// names are. A linear walk: asked once per weapon, and per update only for the Caber.
+    /// </remarks>
+    public bool Names(string path) => _paths.Contains(path) || _dynamic.Contains(path);
+
     /// <summary>Which <c>DynamicModels</c> entry a negative model index names, when any.</summary>
     /// <param name="modelIndex">The networked index, which is signed and 13 bits wide.</param>
     /// <returns>The table slot, or <c>null</c> when the index is ordinary or client-only.</returns>

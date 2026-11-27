@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 
@@ -58,4 +60,10 @@ public sealed class NameTable
     /// <param name="index">The index the demo sent.</param>
     /// <returns>The name.</returns>
     public string? Name(int index) => _names.TryGetValue(index, out string? name) ? name : null;
+
+    /// <summary>Whether any index holds this name, compared without case.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>True when the table holds it.</returns>
+    public bool Contains(string name) =>
+        _names.Values.Any(held => string.Equals(held, name, StringComparison.OrdinalIgnoreCase));
 }

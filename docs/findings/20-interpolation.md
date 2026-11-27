@@ -270,6 +270,27 @@ A second casualty of the same timing, found only on the way: the cycle reset's e
 `STUDIOHDR_FLAGS_STATIC_PROP` model (`c_baseanimating.cpp:4745`) was read at BUILD time from a flag set at VIEW time, so
 it was always false. The build now reads the install's model facts (`IModelFacts`) when the update arrives.
 
+### A TF weapon sets its own model before anything else in the update (B873)
+
+*Read from published source* (`tf_weaponbase.cpp:681-701`, `:3455-3484`, `:3597-3607`; `c_basecombatweapon.cpp:125-164`;
+`c_baseplayer.cpp:1919-2011`; `tf_weapon_bottle.cpp:97-98`, `:322-339`).
+
+**The wrong turn, kept.** The first fix found `C_BaseCombatWeapon::OnDataChanged`'s `CalcOverrideModelIndex` and
+concluded that a weapon's item model is set AFTER `PostDataUpdate` — so a new wire model would be what that update's parity
+block read, with the item's put back afterwards — and a test pinned that order. Two reviewers (Fable, Sonnet) read one
+function further: `CTFWeaponBase::PostDataUpdate` is `UpdateModelIndex(); BaseClass::PostDataUpdate( updateType );`, and
+`UpdateModelIndex` `SetModelIndex`es the weapon's own model — its `m_iViewModelIndex` in first person, else
+`GetWorldModelIndex()` with `SetSequence( 0 )` — which writes `m_nModelIndex` too, so `ValidateModelIndex` sets the same
+model again. **The wire's model never becomes the pointer of a TF weapon**; the `OnDataChanged` override the first fix
+modelled is a no-op behind it. The lesson is the one this file keeps relearning: an override found is not the override
+that runs first — read the most-derived class's version of every virtual on the path.
+
+What the corrected build does follows from four engine facts: the model is set before the latch, so the resize seeds from
+the values just unpacked; `m_iCachedModelIndex` is computed at the creating update and kept, so an item or owner that
+arrives later changes nothing; an unindexable name is -1, set unguarded, which is no model and so no cycle reset; and the
+Caber ignores its item entirely for two hard-coded models. What the build cannot know — the watcher's camera, a SourceTV
+watcher's chosen mode, the local team a disguise is judged against — is B882.
+
 ## What is deliberately not implemented
 
 **Hermite interpolation for position.** The engine's default is `Lerp_Hermite`, which needs three

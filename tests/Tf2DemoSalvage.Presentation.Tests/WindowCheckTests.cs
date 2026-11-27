@@ -94,6 +94,9 @@ public sealed class WindowCheckTests
             Interlocked.Increment(ref _asked);
             return null;
         }
+
+        /// <summary>The no-install answer: no item model is named.</summary>
+        public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
     }
 
     /// <remarks>

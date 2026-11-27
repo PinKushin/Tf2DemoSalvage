@@ -139,13 +139,30 @@ public sealed partial class WeaponModels
     /// <param name="item">The item definition index, when the weapon states one.</param>
     /// <param name="weaponClass">Its entity class, for the stock route.</param>
     /// <param name="forClass">Which player class is holding it.</param>
-    /// <returns>The path; empty for an item's own <c>""</c>; null when nothing names one.</returns>
+    /// <returns>
+    /// The path; empty when the item's answer is <c>""</c> or it names no model for the class, both -1 to
+    /// `GetModelIndex`; null when nothing names one.
+    /// </returns>
     /// <remarks>
-    /// The valid item's `model_world`, else its `model_player` for the class (tf_weaponbase.cpp:681-701) — the same order
-    /// `WeaponPropModels.Resolve` draws a weapon by — and the class route for an item the schema cannot name.
+    /// **A valid item answers as it is** (tf_weaponbase.cpp:681-701): `GetWorldDisplayModel()` when it has one, else
+    /// `GetPlayerDisplayModel( iClass, iTeam )` — NULL included, which the script never replaces (B873 review 1). Only an
+    /// invalid item reaches `BaseClass::GetWorldModel`, the weapon script, whose stand-in here is the class route: a weapon
+    /// stating no item, or one this install's schema does not define (the demo's own game would; the install cannot say).
     /// </remarks>
-    public string? WorldModel(int? item, string? weaponClass, int? forClass) =>
-        (item is { } named ? WorldDisplayModel(named) : null) ?? For(item, weaponClass, forClass);
+    public string? WorldModel(int? item, string? weaponClass, int? forClass)
+    {
+        if (Schema() is not { } schema)
+        {
+            return null;
+        }
+
+        if (item is { } named && schema.HasDefinition(named))
+        {
+            return schema.WorldDisplayModel(named) ?? schema.ModelFor(named, forClass ?? 0) ?? string.Empty;
+        }
+
+        return For(null, weaponClass, forClass);
+    }
 
     /// <summary>Every weapon model any player holds at any point in a demo.</summary>
     /// <remarks>
@@ -560,29 +577,39 @@ public sealed partial class WeaponModels
         }
     }
 
+    /// <remarks>
+    /// **Locked** (B873 review 1): the decode worker asks it through the model facts while the map load and the main thread
+    /// ask it too, and an unsynchronized first read could parse the schema twice or hand one caller a null before the
+    /// other set `_missing`. `ItemSchema` is immutable once read; its one lazy index is `LazyInitializer`'s.
+    /// </remarks>
     private ItemSchema? Schema()
     {
-        if (_schema is not null || _missing)
+        lock (_schemaLock)
         {
+            if (_schema is not null || _missing)
+            {
+                return _schema;
+            }
+
+            if (_read(SchemaPath) is not { } bytes)
+            {
+                // Recorded so the eight-megabyte read is not attempted every frame, and reported once so
+                // a viewer with no weapons in hand says why.
+                _missing = true;
+                _render.LogWarning(
+                    "{Message}", "no items_game.txt, so no weapon models in first person");
+
+                return null;
+            }
+
+            _schema = ItemSchema.Read(bytes);
+            _render.LogInformation("{Message}", "item schema read");
+
             return _schema;
         }
-
-        if (_read(SchemaPath) is not { } bytes)
-        {
-            // Recorded so the eight-megabyte read is not attempted every frame, and reported once so
-            // a viewer with no weapons in hand says why.
-            _missing = true;
-            _render.LogWarning(
-                "{Message}", "no items_game.txt, so no weapon models in first person");
-
-            return null;
-        }
-
-        _schema = ItemSchema.Read(bytes);
-        _render.LogInformation("{Message}", "item schema read");
-
-        return _schema;
     }
+
+    private readonly System.Threading.Lock _schemaLock = new();
 
     /// <summary>Where the game keeps its item definitions.</summary>
     private const string SchemaPath = "scripts/items/items_game.txt";
