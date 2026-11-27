@@ -321,6 +321,46 @@ public sealed class PrunedFloorConformanceTests
     }
 
     /// <summary>
+    /// A track under the constant default delay (8 ticks), the origin still at simulation time 0, no pose parameters, and
+    /// the cycle latched tick/100 every tick 0-30 at its own tick, then nothing. <paramref name="clientSide"/> makes the
+    /// entity client-side-animated.
+    /// </summary>
+    private static ScenePropTrack CycleStillMovingAtTheHead(bool clientSide)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { ClientSideAnimated = clientSide };
+
+        for (int tick = 0; tick <= 30; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f }, appliedAt: 0, animationAppliedAt: tick);
+        }
+
+        return track;
+    }
+
+    /// <summary>
+    /// **A client-side-animated cycle never keeps the entity listed, with or without a rise** (B891 review 12, two reviewers):
+    /// `Interp_Interpolate` loops to `m_nInterpolatedEntries` (<c>c_baseentity.cpp:875</c>) and `AddVar` puts an
+    /// `EXCLUDE_AUTO_INTERPOLATE` variable past it (<c>c_baseentity.cpp:6405-6413</c>, flag set at
+    /// <c>c_baseanimating.cpp:893-894</c>), so the cycle's `Interpolate` never runs and its history says nothing about
+    /// `bNoMoreChanges`. By hand at tick 37: no rise, so no floor and no hold; the target is 29. The origin's every latch
+    /// is stamped 0 and flushes the one before (`AddToHead`, <c>interpolatedvar.h:707-718</c>), one entry, the target past
+    /// it: settled (<c>:832</c>). The pose parameters share the cycle's latches (29, 30 the head, 28), all equal: settled
+    /// (<c>:865-870</c>). The cycle's pair is the same, 0.29 to 0.30, unequal: not settled. So the engine's
+    /// `bNoMoreChanges` is true for the client-side entity, which leaves the list, and false for its control, the same
+    /// track server-animated. **Why the cycle stops latching at 30**: while latches keep coming every tick, the pose
+    /// parameters' `newer` is never the head and they never settle either, client-side or not.
+    /// </summary>
+    [Test]
+    public void Motion_AClientSideCycleStillMovingWithNoRise_IsSettledAndItsServerSideControlIsChanging()
+    {
+        ScenePropTrack clientSide = CycleStillMovingAtTheHead(clientSide: true);
+        ScenePropTrack serverSide = CycleStillMovingAtTheHead(clientSide: false);
+
+        clientSide.Motion(37, blend: true, ScheduleAt(clientSide, 37), null).Changing.ShouldBeFalse("client-side");
+        serverSide.Motion(37, blend: true, ScheduleAt(serverSide, 37), null).Changing.ShouldBeTrue("server-side control");
+    }
+
+    /// <summary>
     /// **The angles and the pose parameters floor as the cycle does** (B891 review 11, item 5): the no-reset fixture with
     /// the yaw tick and the simulation time t − 20, the origin still, and one pose parameter tick/100 — so each is its own
     /// engine variable with the cycle's changetimes. From 76 each answers the entry stamped 35: yaw 55, pose 0.55. The

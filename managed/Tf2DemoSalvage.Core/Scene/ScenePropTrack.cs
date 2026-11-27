@@ -1936,11 +1936,11 @@ public sealed class ScenePropTrack
         // never on the var map's interpolated range at all (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as
         // `At` honours below.
         double delayed = tick - schedule.TicksAt(tick);
+        bool clientSideCycle = FactsAt(tick).ClientSideAnimated;
         bool belowAHistory =
             BelowEveryEntry(_simulation, delayed, originFloor, now, schedule, OriginVariable) ||
             BelowEveryEntry(_simulation, delayed, anglesFloor, now, schedule, AnglesVariable) ||
-            (!FactsAt(tick).ClientSideAnimated &&
-                BelowEveryEntry(animationHistory, delayed, animationFloor, now, schedule, CycleVariable)) ||
+            (!clientSideCycle && BelowEveryEntry(animationHistory, delayed, animationFloor, now, schedule, CycleVariable)) ||
             BelowEveryEntry(_poseParameters, delayed, poseFloor, now, schedule, WholeVariable);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
@@ -1974,11 +1974,14 @@ public sealed class ScenePropTrack
         // with no latch re-arming it since, so `Interp_Interpolate` skips it (`c_baseentity.cpp:879-880`) — asking whether
         // its held changetime brackets a settled pair judged a variable the engine does not interpolate, and an unchanging
         // pose-parameter history held a client-side-animated entity on the list.
+        // **A client-side-animated cycle is never asked** (B891 review 12): `Interp_Interpolate` never reaches it
+        // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:893-894`, `c_baseentity.cpp:6405-6413`), so its history says
+        // nothing about `bNoMoreChanges`, rise or not — as `belowAHistory` above and `At` below.
         bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && !belowAHistory
             && (originHeld || Settled(_simulation, target, now, OriginVariable))
             && (anglesHeld || Settled(_simulation, anglesTarget, now, AnglesVariable))
-            && (animationHeld || CycleSettled())
+            && (clientSideCycle || animationHeld || CycleSettled())
             && (poseHeld || Settled(_poseParameters, poseTarget, now, WholeVariable));
 
         // The view's reset is looked up at most once per call, and only when the clauses before it hold (B879 review 3).
