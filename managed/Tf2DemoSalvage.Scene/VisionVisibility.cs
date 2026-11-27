@@ -29,22 +29,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <c>TF_VISION_FILTER_PYRO</c>, and the nineteen MvM robot skins 30143–30161 at
 /// <c>TF_VISION_FILTER_ROME</c> (<c>shareddefs.h:977</c>).
 ///
-/// **Two arms of the engine's own flag computation are deliberately not reproduced, and neither is
-/// a gap.**
-/// <list type="bullet">
-/// <item>The Halloween arm sets <c>TF_VISION_FILTER_HALLOWEEN</c> for everybody on a holiday map
-/// (<c>c_tf_player.cpp:8092</c>). **No shipped item requires that bit** — the 23 ask for 1 or 4 —
-/// so it cannot change any answer here. It matters for particles and world tinting, which are not
-/// this rule.</item>
-/// <item>The Rome arm needs `IsMannVsMachineMode()`, `IsSharedVisionAvailable` and the client's own
-/// <c>tf_romevision_opt_in</c>. A demo carries none of the three, so the nineteen MvM skins are
-/// hidden — which is what TF2 draws for a viewer who has not opted in, its default.</item>
-/// </list>
-///
-/// **What a viewer may not yet do is opt IN.** `tf_spectate_pyrovision` (`c_tf_player.cpp:218`,
-/// default 0) lets a live spectator turn Pyroland on, and this viewer has no store for cvar values
-/// — only binds and aliases — so there is nowhere to keep the setting. Its default is off, so the
-/// behaviour here is TF2's out of the box; the knob is what is missing, not the rule.
+/// **The viewer's flags are `g_nLocalPlayerVisionFlags` of the frame** (B873 review 7, item 2): the one value the
+/// timeline computes per frame (`LocalVisionHistory` — the recorder's opt-in providers, the holiday, the freeze cam,
+/// SourceTV's spectator with the watcher's `tf_spectate_pyrovision`, Rome by the opt-in attribute) and the scene reads,
+/// as drawn models and holiday lights read it. Review 6 and earlier recomputed it here from the recorder's worn items,
+/// which returned 0 for SourceTV and ignored the cvar, the freeze cam, the providers and Rome.
 /// </remarks>
 public static class VisionVisibility
 {
@@ -61,7 +50,7 @@ public static class VisionVisibility
 
     /// <summary>Drops the items the person watching has no vision for.</summary>
     /// <param name="scene">Everything the timeline says exists at this tick.</param>
-    /// <param name="viewer">The watcher's vision, from <see cref="ViewerFlags"/>.</param>
+    /// <param name="viewer">The frame's `g_nLocalPlayerVisionFlags` (<see cref="MomentScene.ViewerVisionFlags"/>).</param>
     /// <param name="required">What an item requires, by definition index; 0 for most.</param>
     /// <returns>What to draw.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -105,56 +94,6 @@ public static class VisionVisibility
         }
 
         return kept;
-    }
-
-    /// <summary>The vision the person watching the demo has.</summary>
-    /// <param name="scene">This tick's props, whose items grant the vision.</param>
-    /// <param name="recorder">The recorder's entity index, or null for a SourceTV recording.</param>
-    /// <param name="grants">What an item grants its wearer, by definition index.</param>
-    /// <returns>The OR of every grant the recorder carries.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <remarks>
-    /// **The viewer of a demo is its recorder**, so the flags are theirs and nobody else's. The
-    /// items that grant Pyrovision are largely the Pyroland items themselves — the Rainblower, the
-    /// Lollichop, the Balloonicorn, the Reindoonicorn — which is why a player carrying one sees
-    /// their own.
-    ///
-    /// **OR rather than sum, and it is read from the engine rather than assumed.** The attribute's
-    /// description format is `value_is_or`, and `ApplyAttribute` handles that case as
-    /// `iTmp |= (int)flValueModifier` (<c>attribute_manager.cpp:613</c>). Two items each granting 1
-    /// is the ordinary case — a pyro with the Rainblower and a Balloonicorn — and summing gives 2,
-    /// which is the HALLOWEEN bit and grants Pyrovision to nobody.
-    ///
-    /// **A SourceTV recording has no recorder**, so the answer is none, and every filtered item is
-    /// hidden. That is what a live spectator sees: `tf_spectate_pyrovision` defaults to 0.
-    /// </remarks>
-    public static int ViewerFlags(
-        IReadOnlyList<SceneProp> scene, int? recorder, Func<SceneProp, int> grants)
-    {
-        ArgumentNullException.ThrowIfNull(scene);
-        ArgumentNullException.ThrowIfNull(grants);
-
-        if (recorder is not { } watching)
-        {
-            return 0;
-        }
-
-        int flags = 0;
-
-        foreach (SceneProp prop in scene)
-        {
-            // **Asked of the PROP rather than of its definition index**, because an attribute can
-            // arrive on the wire as well as from the schema — `IterateAttributes` has four branches
-            // and B234 decodes the networked ones. Keying this on the item would silently consult
-            // only the schema half.
-            if (prop.ItemDefinitionIndex is not null
-                && (prop.OwnedBy ?? prop.AttachedTo) == watching)
-            {
-                flags |= grants(prop);
-            }
-        }
-
-        return flags;
     }
 
     /// <summary>Whether this prop is one the watcher cannot see.</summary>

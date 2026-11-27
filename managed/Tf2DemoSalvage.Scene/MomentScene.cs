@@ -757,11 +757,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // mask is a bodygroup named `spyMask` whose index differs per model, so the rule
         // (`Disguise.WearsMask`) and the arithmetic (`WithBodygroup`) meet here — the same shape as
         // `Appearance`, which the player prop already asks for its model and weapon suffix.
-        // `GetVisionFilterFlags` of the local player (c_tf_player.cpp:8028-8105): what the recorder's gear opts into,
-        // plus Halloween while the holiday is active. Asked before the players join, of the gear already listed.
+        // `g_nLocalPlayerVisionFlags` of this frame (`cdll_util.cpp:94-104`): the ONE value item hiding, holiday lights and
+        // the drawn models' `ValidateModelIndex` all read (B873 review 7, item 2). With no recording to compute it from, the
+        // holiday alone, which needs no install.
         long preparedAt = Stopwatch.GetTimestamp();
 
-        int viewerFlags = VisionVisibility.ViewerFlags(_drawn, info.Recorder, VisionGrantedBy) | info.HolidayVisionFlags;
+        int viewerFlags = info.Vision?.Vision ?? info.HolidayVisionFlags;
 
         ViewerVisionFlags = viewerFlags;
 
@@ -1894,41 +1895,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         return null;
     }
 
-    /// <summary>The vision one carried item grants whoever carries it (B354).</summary>
-    /// <param name="prop">A worn or held item belonging to the recorder.</param>
-    /// <returns>Its <c>vision opt in flags</c>, or 0 — which is all but a handful of items.</returns>
-    /// <remarks>
-    /// **Resolved through <see cref="WeaponModels.AttributesFor"/>, like every other attribute
-    /// question here**, so the four branches of `IterateAttributes` cannot be applied differently
-    /// to this one. `CALL_ATTRIB_HOOK_INT( nVisionOptInFlags, vision_opt_in_flags )`
-    /// (`c_tf_player.cpp:8043`) reads the same merged list.
-    ///
-    /// **`(int)Value`, not `AsInteger`.** The attribute definition sets `stored_as_integer 0`, so
-    /// its 32 bits are a float whose VALUE is the flag set — `"1"` is 1.0f. Reinterpreting the bits
-    /// gives 1065353216, which has the PYRO bit clear and every viewer losing Pyroland.
-    /// </remarks>
-    private int VisionGrantedBy(SceneProp prop)
-    {
-        if (Weapons.Items?.AttributeDefinitionIndex(VisionVisibility.OptInAttribute)
-            is not { } optIn)
-        {
-            return 0;
-        }
-
-        int flags = 0;
-
-        foreach (EconAttributeValue attribute in Weapons.AttributesFor(prop))
-        {
-            if (attribute.DefinitionIndex == optIn)
-            {
-                // `iTmp |= (int)flValueModifier` — `ATTDESCFORM_VALUE_IS_OR`,
-                // `attribute_manager.cpp:613`. Summing would turn two grants of 1 into 2.
-                flags |= (int)attribute.Value;
-            }
-        }
-
-        return flags;
-    }
 
     private void AddViewmodel(List<ScenePlayer> players, in MomentInfo info)
     {

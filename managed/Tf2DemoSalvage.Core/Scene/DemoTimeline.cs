@@ -4064,10 +4064,18 @@ public sealed class DemoTimeline
 
             // `CTFWearable` and `C_TFAmmoPack` set `m_nModelIndex = GetWorldModelIndex()` before the base's
             // `ValidateModelIndex` (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`; B873 review 6, item 4).
-            if (SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable")
-                || string.Equals(serverClass.TableName, "DT_AmmoPack", StringComparison.Ordinal))
+            // Only a wearable has the parachute branch (`tf_item_wearable.cpp:478-495`; `c_tf_ammo_pack.cpp:94-111` has none —
+            // review 7, item 7).
+            bool wearable = SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable");
+
+            if (wearable || string.Equals(serverClass.TableName, "DT_AmmoPack", StringComparison.Ordinal))
             {
                 weaponModels.TranslatesEachDraw.Add(serverClass.Id);
+            }
+
+            if (wearable)
+            {
+                weaponModels.Wearables.Add(serverClass.Id);
             }
         }
 
@@ -4718,24 +4726,7 @@ public sealed class DemoTimeline
                 // entity's own state is the same either way.
                 IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
-                // A full packet destroys every client entity, those it omits included (B873 review 6, item 8).
-                if (!snapshot.IsDelta)
-                {
-                    weaponModels.ReleasedAll();
-                }
-
-                foreach (DecodedEntity entity in decoded)
-                {
-                    entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
-
-                    // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
-                    // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
-                    if (entity.UpdateType == EntityUpdateType.Delete
-                        || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
-                    {
-                        weaponModels.Released(entity.EntityIndex);
-                    }
-                }
+                ApplyPacket(decoded, fullPacket: !snapshot.IsDelta, entities, weaponModels);
 
                 weaponCalls.Clear();
 
@@ -4840,14 +4831,17 @@ public sealed class DemoTimeline
 
                     // `OnRenderStart`: `UpdateLocalPlayerVisionFlags()` (`cdll_client_int.cpp:2151`), then
                     // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
-                    weaponModels.UpdateVisionFlags(packetContext, command.Tick);
+                    LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(packetContext);
                     DataChanged(decoded, entities, packetContext, weaponCalls, predictsForOwner, command.Tick, modelFacts, weaponModels);
 
-                    // **Every frame after the packet's computes the flags again** (B873 review 6, item 2): a frame that reads no
+                    // **The frames after the packet's compute the flags again** (B873 review 6, item 2): a frame that reads no
                     // packet still runs `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this packet's
                     // `OnDataChanged`s registered — and those are the flags the draws until the next packet, and that packet's
-                    // `PostDataUpdate`s, read. At the viewer's target frame rate, above the tick rate, there is such a frame.
-                    weaponModels.UpdateVisionFlags(packetContext, command.Tick);
+                    // `PostDataUpdate`s, read. Computed once a packet here, since every such frame computes the same. **Both are
+                    // kept** (review 7, items 1 and 9c): the frame that reads the packet draws with the first, the frames after
+                    // with the second, and the view says which frame it is drawing.
+                    LocalVisionFlags after = weaponModels.UpdateVisionFlags(packetContext);
+                    weaponModels.Vision.Note(command.Tick, receiving, after);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -7363,6 +7357,10 @@ public sealed class DemoTimeline
             return;
         }
 
+        // `m_nWorldModelIndex`, noted before any early return below (B873 review 7, item 7): the engine's creating
+        // `OnDataChanged` sets it whether or not this build makes a track of the update.
+        string? creationModel = weaponModels.CreationModel(state, state.JustCreated ? ModelFor(state, precache, protocol) : null);
+
         // **A viewmodel is never scenery, and the engine says so in the demo case specifically.**
         // C_BaseViewModel::ShouldDraw, c_baseviewmodel.cpp:277:
         //
@@ -7502,16 +7500,15 @@ public sealed class DemoTimeline
         // resolve with that frame's flags. The update's own validation, for the histories, is the same rule with this
         // frame's flags. `m_nWorldModelIndex` is the model the creating update left (the wire's `m_nModelIndex`).
         string? wireModel = model;
-        string? creationModel = wireModel;
-
-        if (!state.JustCreated)
-        {
-            creationModel = tracks.TryGetValue(entity.EntityIndex, out ScenePropTrack? existing) && existing.Continues(state.SerialNumber)
-                ? existing.CreationModel
-                : null;
-        }
         VisionModels? vision = TfWeaponModels.VisionOf(
-            state, creationModel, weaponModels.TranslatesEachDraw.Contains(entity.ClassId), precache, protocol, entities);
+            state,
+            creationModel,
+            weaponModels.TranslatesEachDraw.Contains(entity.ClassId),
+            weaponModels.Wearables.Contains(entity.ClassId),
+            tfWeapon ? null : wireModel,
+            precache,
+            protocol,
+            entities);
 
         if (!tfWeapon && (state.JustCreated ? vision?.AtCreation : vision) is { } update)
         {
@@ -7612,12 +7609,6 @@ public sealed class DemoTimeline
         // that omits its item and be told which one it is on a later update.
         track.ItemDefinitionIndex = item ?? track.ItemDefinitionIndex;
         track.ClassName = state.ClassName ?? track.ClassName;
-
-        // `m_nWorldModelIndex = m_nModelIndex` in the creating `OnDataChanged` (B873 review 6, item 4); stamped below.
-        if (state.JustCreated)
-        {
-            track.CreationModel = wireModel;
-        }
 
         track.Vision = vision;
 
@@ -8353,10 +8344,20 @@ public sealed class DemoTimeline
         IModelFacts modelFacts,
         TfWeaponModels weaponModels)
     {
-        // A received `m_iState` was written at the receive, before any `OnDataChanged` (B873 review 6, item 9).
+        // A received `m_iState` was written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
+        // not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
+        // which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state.
         foreach (DecodedEntity entity in decoded)
         {
-            if (entity.UpdateType is EntityUpdateType.Enter || Carries(entity.Properties, CombatWeaponTable, WeaponStateProperty))
+            bool created = entity.UpdateType is EntityUpdateType.Enter
+                && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
+
+            // A re-entry receives its baseline overlaid by its wire (`RecordProp`'s rule, B880).
+            IReadOnlyList<DecodedProperty> received = entity.UpdateType is EntityUpdateType.Enter && !created
+                ? entities.Received(entity)
+                : entity.Properties;
+
+            if (created || Carries(received, CombatWeaponTable, WeaponStateProperty))
             {
                 weaponModels.WeaponStateReceived(entity.EntityIndex);
             }
@@ -8400,12 +8401,49 @@ public sealed class DemoTimeline
                     StringComparison.Ordinal))
             {
                 weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
-                    with { World = translation.Plain, WorldPyro = translation.Pyro, UpdatedAt = tick };
+                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick, weaponModels.Flags) };
                 weapon.Track.Stamp(tick);
             }
         }
 
         weaponCalls.Clear();
+    }
+
+    /// <summary>
+    /// `CL_ProcessPacketEntities`' first phase: the packet decoded into the client entities, and every client object it
+    /// releases (B873 review 7, item 8).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="fullPacket">Whether it is a full (non-delta) packet.</param>
+    /// <param name="entities">The table.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    /// <remarks>
+    /// **The full-packet rule is one call site**: a full packet destroys every client entity, those it omits included
+    /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`; B873 review 6, item 8), and
+    /// recreates what it lists — `Apply`'s `inFullPacket`. B880 (`fix/b880-r9`, merging first) adds "an entity a full packet
+    /// omits is destroyed" to the table; that and <see cref="TfWeaponModels.ReleasedAll"/> are then the same rule and
+    /// reduce to B880's hook here.
+    /// </remarks>
+    private static void ApplyPacket(
+        IReadOnlyList<DecodedEntity> decoded, bool fullPacket, EntityStateTable entities, TfWeaponModels weaponModels)
+    {
+        if (fullPacket)
+        {
+            weaponModels.ReleasedAll();
+        }
+
+        foreach (DecodedEntity entity in decoded)
+        {
+            entities.Apply(entity, inFullPacket: fullPacket);
+
+            // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
+            // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
+            if (entity.UpdateType == EntityUpdateType.Delete
+                || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
+            {
+                weaponModels.Released(entity.EntityIndex);
+            }
+        }
     }
 
     /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>

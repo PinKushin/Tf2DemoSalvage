@@ -39,21 +39,35 @@ public sealed class VisionVisibilityWiringTests
     }
 
     /// <remarks>
-    /// **The control, and it is the branch that keeps the rule from being "drop econ items".**
-    /// The Rainblower grants Pyrovision, so a recorder holding one sees the Balloonicorn — which is
-    /// also how the wearer of a Pyroland item sees their own.
+    /// **One value a frame: item hiding, the drawn models and the holiday lights all read `g_nLocalPlayerVisionFlags`**
+    /// (B873 review 7, item 2; `cdll_util.cpp:94-125`). A SourceTV frame whose flags carry Pyro (its spectator with
+    /// `tf_spectate_pyrovision` on) draws the Balloonicorn, swaps the pickup to its Pyro override, and reports Pyro to the
+    /// rope lights; Rome likewise draws the robot skin and the Rome override. Review 6 hid the Balloonicorn here — the
+    /// scene recomputed the flags from the recorder's items and answered 0 for SourceTV. The control: flags 0.
     /// </remarks>
-    [Test]
-    public void Build_APyrolandItemWhenTheRecorderHasPyrovision_IsDrawn()
+    /// <param name="vision">The frame's flags.</param>
+    /// <param name="filtered">The filtered item that should draw, or null for none.</param>
+    /// <param name="pickup">The pickup's drawn model.</param>
+    [TestCase(Pyro, Balloonicorn, PyroModel)]
+    [TestCase(Rome, RobotSkin, RomeModel)]
+    [TestCase(0, null, PickupModel)]
+    public void Build_ASourceTvFrameWithVisionFlags_DrawsByTheOneValue(int vision, int? filtered, string pickup)
     {
         MomentScene scene = Scene();
+        SceneProp ammo = new(
+            30, PickupModel, SceneModelKind.Studio, new ScenePose(),
+            Vision: new VisionModels(null, PyroModel, RomeModel, null, null, null));
 
         scene.Build(
             [],
-            [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(Rainblower, entity: 21, wearer: 3)],
-            Info() with { Recorder = 3 });
+            [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(RobotSkin, entity: 21, wearer: 4), ammo],
+            Info() with { Recorder = null, Vision = new VisionFrame(vision, vision, new ConVarPlayback()) });
 
-        scene.Drawn.Count.ShouldBe(2);
+        scene.ShouldSatisfyAllConditions(
+            () => scene.Drawn.Where(prop => prop.ItemDefinitionIndex is not null).Select(prop => prop.ItemDefinitionIndex)
+                .ShouldBe(filtered is null ? [] : [filtered]),
+            () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup),
+            () => scene.ViewerVisionFlags.ShouldBe(vision));
     }
 
     /// <remarks>
@@ -72,23 +86,22 @@ public sealed class VisionVisibilityWiringTests
     }
 
     /// <remarks>
-    /// **The grant is the RECORDER's, not anyone's.** Without this, "somebody in the scene has
-    /// Pyrovision" passes the control above while showing Pyroland items to a recorder who cannot
-    /// see them — which is the whole behaviour being reproduced.
+    /// **The scene computes no flags of its own** (B873 review 7, item 2): a recorder holding the Rainblower, whose grant
+    /// the frame's flags do not carry, does not see the Balloonicorn — the timeline decides who provides, not the drawn
+    /// list. Review 6's scene ORed the recorder's worn grants and drew it.
     /// </remarks>
     [Test]
-    public void Build_APyrolandItemWhenSOMEONEELSEHasPyrovision_IsNotDrawn()
+    public void Build_ARecorderHoldingAGrantTheFrameLacks_DoesNotSeeTheItem()
     {
         MomentScene scene = Scene();
 
         scene.Build(
             [],
-            [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(Rainblower, entity: 21, wearer: 4)],
-            Info() with { Recorder = 3 });
+            [Worn(Balloonicorn, entity: 20, wearer: 4), Worn(Rainblower, entity: 21, wearer: 3)],
+            Info() with { Recorder = 3, Vision = new VisionFrame(0, 0, new ConVarPlayback()) });
 
         // The Rainblower has no filter of its own, so it stays; the Balloonicorn goes.
-        scene.Drawn.Count.ShouldBe(1);
-        scene.Drawn[0].EntityIndex.ShouldBe(21);
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldBe([21]);
     }
 
     /// <remarks>
@@ -113,7 +126,13 @@ public sealed class VisionVisibilityWiringTests
 
     private const int Balloonicorn = 738;
     private const int Rainblower = 741;
+    private const int RobotSkin = 30143;
     private const int PlainHat = 100;
+    private const int Pyro = VisionModels.PyroFlag;
+    private const int Rome = VisionModels.RomeFlag;
+    private const string PickupModel = "models/items/ammopack_large.mdl";
+    private const string PyroModel = "models/items/ammopack_large_bday.mdl";
+    private const string RomeModel = "models/items/ammopack_large_rome.mdl";
 
     private static MomentScene Scene()
     {
@@ -188,6 +207,11 @@ public sealed class VisionVisibilityWiringTests
                             "value" "1"
                         }
                     }
+                }
+                "30143"
+                {
+                    "name" "a robot skin"
+                    "vision_filter_flags" "4"
                 }
                 "100"
                 {

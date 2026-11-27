@@ -15,7 +15,9 @@ public sealed class VisionFrameTests
     /// <summary>
     /// **An update keeps the value it was played with** (`c_tf_player.cpp:153-160`, `:8112-8131`): a console change runs
     /// `CalculateVisionUsingCurrentFlags`, which re-validates wearables only, so a weapon translated at an update before the
-    /// change keeps that translation and one after takes the new. Frames at 0, 10, 20 (the change), 30.
+    /// change keeps that translation and one after takes the new. Frames drawing 10, 20 (the change) and 30, observed with
+    /// the tick each had READ through (review 7, item 7): 0, 10, 20 — the frame that read through 10 plays the updates
+    /// after 10.
     /// </summary>
     /// <param name="updateTick">The update's tick.</param>
     /// <param name="expected">The value it was played with.</param>
@@ -23,14 +25,13 @@ public sealed class VisionFrameTests
     [TestCase(10, false)]
     [TestCase(15, true)]
     [TestCase(25, true)]
-    public void PlayedWith_AChangeMidPlayback_SplitsTheUpdatesAtTheFrameBeforeIt(int updateTick, bool expected)
+    public void PlayedWith_AChangeMidPlayback_SplitsTheUpdatesAtTheFramesReadTick(int updateTick, bool expected)
     {
         ConVarPlayback playback = new();
 
         playback.Observe(0d, false);
-        playback.Observe(10d, false);
+        playback.Observe(10d, true);
         playback.Observe(20d, true);
-        playback.Observe(30d, true);
 
         playback.PlayedWith(updateTick).ShouldBe(expected);
     }
@@ -82,15 +83,16 @@ public sealed class VisionFrameTests
     public void At_TheCvarOn_ReachesOnlyASpectatorsUnforcedFlags(bool spectator, int forced, int expectedVision, int expectedWeapon)
     {
         LocalVisionHistory history = new();
-        history.Note(0, 0, spectator, forced);
+        LocalVisionFlags flags = new(0, spectator, forced);
+        history.Note(0, flags, flags);
 
-        history.At(5d, spectatePyrovision: true).ShouldBe((expectedVision, expectedWeapon));
+        history.At(5d, 5d).With(spectatePyrovision: true).ShouldBe((expectedVision, expectedWeapon));
     }
 
     /// <summary>
     /// **A TF weapon's translation uses the flags of the frame that played its update** (review 6, item 3); a wearable's,
     /// this frame's. The cvar turned on at the frame of tick 20: a weapon updated at 10 keeps the plain model, one updated at
-    /// 25 takes the Rainblower, and a wearable — no update tick — takes it now.
+    /// 25 takes the Rainblower, and a wearable — no update — takes it now.
     /// </summary>
     /// <param name="updatedAt">The weapon's update, or null for a per-draw choice.</param>
     /// <param name="expected">The model drawn at tick 30.</param>
@@ -99,17 +101,123 @@ public sealed class VisionFrameTests
     [TestCase(null, Pyro)]
     public void Resolve_AWeaponTranslatedAtAnUpdate_TakesTheValueItWasPlayedWith(int? updatedAt, string expected)
     {
-        LocalVisionHistory history = new();
-        history.Note(0, 0, spectator: true, forced: 0);
+        LocalVisionFlags spectating = new(0, Spectator: true, Forced: 0);
         ConVarPlayback playback = new();
         playback.Observe(0d, false);
         playback.Observe(10d, false);
         playback.Observe(20d, true);
         playback.Observe(30d, true);
-        (int vision, int weaponVision) = history.At(30d, spectatePyrovision: true);
+        (int vision, int weaponVision) = spectating.With(spectatePyrovision: true);
+        VisionUpdate? update = updatedAt is { } at ? new VisionUpdate(at, spectating) : null;
 
-        new VisionFrame(vision, weaponVision, history, playback)
-            .Resolve(Pyro, new VisionModels(null, null, null, null, Plain, Pyro, updatedAt), parachuteActive: false)
+        new VisionFrame(vision, weaponVision, playback)
+            .Resolve(Pyro, new VisionModels(null, null, null, null, Plain, Pyro, update), parachuteActive: false)
             .ShouldBe(expected);
     }
+
+    /// <summary>
+    /// **A weapon draws with the flags its update USED, not the history's record at its tick** (B873 review 7, item 1): an
+    /// update at tick 10 translated with the receiving frame's flags (no Pyrovision), and the frames after 10 have Pyrovision
+    /// (its goggles registered in the same packet). The weapon keeps the plain flamethrower; a per-draw choice takes the
+    /// Rainblower. Review 6 read `History.At(10)`, which returned the after record.
+    /// </summary>
+    /// <param name="weapon">Whether the choice is a TF weapon's update rather than a per-draw one.</param>
+    /// <param name="expected">The model drawn at tick 15.</param>
+    [TestCase(true, Plain)]
+    [TestCase(false, Pyro)]
+    public void Resolve_AWeaponUpdatedInThePacketItsProviderArrives_KeepsTheReceivingFlags(bool weapon, string expected)
+    {
+        LocalVisionFlags receiving = new(0, false, 0);
+        LocalVisionFlags after = new(VisionModels.PyroFlag, false, 0);
+        LocalVisionHistory history = new();
+        history.Note(10, receiving, after);
+        ConVarPlayback playback = new();
+        playback.Observe(15d, false);
+        (int vision, int weaponVision) = history.At(15d, 10d).With(false);
+        VisionUpdate? update = weapon ? new VisionUpdate(10, receiving) : null;
+
+        new VisionFrame(vision, weaponVision, playback)
+            .Resolve(Plain, new VisionModels(null, null, null, null, Plain, Pyro, update), parachuteActive: false)
+            .ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The frame that reads packet T draws with T's receiving flags; the frames after, with the after flags** (review 7,
+    /// item 9c; `cdll_client_int.cpp:2151`, `:2194`). A frame that had read through 9 and draws 10 read packet 10; one that
+    /// had read through 10 did not. A jump (negative infinity) reads it. Before the first packet, nothing.
+    /// </summary>
+    /// <param name="frameRead">The tick the frame had read through.</param>
+    /// <param name="tick">The tick it draws.</param>
+    /// <param name="expected">`g_nLocalPlayerVisionFlags`.</param>
+    [TestCase(9d, 10d, 0)]
+    [TestCase(9.5d, 10.4d, 0)]
+    [TestCase(10d, 10.5d, VisionModels.PyroFlag)]
+    [TestCase(10d, 11d, VisionModels.PyroFlag)]
+    [TestCase(double.NegativeInfinity, 12d, 0)]
+    [TestCase(-1d, 5d, 0)]
+    public void At_ThePacketsTwoRecords_AreTheReceivingFrameThenTheFramesAfter(double frameRead, double tick, int expected)
+    {
+        LocalVisionHistory history = new();
+        history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+
+        history.At(tick, frameRead).Vision.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **Two packets at one tick keep both their records** (review 7, S3; B881): the first packet's receiving record and the
+    /// last packet's after record — neither overwrites the other. Review 6 replaced the record at a repeated tick.
+    /// </summary>
+    /// <param name="frameRead">The tick the frame had read through.</param>
+    /// <param name="expected">The flags drawn at tick 10.</param>
+    [TestCase(9d, VisionModels.HalloweenFlag)]
+    [TestCase(10d, VisionModels.PyroFlag | VisionModels.HalloweenFlag)]
+    public void Note_TwoPacketsAtOneTick_KeepsTheFirstReceivingAndTheLastAfter(double frameRead, int expected)
+    {
+        LocalVisionHistory history = new();
+        history.Note(10, new LocalVisionFlags(VisionModels.HalloweenFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+        history.Note(
+            10,
+            new LocalVisionFlags(VisionModels.PyroFlag, false, 0),
+            new LocalVisionFlags(VisionModels.PyroFlag | VisionModels.HalloweenFlag, false, 0));
+
+        history.At(10d, frameRead).Vision.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A packet behind the last is noted at the last tick** (review 7, S3): `DemoPlayer` plays packets in file order, and
+    /// no frame draws earlier than the frame before it. A packet at 20 then one at 15 (Pyro): tick 15 still answers the
+    /// packet at 10, and the frames after 20 take the late packet's flags. The control: the late packet absent.
+    /// </summary>
+    /// <param name="late">Whether the backwards packet is noted.</param>
+    /// <param name="at15">The flags drawn at 15 by a frame after it.</param>
+    /// <param name="at25">The flags drawn at 25 by a frame after it.</param>
+    [TestCase(true, 0, VisionModels.PyroFlag)]
+    [TestCase(false, 0, VisionModels.HalloweenFlag)]
+    public void Note_APacketBehindTheLast_IsNotedAtTheLastTick(bool late, int at15, int at25)
+    {
+        LocalVisionHistory history = new();
+        LocalVisionFlags none = new(0, false, 0);
+        LocalVisionFlags halloween = new(VisionModels.HalloweenFlag, false, 0);
+        LocalVisionFlags pyro = new(VisionModels.PyroFlag, false, 0);
+        history.Note(10, none, none);
+        history.Note(20, halloween, halloween);
+
+        if (late)
+        {
+            history.Note(15, pyro, pyro);
+        }
+
+        (history.At(15d, 15d).Vision, history.At(25d, 25d).Vision).ShouldBe((at15, at25));
+    }
+
+    /// <summary>
+    /// **`GetBool` goes through a float** (`convar.cpp:792`, `:802`; review 7, S6): "0.9999999999" is 1.0f, true; "0.99999"
+    /// is 0.99999f, false.
+    /// </summary>
+    /// <param name="value">The cvar's string.</param>
+    /// <param name="expected">Whether it reads as true.</param>
+    [TestCase("0.9999999999", true)]
+    [TestCase("0.99999", false)]
+    public void IsTrue_AValueThatRoundsInAFloat_ReadsAsTheFloat(string value, bool expected) =>
+        LocalVisionHistory.IsTrue(value).ShouldBe(expected);
 }

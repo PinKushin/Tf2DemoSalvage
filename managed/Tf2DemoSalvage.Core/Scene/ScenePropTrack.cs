@@ -1517,9 +1517,6 @@ public sealed class ScenePropTrack
     /// <summary>What `ValidateModelIndex` chooses among at every draw, as this update left it (B873 review 6); null for none.</summary>
     public VisionModels? Vision { get; internal set; }
 
-    /// <summary>The wire's `m_nModelIndex` at the creating update: a wearable's or ammo pack's `m_nWorldModelIndex` (B873 review 6).</summary>
-    internal string? CreationModel { get; set; }
-
     /// <summary>An econ item's last update tick, which makes every update of one a stamp of its own (B69); null otherwise.</summary>
     /// <remarks>
     /// **Only an item's**: <see cref="_facts"/> keeps a change, and a tick that moves on every update would make one of every

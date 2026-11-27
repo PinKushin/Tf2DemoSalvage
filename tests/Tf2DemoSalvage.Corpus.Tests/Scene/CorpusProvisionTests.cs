@@ -11,35 +11,68 @@ using Tf2DemoSalvage.SdkReference;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// On a real recording, real items register their provision with their owners (B873 review 6, item 1): the test that
-/// would have caught review 5 reading the parity under `DT_AttributeManager`, a key only a PLAYER's container carries.
+/// On a real recording, real items register their provision with their owners (B873 review 6, item 1), and a drawn
+/// pickup's model follows the frame's vision flags as `ValidateModelIndex` would (review 7, item 3).
 /// </summary>
 /// <remarks>
-/// **The output read is the build's own count** of `AddProvider` (<see cref="DemoTimeline.ProvisionsRegistered"/>), not a
-/// second reading of the wire. Two instruments that read what the build handed the install were tried first and could
-/// not see it, so neither is used: the local player's `vision_opt_in_flags` hook (z1800's recorder holds no items — every
-/// one of 14,386 hooks had one source) and a builder's owner sources (its question is asked once, at creation, before any
-/// `OnDataChanged` has registered a provider). **The control** is that z1800 holds econ items with an owner: every one of
-/// them the server makes provide to it (`CEconEntity::GiveTo` → `ProvideTo`), so a working build registers provisions.
+/// **The output read is the build's own count** of the parity's reapplications (<see cref="DemoTimeline.ParityReapplications"/>),
+/// not a second reading of the wire. Two instruments that read what the build handed the install were tried first and
+/// could not see it (review 6). **Floors near the measured counts** (review 7, item 7 and S7), not `> 0`: a key that
+/// lost most of its items would pass `> 0`. One era specimen and one modern match (D38: a real match, for a roster
+/// question).
 /// </remarks>
 public sealed class CorpusProvisionTests
 {
-    [Test]
-    public void Build_Z1800sItems_RegisterAProvisionWithTheirOwner()
-    {
-        string path = Corpus.Demo("z1800");
-        GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
+    /// <summary>The parity's reapplications on a real recording, floored near the count measured on this branch.</summary>
+    /// <param name="demo">The recording.</param>
+    /// <param name="floor">The floor.</param>
+    [TestCase("z1800", 1_080)] // measured 1,088 (771 owned item tracks), 2026-11-27, B873 review 7
 
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path), models: game.ModelFacts);
+    [TestCase("demostf-cp_gullywash_f9-2026-08-09-0326", 440)] // measured 449 (281 owned item tracks); lcor, skips on gcor
+    public void Build_ARecordingsItems_RegisterAProvisionWithTheirOwner(string demo, int floor)
+    {
+        DemoTimeline timeline = Built(demo);
 
         int ownedItems = timeline.Props.Count(track => track.ItemDefinitionIndex is not null && track.OwnedBy is not null);
 
-        ownedItems.ShouldBeGreaterThan(0, "the control: z1800's players carry weapons and wear cosmetics");
+        ownedItems.ShouldBeGreaterThan(0, "the control: the players carry weapons and wear cosmetics");
         // The parity's own reapplications: the count an active-weapon switch's `provide_on_active` reapply (review 6, item 9)
         // cannot reach — the first form of this test asserted `ProvisionsRegistered`, and stayed green with the key reverted.
-        // Not equal to the item count: a disguise's items never provide, and an owner change reapplies again.
         timeline.ShouldSatisfyAllConditions(
-            () => timeline.ParityReapplications.ShouldBeGreaterThan(0, $"{ownedItems} owned item tracks"),
+            () => timeline.ParityReapplications.ShouldBeGreaterThanOrEqualTo(floor, $"{ownedItems} owned item tracks"),
             () => timeline.ProvisionsRegistered.ShouldBeGreaterThan(0));
+    }
+
+    /// <summary>
+    /// **A real pickup draws its Pyro override under Pyro flags and its wire model without** (`c_baseentity.cpp:2494-2532`;
+    /// B873 review 7, items 3 and 9b): every track whose choices hold a Pyro override is resolved, through the scene's
+    /// rule, with the flags forced to Pyro and to none. The engine's answers: the override, and the wire's
+    /// `m_nModelIndex` — never the stamp's validated pointer. The control: such tracks exist on the recording.
+    /// </summary>
+    /// <param name="demo">The recording.</param>
+    [TestCase("z1800")]
+    [TestCase("demostf-cp_gullywash_f9-2026-08-09-0326")]
+    public void Draw_ARecordingsPickupsUnderForcedPyro_AreTheOverrideAndTheWireWithout(string demo)
+    {
+        DemoTimeline timeline = Built(demo);
+
+        System.Collections.Generic.List<ScenePropFacts> stamps = timeline.Props
+            .SelectMany(track => track.FactsHistory.Select(entry => entry.Facts))
+            .Where(facts => facts.Vision is { Pyro.Length: > 0, World: null, ParachuteOwner: null })
+            .ToList();
+
+        stamps.ShouldNotBeEmpty("the control: the recording has pickups with a Pyro override");
+        stamps.ShouldAllBe(facts =>
+            facts.Vision!.Resolve(facts.ModelPath, VisionModels.PyroFlag, VisionModels.PyroFlag) == facts.Vision.Pyro
+            && facts.Vision.Resolve(facts.ModelPath, 0, 0) == (facts.Vision.None ?? facts.Vision.Wire)
+            && facts.Vision.Pyro != (facts.Vision.None ?? facts.Vision.Wire));
+    }
+
+    private static DemoTimeline Built(string demo)
+    {
+        string path = Corpus.Demo(demo);
+        GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
+
+        return DemoTimeline.Build(File.ReadAllBytes(path), models: game.ModelFacts);
     }
 }

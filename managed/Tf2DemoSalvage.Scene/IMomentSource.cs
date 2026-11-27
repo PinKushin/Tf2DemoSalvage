@@ -113,9 +113,13 @@ public interface IMomentSource
     /// The local player's vision flags for the frame drawing a tick, the watcher's `tf_spectate_pyrovision` read now (B873
     /// review 6, items 2-3); null for a source with no recording.
     /// </summary>
+    /// <param name="frameRead">
+    /// The tick the frame had read through before its own packets (`FRAME_START`, B860): a packet above it is this frame's,
+    /// which draws with that packet's receiving flags (B873 review 7, item 9c).
+    /// </param>
     /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
     /// <returns>The frame's flags, or null.</returns>
-    public VisionFrame? VisionFrameAt(double tick) => null;
+    public VisionFrame? VisionFrameAt(double frameRead, double tick) => null;
 
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -294,15 +298,21 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
     /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
     /// </remarks>
-    public VisionFrame? VisionFrameAt(double tick)
+    public VisionFrame? VisionFrameAt(double frameRead, double tick)
     {
+        // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
+        if (!timeline.LocalVision.Computed)
+        {
+            return null;
+        }
+
         bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
-        _spectatePyrovision.Observe(tick, spectatePyrovision);
+        _spectatePyrovision.Observe(frameRead, spectatePyrovision);
 
-        (int vision, int weaponVision) = timeline.LocalVision.At(tick, spectatePyrovision);
+        (int vision, int weaponVision) = timeline.LocalVision.At(tick, frameRead).With(spectatePyrovision);
 
-        return new VisionFrame(vision, weaponVision, timeline.LocalVision, _spectatePyrovision);
+        return new VisionFrame(vision, weaponVision, _spectatePyrovision);
     }
 
     private const string SpectatePyrovision = "tf_spectate_pyrovision";

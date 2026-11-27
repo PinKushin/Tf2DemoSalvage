@@ -33,7 +33,7 @@ public sealed class ValidateModelsWiringTests
             new(2, Wire, SceneModelKind.Studio, default),
         ];
 
-        MomentScene.ValidateModels(drawn, [], new VisionFrame(vision, vision, new LocalVisionHistory(), new ConVarPlayback()));
+        MomentScene.ValidateModels(drawn, [], new VisionFrame(vision, vision, new ConVarPlayback()));
 
         drawn.ShouldSatisfyAllConditions(
             () => drawn[0].ModelPath.ShouldBe(expected),
@@ -66,11 +66,11 @@ public sealed class ValidateModelsWiringTests
         string? store = "0";
         TimelineMoments moments = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? store : null };
 
-        int before = moments.VisionFrameAt(5d).ShouldNotBeNull().Vision;
+        int before = moments.VisionFrameAt(4d, 5d).ShouldNotBeNull().Vision;
         store = "1";
-        int after = moments.VisionFrameAt(6d).ShouldNotBeNull().Vision;
+        int after = moments.VisionFrameAt(5d, 6d).ShouldNotBeNull().Vision;
         store = "0";
-        int again = moments.VisionFrameAt(7d).ShouldNotBeNull().Vision;
+        int again = moments.VisionFrameAt(6d, 7d).ShouldNotBeNull().Vision;
 
         (before, after, again).ShouldBe((0, VisionModels.PyroFlag, 0));
     }

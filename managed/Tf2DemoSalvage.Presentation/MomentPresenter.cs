@@ -405,7 +405,9 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
-            Vision = source.VisionFrameAt(tick),
+            // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
+            // players-only replay builds no prop and must not reset the record of what each update was played with.
+            Vision = PlayersOnly ? null : source.VisionFrameAt(_frameRead, tick),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

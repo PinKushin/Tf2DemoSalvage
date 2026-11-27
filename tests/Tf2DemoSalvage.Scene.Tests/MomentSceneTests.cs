@@ -999,7 +999,8 @@ public sealed class MomentSceneTests
     /// <remarks>
     /// **The viewer's own vision, not none** (B772 review): a recorder carrying the Rainblower has Pyrovision
     /// (`IsLocalPlayerUsingVisionFilterFlags`, `econ_entity.cpp:1824`), so the Pyroland item he wears shows in his mirror —
-    /// him, the Rainblower and the item. A filter handed zero flags would drop it.
+    /// him, the Rainblower and the item. A filter handed zero flags would drop it. The flags are the frame's
+    /// `g_nLocalPlayerVisionFlags` (B873 review 7, item 2), which the timeline computed from his providers.
     /// </remarks>
     [Test]
     public void Pose_AMonitorOfARecorderWithPyrovision_ShowsHisPyrolandItem()
@@ -1014,7 +1015,14 @@ public sealed class MomentSceneTests
             ItemDefinitionIndex = 738,
         };
         SceneProp rainblower = pyroland with { EntityIndex = 43, ClassName = "CTFWearable", ItemDefinitionIndex = 741 };
-        MomentInfo info = Info() with { FirstPerson = true, Followed = 3, Recorder = 3, EyeCamera = Eye() };
+        MomentInfo info = Info() with
+        {
+            FirstPerson = true,
+            Followed = 3,
+            Recorder = 3,
+            EyeCamera = Eye(),
+            Vision = new VisionFrame(VisionModels.PyroFlag, VisionModels.PyroFlag, new ConVarPlayback()),
+        };
 
         scene.Build(
             [Soldier(entity: 3), Soldier(entity: 4)], [pyroland, rainblower, Prop("models/props/crate.mdl", entity: 5)], info);

@@ -1092,19 +1092,39 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The older load is HELD at its first marshal until both are counted** (B873 review 7, item 5). The flake: the
+    /// older's 111-tick decode could finish, marshal and count itself down (`ViewerPresenter.cs` `finally`) before the second
+    /// call counted itself up — writing the newer demo between the two calls widened that window — so `LoadsInFlight` read
+    /// 1, and the older, still current, could open. Both demos are written first, and every marshal waits on a gate the
+    /// test opens after the count: no load can reach its count-down, or its supersede check's result, before then. *Read*
+    /// from the code; one failure observed in review 6, none reproduced by timing.
+    /// </remarks>
     [Test]
     public async Task LoadDemoAsync_ANewerLoad_SupersedesTheOlderAndTakesTheProgressDownOnce()
     {
         WriteMap();
         (ViewerPresenter loader, FakeLoadView view, _) = Loader();
         view.Loads = 2;
+        string olderPath = WriteDemo("older", ticks: 111);
+        string newerPath = WriteDemo("newer", ticks: 222);
+        using ManualResetEventSlim held = new(initialState: false);
+        view.Marshalling = () =>
+        {
+            if (!held.Wait(TimeSpan.FromMinutes(1)))
+            {
+                throw new TimeoutException("the test never opened the marshal gate");
+            }
+        };
 
         using (loader)
         {
-            Task<DemoLoadResult> older = loader.LoadDemoAsync(WriteDemo("older", ticks: 111));
-            Task<DemoLoadResult> newer = loader.LoadDemoAsync(WriteDemo("newer", ticks: 222));
+            Task<DemoLoadResult> older = loader.LoadDemoAsync(olderPath);
+            Task<DemoLoadResult> newer = loader.LoadDemoAsync(newerPath);
 
-            loader.LoadsInFlight.ShouldBe(2);
+            int counted = loader.LoadsInFlight;
+            held.Set();
+            counted.ShouldBe(2);
 
             DemoLoadResult overtaken = await older.ConfigureAwait(false);
             DemoLoadResult shown = await newer.ConfigureAwait(false);

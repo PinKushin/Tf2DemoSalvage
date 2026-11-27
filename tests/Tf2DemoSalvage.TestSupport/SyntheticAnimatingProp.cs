@@ -328,6 +328,11 @@ internal static class SyntheticAnimatingProp
                     itemProperties.Add(Property(itemFlat, "m_iState", PropertyValue.FromInt(itemState)));
                 }
 
+                if (said.WeaponOwner && said.Owner is { } weaponOwner)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_hOwner", PropertyValue.FromInt((1 << EdictBits) | weaponOwner)));
+                }
+
                 if (said.DisguiseWeapon)
                 {
                     itemProperties.Add(Property(itemFlat, "m_bDisguiseWeapon", PropertyValue.FromInt(1)));
@@ -336,7 +341,7 @@ internal static class SyntheticAnimatingProp
                 itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
                 bool enters = index == extra.FromFrame || !isDelta || said.Enters;
                 updated.Add(new DecodedEntity(
-                    extra.Index, WeaponClassId, enters ? 1 : 0, enters ? EntityUpdateType.Enter : EntityUpdateType.Delta, itemProperties));
+                    extra.Index, WeaponClassId, enters ? said.Serial : 0, enters ? EntityUpdateType.Enter : EntityUpdateType.Delta, itemProperties));
             }
 
             if (kind == EntityUpdateType.Delta && restated == EntityUpdateType.Enter)
@@ -395,8 +400,12 @@ internal static class SyntheticAnimatingProp
 
         if (weapon.OwnerClass is not null && index >= weapon.OwnerFromFrame)
         {
+            // A weapon's `m_hOwner`; a class without one (a wearable, an ammo pack) is owned through `m_hOwnerEntity`
+            // (B873 review 7, item 7).
             properties.Add(Property(
-                flat, "m_hOwner", PropertyValue.FromInt(((weapon.OwnerHandleSerial ?? OwnerSerial) << EdictBits) | OwnerIndex)));
+                flat,
+                flat.Any(entry => entry.Property.Name == "m_hOwner") ? "m_hOwner" : "m_hOwnerEntity",
+                PropertyValue.FromInt(((weapon.OwnerHandleSerial ?? OwnerSerial) << EdictBits) | OwnerIndex)));
         }
 
         if ((weapon.ViewModelIndexFrames is { } viewmodels ? viewmodels[index] : weapon.ViewModelIndex) is { } viewmodel)
@@ -1007,5 +1016,14 @@ internal sealed record ExtraItem(int Index, int Item, int FromFrame, Func<int, E
 /// <param name="State">`m_iState`, or null to send none.</param>
 /// <param name="DisguiseWeapon">`m_bDisguiseWeapon` 1, or false to send none.</param>
 /// <param name="Enters">Whether this update is an `Enter`, as after a delete; the first frame's always is.</param>
+/// <param name="Serial">The serial an `Enter` states: 1 unless a test remakes the slot as a new object (B873 review 7, S2).</param>
+/// <param name="WeaponOwner">Whether `m_hOwner` names <paramref name="Owner"/> too, as a weapon's `GetPlayerOwner` reads it.</param>
 internal sealed record ExtraItemFrame(
-    int? Owner, int Parity, bool Deleted = false, int? State = null, bool DisguiseWeapon = false, bool Enters = false);
+    int? Owner,
+    int Parity,
+    bool Deleted = false,
+    int? State = null,
+    bool DisguiseWeapon = false,
+    bool Enters = false,
+    int Serial = 1,
+    bool WeaponOwner = false);

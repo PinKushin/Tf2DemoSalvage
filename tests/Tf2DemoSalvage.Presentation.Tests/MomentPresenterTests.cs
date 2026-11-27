@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -226,43 +227,67 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **The value has to ARRIVE, not merely be asked for** (B354). A presenter that read
-    /// <c>Recorder</c> and dropped it would pass a call-counting assertion while every Pyroland item
-    /// in every point-of-view demo stayed hidden — the recorder's own Balloonicorn included.
-    ///
-    /// So this asserts through the SCENE: the same Pyroland item is drawn or not depending only on
-    /// who the source says recorded the demo, which is observable at the far end of the wiring and
-    /// nowhere in between.
+    /// **The frame's vision flags have to ARRIVE at the scene, not merely be asked for** (B354; B873 review 7, item 3).
+    /// Asserted through the SCENE: the source's flags for the frame decide both whether the Pyroland item is drawn and
+    /// which model a pickup with a Pyro override draws — observable only at the far end of the wiring. Deleting the
+    /// presenter's `Vision = source.VisionFrameAt(…)` or the scene's `ValidateModels` call reddens it; review 6's suite
+    /// stayed green under both. The control: flags 0. And the source is asked with the frame's READ tick (`FRAME_START`,
+    /// B860): a first frame is a jump.
     /// </remarks>
-    [Test]
-    public void Show_WhenTheSourceNamesARecorderWithPyrovision_DrawsThePyrolandItem()
+    /// <param name="flags">The frame's `g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="items">How many filtered or unfiltered items are drawn.</param>
+    /// <param name="pickup">The pickup's drawn model.</param>
+    [TestCase(1, 2, PyroPickup)]
+    [TestCase(0, 1, Pickup)]
+    public void Show_TheSourcesVisionFlags_DecideTheDrawnItemsAndModels(int flags, int items, string pickup)
     {
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
         scene.Weapons = new WeaponModels(VisionSchema, NullLogger.Instance);
-        presenter.Source = new StubSource { Recorder = 3, Props = [Balloonicorn(), Rainblower()] };
+        StubSource source = new()
+        {
+            Recorder = null,
+            VisionFlags = flags,
+            Props =
+            [
+                Balloonicorn(),
+                Rainblower(),
+                new SceneProp(30, Pickup, SceneModelKind.Studio, new ScenePose(), Vision: new VisionModels(null, PyroPickup, null, null, null, null)),
+            ],
+        };
+        presenter.Source = source;
 
         presenter.Show(tick: 123.5, View());
 
-        scene.Drawn.Count.ShouldBe(2, "the recorder carries a Rainblower, so they see Pyroland");
+        scene.ShouldSatisfyAllConditions(
+            () => scene.Drawn.Count(prop => prop.ItemDefinitionIndex is not null).ShouldBe(items),
+            () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup),
+            () => source.VisionReads.ShouldBe([double.NegativeInfinity]));
     }
 
     /// <remarks>
-    /// The control, and the half that fails when the recorder never travels: the same props with
-    /// nobody recording — a SourceTV demo — hide the Balloonicorn, because a spectator sees no
-    /// Pyroland (`tf_spectate_pyrovision` defaults to 0, `c_tf_player.cpp:218`).
+    /// **A seek's players-only replay never asks for the frame's vision** (B873 review 7, item 7): the cvar's played-with
+    /// record is one call per drawn frame in playback order, and a replay at an earlier tick would read as a rewind and
+    /// reset it. The control: the same presenter drawing normally asks once.
     /// </remarks>
-    [Test]
-    public void Show_WhenTheSourceNamesNoRecorder_HidesThePyrolandItem()
+    /// <param name="playersOnly">Whether the build is a players-only replay.</param>
+    /// <param name="calls">How many times the source was asked.</param>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Show_APlayersOnlyReplay_AsksNoVisionFrame(bool playersOnly, int calls)
     {
-        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
-        scene.Weapons = new WeaponModels(VisionSchema, NullLogger.Instance);
-        presenter.Source = new StubSource { Recorder = null, Props = [Balloonicorn(), Rainblower()] };
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { VisionFlags = 1 };
+        presenter.Source = source;
+        presenter.PlayersOnly = playersOnly;
 
-        presenter.Show(tick: 123.5, View());
+        presenter.Show(tick: 10d, View());
 
-        scene.Drawn.Count.ShouldBe(1, "the Rainblower has no filter of its own and stays");
-        scene.Drawn[0].ItemDefinitionIndex.ShouldBe(741);
+        source.VisionReads.Count.ShouldBe(calls);
     }
+
+    private const string Pickup = "models/items/ammopack_large.mdl";
+
+    private const string PyroPickup = "models/items/ammopack_large_bday.mdl";
 
     private static SceneProp Balloonicorn() =>
         new(
@@ -622,6 +647,19 @@ public sealed class MomentPresenterTests
         public IReadOnlyList<SceneDormantPlayer> Dormant { get; init; } = [];
 
         public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => Dormant;
+
+        /// <summary>The flags every frame answers with; null for a source with no recording (B873 review 7, item 3).</summary>
+        public int? VisionFlags { get; init; }
+
+        /// <summary>The read tick of each vision call, in order.</summary>
+        public List<double> VisionReads { get; } = [];
+
+        public VisionFrame? VisionFrameAt(double frameRead, double tick)
+        {
+            VisionReads.Add(frameRead);
+
+            return VisionFlags is { } flags ? new VisionFrame(flags, flags, new ConVarPlayback()) : null;
+        }
 
         /// <summary>The one entity the source calls dormant, at tick 12 only (B69).</summary>
         public int? AsleepEntity { get; init; }

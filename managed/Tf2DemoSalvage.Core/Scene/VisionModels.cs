@@ -3,9 +3,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>One drawn frame's local vision flags (B873 review 6, items 2-3): what <see cref="VisionModels.Resolve"/> reads.</summary>
 /// <param name="Vision">`g_nLocalPlayerVisionFlags` of the frame.</param>
 /// <param name="WeaponVision">`g_nLocalPlayerVisionFlagsWeaponsCheck` of the frame.</param>
-/// <param name="History">The recording's flags per frame, for a TF weapon's update.</param>
 /// <param name="Playback">The watcher's `tf_spectate_pyrovision` as each update was played.</param>
-public sealed record VisionFrame(int Vision, int WeaponVision, LocalVisionHistory History, ConVarPlayback Playback)
+public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Playback)
 {
     /// <summary>The model drawn for a prop's choices this frame.</summary>
     /// <param name="model">The prop's `m_nModelIndex` model.</param>
@@ -13,20 +12,25 @@ public sealed record VisionFrame(int Vision, int WeaponVision, LocalVisionHistor
     /// <param name="parachuteActive">Whether its parachute owner holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
     /// <returns>The model; "" for the NULL pointer.</returns>
     /// <remarks>
-    /// A TF weapon's translation takes the weapon flags of the frame that played its update, with the cvar as it was then
-    /// (<see cref="ConVarPlayback"/>); everything else takes this frame's.
+    /// A TF weapon's translation takes the weapon flags its update USED (<see cref="VisionModels.Updated"/>), with the cvar
+    /// as that update was played (<see cref="ConVarPlayback"/>); everything else takes this frame's (B873 review 7, item 1).
     /// </remarks>
     public string Resolve(string model, VisionModels vision, bool parachuteActive)
     {
         System.ArgumentNullException.ThrowIfNull(vision);
 
-        int weaponVision = vision.UpdatedAt is { } at
-            ? History.At(at, Playback.PlayedWith(at)).WeaponVision
+        int weaponVision = vision.Updated is { } update
+            ? update.Flags.With(Playback.PlayedWith(update.Tick)).WeaponVision
             : WeaponVision;
 
         return vision.Resolve(model, Vision, weaponVision, parachuteActive);
     }
 }
+
+/// <summary>A TF weapon's update: its tick, and the local flags its `OnDataChanged` translated with (B873 review 7, item 1).</summary>
+/// <param name="Tick">The update's tick, which says what `tf_spectate_pyrovision` it was played with.</param>
+/// <param name="Flags">The receiving frame's computation, without the cvar.</param>
+public readonly record struct VisionUpdate(int Tick, LocalVisionFlags Flags);
 
 /// <summary>
 /// What `ValidateModelIndex` chooses among at every draw (B873 review 6, items 2, 4, 5): the entity's
@@ -42,10 +46,16 @@ public sealed record VisionFrame(int Vision, int WeaponVision, LocalVisionHistor
 /// TF weapon's at its last update; null when no translation applies and `m_nModelIndex` stands.
 /// </param>
 /// <param name="WorldPyro">What it translates to with `TF_VISION_FILTER_PYRO` in the weapon flags.</param>
-/// <param name="UpdatedAt">For a TF weapon, the update whose flags chose between the two; null for a per-draw choice.</param>
+/// <param name="Updated">
+/// For a TF weapon, the update that chose between the two and the flags it used; null for a per-draw choice.
+/// </param>
 /// <param name="ParachuteOwner">A B.A.S.E. Jumper's owner, whose `TF_COND_PARACHUTE_ACTIVE` chooses; null otherwise.</param>
 /// <param name="ParachuteOpen">The open pack's model ("" for an index the tables lack).</param>
 /// <param name="ParachuteClosed">The closed pack's.</param>
+/// <param name="Wire">
+/// The wire's `m_nModelIndex` the base falls back to (`SetModelByIndex( m_nModelIndex )`); null for a TF weapon, whose
+/// `m_nModelIndex` is the model the caller holds (B873 review 7, item 9b).
+/// </param>
 /// <remarks>
 /// **Every draw, not every update**: `C_BaseAnimating::DrawModel` calls `ValidateModelIndex()` before it draws
 /// (`c_baseanimating.cpp:3194-3196`), and `C_BasePlayer::UpdateWearables` before a wearable's visibility
@@ -62,10 +72,11 @@ public sealed record VisionModels(
     string? None,
     string? World,
     string? WorldPyro,
-    int? UpdatedAt = null,
+    VisionUpdate? Updated = null,
     int? ParachuteOwner = null,
     string? ParachuteOpen = null,
-    string? ParachuteClosed = null)
+    string? ParachuteClosed = null,
+    string? Wire = null)
 {
     /// <summary>`TF_VISION_FILTER_PYRO`, `TF_VISION_FILTER_HALLOWEEN`, `TF_VISION_FILTER_ROME` (`shareddefs.h:977-979`).</summary>
     public const int PyroFlag = 1;
@@ -87,8 +98,8 @@ public sealed record VisionModels(
     /// <param name="model">`m_nModelIndex` as the build set it, which stands when nothing here applies.</param>
     /// <param name="vision">`g_nLocalPlayerVisionFlags` of the drawn frame.</param>
     /// <param name="weaponVision">
-    /// `g_nLocalPlayerVisionFlagsWeaponsCheck`: of the drawn frame for a per-draw choice, of <see cref="UpdatedAt"/>'s
-    /// frame for a TF weapon.
+    /// `g_nLocalPlayerVisionFlagsWeaponsCheck`: of the drawn frame for a per-draw choice, the flags <see cref="Updated"/>
+    /// used for a TF weapon.
     /// </param>
     /// <param name="parachuteActive">Whether <see cref="ParachuteOwner"/> holds `TF_COND_PARACHUTE_ACTIVE` now.</param>
     /// <returns>The model; "" for the NULL pointer.</returns>
@@ -131,6 +142,6 @@ public sealed record VisionModels(
             return (weaponVision & PyroFlag) != 0 && WorldPyro is { } translated ? translated : world;
         }
 
-        return model;
+        return Wire ?? model;
     }
 }
