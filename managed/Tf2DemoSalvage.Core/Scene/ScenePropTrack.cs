@@ -1923,25 +1923,21 @@ public sealed class ScenePropTrack
         HistoryAnchor? anchor = null;
         bool looked = false;
         double animationTarget = CycleTargetFor(
-            tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out InterpolatedHistory animationHistory,
-            out bool animationHeld);
+            tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out _, out bool animationHeld);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor, out bool poseHeld);
 
         // **A target below every entry held is never settled** (B891): `GetInterpolationInfo` finds no entry at or before
         // it, so neither `pNoMoreChanges` site is reached (`interpolatedvar.h:816-838`, `:865-882`) and the variable stays
         // listed. `TargetFor` draws that case at the oldest entry, which answers the same value but would judge the settle
-        // at a pair the engine never brackets.
-        // **Only a variable the frame interpolates** (B891 review 11, Fable): `Interp_Interpolate` skips one that settled
-        // and no latch re-armed (`c_baseentity.cpp:879-880`), whatever its target; and a client-side-animated cycle is
-        // never on the var map's interpolated range at all (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as
-        // `At` honours below.
+        // at a pair the engine never brackets. Every variable with a floor is one the frame interpolates (B891 review 12,
+        // `BelowEveryEntry`); a client-side-animated cycle never is (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:893-894`).
         double delayed = tick - schedule.TicksAt(tick);
         bool clientSideCycle = FactsAt(tick).ClientSideAnimated;
         bool belowAHistory =
-            BelowEveryEntry(_simulation, delayed, originFloor, now, schedule, OriginVariable) ||
-            BelowEveryEntry(_simulation, delayed, anglesFloor, now, schedule, AnglesVariable) ||
-            (!clientSideCycle && BelowEveryEntry(animationHistory, delayed, animationFloor, now, schedule, CycleVariable)) ||
-            BelowEveryEntry(_poseParameters, delayed, poseFloor, now, schedule, WholeVariable);
+            BelowEveryEntry(delayed, originFloor) ||
+            BelowEveryEntry(delayed, anglesFloor) ||
+            (!clientSideCycle && BelowEveryEntry(delayed, animationFloor)) ||
+            BelowEveryEntry(delayed, poseFloor);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
         // for everything on `g_InterpolationList`, and an entity leaves only when its own history says a
@@ -2055,18 +2051,21 @@ public sealed class ScenePropTrack
         history.BracketVariable(target, now, variable.First, variable.Count) is not { NoMoreChanges: false };
 
     /// <summary>
-    /// Whether the delayed moment lies below the oldest entry a variable still holds while the frame interpolates it (B891).
+    /// Whether the delayed moment lies below the oldest entry a variable still holds (B891).
     /// </summary>
-    /// <param name="history">The history the floor was read from: the engine list's copy, for a cycle under a view's reset.</param>
     /// <param name="delayed">The frame's own target, before <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/> clamps it.</param>
     /// <param name="floor">That variable's oldest held entry, when a rise's pruning is in reach.</param>
-    /// <param name="now">The frame drawn.</param>
-    /// <param name="schedule">The delay schedule the frame interpolates under.</param>
-    /// <param name="variable">Which of the history's engine variables.</param>
-    /// <remarks>Listed is asked last: it walks for a settle frame, the floor's comparison does not (B891 review 11).</remarks>
-    private static bool BelowEveryEntry(
-        InterpolatedHistory history, double delayed, int? floor, int now, InterpolationSchedule schedule, HistoryVariable variable) =>
-        floor is { } oldest && delayed < oldest && Listed(history, now, schedule, variable);
+    /// <remarks>
+    /// **Whether the frame interpolates the variable is not asked, because the answer is always yes here** (B891 reviews 11
+    /// and 12, *reasoned*): `Interp_Interpolate` skips a settled, un-re-armed variable (`c_baseentity.cpp:879-880`), but a
+    /// floor exists only for a variable `TargetFor` did not hold, i.e. re-armed after the last rise or never settled before
+    /// it; one that settled after the rise keeps, at every later frame of that window, an entry at or below its settle
+    /// frame's target (a flush leaves the flusher, itself below it, `interpolatedvar.h:707-718`; a prune keeps the newest
+    /// entry below its cut, `:791`), and the target only rises until another rise, which holds it. So no target below
+    /// every entry belongs to an unlisted variable. The gate was deleted (D180): sabotaged to always-listed it left all
+    /// 1833 Scene tests green.
+    /// </remarks>
+    private static bool BelowEveryEntry(double delayed, int? floor) => floor is { } oldest && delayed < oldest;
 
     /// <summary>Whether <see cref="At(double)"/> answers the first stated pose whole: nothing drawn yet has passed birth.</summary>
     /// <remarks>
