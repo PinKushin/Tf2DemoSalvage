@@ -47472,7 +47472,41 @@ Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project ma
 shape: on a non-delta packet, end every track and drop every table entry the packet does not restate, and start a new
 track for every one it does — whose clock then starts at the packet, as the recreated entity's cycle does; confirm the order against a disassembly of `CL_ProcessPacketEntities` first.
 
-## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN
+## B887 — the layers' guard is recorded per whole tick, and the no-view rule for an earlier pair is arithmetic (2026-11-27) — OPEN
+
+Found writing B876, *reasoned*. A view's `BoneSetups.NoteSetUp` takes the frame's tick floored, so the pair its
+`CheckForLayerChanges` record names is the one bracketed at the whole tick, where a frame between ticks brackets at its
+own target; with no view, whether the guard ran on an earlier pair is "the older entry arrived before the delayed target
+reached its changetime" on the integer arrival and the schedule's delay there, and the element's looping flag is "a
+sequence changed between latches at or before the older entry" — neither asks whether a flushed entry or a rise kept a
+frame from bracketing that pair. And `Motion` settles a layer on its stored entries, where the engine's
+`COMPARE_HISTORY` reads entries the guard rewrote. Each shows only at a boundary frame or a flushed or risen pair. Fix
+shape: pass the frame's own tick to `NoteSetUp`; walk the pair's frames for the no-view rule; settle on the rewritten
+entries. *Not fixed*.
+
+## B886 — a later model change's controller overwrite draws until the next update when the variable is not interpolating (2026-11-27) — OPEN
+
+Found writing B876, *read*. `OnNewModel` writes `SetBoneController( i, 0.0 )` into the live `m_flEncodedController`
+(`c_baseanimating.cpp:1148`) on every model set. On a creation `ResetLatched` makes it the history (fixed in B876); on a
+later update it is transient — the next `PreDataUpdate` restores the networked value (`c_baseentity.cpp:2164-2167`) — but
+until then `Interp_Interpolate` writes the live value only for a variable whose `m_bNeedsToInterpolate` is set
+(`c_baseentity.cpp:2828-2829`), so a controller that did not change on that update draws the encoded zero for one update
+interval. This project draws the interpolated history then. Needs `m_bNeedsToInterpolate` per variable, which B860's
+settle machinery approximates. *Not fixed*.
+
+## B885 — a re-entry or a recreation re-sends every field, which the track's "sent" test misses (2026-11-27) — OPEN
+
+Found writing B876, *reasoned*. The controller and layer histories store the client's values: restored from the last
+networked value, then the fields the delta carried (B876). A field counts as sent when its bits differ from the previous
+update's, which holds for a delta, and the track's first update sends everything. But an `Enter` of a delta packet for
+an entity the client still holds decodes from the baseline (`CL_CopyNewEntity`, not read here), writing every field, and
+a full packet's recreation (`JustCreated` on a later update of the same track) is a new entity — no restore, every field,
+and `OnNewModel` again (which the build calls only when the path differs, B870). Both leave an unsent element at the
+restored or overwritten value here where the engine has the networked one. Fix shape: pass the update kind to
+`ScenePropTrack.Add` (the entity table knows it) and treat both as sending everything; call `OnNewModel` on every
+creation. *Not fixed*.
+
+## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — FIXED
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
 interpolated, animation-latched variables: `m_iv_flEncodedController` (`AddVar( m_flEncodedController, …,
@@ -47483,6 +47517,45 @@ or a fading layer steps at the snapshot rate where the engine's slides. B285 and
 interpolate. Each needs its own history (and `ResetLatched`, B871, then resets it too), bracketed on the animation time,
 with `CheckForLayerChanges`' guard for the layers (`c_baseanimatingoverlay.cpp`). Fix shape: conformance tests of a
 sweeping controller and a layer weight blending between two updates, then the histories. *Not fixed*.
+
+**Fixed (2026-11-27, `fix/b876-interpolate-layers-and-controllers`).** Read: `AddBaseAnimatingInterpolatedVars`
+(`c_baseanimating.cpp:887-897`), `OnNewModel`'s controller block (`:1140-1149`), `SetBoneController` (`:5971-5982`),
+`Studio_SetController` and `FindController` (`public/bone_setup.cpp:4975-5044`), `PreDataUpdate`'s
+`Interp_RestoreToLastNetworked` (`c_baseentity.cpp:2164-2167`, `:816-835`), `PostDataUpdate`'s latch and `ResetLatched`
+(`:2570-2620`), `OnLatchInterpolatedVariables` (`:2806-2836`), `ResizeAnimationLayerCallback`, `CheckForLayerChanges` and
+`AccumulateLayers` (`c_baseanimatingoverlay.cpp:67-111`, `:207-290`, `:294-325`), `C_AnimationLayer`'s `Lerp` family
+(`client/animationlayer.h:111-170`), and `CInterpolatedVarArrayBase`'s `NoteChanged`, `Reset`, `GetInterpolationInfo`,
+`SetMaxCount`, `_Interpolate`, `TimeFixup2_Hermite` and `_Interpolate_Hermite`, and the two constructors
+(`interpolatedvar.h:627-671`, `:740-751`, `:799-907`, `:1279-1299`, `:1310-1341`, `:1372-1458`, `:1562-1587`).
+
+- **Controllers**: `ScenePropTrack` keeps `m_iv_flEncodedController` (four wide until `OnNewModel` sets the model's count,
+  looping where the controller rotates), latched with the cycle. Its entries are the CLIENT's array: every update but a
+  creation restores the last networked value and then writes what the delta changed; `OnNewModel` resizes (a changed
+  width wipes and reseeds from the live value) and overwrites the live value with `Studio_SetController( 0.0 )`. On a
+  creation `ResetLatched` then seeds that overwrite and makes it the last networked value, so an element the server never
+  changes again keeps the model's zero. Interpolated as the pose parameters are (`ArrayBetween`, shared).
+- **Layers**: the decode keeps every element, with its element index, `m_flPrevCycle` and unused slots; `ScenePose.Layers`
+  is `SceneAnimationLayers.Accumulated` of them (the lower element wins an order, `:313-321`), `LayerElements` the vector.
+  Each element has its own `C_AnimationLayer` history per watcher life (a shrink past it ends the life). A sample is a
+  bone setup: when the pair plays two sequences the older entry takes the newer's sequence, prev cycle and weight, the
+  third sample an extrapolated cycle, and the element's looping flag the sequence's; then the cycle lerps or splines and
+  the weight lerps. A view's setups record each pair whose guard they ran (`BoneSetup.Layers`, `LayerGuard`), so the
+  rewritten third sample and the flag — which starts false and nothing else sets — persist as the engine's do, per view;
+  no view sets up every frame.
+
+Tested by `LayerControllerInterpolationConformanceTests` (7: a sweeping controller 0.4; a rotating one across the wrap
+0.95; a created entity's controller 0.5 then `Lerp_Hermite` 0.425; a layer's cycle and weight 0.4 and 0.6; the guard's
+cycle from the prev cycle 0.2 with the weight held at 0.8; the flag persisting into a later pair 0.9875 against 0.7375;
+a view that did not set up across the change 0.7375 against one that did 0.9875), `AnimationLayerStateTests` (2 new:
+elements kept with their index and prev cycle; the lower element wins an order). Sabotaged one at a time, each reddening
+its tests: the controllers' fraction zeroed (the three controller tests), their looping flags inverted (the wrap test),
+the overwrite dropped (the creation test), the layers' fraction zeroed (the four layer tests), the guard's prev cycle and
+its weight dropped (the guard test, each), the no-view flag never set (the persistence test), the view's recorded flag
+inverted (the per-view test), the order claim made non-exclusive (the shared-order test), the prev cycle not decoded (both
+decode tests). Filed: B885 (a re-entry or recreation re-sends every field), B886 (a later model change's transient
+overwrite), B887 (the guard record per whole tick; the no-view rule's arithmetic; settling on stored entries). Not
+modelled: `m_flOverlayPrevEventCycle`'s reset (`:281`), the layers' animation events, which this project does not fire.
+*Not verified by looking.*
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
