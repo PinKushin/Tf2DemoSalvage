@@ -19449,6 +19449,9 @@ One weapon in the hand, and 549 props — unchanged, so nothing else was lost on
   forgetting in place those deleted real state: three props vanished outright, the bonesaw among
   them. Reverted. **Making our checkpoints as complete as the engine's is a separate piece of work**
   — the full state lives in `EntityStateTable`, one layer above where the slots are filled.
+  *Both bullets were measured under the forget rule* (every `Enter` forgot first; B880 review 7 replaced it with the
+  engine's keep): "changed the answer not at all" and "deleted real state" are that rule's outcomes, not re-measured
+  under the keep rule (B880 review 9).
 
 ### The two B231 tests were not wrong about the outcome, only about the mechanism
 
@@ -47650,7 +47653,8 @@ its early returns; they are B878's and the restart signal's, outside this entry,
 Tested by `NoInterpolationFrameConformanceTests`: `IsNoInterpolationFrame_AfterALeave_HoldsUntilTheNextDataUpdate`,
 `At_APropAtItsLeave_KeepsTheTogglingUpdatesFlag`, `At_AnUpdateThatRecordsNoPoseAfterAToggle_EndsTheFlag`,
 `At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt` (both directions, each with a no-pose control), and
-`IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue` (no baseline: 1 to 0; baseline 1: none;
+`IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue` (renamed in review 8 to
+`…_ComparesTheBuffersValueOrKeepsTheHeld`, its no-baseline case now kept) (no baseline: 1 to 0; baseline 1: none;
 baseline 0: 1 to 0; a new serial entering with 1 after 0: none). Sabotages: the `Leave` guard removed reddened both
 `Leave` tests; `At` reading the keyframe's flag reddened both no-pose tests; `RecordProp`'s call skipped reddened both
 no-pose tests; the comparison against a null-skipping `now` reddened the re-entry test; the first-sighting null dropped
@@ -47741,15 +47745,19 @@ build 0 warnings. *Not verified by looking.*
   re-entry is drawn differently through these fields. **What does change**: fields a held buffer omits are now kept —
   on `z1800` `m_PredictableID`, `m_bIsPlayerSimulated` (96), `m_flAnimTime` and `m_flCycle` (88). Every cycle-keeping
   re-entry is client-side animated and holds a cycle of 0, the value forgetting gave (`z1800` 88 of 88, `gullywash` 441
-  of 441, `pub-pov-clean` 7,053 of 7,053), so the drawn pose does not move; `NoInterpolationFrameCorpusTests` keeps
+  of 441, `pub-pov-clean` 7,053 of 7,053 — the probe's count with the block skipped; review 8, through the timeline's
+  route, 10,740 keeping it, 10,739 posed, 0 nonzero), so the drawn pose does not move; `NoInterpolationFrameCorpusTests` keeps
   review 6's counts (850 toggling of 473,324; 40 flagged of 16,630,422 stepped). Tested by
   `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld` (four field kinds, held
   and not), `NoInterpolationFrameConformanceTests.IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue`
   (a held baseline without the field, and a lacked one) and
-  `CheckpointLayeringTests.HoldsTheBaselineOf_AnEnterAndItsSlot_FollowTheClassBaselineItWasMergedFrom`.
+  `CheckpointLayeringTests.HoldsTheBaselineOf_AnEnterAndItsSlot_FollowTheClassBaselineItWasMergedFrom` — all three
+  gone or renamed in review 8 with the held/lacked split: `Apply_AReEntryOmittingAField_KeepsItOnTheSameObject`,
+  `…_ComparesTheBuffersValueOrKeepsTheHeld`, and `EffectiveProperties_AClassBaselineReplacedByAnUpdate_IsTheBufferOfTheNextEnter`.
 - **A full packet's same-serial `Enter` is a new object** (B877): its old parity is null, a first sighting, and it keeps
   nothing; `Apply_ASameSerialEnterInAFullPacket_IsANewObject`, against the same `Enter` in a delta packet.
-  `SyntheticProp`'s pose-less restatement is now a delta-packet re-entry from no held baseline, since a full packet's
+  `SyntheticProp`'s pose-less restatement is now a delta-packet re-entry ~~from no held baseline~~ (review 8: a kept
+  re-entry, from any buffer), since a full packet's
   compares no parity.
 - **One arrival for the track's stores** (B881): `Add` keys `_updates` by `_updateArrival`, which a pose-less update
   advances as well, as the flag store is keyed. `SequenceParityAt_APoseUpdateStampedBehindAPoselessOne_CountsAtItsArrival`
@@ -47861,6 +47869,118 @@ updates; Delta 469,053/843, New 4,175/0, ReEntryWire 8/7, ReEntryBaseline 88/0, 
 857 flagged of 330,042 player frames; 40 flagged of 16,630,422 stepped prop frames); build 0 warnings. *Not verified by
 looking.*
 
+**Review 9** (Fable, Sonnet, the cavecrew reviewer, Haiku; branch `fix/b880-r9`, from `063a8d392`; `fix/b880-r8` was
+checked out in another worktree). Ghidra project `tf2enginex64-1007` opened on the headless server, `engine.dll` PE stamp
+read at `0x180000140`: `0x6AC41507`. Instruments: `latch-drawn` (new: each prop keyframe's stamps and whether it moved,
+each track's `Simulation.Count`, and `PropsAt` stepped every 11 ticks — production's values, carried), run on three builds
+(`1a074aa16` = before review 8, `063a8d392` = review 8, this branch) in scratch worktrees; `reentry-fields` (extended).
+
+- **The drawn consequence of the kept time (item 1), settled.** `GetLastChangeTime` (`c_baseentity.cpp:5964-5991`, *read*)
+  returns the animation time as it is and the simulation time unless 0 (then `curtime`); `OnLatchInterpolatedVariables`
+  stamps the history with it and `AddToHead` flushes entries at or after the stamp. So the engine's stamp IS the kept time,
+  and review 8's kept `appliedAt` is the engine's — except for item 9's drift, fixed below. *Measured, `z1800`*: of the
+  87,233 keyframes whose `appliedAt` review 8 moved, **0** moved or turned (39,892 keyframes do); the measured minimum
+  shift is **100 ticks** (max 52,600), animation 13,502 keyframes, minimum 100. Simulation latches 79,127 before review 8,
+  65,115 after, 65,115 on this branch. Drawn places: of 1,512,067, **16** differ before/after review 8 (up to 18.2 units,
+  4.4° of yaw), every one where a still prop starts to move; this branch draws all 1,512,067 identically to review 8 (a
+  SourceTV recording: no drift). Asserted on real bytes: `KeptSimulationTimeCorpusTests` (entity 739 at 11204: drawn at
+  (660.256, -1288.277), the re-decoded stamp's (669.263, -1278.062) is the control).
+  **A chosen sample, not the superset** (the brief asked for a `TF2DEMOSALVAGE_GCOR_ONLY=0` run; it was killed at the
+  background time limit mid-corpus, and the owner then overruled it — the real lcor pool takes days and no agent runs a
+  full sweep; relayed by the lead). Five recordings, both points of view, modern matches where the sample allowed:
+  `z1800` (gcor, SourceTV, the recording review 8 measured), `demostf-cp_gullywash_f9-2026-08-09-0326` (SourceTV, a
+  2026 competitive match, the brief's second), `serveme-627619-stv-2026-08-07` (SourceTV, a 2026 match),
+  `tf2-2026-pub-pov-clean` (POV, B245's specimen) and `rgl-pug-2026-08-10-pov` (POV, a 2026 match) — `latch-drawn`
+  every 11 ticks on each, production's `PropsAt`, *measured*:
+
+  | recording | review 8 vs before: stamps moved / of them moving / min shift / drawn places differing (max) | this branch vs review 8: latches / drawn places differing (max) |
+  |---|---|---|
+  | `z1800` | 87,233 / 0 / 100 / 16 of 1,512,067 (18.2) | 65,115 → 65,115 / 0 |
+  | `gullywash_f9` | 118,048 / 0 / 100 / 14 of 3,418,460 (7.5) | 529,015 → 258,919 / 0 |
+  | `serveme-627619` | 96,780 / 0 / 100 / 11 of 3,072,018 (0.45) | 160,506 → 160,499 / 0 |
+  | `pub-pov-clean` | 114,396 / 0 / 100 / 5 of 1,515,210 (12.3) | 130,846 → 65,528 / 54 of the common places (100.3), 672 released |
+  | `rgl-pug` | 286,134 / 0 / 44 / 32 of 1,982,650 (41.6) | 586,522 → 365,658 / 382 (40.7) |
+
+  So the kept time draws differently only at the moment a still prop starts to move, on every recording; the stamp
+  placed at the write changes nothing on SourceTV and moves POV pictures where the two clocks drift (`rgl-pug`, review 8
+  code: 220,488 updates kept the time but restamped, 22,034 of them latched with nothing moved). `gullywash_f9`'s
+  halved latch count draws identically (*measured*); that the dropped latches are on entities whose time and pose both
+  held is *interpolated* from the rule, not counted. The minimum
+  shift is 100 ticks on the three SourceTV recordings and `pub-pov-clean`, 44 on `rgl-pug`.
+- **The latch compares the time; the stamp is placed once, at its write (item 9, Fable L2, Sonnet M1).** *Measured on
+  `tf2-2026-pub-pov-clean` at review 8* (a scratch copy counting inside `ScenePropTrack.Add`): 320,804 updates with an
+  unchanged `SimulatedAtTick`; 147,418 of them had a different `appliedAt` and 147,391 latched with nothing moved — the
+  engine latches none (`:2570-2590`). Now `EntityState.NoteTickEncodedTimes(serverTick, demoTick)` stamps
+  `SimulationStampTick`/`AnimationStampTick` only when a written time differs from the held one; `EntityStateTable.DemoTick`
+  carries the demo clock; `ScenePropTrack.Add` takes the times and compares them, the stamps only placing the entry.
+  Simulation latches on `pub-pov-clean`: 130,846 → **65,528**; 95,435 keyframes' `appliedAt` changed (6 of them moving,
+  1 to 112 ticks); of the drawn places both builds hold, 54 move (19 by over a unit, the largest 100.3 units, entity 534 at
+  13596). Sonnet's mutants: an update writing only the anim time leaves the simulation time and stamp; one writing neither
+  advances `SimulationBaseTick` alone (`gpGlobals->tickcount` advances every packet).
+- **Simulation-time twins (item 2, Fable M1)**: `NoteTickEncodedTimes_ADeltaOmittingTheSimulationTimeAcrossABaseChange_KeepsTheDecodedTime`,
+  `Apply_AReEntryWhoseBuffersOmitTheSimulationTime_KeepsTheDecodedTime` (stamp too; none on a new serial or a full packet),
+  `Forget_AnEntityHoldingBothTimes_ClearsTimesAndStamps`, `NoteTickEncodedTimes_UnderADriftingDemoClock_StampsOnlyAChangedTime`,
+  `NoteTickEncodedTimes_AnUpdateWritingOneOrNeither_LeavesTheOthers`, `AppliedTimeTests.Add_AStampThatMovesWithoutItsTime_TakesNoLatch`,
+  and through a timeline, `Build_AStillPropWhoseTimeIsKept_LatchesOnlyWhereTheTimeChanges` (`SyntheticProp.DemoWithSimulationTimes`:
+  history 98, `ResetLatched`'s three seeds at 100, 130 — nothing at the drifted packets).
+- **One baseline route (items 3, 12)**: `BaselineProbe`, `EntityCensusProbe`, `CorpusPlayerGestureTests`,
+  `LockerParentProbe` (both walks), `MedigunPlacementProbe`, `PropAnimationProbe` and the production `DemoTraceWriter`
+  now walk `DemoStringTables.MessagesOf` and call `BaselineBuilder.Route` (the two probes also apply with
+  `inFullPacket`); `CorpusSceneTests`, `BoneMergeDetectionDiagnostic` and `CorpusRenderModeDiagnostic`, which loaded no
+  baselines at all, call the new `EntityWalk.Apply` (tools/Tf2DemoSalvage.Probe: route, `net_Tick`, demo tick, full-packet
+  releases). agent-lsp references to `BaselineBuilder.Apply`/`Replace` after a server restart: `Route` itself and the
+  builder's unit tests only.
+- **Control for "0 without a buffer" (item 4)**: `reentry-fields --skip-block` on `pub-pov-clean`: 81 full restatements,
+  954 new, 2,185 re-entries without a buffer, `CTFBonesaw` ABSENT, 68 of 363 baselines — beside the real route's 0, 0, 0
+  (1,381, 4,398, 23,661 `Enter`s; 107 of 363). "Held" is now `EntityDecoder.LacksBuffer`, production's choice (the
+  snapshot's slot for the class, else the class baseline). The four B880 fields: stated on every re-entry (13,650,
+  13,880, 4,410, 17,386).
+- **A full packet's omission is a destroy (item 5)**: `EntityStateTable.WithFullPacketReleases` (B877 half 1). 115
+  releases on `pub-pov-clean`, *measured*; 672 drawn places of 11 entities the viewer drew there are gone.
+  `WithFullPacketReleases_AnEntityTheFullPacketOmits_ReEntersAsANewObject`, `…_ADeltaPacket_IsTheListItself`.
+- **New-object time (item 6)**: `operator new` zeroes (`:3835-3842`); of new objects whose class declares the field,
+  *measured on `pub-pov-clean`*, `m_flAnimTime` is omitted by 2,439 of 2,909 (stated by 470, the control) and
+  `m_flSimulationTime` by 0 of 3,214. A null time now stands for the zeroed 0: the simulation stamp falls back to the
+  packet tick (`curtime`, `:5983`), an unchanged null never latches either clock. `ModelResetConformanceTests`' fixture
+  sent no anim time and leaned on the old fallback to blend; it now states one per update, as a server-animated prop does.
+- **Client-side animation (item 7, the cavecrew reviewer)**: `FrameAdvance` (`c_baseanimating.cpp:5525`) and
+  `StudioFrameAdvance` (`:5353`, server-animated only, called by the predicted player, a client-made bird and shared
+  projectile code) write `m_flAnimTime` locally; `UpdateClientSideAnimation` (`:5134-5146`) latches every frame at it.
+  So a client-side-animated entity's clock is the client's: its animation latch stays on the packet tick
+  (`track.ClientSideAnimated`), whatever networked time it holds; the per-frame latch is B876's (recorded there). A
+  server-animated entity's networked time is what `PostDataUpdate` compares, unaffected by either write.
+- **B273's histogram (item 8, Haiku)**: counts a time only on the update that wrote it (`SimulationTimeWritten`); a kept
+  time's distance from later packets grows without bound and had saturated the ±8 clamp. Not separately tested (a build
+  diagnostic, asserted nowhere).
+- **A cut baseline (item 10)**: `CL_CopyNewEntity` discards `RecvTable_Decode`'s result for the baseline (*read*,
+  `FUN_180088f40`); inside, fewer than seven bits left ends the list, and a read past the end is `bf_read`'s 0
+  (`bitbuf.h:766-773`). `BitReader(data, zeroPastEnd: true)` reads that way and `EntityDecoder.Baseline` uses it; a cut
+  entry no longer throws out of `DemoTimeline.Build`. `Baseline_ATruncatedEntry_DecodesWhatItHoldsAndZeroesTheCutRead`
+  (review 8's `…ThrowsRatherThanAPartialBuffer`, wrong).
+- **A baseline-less `Enter` (item 12)**: the engine's `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )`; the
+  viewer refuses the entity (`IEntityBaselines.LacksBuffer`, `EntityStateTable.EntersRefused`, logged through
+  `DecodeLog.Lost`) when the recording created the table. `Apply_AnEnterWithNoBuffer_IsRefusedAndCounted`.
+- **The specimen test (item 11)**: its docstring now says it pins the route; no real-bytes keep case was found.
+- **Texts (item 13)**: the deleted test names and the 7,053 count above annotated; B877 halves 1 and 2; B245's kept block
+  (measured under the forget rule); finding 09; the memory file (both copies); `NoInterpolationFrameConformanceTests`' no-
+  baseline case labelled a fixture's. **Not done**: `SyntheticProp`'s pose-less restatement still states `m_nModelIndex
+  0`. No TF2 server path found that networks a tracked prop's model index back to 0 (`baseentity.cpp:404` is the
+  constructor, `h_cycler.cpp:315` an HL2 cycler) — so the seven no-pose cases may test an unreachable path (D180); that is
+  a call for the lead, not a fixture swap.
+
+Sabotages, each an exact inverse edit, four classes run together (45 tests): the simulation time decoded whether written
+or not (`EntityState.NoteTickEncodedTimes`, review 8's `:1096` guard) reddened 3 (both simulation twins, the timeline
+test); the stamp recomputed every packet reddened 2 (the drifting clock, the timeline test); `Forget` keeping the stamps
+reddened 2 (the simulation re-entry twin, the `Forget` test); no full-packet release reddened its test; the refusal
+skipped reddened its test; the track comparing the stamp instead of the time reddened `Add_AStampThatMovesWithoutItsTime_TakesNoLatch`;
+the baseline read without `zeroPastEnd` reddened the truncation test. `CorpusPlayerGestureTests` unchanged by the route
+(z1800: 1,981 reload gestures, 26 air-walking, 26 of 2,002 independent; 2,896 landings; 14,091 queued voice frames;
+loser 6,513 — identical at review 8). Phase-1 gate (`TF2DEMOSALVAGE_GCOR_ONLY=1`): core 3,498, cli 75, logging 37, fonts
+6, animation 5,455, scene 5,449, audio 672, presentation 2,338, content 2,187, corpus 282, rendering 1,832, viewer 231
+executed, 0 failed (Core 3,458 passed, 40 skipped; Corpus 156 passed, 96 skipped of 252 by its console); the lcor
+specimens (`ReentryWeaponStateCorpusTests`, `KeptSimulationTimeCorpusTests`) 4 of 4. Build 0 warnings. *Not verified by
+looking.*
+
 ## B896 — this reader lacks class baselines the engine must hold, so some re-entries decode from a partial buffer (2026-11-27) — CLOSED, NOT A DEFECT (B880 review 8)
 
 **Closed 2026-11-27 on `fix/b880-r8`: the premise was an instrument bug, and the fallback it justified is deleted.**
@@ -47924,7 +48044,8 @@ they forget and `m_iState` reads its default, as B245 measured; kept, the last-s
 (review 8):** through the timeline's route every one of its re-entries states `m_iState` from its baseline — 1, carried
 — so keeping draws it holstered, and `ReentryWeaponStateCorpusTests` asserts it at 8317 and 10901. Tested by
 `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld` (four field kinds, held and
-not) and `NoInterpolationFrameConformanceTests`. *Not verified by looking.*
+not; review 8 renamed it `…_KeepsItOnTheSameObject`, the control a new serial) and `NoInterpolationFrameConformanceTests`.
+*Not verified by looking.*
 
 The original entry:
 
@@ -47996,13 +48117,21 @@ the client destroys every entity and recreates them (`IClientNetworkable::SetDes
 `iclientnetworkable.h:99-101` — the header's comment; the engine side, `CL_ProcessPacketEntities`, is closed and *not
 read*). Two halves survive where the engine's recreation would not:
 
-1. **An entity the full packet omits stays.** `EntityDecoder.Decode` reads no removals on a non-delta packet
+1. ~~**An entity the full packet omits stays.** `EntityDecoder.Decode` reads no removals on a non-delta packet
    (`EntityDecoder.cs:335`), so its table entry and its track both continue. Scenario: a full packet mid-recording
-   that omits an entity drawn before it — the viewer keeps drawing it.
-2. **A restated entity keeps its TRACK's memory.** Its property bag is rebuilt as a recreation's: every `Enter` runs
-   `EntityState.Forget()` (clears the properties and econ) and applies the baseline first (`EntityStateTable.cs`,
-   `Forget`); what `Forget` keeps — the sequence, a cached wearable key, the tick-encoded time fields that every apply
-   recomputes — does not change that (review 5, Sonnet). B871 resets its interpolation histories. But the same-serial
+   that omits an entity drawn before it — the viewer keeps drawing it.~~ **Fixed in B880 review 9**: it is B880's
+   re-entry rule (kept, it re-entered as a reused object). `EntityStateTable.WithFullPacketReleases` precedes a full
+   packet's list with a `Delete` for every held entity it omits, applied through the ordinary path (table, dormancy,
+   tracks), so its next same-serial `Enter` is a new object;
+   `ReentryPreservesStateTests.WithFullPacketReleases_AnEntityTheFullPacketOmits_ReEntersAsANewObject`. The order —
+   all destroyed before any recreated — is the header's, *read*; `CL_ProcessPacketEntities` itself is *not
+   disassembled*.
+2. **A restated entity keeps its TRACK's memory.** Its property bag is rebuilt as a recreation's: a full packet's
+   `Enter` is `JustCreated` and runs `EntityState.Forget()` (clears the properties, econ, both tick-encoded times and
+   their stamps — B880 reviews 7-9; a delta packet's same-serial `Enter` runs none) and applies the baseline first
+   (`EntityStateTable.cs`); what `Forget` keeps — the sequence counter and a cached wearable key — does not change that
+   (review 5, Sonnet; its "tick-encoded time fields that every apply recomputes" was wrong after B880 review 8, which
+   decodes only a written time, and `Forget` clears them). B871 resets its interpolation histories. But the same-serial
    track continues, with `LastSequenceParity`, `LastFrameReset`, `AnimationStartSeconds` and `ChamberWasSettled` from
    before the packet — ~~and the entity's `OldNoInterpolationParity` is copied before `Forget` (B880 review 4), so the
    interpolation parity too compares against the held value~~ (fixed in B880 review 7: a full packet's same-serial
@@ -48042,6 +48171,12 @@ or a fading layer steps at the snapshot rate where the engine's slides. B285 and
 interpolate. Each needs its own history (and `ResetLatched`, B871, then resets it too), bracketed on the animation time,
 with `CheckForLayerChanges`' guard for the layers (`c_baseanimatingoverlay.cpp`). Fix shape: conformance tests of a
 sweeping controller and a layer weight blending between two updates, then the histories. *Not fixed*.
+
+**Overlap with B880 review 9, recorded there**: a client-side-animated entity's animation clock is the client's —
+`UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame at `GetAnimTime()` and `FrameAdvance` then sets
+`m_flAnimTime = curtime` (`c_baseanimating.cpp:5134-5146`, `:5525`). B880 review 9 keeps such an entity's animation
+latch on the packet tick (`DemoTimeline.RecordProp`, `track.ClientSideAnimated`) rather than any networked time it may
+hold; the per-FRAME latch the engine runs is this entry's, when the animation histories are built.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

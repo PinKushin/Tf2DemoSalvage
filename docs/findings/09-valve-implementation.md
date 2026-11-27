@@ -423,6 +423,33 @@ it an absent entry would have meant "all defaults" and a very different fix.
 The class id as the entry's TEXT confirms `BaselineBuilder`'s rule from the other side: the engine
 writes `snprintf( name, 64, "%d", classId )` and looks it up by that name.
 
+**Three more things `CL_CopyNewEntity` says, read 2026-11-27 for B880 review 9** (installed engine.dll x64, PE stamp
+`0x6AC41507` read at `0x180000140`, Ghidra project `tf2enginex64-1007`; `FUN_180088f40`), each against a reading this
+project had:
+
+- **The buffer it decodes FROM is not checked.** It calls `RecvTable_Decode` (`FUN_18018b740`) on the chosen baseline
+  and discards the result, then decodes the wire. `RecvTable_Decode` reads the continuation flag and the index's six bits
+  as one seven-bit read and ends the list when fewer than seven bits remain; a property read that runs past the end is
+  `bf_read`'s 0 with the cursor at the end (`bitbuf.h:766-773`). So a cut baseline is decoded as far as it goes, and the
+  property it was cut in reads as 0 — no error, no abandoned entity. Review 8 had read the overflow return and concluded
+  "a failed decode stops the entity"; the caller says otherwise, and `EntityDecoder.Baseline` now reads a baseline with a
+  `bf_read`-faithful reader rather than throwing out of the whole timeline build.
+- **A missing buffer is fatal** — `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` followed by a trap, after
+  the per-entity slot (delta packet, class matching) was not there. The viewer cannot crash the way the game does, so
+  `EntityStateTable.Apply` refuses that entity, counts it and logs it; on every recording read it has never fired.
+- **The changed-tests compare the TIMES, and the change stamp is the time itself.** `PostDataUpdate`
+  (`c_baseentity.cpp:2570-2590`) latches on `m_flAnimTime != m_flOldAnimTime` and on origin, angles or
+  `m_flSimulationTime` changing, and `OnLatchInterpolatedVariables` stamps the history with `GetLastChangeTime`
+  (`:5964-5991`): the animation time as it is, the simulation time unless it is 0, then `curtime`. A time an update
+  omits is kept as decoded (review 8), and since a server encodes an old time as 0 and never resends it
+  (`SendProxy_SimulationTime`, `baseentity.cpp:132-146`), the kept time can be far behind. This project places a time on
+  the demo's clock, so the place has to be fixed at the write: recomputed per packet as `demoTick - (serverTick - time)`
+  it moved whenever the two clocks drifted — a POV packet is stamped on arrival (finding 106) — and on
+  `tf2-2026-pub-pov-clean` 147,391 updates latched with nothing moved and the time unchanged, *measured* (the r8 code
+  instrumented in a scratch copy, through production's `ScenePropTrack.Add`). A client-side-animated entity's anim time
+  is the client's own (`UpdateClientSideAnimation` latches every frame at `GetAnimTime()`, then `FrameAdvance` sets it
+  to `curtime`, `c_baseanimating.cpp:5134-5146`, `:5525`), so for those the networked one is never the clock.
+
 ## A virtual's overrides are where the behaviour is — and some of them are dead
 
 **Reading an engine function to its closing brace can tell you nothing about what the game does.**
