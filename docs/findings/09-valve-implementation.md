@@ -391,19 +391,28 @@ itself.**
    `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`, `GetClassBaseline` `FUN_1800696d0`): the same structure, and no
    zeroing pass anywhere on the path. And they do omit fields, *measured*: 94 of `z1800`'s 109 class baselines leave a
    property unstated — the ones a send proxy withholds, `m_flCycle` and `m_flAnimTime` on a client-side-animated entity,
-   `m_PredictableID` — so a re-entry keeps those at whatever the client object holds. **The wrong turn, kept:** B245
-   read the bonesaw's re-entries keeping `m_iState` ACTIVE as proof that an `Enter` forgets. It was this reader's
-   buffer that was missing (B896): no `instancebaseline` entry for `CTFBonesaw` reaches it, while the engine — which
-   errors fatally without one — must have held a buffer that restated the state. Where a buffer is held, every weapon
-   re-entry states `m_iState`.
+   `m_PredictableID` — so a re-entry keeps those at whatever the client object holds. **The wrong turn, kept — twice:**
+   B245 read the bonesaw's re-entries keeping `m_iState` ACTIVE as proof that an `Enter` forgets. Review 7 then blamed
+   a missing buffer (B896): the `reentry-fields` probe found no `instancebaseline` entry for `CTFBonesaw`, and the
+   reader was taught to forget wherever it "lacked" one. **Review 8 found the probe was the thing missing it**: it
+   walked packets and signons and skipped the `dem_stringtables` block, where a recording begun mid-match carries most
+   of its baselines (B452) — and which the timeline had read all along. Through the timeline's route, *measured*, the
+   recording holds 107 of 363 class baselines, `CTFBonesaw`'s among them, no `Enter` lacks one, and the bonesaw's
+   baseline states `m_iState 1` (carried) on 17 of its 22 re-entries (the wire states it on 4, a baseline 2 on 1). So
+   the engine keeps the object and the baseline holsters the weapon; nothing forgets. Each wrong turn had a plausible
+   mechanism and a measurement to match. The tell both times was the same: an instrument that did not run the
+   production route, believed for an absence without a control — asked for `CTFPlayer`'s baseline, which B452 had
+   already proved lives only in the block, the review-7 probe would have come back empty too.
 2. **The per-entity baseline is preferred, and it is checked against the class.** That is
    `EntityBaselineSlots.For(slot, entityIndex, classId, isDelta)` line for line — including the
    delta condition, which exists because a full snapshot is the server saying "forget what you had".
 3. **The class baseline is a FALLBACK, and missing one is fatal only on that path.** So a class with
    no `instancebaseline` entry is not a contradiction: its entities can enter for ever, provided the
-   snapshot is a delta and the per-entity slot holds them. Measured on `tf2-2026-pub-pov-clean`,
+   snapshot is a delta and the per-entity slot holds them. ~~Measured on `tf2-2026-pub-pov-clean`,
    which the game plays: 363 classes, 68 with a class baseline, and `CWeaponMedigun` and
-   `CTFBonesaw` among the ones without.
+   `CTFBonesaw` among the ones without.~~ **Wrong (B880 review 8):** that count skipped the
+   `dem_stringtables` block; with it, 107 of 363 at the end, `CTFBonesaw`'s among them, and no
+   `Enter` on the recording decodes without one — so the "not a contradiction" case is not met there.
 
 `GetClassBaseline` itself is `GetDynamicBaseline` in the binary. It formats the class id as a
 decimal string, looks that up in the `instancebaseline` table, and on a miss dumps every entry to

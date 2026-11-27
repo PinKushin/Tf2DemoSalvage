@@ -19405,8 +19405,12 @@ up in full in `docs/findings/09-valve-implementation.md`; the operative part is 
 `CL_CopyNewEntity` picks a buffer to decode FROM ~~and never uses what the client is holding~~ — **corrected by B880
 review 7** (the installed engine.dll, PE stamp `0x6AC41507`, `FUN_180088f40`): it decodes that buffer INTO the object
 the client is holding when the serial matches, writing only the fields the buffer names, so a field the buffer omits
-keeps its held value. Change 1 below is therefore right only for a new object and for a buffer this reader does not
-hold (B895, B896); the bonesaw is the second case.
+keeps its held value. Change 1 below is therefore right only for a new object ~~and for a buffer this reader does not
+hold (B895, B896); the bonesaw is the second case~~ — **corrected again by B880 review 8**: there is no buffer this
+reader lacks (B896 was a probe that skipped the `dem_stringtables` block), and the bonesaw's baseline states `m_iState
+1` on its re-entries, so the engine's keep draws it holstered — what B245 measured, by the engine's route rather than a
+forget. Below, "68 of 363" and "`CTFBonesaw` has no baseline" are that probe's; through the timeline's route it is 107,
+`CTFBonesaw` among them.
 
 **Three changes, and the third is the one that is easy to miss:**
 
@@ -47719,17 +47723,21 @@ build 0 warnings. *Not verified by looking.*
   property index, decodes that property into the object, and loops to the end marker; its fifth argument only gates a
   statistics call. **No zeroing pass** exists on the path, so a field neither buffer names keeps the object's value —
   and real baselines omit fields (B895: 94 of `z1800`'s 109 class baselines). **The bonesaw**: the engine's buffer
-  restated `m_iState`, so TF2 did not draw it stale (*interpolated* from the measurement below: wherever this reader
+  restated `m_iState`, so TF2 did not draw it stale ~~(*interpolated* from the measurement below: wherever this reader
   holds the buffer, no re-entry omits it); this reader holds no buffer for it (B896), and keeping the held ACTIVE is
-  what drew two weapons. **One rule** (B895, fixed here): a same-serial `Enter` in a delta packet keeps every property;
-  a new object, a full packet's restatement and a re-entry from a buffer this reader lacks start empty
-  (`IEntityBaselines.HoldsTheBaselineOf`; a slot carries whether it was merged from a held buffer). Review 6's parity
-  carry (`_parityHeldAcrossEnter`) is deleted, the rule covering it.
+  what drew two weapons~~ — **corrected in review 8**: this reader holds that buffer too (the probe skipped the
+  `dem_stringtables` block; B896 closed), and it states `m_iState` on every re-entry, *measured*. **One rule** (B895,
+  fixed here): a same-serial `Enter` in a delta packet keeps every property; a new object ~~, a full packet's
+  restatement and a re-entry from a buffer this reader lacks start empty (`IEntityBaselines.HoldsTheBaselineOf`; a slot
+  carries whether it was merged from a held buffer)~~ and a full packet's restatement start empty (review 8 deleted the
+  lacked-buffer case, dead in production). Review 6's parity carry (`_parityHeldAcrossEnter`) is deleted, the rule
+  covering it.
 - **B880's own fields under that rule** (*measured*, `reentry-fields`, re-entries that state a field by neither
   buffer, split by whether the buffer is held): `m_nNewSequenceParity`, `m_nSequence`, `m_ubInterpolationFrame` and
   `m_iState` — **0 from a held buffer** on `z1800` (of 118, 238, 96, 8 declaring re-entries), on
-  `demostf-cp_gullywash_f9` (443, 473, 443, 2) and on `tf2-2026-pub-pov-clean` (13,670, 13,899, 17,420, 4,413). Every
-  omission there (5,152, 3,825, 5,428, 1,480) is from a buffer this reader lacks, which forgets as before. So no
+  `demostf-cp_gullywash_f9` (443, 473, 443, 2) and on `tf2-2026-pub-pov-clean` (13,670, 13,899, 17,420, 4,413). ~~Every
+  omission there (5,152, 3,825, 5,428, 1,480) is from a buffer this reader lacks, which forgets as before.~~ (Review 8,
+  through the timeline's route: those omissions were the probe's — 0 on every field of the four.) So no
   re-entry is drawn differently through these fields. **What does change**: fields a held buffer omits are now kept —
   on `z1800` `m_PredictableID`, `m_bIsPlayerSimulated` (96), `m_flAnimTime` and `m_flCycle` (88). Every cycle-keeping
   re-entry is client-side animated and holds a cycle of 0, the value forgetting gave (`z1800` 88 of 88, `gullywash` 441
@@ -47752,7 +47760,10 @@ build 0 warnings. *Not verified by looking.*
   viewmodel; its object holds the zeroed 0 and `PreDataUpdate` copies 0 over 0, so `C_BaseViewModel::AddEntity`'s
   `ResetLatched` (`c_baseviewmodel.cpp:498-505`) never fires from the wire, and `ViewmodelScene.PoseFor`'s constant false
   is the engine's answer. No viewmodel file calls `IncrementInterpolationFrame`, `Teleport` or adds `EF_NOINTERP`; a path
-  through player or weapon code is *not traced* (and could not reach the wire anyway).
+  through player or weapon code is *not traced* ~~(and could not reach the wire anyway)~~ — **wrong (review 8,
+  Sonnet)**: `m_fEffects` IS on the viewmodel's wire (`baseviewmodel_shared.cpp:565`), so `EF_NOINTERP` can arrive. The
+  conclusion survives: `IsNoInterpolationFrame()` compares only the parity (`c_baseentity.h:2164-2167`), and the only
+  client read of `EF_NOINTERP` in `c_baseentity.cpp` is `GetToolRecordingState` (`:6215-6225`), a tool recording's.
 - Texts: `EntityState.Forget`'s and `HeldNoInterpolationParity`'s remarks, `EntityStateTable`'s "anything the baseline
   and the update both omit is at its default", B245's "never uses what the client is holding", B871's "`CL_CopyNewEntity`
   is closed", B877, findings 09, and the `z1800` stepped walk's remarks (it holds the flag on a real recording, not the
@@ -47767,7 +47778,110 @@ reddened the decoder test's no-baseline case alone; the runs keyed by the old ar
 Core 3445 passed of 3485 (40 skipped), Scene 5449, Presentation 2338, Corpus (gcor) 155 passed of 248 (93 skipped), 0
 failed; build 0 warnings. *Not verified by looking.*
 
-## B896 — this reader lacks class baselines the engine must hold, so some re-entries decode from a partial buffer (2026-11-27) — OPEN
+**Review 8** (Fable, Sonnet, the cavecrew reviewer, Codex; branch `fix/b880-r8`, from `1a074aa16`; `fix/b880-r7` was
+checked out in another worktree). Ghidra project `tf2enginex64-1007` opened by hand and its `engine.dll` PE stamp read at
+`0x180000140`: `0x6AC41507`, the installed build (the shared server had been left on `tf2enginex64`, `0x6A0CF620`).
+`RecvTable_Decode` (`FUN_18018b740`) re-read there: it reads a property index, decodes that one property through its
+decoder table, and returns at an index above `0xfff`; no zeroing.
+
+- **The probe did not read what production reads (Fable, Sonnet).** `reentry-fields` walked `Packet` and `Signon` and
+  skipped `dem_stringtables`, which the timeline walks (B452); `NoInterpolationFrameCorpusTests`' oracle did the same.
+  The route is now ONE: `DemoStringTables.MessagesOf` (the messages the timeline walks for a command) and
+  `BaselineBuilder.Route` (the `instancebaseline` create/update), called by `DemoTimeline`, the probe and the oracle.
+  Re-measured, *measured*, controls first — `CTFBonesaw` and `CTFPlayer` baselines: held on `tf2-2026-pub-pov-clean`
+  (class 190, 256 properties; class 247, 882) and on `z1800` (189, 254; 246, 738). Class baselines at the end: 107 of
+  363 (`pub-pov-clean`; review 7's 68 was the probe's), 109 of 362 (`z1800`). `Enter`s without a class baseline: **0**
+  of 29,440 (`pub-pov-clean`: 23,703 re-entries, 4,338 new, 1,399 full restatements) and 0 of 9,723 (`z1800`: 118 and
+  9,605); "with no baseline" now uses `EntityDecoder.Baseline`, which keeps an empty baseline (a buffer) apart from a
+  missing one, where the merge's reference test conflated them. `m_nNewSequenceParity`, `m_nSequence`, `m_iState`,
+  `m_ubInterpolationFrame` stated by neither buffer: 0 on every re-entry of both (denominators: 118, 238, 8, 96 on
+  `z1800`; 13,670, 13,899, 4,413, 17,420 on `pub-pov-clean`). The TOP list, split by class baseline present / absent:
+  `z1800` `m_PredictableID` 96/0, `m_bIsPlayerSimulated` 96/0, `m_flAnimTime` 88/0, `m_flCycle` 88/0; `pub-pov-clean`
+  17,856/0, 17,856/0, `m_flCycle` 10,740/0, `m_flAnimTime` 10,334/0, `m_nActiveWpnClip` 843/0. Re-entries keeping
+  `m_flCycle`: 88 on `z1800` (88 with a track pose, 0 without, 0 nonzero, 88 client-side), 10,740 on `pub-pov-clean`
+  (10,739 with a pose, 1 without, 0 nonzero, 10,739 client-side) — and the **positive control** the "0 nonzero" lacked:
+  recorded keyframes over every track with a nonzero `Pose.Cycle`, 2,644 of 194,115 on `pub-pov-clean` (the instrument
+  sees a cycle). A first control, the same track's `At` 66 ticks on, read 0 too and was dropped as blind: `At` does not
+  advance a client-side cycle. `demostf-cp_gullywash_f9`: 87 of 363 class baselines, `CTFBonesaw` and `CTFPlayer`
+  held; 0 of 12,867 `Enter`s (443 re-entries, 12,424 new) without one; the four fields stated on every re-entry (443,
+  473, 2, 443); TOP 443/0, 443/0, `m_flAnimTime` 441/0, `m_flCycle` 441/0; 441 keeping the cycle, all posed, 0 nonzero,
+  all client-side; control 1,146 of 634,281 keyframes nonzero. The `z1800` run predates the keyframe control.
+- **B896 closed and its fallback deleted (all four).** With every buffer held, `!HoldsTheBaselineOf` never fired in
+  production (D180): `IEntityBaselines.HoldsTheBaselineOf`, `EntityDecoder.HoldsTheBaselineOf`, `Stored.Known` and the
+  forget are gone, and a same-serial `Enter` in a delta packet keeps what it does not restate, from any buffer. Converted
+  to the engine's rule: `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnTheSameObject` (control: a new
+  serial), `NoInterpolationFrameConformanceTests.IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBuffersValueOrKeepsTheHeld`
+  (no baseline: kept, 1 to 1, no frame), `SyntheticProp`'s restatement (now a kept re-entry naming model index 0 — no
+  model, so `RecordProp` records no pose — where it relied on the forget to lose the origin; the seven no-pose cases
+  pass on it unchanged), `SyntheticWeapon.DemoOfPvsCycle` (now carries the class baseline the real bonesaw has,
+  `m_iState 1`) and `WeaponStateOverTimeTests`' re-entry case (expects 1, carried). The cavecrew's `Known` cases, now
+  that no flag exists: `CheckpointLayeringTests.EffectiveProperties_AClassBaselineReplacedByAnUpdate_IsTheBufferOfTheNextEnter`
+  and `Baseline_ATruncatedEntry_ThrowsRatherThanAPartialBuffer` (no partly decoded buffer exists to keep from).
+- **No spurious frame on a forgetting path (cavecrew)**: the only forget left is a new object's, whose old parity is
+  null (B346), so `Old` is what the entity holds. The four field cases assert `IsNoInterpolationFrame()` false on the
+  kept re-entry and on a new serial.
+- **Kept tick-encoded times (Fable, Sonnet).** `NoteTickEncodedTimes` re-decoded the RETAINED raw offset of
+  `m_flAnimTime`/`m_flSimulationTime` against every packet; the engine decodes only a property its buffer names
+  (`RecvProxy_SimulationTime`, `c_baseentity.cpp:344`, runs inside `RecvTable_Decode`), so an unwritten time keeps its
+  absolute value. Now only a time this update wrote is decoded; `SimulationBaseTick` is still every update's server
+  tick (what `appliedAt` subtracts from); `Forget` clears both times. *Measured on `z1800`* through production
+  (`latch-clocks` probe, `ScenePropTrack.AppliedAt`/`AnimationAppliedAt`, before = `1a074aa16`): of 144,162 prop
+  keyframes, **87,233 change `appliedAt`** (271 entities) and 13,502 `animationAppliedAt`, every one by at least 100
+  ticks (mean 14,556, max 52,600) — a time older than the network base encodes as 0 (`SendProxy_SimulationTime`) and is
+  never resent, and the re-decode had dragged it up to each new base. The consequence downstream is fewer simulation
+  latches (`ScenePropTrack.Add` latches on a changed `appliedAt`), as the engine latches only when the time changes.
+  Tested by `SimulationTimeConformanceTests.NoteTickEncodedTimes_ADeltaOmittingTheTimeAcrossABaseChange_KeepsTheDecodedTime`
+  and `Apply_AReEntryWhoseBuffersOmitTheAnimTime_KeepsTheDecodedTime` (kept on a re-entry; none on a new serial or a full
+  packet's restatement). *Not verified by looking.*
+- **`Interp_RestoreToLastNetworked` (cavecrew)**: `PreDataUpdate` (`c_baseentity.cpp:2149-2200`) restores a kept
+  object's interpolated variables to their last networked values before the decode (`:2164-2167`). This table never
+  writes a blended value into an entity (interpolation is on the tracks), so it already holds the networked values; the
+  old-parity copy runs before `Forget`, as `:2198` runs before the decode. Recorded at `EntityStateTable.Apply`.
+- **The specimen asserted** (`ReentryWeaponStateCorpusTests`, lcor): entity 1138's pose recorded at its re-entry holds
+  `WeaponState` 1 and `Hidden` at 8317 and 10901 (its baseline's; a holstered weapon is `EF_NODRAW`, so no frame draws
+  it and `PropsAt` cannot be the instrument — a first version through `PropsAt` found no prop within a second), and 2,
+  drawn, at 21687 (the wire's, the control). The probe trace: 22 re-entries, `m_iState` from its
+  baseline 1 on 17, the wire 2 on 2, the wire 1 on 2, a baseline 2 on 1, by neither on 0.
+- Texts: B896 (closed), B895 (re-checked), review 7's paragraphs (struck in place), B245, `EntityStateTable`'s
+  re-entry comment, `EntityState.Forget`/`HeldNoInterpolationParity`/`SimulationBaseTick`, findings 09 ("the wrong turn,
+  kept — twice", and its 68-of-363 line), the memory file (both copies), `WeaponStateOverTimeTests`, `EntityStateTableTests`,
+  `CheckpointLayeringTests`, and the viewmodel line above (`m_fEffects` is on its wire; the conclusion stands).
+
+Sabotages, each an exact inverse edit, the touched classes run together (65 tests): forgetting on every `Enter`
+reddened 8 (the four field kinds, the parity re-entry test, the full-packet test, the anim-time re-entry test, the
+weapon re-entry test); the anim time decoded whether written or not reddened both tick-time tests; `Forget` not clearing
+the times reddened the anim-time re-entry test (its full-packet case — a first version without that case stayed green,
+since a new serial is a new object, not a `Forget`); the timeline not routing the block's baselines reddened
+`ModelPaths_AModelOnlyTheBlocksClassBaselineStates_IncludesIt` alone (its class of three); the block not walked at all
+reddened the three older block tests in a full Core run (precache, roster twice; 3 of 3487) and, run again with the new
+test, it beside the precache one; an `Enter` applied without its buffer (the wire alone, kept onto the object) reddened
+`ReentryWeaponStateCorpusTests` at 8317 and 10901 and left 21687, the wire's control, green. Core 3448 passed of 3488 (40 skipped), Scene 5449, Presentation 2338, Corpus (gcor)
+155 passed of 251 (96 skipped), 0 failed; `NoInterpolationFrameCorpusTests` unchanged (850 toggling of 473,324 track
+updates; Delta 469,053/843, New 4,175/0, ReEntryWire 8/7, ReEntryBaseline 88/0, none held; 843 toggling player updates,
+857 flagged of 330,042 player frames; 40 flagged of 16,630,422 stepped prop frames); build 0 warnings. *Not verified by
+looking.*
+
+## B896 — this reader lacks class baselines the engine must hold, so some re-entries decode from a partial buffer (2026-11-27) — CLOSED, NOT A DEFECT (B880 review 8)
+
+**Closed 2026-11-27 on `fix/b880-r8`: the premise was an instrument bug, and the fallback it justified is deleted.**
+The `reentry-fields` probe walked `Packet` and `Signon` commands only; the timeline has walked the `dem_stringtables`
+block as well since B452, and a recording begun mid-match carries most of its `instancebaseline` entries only there.
+Re-measured through the timeline's own route (`DemoStringTables.MessagesOf`, `BaselineBuilder.Route`, now shared by the
+timeline, the probe and `NoInterpolationFrameCorpusTests`' oracle), *measured*: `tf2-2026-pub-pov-clean` holds **107**
+class baselines of 363 classes at the end (review 7: 68), `CTFBonesaw` (class 190, 256 properties) and `CTFPlayer`
+(class 247, 882) among them — the control B452 requires — and **0** of its 29,440 `Enter`s (23,703 same-serial
+re-entries, 4,338 new objects, 1,399 full-packet restatements) find no class baseline (review 7: 2,185, 951 and 84).
+`z1800`: 109 of 362, 0 of 9,723. So production held every buffer all along; the `!HoldsTheBaselineOf` forget in
+`EntityStateTable.Apply` never fired on a real recording (D180), and B245's bonesaw states `m_iState` on every one of its
+22 re-entries (`reentry-fields … 1138 m_iState`): its baseline 1 on 17 (4294 through 21463, 8317 and 10901 among them),
+the wire 2 on two (21687, 21690), the wire 1 on two, a baseline 2 on one (24682) — none by neither. Deleted: `IEntityBaselines.HoldsTheBaselineOf`,
+`EntityDecoder.HoldsTheBaselineOf`, `EntityBaselineSlots.Stored.Known`. A same-serial `Enter` in a delta packet now
+keeps every property it does not restate, as the engine does, wherever its buffer came from. **What the engine does
+with a recording that genuinely lacks a class baseline**: `GetClassBaseline` (`FUN_1800696d0`, PE stamp `0x6AC41507`)
+ends in a fatal `Error`, so it cannot be played at all; no corpus recording is one (0 on all three measured), so there is
+no such demo to match, and the reader decodes such an `Enter` from its wire alone into whatever object it keeps.
+
+The original entry, whose numbers came from the probe that skipped the block:
 
 Found in B880 review 7, *measured* (`reentry-fields`). `GetClassBaseline` failing is a fatal `Error` in the installed
 engine.dll (`FUN_1800696d0`, PE stamp `0x6AC41507`: `GetDynamicBaseline: FindStringIndex(%s-%s) failed.`), so every
@@ -47783,6 +47897,15 @@ would have restated it, so `EntityStateTable` forgets it to the default instead 
 
 ## B895 — an `Enter` forgets every property, where the engine keeps the ones neither its baseline nor its wire states (2026-11-27) — FIXED (B880 review 7)
 
+**Re-checked 2026-11-27 (B880 review 8), through the timeline's own route**: the counts below hold on `z1800` (118
+re-entries, 96 leaving a field unstated; `m_PredictableID` and `m_bIsPlayerSimulated` 96, `m_flAnimTime` and
+`m_flCycle` 88, every one with the class baseline present). `tf2-2026-pub-pov-clean`: 23,703 re-entries, 17,856 leaving
+a field unstated (`m_PredictableID`, `m_bIsPlayerSimulated` 17,856; `m_flCycle` 10,740; `m_flAnimTime` 10,334;
+`m_nActiveWpnClip` 843), all with the class baseline present; `m_nNewSequenceParity`, `m_nSequence`, `m_iState` and
+`m_ubInterpolationFrame` stated on every re-entry of both. The exception this entry made for "a buffer this reader does
+not hold" is gone (B896: there is none), so the rule is the engine's alone — forget only for a new object and a full
+packet's restatement. And a kept tick-encoded time is no longer re-decoded against the re-entry's packet (B880 review 8).
+
 **Fixed 2026-11-27 on `fix/b880-r7`.** The installed engine.dll (x64, PE stamp `0x6AC41507`) read: `CL_CopyNewEntity`
 (`FUN_180088f40`) keeps a same-serial object (`PreDataUpdate` with `DATA_UPDATE_DATATABLE_CHANGED`) and decodes the
 chosen baseline then the wire into it — or their merge once, when the enter updates the stored baseline — with
@@ -47794,10 +47917,12 @@ flattened property unstated, and 96 of 118 re-entries leave one — `m_Predictab
 `m_nNewSequenceParity`, `m_ubInterpolationFrame` and `m_iState` are stated on every re-entry of both recordings (118,
 96 and 8 on `z1800`; 443, 443 and 2). So `Forget` was wrong for every field, and the rule is one:
 `EntityStateTable.Apply` keeps every property on a same-serial `Enter` in a delta packet, and forgets on a new object,
-on a full packet's restatement (recreated, B877), and where this reader does not hold the engine's buffer (B896). The
-interpolation parity's own carry (B880 review 6) is gone, since the rule covers it. B245's bonesaw re-checked: its
-re-entries on `tf2-2026-pub-pov-clean` find no held buffer (B896), so they forget and `m_iState` reads its default, as
-B245 measured; kept, the last-sent ACTIVE would return. Tested by
+on a full packet's restatement (recreated, B877), ~~and where this reader does not hold the engine's buffer (B896)~~
+(deleted in review 8: there is no such buffer). The interpolation parity's own carry (B880 review 6) is gone, since the
+rule covers it. ~~B245's bonesaw re-checked: its re-entries on `tf2-2026-pub-pov-clean` find no held buffer (B896), so
+they forget and `m_iState` reads its default, as B245 measured; kept, the last-sent ACTIVE would return.~~ **Wrong
+(review 8):** through the timeline's route every one of its re-entries states `m_iState` from its baseline — 1, carried
+— so keeping draws it holstered, and `ReentryWeaponStateCorpusTests` asserts it at 8317 and 10901. Tested by
 `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld` (four field kinds, held and
 not) and `NoInterpolationFrameConformanceTests`. *Not verified by looking.*
 
