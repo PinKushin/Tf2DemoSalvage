@@ -184,19 +184,46 @@ public sealed class AnimationReview3ConformanceTests
         trimmed.At(1000d)!.Value.PoseParameters[0].ShouldBe(untrimmed.At(1000d)!.Value.PoseParameters[0]);
     }
 
-    private static ScenePropTrack ArmedLongAgo()
+    /// <summary>
+    /// **A trim under the predicted schedule** (item 5(d), B860): the only schedule other than a track's own is the
+    /// predicted one, which `ScheduleFor` hands a weapon its class predicts, owned by the recorder, with `cl_predict` on —
+    /// the same three terms `PredictedFor` gives `SetPredictable`, so the weapon's cycle, pose parameters and controllers
+    /// are out of the var map (`RemoveBaseAnimatingInterpolatedVars`, <c>c_baseanimating.cpp:898-912</c>) and draw live,
+    /// whatever the trim kept. Armed at 500 with unchanged latches 600-609, 0.9 written without a time at 610; predicted
+    /// from 610. Trimmed at 1000 and sampled at 1000 under the predicted schedule, the weapon draws its live 0.9 trimmed
+    /// or not. The control is the combination the timeline never makes — the predicted schedule on a track still in the
+    /// var map — where the trimmed track's rescan settles on another frame and draws the 0.6 the untrimmed one does not.
+    /// </summary>
+    [TestCase(true, 0.9f, 0.9f)]
+    [TestCase(false, 0.9f, 0.6f)]
+    public void At_ATrimSampledUnderThePredictedSchedule_DrawsWhatTheUntrimmedTrackDraws(
+        bool predicted, float untrimmedDraws, float trimmedDraws)
+    {
+        InterpolationSchedule schedule = InterpolationSchedule.Predicted(Interval);
+        ScenePropTrack untrimmed = ArmedLongAgo(lastLatch: 609, predicted);
+        ScenePropTrack trimmed = ArmedLongAgo(lastLatch: 609, predicted);
+
+        trimmed.TrimBefore(1000);
+
+        float[] drawn = [untrimmed.At(1000d, schedule)!.Value.PoseParameters[0], trimmed.At(1000d, schedule)!.Value.PoseParameters[0]];
+
+        drawn.ShouldBe([untrimmedDraws, trimmedDraws]);
+    }
+
+    private static ScenePropTrack ArmedLongAgo(int lastLatch = 608, bool predicted = false)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
         track.Add(0, new ScenePose { PoseParameters = [0.2f] });
         track.Add(500, new ScenePose { X = 1f, PoseParameters = [0.6f] });
 
-        for (int tick = 600; tick <= 608; tick++)
+        for (int tick = 600; tick <= lastLatch; tick++)
         {
             track.Add(tick, new ScenePose { X = tick, PoseParameters = [0.6f] });
         }
 
-        track.Add(610, new ScenePose { X = 610f, PoseParameters = [0.9f] }, 610, 608, 608, PoseSent(0), predictable: false);
+        track.Add(610, new ScenePose { X = 610f, PoseParameters = [0.9f] }, 610, lastLatch, lastLatch, PoseSent(0), predictable: false);
+        track.SetPredictable(predicted);
 
         return track;
     }
