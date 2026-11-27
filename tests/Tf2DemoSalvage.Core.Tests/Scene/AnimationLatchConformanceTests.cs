@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// Engine read for each: `PostDataUpdate`'s latch (`c_baseentity.cpp:2570`, `:2579-2587`: one
 /// `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` under `!bPredictable &amp;&amp; !IsClientCreated()`), `NoteChanged`
-/// and the re-arm it returns (`interpolatedvar.h:633-639`, `c_baseentity.cpp:2828-2829`), `AddVar` (`:6406`, every entry
+/// and the re-arm it returns (`interpolatedvar.h:633-639`, `c_baseentity.cpp:2828-2829`), `AddVar` (`:6404`, every entry
 /// armed), `Interp_Interpolate` (`:861-893`), `Reset` (`interpolatedvar.h:740-751`, which arms nothing),
 /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:84-108`, which removes and re-adds every surviving watcher),
 /// and `PreDataUpdate`'s restore (`c_baseentity.cpp:2164-2167`, `interpolatedvar.h:682-686`).
@@ -176,7 +176,7 @@ public sealed class AnimationLatchConformanceTests
 
     /// <summary>
     /// **A resize re-arms every surviving element** (`ResizeAnimationLayerCallback`, `c_baseanimatingoverlay.cpp:84-108`;
-    /// `AddVar`'s `m_bNeedsToInterpolate = true`, `c_baseentity.cpp:6406`): element 0 has settled and draws 10's live 0.8.
+    /// `AddVar`'s `m_bNeedsToInterpolate = true`, `c_baseentity.cpp:6404`): element 0 has settled and draws 10's live 0.8.
     /// At 20 the vector grows to two, so element 0 interpolates again and its history — the reset's 0.4 — writes over the
     /// live value until the next update. The control is the same update without the resize, which stays live.
     /// </summary>

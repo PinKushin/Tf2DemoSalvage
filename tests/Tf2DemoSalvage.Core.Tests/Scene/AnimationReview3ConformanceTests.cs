@@ -166,6 +166,99 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
+    /// **A trim does not move the settle frame** (item 5, Fable, B438): 0.6 latched changed at 500 — the arming — then
+    /// unchanged latches every tick 600-608, then 0.9 written without a new time at 610. Untrimmed, the variable settled at
+    /// `500 + Delay` and 610's live 0.9 draws. A trim at 1000 keeps the arm (the last before the cut) but only eight
+    /// entries before it, 601-608; a rescan from 500 against those settles at `608 + Delay`, after 610, and drew 0.6. The
+    /// trimmed track must draw what the untrimmed one does.
+    /// </summary>
+    [Test]
+    public void At_AfterATrimPastAnOldArm_DrawsWhatTheUntrimmedTrackDraws()
+    {
+        ScenePropTrack untrimmed = ArmedLongAgo();
+        ScenePropTrack trimmed = ArmedLongAgo();
+
+        trimmed.TrimBefore(1000);
+
+        untrimmed.At(1000d)!.Value.PoseParameters[0].ShouldBe(0.9f);
+        trimmed.At(1000d)!.Value.PoseParameters[0].ShouldBe(untrimmed.At(1000d)!.Value.PoseParameters[0]);
+    }
+
+    private static ScenePropTrack ArmedLongAgo()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] });
+        track.Add(500, new ScenePose { X = 1f, PoseParameters = [0.6f] });
+
+        for (int tick = 600; tick <= 608; tick++)
+        {
+            track.Add(tick, new ScenePose { X = tick, PoseParameters = [0.6f] });
+        }
+
+        track.Add(610, new ScenePose { X = 610f, PoseParameters = [0.9f] }, 610, 608, 608, PoseSent(0), predictable: false);
+
+        return track;
+    }
+
+    /// <summary>
+    /// **A resize arms; only a listing interpolates** (item 7, Fable): element 0 settled, drawing 10's live 0.8. At 20 the
+    /// vector grows, re-arming it (`AddVar`, <c>c_baseentity.cpp:6404</c>). If the update also moves the entity, its
+    /// simulation latch lists it (<c>:2832-2835</c>) and the reset's 0.4 is interpolated again; if it neither moves nor
+    /// changes its simulation time, nothing lists it, `Interp_Interpolate` never runs, and the live 0.8 stays drawn.
+    /// </summary>
+    [TestCase(true, 0.4f)]
+    [TestCase(false, 0.8f)]
+    public void At_AResizeOfASettledLayer_InterpolatesOnlyIfTheEntityIsListed(bool moves, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3);
+
+        track.Add(0, Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, Layered(first) with { X = 1f }, 10, 10, null, weight, predictable: false);
+        track.Add(
+            20, Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = moves ? 2f : 1f },
+            moves ? 20 : 10, 20, null, weight, predictable: false);
+
+        track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A follower is never interpolated** (item 7): `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for a bone-merged
+    /// entity with a move parent before `Interp_Interpolate` (<c>c_baseentity.cpp:2845-2850</c>), so 0.6 latched at 10
+    /// draws at once. The same track unparented blends toward it for a delay.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void At_ABoneMergedFollower_DrawsItsLiveValue(bool follows)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/weapons/c_models/c_shotgun/c_shotgun.mdl");
+
+        if (follows)
+        {
+            track.BoneMerged = true;
+            track.AttachedTo = 1;
+        }
+
+        track.Stamp(0);
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), predictable: false);
+
+        float drawn = track.At(12d)!.Value.PoseParameters[0];
+
+        if (follows)
+        {
+            drawn.ShouldBe(0.6f);
+        }
+        else
+        {
+            drawn.ShouldBeLessThan(0.6f);
+        }
+    }
+
+    /// <summary>
     /// **The guard runs for whichever pair a frame brackets, after a delay rise too** (item 4, the cavecrew reviewer):
     /// sequence 3 @100 and 4 @104, the 4 arriving at 112 under a one-tick delay — every frame from its arrival aims past
     /// 104, so no frame before the rise brackets (100, 104). The delay rises to 14 at 113, so the frame at 114 aims at 100,

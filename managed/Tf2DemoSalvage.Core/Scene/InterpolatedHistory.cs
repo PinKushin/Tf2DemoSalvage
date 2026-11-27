@@ -1263,6 +1263,24 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
+    /// Restores a <see cref="SettleFrame{TState}"/> cursor a trim cleared, as the untrimmed history answered it (B876 review
+    /// 3, item 5): a variable armed before the cut and scanned from there would otherwise rescan entries the trim dropped.
+    /// </summary>
+    /// <param name="schedule">The schedule the cursor was computed under.</param>
+    /// <param name="first">The variable's first component.</param>
+    /// <param name="count">Its component count.</param>
+    /// <param name="changed">The arming tick the scan starts at.</param>
+    /// <param name="through">The last frame the scan asked.</param>
+    /// <param name="settled">The settle frame it found, or null.</param>
+    internal void PrimeSettle(InterpolationSchedule schedule, int first, int count, int changed, int through, int? settled)
+    {
+        lock (_memoLock)
+        {
+            (_memos ??= new Memos()).Settles[(schedule, first, count, changed)] = (through, settled);
+        }
+    }
+
+    /// <summary>
     /// The changetime of the oldest entry a client still held after pruning before a threshold (B860).
     /// </summary>
     /// <param name="threshold">The prune cut: an earlier frame's target less the extra history kept.</param>

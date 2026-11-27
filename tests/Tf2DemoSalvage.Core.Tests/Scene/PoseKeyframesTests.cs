@@ -130,7 +130,10 @@ public sealed class PoseKeyframesTests
         // cycle, pose parameters, bone controllers (B876) — of five int lists, each keeping 2 + HistoryTail (8) = 10 entries
         // = 200; 209 in 23 arrays, plus one empty array (an int list holding nothing, not traced to its field); and the
         // arming lists of the cycle, the pose parameters and the controllers (B876 review 2), one entry each — the creation,
-        // since the latches change nothing after it: 212 in 27. Untrimmed, each would be its 1,024-slot capacity.
-        created[typeof(int[])].ShouldBe((27L, 212L));
+        // since the latches change nothing after it: 212 in 27. And the interpolation-list arrivals (B876 review 3), every
+        // update a latch, kept from the last at or before the cut — 999 and 1000: 214 in 28; and the settle cursor each of the
+        // three armed variables carries across the trim (item 5), one dictionary entry whose buckets are a 3-slot int array:
+        // 223 in 31. Untrimmed, each would be its 1,024-slot capacity.
+        created[typeof(int[])].ShouldBe((31L, 223L));
     }
 }

@@ -1266,7 +1266,7 @@ public sealed class ScenePropTrack
     /// writing it (B876 reviews 1-2, including what review 1 filed as B886's widened half).
     /// </summary>
     /// <remarks>
-    /// **`m_bNeedsToInterpolate`** is set when the variable is added (`AddVar`, <c>c_baseentity.cpp:6406</c> — at
+    /// **`m_bNeedsToInterpolate`** is set when the variable is added (`AddVar`, <c>c_baseentity.cpp:6404</c> — at
     /// construction, and for a layer element again at every resize, `ResizeAnimationLayerCallback` removing and re-adding
     /// every surviving watcher, <c>c_baseanimatingoverlay.cpp:84-108</c>) and by a latch whose `NoteChanged` found the value
     /// changed (<c>c_baseentity.cpp:2828-2829</c>, the `memcmp` of <c>interpolatedvar.h:633-639</c>). `Reset` does not set
@@ -1289,6 +1289,12 @@ public sealed class ScenePropTrack
 
         /// <summary>The last live value noted, which a write equal to it need not store.</summary>
         private float[] _last = [];
+
+        /// <summary>
+        /// The arming a trim kept from before its cut, and when it was first interpolated — itself, a later listing, or not
+        /// by the cut (null) — as the untrimmed track answered under its own schedule (review 3, item 5).
+        /// </summary>
+        public (int Arm, int? Effective)? Carried { get; set; }
 
         /// <summary>Notes an `AddVar`: the variable interpolates again.</summary>
         /// <param name="at">The arrival.</param>
@@ -2616,7 +2622,7 @@ public sealed class ScenePropTrack
     /// never does at all. Until review 2 the cycle and the pose parameters latched on the packet tick instead (B876 review 2).
     ///
     /// **`animTimeChanged` is `m_flAnimTime != m_flOldAnimTime`** (<c>:2570</c>), the old saved in `PreDataUpdate`
-    /// (<c>:2185</c>), so it can change only when the update carried the time and its receive proxy ran (review 3, item 6):
+    /// (<c>:2188</c>), so it can change only when the update carried the time and its receive proxy ran (review 3, item 6):
     /// compared on the network's axis, where the demo-axis changetime drifts with the packet's offset. **A client-side-animated
     /// entity's client writes `m_flAnimTime = curtime` every frame it advances** (`StudioFrameAdvance`,
     /// <c>c_baseanimating.cpp:5353</c>, <c>:5525</c>), so a carried time differs from what the client holds: it latches on
@@ -2654,7 +2660,7 @@ public sealed class ScenePropTrack
         ReceiveLayers(pose.LayerElements, arrived, created, sent);
         ReceiveAnimation(pose, created, sent);
 
-        // **`AddVar` at construction arms every variable** (`c_baseentity.cpp:6406`), and `Reset` never does.
+        // **`AddVar` at construction arms every variable** (`c_baseentity.cpp:6404`), and `Reset` never does.
         if (created)
         {
             _controllerWrites.Armed(arrived);
@@ -2743,6 +2749,12 @@ public sealed class ScenePropTrack
             ];
 
             _simulation.Add(appliedAt, tick, values);
+
+            // The simulation latch lists the entity, under the same `!bPredictable` (`c_baseentity.cpp:2579-2591`, review 3).
+            if (!predictable)
+            {
+                List(arrived);
+            }
         }
 
         // **The animation latch: every `LATCH_ANIMATION_VAR` in one `OnLatchInterpolatedVariables` call** (B876 review 2):
@@ -2750,6 +2762,7 @@ public sealed class ScenePropTrack
         // does not latch leaves its live write, which draws once the variable has stopped interpolating (`LiveValue`).
         if (animationTimeChanged)
         {
+            List(arrived);
             LatchAnimation(animationAppliedAt, tick, arrived);
             LatchControllers(animationAppliedAt, tick, arrived);
             LatchLayers(animationAppliedAt, tick, arrived);
@@ -2888,6 +2901,10 @@ public sealed class ScenePropTrack
             return;
         }
 
+        // **What the kept arms answer, from the untrimmed track** (review 3, item 5, B438): an arm older than the entries
+        // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
+        List<SettleCarry> carries = CarriesAt(cut);
+
         int keep = Math.Max(_keyframes.Dropped, KeyframeAtOrBefore(cut) - 1);
         int before = _keyframes.Dropped;
         _keyframes.DropBefore(keep);
@@ -2928,6 +2945,14 @@ public sealed class ScenePropTrack
         }
 
         _removals.RemoveRange(0, removalsBefore);
+        _removals.TrimIfSparse();
+
+        // The listings from the last at or before the cut on: an arm before the cut asks only whether it was listed then.
+        int listingIndex = _listings.BinarySearch(cut);
+        int listingsBefore = listingIndex >= 0 ? listingIndex : Math.Max(0, ~listingIndex - 1);
+
+        _listings.RemoveRange(0, listingsBefore);
+        _listings.TrimIfSparse();
 
         // A layer watcher removed before the cut answers nothing from it on (B876). No lambda and no empty list per slot
         // (review 1): this runs before every checkpoint for every track.
@@ -2953,6 +2978,53 @@ public sealed class ScenePropTrack
 
         _collisions.DropBefore(cut);
         _facts.DropBefore(cut);
+
+        foreach (SettleCarry carry in carries)
+        {
+            carry.Writes.Carried = (carry.Arm, carry.Effective);
+
+            if (carry.Effective is { } from)
+            {
+                carry.History.PrimeSettle(Interpolation, carry.Variable.First, carry.Variable.Count, from, cut, carry.SettledAt);
+            }
+        }
+    }
+
+    /// <summary>One variable's kept arm and what it answered at a trim's cut (review 3, item 5).</summary>
+    private readonly record struct SettleCarry(
+        InterpolatedHistory History, LiveValue Writes, HistoryVariable Variable, int Arm, int? Effective, int? SettledAt);
+
+    /// <summary>For every animation variable armed by the cut: its arm, when it was first interpolated, and its settle frame.</summary>
+    private List<SettleCarry> CarriesAt(int cut)
+    {
+        List<SettleCarry> carries = [];
+
+        Collect(_animation, _cycleWrites, CycleVariable);
+        Collect(_poseParameters, _poseWrites, WholeVariable);
+        Collect(_controllers, _controllerWrites, WholeVariable);
+
+        foreach (List<LayerLife>? lives in _layerLives)
+        {
+            for (int index = 0; lives is not null && index < lives.Count; index++)
+            {
+                Collect(lives[index].History, lives[index].Writes, WholeVariable);
+            }
+        }
+
+        return carries;
+
+        void Collect(InterpolatedHistory history, LiveValue writes, HistoryVariable variable)
+        {
+            if (writes.ArmedBy(cut) is not { } armed)
+            {
+                return;
+            }
+
+            int? effective = EffectiveArm(writes, armed, cut, Interpolation);
+            int? settled = effective is { } from ? SettleFrame(history, from, cut, Interpolation, variable) : null;
+
+            carries.Add(new SettleCarry(history, writes, variable, armed, effective, settled));
+        }
     }
 
     /// <summary>History entries kept from before a trim's cut: the spline's older samples and a flushed run's.</summary>
@@ -4220,6 +4292,9 @@ public sealed class ScenePropTrack
 
         Describe(looping, staticPropModel, sequenceLoops);
 
+        // "If we didn't have a model before, then we might need to go in the interpolation list now" (`:1156-1157`).
+        List(at);
+
         // **No wider than the engine's array**: `Assert( hdr->GetNumPoseParameters() <= ARRAYSIZE( m_flPoseParameter ) )`
         // (`c_baseanimating.cpp:1122`). A model declaring more is malformed, and a downloaded one is untrusted input (D32).
         int width = Math.Min(looping.Count, MaxStudioPoseParameters);
@@ -4585,6 +4660,128 @@ public sealed class ScenePropTrack
         live.CopyTo(_controllerNetworked);
     }
 
+    /// <summary>The arrivals that put the entity on `g_InterpolationList`, ascending (review 3, item 7).</summary>
+    /// <remarks>
+    /// `AddToInterpolationList` is called by a latch (`OnLatchInterpolatedVariables`, <c>c_baseentity.cpp:2832-2835</c>)
+    /// and by `OnNewModel` (<c>c_baseanimating.cpp:1156-1157</c>), each under `ShouldInterpolate()`; `cl_interp_all` (<c>:73</c>,
+    /// default 0) keeps everything listed and is not modelled. *Our assumption*: `ShouldInterpolate` is taken as true here
+    /// — `DemoTimeline.Interpolates` answers it per frame for what is drawn.
+    /// </remarks>
+    private readonly List<int> _listings = [];
+
+    /// <summary>Notes an `AddToInterpolationList` at an arrival.</summary>
+    private void List(int at)
+    {
+        int index = _listings.BinarySearch(at);
+
+        if (index < 0)
+        {
+            _listings.Insert(~index, at);
+        }
+    }
+
+    /// <summary>
+    /// When a variable armed at <paramref name="armed"/> is first interpolated (review 3, item 7): at once when the entity is
+    /// on the interpolation list then, else at the next listing — or null when none has come by <paramref name="now"/>.
+    /// </summary>
+    /// <remarks>
+    /// **An arm is not a listing.** `Interp_Interpolate` runs only for a listed entity (`C_BaseEntity::Interpolate` from
+    /// `ProcessInterpolatedList`), and the entity leaves the list on the first frame every armed variable reports no more
+    /// changes (<c>c_baseentity.cpp:2925-2928</c>). An `AddVar` re-arm — a layer resize, prediction ending, a client-side
+    /// animation flip — on an entity that had left writes nothing until something lists it again: the live value draws.
+    /// A latch always lists, so its arm is its own.
+    /// </remarks>
+    /// <param name="writes">The variable's record, which may carry the answer across a trim (item 5).</param>
+    /// <param name="armed">The arming.</param>
+    /// <param name="now">The tick being played.</param>
+    /// <param name="schedule">The schedule the frames run under.</param>
+    private int? EffectiveArm(LiveValue writes, int armed, int now, InterpolationSchedule schedule)
+    {
+        if (writes.Carried is { } carried && carried.Arm == armed && ReferenceEquals(schedule, Interpolation))
+        {
+            if (carried.Effective is { } before)
+            {
+                return before;
+            }
+        }
+        else if (_listings.BinarySearch(armed) >= 0 || InterpolatingThrough(armed - 1, schedule))
+        {
+            return armed;
+        }
+
+        return NextListingAfter(armed) is { } next && next <= now ? next : null;
+    }
+
+    /// <summary>The first listing after a tick, or null.</summary>
+    private int? NextListingAfter(int tick)
+    {
+        int index = _listings.BinarySearch(tick + 1);
+        index = index < 0 ? ~index : index;
+
+        return index < _listings.Count ? _listings[index] : null;
+    }
+
+    /// <summary>
+    /// Whether any variable in the var map was still being interpolated on the frame at <paramref name="frame"/> — so the
+    /// entity was still on the list after it (review 3, item 7).
+    /// </summary>
+    private bool InterpolatingThrough(int frame, InterpolationSchedule schedule)
+    {
+        if (_listings.Count == 0 || _listings[0] > frame)
+        {
+            return false;
+        }
+
+        // `m_iv_vecOrigin` and `m_iv_angRotation`: armed only by a latch that changed them, which lists.
+        foreach (HistoryVariable variable in (ReadOnlySpan<HistoryVariable>)[OriginVariable, AnglesVariable])
+        {
+            if (_simulation.LatestChange(frame, variable.First, variable.Count) is { } changed &&
+                SettleFrame(_simulation, changed, frame, schedule, variable) is null)
+            {
+                return true;
+            }
+        }
+
+        // A client-side-animated cycle is `EXCLUDE_AUTO_INTERPOLATE`, past `m_nInterpolatedEntries`; a predicted entity's
+        // animation variables are out of the map.
+        bool removed = RemovedAt(frame);
+
+        return (!removed && !FactsAt(frame).ClientSideAnimated && Unsettled(_animation, _cycleWrites, CycleVariable)) ||
+            (!removed && Unsettled(_poseParameters, _poseWrites, WholeVariable)) ||
+            (!removed && _declaredControllers is not 0 && Unsettled(_controllers, _controllerWrites, WholeVariable)) ||
+            LayersUnsettled();
+
+        bool Unsettled(InterpolatedHistory history, LiveValue writes, HistoryVariable variable) =>
+            writes.ArmedBy(frame) is { } armed && EffectiveArm(writes, armed, frame, schedule) is { } from &&
+            SettleFrame(history, from, frame, schedule, variable) is null;
+
+        bool LayersUnsettled()
+        {
+            for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+            {
+                if (LifeAt(element, frame) is { } life && Unsettled(life.History, life.Writes, WholeVariable))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the entity follows another at a tick: `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for
+    /// `IsFollowingEntity() || !IsInterpolationEnabled()` before `Interp_Interpolate` (<c>c_baseentity.cpp:2845-2850</c>),
+    /// so none of its variables is ever interpolated (review 3, item 7; B863 for the origin).
+    /// </summary>
+    /// <remarks>
+    /// `IsFollowingEntity` is `IsEffectActive( EF_BONEMERGE ) &amp;&amp; GetMoveType() == MOVETYPE_NONE &amp;&amp; GetMoveParent()`
+    /// (<c>c_baseentity.cpp:3176-3179</c>); this reads the bone-merge flag and the parent. *Interpolated*: the move type is
+    /// not read, taken as the `MOVETYPE_NONE` that following sets with the flag. `IsInterpolationEnabled` is the client's
+    /// `cl_interpolate`, on for a viewer.
+    /// </remarks>
+    private bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null };
+
     /// <summary>
     /// The arrivals at which the cycle, pose parameters and controllers left the var map (true) or came back (false),
     /// ascending (review 3).
@@ -4703,7 +4900,7 @@ public sealed class ScenePropTrack
         Span<float> now = stackalloc float[LayerComponents];
 
         // **A resize removes and re-adds every surviving watcher** (`c_baseanimatingoverlay.cpp:84-108`): `RemoveVar` drops
-        // the map entry and `AddVar` makes a new one with `m_bNeedsToInterpolate = true` (`c_baseentity.cpp:6406`), so
+        // the map entry and `AddVar` makes a new one with `m_bNeedsToInterpolate = true` (`c_baseentity.cpp:6404`), so
         // every element interpolates again; the histories themselves survive (review 2).
         bool resized = count != _layerCount;
 
@@ -4880,12 +5077,15 @@ public sealed class ScenePropTrack
             return null;
         }
 
-        if ((removable && RemovedAt(now)) || pair is null || writes.ArmedBy(now) is not { } armed)
+        // Not interpolated at all: removed by prediction, following another entity, nothing to bracket, never armed, or armed
+        // while the entity was off the interpolation list and not listed since (review 3, item 7).
+        if ((removable && RemovedAt(now)) || FollowingAt(now) || pair is null || writes.ArmedBy(now) is not { } armed ||
+            EffectiveArm(writes, armed, now, schedule) is not { } from)
         {
             return update;
         }
 
-        return SettleFrame(history, armed, now, schedule, variable) is { } settled && update > settled ? update : null;
+        return SettleFrame(history, from, now, schedule, variable) is { } settled && update > settled ? update : null;
     }
 
     /// <summary>The live value an update left: its stored write, or a latch's entry — the history's newest by then (review 3).</summary>
