@@ -47462,7 +47462,8 @@ three kept. The frame drawn prunes only after it interpolates; entries arriving 
 stays: the replay needs of its start frame only that it pruned and that no earlier frame of the generation cut higher,
 which the furthest-aiming pruning frame is. `_maxLead`, which bounded the old held-entry walk, is gone with it.
 Assumed, as the timeline stores them: one latch per tick per generation, so a latch's own prune and its frame's share a
-cut and one prune over the frame's list is both (two latches in one tick, the second stamped late, would differ).
+cut and one prune over the frame's list is both (two latches in one tick, the second stamped late, would differ) —
+**wrong, and common: review 11**.
 **A trimmed generation** starts at its first kept entry's arrival (`GenerationArrival`, the trim's clamp): the walk's
 bound `frame >= cleared` includes that frame, a real pruning frame, and every prune before it reached only entries the
 trim dropped.
@@ -47482,13 +47483,67 @@ cut, held at 0.77 for 77-81; and (b) trimmed at 58, its generation starting at 5
 failed with the predicted values — (b) 0.48, (a) 0.51, the origin 480, the trim 0.50 — and the control and the late
 update passed. Sabotage, each restored by its exact inverse: the replay loop never run reddened exactly the four;
 `Truncated` counting flushed entries live reddened (a) alone; `Motion`'s below-every-entry clause disabled reddened the
-B879 settle test alone; `At` never looking the reset up reddened four B878 anchored-bracket tests. Not pinned by a test:
-the replay's last frame (the frame before the drawn one, against the drawn one itself) — the drawn frame's own prune
-keeps the bracket it reads, so no value can tell them apart. The pose parameters run the same `TargetFor`; no fixture of
-theirs is added. **Cost not measured**: the machine-wide lock was held by another worktree's gate, and no corpus demo is
-known to change its interp bounds mid-recording, so the replay (frames from the furthest-aiming one to the drawn one,
-each a forward walk of a few entries, inside a rise window only) would not run in a `--measure` on any demo at hand
-(*reasoned*). *Not verified by looking.*
+B879 settle test alone; `At` never looking the reset up reddened four B878 anchored-bracket tests. The replay's last
+frame is pinned on its early side (review 11, below); only the late side — the drawn frame itself — is unobservable,
+since the drawn frame's own prune keeps the bracket it reads. *Not verified by looking.*
+
+**Review 11** (Codex, Sonnet, Fable, the cavecrew reviewer; branch `fix/b891-r2`, since the original branch was checked
+out in another worktree). Fixed, each *read* from `interpolatedvar.h`:
+
+- **Two latches on one tick prune twice, each after its own flush** (the cavecrew reviewer). `NoteChanged` is `AddToHead`
+  then `RemoveEntriesPreviousTo` (`:649`, `:667`), so the "one latch per tick per generation" assumption above was
+  wrong: changetimes 1-6 live, cut 8, a latch stamped 10 (its prune keeps 10, 6, 5, 4) then one stamped 4 on the same
+  tick (flushing 4, 5, 6 and 10) leaves 4; one prune over the frame's end list kept 2. `PrunedFloor` now replays from
+  the furthest-aiming frame ITSELF, each append of a frame pruning in turn on the list after its own flush
+  (`InterpolatedHistory.Replay`, `LiveAfter` finding which of the frame's appends flushed an entry), and a frame with no
+  append pruning once if listed; `CutBefore` asks the same per-append lists for the frames before it (`StartBefore`
+  then takes the prefix those removed). **Measured** (`same-tick-latch` probe, new): it is common, not a corner — on
+  gcor, consecutive appends on one tick stamped BELOW the first are 460 (simulation) and 1188 (animation) on z1800, 0-31
+  per granary era demo; rising same-tick pairs 19-749; equal-changetime pairs (resets, or a latch flushing its tick's
+  own earlier one; the probe does not split them) 626-50787.
+  `PrunedFloor_TwoLatchesOnOneTickTheSecondLate_PrunesAfterEachLatch` (on the furthest frame, and on a frame before it)
+  reddens with each half of the per-append walk collapsed to one prune per frame, each half alone.
+- **`Motion`'s below-every-entry clause asks whether the variable is listed** (Fable): `Interp_Interpolate` skips a
+  settled, un-re-armed variable (`c_baseentity.cpp:879-880`). **Not pinned, and argued unreachable** (*reasoned*): the
+  floor exists only for a variable not held, i.e. re-armed after the last rise or never settled before it; one that
+  settled after the rise keeps, at every later frame of that window, an entry at or below its settle frame's target (a
+  flush leaves the flusher, itself below it; a prune keeps the newest entry below its cut), and the target only rises
+  until another rise, which holds it. Sabotaging the gate (always listed) left all 1833 Scene tests of Core green. It is
+  kept because it is the engine's structure. **What Fable's case did find**: a HELD variable (settled before the rise,
+  `TargetFor`'s hold) was judged by `Settled` at its held changetime, whose newer entry is not the head, so `Motion`
+  called it changing; the engine does not interpolate it at all. `Motion` now counts a held variable settled
+  (`TargetFor`'s new `held`). Pinned by the client-side test below: ignoring the pose parameters' hold reddens it.
+  The origin's, angles' and cycle's holds are not separately pinned.
+- **A client-side-animated cycle is outside the clause** (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as `At`
+  already honours. `Motion_AClientSideCycleBelowEveryEntry_IsSettled` reddens with the gate off.
+- **The clause is pinned on the plain route**: `Motion_ATargetBelowEveryEntryClampedOntoAnEqualHead_IsChanging`, a late
+  latch at 77 stamped 36 with the floor's 0.55 so the clamped pair (35, head 36) and its third sample are equal and
+  `Settled` alone says settled. The clause applied on the copy route only reddens it (and B879's skip/copy tests).
+- **The `prunes` gate is not equivalent; kept, and pinned**: `At_AfterASettledStretchWithNoLatch_HoldsTheSettleFramesCut`
+  — settled at frame 38 (keeping 30 down to 24), no latch to 52, then a re-arming latch under the risen delay: 0.24 at
+  52-57; pruning the unlisted frames 39-51 anyway kept 28, 0.28, and reddens it.
+- **Angles and pose-parameter floors**: `At_ASecondRiseWithNoReset_HoldsTheAnglesAndPoseParametersAtTheLaterFramesCut`
+  (yaw 55, pose 0.55 at 76-90) reddens with the angles named by the origin's components, and with the pose variable
+  naming no component.
+- **The replay's start frame's own prune is pinned**: starting the replay one frame after the furthest-aiming frame
+  reddens `At_ARiseWhoseFurthestFrameBinds_HoldsItsCut`, the settled-stretch test and the two-latch test. `frame >=
+  cleared` against `frame > cleared` in `LastListedTarget` cannot be told by any fixture: `CutBefore` asks every frame
+  from the third newer arrival on, not from the walk's bound, so a frame the walk skips still prunes. Recorded in the
+  trimmed test's summary.
+- **The replay's last frame is pinned on the early side** (Codex): stopping one frame early (through 74 at tick 76)
+  draws 0.54 against 0.55 and reddens twelve tests, the B891 fixtures among them. The 0.55 fixture's summary now says it
+  depends on frames a tick apart (B860, B869).
+- **`Truncated`'s early break**: the live list in arrival order has non-decreasing changetimes — proved in its remark
+  (each flushing append removes every live entry at or after its own changetime before adding itself; a prune removes
+  only the oldest; `Reset()`'s three share one changetime) — so no fixture of late arrivals can break it.
+
+**Cost, measured on a synthetic track** (*measured*, `prune-replay-cost` probe, new): no recording at hand changes its
+delay — `same-tick-latch` reports a constant 8 ticks on all 15 gcor demos and the first 19 of lcor's 146 (2011-2014;
+the scan was stopped there, a timeline a minute each). A 20,000-entry track latching every tick, the delay rising at
+10,000 and again 25 ticks later: samples 10,001-10,100, 52 of them below the furthest frame's target, cost 38.3 µs each
+against 4.1 µs under a constant delay — 34.3 µs per sample per track, best of three, all of B860's rise machinery
+included, not the replay alone. That is above the 0.01 ms bar for any track drawn in a rise window, and only there; the
+replay has no memo. `AnchoredCopy`'s per-sample build under a view's reset is not separately measured.
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
@@ -48387,7 +48442,8 @@ Review 12 (Fable, Sonnet, Codex: no blocker). Fixed:
   timeline and in `ScenePropTrack.At(tick)`; `At_TheRisesOwnTick_IsUnderTheOldDelay` (420; 350) and
   `PropsAt_TheRisesTickWithNoFrameStart_DrawsUnderTheOldDelay` (420; 300) redden with the own tick.
 - The prune test asks the cheap arrival before `Listed` (Fable); the second-rise case of "no frame draws the difference"
-  is worded as reasoned (Fable, Sonnet); B849's test summary names the frame at 50's target, 42 (Fable).
+  is worded as reasoned (Fable, Sonnet) — **withdrawn** (B891): it is drawn, 0.48 and 0.51 where the engine holds 0.55,
+  and the floor now replays every pruning frame; B849's test summary names the frame at 50's target, 42 (Fable).
 
 Review 13 (Fable, Sonnet, Codex: no blocker). Fixed:
 - **Readers asking where an entity is took the full delay for the recorder and his weapons** (Sonnet, Fable), which Part
