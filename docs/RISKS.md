@@ -47532,7 +47532,7 @@ restored or overwritten value here where the engine has the networked one. Fix s
 `ScenePropTrack.Add` (the entity table knows it) and treat both as sending everything; call `OnNewModel` on every
 creation. *Not fixed*.
 
-## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — FIXED
+## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN (review 4 parts open, below)
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
 interpolated, animation-latched variables: `m_iv_flEncodedController` (`AddVar( m_flEncodedController, …,
@@ -47813,7 +47813,9 @@ was checked out in another worktree):
   closed form is `Cycle + PlayedSeconds × cyclerate` (`:5492-5493`, *read*). Tested by a flip at 120 seeding
   `0.3 + 0.4 × (20 − delay) / 16` and a rate change 1 → 2 at 110 playing 20 rate-weighted ticks by 115, both worked by
   hand, each with a control, and a Scene test of the closed form (*tested*).
-- **Item 5(d), shown impossible** (`5d619f349`, *read*, pinned by a test). The trim carries only the cycle, pose
+- **Item 5(d), shown impossible — WRONG, corrected by review 4 (item 2)**: every step but the last of a multi-step
+  schedule samples under its own `AsOf` instance, which the carry's `ReferenceEquals(schedule, Interpolation)` refused;
+  the claim below covered only the predicted schedule. (`5d619f349`, *read*, pinned by a test). The trim carries only the cycle, pose
   parameters, controllers and layers. `ScheduleFor` hands the predicted schedule exactly where `PredictedFor` has taken
   those variables out of the var map (the same three terms, `cl_predict` from the same server convars), and a TF weapon
   is a `CBaseAnimating` with no layers (`tf_weaponbase.h:266-268`, `basecombatweapon_shared.h:121-123`,
@@ -47846,6 +47848,64 @@ listed (the unlisted resize case); the follower inverted (the follower case); th
 the walk's schedule replaced (both rise tests); the layer walk on stored entries (the guard-made-equal test); the
 float-equal write skip and a never-matching reuse compare (the reuse test, each). Round 4's tests and sabotages are
 listed in `5d04b6d33` and `be2ec3d80`. *Not verified by looking.*
+
+**Review 4** (2026-11-27, `fix/b876-r5` from `c3354a764` — `fix/b876-r4c` was checked out in another worktree; Fable,
+Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage named in its commit:
+- **Item 1, the frozen client cycle** (`010ead07b`, Fable HIGH, a regression from `33a3af5fd`). `At` stamped the rate
+  integral at the sampled tick, and a settled track is served its last wake's pose, so a client-side prop created at 100
+  with no later update drew 0 played at 166 where the engine and a cold seek had played 66 ticks (*tested*). The pose now
+  carries `PlayedSeconds` measured to `PlayedAtSeconds` — the later of the clock's start and the last rate change read —
+  constant between updates, and the scene extends it to the frame drawn; `At`, its first-pose answer and `Held` share
+  one rule (`WithClientClock`), so `Held` no longer hands the wire's cycle (*tested*: stepped = cold every tick 100-166;
+  `Held` = `At`). `FrameAdvance` every frame, `:5134-5146` (*read*).
+- **Item 2, the trim carry under a multi-step schedule** (`010ead07b`). `InterpolationSchedule.Family` keys the settle
+  memo, `PrimeSettle` and the carry; a frame's settle target is `AsOf( frame − 1 )`'s (`ScenePropTrack.FrameTarget`), so
+  every prefix answers as the whole schedule for the frames its sampler can ask (*read*, *argued*). Fixture: `ArmedLongAgo`
+  under a step at 1500, trimmed at 1000: 0.9 trimmed and untrimmed (*tested*). Item 5(d) above corrected.
+- **Item 3, the refused listing under a trim** (`154ad6e62`). `TrackSlots` holds the slot index and move-child map;
+  `Builder.Trim` binds the real `ShouldInterpolate` before trimming. **Open in it**: no checkpointed-build fixture carries
+  a refused listing across a cut, so the `Builder.Trim` binding itself is covered by reading only.
+- **Item 5(c), a sequence change keeps a client-side cycle** (`154ad6e62`): only the frame-reset toggle restamps it
+  (`:4737-4748`, `:5021-5028`, *read*; *tested*). **Open in it**: `C_BaseObject::ResetClientsideFrame`'s 1.0 under
+  reversed construction (`c_baseobject.cpp:740-743`).
+- **Item 9** (`010ead07b`): the flip seed is published through one `StrongBox` reference with `Volatile`; no race test.
+- **Item 11, first half** (`154ad6e62`): `AnimationLatchesUncarried` deleted, 0 by construction.
+
+**Open — not started this round** (context ran out; each is the review's own wording, condensed):
+- **Item 4**, the per-frame animation latch for client-side-animated entities: `UpdateClientSideAnimation` latches
+  `LATCH_ANIMATION_VAR` every frame before `FrameAdvance` and lists the entity; the server never sends their anim time
+  (`SendProxy_ClientSideAnimation` returns NULL). Cavecrew's fixture: pose 0.2 → 0.8 at tick U with no time — engine 0.8
+  one frame, then ≈0.2 ramping to 0.8 over the delay; ours 0.8. Measure on z1800 and the 2026 gullywash through
+  production; correct the `:5353` citation (the stamp is `:5525`) and findings 116's "list of ways in complete".
+- **Item 5(a)** the first `FrameAdvance` after a flip advances from the last `m_flAnimTime` sent, not the flip update;
+  **5(b)** each carried time rewinds the clock to the packet's (`RecvProxy_AnimTime`, `c_baseentity.cpp:316-341`) —
+  measure how often a client-side entity carries one on z1800; **5(d)** a new sequence's cyclerate applies from the
+  frame it is set; **5(e)** the clock is the wire's `m_flAnimTime`, not `tick × interval` (fixtures with a nonzero
+  `animationLag`: flip at 120 with `AnimatedAtTick` 117 → engine 8 ticks at 125, ours 5; rate 2 at 110, lag 3, read at
+  115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**;
+  **5(f)** one rule for the stepped `Advance` and the closed form (seed 0, cps 1, rate 1 until 0.5 s then 2; samples 0.0
+  and 0.9 → stepped 1.8, fresh 1.3, 0.1 s frames 1.4), recording "the integral is the fine-frame limit" accurately.
+- **Item 6**, a corpus assertion through `PropsAt`, stepped against cold, for the client-side cycle (seed, integral,
+  flip). The synthetic stepped-vs-cold test of item 1 is not it.
+- **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
+  latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
+  (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.
+- **Item 8's open parts**: the flip seed under an unseen B878 reset; nested sprite/beam/trail/rope/gesture floats by bits
+  plus a completeness test that every float-carrying `ScenePose` property type has a comparer; the other var-map removal
+  terms (no model, no sequences, client-created); `GetViewEntity()==index` (`c_baseentity.cpp:3031`, still assumed null
+  for these props — `BindShouldInterpolate`); `cl_interp_all`'s on-change callback (`:62-77`); the backwards-clock re-arm
+  (`:863-871`) — record, with the read, that the seek path replaces it with a cold recompute.
+- **Item 10**, cost: memoise `ListedAt`/`FirstListing`/`NextListingAfter`, bound the `EffectiveArm` ↔
+  `InterpolatingThrough` recursion and test a chain of unlisted layer resizes. (`Interpolates`' move-child map is now built
+  once per `TrackSlots` through `Lazy`; the walk's `Queue`/`HashSet` still allocate.)
+- **Item 11, second half**: `PlayerOriginCorpusTests` to a recorded number or an `[Explicit]` diagnostic per D38, keeping
+  a gate-level control that can fail for B876.
+- **Item 12**, ownership: one named predicate each in `ScenePropTrack` for the client-side flip re-arm, the client-side
+  exclusion, the per-frame client-side latch and the follower rule, so B891 (`fix/b891-r4`, its own
+  `ClientSideFlipAtOrBefore`) deletes its copy at merge; record in B876 and B891; B880's kept tick-encoded times against
+  `animationTime: state.AnimatedAtTick`.
+- **Item 13**: the `:5480` misread is NOT yet corrected where it stands (review 3's comments and record; the stamp is
+  `:5525`); review 4's new code cites `:5134-5146` and `:5476-5546`. Findings 116 is not yet updated for review 4.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
