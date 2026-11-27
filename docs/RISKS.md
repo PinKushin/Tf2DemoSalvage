@@ -47480,23 +47480,11 @@ Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project ma
 shape: on a non-delta packet, end every track and drop every table entry the packet does not restate, and start a new
 track for every one it does — whose clock then starts at the packet, as the recreated entity's cycle does; confirm the order against a disassembly of `CL_ProcessPacketEntities` first.
 
-## B891 — an entity that states no animation time latches its cycle and pose parameters every update (2026-11-27) — OPEN
-
-Found in B876 review 1, *read*. `PostDataUpdate` latches every `LATCH_ANIMATION_VAR` only when `animTimeChanged`
-(`m_flAnimTime != m_flOldAnimTime`, `c_baseentity.cpp:2570`, `:2584-2587`), and a client-side-animated entity's send table
-omits the time (`SendProxy_AnimTime` asserts it is not encoded), so on such an entity — every TF2 player, and anything
-else whose `m_bClientSideAnimation` is set — `m_iv_flCycle` and `m_iv_flPoseParameter` never latch after `ResetLatched`.
-`DemoTimeline.RecordProp` stamps those two with the packet tick when the entity states no time, so `ScenePropTrack.Add`
-latches them on every update. B876 review 1 gates the controllers and the layers on the engine's test
-(`animationTimeStated`); the cycle and the pose parameters keep the fallback, because a player's are drawn from the
-client's own animation state rather than from these histories and the change reaches every player. Fix shape: gate both
-on `animationTimeStated` too, with the live-value rule `UnlatchedWrites` gives the controllers, after measuring what a
-player's drawn pose reads from them. *Not fixed*.
-
 ## B887 — the layers' guard is recorded per whole tick, and the no-view rule for an earlier pair is arithmetic (2026-11-27) — FIXED
 
 **Fixed inside B876 (review 1, 2026-11-27)**: B876's own work, so finished on its branch (D261) — see B876's review 1
-paragraph for all three parts and their tests.
+paragraph for all three parts and their tests. **The finding below is as filed and is superseded by that fix**; its
+closing "*Not fixed*" is the state when filed.
 
 
 Found writing B876, *reasoned*. A view's `BoneSetups.NoteSetUp` takes the frame's tick floored, so the pair its
@@ -47519,12 +47507,13 @@ until then `Interp_Interpolate` writes the variable only while its `m_bNeedsToIn
 interval. This project draws the interpolated history then. Needs `m_bNeedsToInterpolate` per variable, which B860's
 settle machinery approximates. *Not fixed*.
 
-**Wider than the model change (B876 review 1)**: ANY write the latch does not follow draws live once the variable has
-stopped interpolating — an update that carries a controller or a layer field without changing the animation time
-(`animTimeChanged`, `c_baseentity.cpp:2570`) restores the last networked value and unpacks over it, and the live value is
-what draws until the next latch makes the variable interpolate again (`:2829-2830`). B876 review 1 models this for a
-variable that has NOT latched since its reset (`ScenePropTrack.UnlatchedWrites`) — every controller and layer of an entity
-that states no animation time; after a variable's first latch the interpolated history is drawn, which is this entry.
+**The widened half is B876's and is fixed there (review 2, D261)**: review 1 found that ANY write the latch does not
+follow draws live once the variable has stopped interpolating — an update carrying an animation field without changing
+the animation time (`animTimeChanged`, `c_baseentity.cpp:2570`) restores the last networked value and unpacks over it, and
+that live value draws until a latch that changes the value re-arms it (`:2828-2829`). Review 2 models it for every
+animation variable, latched before or not (`ScenePropTrack.LiveValue`). **What stays here is the model change's
+overwrite alone**: `OnNewModel`'s encoded zero written into a settled variable's live value, which the track does not yet
+note as a live write.
 
 ## B885 — a re-entry or a recreation re-sends every field, which the track's "sent" test misses (2026-11-27) — FIXED
 
@@ -47606,14 +47595,16 @@ and `SetBoneController`/`FindController`/`Studio_SetController` (`c_baseanimatin
 - **A real-demo assertion** (`LayerInterpolationCorpusTests`, z1800, 3,000 ticks): 48 layered prop draws, 29 layers drawn
   strictly between the two keyframes around their moment, and a nonzero `m_flPrevCycle` decoded under that name — the
   production wiring (`DemoTimeline`'s `LayerElements`) is now the only thing that makes it pass. **Controllers have no
-  such assertion and cannot have one**: TF2's content declares none — every model the 2013 SourceTV foundry demo draws,
-  buildings included, declares zero (measured, `StudioBoneControllers.cs`) — so the synthetic tests are their evidence.
+  such assertion**: every model the 2013 SourceTV foundry demo draws, buildings included, declares zero (measured,
+  `StudioBoneControllers.cs`) — **one demo's models, not TF2's content as a whole** (review 2: the claim rests on that one
+  sample) — so the synthetic tests are their evidence.
 - **The latch is `animTimeChanged`, and an entity that states no animation time never latches its controllers or its
   layers** (`Add(…, animationTimeStated, sent)`; the build passes whether `m_flAnimTime` was ever stated). Its histories
   are `ResetLatched`'s; they stop interpolating the first frame whose target reaches the reset, and from then the live
   value — the reset's networked value restored and each update's carried fields over it — draws at each update's arrival
-  (`ScenePropTrack.UnlatchedWrites`; an empty history draws the live value from the first update). What a latched
-  variable's later unlatched write does is B886, widened; the cycle and the pose parameters' same gate is B891, filed.
+  (`ScenePropTrack.UnlatchedWrites`; an empty history draws the live value from the first update). *Superseded by review
+  2*, which gives the cycle and the pose parameters the same gate and the live draw to every variable, latched or not
+  (`LiveValue`).
 - **What an update carried is the decoder's list** (`EntityState.AnimationSentBy`: an `Enter` is everything), replacing
   the compare of two states (B243); a track's first update writes everything. B885's re-entry half is closed by it; its
   recreation half moved to B877, whose "draws nothing different" is corrected for the controllers.
@@ -47654,6 +47645,64 @@ ending a watcher (the shrink test); `ResetLatched` not resetting the layers (the
 the input (the out-of-order test); the rotation wrap arms disabled (the 200..400 and −500..−300 cases); the width capped
 at one (the two-controller and out-of-order tests); the setup's schedule replaced by the track's (the longer-delay case);
 the decoder's weight bit moved (the `AnimationSentBy` delta test). *Not verified by looking.*
+
+**Review 2 (2026-11-27, `fix/b876-r3` from `6185affa5` — `fix/b876-r2` was checked out in another worktree; Fable,
+Sonnet, the cavecrew reviewer, Codex).** Read further: the latch's `!bPredictable && !IsClientCreated()`
+(`c_baseentity.cpp:2579-2594`), `OnLatchInterpolatedVariables` (`:2810-2836`, the re-arm at `:2828-2829`),
+`Interp_Interpolate` (`:861-893`), `AddVar`/`RemoveVar` (`:6372-6441`), `Interp_Reset` (`:5865-5875`), `Reset`, `NoteChanged`
+and `RestoreToLastNetworked` (`interpolatedvar.h:627-686`, `:740-751`), `ResizeAnimationLayerCallback`
+(`c_baseanimatingoverlay.cpp:84-108`), `C_BaseAnimating::PostDataUpdate` (`c_baseanimating.cpp:4685-4750`). The engine is
+written up in findings 116.
+
+- **One animation latch** (item 1): `ScenePropTrack.Add` gates the cycle, the pose parameters, the controllers and the
+  layers on one test, `!predictable && animationTimeStated && animTimeChanged`. The entry review 1 filed for the cycle and
+  pose parameters is deleted and finished here (D261; its number also collided with another branch's). `predictable` is
+  the build's `GetPredictable()` before this update: a TF weapon owned, at the previous update, by a POV recorder while
+  `cl_predict` is on (`DemoTimeline.RecordProp`). **Players**: the path reaches their tracks, but a player's drawn pose
+  takes only origin, angles and eyes from `At` (`DemoTimeline.Sampled`), and its sequence, cycle, pose parameters and
+  layers from the client's own animation state, so nothing drawn for a player changes (*read*); their tracks stop
+  storing a cycle and pose entry per update. A client-side-animated cycle is still handed over unblended —
+  `PostDataUpdate` puts back `m_flOldCycle` (`c_baseanimating.cpp:4689-4692`).
+- **The animation time converts only when carried** (item 2): `EntityStateTable.Apply` passes which tick-encoded times the
+  update carried; re-decoding the retained offset against a later base moved it by 100 after a rollover. *Measured*,
+  `animation-latches z1800` (Release, under the lock): with the fix reverted, **16,879 latches, 1,629 on an update that
+  did not carry `m_flAnimTime`**; with it, **15,251 and 0**.
+- **`m_bNeedsToInterpolate` per variable** (items 3-4, `LiveValue`): armed by `AddVar` (the track's first update; every
+  surviving layer element at each resize) and by a latch whose `NoteChanged` found a change; `Reset` arms nothing. Once a
+  variable's first frame from its arming finds no more changes (`SettleFrame`, each frame under its own schedule, memoized),
+  an update after that frame draws its live value — restore plus what it carried — latched before or not. This is B886's
+  widened half, done here; B886 keeps the model change's overwrite. Live writes are stamped with the arrival; `Motion`
+  wakes at each (`LiveWriteAfter`). `FramesBracket` walks under the caller's schedule. **Its bound** — the walk stops
+  once the target passes the newer entry, so a delay rise that brings the target back before it is not followed — is
+  *our bound*, open.
+- **The restore after a track's first update** (item 5): a track begun on an entity the client already held seeds the last
+  networked value with the whole state (controllers, cycle, pose parameters, layers), where it restored zeros; a
+  creation's `ResetLatched` copies the same value. Output-level: `PropsAt_ANeverLatchedLayerUpdatedInOneField_…`
+  (synthetic, through `DemoTimeline.PropsAt`). Not checked on z1800 for such an entity.
+- **Performance** (item 6): `TargetFor`'s capturing lambdas moved to `PrunedFloor`, so no closure is made on its early
+  returns; `LiveDrawn` reads its live value first and walks nothing for a variable that latches every update (a latch is a
+  marker, no array); the controllers' and pose parameters' live answer is merged once per stored write (`MergedArray`,
+  documented as an aliased read-only array); `LayersAt` keeps its last answer while the elements are equal (one array per
+  miss — an interpolating layered prop pays it every frame). *Measured*, paired Release on z1800
+  (`docs/measurements/2026-11-27-b876-review-2-frame.md`): total allocation per 20-second run 1,234 MB before, 1,089 MB
+  after; `sample` 0.7-0.9 ms before, 0.6-0.7 after (measurements/2026-11-27-b876-review-2-frame.md); frame time
+  inconclusive — the after run began at 100% machine load.
+  Review 1's record is corrected: its total allocation fell too (1,494 → 1,373 MB).
+- **Tests and records** (items 7-8): the build's two arguments have an output-level test through `DemoTimeline.Build`
+  (`PropsAt_ABuiltPropStatingNoAnimationTime_…`); the controller bit, the three-digit ordinal and both list shapes of
+  `AnimationSentBy` are tested; the two guard tests have controls (a twin whose guard ran differs); the corpus test asserts
+  a floor of 25 under the frame's own schedule; `BoneSetups.NoteSetUp(track, double)` is deleted (D180). The fingerprint
+  test is re-recorded with its control. The `Enter`-is-everything rule is cited at `EntityState.AnimationSentBy`.
+
+Tested by `AnimationLatchConformanceTests` (15), `AnimationLayerStateTests` (6 new), `LayerControllerReviewConformanceTests`
+(controls), the corpus test. Sabotaged one at a time, each reddening the tests named: the predictable term dropped (the
+predicted case); the animation-time term dropped (nine no-animation-time tests); every time converted (the rollover
+case); writes after a latch dropped (the three after-latch tests); a reset that arms (the second-reset test); the resize
+arm skipped (the resize case); the first-update seed skipped (the `PropsAt` layer test); the write wake removed (the
+`Motion` test); the build's sent list or its animation-time flag made constant (the built-prop test, each); the
+controller bit shifted (two decode tests); the ordinal widened (three decode tests); every latch re-arming (the unchanged
+latch test); `update >= settled` (the resize case); the cycle's latch always re-arming (the unchanged cycle test).
+*Not verified by looking.*
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
@@ -47709,7 +47758,8 @@ B876 review 1): the call carries the pose-parameter loops, the static-prop flag 
 bone controllers or `IsSequenceLooping` as written, so its `m_iv_flEncodedController` keeps the constructor's width of
 four, no looping flag and no `SetBoneController( i, 0.0 )` zero, and its layers' guard sees no sequence loop (the
 controllers are B876's, `c_baseanimating.cpp:1140-1149`). The facts are not at hand there: the view's resolution hands no
-`ModelBoneController` list across. Both get no resize, and keep whatever the track's previous
+`ModelBoneController` list across. (Part 3 is kept here by B876 review 2; **B873's own branch edits this entry too**, so a
+merge of the two keeps both.) Both get no resize, and keep whatever the track's previous
 model said — its static-prop exemption and its sequence looping — or nothing for a first model, until the view restates
 the flags; after a static-prop model, every cycle reset the engine would run is skipped (B870 review 2, Fable). Fix shape: resolve the item's model in the
 build (the item schema is already in `GameContent`), and give the facts the map's pakfile once it is read — or read the
