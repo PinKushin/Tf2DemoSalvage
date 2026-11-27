@@ -47931,7 +47931,56 @@ Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage
   `animationLag`: flip at 120 with `AnimatedAtTick` 117 → engine 8 ticks at 125, ours 5; rate 2 at 110, lag 3, read at
   115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**. Item 5(a)'s
   `ClockFrom` and 5(b)'s rewind both move onto it then.
-- **Items 4, 5(d), 5(f)** — above: they wait on the lead's frame-model decision.
+- **Items 4, 5(d), 5(f)** — the frame-model question is now settled by the engine (session 5c, Part A, below); the
+  build itself is open.
+
+**Session 5c (2026-11-27, `fix/b876-r5c` from `a6a65359a`; `fix/b876-r5b` was checked out in another worktree) — Part
+A, what TF2 does on a demo seek.** The demo player is closed engine code, so this is a *disassembly/decompile read* of
+the installed `engine.dll` (x64, PE `TimeDateStamp` `0x6ac41507`, the same file Ghidra holds — compared this session).
+Addresses belong to that build only.
+- **`demo_gototick` → `CDemoPlayer::SkipToTick`** (`0x180074e10`, ETW string `"DemoPlayer: SkipToTick"`): a tick
+  behind the current one reloads the demo (`StartPlayback`, vtable `+0x28`) and ORs `0x88000000` into the target, so the
+  skip runs from the file's start; a tick ahead skips from where playback is. The target goes into `m_nSkipToTick`
+  (`this+0x5bc`). With `pause`, `PausePlayback(-1)` (vtable `+0x68`).
+- **`IsSkipping`** (`0x180073d90`): `m_bPlayingBack (this+0x5b0) && m_nSkipToTick != -1` (*disassembly*).
+- **`CDemoPlayer::ReadPacket`** (`0x1800741e0`): (1) while skipping, a per-call counter (`this+0x5c8`) counts every
+  call; on the 100th it resets and returns NULL before reading — **at most 99 network/signon packets per read loop**;
+  while not skipping it is zeroed. (2) `GetPlaybackTick() >= m_nSkipToTick` (and no reload flag) ends the skip
+  (`"DemoPlayer: SkipToTick done"`, `m_nSkipToTick = -1`). (3) The "packet is in the future, wait" return is taken only
+  when NOT skipping (`bVar9 = !IsSkipping()`): a skip does not pace by time. (4) Each network packet read while skipping
+  resyncs the start tick (`this+0x550 = host_tickcount − cmdtick`), so the playback tick IS the packet's tick. Synctick,
+  console commands, user commands, datatables and stringtables are consumed inside the loop and do not count (*decompile*).
+- **`_Host_RunFrame`** (`0x1801a5eb0`, ETW `"_Host_RunFrame"`): the host's tick loop runs `_Host_RunFrame_Client`
+  (`0x1801a71a0`) once per elapsed tick (`numticks = host_remainder / interval`), and when `numticks == 0` and the demo
+  player `IsPlayingTimeDemo() || IsSkipping()` (vtable `+0x40`, `+0x48`, both checked by disassembly) it runs it once
+  anyway. Then, on a client (not dedicated), `_Host_RunFrame_Render` (`0x1801a7670`) every host frame — **no skip
+  gate** — which calls `SCR_UpdateScreen` (`0x1800e9d40`, gl_screen.cpp), which runs `FrameStageNotify(
+  FRAME_RENDER_START)` (`FUN_18006f940(5)`) with no skip gate either (*decompile*). `FRAME_RENDER_START` is
+  `OnRenderStart` (`cdll_client_int.cpp:2136-2189`): `InterpolateServerEntities` (`:2156`) then
+  `UpdateClientSideAnimations` (`:2189`) (*read*).
+- **`Host_AccumulateTime`** (`0x1801a1920`): `host_frametime` is the wall-clock frame time (clamped to 0.001-0.1 s), or
+  one interval under a timedemo or `host_framerate`; **there is no skip branch** (*decompile*).
+- **So the engine's skip runs whole client frames — one per host frame — each after up to 99 packets (times the frame's
+  tick count when a frame spans two or more ticks of wall time); the client's curtime in that frame is the last packet's
+  tick.** Every per-frame rule (item 4's latch, item 5(f)'s `FrameAdvance` at the frame's rate) runs at those frames: a
+  `FrameAdvance` after a 99-packet chunk spans ~99 ticks of `curtime − m_flAnimTime`. *Interpolated*: the client clock
+  following each packet's `net_Tick` during playback is the closed client-tick code, not read this session; the caller
+  loop (`CL_ReadPackets` reading until `ReadPacket` returns NULL) is not traced past `_Host_RunFrame_Client`.
+- **Consequence for the viewer (brief's case 1, a fixed step).** A cold seek reproduces TF2's skip from the file start
+  (the backwards `demo_gototick`, the only one whose state does not depend on where playback was): client frames at
+  every 99th network packet from the first, then the target. Only a frame whose wall time spans ≥2 ticks breaks the
+  99-packet grid; a skip frame renders and is normally well under two intervals, so the grid is deterministic on a
+  machine fast enough for it (*argued*, not measured in TF2). Stepped playback keeps the viewer's real frames. A
+  forward `demo_gototick` skips from the current position — its grid starts there, so TF2's own state after a seek
+  differs between a forward and a backward goto by this much.
+- **Session 5b's item-4 claim, re-read and held.** `OnRenderStart` runs `C_BaseEntity::InterpolateServerEntities()`
+  (`cdll_client_int.cpp:2156`), which writes each armed variable's interpolated value over the live one, before
+  `C_BaseAnimating::UpdateClientSideAnimations()` (`:2189`), whose `UpdateClientSideAnimation` calls
+  `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` (`c_baseanimating.cpp:5141-5142`) and then `FrameAdvance( 0.0f )`
+  (`:5144`), only for `m_bClientSideAnimation` with a sequence (`:5136-5139`) (*read*). So the latch records what was
+  drawn, and the history is a delay line of drawn values (*read*). Under the skip grid, a frame's interpolation target
+  `curtime − lerp` lies ~99 ticks after the previous frame's latch, so during a skip each frame draws its latest
+  network value (*reasoned*, untested).
 - **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
   latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
   (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.
