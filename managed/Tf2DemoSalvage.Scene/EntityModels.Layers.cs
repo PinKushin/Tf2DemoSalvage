@@ -37,12 +37,11 @@ public sealed partial class EntityModelSet
     /// m_flPlaybackRate` each frame (`c_baseanimating.cpp:5493`), and a run's `Studio_CPS` follows the pose parameters.
     /// `start + elapsed × rate now` jumps the phase whenever the rate changes, which crossed footstep cycles that the
     /// engine's feet never reach. Everything else keeps the closed form: a viewmodel restarts from its own
-    /// <c>AnimationStartSeconds</c>, and a prop's rate is constant. A seek, or the first frame, starts from the closed form.
+    /// <c>AnimationStartSeconds</c>, and a prop's closed form takes its track's integrated rate (B876 review 3, item 8(b)).
+    /// A seek, or the first frame, starts from the closed form.
     /// </remarks>
-    private double Advance(SceneProp prop, double elapsed, double seconds, double rate)
+    private double Advance(SceneProp prop, double closed, double seconds, double rate)
     {
-        double closed = prop.Pose.Cycle + (elapsed * rate);
-
         if (prop.Pose.Speed is null)
         {
             return closed;

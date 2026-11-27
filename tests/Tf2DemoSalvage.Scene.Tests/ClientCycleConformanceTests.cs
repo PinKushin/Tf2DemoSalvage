@@ -67,6 +67,28 @@ public sealed class ClientCycleConformanceTests
         AssertFrame(models, prop, loops, frame, fraction);
     }
 
+    /// <remarks>
+    /// **A prop's clock is its track's integrated rate** (B876 review 3, item 8(b)): `FrameAdvance` adds
+    /// `flInterval * cyclerate * m_flPlaybackRate` per frame (<c>c_baseanimating.cpp:5492-5493</c>), so a prop 0.5 s into
+    /// a loop at one cycle a second whose track says 0.3 rate-weighted seconds have played from a seed of 0.1 is at
+    /// 0.1 + 0.3 = 0.4, though its rate now is 2. The control has no integral and keeps the closed form: 0.1 + 0.5 × 2 =
+    /// 1.1, truncated to 0.1.
+    /// </remarks>
+    [TestCase(0.3d, 0.4f)]
+    [TestCase(null, 0.1f)]
+    public void Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(double? played, float key)
+    {
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Cycle = 0.1f, PlaybackRate = 2f, PlayedSeconds = played },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, 0.5d, out EntityModelSet models);
+
+        models.ShadowAnimation(prop).Item2.ShouldBe(key, tolerance: 1e-5f);
+    }
+
     private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models)
     {
         models = new EntityModelSet();

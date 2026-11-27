@@ -7624,6 +7624,8 @@ public sealed class DemoTimeline
         // **Kept current on every update, as PostDataUpdate joins and leaves the list on every
         // update** (B259). A server-animated entity that is later told to animate itself must start
         // being advanced, and one told to stop must stop.
+        bool wasClientSide = track.ClientSideAnimated;
+
         if (state.ClientSideAnimation() is { } clientSide)
         {
             track.ClientSideAnimated = clientSide != 0;
@@ -7651,6 +7653,17 @@ public sealed class DemoTimeline
         {
             track.AnimationStartSeconds = tick * interval;
         }
+
+        // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
+        // `m_flOldCycle` back (`c_baseanimating.cpp:4689-4692`) and joins the list; the track samples the seed lazily. A
+        // restart in the same update resets the cycle after it (`:5021-5028`), so that flip seeds nothing.
+        else if (!fresh && !wasClientSide && track.ClientSideAnimated)
+        {
+            track.NoteFlip(tick, tick * interval);
+        }
+
+        // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`).
+        track.NoteRate(tick * interval, state.PlaybackRate() ?? 1f);
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
         // `restarted`** (B346). They gate different things: a restart says the animation began

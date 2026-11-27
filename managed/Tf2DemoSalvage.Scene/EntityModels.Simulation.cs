@@ -293,8 +293,13 @@ public sealed partial class EntityModelSet
             // and reaches here on the pose; only the BAKED vertex path multiplied by it, so every
             // skinned entity played at rate 1 whatever the demo said.
             float[] poseValues = PoseValues(skinned, where, sequence);
+            double cyclesPerSecond = skinned.BlendedCyclesPerSecond(sequence, poseValues);
+
+            // **A prop's track integrates its rate** (B876 review 3, item 8(b)): `PlayedSeconds` is the rate-weighted clock,
+            // so a rate change mid-sequence bends the cycle where the engine's per-frame `addcycle` does (`:5492-5493`).
+            double played = where.PlayedSeconds ?? (elapsed * where.PlaybackRate);
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, elapsed, seconds, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
+                ? Advance(prop, where.Cycle + (played * cyclesPerSecond), seconds, cyclesPerSecond * where.PlaybackRate)
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that

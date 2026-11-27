@@ -304,6 +304,73 @@ public sealed class AnimationReview3ConformanceTests
         (early.Cycle, late.Cycle).ShouldBe((0f, 0f));
     }
 
+    /// <summary>
+    /// **A flip to client-side animation keeps the cycle the client held** (item 8(a)): server-animated at 100 (0.3) and
+    /// 116 (0.7), flipped at 120. `PreDataUpdate` saves `m_flOldCycle` (<c>c_baseanimating.cpp:4648</c>), the cycle drawn
+    /// the frame before, and the flip's `PostDataUpdate` puts it back (<c>:4689-4692</c>); `FrameAdvance` runs from the
+    /// flip's time (<c>:5480</c>). The frame before 120 had read 119, and drew the wire's blend at 120 − delay, linear
+    /// with no sample before 100: 0.3 + 0.4 × (20 − delay) / 16, computed here by hand. The control stays server-animated
+    /// and draws the wire's blend between 116 and 120, with no integrated clock.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PropsAt_AFlipToClientSideAnimation_KeepsTheCycleDrawnTheFrameBefore(bool flips)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [false, false, flips],
+            [null, null, null],
+            (100, 1, [], 0.3f, null),
+            (116, 1, [], 0.7f, null),
+            (120, 1, [], 0.9f, null)));
+
+        ScenePropTrack track = timeline.Props.ShouldHaveSingleItem();
+        (track.FactsAt(119).ClientSideAnimated, track.FactsAt(125).ClientSideAnimated).ShouldBe((false, flips));
+
+        static float Wire(double target) => target <= 116d
+            ? 0.3f + (0.4f * (float)((target - 100d) / 16d))
+            : 0.7f + (0.2f * (float)((target - 116d) / 4d));
+
+        ScenePose drawn = Drawn(timeline, 125);
+
+        if (flips)
+        {
+            drawn.Cycle.ShouldBe(Wire(120 - Delay), 1e-4f);
+            drawn.PlayedSeconds!.Value.ShouldBe(5 * Interval, 1e-6);
+            Wire(120 - Delay).ShouldNotBe(0f, "the control: the seed is not the constructed 0");
+        }
+        else
+        {
+            // The wire's blend between 116 and 120 (Hermite there, with 100 before it), not the seed.
+            drawn.Cycle.ShouldBeInRange(0.7f, 0.9f);
+            drawn.PlayedSeconds.ShouldBeNull();
+        }
+    }
+
+    /// <summary>
+    /// **A playback-rate change mid-sequence bends the cycle where it arrived** (item 8(b)): client-side animated from 100
+    /// at rate 1, rate 2 stated at 110. `FrameAdvance` adds `flInterval * cyclerate * m_flPlaybackRate` per frame with the
+    /// rate last received (<c>c_baseanimating.cpp:5492-5493</c>), so by 115 the engine has played 10 ticks at 1 and 5 at 2:
+    /// 20 rate-weighted ticks, computed here by hand. The closed form gave 15 × 2 = 30. The control keeps rate 1: 15.
+    /// </summary>
+    [TestCase(2f, 20)]
+    [TestCase(1f, 15)]
+    public void PropsAt_ARateChangeMidSequence_IntegratesTheRateThatWasInForce(float later, int playedTicks)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [true, true],
+            [1f, later],
+            (100, 1, [], 0.3f, null),
+            (110, 1, [], 0.3f, null)));
+
+        ScenePose drawn = Drawn(timeline, 115);
+
+        drawn.PlaybackRate.ShouldBe(later, 1e-4f);
+        drawn.AnimationStartSeconds.ShouldBe(100 * Interval, 1e-4);
+        drawn.PlayedSeconds!.Value.ShouldBe(playedTicks * Interval, 1e-6);
+    }
+
     private static ScenePose Drawn(DemoTimeline timeline, int tick)
     {
         List<SceneProp> drawn = [];

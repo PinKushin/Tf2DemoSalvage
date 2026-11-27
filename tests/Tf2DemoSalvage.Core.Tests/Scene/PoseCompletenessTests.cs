@@ -276,6 +276,9 @@ public sealed class PoseCompletenessTests
         // against a default. This pair caught PlaybackRate the moment it was added, which is the
         // entire point of the control.
         PlaybackRate = 1.75f,
+
+        // Null is the default and the answer for every server-animated prop (B876 review 3, item 8(b)).
+        PlayedSeconds = 0.6875d,
         Hidden = true,
 
         // A reload in the slot it belongs to. Null is the default, and a pose that lost its

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -114,8 +115,38 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
         bool clientSideAnimated,
-        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag, kinds, fullPackets, clientSideAnimated ? [.. frames.Select(_ => (bool?)true)] : null, null, frames);
+
+    /// <summary>
+    /// The same, each update stating `m_bClientSideAnimation` and `m_flPlaybackRate` as given (B876 review 3, item 8): a
+    /// flip to client-side animation, or a rate change mid-sequence. Every update carries `m_flAnimTime` on its own tick,
+    /// so each latches the cycle's history as a real server-animated entity's does.
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames);
+
+    private static byte[] Demo(
+        IReadOnlyList<string> models,
+        int? animationLag,
+        IReadOnlyList<EntityUpdateType>? kinds,
+        IReadOnlySet<int>? fullPackets,
+        IReadOnlyList<bool?>? clientSide,
+        IReadOnlyList<float?>? rates,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
     {
+        // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
+        bool clientSideAnimated = clientSide is not null;
+
         if (kinds is not null && kinds.Count != frames.Length)
         {
             throw new ArgumentException($"{kinds.Count} kinds for {frames.Length} frames; give one per frame", nameof(kinds));
@@ -179,9 +210,14 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
             }
 
-            if (clientSideAnimated)
+            if (clientSide?[index] is { } flag)
             {
-                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(flag ? 1 : 0)));
+            }
+
+            if (rates?[index] is { } rate)
+            {
+                properties.Add(Property(flat, "m_flPlaybackRate", PropertyValue.FromFloat(rate)));
             }
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -256,6 +292,9 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
                 new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
+
+                // Sent at 32 bits over a synthetic range, so a stated rate decodes within the quantization the tests allow.
+                new SendProperty(SendPropType.Float, "m_flPlaybackRate", 1, string.Empty, -4f, 12f, 32, 0),
             ]),
             new SendTable("DT_ServerAnimationData", NeedsDecoder: false,
             [

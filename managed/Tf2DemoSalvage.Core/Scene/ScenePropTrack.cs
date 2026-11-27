@@ -373,6 +373,18 @@ public readonly record struct ScenePose
     /// </remarks>
     public double AnimationStartSeconds { get; init; }
 
+    /// <summary>
+    /// A client-side-animated cycle's clock, rate-weighted: the integral of <c>m_flPlaybackRate</c> from the clock's
+    /// start to the moment drawn, in seconds. Null where the closed form's <c>elapsed × PlaybackRate</c> stands.
+    /// </summary>
+    /// <remarks>
+    /// **`FrameAdvance` adds `flInterval * cyclerate * m_flPlaybackRate` each frame** (<c>c_baseanimating.cpp:5492-5493</c>)
+    /// with the rate last received, so a rate change mid-sequence bends the cycle at the update that carried it. The closed
+    /// form multiplied all the elapsed time by the rate now (B876 review 3, item 8(b)). The scene multiplies this by
+    /// <c>cyclerate</c>.
+    /// </remarks>
+    public double? PlayedSeconds { get; init; }
+
     /// <summary>When this entity last JUMPED, so a sequence change there cuts rather than fades.</summary>
     /// <remarks>
     /// **The second half of the guard that clears a sequence transition** (B346).
@@ -1923,6 +1935,114 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal double AnimationStartSeconds { get; set; }
 
+    /// <summary>Each received playback rate that differed from the one before: when, the rate, and its integral from 0.</summary>
+    private readonly List<(double Seconds, float Rate, double Played)> _rates = [];
+
+    /// <summary>Each update that flipped the entity to client-side animation without restarting it, and its seed once read.</summary>
+    private readonly List<ClientSideFlip> _flips = [];
+
+    /// <summary>A flip to client-side animation (B876 review 3, item 8(a)).</summary>
+    /// <param name="Tick">The update that carried it.</param>
+    /// <param name="Seconds">That update's time, the cycle clock's new start.</param>
+    private sealed record ClientSideFlip(int Tick, double Seconds)
+    {
+        /// <summary>The cycle drawn the frame before the flip, once sampled.</summary>
+        public float? Seed { get; set; }
+    }
+
+    /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
+    /// <param name="seconds">The update's time.</param>
+    /// <param name="rate">The entity's <c>m_flPlaybackRate</c> after it.</param>
+    /// <remarks>
+    /// `m_flPlaybackRate` is not an interpolated variable, so the rate a frame's `FrameAdvance` multiplies by is the last
+    /// received (<c>c_baseanimating.cpp:5493</c>); kept only where it changes, piecewise constant between.
+    /// </remarks>
+    internal void NoteRate(double seconds, float rate)
+    {
+        if (_rates.Count == 0)
+        {
+            _rates.Add((seconds, rate, 0d));
+            return;
+        }
+
+        (double lastSeconds, float lastRate, double lastPlayed) = _rates[^1];
+
+        if (BitConverter.SingleToInt32Bits(lastRate) != BitConverter.SingleToInt32Bits(rate))
+        {
+            _rates.Add((seconds, rate, lastPlayed + (lastRate * (seconds - lastSeconds))));
+        }
+    }
+
+    /// <summary>The integral of the received playback rate from 0 to <paramref name="seconds"/>.</summary>
+    private double PlayedTo(double seconds)
+    {
+        if (_rates.Count == 0)
+        {
+            return seconds;
+        }
+
+        int low = 0;
+        int high = _rates.Count - 1;
+
+        // The last change at or before the moment; before the first, the first rate extends backwards.
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+
+            if (_rates[middle].Seconds <= seconds)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        (double at, float rate, double played) = _rates[low];
+        return played + (rate * (seconds - at));
+    }
+
+    /// <summary>Records an update that flipped the entity to client-side animation without restarting its cycle.</summary>
+    /// <param name="tick">The update.</param>
+    /// <param name="seconds">Its time.</param>
+    internal void NoteFlip(int tick, double seconds) => _flips.Add(new ClientSideFlip(tick, seconds));
+
+    /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
+    private ClientSideFlip? FlipAtOrBefore(int now)
+    {
+        for (int index = _flips.Count - 1; index >= 0; index--)
+        {
+            if (_flips[index].Tick <= now)
+            {
+                return _flips[index];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// `m_flOldCycle` at a flip: the cycle the client drew the frame before the flip's update was read, under the
+    /// server-animated rule then in force (<c>c_baseanimating.cpp:4648</c>, <c>:4689-4692</c>).
+    /// </summary>
+    /// <remarks>
+    /// Sampled at the last moment below the flip's tick, which reads the update before it (<see cref="UnannouncedRead"/>),
+    /// and kept, so a trim that drops what it read loses nothing. *Not a view's*: sampled with no bone setup, so a B878
+    /// cycle-history reset a view had not seen is not applied to it.
+    /// </remarks>
+    private float FlipSeed(ClientSideFlip flip)
+    {
+        if (flip.Seed is { } seed)
+        {
+            return seed;
+        }
+
+        double before = Math.BitDecrement((double)flip.Tick);
+        flip.Seed = At(before, Interpolation.AsOf(UnannouncedRead(before)), null)?.Cycle ?? 0f;
+        return flip.Seed.Value;
+    }
+
     /// <summary>The no-interp parity last seen on the wire — <c>m_ubInterpolationFrame</c>.</summary>
     /// <remarks>
     /// Kept so the CHANGE can be seen. The value itself means nothing and it wraps
@@ -2917,6 +3037,15 @@ public sealed class ScenePropTrack
         // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
         List<SettleCarry> carries = CarriesAt(cut);
 
+        // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)).
+        foreach (ClientSideFlip flip in _flips)
+        {
+            if (flip.Tick <= cut)
+            {
+                _ = FlipSeed(flip);
+            }
+        }
+
         int keep = Math.Max(_keyframes.Dropped, KeyframeAtOrBefore(cut) - 1);
         int before = _keyframes.Dropped;
         _keyframes.DropBefore(keep);
@@ -3556,8 +3685,25 @@ public sealed class ScenePropTrack
         // at construction (`:746-747`); `FrameAdvance` then advances it from there (`:5476-5546`). So the seed handed to the
         // client's advance is 0, counted from the clock the timeline stamps at creation and at each frame reset.
         float cycle = 0f;
+        double? played = from.PlayedSeconds;
 
-        if (!FactsAt(tick).ClientSideAnimated)
+        if (FactsAt(tick).ClientSideAnimated)
+        {
+            // **A flip keeps the cycle the client held** (item 8(a)): `PreDataUpdate` saves `m_flOldCycle` (`:4648`) and
+            // the flip's `PostDataUpdate` puts it back (`:4689-4692`), so the seed is the cycle drawn the frame before, and
+            // `FrameAdvance` runs on from the flip's `m_flAnimTime` (`:5480`). A restart stamped since owns the clock.
+            double clock = from.AnimationStartSeconds;
+
+            if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
+            {
+                cycle = FlipSeed(flip);
+                clock = flip.Seconds;
+            }
+
+            // **The rate is integrated, not multiplied through** (item 8(b), `:5492-5493`).
+            played = PlayedTo(tick * schedule.IntervalPerTick) - PlayedTo(clock);
+        }
+        else
         {
             cycle = LiveDrawn(_animation, _cycleWrites, _animation.Bracket(animationTarget, now), now, schedule, CycleVariable)
                 is { } cycleUpdate
@@ -3604,6 +3750,7 @@ public sealed class ScenePropTrack
             // neither animation began at. Taking the earlier keyframe's is the same rule the
             // sequence itself follows two lines up.
             AnimationStartSeconds = from.AnimationStartSeconds,
+            PlayedSeconds = played,
 
             // A stamp, so it takes the earlier keyframe's like the one above rather than being
             // blended toward the later one — a discontinuity happened at a moment, and half of one
