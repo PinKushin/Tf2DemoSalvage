@@ -891,40 +891,64 @@ public sealed partial class EntityState
             return AnimationSent.Everything;
         }
 
-        int controllers = 0;
-        UInt128 layers = UInt128.Zero;
+        AnimationSent sent = default;
         IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
         if (properties is DecodedProperties decoded)
         {
             for (int index = 0; index < decoded.Count; index++)
             {
-                NoteSent(decoded.KeyAt(index), ref controllers, ref layers);
+                sent = NoteSent(decoded.KeyAt(index), sent);
             }
         }
         else
         {
             foreach (DecodedProperty property in properties)
             {
-                NoteSent(PropertyKeys.Of(property.Definition), ref controllers, ref layers);
+                sent = NoteSent(PropertyKeys.Of(property.Definition), sent);
             }
         }
 
-        return new AnimationSent(controllers, layers);
+        return sent;
     }
 
-    /// <summary>Marks one carried key if it is a controller element or a layer field.</summary>
-    private static void NoteSent(string key, ref int controllers, ref UInt128 layers)
+    /// <summary>`m_flAnimTime`'s key: carried means its receive proxy ran (B876 review 2).</summary>
+    internal const string AnimTimeKey = $"{AnimTimeTable}.{AnimTimeProperty}";
+
+    /// <summary>`m_flSimulationTime`'s key.</summary>
+    internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
+
+    /// <summary>`m_flCycle`'s key.</summary>
+    private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
+
+    /// <summary>Marks one carried key if it is an animation-latched field or the animation time.</summary>
+    private static AnimationSent NoteSent(string key, AnimationSent sent)
     {
         if (IndexOfController(key) is { } input)
         {
-            controllers |= input < ScenePropTrack.MaxStudioBoneControllers ? 1 << input : 0;
-            return;
+            return input < ScenePropTrack.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
+        }
+
+        if (IndexOfPoseParameter(key) is { } parameter)
+        {
+            return parameter < ScenePropTrack.MaxStudioPoseParameters
+                ? sent with { PoseParameters = sent.PoseParameters | (1 << parameter) }
+                : sent;
+        }
+
+        if (key.Equals(CycleKey, StringComparison.Ordinal))
+        {
+            return sent with { Cycle = true };
+        }
+
+        if (key.Equals(AnimTimeKey, StringComparison.Ordinal))
+        {
+            return sent with { AnimationTime = true };
         }
 
         if (PathTail(key, "m_AnimOverlay") is not { } tail)
         {
-            return;
+            return sent;
         }
 
         ReadOnlySpan<char> rest = key.AsSpan(tail);
@@ -935,10 +959,10 @@ public sealed partial class EntityState
             element >= SceneAnimationLayers.MaximumOverlays ||
             LayerField(rest[(dot + 1)..]) is not { } field)
         {
-            return;
+            return sent;
         }
 
-        layers |= UInt128.One << ((element * AnimationSent.LayerFields) + field);
+        return sent with { Layers = sent.Layers | (UInt128.One << ((element * AnimationSent.LayerFields) + field)) };
     }
 
     /// <summary>A layer field's position in <see cref="AnimationSent"/>: sequence, cycle, prev cycle, weight, order.</summary>
@@ -1191,14 +1215,35 @@ public sealed partial class EntityState
     ///
     /// The engine has no equivalent hazard because <c>RecvProxy_SimulationTime</c> runs during
     /// decode and stores a time; the raw offset never survives the packet.
+    ///
+    /// This overload converts both, as an update carrying both does; the table calls
+    /// <see cref="NoteTickEncodedTimes(int, bool, bool)"/> with what the update carried.
     /// </remarks>
-    public void NoteTickEncodedTimes(int tick)
-    {
-        SimulatedAtTick = TickFromOffset(
-            Integer($"{BaseEntityTable}.{SimulationTimeProperty}"), tick);
+    public void NoteTickEncodedTimes(int tick) => NoteTickEncodedTimes(tick, simulationCarried: true, animationCarried: true);
 
-        AnimatedAtTick = TickFromOffset(
-            Integer($"{AnimTimeTable}.{AnimTimeProperty}"), tick);
+    /// <summary>Converts the tick-encoded times an update CARRIED, against that update's packet (B876 review 2).</summary>
+    /// <param name="tick">The server tick of the packet.</param>
+    /// <param name="simulationCarried">Whether the update carried `m_flSimulationTime`.</param>
+    /// <param name="animationCarried">Whether it carried `m_flAnimTime`.</param>
+    /// <remarks>
+    /// **Only a carried property's receive proxy runs** (`RecvProxy_AnimTime`, `RecvProxy_SimulationTime`,
+    /// <c>c_baseentity.cpp:316</c>, <c>:344</c>, run by the unpack for the properties in the delta). Converting the retained
+    /// offset of an update that did not carry it decoded it against the CURRENT packet's base, so after a 100-tick base
+    /// rollover an untouched animation time moved by 100 and read as changed — a latch the engine never makes (review 2).
+    /// The stored tick stays absolute; <see cref="SimulationBaseTick"/> moves with every packet, so a caller's
+    /// `packet − (base − stamp)` stays the same moment.
+    /// </remarks>
+    public void NoteTickEncodedTimes(int tick, bool simulationCarried, bool animationCarried)
+    {
+        if (simulationCarried)
+        {
+            SimulatedAtTick = TickFromOffset(Integer(SimulationTimeKey), tick);
+        }
+
+        if (animationCarried)
+        {
+            AnimatedAtTick = TickFromOffset(Integer(AnimTimeKey), tick);
+        }
 
         SimulationBaseTick = tick;
     }

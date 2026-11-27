@@ -128,8 +128,9 @@ public sealed class PoseKeyframesTests
         created.Single(entry => entry.Key.Name == "Stored[]").Value.ShouldBe((1L, 3L));
         // The ints, by arithmetic: three applied-at lists of 3 (one per kept keyframe) = 9, and four histories — origin,
         // cycle, pose parameters, bone controllers (B876) — of five int lists, each keeping 2 + HistoryTail (8) = 10 entries
-        // = 200; 209 in 23 arrays, plus one empty array (an int list holding nothing, not traced to its field). Untrimmed,
-        // each would be its 1,024-slot capacity.
-        created[typeof(int[])].ShouldBe((24L, 209L));
+        // = 200; 209 in 23 arrays, plus one empty array (an int list holding nothing, not traced to its field); and the
+        // arming lists of the cycle, the pose parameters and the controllers (B876 review 2), one entry each — the creation,
+        // since the latches change nothing after it: 212 in 27. Untrimmed, each would be its 1,024-slot capacity.
+        created[typeof(int[])].ShouldBe((27L, 212L));
     }
 }

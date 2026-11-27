@@ -2,7 +2,7 @@ using System;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
-/// <summary>Which bone controllers and overlay-layer fields one update's unpack wrote (B876 review 1, B885).</summary>
+/// <summary>Which animation-latched fields one update's unpack wrote (B876 reviews 1-2, B885).</summary>
 /// <param name="Controllers">Bit <c>i</c>: element <c>i</c> of <c>m_flEncodedController</c> was carried.</param>
 /// <param name="Layers">Bit <c>element × 5 + field</c>: that field of that <c>m_AnimOverlay</c> element was carried, the
 /// fields in <see cref="ScenePropTrack"/>'s entry order — sequence, cycle, prev cycle, weight, order.</param>
@@ -17,12 +17,25 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     /// <summary>How many fields a layer element has on the wire's side of the track.</summary>
     public const int LayerFields = 5;
 
+    /// <summary>Bit <c>i</c>: element <c>i</c> of <c>m_flPoseParameter</c> was carried (review 2).</summary>
+    public int PoseParameters { get; init; }
+
+    /// <summary>Whether <c>m_flCycle</c> was carried (review 2).</summary>
+    public bool Cycle { get; init; }
+
+    /// <summary>Whether <c>m_flAnimTime</c> was carried (review 2): only then does its receive proxy run.</summary>
+    public bool AnimationTime { get; init; }
+
     /// <summary>Every field sent: a creation, a re-entry, or a pose that states them all.</summary>
-    public static AnimationSent Everything { get; } = new(~0, UInt128.MaxValue);
+    public static AnimationSent Everything { get; } =
+        new(~0, UInt128.MaxValue) { PoseParameters = ~0, Cycle = true, AnimationTime = true };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>
     public bool Controller(int element) => (Controllers & (1 << element)) != 0;
 
     /// <summary>Whether field <paramref name="field"/> of layer element <paramref name="element"/> was carried.</summary>
     public bool Layer(int element, int field) => (Layers & (UInt128.One << ((element * LayerFields) + field))) != UInt128.Zero;
+
+    /// <summary>Whether pose parameter <paramref name="element"/> was carried.</summary>
+    public bool PoseParameter(int element) => element < 32 && (PoseParameters & (1 << element)) != 0;
 }

@@ -27,7 +27,6 @@ public sealed class LayerInterpolationCorpusTests
     {
         byte[] bytes = File.ReadAllBytes(Corpus.Demo("z1800"));
         DemoTimeline timeline = DemoTimeline.Build(bytes);
-        int delay = ScenePropTrack.DelayTicksFor(ScenePropTrack.Tf2TickInterval);
         List<SceneProp> props = [];
         int between = 0;
         int layered = 0;
@@ -44,8 +43,9 @@ public sealed class LayerInterpolationCorpusTests
                 ScenePropTrack track = timeline.Props.First(candidate =>
                     candidate.EntityIndex == prop.EntityIndex && candidate.AtKeyframe(tick) is not null);
 
-                // The keyframe at or before the drawn moment, and the next whose element differs from it.
-                int target = tick - delay;
+                // The keyframe at or before the drawn moment, and the next whose element differs from it — under the
+                // schedule the frame sampled with (review 2), not a constant delay.
+                int target = tick - track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick)).TicksAt(tick);
 
                 if (track.AtKeyframe(target) is not { } before)
                 {
@@ -80,7 +80,8 @@ public sealed class LayerInterpolationCorpusTests
 
         layered.ShouldBeGreaterThan(0, "the control: the window draws layered props");
         prevCycleStated.ShouldBeTrue("m_flPrevCycle is decoded from the real send table");
-        between.ShouldBeGreaterThan(0);
+        // A floor, not "any" (review 2): 29 measured at review 1; a drop below 25 is a lost interpolation, not noise.
+        between.ShouldBeGreaterThanOrEqualTo(25);
     }
 
     /// <summary>The element as the first keyframe after <paramref name="from"/> stated it differently, up to <paramref name="until"/>.</summary>

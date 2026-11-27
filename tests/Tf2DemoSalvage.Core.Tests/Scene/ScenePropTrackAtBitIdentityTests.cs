@@ -30,9 +30,13 @@ public sealed class ScenePropTrackAtBitIdentityTests
     /// (`mathlib.h:629-635`), where `float.Lerp` rounds as `A * (1 - t) + B * t`. Control: with those two lines put back
     /// the hash returned to 0xB2B825C3641C72CA. **Re-recorded for B878 review 1** (2026-11-26): a target before every entry
     /// holds the oldest LIVE entry walked (`interpolatedvar.h:877-882`), not the run's first entry, which a later latch may
-    /// have flushed. Control: with that one line put back the hash returned to 0x4748661BCF2AE5AA.
+    /// have flushed. Control: with that one line put back the hash returned to 0x4748661BCF2AE5AA. **Re-recorded for B876
+    /// review 2** (2026-11-27): an update whose animation time did not change writes the cycle live, and once `m_iv_flCycle`
+    /// has settled that live value draws (`c_baseentity.cpp:879-887`, `:2164-2167`) — the seeded tracks repeat an animation
+    /// time a third of the time while the cycle moves. Control: with the live draw's writes replaced by an empty set the
+    /// hash returned to 0x79C29EBB5B7DF5C.
     /// </remarks>
-    private const ulong ExpectedWindowsX64 = 0x79C29EBB5B7DF5CUL;
+    private const ulong ExpectedWindowsX64 = 0x218063165807FBC5UL;
 
 
     [Test]

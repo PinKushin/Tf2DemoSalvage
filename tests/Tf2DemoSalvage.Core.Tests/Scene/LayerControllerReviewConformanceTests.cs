@@ -36,10 +36,10 @@ public sealed class LayerControllerReviewConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
-        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)), 0, 0, animationTimeStated: false, AnimationSent.Everything);
+        track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)), 0, 0, animationTimeStated: false, AnimationSent.Everything, false);
         track.ResetLatched(0);
-        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 10, 10, false, LayerSent(0, Weight));
-        track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 20, 20, false, default);
+        track.Add(10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 10, 10, false, LayerSent(0, Weight), false);
+        track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 20, 20, false, default, false);
 
         track.At(9d)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(0.4f);
         track.At(10d)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(0.8f);
@@ -54,9 +54,9 @@ public sealed class LayerControllerReviewConformanceTests
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
-        track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] }, 0, 0, false, AnimationSent.Everything);
+        track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] }, 0, 0, false, AnimationSent.Everything, false);
         track.ResetLatched(0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f, 0f, 0f, 0f] }, 10, 10, false, new AnimationSent(1, 0));
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.6f, 0f, 0f, 0f] }, 10, 10, false, new AnimationSent(1, 0), false);
 
         track.At(9d)!.Value.BoneControllers[0].ShouldBe(0.2f);
         track.At(10d)!.Value.BoneControllers[0].ShouldBe(0.6f);
@@ -75,8 +75,8 @@ public sealed class LayerControllerReviewConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
 
         track.Add(0, new ScenePose { BoneControllers = [0.2f, 0f, 0f, 0f] });
-        track.Add(5, new ScenePose { X = 1f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 5, 0, true, new AnimationSent(1, 0));
-        track.Add(10, new ScenePose { X = 2f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 10, 10, true, new AnimationSent(carried ? 1 : 0, 0));
+        track.Add(5, new ScenePose { X = 1f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 5, 0, true, new AnimationSent(1, 0), false);
+        track.Add(10, new ScenePose { X = 2f, BoneControllers = [0.7f, 0f, 0f, 0f] }, 10, 10, true, new AnimationSent(carried ? 1 : 0, 0), false);
 
         track.At(5d + Delay)!.Value.BoneControllers[0].ShouldBe(expected, 1e-6f);
     }
@@ -89,10 +89,10 @@ public sealed class LayerControllerReviewConformanceTests
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
         track.Add(0, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.4f)));
-        track.Add(5, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 5, 0, true, LayerSent(0, Weight));
+        track.Add(5, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 1f }, 5, 0, true, LayerSent(0, Weight), false);
         track.Add(
             10, Layered(new SceneAnimationLayer(0, 3, 0.2f, 0.8f)) with { X = 2f }, 10, 10, true,
-            carried ? LayerSent(0, Weight) : default);
+            carried ? LayerSent(0, Weight) : default, false);
 
         track.At(5d + Delay)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(expected, 1e-6f);
     }
@@ -142,8 +142,8 @@ public sealed class LayerControllerReviewConformanceTests
         track.Add(40, Layered(new SceneAnimationLayer(0, 5, 0.4f, 1f)) with { X = 4f });
 
         BoneSetups view = new();
-        view.NoteSetUp(track, 12);
-        view.NoteSetUp(track, 32);
+        view.NoteSetUp(track, 12, InterpolationSchedule.Tf2Default);
+        view.NoteSetUp(track, 32, InterpolationSchedule.Tf2Default);
 
         InterpolationSchedule longer = InterpolationSchedule.Constant(ScenePropTrack.Tf2TickInterval, 20 * ScenePropTrack.Tf2TickInterval);
 
@@ -168,7 +168,7 @@ public sealed class LayerControllerReviewConformanceTests
         track.Add(10, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f)) with { X = 3f });
 
         BoneSetups seen = new();
-        seen.NoteSetUp(track, 12);
+        seen.NoteSetUp(track, 12, InterpolationSchedule.Tf2Default);
 
         track.At(-15d + Delay, InterpolationSchedule.Tf2Default, seen.For(track))!.Value.Layers.ShouldHaveSingleItem().Cycle
             .ShouldBe(0.5f, 1e-5f);
@@ -189,10 +189,15 @@ public sealed class LayerControllerReviewConformanceTests
         float expected = ThreeFour().At(15d + Delay)!.Value.Layers.Single().Cycle;
 
         BoneSetups later = new();
-        later.NoteSetUp(twice, 32);
+        later.NoteSetUp(twice, 32, InterpolationSchedule.Tf2Default);
 
         twice.At(15d + Delay)!.Value.Layers.Single().Cycle.ShouldBe(expected);
         twice.At(15d + Delay, InterpolationSchedule.Tf2Default, later.For(twice))!.Value.Layers.Single().Cycle.ShouldBe(expected);
+
+        // **The control** (review 2): a twin whose later change's guard HAD run at the moment drawn — sampled past 32,
+        // where the view's record is believed — draws differently, so the equality above is not two unread flags agreeing.
+        twice.At(35d + Delay, InterpolationSchedule.Tf2Default, later.For(twice))!.Value.Layers.Single().Cycle
+            .ShouldNotBe(ThreeFour().At(35d + Delay)!.Value.Layers.Single().Cycle);
     }
 
     /// <summary>
@@ -209,14 +214,10 @@ public sealed class LayerControllerReviewConformanceTests
 
         BoneSetups view = new();
 
-        if (longer)
-        {
-            view.NoteSetUp(track, 22, InterpolationSchedule.Constant(ScenePropTrack.Tf2TickInterval, 0.3));
-        }
-        else
-        {
-            view.NoteSetUp(track, 22);
-        }
+        view.NoteSetUp(
+            track,
+            22,
+            longer ? InterpolationSchedule.Constant(ScenePropTrack.Tf2TickInterval, 0.3) : InterpolationSchedule.Tf2Default);
 
         track.At(25d + Delay, InterpolationSchedule.Tf2Default, view.For(track))!.Value.Layers.Single().Cycle
             .ShouldBe(expected, 1e-5f);
@@ -234,6 +235,12 @@ public sealed class LayerControllerReviewConformanceTests
         float drawn = Flushed(loops: true).At(25d + Delay)!.Value.Layers.Single().Cycle;
 
         drawn.ShouldBe(Flushed(loops: false).At(25d + Delay)!.Value.Layers.Single().Cycle);
+
+        // **The control** (review 2): the same change NOT flushed — 3 @6 never arrives — is bracketed by a frame, so its
+        // guard runs and the loop flag set from it bends the later pair: the two twins must then differ.
+        float guarded = Unflushed(loops: true).At(25d + Delay)!.Value.Layers.Single().Cycle;
+
+        guarded.ShouldNotBe(Unflushed(loops: false).At(25d + Delay)!.Value.Layers.Single().Cycle);
     }
 
     /// <summary>
@@ -418,6 +425,20 @@ public sealed class LayerControllerReviewConformanceTests
         track.OnNewModel(Facts() with { SequenceLooping = sequence => loops && sequence == 3 }, at: 5);
         track.Add(8, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f)) with { X = 1f });
         track.Add(9, Layered(new SceneAnimationLayer(0, 3, 0.4f, 1f)) with { X = 2f }, 9, 6);
+        track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.9f, 1f)) with { X = 3f });
+        track.Add(30, Layered(new SceneAnimationLayer(0, 3, 0.2f, 1f)) with { X = 4f });
+
+        return track;
+    }
+
+    /// <summary><see cref="Flushed"/> without the update that flushes the change: 3 @5, 4 @8, 3 @20, 3 @30.</summary>
+    private static ScenePropTrack Unflushed(bool loops)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(5, Layered(new SceneAnimationLayer(0, 3, 0.5f, 1f)));
+        track.OnNewModel(Facts() with { SequenceLooping = sequence => loops && sequence == 3 }, at: 5);
+        track.Add(8, Layered(new SceneAnimationLayer(0, 4, 0.1f, 1f)) with { X = 1f });
         track.Add(20, Layered(new SceneAnimationLayer(0, 3, 0.9f, 1f)) with { X = 3f });
         track.Add(30, Layered(new SceneAnimationLayer(0, 3, 0.2f, 1f)) with { X = 4f });
 

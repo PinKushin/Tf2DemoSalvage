@@ -79,7 +79,7 @@ public sealed class LayerControllerInterpolationConformanceTests
         track.Add(0, new ScenePose { BoneControllers = [0.9f, 0f, 0f, 0f] });
         track.OnNewModel(Facts(new ModelBoneController(TranslateX, -10f, 10f, 0)), at: 0);
         track.ResetLatched(0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] }, 10, 10, true, sent: default);
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] }, 10, 10, true, sent: default, predictable: false);
         track.Add(20, new ScenePose { X = 2f, BoneControllers = [0.3f, 0f, 0f, 0f] });
 
         track.At(5d + Delay)!.Value.BoneControllers[0].ShouldBe(0.5f, 1e-6f);
@@ -152,10 +152,10 @@ public sealed class LayerControllerInterpolationConformanceTests
         double tick = 25d + Delay;
 
         BoneSetups unseen = new();
-        unseen.NoteSetUp(track, 8);
+        unseen.NoteSetUp(track, 8, InterpolationSchedule.Tf2Default);
 
         BoneSetups seen = new();
-        seen.NoteSetUp(track, 12);
+        seen.NoteSetUp(track, 12, InterpolationSchedule.Tf2Default);
 
         track.At(tick, InterpolationSchedule.Tf2Default, unseen.For(track))!.Value.Layers.Single().Cycle
             .ShouldBe(0.7375f, 1e-5f);

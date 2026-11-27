@@ -2133,6 +2133,15 @@ public sealed class DemoTimeline
     /// </remarks>
     public int AnimationLagUnknown { get; private set; }
 
+    /// <summary>Prop updates that latched the animation variables (B876 review 2), as `ScenePropTrack.Add` decided.</summary>
+    public int AnimationLatches { get; private set; }
+
+    /// <summary>
+    /// Of <see cref="AnimationLatches"/>, those on an update that did not carry `m_flAnimTime` (B876 review 2): zero in the
+    /// engine, where only a carried time's receive proxy changes it.
+    /// </summary>
+    public int AnimationLatchesUncarried { get; private set; }
+
     /// <summary>The gap between the two clocks, where an update carried both.</summary>
     private int[] _clockGap = new int[LagBuckets];
 
@@ -3645,6 +3654,7 @@ public sealed class DemoTimeline
         private long messageTicks;
         private readonly int[] simulationLag;
         private readonly int[] animationLag;
+        private readonly int[] animationLatches = new int[2];
         private readonly int[] clockGap;
         private readonly Dictionary<string, int[]> lagByClass;
         private readonly Dictionary<int, SceneRagdoll> corpses;
@@ -4768,7 +4778,8 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, modelFacts);
+                        lastHeld, recorderSlot, modelFacts,
+                        serverConVars.GetInt(ClientPredictConVar) != 0, animationLatches);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -6204,6 +6215,8 @@ public sealed class DemoTimeline
             SimulationLagUnknown = simulationLag[LagUnknownBucket],
             _animationLag = animationLag,
             AnimationLagUnknown = animationLag[LagUnknownBucket],
+            AnimationLatches = animationLatches[0],
+            AnimationLatchesUncarried = animationLatches[1],
             _clockGap = clockGap,
             SimulationLagByClass = lagByClass,
             Phases = new TimelinePhases(
@@ -7066,7 +7079,9 @@ public sealed class DemoTimeline
         TailList<SceneRagdoll> replaced,
         Dictionary<int, int> lastHeld,
         int? recorderSlot,
-        IModelFacts? modelFacts)
+        IModelFacts? modelFacts,
+        bool clientPredicts,
+        int[] animationLatches)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
         // index to make one from — `DT_TFRagdoll` is `NOBASE` (`PARITY-AUDIT.md` #4). Recorded on
@@ -7709,6 +7724,12 @@ public sealed class DemoTimeline
             track.EffectsReceived = tick;
         }
 
+        // **`GetPredictable()` as this update's latch reads it** (B876 review 2): `CheckInitPredictable` runs after the latch
+        // (`c_baseentity.cpp:2579-2587`, `:2622`), so what an EARLIER update made it — a TF weapon is predicted while the
+        // local player owns it (`tf_weaponbase.cpp:3433-3441`) and `cl_predict` is on (`ScheduleFor`, B860).
+        bool predictable = track.PredictsForItsOwner && clientPredicts &&
+            recorderSlot is { } slot && track.OwnedBy == slot + 1;
+
         // Ownership regardless of attachment, because the first-person view hides a followed
         // player's weapon by OWNER and a carried weapon that sends an origin is parented to nobody.
         track.OwnedBy = state.Owner();
@@ -7818,7 +7839,10 @@ public sealed class DemoTimeline
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
         IReadOnlyList<SceneAnimationLayer> layerElements = state.AnimationLayerElements();
 
-        track.Add(
+        // **Which animation fields this update carried**, the decoder's own list (B876 reviews 1-2, B885).
+        AnimationSent sent = EntityState.AnimationSentBy(entity);
+
+        bool latched = track.Add(
             tick,
             new ScenePose
             {
@@ -8035,12 +8059,16 @@ public sealed class DemoTimeline
                 ? tick - (state.SimulationBaseTick - animatedAt)
                 : tick,
 
-            // **Whether it states one at all**, which the controllers and the layers latch on alone (B876 review 1): with
-            // no animation time, `animTimeChanged` is never true and they never latch.
+            // **Whether it states one at all**, which the animation variables latch on (B876 reviews 1-2): with no
+            // animation time, `animTimeChanged` is never true and they never latch.
             animationTimeStated: state.AnimatedAtTick is not null,
+            sent,
+            predictable);
 
-            // **Which controllers and layer fields this update carried**, the decoder's own list (B876 review 1, B885).
-            EntityState.AnimationSentBy(entity));
+        // The measurement B876 review 2 asked for: animation latches on an update that did not carry `m_flAnimTime`, which
+        // the engine never makes (only a carried time's receive proxy changes it). The value the gate used (B243).
+        animationLatches[0] += latched ? 1 : 0;
+        animationLatches[1] += latched && !sent.AnimationTime ? 1 : 0;
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the

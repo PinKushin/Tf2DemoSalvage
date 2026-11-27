@@ -200,7 +200,12 @@ public sealed class ModelResetConformanceTests
         Demo([.. frames.Select(frame => (frame.Tick, frame.ModelIndex, frame.Pose, (float?)null, (int?)null))]);
 
     /// <summary>The same, each update also stating a cycle and a new-sequence parity when given.</summary>
+    /// <remarks>
+    /// **Each update states an animation time on its own tick**, as a server-animated prop does: these tests' subject is
+    /// what a latch and a model reset leave, and an entity stating no time never latches (B876 review 2), which before
+    /// review 2 this fixture relied on the packet tick for.
+    /// </remarks>
     private static byte[] Demo(params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         SyntheticAnimatingProp.Demo(
-            [string.Empty, TwoParameters, OtherTwoParameters, OneParameter, BrushModel, MissingModel], frames);
+            [string.Empty, TwoParameters, OtherTwoParameters, OneParameter, BrushModel, MissingModel], animationLag: 0, frames);
 }

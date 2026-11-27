@@ -38,10 +38,4 @@ public sealed class BoneSetups
         _seen[track] = new BoneSetup(
             whole, track.SequenceParityAt(whole), track.UnseenResetAt(whole, was), track.LayerGuardsAt(at, was, schedule));
     }
-
-    /// <summary><see cref="NoteSetUp(ScenePropTrack, double, InterpolationSchedule)"/> under the track's own schedule.</summary>
-    /// <param name="track">The track posed.</param>
-    /// <param name="at">The frame's tick.</param>
-    internal void NoteSetUp(ScenePropTrack track, double at) =>
-        NoteSetUp(track, at, track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(at)));
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics.CodeAnalysis;
@@ -261,20 +262,35 @@ public sealed class EntityStateTable
         // it, so the door is described against itself and keeps its parent.
         IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
+        // An `Enter` therefore writes every field, which is why `EntityState.AnimationSentBy` answers "everything" for one
+        // (B876 reviews 1-2): the baseline read here is what the unpack writes over the restore.
         if (entity.UpdateType == EntityUpdateType.Enter)
         {
             properties = _baselines.EffectiveProperties(entity);
             state.Forget();
         }
 
+        // Which tick-encoded times the update carried: only those run their receive proxy (B876 review 2).
+        bool simulationCarried = false;
+        bool animationCarried = false;
+
         // A decoded list hands over its key and value without building the property and its definition (D217 step 4).
         for (int index = 0; properties is DecodedProperties decoded && index < decoded.Count; index++)
         {
-            state.Set(decoded.KeyAt(index), decoded.ValueAt(index));
+            string key = decoded.KeyAt(index);
+
+            state.Set(key, decoded.ValueAt(index));
+            simulationCarried |= key.Equals(EntityState.SimulationTimeKey, StringComparison.Ordinal);
+            animationCarried |= key.Equals(EntityState.AnimTimeKey, StringComparison.Ordinal);
         }
 
         foreach (DecodedProperty property in properties is DecodedProperties ? [] : properties)
         {
+            string key = PropertyKeys.Of(property.Definition);
+
+            simulationCarried |= key.Equals(EntityState.SimulationTimeKey, StringComparison.Ordinal);
+            animationCarried |= key.Equals(EntityState.AnimTimeKey, StringComparison.Ordinal);
+
             // **Element-scoped properties key by PATH, because their flat name collides by
             // construction** (B234). Every element of a `SendPropUtlVectorDataTable` references the
             // same sub-table, so twenty attributes flatten to one `Table.Prop` name and the last
@@ -284,13 +300,14 @@ public sealed class EntityStateTable
             //
             // Everything else keeps the flat key, deliberately: every accessor in this file's
             // consumers spells `DT_Table.m_Prop`, and no non-element key collides.
-            state.Set(PropertyKeys.Of(property.Definition), property.Value);
+            state.Set(key, property.Value);
         }
 
         // **After the loop and before anything can read it**, which is where the engine's receive
         // proxy sits. A tick-encoded offset that survives into the next packet is a number about
-        // the wrong base, and this is the only moment the right one is in hand.
-        state.NoteTickEncodedTimes(PacketTick);
+        // the wrong base, and this is the only moment the right one is in hand — so only a time this
+        // update carried is converted (B876 review 2).
+        state.NoteTickEncodedTimes(PacketTick, simulationCarried, animationCarried);
     }
 
     /// <summary>Looks up an entity's accumulated state.</summary>
