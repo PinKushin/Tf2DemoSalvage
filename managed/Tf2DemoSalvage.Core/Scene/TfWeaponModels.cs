@@ -159,7 +159,9 @@ internal sealed class TfWeaponModels
         // `DT_AttributeContainer` (`attribute_manager.cpp:62-74`), a player's is keyed `DT_AttributeManager` on the wire —
         // *measured*, z1800's trace: 771 `DT_AttributeContainer.m_hOuter` on wearables and weapons, 33 `DT_AttributeManager`
         // on `CTFPlayer`. Review 5 read the player's key alone, so no real item ever registered a provision.
-        int parity = item.Integer(ContainerParityProperty) ?? item.Integer(ManagerParityProperty) ?? 0;
+        // Only `DT_AttributeContainer`: a player returned above, and his is the only container keyed `DT_AttributeManager`
+        // (review 6's z1800 trace: 33 values, all `CTFPlayer`), so the fallback review 6 kept was dead (review 7, D180).
+        int parity = item.Integer(ContainerParityProperty) ?? 0;
         ProvisionState held = _provisionStates.TryGetValue(item.EntityIndex, out ProvisionState known)
             ? known
             : new ProvisionState(0, null);
@@ -1184,7 +1186,6 @@ internal sealed class TfWeaponModels
 
     private const string ContainerParityProperty = "DT_AttributeContainer.m_iReapplyProvisionParity";
 
-    private const string ManagerParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
 
     private const string OwnerEntityProperty = "DT_BaseEntity.m_hOwnerEntity";
 

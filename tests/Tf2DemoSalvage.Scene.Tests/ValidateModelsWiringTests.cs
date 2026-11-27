@@ -42,6 +42,23 @@ public sealed class ValidateModelsWiringTests
     }
 
     /// <summary>
+    /// **An override whose index the precache lacks is the NULL pointer** (`SetModelByIndex` of an unknown index; B873
+    /// review 7, item 7): drawn as "" under the flag, the wire without it.
+    /// </summary>
+    /// <param name="vision">The frame's flags.</param>
+    /// <param name="expected">The model drawn.</param>
+    [TestCase(VisionModels.PyroFlag, "")]
+    [TestCase(0, Wire)]
+    public void ValidateModels_APickupWithAnUnprecachedOverride_IsTheNullPointerUnderTheFlag(int vision, string expected)
+    {
+        List<SceneProp> drawn = [new(1, Wire, SceneModelKind.Studio, default, Vision: new VisionModels(null, string.Empty, null, null, null, null))];
+
+        MomentScene.ValidateModels(drawn, [], new VisionFrame(vision, vision, new ConVarPlayback()));
+
+        drawn[0].ModelPath.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **An unchanged sample validated to the same model is handed last frame's copy** (B873 review 7, S5): the sample is
     /// cached by its track, so a second frame allocates nothing for it. The control: the next frame without Pyrovision
     /// draws the wire again, and the frame after with Pyro makes a new copy, the old one dropped.
