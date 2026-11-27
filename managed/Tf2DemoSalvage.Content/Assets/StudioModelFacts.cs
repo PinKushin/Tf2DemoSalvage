@@ -57,6 +57,9 @@ public sealed class StudioModelFacts(
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
         weapons?.AttributeHook(attributeClass, value, sources) ?? value;
 
+    /// <inheritdoc/>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        weapons?.HalloweenOrFullMoon(serverConVar, mapHolidayType) ?? false;
 
     /// <inheritdoc/>
     public ModelFacts? FactsOf(string modelPath)

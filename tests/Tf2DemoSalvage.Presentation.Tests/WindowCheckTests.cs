@@ -110,6 +110,8 @@ public sealed class WindowCheckTests
 
         /// <summary>Every watcher cvar at its default.</summary>
         public string? WatcherConVar(string name) => null;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     /// <remarks>

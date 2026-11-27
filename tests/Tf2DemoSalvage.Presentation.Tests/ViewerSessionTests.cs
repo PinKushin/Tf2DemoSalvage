@@ -2030,6 +2030,29 @@ public sealed class ViewerSessionTests
 
     // ---- startup ----
 
+    /// <remarks>
+    /// **An autoexec's decode-read cvar reaches the first load of a command-line demo** (B873 review 5, item 6; D69): the
+    /// configs run while the window is built and the named demo opens when it is shown, so the decode reads the config's
+    /// `tf_spectate_pyrovision`. The control: an autoexec that sets something else, and the decode reads none.
+    /// </remarks>
+    /// <param name="autoexec">The autoexec's text.</param>
+    /// <param name="expected">The value the decode read.</param>
+    /// <returns>The test.</returns>
+    [TestCase("tf_spectate_pyrovision 1", "1")]
+    [TestCase("cl_drawhud 1", null)]
+    public async Task WindowShown_AnAutoexecsSpectatePyrovision_ReachesTheFirstDecode(string autoexec, string? expected)
+    {
+        string demo = WriteDemo("autoexec-cvar", ticks: 2000);
+        using Rig rig = BuildWithAutoexec(autoexec, demo);
+
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        DemoLoadResult result = await rig.Session.Loading.ConfigureAwait(false);
+
+        result.Loaded.ShouldBeTrue(result.Message);
+        rig.Session.Presenter.DecodedWith.ShouldNotBeNull().WatcherConVar("tf_spectate_pyrovision").ShouldBe(expected);
+    }
+
     [Test]
     public async Task WindowShown_WithOneDemoNamed_OpensItAndKeepsTheLoad()
     {

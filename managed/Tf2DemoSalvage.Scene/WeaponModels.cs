@@ -299,6 +299,11 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         return value;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>On <see cref="Clock"/>, the watcher's clock, as `TFGameRules()->IsHolidayActive` reads it (B873 review 5, item 2).</remarks>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        TfHolidays.IsHalloweenOrFullMoonActive(serverConVar, mapHolidayType, Clock());
+
     /// <summary>A class's first-person hands (`GetHandModelName( 0 )`), from its class script; null without one.</summary>
     public Func<int, string?>? Hands { get; init; }
 

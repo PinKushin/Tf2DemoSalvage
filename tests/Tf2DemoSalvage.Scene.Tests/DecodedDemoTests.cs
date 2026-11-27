@@ -75,6 +75,8 @@ public sealed class DecodedDemoTests
             string attributeClass, float value, IReadOnlyList<Tf2DemoSalvage.Core.Scene.AttributeSource> sources) => value;
 
         public string? WatcherConVar(string name) => null;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     private sealed class NoScripts : Tf2DemoSalvage.Core.Scene.IClassAnimationScripts

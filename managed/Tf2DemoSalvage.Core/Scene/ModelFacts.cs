@@ -100,6 +100,15 @@ public interface IWeaponModelFacts
     /// <param name="sources">The lists: an item's, through `IterateAttributes`, or a player's own.</param>
     /// <returns>The hooked value; <paramref name="value"/> when the install has no schema.</returns>
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources);
+
+    /// <summary>
+    /// `TFGameRules()->IsHolidayActive( kHoliday_HalloweenOrFullMoon )`, which `C_TFPlayer::GetVisionFilterFlags` ORs in as
+    /// `TF_VISION_FILTER_HALLOWEEN` (`c_tf_player.cpp:8092-8095`, B873 review 5, item 2).
+    /// </summary>
+    /// <param name="serverConVar">The demo's replicated cvars.</param>
+    /// <param name="mapHolidayType">`m_nMapHolidayType`.</param>
+    /// <returns>Whether it is active, the calendar half on the watcher's clock; false when the install cannot say.</returns>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType);
 }
 
 /// <summary>One attribute list an attribute hook walks (B873 review 3).</summary>

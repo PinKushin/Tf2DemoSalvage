@@ -196,9 +196,17 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
             }
 
-            if (weapon is not null)
+            if (weapon is not null && classId != ClassId)
             {
                 AddWeapon(flat, properties, weapon, index);
+            }
+
+            if (weapon?.Overrides?.Invoke(index) is { } overrides)
+            {
+                for (int mode = 0; mode < overrides.Count; mode++)
+                {
+                    properties.Add(Property(flat, $"{mode:000}", PropertyValue.FromInt(overrides[mode]), "m_nModelIndexOverrides"));
+                }
             }
 
             if (weapon?.AnimationTicks is { } animated)
@@ -234,7 +242,11 @@ internal static class SyntheticAnimatingProp
                     GameRulesClassId,
                     1,
                     EntityUpdateType.Enter,
-                    [Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(0))]));
+                    [
+                        Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(0)),
+                        Property(
+                            decoder.FlattenedFor(GameRulesClassId), "m_bPlayingMannVsMachine", PropertyValue.FromInt(weapon.MannVsMachine ? 1 : 0)),
+                    ]));
             }
 
             if (weapon is not null && Watching(decoder, weapon, index, isDelta) is { } watcher)
@@ -277,10 +289,49 @@ internal static class SyntheticAnimatingProp
                 [
                     Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(ownedItem.Item)),
                     Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt((1 << EdictBits) | ownedItem.Owner)),
+                    Property(itemFlat, "m_iReapplyProvisionParity", PropertyValue.FromInt(weapon.OwnedItemParity)),
                 ];
 
                 itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
                 updated.Add(new DecodedEntity(weapon.OwnedItemAt ?? OwnedItemIndex, WeaponClassId, 1, EntityUpdateType.Enter, itemProperties));
+            }
+
+            foreach (ExtraItem extra in weapon?.ExtraItems ?? [])
+            {
+                if (index < extra.FromFrame || extra.Frames(index) is not { } said)
+                {
+                    continue;
+                }
+
+                if (said.Deleted)
+                {
+                    // Leaves the PVS and is deleted, in the update's own header bits.
+                    updated.Add(new DecodedEntity(extra.Index, WeaponClassId, 0, EntityUpdateType.Delete, []));
+                    continue;
+                }
+
+                IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
+                List<DecodedProperty> itemProperties =
+                [
+                    Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(extra.Item)),
+                    Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt(said.Owner is { } owner ? (1 << EdictBits) | owner : InvalidHandle)),
+                    Property(itemFlat, "m_iReapplyProvisionParity", PropertyValue.FromInt(said.Parity)),
+                ];
+
+                if (said.State is { } itemState)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_iState", PropertyValue.FromInt(itemState)));
+                }
+
+                if (said.DisguiseWeapon)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_bDisguiseWeapon", PropertyValue.FromInt(1)));
+                }
+
+                itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                bool enters = index == extra.FromFrame || !isDelta || said.Enters;
+                updated.Add(new DecodedEntity(
+                    extra.Index, WeaponClassId, enters ? 1 : 0, enters ? EntityUpdateType.Enter : EntityUpdateType.Delta, itemProperties));
             }
 
             if (kind == EntityUpdateType.Delta && restated == EntityUpdateType.Enter)
@@ -374,7 +425,20 @@ internal static class SyntheticAnimatingProp
         {
             properties.Add(Property(flat, "m_iWorldModelIndex", PropertyValue.FromInt(world)));
         }
+
+        if (weapon.State is { } weaponState)
+        {
+            properties.Add(Property(flat, "m_iState", PropertyValue.FromInt(weaponState)));
+        }
+
+        if (weapon.Parity is { } parity)
+        {
+            properties.Add(Property(flat, "m_iReapplyProvisionParity", PropertyValue.FromInt(parity)));
+        }
     }
+
+    /// <summary>`INVALID_EHANDLE_INDEX` as a 21-bit handle carries it.</summary>
+    private const int InvalidHandle = 0x1FFFFF;
 
     /// <summary>
     /// The owner's creating update, or its restatement in a full packet: its class, team and observer mode when given,
@@ -477,6 +541,7 @@ internal static class SyntheticAnimatingProp
     /// <summary>The class id a weapon class name is encoded with; every weapon class shares one send table.</summary>
     private static int WeaponClassIdOf(string className) => className switch
     {
+        DynamicPropClass => ClassId,
         StickBombClass => StickBombClassId,
         FlameThrowerClass => FlameThrowerClassId,
         RevengeShotgunClass => RevengeShotgunClassId,
@@ -505,11 +570,12 @@ internal static class SyntheticAnimatingProp
         ServerName: "synthetic",
         IsReplay: false);
 
-    private static DecodedProperty Property(IReadOnlyList<FlatProperty> flat, string name, PropertyValue value)
+    private static DecodedProperty Property(IReadOnlyList<FlatProperty> flat, string name, PropertyValue value, string? table = null)
     {
         for (int candidate = 0; candidate < flat.Count; candidate++)
         {
-            if (string.Equals(flat[candidate].Property.Name, name, StringComparison.Ordinal))
+            if (string.Equals(flat[candidate].Property.Name, name, StringComparison.Ordinal)
+                && (table is null || string.Equals(flat[candidate].OwnerTable, table, StringComparison.Ordinal)))
             {
                 return new DecodedProperty(candidate, flat[candidate], value);
             }
@@ -557,6 +623,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "m_flPoseParameter", 1, "m_flPoseParameter", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
             ]),
             // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
             new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,
@@ -583,16 +650,33 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_bInitialized", 1, string.Empty, 0f, 0f, 1, 0),
                 new SendProperty(SendPropType.DataTable, "m_AttributeList", 1, "DT_AttributeList", 0f, 0f, 0, 0),
             ]),
+            // `CAttributeManager`'s parity, under the table name the real recordings key it by (z1800's trace, B873 review 5).
+            new SendTable("DT_AttributeManager", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iReapplyProvisionParity", 1, string.Empty, 0f, 0f, 3, 0),
+            ]),
+            // `m_nModelIndexOverrides`, one element per `VISION_MODE_*` (`MAX_VISION_MODES` 4), keyed as the real trace keys it.
+            new SendTable("m_nModelIndexOverrides", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "000", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "001", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "002", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "003", 1, string.Empty, 0f, 0f, 13, 0),
+            ]),
             new SendTable("DT_BaseCombatWeapon", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Int, "m_hOwner", 1, string.Empty, 0f, 0f, 21, 0),
                 new SendProperty(SendPropType.Int, "m_iViewModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
                 new SendProperty(SendPropType.Int, "m_iWorldModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_iState", 1, string.Empty, 0f, 0f, 3, 0),
                 new SendProperty(SendPropType.DataTable, "item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "attributemanager", 1, "DT_AttributeManager", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
             ]),
             new SendTable("DT_TFWeaponBase", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.DataTable, "combatweapon", 1, "DT_BaseCombatWeapon", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.Int, "m_bDisguiseWeapon", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
             new SendTable("DT_WeaponMedigun", NeedsDecoder: true,
             [
@@ -647,6 +731,7 @@ internal static class SyntheticAnimatingProp
             new SendTable("DT_TFGameRules", NeedsDecoder: true,
             [
                 new SendProperty(SendPropType.Int, "m_nMapHolidayType", 1, string.Empty, 0f, 0f, 4, 0),
+                new SendProperty(SendPropType.Int, "m_bPlayingMannVsMachine", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
         ],
         [
@@ -661,6 +746,9 @@ internal static class SyntheticAnimatingProp
             new ServerClass(GameRulesClassId, "CTFGameRulesProxy", "DT_TFGameRules"),
             new ServerClass(FlameBallClassId, FlameBallClass, "DT_WeaponMedigun"),
         ]);
+
+    /// <summary>`CDynamicProp`: a <see cref="TfWeaponSpec"/> naming it builds the plain prop, its weapon fields ignored.</summary>
+    public const string DynamicPropClass = "CDynamicProp";
 
     /// <summary>`CTFWeaponFlameBall`, `CTFFlameThrower`'s one subclass (B873 review 4, item 10).</summary>
     public const string FlameBallClass = "CTFWeaponFlameBall";
@@ -840,4 +928,39 @@ internal sealed record TfWeaponSpec
 
     /// <summary>The weapon class's instance baseline, property by name; null for none.</summary>
     public IReadOnlyDictionary<string, int>? Baseline { get; init; }
+
+    /// <summary>The <see cref="OwnedItem"/>'s `m_iReapplyProvisionParity` as it enters; 1, the server's first `ProvideTo`.</summary>
+    public int OwnedItemParity { get; init; } = 1;
+
+    /// <summary>More items, each at its own slot, stating an owner and a parity at the frames it names (B873 review 5).</summary>
+    public IReadOnlyList<ExtraItem>? ExtraItems { get; init; }
+
+    /// <summary>The entity's `m_nModelIndexOverrides` per frame, by `VISION_MODE_*`; null for a frame that states none.</summary>
+    public Func<int, IReadOnlyList<int>?>? Overrides { get; init; }
+
+    /// <summary>The weapon's `m_iState` every frame states, or null.</summary>
+    public int? State { get; init; }
+
+    /// <summary>The weapon's own `m_iReapplyProvisionParity` every frame states, or null.</summary>
+    public int? Parity { get; init; }
+
+    /// <summary>Whether the game rules say `m_bPlayingMannVsMachine`.</summary>
+    public bool MannVsMachine { get; init; }
 }
+
+/// <summary>An item at <paramref name="Index"/>, entering at <paramref name="FromFrame"/> (B873 review 5, item 3).</summary>
+/// <param name="Index">Its slot.</param>
+/// <param name="Item">Its definition.</param>
+/// <param name="FromFrame">The frame it enters at.</param>
+/// <param name="Frames">What it states at a frame; null for no update then.</param>
+internal sealed record ExtraItem(int Index, int Item, int FromFrame, Func<int, ExtraItemFrame?> Frames);
+
+/// <summary>One update of an <see cref="ExtraItem"/>.</summary>
+/// <param name="Owner">The slot `m_hOwnerEntity` names, serial 1; null for the invalid handle.</param>
+/// <param name="Parity">`m_iReapplyProvisionParity`.</param>
+/// <param name="Deleted">Whether the item is deleted at this frame instead.</param>
+/// <param name="State">`m_iState`, or null to send none.</param>
+/// <param name="DisguiseWeapon">`m_bDisguiseWeapon` 1, or false to send none.</param>
+/// <param name="Enters">Whether this update is an `Enter`, as after a delete; the first frame's always is.</param>
+internal sealed record ExtraItemFrame(
+    int? Owner, int Parity, bool Deleted = false, int? State = null, bool DisguiseWeapon = false, bool Enters = false);

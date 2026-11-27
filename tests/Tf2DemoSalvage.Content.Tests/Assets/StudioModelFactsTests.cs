@@ -87,6 +87,8 @@ public sealed class StudioModelFactsTests
                 facts => facts.CreatedViewModel(question).ShouldBe("view 211"),
                 facts => facts.TauntProp(30000, 6).ShouldBe("prop 30000 6"),
                 facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(2f),
+                facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeTrue("forwarded"),
+                facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse("forwarded, with its argument"),
                 facts => facts.WatcherConVar("tf_spectate_pyrovision").ShouldBeNull("no watcher's cvars given"));
 
         StudioModelFacts none = new(_ => null);
@@ -95,7 +97,8 @@ public sealed class StudioModelFactsTests
             facts => facts.WeaponWorldModel(question).ShouldBeNull(),
             facts => facts.CreatedViewModel(question).ShouldBeNull(),
             facts => facts.TauntProp(30000, 6).ShouldBeNull(),
-            facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"));
+            facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"),
+            facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeFalse("no install: no holiday"));
     }
 
     /// <summary>
@@ -132,6 +135,8 @@ public sealed class StudioModelFactsTests
         public string? TauntProp(int tauntItem, int playerClass) => $"prop {tauntItem} {playerClass}";
 
         public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value + 1f;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => mapHolidayType == 2;
     }
 
     /// <summary>

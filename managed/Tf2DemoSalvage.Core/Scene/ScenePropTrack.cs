@@ -1377,6 +1377,16 @@ public sealed class ScenePropTrack
     internal string? HeldModel { get; set; }
 
     /// <summary>
+    /// A TF weapon's client `m_nModelIndex` as a model, which `UpdateModelIndex` and `OnDataChanged` compare before a
+    /// `SetModelIndex`; null until one is set (B873 review 5, item 5).
+    /// </summary>
+    /// <remarks>
+    /// **Apart from <see cref="HeldModel"/>, the pointer**: `ValidateModelIndex` sets an `m_nModelIndexOverrides` model with
+    /// `SetModelByIndex`, which changes the pointer and leaves `m_nModelIndex` (`c_baseentity.cpp:2494-2532`, `:1775-1792`).
+    /// </remarks>
+    internal string? ClientModelIndex { get; set; }
+
+    /// <summary>
     /// A TF weapon's `m_iCachedModelIndex` as a model (`tf_weaponbase.cpp:3597-3601`, B873): null while it is 0 — the
     /// constructor's, an empty name's (the precache's entry 0), or the build's own "nothing could answer" — so the next
     /// `GetWorldModelIndex` asks again; "" for -1, kept for good; else the path.

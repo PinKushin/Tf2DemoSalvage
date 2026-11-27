@@ -144,6 +144,37 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **A change to a decode-read cvar after the open re-decodes the demo** (B873 review 5, item 6): the engine reads
+    /// `tf_spectate_pyrovision` every frame (`c_tf_player.cpp:8083`), so the timeline is rebuilt with the value now. The
+    /// control: an unchanged value starts no reload.
+    /// </remarks>
+    /// <param name="after">The watcher's value after the open; "1" is the value it opened with.</param>
+    /// <param name="reloads">Whether a reload starts.</param>
+    /// <returns>The test.</returns>
+    [TestCase("0", true)]
+    [TestCase("1", false)]
+    public async Task ReloadIfDecodeConVarsChanged_AChangeAfterTheOpen_RedecodesWithTheNewValue(string after, bool reloads)
+    {
+        WriteMap();
+        string? store = "1";
+
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            clientConVars: name => name == "tf_spectate_pyrovision" ? store : null);
+
+        using (loader)
+        {
+            (await loader.LoadDemoAsync(WriteDemo("cvar-change")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+            store = after;
+
+            loader.TryReloadIfDecodeConVarsChanged(out Task<DemoLoadResult> reload).ShouldBe(reloads);
+            (await reload.ConfigureAwait(false)).Loaded.ShouldBe(reloads);
+
+            loader.DecodedWith.ShouldNotBeNull().WatcherConVar("tf_spectate_pyrovision").ShouldBe(after);
+        }
+    }
+
     [Test]
     public void LoadDemo_ADemoWithItsMap_AsksTheWindowInTheLoadsOrder()
     {

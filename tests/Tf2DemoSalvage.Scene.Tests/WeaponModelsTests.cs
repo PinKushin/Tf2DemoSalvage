@@ -380,6 +380,54 @@ public sealed class WeaponModelsTests
             .HeldModel.ShouldBe(expected);
     }
 
+    /// <remarks>
+    /// **The Gunslinger's arms, end to end with nothing faked on the path** (B873 review 5, item 8): a POV demo whose
+    /// precache holds `g_HACK_GunslingerEngineerArmsOverride` backslashed, as every measured precache does; the recorder, an
+    /// engineer watched in first person, carries the Gunslinger (provision parity 1, registered by its `OnDataChanged`);
+    /// his builder, created a packet later, asks `CreatedViewModel` — the real `WeaponModels` over the hand-authored schema,
+    /// whose Gunslinger hooks `wrench_builds_minisentry` through `Sources` over the registered providers — and the arms are
+    /// indexed through the precache and set, their facts asked of the real `StudioModelFacts` reader. The control: the
+    /// Gunslinger created in the builder's own packet, not yet a provider, so the class's hands are set.
+    /// </remarks>
+    /// <param name="builderFrom">The packet the builder enters at; the Gunslinger enters at 0.</param>
+    /// <param name="expected">The model the builder holds.</param>
+    [TestCase(1, GunslingerArms)]
+    [TestCase(0, "hands/9.mdl")]
+    public void Build_TheRecordersBuilderBesideHisGunslinger_HoldsTheEnginesArms(int builderFrom, string expected)
+    {
+        List<string> read = [];
+        WeaponModels weapons = new(Files, new RecordingLogger()) { Hands = playerClass => $"hands/{playerClass}.mdl" };
+        Tf2DemoSalvage.Content.Assets.StudioModelFacts facts = new(
+            path =>
+            {
+                read.Add(path);
+                return null;
+            },
+            weapons);
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.Weapon(
+                [string.Empty, GunslingerArms, "hands/9.mdl"],
+                new Tf2DemoSalvage.Core.Tests.TfWeaponSpec
+                {
+                    ClassName = "CTFWeaponBuilder",
+                    Item = GloveItem,
+                    OwnerClass = 9,
+                    OwnerObserverMode = 0,
+                    RecorderSlot = Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.OwnerSlot - 1,
+                    OwnedItem = (GunslingerItem, Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.OwnerSlot),
+                    WeaponFromFrame = builderFrom,
+                },
+                (0, 0, [0.5f, 0.5f], null, null),
+                (10, 0, [0.5f, 0.5f], null, null),
+                (20, 0, [0.5f, 0.5f], null, null)),
+            models: facts);
+
+        System.Linq.Enumerable.Single(timeline.Props, track => track.EntityIndex == Tf2DemoSalvage.Core.Tests.SyntheticAnimatingProp.EntityIndex)
+            .HeldModel.ShouldBe(expected);
+        read.ShouldContain(expected, "the reader was asked the model set");
+    }
+
     private static WeaponModelQuestion Asked(string weaponClass, int? item, int? playerClass) =>
         new(weaponClass, item, null, playerClass, Red, null, _ => null, 0);
 

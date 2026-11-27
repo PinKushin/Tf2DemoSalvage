@@ -3687,8 +3687,8 @@ public sealed class DemoTimeline
         /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
         private readonly TfWeaponModels weaponModels = new();
 
-        /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, in entity order (B873 review 4).</summary>
-        private readonly List<WeaponCall> weaponCalls = [];
+        /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, by entity index (B873 reviews 4-5).</summary>
+        private readonly Dictionary<int, WeaponCall> weaponCalls = [];
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
@@ -4690,11 +4690,19 @@ public sealed class DemoTimeline
                 // update that reads ANOTHER entity — a weapon's owner, its disguise weapon, the Gunslinger the owner carries —
                 // reads that entity as the packet left it, whatever their order in it. Each index appears once a packet, so an
                 // entity's own state is the same either way.
-                IReadOnlyList<DecodedEntity> decoded = [.. decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits)];
+                IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
                 foreach (DecodedEntity entity in decoded)
                 {
                     entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
+
+                    // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
+                    // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
+                    if (entity.UpdateType == EntityUpdateType.Delete
+                        || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
+                    {
+                        weaponModels.Released(entity.EntityIndex);
+                    }
                 }
 
                 weaponCalls.Clear();
@@ -4798,8 +4806,10 @@ public sealed class DemoTimeline
                     WeaponContext packetContext = new(
                         entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
 
-                    DataChanged(decoded, entities, packetContext, weaponCalls, command.Tick, modelFacts, weaponModels);
-                    weaponModels.EndPacket(packetContext);
+                    // `OnRenderStart`: `UpdateLocalPlayerVisionFlags()` (`cdll_client_int.cpp:2151`), then
+                    // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
+                    weaponModels.UpdateVisionFlags(packetContext);
+                    DataChanged(decoded, entities, packetContext, weaponCalls, predictsForOwner, command.Tick, modelFacts, weaponModels);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -7093,7 +7103,7 @@ public sealed class DemoTimeline
         Func<string, string?> serverConVar,
         IModelFacts? modelFacts,
         TfWeaponModels weaponModels,
-        List<WeaponCall> weaponCalls)
+        Dictionary<int, WeaponCall> weaponCalls)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
         // index to make one from — `DT_TFRagdoll` is `NOBASE` (`PARITY-AUDIT.md` #4). Recorded on
@@ -7435,6 +7445,22 @@ public sealed class DemoTimeline
         // what the interpolator needs, and the model is the viewer's to resolve from the install.
         string? model = ModelFor(state, precache, protocol);
 
+        // **`ValidateModelIndex`'s overrides, for every entity** (`c_baseentity.cpp:2494-2532`, B873 review 5 item 5): a
+        // vision-mode model the server set with `SetModelIndexOverride` replaces the pointer `m_nModelIndex` names, read
+        // with the local player's non-weapon flags as the frame before computed them. A TF weapon's is applied below, after
+        // its own `UpdateModelIndex`. *Not for a player*: his model is not on the wire and is the viewer's to resolve
+        // (`C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from his class, then calls this base); no player sends a
+        // non-zero override on the recordings measured (B882).
+        bool tfWeapon = predictsForOwner.Contains(entity.ClassId);
+        string? overridden = PlayerClass.Equals(state.ClassName, StringComparison.Ordinal)
+            ? null
+            : TfWeaponModels.ModelIndexOverride(state, precache, protocol, weaponModels.VisionFlags);
+
+        if (!tfWeapon && overridden is not null)
+        {
+            model = overridden;
+        }
+
         // **Which econ item this is, when it is one.** A weapon's model comes from the item schema
         // rather than from the wire — `pItem->GetPlayerDisplayModel( iClass, team )`,
         // `econ_entity.cpp:1167` — and some weapons network no model index at all. Measured on
@@ -7447,7 +7473,6 @@ public sealed class DemoTimeline
         // runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), which sets the weapon's world model whatever the wire
         // said, the weapon script's when no item is stated (`:681-701`). So one is tracked from its creating update even when
         // the wire names neither model nor item, which is where `m_iCachedModelIndex` is computed (below).
-        bool tfWeapon = predictsForOwner.Contains(entity.ClassId);
 
         // **A null model is not the end of the road for something that says which ITEM it is**
         // (B231). This returned outright, so a medigun — no `m_nModelIndex`, no
@@ -7734,6 +7759,7 @@ public sealed class DemoTimeline
         bool firstPerson = false;
         WeaponCall weapon = default;
         bool asksWeapon = false;
+        IReadOnlyList<DecodedProperty> received = entity.Properties;
 
         if (tfWeapon)
         {
@@ -7744,8 +7770,14 @@ public sealed class DemoTimeline
                 // the packet is a `SetModelPointer` that runs `OnNewModel`; and its `m_iCachedModelIndex` is the
                 // constructor's 0 (`tf_weaponbase.cpp:335`).
                 track.HeldModel = null;
+                track.ClientModelIndex = null;
                 track.CachedWorldModel = null;
             }
+
+            // **What this update RECEIVED** (review 5, item 7): a delta's wire; an `Enter`'s baseline overlaid by its wire —
+            // a re-entry of the same object keeps every field neither names (B880, `CL_CopyNewEntity` with
+            // `RecvTable_Decode` writing only the properties its buffer names), and a new object has nothing to keep.
+            received = entity.UpdateType == EntityUpdateType.Enter && !state.JustCreated ? entities.Received(entity) : entity.Properties;
 
             int? weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
             firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
@@ -7764,11 +7796,9 @@ public sealed class DemoTimeline
                 if (BuildsObjects(state))
                 {
                     // `C_TFWeaponBuilder::PostDataUpdate` at `DATA_UPDATE_CREATED`, before its base (`c_tf_weapon_builder.cpp:175-190`).
-                    // **An `Enter` receives every field** — baseline then delta (B873 review 4, item 2), as `m_fEffects`
-                    // below is read — so a PVS re-entry restates `m_iViewModelIndex` even when its delta omits it.
-                    TfWeaponModels.NoteViewModel(
-                        ref weapon,
-                        entity.UpdateType == EntityUpdateType.Enter || Carries(entity, CombatWeaponTable, ViewModelIndexProperty));
+                    // A later update writes `m_iViewModelIndex` over the override only when it RECEIVES the field — a
+                    // PVS re-entry when its baseline or its wire names it (review 5, item 7; review 4 took any `Enter`).
+                    TfWeaponModels.NoteViewModel(ref weapon, Carries(received, CombatWeaponTable, ViewModelIndexProperty));
                 }
             }
         }
@@ -7930,20 +7960,28 @@ public sealed class DemoTimeline
         // the end of this method, where a weapon watched in-eye takes its world model back.
         bool worldModelWeapon = tfWeapon && !firstPerson;
 
-        if (desired is not null && !string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
+        // `if ( GetModelIndex() != nModelIndex ) SetModelIndex( nModelIndex )` — against the client's `m_nModelIndex`, and
+        // `SetModelPointer` runs `OnNewModel` only for a pointer it does not hold (review 5, item 5: an override's pointer
+        // differs from `m_nModelIndex`).
+        if (desired is not null && !string.Equals(desired, track.ClientModelIndex, StringComparison.Ordinal))
         {
-            // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
-            // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
-            SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+            track.ClientModelIndex = desired;
+
+            if (!string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
+            {
+                // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
+                // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
+                SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+            }
         }
 
         // **`SetSequence( 0 )` writes the client's `m_nSequence`, and it stays written** (B873 review 3, item 10): only a
-        // received property overwrites it — any `Enter`, a creation or a PVS re-entry, which receives every field from the
-        // baseline and delta (review 4, item 2), or a delta that carries it — so a weapon that turns first person keeps 0
-        // until the server restates its sequence.
+        // received property overwrites it — a creation, whose new object holds the baseline's value or 0, or an update whose
+        // baseline or wire names it (review 5, item 7) — so a weapon that turns first person keeps 0 until the server
+        // restates its sequence.
         if (tfWeapon)
         {
-            if (entity.UpdateType == EntityUpdateType.Enter || Carries(entity, BaseAnimatingTable, SequenceProperty))
+            if (state.JustCreated || Carries(received, BaseAnimatingTable, SequenceProperty))
             {
                 track.ClientSequence = state.AnimationSequence() ?? 0;
             }
@@ -8186,6 +8224,14 @@ public sealed class DemoTimeline
         {
             SetModel(track, model!, tick, modelFacts);
         }
+        else if (weaponModelNamed
+            && (overridden ?? track.ClientModelIndex) is { } pointer
+            && !string.Equals(pointer, track.HeldModel, StringComparison.Ordinal))
+        {
+            // A TF weapon's `ValidateModelIndex` (review 5, item 5): `SetModelByIndex` of an override, or of `m_nModelIndex`
+            // once no override applies — the pointer only, `m_nModelIndex` untouched.
+            SetModel(track, pointer, tick, modelFacts);
+        }
 
         // **A created entity resets every history at its arrival** (B871): `PostDataUpdate`'s `DATA_UPDATE_CREATED` block
         // calls `ResetLatched()` after `ValidateModelIndex` (`c_baseentity.cpp:2609-2617`), and `C_BaseAnimating`'s parity
@@ -8205,8 +8251,8 @@ public sealed class DemoTimeline
         if (asksWeapon)
         {
             // `C_BaseCombatWeapon::OnDataChanged`, after EVERY `PostDataUpdate` of the packet (B873 reviews 2 and 4): run by
-            // `DataChanged`.
-            weaponCalls.Add(weapon);
+            // `DataChanged`, keyed by the entity it belongs to (review 5, item 9).
+            weaponCalls[entity.EntityIndex] = weapon;
         }
     }
 
@@ -8214,36 +8260,32 @@ public sealed class DemoTimeline
     /// A packet's `OnDataChanged`s, in entity order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
     /// taunt item, an econ entity's attribute provision, and a TF weapon's `C_BaseCombatWeapon::OnDataChanged`.
     /// </summary>
-    /// <param name="decoded">The packet's entities, in its order — ascending index.</param>
+    /// <param name="decoded">
+    /// The packet's entities in its order: its entering and updated entities by ascending index, then its explicit deletes.
+    /// </param>
     /// <param name="entities">The table as the packet left it.</param>
     /// <param name="context">The recording.</param>
-    /// <param name="weaponCalls">The packet's TF weapon updates, in the same order; emptied.</param>
+    /// <param name="weaponCalls">The packet's TF weapon updates, by entity index; emptied.</param>
+    /// <param name="tfWeapons">The classes that are a `CTFWeaponBase` (`DT_TFWeaponBase`).</param>
     /// <param name="tick">The packet's tick.</param>
     /// <param name="modelFacts">The install's facts.</param>
     /// <param name="weaponModels">The weapons' client state.</param>
     /// <remarks>
-    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` releases the
-    /// entity, and what it provided with it.
+    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` released the
+    /// entity, and what it provided, as the packet was applied.
     /// </remarks>
     private static void DataChanged(
         IReadOnlyList<DecodedEntity> decoded,
         EntityStateTable entities,
         in WeaponContext context,
-        List<WeaponCall> weaponCalls,
+        Dictionary<int, WeaponCall> weaponCalls,
+        HashSet<int> tfWeapons,
         int tick,
         IModelFacts modelFacts,
         TfWeaponModels weaponModels)
     {
-        int next = 0;
-
         foreach (DecodedEntity entity in decoded)
         {
-            if (entity.UpdateType == EntityUpdateType.Delete)
-            {
-                weaponModels.Removed(entity.EntityIndex);
-                continue;
-            }
-
             if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
                 || !entities.TryGet(entity.EntityIndex, out EntityState? state))
             {
@@ -8252,20 +8294,15 @@ public sealed class DemoTimeline
 
             if (string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
             {
-                weaponModels.PlayerChanged(state, context);
+                weaponModels.PlayerChanged(state);
             }
 
-            weaponModels.ItemChanged(state);
+            weaponModels.ItemChanged(state, tfWeapons.Contains(state.ClassId), context);
 
-            if (next < weaponCalls.Count && weaponCalls[next].State.EntityIndex == entity.EntityIndex)
+            if (weaponCalls.Remove(entity.EntityIndex, out WeaponCall weapon) && weaponModels.AfterUpdate(ref weapon) is { } world)
             {
-                WeaponCall weapon = weaponCalls[next++];
-
-                if (weaponModels.AfterUpdate(ref weapon) is { } world)
-                {
-                    // No `SetSequence( 0 )` on this path.
-                    SetModel(weapon.Track, world, tick, modelFacts);
-                }
+                // No `SetSequence( 0 )` on this path.
+                SetModel(weapon.Track, world, tick, modelFacts);
             }
         }
 
@@ -8277,10 +8314,10 @@ public sealed class DemoTimeline
         string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
         || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
 
-    /// <summary>Whether an update carried a property — a receive, whatever its value.</summary>
-    private static bool Carries(DecodedEntity entity, string table, string property)
+    /// <summary>Whether an update received a property — a receive, whatever its value.</summary>
+    private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property)
     {
-        foreach (DecodedProperty carried in entity.Properties)
+        foreach (DecodedProperty carried in received)
         {
             if (string.Equals(carried.Definition.Property.Name, property, StringComparison.Ordinal) &&
                 string.Equals(carried.Definition.OwnerTable, table, StringComparison.Ordinal))

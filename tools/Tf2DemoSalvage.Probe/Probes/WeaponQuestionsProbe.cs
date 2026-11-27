@@ -92,6 +92,9 @@ public sealed class WeaponQuestionsProbe : IProbe
 
         public string? WatcherConVar(string name) => inner.WatcherConVar(name);
 
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+            inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
+
         public ModelFacts? FactsOf(string modelPath) => inner.FactsOf(modelPath);
     }
 }

@@ -47,15 +47,27 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     /// <summary>The same facts, naming another item model.</summary>
     public RecordingWeaponFacts Naming(string? other) =>
-        new(other, facts) { Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
+        new(other, facts)
+        {
+            Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
+            Watcher = Watcher, Holiday = Holiday,
+        };
 
     /// <summary>The same facts, answering each question as <paramref name="answer"/> does.</summary>
     public RecordingWeaponFacts Answering(Func<WeaponModelQuestion, WeaponModelAnswer?> answer) =>
-        new(itemModel, facts) { Answer = answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
+        new(itemModel, facts)
+        {
+            Answer = answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
+            Watcher = Watcher, Holiday = Holiday,
+        };
 
     /// <summary>The same facts, a builder's creation naming <paramref name="viewModel"/>.</summary>
     public RecordingWeaponFacts Building(string? viewModel) =>
-        new(itemModel, facts) { Answer = Answer, Built = viewModel, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, Watcher = Watcher };
+        new(itemModel, facts)
+        {
+            Answer = Answer, Built = viewModel, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
+            Watcher = Watcher, Holiday = Holiday,
+        };
 
     public ModelFacts? FactsOf(string modelPath)
     {
@@ -83,8 +95,24 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     public string? TauntProp(int tauntItem, int playerClass) => Props.GetValueOrDefault(tauntItem);
 
+    /// <summary>The items each `vision_opt_in_flags` hook was handed, in the order handed: the providers' order.</summary>
+    public List<int?[]> VisionSources { get; } = [];
+
+    /// <summary>The items whose attributes hook `provide_on_active` to 1.</summary>
+    public IReadOnlySet<int> ProvidesOnActive { get; init; } = new HashSet<int>();
+
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
     {
+        if (attributeClass == "vision_opt_in_flags")
+        {
+            VisionSources.Add([.. sources.Skip(1).Select(source => source.Item)]);
+        }
+
+        if (attributeClass == "provide_on_active")
+        {
+            return sources.Any(source => source.Item is { } item && ProvidesOnActive.Contains(item)) ? 1f : value;
+        }
+
         if (attributeClass == "vision_opt_in_flags" && sources.Any(source => source.Item is { } halloween && HalloweenBit.Contains(halloween)))
         {
             // `value_is_or`: the Halloween bit, beside Pyrovision when that is granted too.
@@ -111,4 +139,17 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
     public IReadOnlyDictionary<string, string> Watcher { get; init; } = new Dictionary<string, string>();
 
     public string? WatcherConVar(string name) => Watcher.GetValueOrDefault(name);
+
+    /// <summary>Whether `IsHolidayActive( kHoliday_HalloweenOrFullMoon )` answers true; false by default.</summary>
+    public bool Holiday { get; init; }
+
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => Holiday;
+
+    /// <summary>The same facts, recording afresh: one copy per build, for a test that builds many times.</summary>
+    public RecordingWeaponFacts Copy() =>
+        new(itemModel, facts)
+        {
+            Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
+            Watcher = Watcher, Holiday = Holiday, ProvidesOnActive = ProvidesOnActive,
+        };
 }
