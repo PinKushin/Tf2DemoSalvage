@@ -208,8 +208,8 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        // The sequence changes AND the entity jumped, on the same frame.
-        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
+        // The sequence changes AND the entity jumped, in the same update.
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
 
         models.Instances(drawn, [], seconds: 0.05d);
 
@@ -222,8 +222,9 @@ public sealed class SequenceTransitionTests
 
     /// <remarks>
     /// **The control, and it is what makes the test above about the JUMP.** The same sequence
-    /// change with the stamp held still must still fade — otherwise a guard that cleared the queue
-    /// unconditionally would satisfy the assertion above and no cross-fade would ever survive.
+    /// change from an update that did not toggle the parity must still fade — otherwise a guard that cleared the queue
+    /// unconditionally would satisfy the assertion above and no cross-fade would ever survive. The stamp is set, so a
+    /// guard that read "ever jumped" fails here too.
     /// </remarks>
     [Test]
     public void Instances_WhenTheEntityDidNotJump_StillFades()
@@ -249,7 +250,7 @@ public sealed class SequenceTransitionTests
 
     /// <summary>
     /// **A jump on a culled frame does not cut a later change** (B880 review 2, Fable and Sonnet): set up at 0; the entity
-    /// jumps at 0.05 while culled; at 0.1 an update changes the sequence, drawn, the stamp unchanged. That update's
+    /// jumps at 0.05 while culled; at 0.1 an update changes the sequence, drawn, without toggling. That update's
     /// `PreDataUpdate` copies the interpolation parity's old value (`c_baseentity.cpp:2198`), so `IsNoInterpolationFrame()`
     /// is false and `CheckForSequenceChange` pushes (`sequence_Transitioner.cpp:41-63`): one fading root, no clear. A jump
     /// compared against the last SETUP (review 1's defect) cleared it.
@@ -263,7 +264,7 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 0, jumpedAt: 0.05d);
+        drawn[0] = Playing(sequence: 0, jumpedAt: 0.05d, noInterp: true);
         models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
         models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
 
@@ -276,8 +277,9 @@ public sealed class SequenceTransitionTests
 
     /// <summary>
     /// **A jump inside a skip does not cut the first drawn change after it** (B880 review 2, the cavecrew reviewer): set up
-    /// at 0; a skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>) at 0.03 with the jump and 0.06 after it; at 0.1
-    /// drawn, the sequence changed by a later update. As above, the engine pushes: one root, no clear.
+    /// at 0; a skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>) at 0.03 with the jump and 0.06 with no update
+    /// since; at 0.1 drawn, the sequence changed by a later, non-toggling update. As above, the engine pushes: one root, no
+    /// clear.
     /// </summary>
     [Test]
     public void Instances_AJumpInsideASkipThenAChangeDrawn_Fades()
@@ -288,17 +290,130 @@ public sealed class SequenceTransitionTests
         models.Add(drawn, _ => Frames());
         models.Instances(drawn, [], seconds: 0d);
 
-        drawn[0] = Playing(sequence: 0, jumpedAt: 0.03d);
-        models.SimulatesOnly = true;
-        models.Instances(drawn, [], seconds: 0.03d);
-        models.Instances(drawn, [], seconds: 0.06d);
-        models.SimulatesOnly = false;
+        drawn[0] = Playing(sequence: 0, jumpedAt: 0.03d, noInterp: true);
+        Skip(models, drawn, 0.03d, 0.06d);
 
         drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d);
         models.Instances(drawn, [], seconds: 0.1d);
 
         models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
         models.QueuesClearedByADiscontinuity.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// **A jump and a change in one update, culled, then drawn before another update, CUTS** (B880 review 3; Fable,
+    /// Sonnet, the cavecrew reviewer). Set up at 0 on sequence 0; at 0.05 one update changes the sequence and toggles the
+    /// parity, culled; at 0.1 drawn, no update since. `IsNoInterpolationFrame()` still holds — the old parity is copied
+    /// only in the next update's `PreDataUpdate` (`c_baseentity.h:2164-2167`, `c_baseentity.cpp:2198`) — so the setup's
+    /// `CheckForSequenceChange` empties the queue (`c_baseanimating.cpp:1832`, `sequence_Transitioner.cpp:43-47`): no
+    /// fading root, one clear by a discontinuity. A per-frame jump faded from the old pose here.
+    /// </summary>
+    [Test]
+    public void Instances_AJumpAndAChangeCulledThenDrawnBeforeAnotherUpdate_Cuts()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
+        models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
+        models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
+
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("still a no-interpolation frame, so the setup cuts");
+        models.QueuesClearedByADiscontinuity.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **The control: a later update that does not toggle, before the draw, FADES.** As above, but an update at 0.1
+    /// restates the parity: its `PreDataUpdate` copies the old value, so the setup at 0.1 pushes — one fading root, no
+    /// clear.
+    /// </summary>
+    [Test]
+    public void Instances_AJumpAndAChangeCulledThenALaterUpdateDrawn_Fades()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d, noInterp: true);
+        models.Instances(drawn, [], seconds: 0.05d, frustum: LookingAwayFromTheOrigin());
+        models.Posed.ShouldBe(0, "the control on the cull: nothing reached SetupBones");
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.05d);
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
+        models.QueuesClearedByADiscontinuity.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// **The skip variant: a jump and a change in one update inside a skip, drawn before another update, CUTS** — as
+    /// <see cref="Instances_AJumpAndAChangeCulledThenDrawnBeforeAnotherUpdate_Cuts"/>, with the update's frames a skip's.
+    /// </summary>
+    [Test]
+    public void Instances_AJumpAndAChangeInsideASkipThenDrawnBeforeAnotherUpdate_Cuts()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d, noInterp: true);
+        Skip(models, drawn, 0.03d, 0.06d);
+
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().ShouldBeEmpty("still a no-interpolation frame, so the setup cuts");
+        models.QueuesClearedByADiscontinuity.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **The skip variant's control: a later non-toggling update before the draw FADES.**
+    /// </summary>
+    [Test]
+    public void Instances_AJumpAndAChangeInsideASkipThenALaterUpdateDrawn_Fades()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        List<SceneProp> drawn = [Playing(sequence: 0)];
+
+        models.Add(drawn, _ => Frames());
+        models.Instances(drawn, [], seconds: 0d);
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d, noInterp: true);
+        Skip(models, drawn, 0.03d, 0.06d);
+
+        drawn[0] = Playing(sequence: 1, jumpedAt: 0.03d);
+        models.Instances(drawn, [], seconds: 0.1d);
+
+        models.LayersOf(4).ShouldNotBeNull().Count.ShouldBe(1);
+        models.QueuesClearedByADiscontinuity.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A skip's frames (<see cref="EntityModelSet.SimulatesOnly"/>), with the control that each simulated the entity and ran
+    /// no transitioner: <see cref="EntityModelSet.SequenceChangesSeen"/> does not move, where a change inside the skip would
+    /// move it if the skip compared sequences.
+    /// </summary>
+    private static void Skip(EntityModelSet models, List<SceneProp> drawn, params double[] seconds)
+    {
+        int seen = models.SequenceChangesSeen;
+        models.SimulatesOnly = true;
+
+        foreach (double at in seconds)
+        {
+            models.Instances(drawn, [], seconds: at);
+            models.Simulated.ShouldBe(1, "the control on the skip: the entity was simulated");
+            models.SequenceChangesSeen.ShouldBe(seen, "the control on the skip: no transitioner ran");
+        }
+
+        models.SimulatesOnly = false;
     }
 
     /// <summary>
@@ -449,6 +564,9 @@ public sealed class SequenceTransitionTests
     /// When the entity last teleported or respawned — the timeline's record of the no-interp
     /// parity moving (B346). Zero means never, which is what an entity that stays put reports.
     /// </param>
+    /// <param name="noInterp">
+    /// Whether the newest update toggled the no-interp parity — `IsNoInterpolationFrame()` (B880 review 3).
+    /// </param>
     /// <param name="parity">`m_nNewSequenceParity` as the update states it, which the server bumps on every start.</param>
     /// <returns>The prop.</returns>
     /// <param name="rate">`m_flPlaybackRate`.</param>
@@ -456,7 +574,7 @@ public sealed class SequenceTransitionTests
     /// <param name="path">Its model.</param>
     internal static SceneProp Playing(
         int sequence, double startedAt = 0d, double jumpedAt = 0d, int parity = 0, float rate = 1f, bool clientSide = true,
-        string path = "models/props_gameplay/resupply_locker.mdl") =>
+        string path = "models/props_gameplay/resupply_locker.mdl", bool noInterp = false) =>
         new(
             4,
             path,
@@ -467,6 +585,7 @@ public sealed class SequenceTransitionTests
                 Cycle = 0f,
                 AnimationStartSeconds = startedAt,
                 DiscontinuitySeconds = jumpedAt,
+                NoInterpolationFrame = noInterp,
                 NewSequenceParity = parity,
                 PlaybackRate = rate,
             },

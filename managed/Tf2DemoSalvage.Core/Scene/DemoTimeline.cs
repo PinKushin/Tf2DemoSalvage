@@ -489,6 +489,19 @@ public readonly record struct ScenePlayer(
     public int? GroundEntity { get; init; }
 
     /// <summary>
+    /// `IsNoInterpolationFrame()` as of this frame: the newest update this player was in toggled `m_ubInterpolationFrame`
+    /// (B880 review 3).
+    /// </summary>
+    /// <remarks>
+    /// **Update-scoped, as the engine's is**: `m_ubOldInterpolationFrame != m_ubInterpolationFrame`
+    /// (`c_baseentity.h:2164-2167`), the old copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so the test holds
+    /// from the toggling update until the player's next update, however many frames. `CheckForSequenceChange` reads it as
+    /// `!bInterpolate` (`c_baseanimating.cpp:1832`) and empties the transition queue (`sequence_Transitioner.cpp:43-47`).
+    /// Inline: a bool, on a respawn's frames only.
+    /// </remarks>
+    public bool NoInterpolationFrame { get; init; }
+
+    /// <summary>
     /// `engine->GetViewAngles()`, pitch and yaw: the recorded view's `viewAngles`, which the writer copies from `cl.viewangles`
     /// (finding 106), and which `C_BasePlayer::PostDataUpdate` makes the local player's local angles (`c_baseplayer.cpp:883`).
     /// Null for anyone but a recorder placed from the viewpoint. Not <see cref="EyePitch"/>/<see cref="EyeYaw"/>, which are
@@ -3684,6 +3697,9 @@ public sealed class DemoTimeline
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
         private readonly Dictionary<int, int> jumpParity;
+
+        /// <summary>The players whose newest update toggled `m_ubInterpolationFrame` (B880 review 3).</summary>
+        private readonly HashSet<int> noInterpolationFrame;
         private readonly Dictionary<int, int> jumpedAt;
         private readonly Dictionary<int, (int Tick, float X, float Y, float Z)> lastHeight;
         private readonly Dictionary<int, FeetYaw> feet;
@@ -3838,6 +3854,7 @@ public sealed class DemoTimeline
                     overhead.Remove(slot);
                     lastHeight.Remove(slot);
                     jumpParity.Remove(slot);
+                    noInterpolationFrame.Remove(slot);
                     jumpedAt.Remove(slot);
                     burningSince.Remove(slot);
                     lastHeld.Remove(slot);
@@ -4099,6 +4116,7 @@ public sealed class DemoTimeline
         // field on a live entity, ALL 332 are `CTFPlayer` — so the prop-track path stamped zero
         // across 570 tracks while every unit test passed. A player is not a prop track.
         jumpParity = [];
+        noInterpolationFrame = [];
 
         // The stamp itself, in ticks, carried onto the player the same way the two above are.
         jumpedAt = [];
@@ -5090,12 +5108,31 @@ public sealed class DemoTimeline
                 // is not one: a player entering the world already carries whatever parity it had,
                 // and treating that as a jump would clear the transition queue for every player on
                 // the frame they appear. Measured: 12,929 of 13,261 sends are on an ENTER update.
+                //
+                // **And whether this player's NEWEST UPDATE toggled it** (B880 review 3): `IsNoInterpolationFrame()` holds
+                // from the toggling update until the entity's next one (`c_baseentity.h:2164-2167`, the old copied only in
+                // `PreDataUpdate`, `c_baseentity.cpp:2198`). This loop visits every player each packet, so only a player
+                // this packet updated (`touchedEntities`) restates it; the rest keep their last update's answer.
+                bool updated = touchedEntities.Contains(player.EntityIndex);
+
+                if (updated)
+                {
+                    noInterpolationFrame.Remove(player.EntityIndex);
+                }
+
                 if (player.NoInterpolationParity() is { } noInterp)
                 {
                     if (jumpParity.TryGetValue(player.EntityIndex, out int wasParity) &&
                         noInterp != wasParity)
                     {
                         jumpedAt[player.EntityIndex] = command.Tick;
+
+                        // Only when this packet updated the player: a change first seen later (the loop skips a player
+                        // with no origin) was an earlier update's, and the player's newest update is not known to toggle.
+                        if (updated)
+                        {
+                            noInterpolationFrame.Add(player.EntityIndex);
+                        }
                     }
 
                     jumpParity[player.EntityIndex] = noInterp;
@@ -5445,6 +5482,8 @@ public sealed class DemoTimeline
                     // Which C_TFPlayer this is: a newcomer in the slot is another object (B727).
                     SerialNumber: player.SerialNumber)
                 {
+                    NoInterpolationFrame = noInterpolationFrame.Contains(player.EntityIndex),
+
                     // **Handed the last frame's instance whenever every value is the same** (D217), the way
                     // `SameAsBefore` shares the item lists: 1,498 MB of f12's 2,948 MB timeline was this half,
                     // copied unchanged into each of 1,255,344 player-frames.
@@ -7629,12 +7668,19 @@ public sealed class DemoTimeline
         // **Kept current whether or not it fired, like both signals above**, since the stored value
         // must track the wire or the next genuine change is missed. And the FIRST value seen is not
         // a change: an entity entering the world already carries whatever parity it had.
+        //
+        // **And whether THIS update toggled it, carried on this update's pose** (B880 review 3): `IsNoInterpolationFrame()`
+        // holds from the toggling update until the entity's next (`c_baseentity.h:2164-2167`, the old copied only in
+        // `PreDataUpdate`, `c_baseentity.cpp:2198`), and every update reaches here and records a pose.
+        bool noInterpolationFrame = false;
+
         if (state.NoInterpolationParity() is { } noInterp)
         {
             if (track.LastNoInterpolationParity is not null &&
                 noInterp != track.LastNoInterpolationParity)
             {
                 track.DiscontinuitySeconds = tick * interval;
+                noInterpolationFrame = true;
             }
 
             track.LastNoInterpolationParity = noInterp;
@@ -7828,6 +7874,9 @@ public sealed class DemoTimeline
 
                 // **When it last jumped**, so a sequence change at that moment cuts (B346).
                 DiscontinuitySeconds = track.DiscontinuitySeconds,
+
+                // **Whether this update toggled it**, which the transitioner reads until the next update (B880 review 3).
+                NoInterpolationFrame = noInterpolationFrame,
 
                 // **A minigun's wind-up state, which is what spins its barrel** (B347).
                 MinigunState = state.MinigunWeaponState(),

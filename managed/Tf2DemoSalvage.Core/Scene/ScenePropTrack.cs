@@ -378,8 +378,23 @@ public readonly record struct ScenePose
     /// copy of the signal, which is how two answers to one question start disagreeing.
     ///
     /// Zero means "never jumped", which is what every entity that is not teleported reports.
+    ///
+    /// **Not the transitioner's test any more** (B880 review 3): that is <see cref="NoInterpolationFrame"/>, which holds
+    /// until the next update where a stamp compared between frames held one frame. The sound schedule still reads this.
     /// </remarks>
     public double DiscontinuitySeconds { get; init; }
+
+    /// <summary>
+    /// `IsNoInterpolationFrame()`: the update this pose was recorded from toggled `m_ubInterpolationFrame` (B880 review 3).
+    /// </summary>
+    /// <remarks>
+    /// **Update-scoped, as the engine's test is**: `m_ubOldInterpolationFrame != m_ubInterpolationFrame`
+    /// (`c_baseentity.h:2164-2167`), the old copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so it holds from the
+    /// toggling update until the entity's next update, however many frames that is. `CheckForSequenceChange` reads it as
+    /// `!bInterpolate` (`c_baseanimating.cpp:1832`) and empties the transition queue (`sequence_Transitioner.cpp:43-47`).
+    /// Each update records a pose, and the next update's (false) differs, so a keyframe carries it exactly that long.
+    /// </remarks>
+    public bool NoInterpolationFrame { get; init; }
 
     /// <summary>A minigun's wind-up state, when this entity is one — <c>m_iWeaponState</c>.</summary>
     /// <remarks>
@@ -3027,6 +3042,10 @@ public sealed class ScenePropTrack
             // blended toward the later one — a discontinuity happened at a moment, and half of one
             // is not a thing.
             DiscontinuitySeconds = from.DiscontinuitySeconds,
+
+            // **The newest update's, not interpolated or delayed** (B880 review 3): `from` is the keyframe at or before
+            // the tick asked for, and the engine's test is the newest update's.
+            NoInterpolationFrame = from.NoInterpolationFrame,
 
             // **A sprite's own state takes the earlier keyframe's, because the engine interpolates
             // none of it** (B378). `AddVar` registers origin, angles, cycle, pose parameters and the

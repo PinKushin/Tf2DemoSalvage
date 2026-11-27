@@ -372,7 +372,6 @@ public sealed partial class EntityModelSet
     /// <param name="sequence">The sequence it is playing now.</param>
     /// <param name="cycle">Where that sequence's cycle stands.</param>
     /// <param name="seconds">Demo time now.</param>
-    /// <param name="jumped">Whether this simulated frame is a no-interpolation frame (<see cref="PendingBlend.Jumped"/>).</param>
     /// <param name="fading">
     /// Emptied, then given a root per sequence still fading, the most recently left first, as the engine accumulates them.
     /// The entity's own list, refilled each frame (B589).
@@ -399,8 +398,7 @@ public sealed partial class EntityModelSet
     /// neither updates nor compares its queue — its last setup's sequence, cycle, time and parity stand until the next.
     /// </remarks>
     private void TransitionsFor(
-        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float cycle, double seconds, bool jumped,
-        List<FadingRoot> fading)
+        SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float cycle, double seconds, List<FadingRoot> fading)
     {
         fading.Clear();
 
@@ -439,9 +437,11 @@ public sealed partial class EntityModelSet
 
         // **The other half of the same guard** (B346): `bInterpolate` is `!IsNoInterpolationFrame()`
         // (`c_baseanimating.cpp:1832`), `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2166`) —
-        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). `jumped` is the simulated frame's reading
-        // (`PendingBlend.Jumped`), not one since the last setup, which would widen a teleport over a whole cull (B880
-        // review 1, Fable); the engine's own reading — the newest update toggled — is B875's.
+        // "Call this to cause a discontinuity (teleport)" (`baseentity.h:878`). **The newest update's answer**, carried on
+        // the pose (`ScenePose.NoInterpolationFrame`): the old value is copied only in `PreDataUpdate`
+        // (`c_baseentity.cpp:2198`), so the test holds from the toggling update until the entity's next, however many
+        // frames (B880 review 3) — neither one simulated frame (review 2) nor everything since the last setup (review 1).
+        bool jumped = prop.Pose.NoInterpolationFrame;
 
         if (was.Sequence != sequence || restarted)
         {

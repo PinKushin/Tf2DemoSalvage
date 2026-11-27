@@ -219,6 +219,9 @@ public sealed class PoseCompletenessTests
         // swap between them from a correct carry.
         DiscontinuitySeconds = 3.25d,
 
+        // True, since false is the default (B880 review 3).
+        NoInterpolationFrame = true,
+
         // `AC_STATE_SPINNING`, chosen because zero is `AC_STATE_IDLE` and would be
         // indistinguishable from the field never being carried (B347).
         MinigunState = 3,

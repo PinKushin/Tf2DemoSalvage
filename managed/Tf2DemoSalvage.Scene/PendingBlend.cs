@@ -46,42 +46,9 @@ internal sealed class PendingBlend(AnimatingEntity entity)
     /// <summary>A static prop's: the main sequence alone, at its cycle, with no layer, autoplay or IK (B560).</summary>
     public bool Still { get; private set; }
 
-    /// <summary>
-    /// Whether the entity's no-interpolation parity moved since the frame before — `!bInterpolate` for this frame's
-    /// transition (`IsNoInterpolationFrame()`, `c_baseanimating.cpp:1832`), kept per SIMULATED frame (B880).
-    /// </summary>
-    /// <remarks>
-    /// **Not yet the engine's span** (B875): its test holds from the update that toggled the parity until the entity's
-    /// next update (`c_baseentity.h:2164-2167`, the old copied in `PreDataUpdate`, `c_baseentity.cpp:2198`), however many
-    /// frames that is; this holds it one frame. Read at the setup, a stamp compared against the last SETUP widened it to a
-    /// whole cull (B880 review 1); every simulated frame advances the baseline, a skip's included (<see cref="Saw"/>, review 2).
-    /// </remarks>
-    public bool Jumped { get; private set; }
-
-    /// <summary>The discontinuity stamp the previous simulated frame saw, or null before the first.</summary>
-    private double? _lastDiscontinuity;
-
     /// <summary>Records this frame's inputs and marks them unconsumed.</summary>
-    public void Set(SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float phase, float[] parameters, double seconds, bool still = false)
-    {
-        Jumped = Saw(prop.Pose.DiscontinuitySeconds);
+    public void Set(SceneProp prop, PropModels.SkinnedModel skinned, int sequence, float phase, float[] parameters, double seconds, bool still = false) =>
         (Prop, Skinned, Sequence, Phase, Parameters, Seconds, Still, Ready) = (prop, skinned, sequence, phase, parameters, seconds, still, true);
-    }
-
-    /// <summary>A simulated frame's discontinuity stamp, against the frame before.</summary>
-    /// <param name="discontinuity">This frame's stamp.</param>
-    /// <returns>Whether it moved.</returns>
-    /// <remarks>Called by every simulated frame, a skip's too, which sets no inputs (B880 review 2).</remarks>
-    public bool Saw(double discontinuity)
-    {
-        // **Exact**: a stamp the timeline wrote once and this copies verbatim (B346).
-#pragma warning disable S1244
-        bool moved = _lastDiscontinuity is { } last && discontinuity != last;
-#pragma warning restore S1244
-        _lastDiscontinuity = discontinuity;
-
-        return moved;
-    }
 }
 
 /// <summary>One fading sequence's `AccumulatePose( pos, q, blend->m_nSequence, flCycle, blend->m_flWeight, … )` arguments.</summary>

@@ -27445,6 +27445,11 @@ tests were green throughout, and the probe reported a confident zero.
 ticks 3400–3800, **2 queues cleared by a discontinuity** against a control of 35 sequence changes
 and 33 cross-fades queued. The half that was missing now fires on a real recording.
 
+**Superseded mechanism (B880 review 3):** the transitioner no longer compares `DiscontinuitySeconds` between frames.
+Each update's pose carries `NoInterpolationFrame` (the update toggled the parity), held until the entity's next update
+as `IsNoInterpolationFrame()` is (`c_baseentity.h:2164-2167`, `c_baseentity.cpp:2198`), and the bone setup reads it.
+The stamp stays for the sound schedule, and its first-sighting rule below is unchanged.
+
 **Evidence class: read-from-source** for the guard and every bump site, **measured** for the wire
 census, the player/prop split and the clear counts.
 
@@ -47454,8 +47459,8 @@ its restart test is `NewSequenceParity != the parity it stored`, the engine's `b
 now carries its own `m_nNewSequenceParity` (`SceneViewmodel.NewSequenceParity`, read from the wire): the server bumps it
 through `ResetSequenceInfo` on every `SendViewModelMatchingSequence` (`baseviewmodel_shared.cpp:357-379`,
 `baseanimating.cpp:1001`), so a re-fire still forces its transition. Players set no `AnimationStartSeconds`, so they had no restart signal before;
-whether a player's drawn pose carries the wire's `m_nNewSequenceParity` is *not traced* (if it does not, a same-sequence
-restart on a player forces no transition, as before). Tested by `SequenceTransitionTests`: a change
+a player's drawn pose carries no `m_nNewSequenceParity`, so a same-sequence restart on a player forces no transition, as
+before (traced in review 2: B884). Tested by `SequenceTransitionTests`: a change
 while culled (the cull's control: nothing posed) fades from the setup at 0 and draws nothing at 5.0, against a control
 drawn throughout that still fades; eight restarts while culled queue nothing; the same-sequence restart test now
 signals by parity. Sabotages: the transitioner run in the simulate pass again reddened both culled tests; counting any
@@ -47519,6 +47524,39 @@ Recorded, not changed:
   differs.
 - Two model-change gaps the clear does not reach, filed: B888 (the viewmodel's target changes) and B889 (a model baked
   then skinned again).
+
+**Review 3** (Fable, Sonnet, the cavecrew reviewer agree). Fixed on the branch (`fix/b880-r3`):
+
+- **The no-interpolation test is update-scoped, as the engine's is.** Review 2 recorded the gap and kept it; it is a
+  regression against main where it bites: a respawn or teleport whose jump and sequence change arrive in one update, its
+  frame culled or skipped, drawn the next frame before another update. `IsNoInterpolationFrame()` is
+  `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2164-2167`), the old copied only in
+  `PreDataUpdate` (`c_baseentity.cpp:2198`), so it holds until the entity's next update and the engine cuts (main cut
+  too); the per-frame `PendingBlend.Jumped` had expired and the branch faded from the old pose. Now each update carries
+  the answer: `DemoTimeline.RecordProp` sets `ScenePose.NoInterpolationFrame` on the update that toggled the parity (every
+  update records a pose, and the next update's flag differs, so `ScenePropTrack.Add` keeps it as its own keyframe), and
+  `ScenePropTrack.At` takes it from the newest keyframe at or before the tick, not delayed. Players: the player loop
+  visits every player each packet, so only a player in the packet's update (`touchedEntities`) restates the flag
+  (`ScenePlayer.NoInterpolationFrame`), and `PlayerProps.Add` carries it to the pose. `TransitionsFor` reads the drawn
+  pose's flag at the setup; `PendingBlend.Jumped`, `Saw` and the skip path's `PendingFor` call are gone.
+  `DiscontinuitySeconds` stays for the sound schedule. Tested by `NoInterpolationFrameConformanceTests` (a prop and a
+  player between their toggling update and the next: true; at the next: false; a player absent from a packet keeps it),
+  `SequenceTransitionTests` (a jump and a change in one update, culled or skipped, drawn before another update: one clear,
+  nothing fading; a later non-toggling update before the draw: fades; the review-2 tests kept), and
+  `NoInterpolationFrameCorpusTests` on `z1800` (every prop keyframe flagged exactly when its stamp moved; every player
+  frame stamped at its own tick flagged). *Not verified by looking.*
+- **The skip tests assert the skip ran** (Fable): each skipped frame's `Posed` is 0, as the culled tests' control.
+- **The viewmodel's carried parity is tested** (Fable): `ViewmodelAt_AnUpdateOmittingTheParity_KeepsTheEarlierOne` — a
+  full packet restates the viewmodel without `m_nNewSequenceParity` and the record keeps 5.
+- Stale line (the cavecrew reviewer): the "Fixed" paragraph's player parity, *not traced*, now points at B884.
+
+Recorded, not changed:
+
+- **A player whose parity change is first seen on a later packet** (the player loop skips a player with no origin) is
+  stamped there but not flagged: that packet did not update the player, so its newest update is not known to toggle.
+- **The first sighting is still not a toggle** (B346's rule). The engine's new entity compares against a zeroed old
+  value, so a created entity with a nonzero counter is a no-interpolation frame there (B875); its transition queue is
+  empty, so nothing drawn differs.
 
 ## B889 — a model that goes skinned, baked, then the same skinned model again keeps its transition queue (2026-11-27) — OPEN
 
@@ -47629,7 +47667,9 @@ Found reading the engine for B871, *read*, not measured; corrected by B871's rev
   frame resets (`:1329-1332`, `:2191-2194`).
 - **The sequence transitioner reads the same test** (B880 review 2, Fable): `CheckForSequenceChange`'s `bInterpolate` is
   `!IsNoInterpolationFrame()` (`c_baseanimating.cpp:1832`), true from the toggling update until the entity's next one.
-  `PendingBlend.Jumped` holds it for one simulated frame; the frame clock this entry needs is its clock too.
+  **Done for the transitioner** (B880 review 3): each update's pose carries `NoInterpolationFrame`, held until the next
+  update, and the setup reads it — no frame clock needed, since the transitioner reads the test only at a setup. What
+  this entry keeps is the interpolation HISTORIES' reset frames, which are per frame.
 
 What the next update then does depends on its changetime: one stamped at or before the last reset frame flushes the
 three reset entries (`AddToHead`'s flush, `interpolatedvar.h:704-719`), so the value SNAPS at that update's arrival; one past

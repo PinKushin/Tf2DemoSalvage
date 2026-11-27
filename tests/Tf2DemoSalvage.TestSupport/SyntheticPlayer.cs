@@ -283,6 +283,106 @@ internal static class SyntheticPlayer
         return new DemoSchema(tables, baseline.ServerClasses);
     }
 
+    /// <summary>
+    /// Player 1 whose `m_ubInterpolationFrame` is sent on some snapshots only, beside player 2 sent on every one (B880 review 3).
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">
+    /// Each snapshot's tick and player 1's parity, or null where this packet does not update player 1. The first must carry it.
+    /// </param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    /// <remarks>
+    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the timeline
+    /// records a frame where player 1 had no update — the frame the engine's `IsNoInterpolationFrame()` still holds on
+    /// (`c_baseentity.h:2164-2167`). `SendPropInt( SENDINFO( m_ubInterpolationFrame ), NOINTERP_PARITY_MAX_BITS,
+    /// SPROP_UNSIGNED )` (`baseentity.cpp:273`), two bits.
+    /// </remarks>
+    public static byte[] DemoOfInterpolationFrames(float intervalPerTick, params (int Tick, int? NoInterp)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(table => table.Name == "DT_BaseEntity"
+                    ? table with { Properties = [.. table.Properties, UnsignedInt("m_ubInterpolationFrame", bits: 2)] }
+                    : table),
+            ],
+            baseline.ServerClasses);
+
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < snapshots.Length; index++)
+        {
+            (int tick, int? noInterp) = snapshots[index];
+            List<DecodedEntity> entities = [];
+
+            if (noInterp is { } parity)
+            {
+                Dictionary<string, PropertyValue> values = new()
+                {
+                    ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f + tick, 0f),
+                    ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                    ["m_ubInterpolationFrame"] = PropertyValue.FromInt(parity),
+                };
+
+                if (index == 0)
+                {
+                    values["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+                    values["m_lifeState"] = PropertyValue.FromInt(0);
+                }
+
+                entities.Add(Entity(decoder, PlayerClassId, 1, values) with
+                {
+                    SerialNumber = 1,
+                    UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                });
+            }
+
+            Dictionary<string, PropertyValue> bystander = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(-64f - tick, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+            };
+
+            if (index == 0)
+            {
+                bystander["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Blu);
+                bystander["m_lifeState"] = PropertyValue.FromInt(0);
+            }
+
+            entities.Add(Entity(decoder, PlayerClassId, 2, bystander) with
+            {
+                SerialNumber = 2,
+                UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+            });
+
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: index > 0,
+                    DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
     /// <summary>One player whose conditions change over several snapshots (B336).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="states">One entry per snapshot: the tick and the <c>m_nPlayerCond</c> word.</param>
@@ -3516,6 +3616,9 @@ internal static class SyntheticPlayer
     /// The other way a viewmodel leaves the screen, and a separate chance to get it wrong.
     /// </param>
     /// <param name="ownerFlips">Send the player's <c>m_bFlipViewModels</c> as 1 (B515).</param>
+    /// <param name="parityOmittedLater">
+    /// Restate the player and main hand whole at <see cref="HiddenTick"/>, the main hand without `m_nNewSequenceParity`.
+    /// </param>
     public static byte[] DemoWithViewmodel(
         int? owner,
         int? offHandModelIndex = null,
@@ -3524,7 +3627,8 @@ internal static class SyntheticPlayer
         bool offHandHidden = false,
         bool offHandHiddenLater = false,
         bool offHandStowedLater = false,
-        bool ownerFlips = false)
+        bool ownerFlips = false,
+        bool parityOmittedLater = false)
     {
         DemoSchema schema = SchemaWithViewmodel();
         EntityDecoder decoder = new(
@@ -3584,6 +3688,35 @@ internal static class SyntheticPlayer
             int stowed = offHandStowedLater ? 0 : present;
 
             later.Add(SecondTick(decoder, owner, offHandOwner, stowed, hidden: offHandHiddenLater));
+        }
+
+        // **The main hand restated whole without its parity** (B880 review 3, Fable): a full packet re-enters the entity
+        // with a rebuilt property bag (B877), so the timeline's carry of the earlier record's parity is all that keeps it.
+        if (parityOmittedLater)
+        {
+            Dictionary<string, PropertyValue> restated = Viewmodel(modelIndex: 4, slot: 0, owner);
+            restated.Remove("m_nNewSequenceParity");
+
+            List<DecodedEntity> again =
+            [
+                Entity(decoder, PlayerClassId, 1, playerProperties),
+                Entity(decoder, ViewmodelClassId, ViewmodelEntityIndex, restated),
+            ];
+
+            byte[] againBody = decoder.EncodeEntities([.. again], [], isDelta: false, 0, out int againBits);
+
+            later.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                HiddenTick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: again.Count,
+                    LengthBits: againBits,
+                    UpdateBaseline: false,
+                    Body: againBody)));
         }
 
         List<DemoCommand> commands =

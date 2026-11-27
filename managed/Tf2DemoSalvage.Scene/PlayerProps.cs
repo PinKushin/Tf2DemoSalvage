@@ -458,6 +458,9 @@ public static class PlayerProps
                     // than one field at a time — it has lost four now (B259, B312 x3, B346).
                     DiscontinuitySeconds = player.DiscontinuitySeconds,
 
+                    // `IsNoInterpolationFrame()`, which the transitioner reads at the setup (B880 review 3).
+                    NoInterpolationFrame = player.NoInterpolationFrame,
+
                     // **With the item, whose `anim_slot` outranks the script** (B105) — the demoman's launchers are
                     // each the other's table without it.
                     Slot = translation.Slot,

@@ -206,6 +206,7 @@ public sealed class PlayerPoseWiringCompletenessTests
             AimYaw = 33f,
             WaterLevel = 2,
             DiscontinuitySeconds = 4.5d,
+            NoInterpolationFrame = true,
             Posture = new TfPosture(IsLoser: true, HoldsDeployedPose: true),
         };
 

@@ -247,6 +247,9 @@ public sealed class PlayerCompletenessTests
         // Standing on entity 0, the world, since null is "no ground entity" (B768).
         GroundEntity = 0,
 
+        // A no-interpolation frame, since false is the default (B880 review 3).
+        NoInterpolationFrame = true,
+
         // The recorder's view angles, which its eyes read (B725), present where anyone else's is null.
         ViewAngles = (11f, -95f),
 

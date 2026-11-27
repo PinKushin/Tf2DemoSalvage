@@ -376,10 +376,6 @@ public sealed partial class EntityModelSet
                     AnimationEvents(prop, skinned, sequence, phase);
                 }
 
-                // The jump baseline is per simulated frame, a skip's included (B880 review 2, the cavecrew reviewer):
-                // otherwise a jump inside a skip reads as this frame's at the first drawn frame after it.
-                PendingFor(prop.EntityIndex, animating).Saw(prop.Pose.DiscontinuitySeconds);
-
                 continue;
             }
 
@@ -808,7 +804,7 @@ public sealed partial class EntityModelSet
 
         // **`MaintainSequenceTransitions`, here and only here** (B880): `StandardBlendingRules` calls it inside `SetupBones`
         // (`c_baseanimating.cpp:1990`), so the queue is compared and stamped at each setup, not each simulated frame.
-        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Jumped, pending.Transitions);
+        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
 
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 
