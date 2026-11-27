@@ -1339,83 +1339,111 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// The oldest entry a client still held after pruning before a threshold (B860).
+    /// Where the engine's list started before the frame <paramref name="cutAt"/> ran (B860 review 10, B891 review 11).
     /// </summary>
-    /// <param name="threshold">The prune cut: an earlier frame's target less the extra history kept.</param>
-    /// <param name="arrivedBy">The tick being played.</param>
-    /// <returns>Its index, or null when no live entry is older than the cut.</returns>
-    /// <remarks>
-    /// `RemoveEntriesPreviousTo` walks newest first, and at the first entry older than the cut keeps it and two more
-    /// (`m_VarHistory.Truncate( i + 3 )`, <c>interpolatedvar.h:782-795</c>): the third is the oldest the client holds.
-    /// The engine deletes; this keeps every entry for a scrub and answers the bound instead, skipping an entry an earlier
-    /// frame's cut had already deleted (<paramref name="cutEarlier"/>, B860 review 10, Fable).
-    /// </remarks>
+    /// <param name="threshold">The cut of <paramref name="cutAt"/>, no lower than any earlier frame's in the generation.</param>
+    /// <param name="cutAt">The frame.</param>
+    /// <param name="generation">The generation's first entry.</param>
     /// <param name="cutEarlier">Whether an entry, by index, was already gone from the engine's history.</param>
-    private int? KeptFloor(double threshold, int arrivedBy, Func<int, bool> cutEarlier)
+    /// <returns>An index every older live entry of the generation was pruned before; the generation's first when none was.</returns>
+    /// <remarks>
+    /// A prune removes the OLDEST live entries (`Truncate( i + 3 )`, <c>interpolatedvar.h:791</c>) and the live list is
+    /// in arrival order (<see cref="Truncated"/>), so what earlier frames removed is a prefix of the live entries: the
+    /// newest pruned one ends it. Every pruned entry lies below the cut of the frame that removed it, which is no higher
+    /// than <paramref name="threshold"/>, so the walk starts at the newest live entry below it.
+    /// </remarks>
+    private int StartBefore(double threshold, int cutAt, int generation, Func<int, bool> cutEarlier)
     {
-        int last = LastReceivedAtOrBefore(arrivedBy);
-
-        if (last < 0)
+        for (int index = LastReceivedAtOrBefore(cutAt - 1); index >= generation; index--)
         {
-            return null;
-        }
-
-        int floor = _generationStarts[last];
-
-        for (int index = last; index >= floor; index--)
-        {
-            if (_flushedAt[index] <= arrivedBy || _changeTimes[index] >= threshold || cutEarlier(index))
+            if (_flushedAt[index] <= cutAt - 1 || _changeTimes[index] >= threshold)
             {
                 continue;
             }
 
-            int kept = index;
-
-            for (int more = 0; more < 2; more++)
+            if (cutEarlier(index))
             {
-                int older = Older(kept, floor, arrivedBy);
-
-                if (older == kept || cutEarlier(older))
-                {
-                    break;
-                }
-
-                kept = older;
+                return index + 1;
             }
-
-            return kept;
         }
 
-        return null;
+        return generation;
+    }
+
+    /// <summary>Whether an entry is in the engine's list after the append at <paramref name="through"/>, on its frame.</summary>
+    /// <param name="index">The entry, received by then.</param>
+    /// <param name="through">The last append counted: an entry received on <paramref name="frame"/>, or any earlier one.</param>
+    /// <param name="frame">The frame.</param>
+    /// <remarks>
+    /// **Each append flushes as it arrives** (B891 review 11, the cavecrew reviewer): `AddToHead` removes every entry at or
+    /// after its own changetime (<c>interpolatedvar.h:707-718</c>), so an entry flushed on this frame left the list at
+    /// the first later append of this frame stamped at or before it, not at the frame's start. The flush is stored as a
+    /// tick (<see cref="Add"/>), which is why the append is found again here. A `Reset()` sibling (<c>:745</c>) shares its
+    /// generation's changetime without flushing; it is mistaken for a flusher only of an entry a later latch of the same
+    /// frame flushes, and only on a boundary where every live entry is the reset's own, above that frame's cut.
+    /// </remarks>
+    private bool LiveAfter(int index, int through, int frame)
+    {
+        int flushed = _flushedAt[index];
+
+        if (flushed != frame)
+        {
+            return flushed > frame;
+        }
+
+        for (int other = index + 1; other <= through; other++)
+        {
+            if (_received[other] == frame && _generationStarts[other] == _generationStarts[index] &&
+                _changeTimes[other] <= _changeTimes[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
-    /// Where the list starts after one frame's `RemoveEntriesPreviousTo`, given where it started before (B891).
+    /// The prune points of one frame, in order: every append received on it, or the frame's end when none was (B891 review 11).
     /// </summary>
-    /// <param name="start">The oldest entry still held before the frame; everything older is gone.</param>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The first and last append received on it, or an empty range ending at the last received before it.</returns>
+    /// <remarks>
+    /// **Every latch prunes on its own, in arrival order, with its own flush** (`NoteChanged`, <c>interpolatedvar.h:649</c>
+    /// then <c>:667</c>), and the frame's `Interpolate` prunes after them at the same cut (<c>:1057</c>), which repeats the
+    /// last latch's prune and removes nothing more: `Truncate( i + 3 )` on a list already cut there finds the same entry.
+    /// So a frame with appends prunes once per append, and a frame with none prunes once if the variable is listed.
+    /// </remarks>
+    private (int First, int Last) AppendsOn(int frame) =>
+        (LastReceivedAtOrBefore(frame - 1) + 1, LastReceivedAtOrBefore(frame));
+
+    /// <summary>
+    /// Where the list starts after one `RemoveEntriesPreviousTo`, given where it started before (B891).
+    /// </summary>
+    /// <param name="start">The oldest entry still held before the prune; everything older is gone.</param>
+    /// <param name="through">The newest append the list holds: the latch pruning, or the last received by the frame.</param>
     /// <param name="frame">The frame.</param>
     /// <param name="cut">Its cut.</param>
-    /// <returns>The new oldest entry, or null when the frame removed nothing.</returns>
+    /// <returns>The new oldest entry, or null when the prune removed nothing.</returns>
     /// <remarks>
     /// `Truncate( i + 3 )` keeps the newest entry older than the cut and the two before it (<c>interpolatedvar.h:782-795</c>).
-    /// The live entries — received by the frame and not flushed by then — are oldest first in arrival order with rising
-    /// changetimes, since `AddToHead` flushes every entry newer than the one it adds (<c>:707-718</c>); so the walk goes
-    /// forward from <paramref name="start"/>, stops at the first live entry at or past the cut, and the third newest
-    /// before that is the oldest kept. **One latch per tick per generation**, as the timeline stores them: the latch's own
-    /// prune (`NoteChanged`, <c>:667</c>) and the frame's (<c>:1057</c>) share a cut, so one prune over that frame's list
-    /// is both.
+    /// **The live entries are oldest first in arrival order with rising changetimes** (B891 review 11, Codex asked): by
+    /// induction over appends, since each `AddToHead` with `bFlushNewer` removes every live entry at or after its own
+    /// changetime before it adds itself at the head (<c>:707-718</c>), it is the newest arrival and above every entry left;
+    /// a prune removes only the oldest; and `Reset()`'s three share one changetime, so the order is non-decreasing there.
+    /// So the walk goes forward from <paramref name="start"/>, stops at the first live entry at or past the cut, and the
+    /// third newest before that is the oldest kept.
     /// </remarks>
-    private int? Truncated(int start, int frame, double cut)
+    private int? Truncated(int start, int through, int frame, double cut)
     {
-        int last = LastReceivedAtOrBefore(frame);
         int oldest = -1;
         int middle = -1;
         int newest = -1;
         int below = 0;
 
-        for (int index = start; index <= last; index++)
+        for (int index = start; index <= through; index++)
         {
-            if (_flushedAt[index] <= frame)
+            if (!LiveAfter(index, through, frame))
             {
                 continue;
             }
@@ -1430,6 +1458,32 @@ public sealed class InterpolatedHistory
         }
 
         return below > 3 ? oldest : null;
+    }
+
+    /// <summary>One frame's prunes, each append's in turn, from where the list started (B891 review 11).</summary>
+    /// <param name="start">The oldest entry held before the frame.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <param name="listed">Whether the frame interpolated the variable, asked only of a frame no append arrived on.</param>
+    /// <returns>The oldest entry held after it.</returns>
+    private int Replay(int start, int frame, double cut, Func<int, bool> listed)
+    {
+        (int first, int last) = AppendsOn(frame);
+
+        if (first > last)
+        {
+            return Truncated(start, last, frame, cut) is { } kept && listed(frame) ? kept : start;
+        }
+
+        for (int latch = Math.Max(first, start); latch <= last; latch++)
+        {
+            if (Truncated(start, latch, frame, cut) is { } kept)
+            {
+                start = kept;
+            }
+        }
+
+        return start;
     }
 
     /// <summary>
@@ -1479,25 +1533,47 @@ public sealed class InterpolatedHistory
                 continue;
             }
 
-            int newer = 0;
-            int last = LastReceivedAtOrBefore(frame);
+            // Each append's prune in turn, on the list as it stood after that append (B891 review 11); a frame with none
+            // prunes once, if listed.
+            (int first, int last) = AppendsOn(frame);
 
-            for (int other = index + 1; other <= last && newer < 3; other++)
+            for (int through = Math.Max(first, index + 1); through <= last; through++)
             {
-                if (_generationStarts[other] == generation && _flushedAt[other] > frame &&
-                    _changeTimes[other] > changeTime && _changeTimes[other] < cut)
+                if (HeldNewerBelow(index, through, frame, cut) == 3)
                 {
-                    newer++;
+                    return true;
                 }
             }
 
-            if (newer == 3 && prunes(frame))
+            if (first > last && HeldNewerBelow(index, last, frame, cut) == 3 && prunes(frame))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// How many entries newer than <paramref name="index"/> and below a cut the list held after the append at
+    /// <paramref name="through"/>, up to three.
+    /// </summary>
+    private int HeldNewerBelow(int index, int through, int frame, double cut)
+    {
+        int changeTime = _changeTimes[index];
+        int generation = _generationStarts[index];
+        int newer = 0;
+
+        for (int other = index + 1; other <= through && newer < 3; other++)
+        {
+            if (_generationStarts[other] == generation && _changeTimes[other] > changeTime && _changeTimes[other] < cut &&
+                LiveAfter(other, through, frame))
+            {
+                newer++;
+            }
+        }
+
+        return newer;
     }
 
     /// <summary>
@@ -1522,15 +1598,15 @@ public sealed class InterpolatedHistory
     /// kept floor (a later arrival stamped below that is held, since `AddToHead` flushes only newer entries, <c>:707-718</c>).
     /// </remarks>
     /// <remarks>
-    /// **Two halves, each exact.** The list after <paramref name="cutAt"/>: the three it kept, chosen from what earlier
-    /// frames' cuts left (`CutBefore`, B860 review 10). When its cut found nothing below to keep, no unflushed entry lies
-    /// below it at all — the newest such could not have been pruned, since the three newer live entries that pruning needs
-    /// end, through any flushes, in a newer unflushed entry below the cut — and none above it was pruned, since no earlier
-    /// frame of the generation cut higher; so the list is the generation's unflushed entries. Then each frame
-    /// to <paramref name="lastFrame"/>, in order, with the entries it held (`Truncated`): the list only ever loses its
-    /// oldest entries to a prune and its newest to a flush, so "every entry from here on that is not flushed" is the whole
-    /// state. Entries that arrive by <paramref name="arrivedBy"/> after the last frame are held unpruned: the drawn frame
-    /// prunes only after it interpolates, and a latch's own prune at that frame keeps the bracket it reads.
+    /// **Two halves, each exact.** The list before <paramref name="cutAt"/> ran: what earlier frames' prunes left, a prefix
+    /// of the live entries removed (`StartBefore`, `CutBefore`, B860 review 10), none above the threshold since no earlier
+    /// frame of the generation cut higher. Then every frame from <paramref name="cutAt"/> itself to
+    /// <paramref name="lastFrame"/>, in order, each latch of a frame pruning in turn after its own flush, and a frame with
+    /// no latch pruning once if listed (`Replay`, B891 review 11): the list only ever loses its oldest entries to a prune
+    /// and its newest to a flush, so "every entry from here on that is live" is the whole state. Entries that arrive by
+    /// <paramref name="arrivedBy"/> after the last frame are held unpruned: the drawn frame prunes only after it
+    /// interpolates, and a latch's own prune at that frame keeps the bracket it reads. **Frames a tick apart** (B869): the
+    /// frame before the drawn one is the last that pruned.
     /// </remarks>
     public int? PrunedFloor(
         double threshold, int cutAt, int lastFrame, int arrivedBy, Func<int, double> cutOf, Func<int, bool> prunes)
@@ -1545,16 +1621,13 @@ public sealed class InterpolatedHistory
             return null;
         }
 
-        int start = KeptFloor(threshold, cutAt, index => CutBefore(index, cutAt, cutOf, prunes)) ??
-            _generationStarts[last];
+        int start = StartBefore(
+            threshold, cutAt, _generationStarts[last], index => CutBefore(index, cutAt, cutOf, prunes));
 
-        for (int frame = cutAt + 1; frame <= lastFrame; frame++)
+        // From the furthest-aiming frame itself, so its own latches prune in turn too.
+        for (int frame = cutAt; frame <= lastFrame; frame++)
         {
-            // The cheap question first: only a frame whose cut would remove something asks whether it pruned at all.
-            if (Truncated(start, frame, cutOf(frame)) is { } kept && prunes(frame))
-            {
-                start = kept;
-            }
+            start = Replay(start, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
         }
 
         for (int index = start; index <= last; index++)

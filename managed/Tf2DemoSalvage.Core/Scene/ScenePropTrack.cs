@@ -1918,20 +1918,30 @@ public sealed class ScenePropTrack
         int now = (int)Math.Floor(tick);
 
         // The same targets `At` samples at, per engine variable (B860), the cycle's under the view's reset (B878, B879).
-        double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
-        double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable, out int? anglesFloor);
+        double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor, out bool originHeld);
+        double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable, out int? anglesFloor, out bool anglesHeld);
         HistoryAnchor? anchor = null;
         bool looked = false;
-        double animationTarget = CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out int? animationFloor);
-        double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor);
+        double animationTarget = CycleTargetFor(
+            tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out InterpolatedHistory animationHistory,
+            out bool animationHeld);
+        double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor, out bool poseHeld);
 
         // **A target below every entry held is never settled** (B891): `GetInterpolationInfo` finds no entry at or before
         // it, so neither `pNoMoreChanges` site is reached (`interpolatedvar.h:816-838`, `:865-882`) and the variable stays
         // listed. `TargetFor` draws that case at the oldest entry, which answers the same value but would judge the settle
         // at a pair the engine never brackets.
+        // **Only a variable the frame interpolates** (B891 review 11, Fable): `Interp_Interpolate` skips one that settled
+        // and no latch re-armed (`c_baseentity.cpp:879-880`), whatever its target; and a client-side-animated cycle is
+        // never on the var map's interpolated range at all (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as
+        // `At` honours below.
         double delayed = tick - schedule.TicksAt(tick);
-        bool belowAHistory = BelowEveryEntry(delayed, originFloor) || BelowEveryEntry(delayed, anglesFloor) ||
-            BelowEveryEntry(delayed, animationFloor) || BelowEveryEntry(delayed, poseFloor);
+        bool belowAHistory =
+            BelowEveryEntry(_simulation, delayed, originFloor, now, schedule, OriginVariable) ||
+            BelowEveryEntry(_simulation, delayed, anglesFloor, now, schedule, AnglesVariable) ||
+            (!FactsAt(tick).ClientSideAnimated &&
+                BelowEveryEntry(animationHistory, delayed, animationFloor, now, schedule, CycleVariable)) ||
+            BelowEveryEntry(_poseParameters, delayed, poseFloor, now, schedule, WholeVariable);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
         // for everything on `g_InterpolationList`, and an entity leaves only when its own history says a
@@ -1959,12 +1969,17 @@ public sealed class ScenePropTrack
         // stated pose there without asking any history. A history whose changetimes precede the entity's
         // arrival settles before that answer changes: a sticky bomb on the 2026 pub POV was held 352 units
         // from where a scrub drew it, for the three ticks between its origin settling and `born + delay`.
+        //
+        // **A held variable is settled** (B891 review 11): `TargetFor` holds one that settled on or before the rise's frame
+        // with no latch re-arming it since, so `Interp_Interpolate` skips it (`c_baseentity.cpp:879-880`) — asking whether
+        // its held changetime brackets a settled pair judged a variable the engine does not interpolate, and an unchanging
+        // pose-parameter history held a client-side-animated entity on the list.
         bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && !belowAHistory
-            && Settled(_simulation, target, now, OriginVariable)
-            && Settled(_simulation, anglesTarget, now, AnglesVariable)
-            && CycleSettled()
-            && Settled(_poseParameters, poseTarget, now, WholeVariable);
+            && (originHeld || Settled(_simulation, target, now, OriginVariable))
+            && (anglesHeld || Settled(_simulation, anglesTarget, now, AnglesVariable))
+            && (animationHeld || CycleSettled())
+            && (poseHeld || Settled(_poseParameters, poseTarget, now, WholeVariable));
 
         // The view's reset is looked up at most once per call, and only when the clauses before it hold (B879 review 3).
         bool CycleSettled()
@@ -2036,10 +2051,19 @@ public sealed class ScenePropTrack
     private static bool Settled(InterpolatedHistory history, double target, int now, HistoryVariable variable) =>
         history.BracketVariable(target, now, variable.First, variable.Count) is not { NoMoreChanges: false };
 
-    /// <summary>Whether the delayed moment lies below the oldest entry a variable still holds (B891).</summary>
+    /// <summary>
+    /// Whether the delayed moment lies below the oldest entry a variable still holds while the frame interpolates it (B891).
+    /// </summary>
+    /// <param name="history">The history the floor was read from: the engine list's copy, for a cycle under a view's reset.</param>
     /// <param name="delayed">The frame's own target, before <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/> clamps it.</param>
     /// <param name="floor">That variable's oldest held entry, when a rise's pruning is in reach.</param>
-    private static bool BelowEveryEntry(double delayed, int? floor) => floor is { } oldest && delayed < oldest;
+    /// <param name="now">The frame drawn.</param>
+    /// <param name="schedule">The delay schedule the frame interpolates under.</param>
+    /// <param name="variable">Which of the history's engine variables.</param>
+    /// <remarks>Listed is asked last: it walks for a settle frame, the floor's comparison does not (B891 review 11).</remarks>
+    private static bool BelowEveryEntry(
+        InterpolatedHistory history, double delayed, int? floor, int now, InterpolationSchedule schedule, HistoryVariable variable) =>
+        floor is { } oldest && delayed < oldest && Listed(history, now, schedule, variable);
 
     /// <summary>Whether <see cref="At(double)"/> answers the first stated pose whole: nothing drawn yet has passed birth.</summary>
     /// <remarks>
@@ -2581,9 +2605,26 @@ public sealed class ScenePropTrack
     /// </param>
     /// <returns>The target.</returns>
     private static double TargetFor(
-        InterpolatedHistory history, double tick, InterpolationSchedule schedule, HistoryVariable variable, out int? floor)
+        InterpolatedHistory history, double tick, InterpolationSchedule schedule, HistoryVariable variable, out int? floor) =>
+        TargetFor(history, tick, schedule, variable, out floor, out _);
+
+    /// <summary>
+    /// <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/>, and whether
+    /// the variable is held: settled before the rise with no latch re-arming it since, so off the frame's interpolation.
+    /// </summary>
+    /// <param name="history">The variable's history.</param>
+    /// <param name="tick">The tick asked for.</param>
+    /// <param name="schedule">The delay schedule the frame interpolates under.</param>
+    /// <param name="variable">Which engine variable of the history.</param>
+    /// <param name="floor">As the overload without <paramref name="held"/>.</param>
+    /// <param name="held">True when the target returned is the held value's changetime.</param>
+    /// <returns>The target.</returns>
+    private static double TargetFor(
+        InterpolatedHistory history, double tick, InterpolationSchedule schedule, HistoryVariable variable, out int? floor,
+        out bool held)
     {
         floor = null;
+        held = false;
         double target = tick - schedule.TicksAt(tick);
 
         // **A target at or past every earlier frame's ends the rise's effect**: nothing pruned is that recent, and from here
@@ -2612,6 +2653,7 @@ public sealed class ScenePropTrack
         if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is not null &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
+            held = true;
             return heldAt;
         }
 
@@ -2654,10 +2696,28 @@ public sealed class ScenePropTrack
     /// The plain target is that list's too when no rise is in reach, so the copy is built only then. The reset is looked
     /// up at most once per sample: a caller that found none passes that answer rather than null (review 3).
     /// </remarks>
+    /// <param name="read">The history the target and floor were read from: the copy, or the stored one.</param>
     private double CycleTargetFor(
         double tick, InterpolationSchedule schedule, BoneSetup? setup, ref HistoryAnchor? anchor, ref bool looked,
-        out int? floor)
+        out int? floor, out InterpolatedHistory read) =>
+        CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out floor, out read, out _);
+
+    /// <summary>The cycle's target as the overload without <paramref name="held"/>, and whether it is held.</summary>
+    /// <param name="tick">The tick asked for.</param>
+    /// <param name="schedule">The delay schedule the frame interpolates under.</param>
+    /// <param name="setup">What the view last knew of this track's setup, or null.</param>
+    /// <param name="anchor">The view's unseen reset, once looked up.</param>
+    /// <param name="looked">Whether <paramref name="anchor"/> has been looked up.</param>
+    /// <param name="floor">The oldest entry held, as for every variable.</param>
+    /// <param name="read">The history the target and floor were read from.</param>
+    /// <param name="held">Whether the cycle is held off the frame's interpolation.</param>
+    /// <returns>The target.</returns>
+    private double CycleTargetFor(
+        double tick, InterpolationSchedule schedule, BoneSetup? setup, ref HistoryAnchor? anchor, ref bool looked,
+        out int? floor, out InterpolatedHistory read, out bool held)
     {
+        read = _animation;
+
         if (setup is not null && schedule.LastRiseAtOrBefore(tick) is not null &&
             tick - schedule.TicksAt(tick) < schedule.MaxTargetBefore(tick))
         {
@@ -2669,11 +2729,11 @@ public sealed class ScenePropTrack
 
             if (anchor is { } reset && _animation.AnchoredCopy(reset, (int)Math.Floor(tick)) is { } engines)
             {
-                return TargetFor(engines, tick, schedule, CycleVariable, out floor);
+                read = engines;
             }
         }
 
-        return TargetFor(_animation, tick, schedule, CycleVariable, out floor);
+        return TargetFor(read, tick, schedule, CycleVariable, out floor, out held);
     }
 
     /// <summary>
@@ -2881,7 +2941,7 @@ public sealed class ScenePropTrack
         // The moment being drawn, one interpolation window behind the moment being asked for, per engine variable (B860).
         double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
         double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
-        double animationTarget = CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out int? animationFloor);
+        double animationTarget = CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out _);
         double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor);
 
         if (FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget))

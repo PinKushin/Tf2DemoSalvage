@@ -68,7 +68,9 @@ public sealed class PrunedFloorConformanceTests
     /// target 15-29 lies below every entry and the engine answers the oldest, 35 — the tick-55 update, 0.55 — through 90
     /// (no later frame's cut, at most 25.67, reaches 35). Below every entry `GetInterpolationInfo` returns the last entry
     /// with no `pNoMoreChanges`, so the cycle stays listed: changing. Taking frame 50's cut and counting every later
-    /// arrival as held drew 0.48 (B891).
+    /// arrival as held drew 0.48 (B891). **Depends on frames a tick apart** (B860, B869): the replay's last frame is the
+    /// one before the drawn tick, and stopping one frame earlier (at 74, keeping 36, 35, 34) draws 0.54 at tick 76 —
+    /// sabotaged and seen red (B891 review 11).
     /// </summary>
     [Test]
     public void At_ASecondRiseWithNoReset_HoldsTheLaterFramesCut()
@@ -167,6 +169,11 @@ public sealed class PrunedFloorConformanceTests
     /// (`TrimBefore`'s tail), so its generation starts at 50 — asserted — and the walk's bound includes frame 50, the
     /// furthest-aiming one. Its cut keeps only 30 of what the trim left (29 and 28 were dropped), and frames 51-75 then cut
     /// as untrimmed: 0.55 from 76 to 90, as the untrimmed history answers. Frame 50's cut alone drew 0.50.
+    /// **What it cannot tell** (B891 review 11): the first kept frame holds one entry of the trimmed generation, and a
+    /// prune needs four below its cut, so that frame's own prune removes nothing here and `frame &gt;= cleared` against
+    /// `frame &gt; cleared` draws alike — and would on any fixture, because `CutBefore` asks every frame from the third
+    /// newer arrival on, not from the walk's bound. That the replay includes its start frame's prune is pinned by
+    /// <see cref="At_ARiseWhoseFurthestFrameBinds_HoldsItsCut"/>: starting the replay one frame later reddens it.
     /// </summary>
     [Test]
     public void At_ATrimmedGenerationWhoseFirstKeptFrameCuts_HoldsTheLaterFramesCut()
@@ -179,6 +186,168 @@ public sealed class PrunedFloorConformanceTests
         for (int tick = 76; tick <= 90; tick++)
         {
             PoseAt(track, tick, null).Cycle.ShouldBe(0.55f, $"tick {tick}");
+        }
+    }
+
+    /// <summary>
+    /// Changetimes 1-6 received at ticks 1-6, then two latches on tick 10: A stamped 10, B stamped 4 (the cavecrew
+    /// reviewer's fixture, B891 review 11).
+    /// </summary>
+    private static InterpolatedHistory TwoLatchesOnOneTick()
+    {
+        InterpolatedHistory history = new(width: 1);
+
+        for (int changeTime = 1; changeTime <= 6; changeTime++)
+        {
+            history.Add(changeTime, changeTime, [changeTime / 100f]);
+        }
+
+        history.Add(10, 10, [0.10f]);
+        history.Add(4, 10, [0.04f]);
+
+        return history;
+    }
+
+    /// <summary>
+    /// **Each latch prunes on its own, in arrival order, after its own flush** (B891 review 11, the cavecrew reviewer):
+    /// `NoteChanged` is `AddToHead` then `RemoveEntriesPreviousTo` (<c>interpolatedvar.h:649</c>, <c>:667</c>). By hand, cut
+    /// 8 on tick 10: A makes the list 10, 6, 5, 4, 3, 2, 1 and its prune finds 6 first below the cut, `Truncate( i + 3 )`
+    /// keeping 10, 6, 5, 4; B flushes every entry at or after 4 (<c>:707-718</c>), leaving B alone. The floor is 4. One
+    /// prune over the frame's end list (1, 2, 3, B) kept 2, 3, B: 2. Both where the two latches land on the furthest-aiming
+    /// frame itself (the replay) and on an earlier frame (the start before it).
+    /// </summary>
+    [Test]
+    public void PrunedFloor_TwoLatchesOnOneTickTheSecondLate_PrunesAfterEachLatch()
+    {
+        InterpolatedHistory history = TwoLatchesOnOneTick();
+
+        history.PrunedFloor(8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+            .ShouldBe(4, "the latches on the furthest-aiming frame");
+        history.PrunedFloor(8d, 11, 11, 11, frame => frame >= 10 ? 8d : -100d, _ => true)
+            .ShouldBe(4, "the latches on a frame before it");
+    }
+
+    /// <summary>
+    /// **A frame on which the variable is neither listed nor latched prunes nothing** (B891 review 11, the `prunes` gate):
+    /// a settled variable is skipped by `Interp_Interpolate` (<c>c_baseentity.cpp:879-880</c>), so `Interpolate`'s prune
+    /// (<c>interpolatedvar.h:1057</c>) never runs for it. By hand: the cycle tick/100 stamped at its tick, 0-30, then
+    /// nothing until 52. Frame 38 aims at 30, the head, and settles (<c>:832</c>), pruning at 26.67: the walk finds 26 first
+    /// below, `Truncate( i + 3 )` keeping 30 down to 24. Frames 39-51 are unlisted and nothing arrives. The latch at 52
+    /// changes the cycle and re-arms it; its cut, 14.67 under the risen delay, removes nothing; the target 18 lies below
+    /// every entry, so the oldest answers: 24, 0.24, until frame 58 aims at 24. Pruning frames 39-51 anyway (frame 50
+    /// cuts at 38.67) kept 28: 0.28.
+    /// </summary>
+    [Test]
+    public void At_AfterASettledStretchWithNoLatch_HoldsTheSettleFramesCut()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(18),
+        };
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            if (tick is > 30 and < 52)
+            {
+                continue;
+            }
+
+            track.Add(tick, new ScenePose { Cycle = tick / 100f }, appliedAt: 0, animationAppliedAt: tick);
+        }
+
+        for (int tick = 52; tick <= 57; tick++)
+        {
+            PoseAt(track, tick, null).Cycle.ShouldBe(0.24f, $"tick {tick}");
+        }
+    }
+
+    /// <summary>
+    /// The no-reset fixture, the cycle held at 0.55 for the updates at 53-55, ending in a late update at 77 stamped 36
+    /// with 0.55. <paramref name="clientSide"/> makes the entity client-side-animated.
+    /// </summary>
+    private static ScenePropTrack ClampedOntoAHeadOfItsValue(bool clientSide)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(18),
+            ClientSideAnimated = clientSide,
+        };
+
+        for (int tick = 0; tick <= 76; tick++)
+        {
+            float cycle = tick is >= 53 and <= 55 ? 0.55f : tick / 100f;
+
+            track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: 0, animationAppliedAt: tick - 20);
+        }
+
+        track.Add(77, new ScenePose { Cycle = 0.55f }, appliedAt: 0, animationAppliedAt: 36);
+
+        return track;
+    }
+
+    /// <summary>
+    /// **Below every entry, the clause alone decides** (B891 review 11, item 4): by frame 75 the list holds 35 and newer
+    /// (the no-reset fixture); the latch at 77, stamped 36 with 0.55, differs from the head (0.76), so it re-arms the
+    /// cycle, and flushes 36 and newer (<c>interpolatedvar.h:707-718</c>): the list is 36, 35. The target 16 lies below
+    /// both, so `GetInterpolationInfo` answers the oldest, 0.55, with no `pNoMoreChanges` (<c>:877-882</c>): listed,
+    /// changing. The clamped pair is 35 and the head 36, both 0.55, with 34 at 0.55 behind them, so `Settled` alone
+    /// would say settled; nothing else moves. On the plain route.
+    /// </summary>
+    [Test]
+    public void Motion_ATargetBelowEveryEntryClampedOntoAnEqualHead_IsChanging()
+    {
+        ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: false);
+        InterpolationSchedule schedule = ScheduleAt(track, 77);
+
+        PoseAt(track, 77, null).Cycle.ShouldBe(0.55f);
+        track.Motion(77, blend: true, schedule, null).Changing.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// **A client-side-animated cycle is outside the settle test** (B891 review 11, item 3): `AddVar` puts an
+    /// `EXCLUDE_AUTO_INTERPOLATE` variable past `m_nInterpolatedEntries` (<c>c_baseanimating.cpp:887</c>), the bound
+    /// `Interp_Interpolate` loops to (<c>c_baseentity.cpp:875</c>). The fixture above with the entity client-side
+    /// animated: the cycle below every entry is never interpolated, the origin and pose parameters are still, so the
+    /// entity leaves the list. `At` answers the stated cycle at the clamped pair's older end, 0.55.
+    /// </summary>
+    [Test]
+    public void Motion_AClientSideCycleBelowEveryEntry_IsSettled()
+    {
+        ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true);
+        InterpolationSchedule schedule = ScheduleAt(track, 77);
+
+        PoseAt(track, 77, null).Cycle.ShouldBe(0.55f);
+        track.Motion(77, blend: true, schedule, null).Changing.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **The angles and the pose parameters floor as the cycle does** (B891 review 11, item 5): the no-reset fixture with
+    /// the yaw tick and the simulation time t − 20, the origin still, and one pose parameter tick/100 — so each is its own
+    /// engine variable with the cycle's changetimes. From 76 each answers the entry stamped 35: yaw 55, pose 0.55. The
+    /// origin never moves, so naming the angles by the origin's components finds no change since the first entry and
+    /// holds instead; a pose-parameter variable naming no component does the same.
+    /// </summary>
+    [Test]
+    public void At_ASecondRiseWithNoReset_HoldsTheAnglesAndPoseParametersAtTheLaterFramesCut()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(18),
+        };
+
+        for (int tick = 0; tick <= 90; tick++)
+        {
+            ScenePose pose = new() { Cycle = tick / 100f, Yaw = tick, PoseParameters = [tick / 100f] };
+
+            track.Add(tick, pose, appliedAt: tick - 20, animationAppliedAt: tick - 20);
+        }
+
+        for (int tick = 76; tick <= 90; tick++)
+        {
+            ScenePose at = PoseAt(track, tick, null);
+
+            at.Yaw.ShouldBe(55f, 1e-3f, $"yaw, tick {tick}");
+            at.PoseParameters[0].ShouldBe(0.55f, 1e-6f, $"pose, tick {tick}");
         }
     }
 }
