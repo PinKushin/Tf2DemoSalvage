@@ -2117,8 +2117,54 @@ public sealed class ScenePropTrack
     /// entry below its cut, `:791`), and the target only rises until another rise, which holds it. So no target below
     /// every entry belongs to an unlisted variable. The gate was deleted (D180): sabotaged to always-listed it left all
     /// 1833 Scene tests green.
+    /// **Measured in review 13, and the argument held only once `Settles` was right**:
+    /// <c>BelowEveryEntry_WithAndWithoutTheListedGate_Agree</c> asks <see cref="BelowEveryEntryListing"/> at every half tick
+    /// of 200 random tracks (41,408 below-every-entry cases, its control) and found one unlisted (seed 100, tick 60, the pose
+    /// parameters) — not a flaw in the argument but in `Listed`: `Settles` judged a frame whose target lay below every
+    /// entry left as settled, reading the stored bracket past entries a prune had removed. With `Settles` asking the
+    /// frame's floor, no case remains.
     /// </remarks>
     private static bool BelowEveryEntry(double delayed, int? floor) => floor is { } oldest && delayed < oldest;
+
+    /// <summary>
+    /// Every interpolated variable whose delayed target lies below its floor, and whether the frame lists it — an unlisted
+    /// one is where the deleted `Listed` gate in <see cref="BelowEveryEntry"/> would have answered differently (B891
+    /// review 13).
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="schedule">The schedule as the frame knew it.</param>
+    /// <param name="setup">The view's setup, or null.</param>
+    /// <returns>Each such variable's name and whether it is listed.</returns>
+    /// <remarks>
+    /// An instrument for the remark's claim, so the claim is measured rather than argued; it reads the same targets,
+    /// floors and history (the anchored copy for the cycle when `TargetsAt` used one) as `Motion`.
+    /// </remarks>
+    internal IEnumerable<(string Name, bool Listed)> BelowEveryEntryListing(
+        double tick, InterpolationSchedule schedule, BoneSetup? setup)
+    {
+        FrameTargets targets = TargetsAt(tick, schedule, setup);
+        double delayed = tick - schedule.TicksAt(tick);
+        int now = (int)Math.Floor(tick);
+        InterpolatedHistory cycle = targets.Anchor is { } reset && _animation.AnchoredCopy(reset, now) is { } copy
+            ? copy
+            : _animation;
+
+        (string Name, InterpolatedHistory History, HistoryVariable Variable, int? Floor, ScenePropTrack? CycleOf)[] variables =
+        [
+            ("origin", _simulation, OriginVariable, targets.OriginFloor, null),
+            ("angles", _simulation, AnglesVariable, targets.AnglesFloor, null),
+            ("cycle", cycle, CycleVariable, targets.AnimationFloor, this),
+            ("pose", _poseParameters, WholeVariable, targets.PoseFloor, null),
+        ];
+
+        foreach ((string name, InterpolatedHistory history, HistoryVariable variable, int? floor, ScenePropTrack? cycleOf) in variables)
+        {
+            if (BelowEveryEntry(delayed, floor) && !Excluded(now, cycleOf))
+            {
+                yield return (name, Listed(history, now, schedule, variable, cycleOf));
+            }
+        }
+    }
 
     /// <summary>Whether <see cref="At(double)"/> answers the first stated pose whole: nothing drawn yet has passed birth.</summary>
     /// <remarks>
@@ -2770,7 +2816,7 @@ public sealed class ScenePropTrack
         // changetime, a fraction of zero, so no later latch that left it alone can bend a spline through it (review 3).
         // A latch read on the rise's own frame counts too (B860 review 12, Fable): that frame still runs under the old delay,
         // and if its target passed the latch it settled there.
-        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is not null &&
+        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable, cycleOf) is not null &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
             held = true;
@@ -2966,7 +3012,7 @@ public sealed class ScenePropTrack
             }
             else if (ArmedAt(history, frame, variable, cycleOf) is { } armed)
             {
-                settled = SettleFrame(history, armed, frame - 1, schedule, variable);
+                settled = SettleFrame(history, armed, frame - 1, schedule, variable, cycleOf);
             }
 
             frame = Math.Max(arrived, settled ?? arrived);
@@ -2989,7 +3035,7 @@ public sealed class ScenePropTrack
         ScenePropTrack? cycleOf = null)
     {
         return !Excluded(frame, cycleOf) && ArmedAt(history, frame, variable, cycleOf) is { } armed &&
-            SettleFrame(history, armed, frame - 1, schedule, variable) is null;
+            SettleFrame(history, armed, frame - 1, schedule, variable, cycleOf) is null;
     }
 
     /// <summary>
@@ -3028,7 +3074,8 @@ public sealed class ScenePropTrack
     /// still being interpolated after <paramref name="last"/>.
     /// </summary>
     private static int? SettleFrame(
-        InterpolatedHistory history, int changed, int last, InterpolationSchedule schedule, HistoryVariable variable)
+        InterpolatedHistory history, int changed, int last, InterpolationSchedule schedule, HistoryVariable variable,
+        ScenePropTrack? cycleOf)
         // Memoized on the history, since a variable that never settles would otherwise be scanned from its last change on
         // every call (B860 merge review).
         => history.SettleFrame(
@@ -3037,13 +3084,35 @@ public sealed class ScenePropTrack
             variable.Count,
             changed,
             last,
-            (History: history, Schedule: schedule, Variable: variable),
-            static (frame, state) => Settles(state.History, frame, state.Schedule, state.Variable));
+            (History: history, Schedule: schedule, Variable: variable, CycleOf: cycleOf),
+            static (frame, state) => Settles(state.History, frame, state.Schedule, state.Variable, state.CycleOf));
 
     /// <summary>Whether the frame at a tick found nothing more to interpolate (`bNoMoreChanges`) and left the list.</summary>
-    /// <remarks>A copy's frames before its reset bracketed the list the reset cleared, its source's (B891 review 13).</remarks>
-    private static bool Settles(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable) =>
-        history.ListAt(frame).BracketVariable(FrameTarget(frame, schedule), frame, variable.First, variable.Count) is { NoMoreChanges: true };
+    /// <remarks>
+    /// A copy's frames before its reset bracketed the list the reset cleared, its source's (B891 review 13).
+    /// **And a frame whose target lies below every entry its list still held never settles** (B891 review 13, found by
+    /// <c>BelowEveryEntry_WithAndWithoutTheListedGate_Agree</c>, seed 100): `GetInterpolationInfo` then reaches neither
+    /// `pNoMoreChanges` site (`interpolatedvar.h:816-838`, `:877-882`). The stored history's bracket cannot see that: an
+    /// earlier frame's prune removed entries it still brackets with — there, frame 50's cut at 38.67 removed changetimes 8,
+    /// 20 and 21, a latch at 59 stamped 36 flushed every later one, and frame 59's target 25 lies below the one entry left,
+    /// where the stored bracket (21, 36) read settled. So inside a rise's reach the frame's own floor is asked, as `Motion`
+    /// asks it of the frame drawn: <see cref="TargetFor"/> at the frame, whose prunes are all of earlier frames.
+    /// </remarks>
+    private static bool Settles(
+        InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable, ScenePropTrack? cycleOf)
+    {
+        InterpolatedHistory list = history.ListAt(frame);
+        double target = FrameTarget(frame, schedule);
+
+        if (list.BracketVariable(target, frame, variable.First, variable.Count) is not { NoMoreChanges: true })
+        {
+            return false;
+        }
+
+        TargetFor(list, frame, schedule.AsOf(frame - 1), variable, out int? floor, out _, cycleOf);
+
+        return !BelowEveryEntry(target, floor);
+    }
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>
     private static double FrameTarget(int frame, InterpolationSchedule schedule) =>

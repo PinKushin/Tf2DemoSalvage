@@ -167,6 +167,55 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
+    /// **The deleted `Listed` gate in `BelowEveryEntry` never mattered** (B891 review 13, measured where reviews 11-12
+    /// argued it): on 200 random tracks, at every half tick under no view and the view's unseen reset, no variable whose
+    /// delayed target lies below its floor is one the frame does not list — so `Motion` with the gate and without it agree.
+    /// </summary>
+    /// <param name="seed">The track's seed.</param>
+    [Test]
+    public void BelowEveryEntry_WithAndWithoutTheListedGate_Agree([Range(0, 199)] int seed)
+    {
+        ScenePropTrack track = Build(seed, out int? resetAt, out int parity);
+        BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
+        // Not every seed's rise reaches below an entry; the 200 together must, or the claim was never tested — the control is
+        // `BelowEveryEntry_AcrossTheSeeds_IsReached`.
+        foreach (BoneSetup? view in views)
+        {
+            for (double tick = 1d; tick <= Ticks; tick += 0.5d)
+            {
+                foreach ((string name, bool listed) in track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view))
+                {
+                    listed.ShouldBeTrue($"seed {seed}, tick {tick}, view {view}, {name}");
+                }
+            }
+        }
+    }
+
+    /// <summary>The control for <see cref="BelowEveryEntry_WithAndWithoutTheListedGate_Agree"/>: its seeds met the case.</summary>
+    [Test]
+    public void BelowEveryEntry_AcrossTheSeeds_IsReached()
+    {
+        int below = 0;
+
+        for (int seed = 0; seed < 200; seed++)
+        {
+            ScenePropTrack track = Build(seed, out int? resetAt, out int parity);
+            BoneSetup?[] views = resetAt is { } reset ? [null, new BoneSetup(reset, parity, reset)] : [null];
+
+            foreach (BoneSetup? view in views)
+            {
+                for (double tick = 1d; tick <= Ticks; tick += 0.5d)
+                {
+                    below += track.BelowEveryEntryListing(tick, ScheduleAt(track, tick), view).Count();
+                }
+            }
+        }
+
+        below.ShouldBeGreaterThan(0, "no target fell below a floor, so the gate was never exercised");
+        TestContext.Out.WriteLine($"below-every-entry cases across 200 seeds: {below}");
+    }
+
+    /// <summary>
     /// **A kept frame's reset does not alias the next lookup's** (B891 review 13, the cavecrew reviewer): the cycle updated
     /// every tick 0-99 at tick/100, parity 1 from 37, then at 100 parity 0 and cycle 0.90 — a second restart. The view set
     /// up at 40 with parity 1, so at 55 (the delay risen 8 → 34 at 50, target 21, inside the rise's reach) its reset is
