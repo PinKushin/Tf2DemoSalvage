@@ -1918,12 +1918,20 @@ public sealed class ScenePropTrack
         int now = (int)Math.Floor(tick);
 
         // The same targets `At` samples at, per engine variable (B860), the cycle's under the view's reset (B878, B879).
-        double target = TargetFor(_simulation, tick, schedule, OriginVariable);
-        double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable);
+        double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
+        double anglesTarget = TargetFor(_simulation, tick, schedule, AnglesVariable, out int? anglesFloor);
         HistoryAnchor? anchor = null;
         bool looked = false;
-        double animationTarget = CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out _);
-        double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable);
+        double animationTarget = CycleTargetFor(tick, schedule, setup, ref anchor, ref looked, out int? animationFloor);
+        double poseTarget = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor);
+
+        // **A target below every entry held is never settled** (B891): `GetInterpolationInfo` finds no entry at or before
+        // it, so neither `pNoMoreChanges` site is reached (`interpolatedvar.h:816-838`, `:865-882`) and the variable stays
+        // listed. `TargetFor` draws that case at the oldest entry, which answers the same value but would judge the settle
+        // at a pair the engine never brackets.
+        double delayed = tick - schedule.TicksAt(tick);
+        bool belowAHistory = BelowEveryEntry(delayed, originFloor) || BelowEveryEntry(delayed, anglesFloor) ||
+            BelowEveryEntry(delayed, animationFloor) || BelowEveryEntry(delayed, poseFloor);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
         // for everything on `g_InterpolationList`, and an entity leaves only when its own history says a
@@ -1952,6 +1960,7 @@ public sealed class ScenePropTrack
         // arrival settles before that answer changes: a sticky bomb on the 2026 pub POV was held 352 units
         // from where a scrub drew it, for the three ticks between its origin settling and `born + delay`.
         bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
+            && !belowAHistory
             && Settled(_simulation, target, now, OriginVariable)
             && Settled(_simulation, anglesTarget, now, AnglesVariable)
             && CycleSettled()
@@ -2026,6 +2035,11 @@ public sealed class ScenePropTrack
     /// <param name="variable">Which of the history's engine variables (B860 review 2).</param>
     private static bool Settled(InterpolatedHistory history, double target, int now, HistoryVariable variable) =>
         history.BracketVariable(target, now, variable.First, variable.Count) is not { NoMoreChanges: false };
+
+    /// <summary>Whether the delayed moment lies below the oldest entry a variable still holds (B891).</summary>
+    /// <param name="delayed">The frame's own target, before <see cref="TargetFor(InterpolatedHistory, double, InterpolationSchedule, HistoryVariable, out int?)"/> clamps it.</param>
+    /// <param name="floor">That variable's oldest held entry, when a rise's pruning is in reach.</param>
+    private static bool BelowEveryEntry(double delayed, int? floor) => floor is { } oldest && delayed < oldest;
 
     /// <summary>Whether <see cref="At(double)"/> answers the first stated pose whole: nothing drawn yet has passed birth.</summary>
     /// <remarks>
@@ -2562,7 +2576,7 @@ public sealed class ScenePropTrack
     /// <param name="schedule">The delay schedule the frame interpolates under.</param>
     /// <param name="variable">Which engine variable of the history.</param>
     /// <param name="floor">
-    /// The changetime of the oldest entry the pruning left, or null when no rise's pruning reaches the target: nothing older
+    /// The changetime of the oldest entry every frame's pruning left (B891), or null when no rise is in reach: nothing older
     /// is held, so a pair starting there has no third sample (B860 review 7, Fable).
     /// </param>
     /// <returns>The target.</returns>
@@ -2611,12 +2625,13 @@ public sealed class ScenePropTrack
         double extra = 0.05d / interval;
         double cut = pruned.Target - extra;
 
-        // **Chosen from the history as the cutting frame held it** (B860 review 8, Fable): `Truncate( i + 3 )` ran then,
-        // so an update arriving later with a changetime below the cut is not one of its three; and the frames before it had
-        // cut too, which a late update arriving between them exposes (review 10).
+        // **Every frame's prune, from the furthest-aiming one on** (B891): `Truncate( i + 3 )` ran on the list as each frame
+        // held it (B860 review 8), the frames before it had cut too (review 10), and every pruning frame after it cuts what
+        // has arrived since — the frame being drawn prunes only after it interpolates.
         floor = history.PrunedFloor(
             cut,
             pruned.Frame,
+            (int)Math.Ceiling(tick) - 1,
             now,
             frame => FrameTarget(frame, schedule) - extra,
             frame => history.LatestArrival(frame) == frame || Listed(history, frame, schedule, variable));
@@ -2682,6 +2697,14 @@ public sealed class ScenePropTrack
     /// on the frame before the first. So the walk goes back frame by frame, taking every frame that pruned — listed, or
     /// reading a latch — and stops once no earlier frame aimed further (<see cref="InterpolationSchedule.MaxTargetBefore"/>
     /// is the furthest any frame up to there reached), or nothing had arrived.
+    /// </remarks>
+    /// <remarks>
+    /// **This frame is where the floor's replay starts, not the floor** (B891): `PrunedFloor` takes the list this frame
+    /// left and prunes it again at every later pruning frame. The early exit is sound for that use because the replay
+    /// needs only two things of the frame it is given: that it pruned, and that no earlier frame of the generation cut
+    /// higher — so a cut that found nothing below it to keep means every older live entry was already gone. Both hold of
+    /// the furthest-aiming pruning frame, which is what the walk returns: it stops only once no frame at or before the one
+    /// it has reached aimed further than the best it holds.
     /// </remarks>
     private static (double Target, int Frame)? LastListedTarget(
         InterpolatedHistory history, double tick, InterpolationSchedule schedule, HistoryVariable variable)
@@ -2851,8 +2874,9 @@ public sealed class ScenePropTrack
 
         // **The view's reset, for a server-animated studio model only** (B878): a client-side-animated cycle is never
         // interpolated (below), and `PostDataUpdate` resets only a non-static-prop model's (`c_baseanimating.cpp:4747`).
-        HistoryAnchor? anchor = CycleAnchor(tick, setup);
-        bool looked = true;
+        // Looked up only once a clause needs it, at most once, as `Motion` does (B879 review 3; review 10, Fable).
+        HistoryAnchor? anchor = null;
+        bool looked = false;
 
         // The moment being drawn, one interpolation window behind the moment being asked for, per engine variable (B860).
         double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? originFloor);
@@ -2991,6 +3015,11 @@ public sealed class ScenePropTrack
         // **Looping or not by the sequence being played NOW** (B726): `m_iv_flCycle.SetLooping( IsSequenceLooping(
         // GetSequence() ) )` every frame (`c_baseanimating.cpp:4471-4472`), and `from` is the live state.
         bool cycleLoops = _sequenceLoops?.Invoke(from.Sequence) ?? false;
+
+        if (!looked)
+        {
+            anchor = CycleAnchor(tick, setup);
+        }
 
         (CycleSample animationFrom, CycleSample animationTo, CycleSample? animationPrevious,
             float animationFraction) =

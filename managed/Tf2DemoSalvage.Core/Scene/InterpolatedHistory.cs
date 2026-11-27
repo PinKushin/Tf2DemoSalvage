@@ -124,13 +124,6 @@ public sealed class InterpolatedHistory
 
     private int _lastGeneration = -1;
 
-    /// <summary>The furthest any entry's changetime has run past its arrival, never below zero.</summary>
-    /// <remarks>
-    /// Kept across generations and trims and never lowered, so it can only widen a walk that stops by it: one outlier makes
-    /// the walk longer, never wrong (B860 review 11, Sonnet).
-    /// </remarks>
-    private int _maxLead;
-
     /// <summary>A history whose entries carry a fixed number of components.</summary>
     /// <param name="width">How many floats an entry holds — the engine's <c>m_nMaxCount</c>.</param>
     /// <remarks>
@@ -471,7 +464,6 @@ public sealed class InterpolatedHistory
         _changeTimes.Add(changeTime);
         _received.Add(received);
         _flushedAt.Add(Never);
-        _maxLead = Math.Max(_maxLead, changeTime - received);
 
         // **Before the components, so it records where they land** (B386). This is the entry's
         // address; `index * _width` was a guess about it that a width change falsifies.
@@ -753,10 +745,10 @@ public sealed class InterpolatedHistory
     /// <summary>
     /// The engine's list after an unseen reset (B878) as a history of its own: `Reset()`'s three entries at the anchor,
     /// then every latch received after the anchor's seed by <paramref name="arrivedBy"/>, each flushing as `AddToHead` does.
-    /// Null where the stored history's own walk is already the engine's: it holds a reset received after the anchor, or
-    /// its newest generation is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart. The
-    /// stored walk then holds the same entries as the engine's list, and `LastListedTarget` stops at the generation's
-    /// `ClearHistory` (B879 review 8), so the two prune alike; the floor rule both share is B891's.
+    /// Null where the stored history needs no copy: it holds a reset received after the anchor, or its newest generation
+    /// is exactly the anchor's reset (<see cref="HoldsReset"/>) — the ordinary seen restart. The stored history then holds
+    /// the same entries since the reset as the engine's list, and `LastListedTarget` stops at the generation's
+    /// `ClearHistory` (B879 review 8), so the two prune alike under one floor rule (B891).
     /// </summary>
     /// <param name="anchor">The reset.</param>
     /// <param name="arrivedBy">The tick being played.</param>
@@ -807,7 +799,9 @@ public sealed class InterpolatedHistory
     /// <summary>
     /// When the generation holding the newest entry received by <paramref name="arrivedBy"/> began: its first entry's
     /// arrival — for a `Reset()` or a `SetMaxCount`, the `ClearHistory` before which no frame's prune reached this list;
-    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway.
+    /// for a history's first-ever entry, an arrival before which nothing had arrived to prune anyway; and for a generation
+    /// a trim cut into, its first kept entry's arrival (<see cref="DropReceivedBefore"/> clamps the start there), a real
+    /// pruning frame whose earlier prunes reached only entries the trim dropped (B891).
     /// </summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>The arrival, or null when nothing has arrived.</returns>
@@ -1345,11 +1339,11 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// The changetime of the oldest entry a client still held after pruning before a threshold (B860).
+    /// The oldest entry a client still held after pruning before a threshold (B860).
     /// </summary>
     /// <param name="threshold">The prune cut: an earlier frame's target less the extra history kept.</param>
     /// <param name="arrivedBy">The tick being played.</param>
-    /// <returns>That changetime, or null when no live entry is older than the cut.</returns>
+    /// <returns>Its index, or null when no live entry is older than the cut.</returns>
     /// <remarks>
     /// `RemoveEntriesPreviousTo` walks newest first, and at the first entry older than the cut keeps it and two more
     /// (`m_VarHistory.Truncate( i + 3 )`, <c>interpolatedvar.h:782-795</c>): the third is the oldest the client holds.
@@ -1389,10 +1383,53 @@ public sealed class InterpolatedHistory
                 kept = older;
             }
 
-            return _changeTimes[kept];
+            return kept;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Where the list starts after one frame's `RemoveEntriesPreviousTo`, given where it started before (B891).
+    /// </summary>
+    /// <param name="start">The oldest entry still held before the frame; everything older is gone.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <returns>The new oldest entry, or null when the frame removed nothing.</returns>
+    /// <remarks>
+    /// `Truncate( i + 3 )` keeps the newest entry older than the cut and the two before it (<c>interpolatedvar.h:782-795</c>).
+    /// The live entries — received by the frame and not flushed by then — are oldest first in arrival order with rising
+    /// changetimes, since `AddToHead` flushes every entry newer than the one it adds (<c>:707-718</c>); so the walk goes
+    /// forward from <paramref name="start"/>, stops at the first live entry at or past the cut, and the third newest
+    /// before that is the oldest kept. **One latch per tick per generation**, as the timeline stores them: the latch's own
+    /// prune (`NoteChanged`, <c>:667</c>) and the frame's (<c>:1057</c>) share a cut, so one prune over that frame's list
+    /// is both.
+    /// </remarks>
+    private int? Truncated(int start, int frame, double cut)
+    {
+        int last = LastReceivedAtOrBefore(frame);
+        int oldest = -1;
+        int middle = -1;
+        int newest = -1;
+        int below = 0;
+
+        for (int index = start; index <= last; index++)
+        {
+            if (_flushedAt[index] <= frame)
+            {
+                continue;
+            }
+
+            if (_changeTimes[index] >= cut)
+            {
+                break;
+            }
+
+            (oldest, middle, newest) = (middle, newest, index);
+            below++;
+        }
+
+        return below > 3 ? oldest : null;
     }
 
     /// <summary>
@@ -1464,55 +1501,71 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// The changetime of the oldest entry a client holds now, after a frame cut the history and later updates arrived
-    /// (B860 review 9, Fable).
+    /// The changetime of the oldest entry a client holds now, after every frame that pruned the history (B860 review 9,
+    /// B891).
     /// </summary>
-    /// <param name="threshold">The cut.</param>
-    /// <param name="cutAt">The frame that made it: the three it kept are chosen from what had arrived by then.</param>
+    /// <param name="threshold">The cut of <paramref name="cutAt"/>.</param>
+    /// <param name="cutAt">
+    /// A frame that pruned, whose cut is no lower than any earlier frame's in this generation: the furthest-aiming.
+    /// </param>
+    /// <param name="lastFrame">The last frame whose prune counts: the frame before the one being drawn.</param>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <param name="cutOf">A frame's cut: its target less the extra history kept.</param>
     /// <param name="prunes">Whether a frame pruned this variable at all: listed, or reading a latch.</param>
-    /// <returns>That changetime, or null when the cut dropped nothing.</returns>
+    /// <returns>That changetime, or null when nothing is live.</returns>
     /// <remarks>
-    /// After the cut the history holds the three kept entries and whatever arrived since, less what a later update's
-    /// `AddToHead` flushed (every entry at or after its changetime, <c>interpolatedvar.h:649</c>): a late update stamped
-    /// below the kept three deletes them and is itself the oldest held. The three are chosen from what earlier frames'
-    /// cuts left (B860 review 10, Fable): a late update arriving BEFORE the cutting frame flushes the entries after it, and
-    /// the two older than it may already be gone.
+    /// **The engine prunes the list as it stands, at every pruning frame, and a removed entry never returns** (B891,
+    /// Fable): `RemoveEntriesPreviousTo` at `Interpolate` (<c>interpolatedvar.h:1057</c>) and at a latch (<c>:667</c>),
+    /// `Truncate( i + 3 )` (<c>:791</c>). So an entry is gone exactly when some pruning frame at or after its arrival
+    /// held three live entries newer than it below that frame's cut; the floor is not any one frame's, neither the
+    /// furthest-aiming (which may prune nothing: a reset's own entries sit above its cut) nor a maximum of each frame's
+    /// kept floor (a later arrival stamped below that is held, since `AddToHead` flushes only newer entries, <c>:707-718</c>).
     /// </remarks>
     /// <remarks>
-    /// **Not exact for entries arriving after the cut** (B860 review 11, Fable): frames after <paramref name="cutAt"/> prune
-    /// too, at their lower cuts, and can delete an old late arrival this still counts as held. With one rise no frame draws
-    /// the difference, because a frame's cut that reaches such an entry sits below that frame's own target, which is then
-    /// above it; a second rise inside the window can drop a later target below it again (review 12, Fable), which needs a
-    /// late update tens of ticks back as well (*reasoned*, not measured).
+    /// **Two halves, each exact.** The list after <paramref name="cutAt"/>: the three it kept, chosen from what earlier
+    /// frames' cuts left (`CutBefore`, B860 review 10). When its cut found nothing below to keep, no unflushed entry lies
+    /// below it at all — the newest such could not have been pruned, since the three newer live entries that pruning needs
+    /// end, through any flushes, in a newer unflushed entry below the cut — and none above it was pruned, since no earlier
+    /// frame of the generation cut higher; so the list is the generation's unflushed entries. Then each frame
+    /// to <paramref name="lastFrame"/>, in order, with the entries it held (`Truncated`): the list only ever loses its
+    /// oldest entries to a prune and its newest to a flush, so "every entry from here on that is not flushed" is the whole
+    /// state. Entries that arrive by <paramref name="arrivedBy"/> after the last frame are held unpruned: the drawn frame
+    /// prunes only after it interpolates, and a latch's own prune at that frame keeps the bracket it reads.
     /// </remarks>
     public int? PrunedFloor(
-        double threshold, int cutAt, int arrivedBy, Func<int, double> cutOf, Func<int, bool> prunes)
+        double threshold, int cutAt, int lastFrame, int arrivedBy, Func<int, double> cutOf, Func<int, bool> prunes)
     {
-        if (KeptFloor(threshold, cutAt, index => CutBefore(index, cutAt, cutOf, prunes)) is not { } kept)
+        ArgumentNullException.ThrowIfNull(cutOf);
+        ArgumentNullException.ThrowIfNull(prunes);
+
+        int last = LastReceivedAtOrBefore(arrivedBy);
+
+        if (last < 0)
         {
             return null;
         }
 
-        int last = LastReceivedAtOrBefore(arrivedBy);
-        int? oldest = null;
+        int start = KeptFloor(threshold, cutAt, index => CutBefore(index, cutAt, cutOf, prunes)) ??
+            _generationStarts[last];
 
-        // An entry received well before the kept changetime was stamped before it too, so it is neither kept nor late: the
-        // walk stops there. "Well before" is by the furthest any entry's changetime has led its arrival (B860 review 10,
-        // Sonnet): a simulation time carried onto the demo's axis can sit after the packet that carried it.
-        for (int index = last; index >= 0 && index >= _generationStarts[last] && _received[index] + _maxLead >= kept; index--)
+        for (int frame = cutAt + 1; frame <= lastFrame; frame++)
         {
-            bool held = _flushedAt[index] > arrivedBy &&
-                (_received[index] > cutAt || _changeTimes[index] >= kept);
-
-            if (held && (oldest is not { } so || _changeTimes[index] < so))
+            // The cheap question first: only a frame whose cut would remove something asks whether it pruned at all.
+            if (Truncated(start, frame, cutOf(frame)) is { } kept && prunes(frame))
             {
-                oldest = _changeTimes[index];
+                start = kept;
             }
         }
 
-        return oldest;
+        for (int index = start; index <= last; index++)
+        {
+            if (_flushedAt[index] > arrivedBy)
+            {
+                return _changeTimes[index];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The newest entry the client still holds — the engine's <c>m_VarHistory.Head()</c>.</summary>
