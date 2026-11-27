@@ -95,6 +95,33 @@ public sealed class AnimationLayerStateTests
         state.AnimationLayers().ShouldHaveSingleItem().Order.ShouldBe(2);
     }
 
+    /// <summary>
+    /// **What a delta carried, from the decoder's own list** (B876 review 1, B885): element 1's weight and nothing else,
+    /// a re-sent equal value as much as a change — field 3 of element 1, the bit the track writes from.
+    /// </summary>
+    [Test]
+    public void AnimationSentBy_ADeltaCarryingOneLayerWeight_MarksThatFieldAlone()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+        DecodedEntity delta = new(
+            EntityIndex, ClassId, 0, EntityUpdateType.Delta, [At(flat, "m_flWeight", 1, PropertyValue.FromFloat(1f))]);
+
+        AnimationSent sent = EntityState.AnimationSentBy(delta);
+
+        sent.Layer(1, 3).ShouldBeTrue();
+        sent.Layers.ShouldBe(UInt128.One << ((1 * AnimationSent.LayerFields) + 3));
+        sent.Controllers.ShouldBe(0);
+    }
+
+    /// <summary>**An `Enter` writes every field** — it decodes from a baseline (`EntityStateTable.Apply`).</summary>
+    [Test]
+    public void AnimationSentBy_AnEnter_IsEverything()
+    {
+        EntityState.AnimationSentBy(new DecodedEntity(EntityIndex, ClassId, Serial, EntityUpdateType.Enter, []))
+            .ShouldBe(AnimationSent.Everything);
+    }
+
     /// <summary>Applies one Enter carrying the given layers, and the vector's length.</summary>
     private static EntityState Apply(
         int length, params (int Element, int Sequence, float Cycle, float Weight, int Order)[] layers)

@@ -336,6 +336,22 @@ public sealed class InterpolatedHistory
     /// </remarks>
     public (int Received, int FlushedAt) ArrivalAt(int index) => (_received[index], _flushedAt[index]);
 
+    /// <summary>Whether an entry is the history's head — `m_VarHistory.Head()` — by a tick (B876 review 1).</summary>
+    /// <param name="index">The entry.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <returns>True when it is the newest live entry of the generation in force.</returns>
+    public bool IsHead(int index, int arrivedBy)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        return available >= 0 && index == Head(_generationStarts[available], arrivedBy);
+    }
+
+    /// <summary>The newest entry received by a tick, or −1 (B876 review 1).</summary>
+    /// <param name="arrivedBy">The tick.</param>
+    /// <returns>Its index.</returns>
+    public int NewestReceivedBy(int arrivedBy) => LastReceivedAtOrBefore(arrivedBy);
+
     /// <summary>One entry's components, in the order they were appended.</summary>
     /// <param name="index">Which entry, oldest first.</param>
     /// <returns>Exactly the width the history had when this entry was added.</returns>

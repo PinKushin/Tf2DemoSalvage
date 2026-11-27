@@ -24,11 +24,26 @@ public static class SceneAnimationLayers
     {
         ArgumentNullException.ThrowIfNull(elements);
 
+        Span<SceneAnimationLayer> copy = stackalloc SceneAnimationLayer[Math.Min(elements.Count, MaximumOverlays)];
+
+        for (int index = 0; index < copy.Length; index++)
+        {
+            copy[index] = elements[index];
+        }
+
+        return AccumulatedOnStack(copy);
+    }
+
+    /// <summary><see cref="Accumulated(IReadOnlyList{SceneAnimationLayer})"/> over elements held on the caller's stack.</summary>
+    /// <param name="elements">The elements, element 0 first; at most <see cref="MaximumOverlays"/> of them.</param>
+    /// <returns>The layers drawn, sorted by order.</returns>
+    internal static IReadOnlyList<SceneAnimationLayer> AccumulatedOnStack(ReadOnlySpan<SceneAnimationLayer> elements)
+    {
         Span<int> claimed = stackalloc int[MaximumOverlays];
         claimed.Fill(-1);
         int count = 0;
 
-        for (int index = 0; index < elements.Count; index++)
+        for (int index = 0; index < elements.Length; index++)
         {
             int order = elements[index].Order;
 

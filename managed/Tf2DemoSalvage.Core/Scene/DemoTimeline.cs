@@ -8033,7 +8033,14 @@ public sealed class DemoTimeline
             // animation time at all.
             animationAppliedAt: state.AnimatedAtTick is { } animatedAt
                 ? tick - (state.SimulationBaseTick - animatedAt)
-                : tick);
+                : tick,
+
+            // **Whether it states one at all**, which the controllers and the layers latch on alone (B876 review 1): with
+            // no animation time, `animTimeChanged` is never true and they never latch.
+            animationTimeStated: state.AnimatedAtTick is not null,
+
+            // **Which controllers and layer fields this update carried**, the decoder's own list (B876 review 1, B885).
+            EntityState.AnimationSentBy(entity));
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the
@@ -8154,7 +8161,9 @@ public sealed class DemoTimeline
 
         lock (_sampling)
         {
-            int at = (int)Math.Floor(tick);
+            // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
+            // brackets the pair the frame drew, which between ticks is not the whole tick's.
+            double read = FrameRead(tick);
 
             foreach (int ordinal in _live)
             {
@@ -8162,7 +8171,7 @@ public sealed class DemoTimeline
 
                 if (entities.Contains(track.EntityIndex))
                 {
-                    setups.NoteSetUp(track, at);
+                    setups.NoteSetUp(track, tick, ScheduleFor(track, tick, read));
                 }
             }
         }

@@ -107,19 +107,28 @@ internal sealed class PoseKeyframes
         _stored.Add(stored);
     }
 
-    /// <summary>Whether two poses hold the same values, comparing their lists element by element.</summary>
+    /// <summary>Whether two poses hold the same values, comparing every list — the pose parameters, the drawn layers, the
+    /// overlay elements, the controllers and the gestures — element by element.</summary>
     /// <param name="left">One pose.</param>
     /// <param name="right">The other.</param>
     /// <returns>True when nothing differs but list identity.</returns>
+    /// <remarks>
+    /// **Every list the pose carries, or no two poses share** (B876 review 1): a list left out compares by reference in
+    /// <see cref="WithoutLists"/>, and each update builds its own, so a layered prop's rest was never shared (D217).
+    /// </remarks>
     internal static bool SameValues(ScenePose left, ScenePose right) =>
         left.PoseParameters.SequenceEqual(right.PoseParameters)
         && left.Layers.SequenceEqual(right.Layers)
+        && left.LayerElements.SequenceEqual(right.LayerElements)
         && left.BoneControllers.SequenceEqual(right.BoneControllers)
         && (left.Gestures is null ? right.Gestures is null : right.Gestures is not null && left.Gestures.SequenceEqual(right.Gestures))
         && WithoutLists(left) == WithoutLists(right);
 
     private static ScenePose WithoutLists(ScenePose pose) =>
-        pose with { PoseParameters = NoFloats, Layers = NoLayers, BoneControllers = NoFloats, Gestures = null };
+        pose with
+        {
+            PoseParameters = NoFloats, Layers = NoLayers, LayerElements = NoLayers, BoneControllers = NoFloats, Gestures = null,
+        };
 
     // One instance each, because the record compares lists by reference.
     private static readonly float[] NoFloats = [];

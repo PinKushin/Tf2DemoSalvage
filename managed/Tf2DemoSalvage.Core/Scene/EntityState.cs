@@ -873,6 +873,100 @@ public sealed partial class EntityState
         return elements;
     }
 
+    /// <summary>Which bone controllers and overlay-layer fields one update carried (B876 review 1, B885).</summary>
+    /// <param name="entity">The update as the decoder read it.</param>
+    /// <returns>Everything for an <c>Enter</c>, which decodes from a baseline; otherwise the properties the delta named.</returns>
+    /// <remarks>
+    /// **The decoder's own list, not a compare of two states** (B243): a delta names each property it carries, a re-sent
+    /// equal value included, and the unpack writes exactly those over `PreDataUpdate`'s restore
+    /// (`c_baseentity.cpp:2164-2167`). An `Enter` forgets and applies a baseline first (<see cref="EntityStateTable"/>), so
+    /// every field is written.
+    /// </remarks>
+    public static AnimationSent AnimationSentBy(DecodedEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        if (entity.UpdateType == EntityUpdateType.Enter)
+        {
+            return AnimationSent.Everything;
+        }
+
+        int controllers = 0;
+        UInt128 layers = UInt128.Zero;
+        IReadOnlyList<DecodedProperty> properties = entity.Properties;
+
+        if (properties is DecodedProperties decoded)
+        {
+            for (int index = 0; index < decoded.Count; index++)
+            {
+                NoteSent(decoded.KeyAt(index), ref controllers, ref layers);
+            }
+        }
+        else
+        {
+            foreach (DecodedProperty property in properties)
+            {
+                NoteSent(PropertyKeys.Of(property.Definition), ref controllers, ref layers);
+            }
+        }
+
+        return new AnimationSent(controllers, layers);
+    }
+
+    /// <summary>Marks one carried key if it is a controller element or a layer field.</summary>
+    private static void NoteSent(string key, ref int controllers, ref UInt128 layers)
+    {
+        if (IndexOfController(key) is { } input)
+        {
+            controllers |= input < ScenePropTrack.MaxStudioBoneControllers ? 1 << input : 0;
+            return;
+        }
+
+        if (PathTail(key, "m_AnimOverlay") is not { } tail)
+        {
+            return;
+        }
+
+        ReadOnlySpan<char> rest = key.AsSpan(tail);
+        int dot = rest.IndexOf('.');
+
+        if (dot <= 0 ||
+            !int.TryParse(rest[..dot], NumberStyles.None, CultureInfo.InvariantCulture, out int element) ||
+            element >= SceneAnimationLayers.MaximumOverlays ||
+            LayerField(rest[(dot + 1)..]) is not { } field)
+        {
+            return;
+        }
+
+        layers |= UInt128.One << ((element * AnimationSent.LayerFields) + field);
+    }
+
+    /// <summary>A layer field's position in <see cref="AnimationSent"/>: sequence, cycle, prev cycle, weight, order.</summary>
+    private static int? LayerField(ReadOnlySpan<char> field)
+    {
+        if (field.SequenceEqual("m_nSequence"))
+        {
+            return 0;
+        }
+
+        if (field.SequenceEqual("m_flCycle"))
+        {
+            return 1;
+        }
+
+        if (field.SequenceEqual("m_flPrevCycle"))
+        {
+            return 2;
+        }
+
+        if (field.SequenceEqual("m_flWeight"))
+        {
+            return 3;
+        }
+
+        return field.SequenceEqual("m_nOrder") ? 4 : null;
+    }
+
     /// <summary>The sub-table an animating entity's pose parameters arrive under.</summary>
     public const string PoseParameterTable = "m_flPoseParameter";
 

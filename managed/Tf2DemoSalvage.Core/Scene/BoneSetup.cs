@@ -32,8 +32,10 @@ public readonly record struct BoneSetup(int SetUpAt, int ParityThen, int? Anchor
 /// <param name="Older">The changetime of the pair's older entry, `pPrev1`, which the guard rewrote.</param>
 /// <param name="Before">The older entry of the guard before it in the same watcher, or null: still the third sample of the pair after.</param>
 /// <param name="Looping">The flag it set, `IsSequenceLooping` of the newer entry's sequence (`c_baseanimatingoverlay.cpp:277`).</param>
+/// <param name="At">The setup's own tick, fractional for a frame between ticks (B887): a record from a later setup than the
+/// moment drawn — a seek back — is not believed (B876 review 1).</param>
 /// <remarks>
 /// **Only the rewrites a later pair can read are kept**: a pair reads its older entry and the one before, so the last two
 /// guards are all a later sample can see; the flag is the last guard's, since nothing else sets it.
 /// </remarks>
-public readonly record struct LayerGuard(int Life, int Older, int? Before, bool Looping);
+public readonly record struct LayerGuard(int Life, int Older, int? Before, bool Looping, double At);

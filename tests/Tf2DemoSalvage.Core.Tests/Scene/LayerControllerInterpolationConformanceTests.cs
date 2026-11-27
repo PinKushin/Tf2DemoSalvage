@@ -67,7 +67,7 @@ public sealed class LayerControllerInterpolationConformanceTests
     /// **On a creation the overwrite sticks**: `OnNewModel` writes `Studio_SetController( hdr, 0, 0.0 )` into
     /// `m_flEncodedController` — for a controller over −10..10 that is (0 + 10) / 20 = 0.5 (`bone_setup.cpp:4994-5044`) — and
     /// `ResetLatched` then seeds three entries of 0.5 and makes it the last networked value (`c_baseentity.cpp:2612-2617`,
-    /// `interpolatedvar.h:740-751`). The update at 10 restates 0.9, which the server's delta does not resend, so
+    /// `interpolatedvar.h:740-751`). The update at 10 restates 0.9, which it does not carry, so
     /// `PreDataUpdate` restores 0.5 and the latch appends it; 0.3 at 20 is sent. At 5 the pair is two 0.5s; at 15 it is
     /// (0.5 @10, 0.3 @20) with the reset's 0.5 @0 a spaced third sample: `Lerp_Hermite( ½, 0.5, 0.5, 0.3 )` = 0.425.
     /// </summary>
@@ -79,7 +79,7 @@ public sealed class LayerControllerInterpolationConformanceTests
         track.Add(0, new ScenePose { BoneControllers = [0.9f, 0f, 0f, 0f] });
         track.OnNewModel(Facts(new ModelBoneController(TranslateX, -10f, 10f, 0)), at: 0);
         track.ResetLatched(0);
-        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] });
+        track.Add(10, new ScenePose { X = 1f, BoneControllers = [0.9f, 0f, 0f, 0f] }, 10, 10, true, sent: default);
         track.Add(20, new ScenePose { X = 2f, BoneControllers = [0.3f, 0f, 0f, 0f] });
 
         track.At(5d + Delay)!.Value.BoneControllers[0].ShouldBe(0.5f, 1e-6f);

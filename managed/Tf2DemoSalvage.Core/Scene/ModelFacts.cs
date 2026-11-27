@@ -61,50 +61,36 @@ public readonly record struct ModelBoneController(int Type, float Start, float E
             // `FindController`: the first controller whose input matches.
             if (controller.InputField == input)
             {
-                return controller.Encode(0f);
+                return controller.EncodeZero();
             }
         }
 
         return 0f;
     }
 
-    /// <summary>`Studio_SetController`'s encoding of one value, transcribed (`bone_setup.cpp:5006-5032`).</summary>
+    /// <summary>`Studio_SetController( hdr, input, 0.0, ctlValue )`'s encoding, transcribed (`bone_setup.cpp:5006-5032`).</summary>
     /// <remarks>
-    /// `flValue` is a float: the comparisons promote to double where the engine writes `359.0`, `2.0` and `360.0`, and every
-    /// assignment narrows back. Zero, the only value `OnNewModel` passes, takes a wrap branch only for a range past ±180.
+    /// **Zero is the only value `OnNewModel` passes**, so only the arms zero can reach are written (B876 review 1): the
+    /// "ugly hack" inversion for `end &lt; start` makes it −0, which every comparison and the encoding read as 0; a wrapping
+    /// controller (`start + 359.0 &lt; end`) moves only a value above 360 or below 0, which zero is not. A non-wrapping one
+    /// moves zero by 360 when its range's middle is past ±180. The comparisons promote to double where the engine writes
+    /// `359.0`, `2.0` and `360.0`, and every assignment narrows back.
     /// </remarks>
-    private float Encode(float value)
+    private float EncodeZero()
     {
-        float angle = value;
+        float angle = 0f;
 
-        if (Rotates)
+        // "does the controller not wrap?"
+        if (Rotates && Start + 359.0 >= End)
         {
-            // "ugly hack, invert value if end < start"
-            if (End < Start)
+            if (angle > ((Start + End) / 2.0) + 180)
             {
-                angle = -angle;
+                angle -= 360f;
             }
 
-            // "does the controller not wrap?"
-            if (Start + 359.0 >= End)
+            if (angle < ((Start + End) / 2.0) - 180)
             {
-                if (angle > ((Start + End) / 2.0) + 180)
-                {
-                    angle -= 360f;
-                }
-
-                if (angle < ((Start + End) / 2.0) - 180)
-                {
-                    angle += 360f;
-                }
-            }
-            else if (angle > 360f)
-            {
-                angle = (float)(angle - ((int)(angle / 360.0) * 360.0));
-            }
-            else if (angle < 0f)
-            {
-                angle = (float)(angle + ((int)((angle / -360.0) + 1) * 360.0));
+                angle += 360f;
             }
         }
 
