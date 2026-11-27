@@ -47497,10 +47497,11 @@ out in another worktree). Fixed, each *read* from `interpolatedvar.h`:
   the furthest-aiming frame ITSELF, each append of a frame pruning in turn on the list after its own flush
   (`InterpolatedHistory.Replay`, `LiveAfter` finding which of the frame's appends flushed an entry), and a frame with no
   append pruning once if listed; `CutBefore` asks the same per-append lists for the frames before it (`StartBefore`
-  then takes the prefix those removed). **Measured** (`same-tick-latch` probe, new): it is common, not a corner — on
-  gcor, consecutive appends on one tick stamped BELOW the first are 460 (simulation) and 1188 (animation) on z1800, 0-31
-  per granary era demo; rising same-tick pairs 19-749; equal-changetime pairs (resets, or a latch flushing its tick's
-  own earlier one; the probe does not split them) 626-50787.
+  then takes the prefix those removed). **Measured** (`same-tick-latch` probe, new): consecutive appends on one tick
+  stamped BELOW the first are 460 (simulation) and 1188 (animation) on z1800, 0-31 per granary era demo; rising
+  same-tick pairs 19-749; equal-changetime pairs 626-50787. *Corrected in review 12*: every figure is a count of PAIRS
+  (each late pair on its own tick, as it happens); the equal figure included `Reset()`'s own pairs, which are now split
+  off; and none of z1800's late pairs reaches the per-append replay (below).
   `PrunedFloor_TwoLatchesOnOneTickTheSecondLate_PrunesAfterEachLatch` (on the furthest frame, and on a frame before it)
   reddens with each half of the per-append walk collapsed to one prune per frame, each half alone.
 - **`Motion`'s below-every-entry clause asks whether the variable is listed** (Fable): `Interp_Interpolate` skips a
@@ -47508,12 +47509,12 @@ out in another worktree). Fixed, each *read* from `interpolatedvar.h`:
   floor exists only for a variable not held, i.e. re-armed after the last rise or never settled before it; one that
   settled after the rise keeps, at every later frame of that window, an entry at or below its settle frame's target (a
   flush leaves the flusher, itself below it; a prune keeps the newest entry below its cut), and the target only rises
-  until another rise, which holds it. Sabotaging the gate (always listed) left all 1833 Scene tests of Core green. It is
-  kept because it is the engine's structure. **What Fable's case did find**: a HELD variable (settled before the rise,
+  until another rise, which holds it. Sabotaging the gate (always listed) left all 1833 Scene tests of Core green. It
+  was kept as the engine's structure — **and deleted in review 12** (D180). **What Fable's case did find**: a HELD variable (settled before the rise,
   `TargetFor`'s hold) was judged by `Settled` at its held changetime, whose newer entry is not the head, so `Motion`
   called it changing; the engine does not interpolate it at all. `Motion` now counts a held variable settled
   (`TargetFor`'s new `held`). Pinned by the client-side test below: ignoring the pose parameters' hold reddens it.
-  The origin's, angles' and cycle's holds are not separately pinned.
+  The origin's, angles' and cycle's holds were not separately pinned (review 12 pins each).
 - **A client-side-animated cycle is outside the clause** (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:887`), as `At`
   already honours. `Motion_AClientSideCycleBelowEveryEntry_IsSettled` reddens with the gate off.
 - **The clause is pinned on the plain route**: `Motion_ATargetBelowEveryEntryClampedOntoAnEqualHead_IsChanging`, a late
@@ -47537,13 +47538,68 @@ out in another worktree). Fixed, each *read* from `interpolatedvar.h`:
   (each flushing append removes every live entry at or after its own changetime before adding itself; a prune removes
   only the oldest; `Reset()`'s three share one changetime) — so no fixture of late arrivals can break it.
 
-**Cost, measured on a synthetic track** (*measured*, `prune-replay-cost` probe, new): no recording at hand changes its
-delay — `same-tick-latch` reports a constant 8 ticks on all 15 gcor demos and the first 19 of lcor's 146 (2011-2014;
-the scan was stopped there, a timeline a minute each). A 20,000-entry track latching every tick, the delay rising at
-10,000 and again 25 ticks later: samples 10,001-10,100, 52 of them below the furthest frame's target, cost 38.3 µs each
-against 4.1 µs under a constant delay — 34.3 µs per sample per track, best of three, all of B860's rise machinery
-included, not the replay alone. That is above the 0.01 ms bar for any track drawn in a rise window, and only there; the
-replay has no memo. `AnchoredCopy`'s per-sample build under a view's reset is not separately measured.
+**Cost, measured on a synthetic track** (*measured*, `prune-replay-cost` probe, new) — **corrected in review 12**: the
+38.3 µs below was a mean over all 100 samples, of which 52 replay, of `At` alone and the cycle alone; the replaying
+samples cost about 70 µs each, and a moving track replays origin, angles, cycle and pose in both `Motion` and `At`. The
+review-12 paragraph below has the measurement that replaces it. Original text: A 20,000-entry track latching every tick,
+the delay rising at 10,000 and again 25 ticks later: samples 10,001-10,100, 52 of them below the furthest frame's
+target, cost 38.3 µs each against 4.1 µs under a constant delay. The scan claim that went with it (15 gcor demos and the
+first 19 of lcor's 146 constant at 8 ticks, `Props[0]`/`PlayerTracks[0]` only) is replaced by review 12's full scan.
+
+**Review 12** (two reviewers on the client-side cycle; three on the `Listed` gate; Fable's hold fixtures and probe
+points; branch `fix/b891-r3`, since `fix/b891-r2` was checked out in another worktree). Each *read* from the cited
+lines unless marked:
+
+- **A client-side-animated cycle no longer decides `Motion`'s settle** (`EXCLUDE_AUTO_INTERPOLATE`,
+  `c_baseanimating.cpp:893-894`; `AddVar` puts it past `m_nInterpolatedEntries`, `c_baseentity.cpp:6405-6413`).
+  `(animationHeld || CycleSettled())` asked the cycle's history whatever the flag, rise or not. Pinned by
+  `Motion_AClientSideCycleStillMovingWithNoRise_IsSettledAndItsServerSideControlIsChanging` (the cycle latched to 30 and
+  asked at 37: client-side not changing, its server-side control changing); dropping the exclusion reddened it alone.
+  The reviewers' fixture as worded — latching every tick — cannot show it: while latches keep coming the pose
+  parameters' `newer` is never the head (`interpolatedvar.h:865`), so the engine keeps that entity listed either way. The
+  other readers of the cycle's settledness (the wakes, a superset over the animation history the pose parameters share;
+  `HeldChangesAfter`, state only) needed nothing.
+- **The `Listed` gate in `BelowEveryEntry` is deleted** (D180): review 11's unreachability argument, now in
+  `BelowEveryEntry`'s remark, means it always answered yes. `Listed` stays for `LastListedTarget` and the floor's
+  `prunes`.
+- **The three holds are pinned**: `Motion_AVariableSettledBeforeTheRiseWithLaterLatchesLeavingIt_IsHeldAndSettled`
+  (Fable's fixtures on `TwoRises(18)`, asked at 51: origin, angles, cycle each settled before the rise with later latches
+  leaving it alone). Dropping `originHeld`, `anglesHeld`, `animationHeld` each reddened its own case alone.
+- **The replay is memoized and the anchored copy kept** (*arithmetic* for exactness, *measured* for cost). The start
+  after each replayed frame depends only on the history and the frame (`StartBefore` reads entries received before the
+  cut frame; a frame's `Replay` reads appends received by it, and a later flush is stamped at its own arrival), so it is
+  kept per schedule step, variable, cut frame and generation, and a sample replays only the frames it adds. The copy is
+  built once per reset through the seed's generation. `PrunedFloorMemoTests` (304): 200 random histories (one or two
+  latches a tick, changetimes up to 25 late, random resets, delay steps 8/34/61, random prune flags) memoized against
+  unmemoized at every tick and 40 random ones; Fable's two-latch table (A10/B4, A10/B6, A7/B3, A9/B10 → 4, 4, 3, 4);
+  100 histories' cached copy against a prefix copy built by hand. Sabotage: the memo read one frame short reddened 70;
+  the copy skipping its first later entry reddened 103.
+  **Cost** (Release, 20,000 entries, all four variables moving, 52 replaying samples of 100 counted by the code's own
+  `FloorsReplayed`, two runs each, on a machine shared with other agents' probes): replaying-sample median before →
+  after, µs: `At` 81-118 → 41-54 (no view), 117-118 → 38-48 (view); `Motion` 69-104 → 35-39, 69-78 → 35-39; both,
+  as the viewer runs them, 69-77 → 62-69 and 75-80 → 68-69. Frames replayed per path 5,512 → 308; copies built 52 (104
+  for both) → 1, whose sample peaks at 340-640 µs once. **The replay is no longer the cost and most of the cost
+  remains**: about 35 µs per path per replaying sample is elsewhere, unattributed (not profiled), still above the
+  0.01 ms bar for any track drawn in a rise window. Computing `TargetFor` once per frame for both paths was not done.
+- **The probes carry what they report** (B243). `prune-replay-cost` classes a sample as replaying when
+  `InterpolatedHistory.FloorsReplayed` moved during it, prints the delays from the schedule (8 before the rise, 34 from
+  it, 61 from 25 ticks later: `cl_interp_ratio` 10 and 18 under `cl_updaterate` 20), and reports per-class mean, median
+  and max. `same-tick-latch` prints a control (every stored reset must show as exactly two reset pairs: it does, on every
+  demo), splits `Reset()`'s pairs, a reset's third followed by a latch (Fable), and latch pairs rising, equal and late,
+  and counts the late pairs whose first append's prune held more than three live entries below its cut — the case the
+  per-append replay exists for. Figures are pairs; the late pairs' ticks are printed beside them. gcor: z1800's 460 and
+  1188 late pairs fall on 460 and 1188 ticks and **none prunes**; across all 15 gcor demos 17 late pairs prune (2010 POV
+  2 and 4, 2011 POV 3 and 2, 2013 POV 1, live POV 4 and 1).
+- **The delay scan** (`same-tick-latch`, every track's schedule, Release; *measured* 2026-11-27): **no recording changes
+  its delay** — all 15 gcor demos and all 146 of lcor's (`F:\Tf2DemoSalvage-lcor\*.dem`, the junction's target; its
+  `incoming\` is not lcor), every one holding a single schedule with no step: 145 lcor demos at a constant 8 ticks and
+  `demostf-koth_ultiduo_r_b7-1490922` at a constant 14. So no Corpus test can enter a rise, and the rise machinery is
+  reached on synthetic tracks only. On lcor the control held on all 292 histories (after the probe's first run counted a
+  reset beside the next one's as a reset pair and failed it on 10 of 48 demos — fixed, then re-run whole), and the late
+  pairs are 1,584,045 on 1,408,329 ticks, 1,295,071 of them pruning: the per-append replay's case is everywhere in
+  modern recordings, and reached only inside a rise.
+- Docs: `PrunedFloor`'s and `CutBefore`'s remarks and the conformance file's summary now say per prune (each latch's,
+  after its own flush), not per frame; `Replay`'s parameter is `prunes`. *Not verified by looking.*
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
@@ -47571,8 +47627,10 @@ mechanisms falsify it, both *read*:
 reach of the target, `ScenePropTrack.CycleTargetFor` asks the B860 machinery — the held target, the settle frame, the
 pruned floor — of `InterpolatedHistory.AnchoredCopy`: the engine's list itself, `Reset()`'s three entries at the anchor
 then every later latch received by the tick played, each through `Add` with `AddToHead`'s flush. So the re-arm compares
-with the seed and the prune keeps that list's tail (`:1057`, `:667`). It allocates, and is built only in the few frames a
-rise is in reach; `At` and `Motion` (the lerp list's settle) both take their cycle target from it.
+with the seed and the prune keeps that list's tail (`:1057`, `:667`). It is built only in the few frames a rise is in
+reach — since B891 review 12 once per reset, through the seed's whole generation, and kept on the stored history's memos
+(every question asked of it is bounded by the tick, `PrunedFloorMemoTests`); `At` and `Motion` (the lerp list's settle)
+both take their cycle target from it.
 
 Tested by `AnchoredRiseConformanceTests` (7 at the fix, 10 after review 3; the engine's answer computed by hand from the cited lines): the three
 reviewers' fixtures (a latch repeating an older value after the reset, 0.20; a latch back to the value before a restated
