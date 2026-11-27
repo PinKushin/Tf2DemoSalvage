@@ -29,14 +29,14 @@ public sealed class PrunedFloorMemoTests
         public bool PrunesAt(int frame) => Prunes[Math.Clamp(frame, 0, Ticks)];
     }
 
-    private static Scenario Build(int seed)
+    private static Scenario Build(int seed, bool resets = true)
     {
         Random random = new(seed);
         InterpolatedHistory history = new(width: 1);
 
         for (int tick = 0; tick <= Ticks; tick++)
         {
-            if (tick > 0 && random.NextDouble() < 0.04d)
+            if (tick > 0 && random.NextDouble() < 0.04d && resets)
             {
                 history.Reset(tick, [random.NextSingle()]);
             }
@@ -110,6 +110,47 @@ public sealed class PrunedFloorMemoTests
         }
 
         compared.ShouldBe(Ticks - cutAt + 1 + 40);
+    }
+
+    /// <summary>
+    /// **A trim between the replay and its merge leaves the new memo empty** (B891 review 13, Sonnet F2): the first ask of a
+    /// key replays with `known == 0`; a trim landed by the test hook between the two locks shifts every index and replaces
+    /// the memo, so what was computed must not seed it. Afterwards every tick asked on the trimmed history equals a fresh
+    /// replay under a new key. 100 histories, the trim keeping the last 30 ticks' entries before a cut at the furthest frame.
+    /// **With no resets**: the memo's key carries the generation's first index, which the trim shifts unless it is 0, so
+    /// only a history whose generation starts at its first entry reads the poisoned list back (a sabotage merging the
+    /// stale replay passed every seed of the resetting generator).
+    /// </summary>
+    /// <param name="seed">The history's seed.</param>
+    [Test]
+    public void PrunedFloor_ATrimBetweenReplayAndMerge_SeedsNothing([Range(0, 99)] int seed)
+    {
+        Scenario scenario = Build(seed, resets: false);
+        InterpolatedHistory history = scenario.History;
+        int cutAt = scenario.Random.Next(40, Ticks - 20);
+        double threshold = scenario.CutOf(cutAt);
+        (object, int, int) key = (new object(), 0, 1);
+        bool trimmed = false;
+
+        history.BeforeFloorMerge = () =>
+        {
+            if (!trimmed)
+            {
+                trimmed = true;
+                history.DropReceivedBefore(cutAt - 30, 3);
+            }
+        };
+
+        history.PrunedFloor(key, threshold, cutAt, Ticks - 1, Ticks, scenario.CutOf, scenario.PrunesAt);
+        history.BeforeFloorMerge = null;
+        trimmed.ShouldBeTrue();
+
+        for (int tick = cutAt; tick <= Ticks; tick++)
+        {
+            history.PrunedFloor(key, threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt).ShouldBe(
+                history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt),
+                $"seed {seed}, tick {tick}");
+        }
     }
 
     /// <summary>

@@ -216,6 +216,38 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
+    /// **A trim, an append and a stamp each drop the kept frame** (B891 review 13, Sonnet F3): the kept targets were read off
+    /// the histories and facts each of them changes, as the histories' memos were, which a trim clears. Kept at 55 inside
+    /// the rise's reach; dropped by each, and kept again by the next sample.
+    /// </summary>
+    [Test]
+    public void TargetsAt_ATrimAnAppendOrAStamp_DropsTheKeptFrame()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f }, appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        void Sample() => track.At(55, ScheduleAt(track, 55), null);
+
+        Sample();
+        track.KeepsFrameTargets.ShouldBeTrue("the control: 55 is inside the rise's reach");
+        track.TrimBefore(10);
+        track.KeepsFrameTargets.ShouldBeFalse("a trim");
+        Sample();
+        track.Add(61, new ScenePose { Cycle = 0.61f }, appliedAt: 61, animationAppliedAt: 61);
+        track.KeepsFrameTargets.ShouldBeFalse("an append");
+        Sample();
+        track.Stamp(61);
+        track.KeepsFrameTargets.ShouldBeFalse("a stamp");
+    }
+
+    /// <summary>
     /// **A kept frame's reset does not alias the next lookup's** (B891 review 13, the cavecrew reviewer): the cycle updated
     /// every tick 0-99 at tick/100, parity 1 from 37, then at 100 parity 0 and cycle 0.90 — a second restart. The view set
     /// up at 40 with parity 1, so at 55 (the delay risen 8 → 34 at 50, target 21, inside the rise's reach) its reset is

@@ -1823,12 +1823,13 @@ public sealed class InterpolatedHistory
         int wanted = Math.Max(0, lastFrame - cutAt + 1);
         int known;
         int from;
+        Memos read;
 
         lock (_memoLock)
         {
-            Memos memos = _memos ??= new Memos();
+            read = _memos ??= new Memos();
 
-            if (memos.Floors.TryGetValue(key, out List<int>? starts) && wanted < starts.Count)
+            if (read.Floors.TryGetValue(key, out List<int>? starts) && wanted < starts.Count)
             {
                 return OldestLive(starts[wanted], last, arrivedBy);
             }
@@ -1855,26 +1856,44 @@ public sealed class InterpolatedHistory
             Interlocked.Increment(ref s_framesReplayed);
         }
 
+        BeforeFloorMerge?.Invoke();
+
+        bool trimmed;
+
         lock (_memoLock)
         {
-            Memos memos = _memos ??= new Memos();
+            // **Only into the memo the replay started from** (B891 review 13, Sonnet F2): a trim between the two locks
+            // replaces `_memos` and shifts every index, so what was computed is the old indices' and must not seed the new
+            // memo — a fresh one read `known == 0` against an empty list and took all of it. Nor may it be answered: the
+            // call starts over on the trimmed lists, outside the lock.
+            trimmed = !ReferenceEquals(_memos, read);
 
-            if (!memos.Floors.TryGetValue(key, out List<int>? starts))
+            if (!trimmed)
             {
-                starts = [];
-                memos.Floors[key] = starts;
-            }
+                if (!read.Floors.TryGetValue(key, out List<int>? starts))
+                {
+                    starts = [];
+                    read.Floors[key] = starts;
+                }
 
-            // Append only what is past what the list holds now: equal values, whoever computed them first. A list shorter
-            // than the one read was dropped by a trim in between and cannot be extended from here.
-            for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
-            {
-                starts.Add(added[index]);
+                // Append only what is past what the list holds now: equal values, whoever computed them first.
+                for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
+                {
+                    starts.Add(added[index]);
+                }
             }
         }
 
-        return OldestLive(from, last, arrivedBy);
+        return trimmed
+            ? PrunedFloor(variable, threshold, cutAt, lastFrame, arrivedBy, cutOf, prunes)
+            : OldestLive(from, last, arrivedBy);
     }
+
+    /// <summary>
+    /// Run between the floor's replay and its merge into the memo, for a test to land a trim there deterministically
+    /// (B891 review 13); null in production.
+    /// </summary>
+    internal Action? BeforeFloorMerge { get; set; }
 
     /// <summary>How many times a pruned floor was computed, the replay reached, across every history (B891 review 12).</summary>
     /// <remarks>

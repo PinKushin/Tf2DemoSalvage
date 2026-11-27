@@ -1461,6 +1461,9 @@ public sealed class ScenePropTrack
     /// <param name="tick">The tick the update was received.</param>
     internal void Stamp(int tick)
     {
+        // The cycle's membership, which the kept targets read, may change here (review 13).
+        _frameTargets = null;
+
         if (_facts.Count > 0 && _facts.Values[_facts.Count - 1].ClientSideAnimated != ClientSideAnimated)
         {
             _clientSideFlips.Add(tick);
@@ -2434,6 +2437,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt)
     {
+        // A kept frame's targets read the histories this extends (B891 review 13, Sonnet F3).
+        _frameTargets = null;
+
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
         // **At its arrival, not its stamp**: packet ticks do not always rise — a signon carries the server's tick, and a
@@ -2624,6 +2630,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal void TrimBefore(int cut)
     {
+        // The kept frame's targets were read off the histories this trims, as their memos were (B891 review 13, Sonnet F3).
+        _frameTargets = null;
+
         if (_keyframes.Count == 0)
         {
             return;
@@ -2722,6 +2731,9 @@ public sealed class ScenePropTrack
     /// the anchor's values are its own copy (review 13; before, they wrapped `_anchorValues`, which the next lookup rewrote).
     /// </summary>
     private object? _frameTargets;
+
+    /// <summary>Whether a frame's targets are kept, for a test that a trim or an append drops them (B891 review 13).</summary>
+    internal bool KeepsFrameTargets => _frameTargets is not null;
 
     /// <summary>The targets of every variable at a tick, computed once a frame for both `Motion` and `At` (B891 review 12).</summary>
     /// <param name="tick">The tick asked for.</param>
