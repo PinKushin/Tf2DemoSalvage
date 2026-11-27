@@ -47488,6 +47488,21 @@ the first-update test alone. The review-2 null control dropped from the repeat-v
 hand-built track has no reset of its own, so no view and the view kept at 30 answered the same 0.20. *Not verified by
 looking.*
 
+Review 4 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer: no correctness break, low findings). **The checks
+were not pinned one at a time, and they read the first entry alone.** The round-3 sabotage removed the seed and
+changetime checks together, and in the first-update fixture either one alone refuses the skip; the stored-reset track
+test answers 0.35 whether the skip is taken or not, so nothing showed it taken; and latches received at the anchor's
+tick whose first looked like a reset (animation times 35, 36, 37 holding 0.35, 0.40, 0.35) passed a check of the first
+entry while the middle one is a change the engine's list never had (Fable; unreached by the timeline, which stores one
+update a tick before its resets). The round-3 text also said "the seed's changetime" where the code read the first
+entry's. Now `InterpolatedHistory.HoldsReset` requires the anchor's seed to be the generation's third entry and each of
+the three to be received and changed at the anchor's tick holding the seed's bits. `AnchoredCopyTests` (5) ask
+`AnchoredCopy` directly: a stored reset is not copied; the same with another seed is (the values' control); an entry
+received at the reset's tick after it is; three latches at the anchor's tick are; latches whose first looks like a reset
+are. Sabotage, one at a time, each reddening only its own test: the seed check weakened to `<` (the entry after the
+reset); the changetime check removed (three latches); only the first entry checked (the lookalike); the skip disabled
+(the stored reset). *Not verified by looking.*
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls

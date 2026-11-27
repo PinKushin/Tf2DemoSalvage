@@ -781,12 +781,10 @@ public sealed class InterpolatedHistory
         // when the anchor's seed is the reset's LAST entry (review 3, the cavecrew reviewer): an entry stored after the
         // reset at the same tick is not in the engine's list, which the copy replays from the seed on; and a generation
         // trimmed into its reset entries is not the engine's three. And only a RESET (review 3, Fable): a history's first
-        // entry also starts a generation, one latch at its animation time, where a reset's three carry the arrival.
-        int start = _generationStarts[available];
-
-        if (anchor.Seed == start + ResetEntries - 1 && _received[start] == anchor.Time &&
-            _changeTimes[start] == anchor.Time &&
-            SameBits(ValuesAt(start), anchor.Values.Span))
+        // entry also starts a generation, one latch at its animation time, where a reset's three carry the arrival. So
+        // each of the three is checked whole (review 4, the cavecrew reviewer): a trim clamps a generation's start to its
+        // first kept entry, which leaves two reset entries and a later one passing a check of the first alone.
+        if (HoldsReset(_generationStarts[available], anchor))
         {
             return null;
         }
@@ -801,6 +799,32 @@ public sealed class InterpolatedHistory
         }
 
         return copy;
+    }
+
+    /// <summary>
+    /// Whether the generation at <paramref name="start"/> opens with exactly the anchor's `Reset()`: its three entries,
+    /// each received and changed at the anchor's tick holding the anchor's seed, and the anchor's seed the last of them.
+    /// </summary>
+    /// <param name="start">The generation's first stored entry.</param>
+    /// <param name="anchor">The view's reset.</param>
+    /// <returns>Whether the stored generation is the engine's list for that reset.</returns>
+    private bool HoldsReset(int start, HistoryAnchor anchor)
+    {
+        if (anchor.Seed != start + ResetEntries - 1)
+        {
+            return false;
+        }
+
+        for (int entry = start; entry < start + ResetEntries; entry++)
+        {
+            if (_received[entry] != anchor.Time || _changeTimes[entry] != anchor.Time ||
+                !SameBits(ValuesAt(entry), anchor.Values.Span))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Whether two entries — either may be the anchor's — hold the same bits over one variable.</summary>
