@@ -5077,9 +5077,9 @@ public sealed class ScenePropTrack
     /// <remarks>
     /// **Each frame under its own frame start, read from the CALLER's schedule** (review 2): the schedule the frame being
     /// drawn samples under — a predicted entity's, or the one a test passes — as each earlier frame started knowing it
-    /// (<see cref="InterpolationSchedule.AsOf"/>, <see cref="UnannouncedRead"/>). **The walk ends once the delayed target has
-    /// passed the newer entry**: no later frame brackets a pair ending there, unless a delay rise brings the target back,
-    /// which this bound does not follow (*our bound*, filed in B876's record).
+    /// (<see cref="InterpolationSchedule.AsOf"/>, <see cref="UnannouncedRead"/>). **Once the delayed target has passed the
+    /// newer entry the walk skips to the next delay step** (review 3): only a step can bring the target back before it, and
+    /// the engine's guard runs again for whichever pair the target then brackets.
     /// </remarks>
     /// <param name="schedule">The schedule the frame drawn samples under.</param>
     private static int? FramesBracket(
@@ -5089,7 +5089,9 @@ public sealed class ScenePropTrack
         int last = (int)Math.Ceiling(before) - 1;
         int ends = history.ChangeTimeAt(newer);
 
-        for (int frame = from; frame <= last; frame++)
+        int frame = from;
+
+        while (frame <= last)
         {
             double target = TargetFor(history, frame, schedule.AsOf(UnannouncedRead(frame)), WholeVariable);
 
@@ -5101,10 +5103,21 @@ public sealed class ScenePropTrack
                 found = playing;
             }
 
+            // **Past the newer entry, only a delay change can bring the target back before it** (review 3): within one step
+            // the target rises with the frame, so the walk jumps to the frame that first runs under the next step — the step
+            // starting at s is first read by the frame at s + 1 (`AsOf`) — and stops when there is none. The engine runs the
+            // guard in every bone setup whose target brackets the pair, a rise's included.
             if (target >= ends)
             {
-                break;
+                if (schedule.NextChangeAfter(frame) is not { } step)
+                {
+                    break;
+                }
+
+                frame = Math.Max(frame, step);
             }
+
+            frame++;
         }
 
         return found;
