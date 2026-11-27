@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -390,6 +391,37 @@ public sealed class AnchoredRiseConformanceTests
             copied.Motion(tick, blend: true, schedule, kept).Changing.ShouldBeTrue($"copy, tick {tick}");
             stored.Motion(tick, blend: true, schedule, null).Changing.ShouldBeTrue($"no view, tick {tick}");
         }
+    }
+
+    /// <summary>
+    /// **A reset at the head's value arms nothing** (B891 review 13, Sonnet F1): `Reset()` is `ClearHistory` and three
+    /// `AddToHead`s with no `NoteChanged` (`interpolatedvar.h:740-752`), and only a `NoteChanged` returning true sets
+    /// `m_bNeedsToInterpolate` (`c_baseentity.cpp:2828-2829`); the update's own latch runs first, in `BaseClass::
+    /// PostDataUpdate`, before `m_iv_flCycle.Reset()` (`c_baseanimating.cpp:4686`, `:4747`), and compares with the head
+    /// before the reset. Fixture: every variable 0 at updates 0-20 (the animation and simulation times the tick), none
+    /// 21-54, then one at 55 with the parity changed, which the view (set up at 10, parity 0) did not see; the delay rises
+    /// 8 → 34 at 50. Every variable settled at frame 29, once its target passed the head at 20 (`interpolatedvar.h:865`);
+    /// the latch at 55 met a head of 0 and armed nothing, and the reset armed nothing, so at 56 the engine holds every
+    /// variable off the frame and the entity is not interpolating — on the copy route (the view) and with no view. (Latching
+    /// every tick cannot show it: the pair's newer is then never the head, and nothing settles.)
+    /// </summary>
+    [Test]
+    public void Motion_AnUnseenResetAtTheHeadsValueInsideTheRise_IsSettled()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        foreach (int tick in Enumerable.Range(0, 21).Append(55))
+        {
+            track.Add(tick, new ScenePose { NewSequenceParity = tick >= 55 ? 1 : 0 }, appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        InterpolationSchedule schedule = track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(56));
+
+        track.Motion(56, blend: true, schedule, SeenAtTen).Changing.ShouldBeFalse("the copy: the reset armed nothing");
+        track.Motion(56, blend: true, schedule, null).Changing.ShouldBeFalse("no view");
     }
 
     /// <summary>

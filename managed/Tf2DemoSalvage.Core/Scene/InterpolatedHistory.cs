@@ -227,6 +227,7 @@ public sealed class InterpolatedHistory
     public void Reset(int at, ReadOnlySpan<float> values)
     {
         _generation++;
+        _resetStarts.Add(_changeTimes.Count);
 
         // **Three entries at one changetime, and they do NOT flush each other.** `Reset` passes
         // `bFlushNewer = false` where `NoteChanged` passes true (<c>interpolatedvar.h:745</c> against
@@ -283,6 +284,14 @@ public sealed class InterpolatedHistory
                 _offsets[index] -= values;
                 _generationStarts[index] = Math.Max(0, _generationStarts[index] - drop);
             }
+
+            // A reset's start may go negative: its later entries, if kept, are still the reset's (`IsResetEntry`).
+            for (int index = 0; index < _resetStarts.Count; index++)
+            {
+                _resetStarts[index] -= drop;
+            }
+
+            _resetStarts.RemoveAll(start => start + ResetEntries <= 0);
 
             _memos = null;
         }
@@ -807,7 +816,7 @@ public sealed class InterpolatedHistory
                 return known.Copy;
             }
 
-            InterpolatedHistory copy = new(_width, _storesPrefix);
+            InterpolatedHistory copy = new(_width, _storesPrefix) { _source = this, _sourceAt = anchor.Time };
             _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
             copy.Reset(anchor.Time, anchor.Values.Span);
 
@@ -978,21 +987,41 @@ public sealed class InterpolatedHistory
     /// `NoteChanged` adds the entry whatever it holds, but returns true only when the value differs from the history's head
     /// (`memcmp` against `m_VarHistory[0]`, <c>interpolatedvar.h:633-639</c>), and only then does the latch set the
     /// variable's `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:2828-2829</c>). One history here holds several engine
-    /// variables (origin and angles share an entry), so the caller names which components are the one variable. An entry
-    /// that starts a generation counts as a change, as the first entry of an empty history does. **That is not the
-    /// engine's**: `Reset()` is `ClearHistory` and three `AddToHead`s with no `NoteChanged` (<c>interpolatedvar.h:740-752</c>),
-    /// so it arms nothing, and a restart at the head's value leaves the variable settled. Counted here, it is listed until
-    /// its target passes the reset; every entry it can bracket then holds that one value, so no drawn value differs —
-    /// extra listed frames only (*reasoned*, B860 review 16, Fable).
+    /// variables (origin and angles share an entry), so the caller names which components are the one variable. The first
+    /// entry of an empty history is a change; **a reset's entries are not** (`IsChange`, B891 review 13): `Reset()` is
+    /// `ClearHistory` and three `AddToHead`s with no `NoteChanged` (<c>interpolatedvar.h:740-752</c>), so a restart at the
+    /// head's value leaves the variable as it was. Until review 13 the reset counted, which B860 review 16 had reasoned
+    /// cost listed frames only; Sonnet's fixture (`Motion_AnUnseenResetAtTheHeadsValueInsideTheRise_IsSettled`) showed
+    /// `Motion` reporting a settled entity as changing.
     /// </remarks>
     public int? LatestChange(int arrivedBy, int first, int count)
     {
         // Under the memo's lock with the index it reads, so a trim cannot move the entry between (B860 merge review 2).
         lock (_memoLock)
         {
-            return LatestChangeIndex(arrivedBy, first, count) is var index && index >= 0 ? _received[index] : null;
+            if (LatestChangeIndex(arrivedBy, first, count) is var index && index >= 0)
+            {
+                return _received[index];
+            }
         }
+
+        return _source is { } source ? source.LatestChange(Math.Min(arrivedBy, _sourceAt), first, count) : null;
     }
+
+    /// <summary>
+    /// For an <see cref="AnchoredCopy"/>, the history it was copied from: what the variable's flag was before the copy's
+    /// reset, which the copy does not hold (B891 review 13). `ClearHistory` leaves `m_bNeedsToInterpolate` alone, so with no
+    /// re-arming latch since the reset the variable is as the update's own latch, in the source, left it.
+    /// </summary>
+    private InterpolatedHistory? _source;
+
+    /// <summary>The copy's reset tick: frames before it pruned and bracketed the source's list.</summary>
+    private int _sourceAt;
+
+    /// <summary>The history a frame interpolated: the source for a copy's frames before its reset, else this one.</summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The list the engine held at that frame.</returns>
+    internal InterpolatedHistory ListAt(int frame) => _source is { } source && frame < _sourceAt ? source : this;
 
     /// <summary>The changetime of the entry <see cref="LatestChange"/> names: the value a held variable keeps (B860 review 3).</summary>
     /// <param name="arrivedBy">The tick being played.</param>
@@ -1009,8 +1038,9 @@ public sealed class InterpolatedHistory
         lock (_memoLock)
         {
             int last = LastReceivedAtOrBefore(arrivedBy);
+            int change = LatestChangeIndex(arrivedBy, first, count);
 
-            for (int index = LatestChangeIndex(arrivedBy, first, count); index >= 0 && index <= last; index++)
+            for (int index = change; index >= 0 && index <= last; index++)
             {
                 if (_flushedAt[index] > arrivedBy)
                 {
@@ -1018,8 +1048,15 @@ public sealed class InterpolatedHistory
                 }
             }
 
-            return null;
+            if (change >= 0 || _source is null)
+            {
+                return null;
+            }
         }
+
+        // No latch re-armed the copy's variable since its reset: the value is the source's last change, which the reset's
+        // seed repeats (the update's latch met it as the head and armed nothing), so sampling the copy there answers the seed.
+        return _source.LatestChangeTime(Math.Min(arrivedBy, _sourceAt), first, count);
     }
 
     /// <summary>The newest entry received by a tick that changed the components, or −1.</summary>
@@ -1213,9 +1250,30 @@ public sealed class InterpolatedHistory
         }
     }
 
-    /// <summary>Whether an entry changed a variable from the one before it, or starts a generation.</summary>
+    /// <summary>
+    /// Whether an entry's latch re-armed a variable: it differs from the one before it, or starts a history that is not a
+    /// reset (an empty history's first latch, or a trim's first kept entry). **A reset's entries never are** (B891 review
+    /// 13, Sonnet F1): `Reset()` is `ClearHistory` and three `AddToHead`s with no `NoteChanged` (`interpolatedvar.h:740-752`),
+    /// and only a `NoteChanged` returning true sets `m_bNeedsToInterpolate` (`c_baseentity.cpp:2828-2829`); the update's own
+    /// latch, stored before them, compared with the head before the reset (`c_baseanimating.cpp:4686`, `:4747`). So the walk
+    /// passes over a reset into the generation before it, as the engine's flag survives `ClearHistory`. A width change is a
+    /// reset too (`SetMaxCount`, `:1272`), and the walk then compares entries within each generation only: a reset entry is
+    /// never compared, and the latch after it compares with the reset's third, of its own width.
+    /// </summary>
     private bool IsChange(int index, int first, int count) =>
-        index == _generationStarts[index] || !Same(index, index - 1, first, count);
+        !IsResetEntry(index) && (index == _generationStarts[index] || !Same(index, index - 1, first, count));
+
+    /// <summary>Whether an entry is one of a <see cref="Reset"/>'s three.</summary>
+    private bool IsResetEntry(int index)
+    {
+        int at = _resetStarts.BinarySearch(index);
+        int start = at >= 0 ? at : ~at - 1;
+
+        return start >= 0 && index < _resetStarts[start] + ResetEntries;
+    }
+
+    /// <summary>Where each <see cref="Reset"/>'s three begin, ascending; a trim leaves a partly dropped one negative.</summary>
+    private readonly List<int> _resetStarts = [];
 
     /// <summary>
     /// A stretch of entries the latest-change memo examined, from its first change through <see cref="End"/>, and every
@@ -1877,10 +1935,10 @@ public sealed class InterpolatedHistory
     /// <param name="count">Its component count; negative for the whole entry.</param>
     /// <remarks>
     /// **Entries of two widths are not the same; a span neither holds fails loudly** (B860 reviews 18-21 and merge review
-    /// 2). Two entries of one generation share a width (`SetMaxCount` resets on a change), and since merge review 2 the
-    /// change memo walks back only to the latest change, which a generation start always is, so a call at or after a
-    /// generation's start never examines an older, narrower generation; only a call asked at a tick inside the older one
-    /// does (review 22, Fable). A span that does not fit a same-width pair is
+    /// 2). Two entries of one generation share a width (`SetMaxCount` resets on a change), and the change memo never
+    /// compares across a reset (`IsChange` skips its entries, B891 review 13), so a pair compared is always of one width. A
+    /// walk now passes a reset into the older generation, as the engine's flag does, and asks the span there: a span that
+    /// does not fit that generation's width is
     /// a caller asking the wrong history, and B386's slice exception is the right answer to that, not a silent "changed"
     /// on every entry (`LatestChange_AcrossAWidthChange_StopsAtTheReset`).
     ///

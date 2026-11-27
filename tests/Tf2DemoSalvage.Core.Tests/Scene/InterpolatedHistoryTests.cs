@@ -103,12 +103,14 @@ public sealed class InterpolatedHistoryTests
     }
 
     /// <summary>
-    /// **The memo stops at a width change and never reads the older generation** (B860 reviews 20 and 21, merge review 2):
-    /// five one-wide entries, then six-wide from 10 with component 4 stepping to 1 at 13, asked for (3, 3): 10 at 11 (the
-    /// reset) and 13 at 15. A memo that filled from the first entry sliced (3, 3) out of a one-wide entry and threw.
+    /// **The walk passes a width change's reset, never comparing across it** (B860 reviews 20 and 21, merge review 2; B891
+    /// review 13): five one-wide entries 1-5, each a change, then six-wide from 10 with component 4 stepping to 1 at 13.
+    /// `SetMaxCount`'s `Reset()` arms nothing (`interpolatedvar.h:740-752`, `:1272`), so asked for (3, 3) at 15 the answer is
+    /// 13; asked for the whole entry at 11, the walk passes the reset (whose entries are never compared, so no one-wide
+    /// entry meets a six-wide one) to 5, the last change before it. A span the older generation cannot hold throws.
     /// </summary>
     [Test]
-    public void LatestChange_AcrossAWidthChange_StopsAtTheReset()
+    public void LatestChange_AcrossAWidthChange_PassesTheReset()
     {
         InterpolatedHistory history = new(1);
 
@@ -124,7 +126,7 @@ public sealed class InterpolatedHistoryTests
             history.Add(tick, tick, [0f, 0f, 0f, 0f, tick >= 13 ? 1f : 0f, 0f]);
         }
 
-        (history.LatestChange(11, 3, 3), history.LatestChange(15, 3, 3)).ShouldBe((10, 13));
+        (history.LatestChange(11, 0, -1), history.LatestChange(15, 3, 3)).ShouldBe((5, 13));
 
         // Asked inside the one-wide generation for a span it cannot hold: a caller asking the wrong history, which fails
         // loudly rather than reading as a change on every entry (merge review 2).
@@ -158,8 +160,8 @@ public sealed class InterpolatedHistoryTests
 
     /// <summary>
     /// **A backward walk passes a reset's generation start and does not stop there** (B860 review 22, Fable): values 1, 2, 2
-    /// at ticks 1 to 3, a `Reset` at 4 to the same 2, then 2, 2, 3 at 5 to 7. Asked at 7 (7), then at 2 — the walk passes
-    /// the generation start at 4, a change above 2, and ends at the change at 2 — then at 5 (4, the reset kept on the way).
+    /// at ticks 1 to 3, a `Reset` at 4 to the same 2, then 2, 2, 3 at 5 to 7. Asked at 7 (7), then at 2 (2), then at 5:
+    /// 2, since `Reset()` arms nothing (`interpolatedvar.h:740-752`, B891 review 13 — it was 4 while a reset counted).
     /// </summary>
     [Test]
     public void LatestChange_AskedBackAcrossAReset_FindsTheChangeBeforeIt()
@@ -173,7 +175,7 @@ public sealed class InterpolatedHistoryTests
         history.Add(6, 6, [2f]);
         history.Add(7, 7, [3f]);
 
-        (history.LatestChange(7, 0, -1), history.LatestChange(2, 0, -1), history.LatestChange(5, 0, -1)).ShouldBe((7, 2, 4));
+        (history.LatestChange(7, 0, -1), history.LatestChange(2, 0, -1), history.LatestChange(5, 0, -1)).ShouldBe((7, 2, 2));
     }
 
     /// <summary>
@@ -616,7 +618,8 @@ public sealed class InterpolatedHistoryTests
 
     /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
-    /// 1,000 and cut to its last 2 must copy five int lists of 2 and one float list of 2, not of 1,024.
+    /// 1,000 and cut to its last 2 must copy five int lists of 2 and one float list of 2, not of 1,024 — and the empty list
+    /// of reset starts (B891 review 13), a sixth int array of no elements.
     /// </remarks>
     [Test]
     public void DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept()
@@ -632,6 +635,6 @@ public sealed class InterpolatedHistoryTests
         System.Collections.Generic.Dictionary<System.Type, (long Objects, long Elements)> created = [];
         StateCopy.Of(history, new System.Collections.Generic.HashSet<object>(), prior: null, out _, created);
 
-        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (5L, 10L), (1L, 2L)));
+        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (6L, 10L), (1L, 2L)));
     }
 }

@@ -188,7 +188,8 @@ public sealed class PrunedFloorMemoTests
                 cached.BracketVariable(target, tick, 0, 1).ShouldBe(built.BracketVariable(target, tick, 0, 1), $"{at}, {target}");
             }
 
-            cached.LatestChange(tick, 0, 1).ShouldBe(built.LatestChange(tick, 0, 1), at);
+            // With no re-arming latch since the reset the copy answers its source's change through the reset (B891 review 13).
+            cached.LatestChange(tick, 0, 1).ShouldBe(built.LatestChange(tick, 0, 1) ?? history.LatestChange(time, 0, 1), at);
             cached.GenerationArrival(tick).ShouldBe(built.GenerationArrival(tick), at);
 
             int cutAt = Math.Max(time, tick - 10);

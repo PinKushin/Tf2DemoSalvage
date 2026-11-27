@@ -2943,8 +2943,9 @@ public sealed class ScenePropTrack
             static (frame, state) => Settles(state.History, frame, state.Schedule, state.Variable));
 
     /// <summary>Whether the frame at a tick found nothing more to interpolate (`bNoMoreChanges`) and left the list.</summary>
+    /// <remarks>A copy's frames before its reset bracketed the list the reset cleared, its source's (B891 review 13).</remarks>
     private static bool Settles(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable) =>
-        history.BracketVariable(FrameTarget(frame, schedule), frame, variable.First, variable.Count) is { NoMoreChanges: true };
+        history.ListAt(frame).BracketVariable(FrameTarget(frame, schedule), frame, variable.First, variable.Count) is { NoMoreChanges: true };
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>
     private static double FrameTarget(int frame, InterpolationSchedule schedule) =>
