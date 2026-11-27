@@ -47415,7 +47415,7 @@ arrival beside the stamp — the running maximum of packet ticks for a packet, a
 (`lastPacketTick + 1`, or the start before any packet, `DemoTimeline`'s `SetConVarMessage` case). *Not verified by
 looking.*
 
-## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — OPEN
+## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — FIXED
 
 Found in B879 review 9 (Fable), *read* and computed by hand, not run. `ScenePropTrack.LastListedTarget` keeps the listed
 frame with the FURTHEST target and `PrunedFloor` takes that frame's cut. But the engine prunes cumulatively — every
@@ -47432,7 +47432,63 @@ already says a second rise makes them drawable ("reasoned, not measured") — th
 shape: the floor is the maximum of each pruning frame's own kept floor over the entries present at that frame (pruning is
 monotone, indices stable), not the floor of the furthest target; keep the walk's early exit only where it is sound, and
 mind a trimmed generation's first kept frame, which is a real cutting frame. Conformance tests from the two fixtures
-first. *Not fixed*.
+first.
+
+**The fix shape above was itself wrong in one word, corrected before the work started** (B879 review 10: Fable, Sonnet,
+the cavecrew reviewer): a *maximum* of each frame's kept floor drops an entry that arrives after the maximum-floor frame
+stamped below that floor, which the engine holds — `AddToHead` flushes only the entries NEWER than the one it adds
+(`interpolatedvar.h:707-718`), and `PrunedFloor`'s old `_received[index] > cutAt` clause existed for exactly that. After
+a rise later frames aim lower, so neither "latest" nor "maximum" is the rule. The rule, *read*: **an entry is gone exactly
+when some pruning frame at or after its arrival held three live entries newer than it below that frame's cut**
+(`Truncate( i + 3 )`, `:791`; pruning frames: listed, `:1057` and `c_baseentity.cpp:879-887`, or reading a latch, `:667`).
+
+Fixture parameters (Fable, by hand; *arithmetic* from the cited lines): `AnchoredRiseConformanceTests.TwoRises(18)`, the
+delay 8 ticks through 50, 34 from 51, 61 from 76 (`DelayTicksFor`); frame F aims at F less the delay its frame start
+knew, so frame 50 aims at 42 and frame 75 at 41, and EXTRA is 3.33 ticks. An update every tick 0-90, cycle tick/100, its
+animation time 20 behind (changetime t − 20). (b) No reset: frame 50 keeps 30, 29, 28; frame 74 keeps 36, 35, 34;
+frame 75 keeps 37, 36, 35; from 76 the target (15-29) is below every entry and the engine answers 35, the tick-55 update,
+0.55, through 90. (a) The parity changes at 50: `Reset()`'s three are stamped 50, above frame 50's cut of 38.67, and the
+latch at 51 (changetime 31) flushes them, so the frames then cut as in (b): 0.55.
+
+**Fixed 2026-11-27** (branch `fix/b891-cumulative-prune-floor`, on B879's branch: it is B879's own scenario for the reset
+fixture, D261). `InterpolatedHistory.PrunedFloor` is two exact halves. The list after the furthest-aiming pruning frame
+(`LastListedTarget`, unchanged): the three it kept from what earlier cuts left (`KeptFloor`, `CutBefore`, B860 review
+10), or, when its cut found nothing below to keep, the generation's unflushed entries — no unflushed entry lies below it
+then (the newest such could not have been pruned: the three newer live entries pruning needs end, through any flushes,
+in a newer unflushed entry below the cut), and none above was pruned, since no earlier frame cut higher. Then every later
+frame to the one before the frame drawn, in order, prunes the list it held (`Truncated`): the live entries are the
+unflushed ones from a start index on, oldest first with rising changetimes, so one forward walk to the cut finds the
+three kept. The frame drawn prunes only after it interpolates; entries arriving by then are held. The walk's early exit
+stays: the replay needs of its start frame only that it pruned and that no earlier frame of the generation cut higher,
+which the furthest-aiming pruning frame is. `_maxLead`, which bounded the old held-entry walk, is gone with it.
+Assumed, as the timeline stores them: one latch per tick per generation, so a latch's own prune and its frame's share a
+cut and one prune over the frame's list is both (two latches in one tick, the second stamped late, would differ).
+**A trimmed generation** starts at its first kept entry's arrival (`GenerationArrival`, the trim's clamp): the walk's
+bound `frame >= cleared` includes that frame, a real pruning frame, and every prune before it reached only entries the
+trim dropped.
+
+**Found while fixing — `Motion` judged a clamped target's settle** (*read*, `interpolatedvar.h:816-838`, `:865-882`):
+with the floor now reported whenever a pruning frame is in reach, `TargetFor` draws a target below every held entry at
+the oldest, which answers the engine's value, but `Motion` then asked whether that pair was settled. The engine finds no
+entry at or before such a target, reaches neither `pNoMoreChanges` site, and keeps the variable listed. `Motion` now
+reports any variable whose own delayed target lies below its floor as changing
+(`Motion_AResetAfterTheRiseAfterASteppedAnimationTime_StaysUnsettledThroughEveryRoute` reddened on the copy route
+without it). And `At` looks the view's reset up lazily, as `Motion` does (Fable, review 10).
+
+Tested by `PrunedFloorConformanceTests` (6, expected values by hand, stated in each summary): (b) 0.55 at 76-90 and
+`Motion` changing; (a) 0.55 and changing on the skip, the copy and no view; the origin on (b)'s changetimes, X 550; the
+control, the furthest frame binding, 0.48 at 51-62, changing; a late update stamped 20 arriving at 77, below the latest
+cut, held at 0.77 for 77-81; and (b) trimmed at 58, its generation starting at 50 (asserted), 0.55. On 230090e74 four
+failed with the predicted values — (b) 0.48, (a) 0.51, the origin 480, the trim 0.50 — and the control and the late
+update passed. Sabotage, each restored by its exact inverse: the replay loop never run reddened exactly the four;
+`Truncated` counting flushed entries live reddened (a) alone; `Motion`'s below-every-entry clause disabled reddened the
+B879 settle test alone; `At` never looking the reset up reddened four B878 anchored-bracket tests. Not pinned by a test:
+the replay's last frame (the frame before the drawn one, against the drawn one itself) — the drawn frame's own prune
+keeps the bracket it reads, so no value can tell them apart. The pose parameters run the same `TargetFor`; no fixture of
+theirs is added. **Cost not measured**: the machine-wide lock was held by another worktree's gate, and no corpus demo is
+known to change its interp bounds mid-recording, so the replay (frames from the furthest-aiming one to the drawn one,
+each a forward walk of a few entries, inside a rise window only) would not run in a `--measure` on any demo at hand
+(*reasoned*). *Not verified by looking.*
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
@@ -47456,7 +47512,7 @@ mechanisms falsify it, both *read*:
   the stored floor sat above the reset, so the target was clamped past it and blended toward the first latch, where
   the engine's prune had kept the reset's three and answered the reset.
 
-**Fixed 2026-11-26** (branch `fix/b879-rise-under-unseen-reset`). When a view's reset is in force and a delay rise is in
+**Fixed 2026-11-26** (branch `fix/b879-rise-under-unseen-reset`; floor rule: B891). When a view's reset is in force and a delay rise is in
 reach of the target, `ScenePropTrack.CycleTargetFor` asks the B860 machinery — the held target, the settle frame, the
 pruned floor — of `InterpolatedHistory.AnchoredCopy`: the engine's list itself, `Reset()`'s three entries at the anchor
 then every later latch received by the tick played, each through `Add` with `AddToHead`'s flush. So the re-arm compares
@@ -48309,7 +48365,9 @@ Review 11 (Fable, Sonnet, Codex: no blocker). Fixed:
   third newer entry, before which no frame could hold three; the answer is unchanged.
 - Records: `_maxLead` says it only widens; the class remark points at the floor after a rise; `PrunedFloor` says entries
   arriving after the cut are counted as held when a later, lower cut could delete them — undrawable, since such a cut sits
-  below that frame's own target (Fable).
+  below that frame's own target (Fable). **Wrong** (B891): a second rise inside the window draws it — 0.48 and 0.51
+  where the engine holds 0.55 — and a frame that aims less far can still cut later arrivals the furthest one never saw;
+  the floor now replays every pruning frame.
 
 Not taken: the camera sampling players before the frame start is announced (Fable) does not happen. While playing,
 `Simulate` advances the playback, whose `MomentChanged` shows the moment and announces the frame start before
@@ -48688,7 +48746,7 @@ branch the engine lacks (Sonnet; no test, since no input reaches it). Records: `
 sites; findings 115 points to findings 20 for the third compare; the review-30 caller count says six then, nine now
 (lead, cavecrew); the resting half's "could not fail" is narrowed to what it was blind to (cavecrew). Not taken: a
 `TargetFor` floor under a second, later cut (Codex) — review 11 records it as undrawable (such a cut sits below that
-frame's own target), and the frame-timing cases are B869; `FrameStart`'s announcement survives a seek, so a non-frame
+frame's own target; **withdrawn, Codex was right: B891**), and the frame-timing cases are B869; `FrameStart`'s announcement survives a seek, so a non-frame
 sample at exactly the announced tick reads the old frame's read (Sonnet) — no production caller asks there, and the
 presenter announces every frame; the allocation test's zero could flake on a one-off runtime allocation (Sonnet) — a
 least over ten samples per kind, and a flake is a defect to chase if it ever shows.
