@@ -760,11 +760,23 @@ public sealed partial class EntityState
     /// **<c>m_nOrder</c> is the layer's position and its identity.** <c>AccumulateLayers</c> sorts
     /// by it and skips anything at or past <c>MAX_OVERLAYS</c>
     /// (<c>c_baseanimatingoverlay.cpp:307</c>), which is how the engine marks a slot unused — so an
-    /// order of fifteen is not layer fifteen, it is no layer at all.
+    /// order of fifteen is not layer fifteen, it is no layer at all. Two elements claiming one order: the lower wins
+    /// (<see cref="SceneAnimationLayers.Accumulated"/>, B876).
     /// </remarks>
-    public IReadOnlyList<SceneAnimationLayer> AnimationLayers()
+    public IReadOnlyList<SceneAnimationLayer> AnimationLayers() => SceneAnimationLayers.Accumulated(AnimationLayerElements());
+
+    /// <summary>The <c>m_AnimOverlay</c> vector element by element, unused ones included (B876).</summary>
+    /// <returns>One per element below the vector's length — or, with no length stated, up to the highest element sent.</returns>
+    /// <remarks>
+    /// **Element by element because the engine's interpolation is**: one `CInterpolatedVar` per element
+    /// (<c>c_baseanimatingoverlay.cpp:103-108</c>), kept whatever the element's order. A field never sent is the
+    /// constructor's zero (`C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`) — except the order, which that
+    /// constructor leaves unset; read here as `MAX_OVERLAYS`, unused, the value the engine's own note says new layers'
+    /// histories should hold (<c>c_baseanimatingoverlay.cpp:109</c>).
+    /// </remarks>
+    public IReadOnlyList<SceneAnimationLayer> AnimationLayerElements()
     {
-        SortedDictionary<int, (int? Sequence, float? Cycle, float? Weight, int? Order)> slots = [];
+        SortedDictionary<int, (int? Sequence, float? Cycle, float? Weight, int? Order, float? PrevCycle)> slots = [];
 
         int? length = null;
 
@@ -800,10 +812,11 @@ public sealed partial class EntityState
 
             // Stryker restore all
 
-            (int? sequence, float? cycle, float? weight, int? order) =
-                slots.TryGetValue(element, out (int? Sequence, float? Cycle, float? Weight, int? Order) held)
+            (int? sequence, float? cycle, float? weight, int? order, float? prevCycle) =
+                slots.TryGetValue(
+                    element, out (int? Sequence, float? Cycle, float? Weight, int? Order, float? PrevCycle) held)
                     ? held
-                    : (null, null, null, null);
+                    : (null, null, null, null, null);
 
             ReadOnlySpan<char> field = rest[(dot + 1)..];
 
@@ -823,41 +836,42 @@ public sealed partial class EntityState
             {
                 order = (int)value.AsInt;
             }
+            else if (field.SequenceEqual("m_flPrevCycle"))
+            {
+                prevCycle = value.AsFloat;
+            }
 
-            slots[element] = (sequence, cycle, weight, order);
+            slots[element] = (sequence, cycle, weight, order, prevCycle);
         }
 
-        List<SceneAnimationLayer> layers = [];
+        // The lifted comparison, as in EconAttributes: with no length declared every element sent is kept, which is the
+        // defensive reading; past the length an element is a stale slot from before the vector shrank.
+        int count = length ?? (slots.Count > 0 ? slots.Keys.Max() + 1 : 0);
+        count = Math.Clamp(count, 0, SceneAnimationLayers.MaximumOverlays);
 
-        foreach ((int element, (int? sequence, float? cycle, float? weight, int? order)) in slots)
+        if (count == 0)
         {
-            // The lifted comparison, as in EconAttributes: with no length declared this is false
-            // and the element is kept, which is the defensive reading.
-            if (element >= length)
-            {
-                continue;
-            }
-
-            // `if (m_AnimOverlay[i].m_nOrder < MAX_OVERLAYS)` — anything else is an unused slot.
-            // Stryker disable once : a mutant that empties the guard body leaves 'position' and
-            // 'plays' unassigned (CS0165), and Safe Mode then drops every mutation in this
-            // method — B410.
-            if (order is not { } position || position >= MaximumOverlays || sequence is not { } plays)
-            {
-                continue;
-            }
-
-            layers.Add(new SceneAnimationLayer(
-                position, plays, cycle ?? 0f, weight ?? 0f));
+            return [];
         }
 
-        layers.Sort((first, second) => first.Order.CompareTo(second.Order));
+        SceneAnimationLayer[] elements = new SceneAnimationLayer[count];
 
-        return layers;
+        for (int element = 0; element < count; element++)
+        {
+            (int? sequence, float? cycle, float? weight, int? order, float? prevCycle) =
+                slots.GetValueOrDefault(element);
+
+            elements[element] = new SceneAnimationLayer(
+                order ?? SceneAnimationLayers.MaximumOverlays,
+                sequence ?? 0,
+                cycle ?? 0f,
+                weight ?? 0f,
+                element,
+                prevCycle ?? 0f);
+        }
+
+        return elements;
     }
-
-    /// <summary><c>MAX_OVERLAYS</c>, <c>c_baseanimatingoverlay.h:46</c>.</summary>
-    private const int MaximumOverlays = 15;
 
     /// <summary>The sub-table an animating entity's pose parameters arrive under.</summary>
     public const string PoseParameterTable = "m_flPoseParameter";

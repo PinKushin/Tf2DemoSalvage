@@ -314,6 +314,15 @@ public readonly record struct ScenePose
     /// </remarks>
     public IReadOnlyList<SceneAnimationLayer> Layers { get; init; } = [];
 
+    /// <summary>The <c>m_AnimOverlay</c> vector as the wire states it: one entry per element, unused ones included (B876).</summary>
+    /// <remarks>
+    /// **What the track's layer histories are latched from**: the engine keeps one interpolated variable per ELEMENT
+    /// (<c>c_baseanimatingoverlay.cpp:103-108</c>), whatever its order says, so an element marked unused still has a history
+    /// and one that changes order keeps it. <see cref="Layers"/> is these as `AccumulateLayers` walks them
+    /// (<see cref="SceneAnimationLayers.Accumulated"/>).
+    /// </remarks>
+    public IReadOnlyList<SceneAnimationLayer> LayerElements { get; init; } = [];
+
     /// <summary>This entity's bone controller values, normalised, by input index.</summary>
     /// <remarks>
     /// **<c>m_flEncodedController</c>, which is networked and therefore recoverable** —
@@ -1106,7 +1115,7 @@ public sealed class ScenePropTrack
     /// recording sets a model** (B870): `CInterpolatedVarArray`'s constructor calls `SetMaxCount( COUNT )`
     /// (`interpolatedvar.h`, the class at the file's end), and `OnNewModel` calls
     /// `m_iv_flPoseParameter.SetMaxCount( hdr->GetNumPoseParameters() )` (<c>:1124</c>) inside the update that
-    /// set the model — <see cref="OnNewModel"/>, called by the build at that update. Until B870 it started at
+    /// set the model — <see cref="OnNewModel(ModelFacts, int)"/>, called by the build at that update. Until B870 it started at
     /// one and was widened at VIEW time, which left every parameter after the first undrawn by the blend.
     ///
     /// **An entry STORES only what the wire stated, up to the width, and reads zeros after it.** The engine's
@@ -1115,12 +1124,115 @@ public sealed class ScenePropTrack
     ///
     /// **The looping flags come from the model with the width**, out of `Pose.loop != 0.0f` (<c>:1130</c>),
     /// so nothing here is set looping by default. That closes the divergence B382 filed as unestablished:
-    /// the fixup and <see cref="PoseBetween"/> now read one table rather than agreeing by construction.
+    /// the fixup and <see cref="ArrayBetween"/> now read one table rather than agreeing by construction.
     /// </remarks>
     private readonly InterpolatedHistory _poseParameters = new(MaxStudioPoseParameters, storesPrefix: true);
 
     /// <summary><c>MAXSTUDIOPOSEPARAM</c> (<c>studio.h</c>), the engine's pose-parameter array length.</summary>
     internal const int MaxStudioPoseParameters = 24;
+
+    /// <summary><c>MAXSTUDIOBONECTRLS</c> (<c>studio.h</c>), the length of <c>m_flEncodedController</c>.</summary>
+    internal const int MaxStudioBoneControllers = 4;
+
+    /// <summary>`m_iv_flEncodedController`, stamped with <c>GetAnimTime()</c> (B876).</summary>
+    /// <remarks>
+    /// **Its own history**: `AddVar( m_flEncodedController, &amp;m_iv_flEncodedController, LATCH_ANIMATION_VAR, true )`
+    /// (<c>c_baseanimating.cpp:889</c>), a `CInterpolatedVarArray&lt; float, MAXSTUDIOBONECTRLS &gt;` whose constructor sets
+    /// the width to four (<c>interpolatedvar.h:1566-1570</c>) until `OnNewModel` sets the model's count (<c>:1140-1149</c>).
+    /// **Its entries are the CLIENT's array, not the wire's**: see <see cref="_controllerLive"/>.
+    /// </remarks>
+    private readonly InterpolatedHistory _controllers = new(MaxStudioBoneControllers);
+
+    /// <summary>`m_flEncodedController` as the client holds it when an update is latched — the value each entry stores (B876).</summary>
+    /// <remarks>
+    /// **Not the wire's value**, in two ways the engine has: `OnNewModel` overwrites it with `SetBoneController( i, 0.0 )`
+    /// (<c>c_baseanimating.cpp:1148</c>), and every update but a creation first restores it from the last networked value
+    /// (`Interp_RestoreToLastNetworked`, <c>c_baseentity.cpp:2164-2167</c>, <c>interpolatedvar.h:682-686</c>) and then
+    /// unpacks only the elements the server's delta sent. So on a created entity the overwrite outlives the creation:
+    /// `ResetLatched` makes it the last networked value (<c>interpolatedvar.h:750</c>), and an element the server never
+    /// changes is never sent again.
+    /// </remarks>
+    private readonly float[] _controllerLive = new float[MaxStudioBoneControllers];
+
+    /// <summary>`m_LastNetworkedValue` of `m_iv_flEncodedController`: what the next update restores (B876).</summary>
+    /// <remarks>
+    /// Written by a latch (`NoteChanged( …, bUpdateLastNetworkedValue )`, <c>interpolatedvar.h:651-654</c>,
+    /// <c>c_baseentity.cpp:2810-2828</c>) and by `Reset` (<c>interpolatedvar.h:750</c>); an update that latches nothing leaves
+    /// it as it was. Zeroed with the width by `SetMaxCount` (<c>:1291-1295</c>) before its `Reset` copies the live value in.
+    /// </remarks>
+    private readonly float[] _controllerNetworked = new float[MaxStudioBoneControllers];
+
+    /// <summary>Whether each element of the controller history loops, as `OnNewModel` sets them (B876).</summary>
+    private bool[] _controllerLoops = new bool[MaxStudioBoneControllers];
+
+    /// <summary>The wire's controllers at the previous update: an element whose bits did not change was not sent (B876).</summary>
+    /// <remarks>
+    /// **The server's delta carries only what changed** against the snapshot the client acknowledged, and a demo's
+    /// entity state accumulates them, so an element is sent exactly when its stated bits differ from the last update's
+    /// (*reasoned*: `SendTable_CalcDelta` not read). A creation sends everything, which the track's first update stands for;
+    /// a re-entry into the visible set re-sends everything too, which is filed (B885).
+    /// </remarks>
+    private IReadOnlyList<float> _statedControllers = [];
+
+    /// <summary>One `CInterpolatedVar&lt; C_AnimationLayer &gt;` per element of `m_AnimOverlay`, by element, each life in turn (B876).</summary>
+    /// <remarks>
+    /// **A life ends when the vector shrinks past the element**: `ResizeAnimationLayerCallback` removes the watchers
+    /// (<c>c_baseanimatingoverlay.cpp:91-100</c>), so an element that comes back is a new `CInterpolatedVar` — an empty
+    /// history, width one and no looping flag (<c>interpolatedvar.h:1582-1586</c>, <c>:1288-1297</c>).
+    /// </remarks>
+    private readonly List<LayerLife>?[] _layerLives = new List<LayerLife>?[SceneAnimationLayers.MaximumOverlays];
+
+    /// <summary>The wire's overlay elements at the previous update: a field whose bits did not change was not sent (B876).</summary>
+    private IReadOnlyList<SceneAnimationLayer> _statedLayers = [];
+
+    /// <summary>The model's `IsSequenceLooping( hdr, sequence )` as written, for the layers' guard; null for nothing (B876).</summary>
+    private Func<int, bool>? _sequenceLooping;
+
+    /// <summary>How many floats a layer entry carries: sequence, cycle, prev cycle, weight, order (B876).</summary>
+    /// <remarks>
+    /// The networked members of `C_AnimationLayer` (<c>c_baseanimatingoverlay.cpp:40-46</c>). The rest of the struct is the
+    /// client's own and constant for a networked layer, so `NoteChanged`'s `memcmp` of the whole struct
+    /// (<c>interpolatedvar.h:636</c>) is a compare of these.
+    /// </remarks>
+    private const int LayerComponents = 5;
+
+    private const int LayerSequence = 0;
+
+    private const int LayerCycle = 1;
+
+    private const int LayerPrevCycle = 2;
+
+    private const int LayerWeight = 3;
+
+    private const int LayerOrder = 4;
+
+    /// <summary>One element's `CInterpolatedVar&lt; C_AnimationLayer &gt;` from the update that made it (B876).</summary>
+    private sealed class LayerLife(int from, IReadOnlyList<float> stated)
+    {
+        /// <summary>The arrival of the update whose resize made the watcher.</summary>
+        public int From { get; } = from;
+
+        /// <summary>The arrival of the update whose resize removed it, or never.</summary>
+        public int Until { get; set; } = int.MaxValue;
+
+        /// <summary>The element's history.</summary>
+        public InterpolatedHistory History { get; } = new(LayerComponents);
+
+        /// <summary>The element's live `C_AnimationLayer`, which a latch stores — the unpacked fields over the restored ones.</summary>
+        public float[] Live { get; } = [.. stated];
+
+        /// <summary>
+        /// `m_LastNetworkedValue`: zeros from the constructor's `SetMaxCount( 1 )` (<c>interpolatedvar.h:1291-1295</c>), then
+        /// each latch's and each reset's value.
+        /// </summary>
+        public float[] Networked { get; } = new float[LayerComponents];
+
+        /// <summary>The arrival of the first latch whose sequence differed from the latch before it, or null (B876).</summary>
+        public int? FirstSequenceChange { get; set; }
+
+        /// <summary>The sequence the last latch stored, or null before any.</summary>
+        public float? LatchedSequence { get; set; }
+    }
 
 
     /// <summary>The last values received, for the engine's three changed-tests.</summary>
@@ -1956,7 +2068,12 @@ public sealed class ScenePropTrack
                 ? _animation.BracketAnchored(animationTarget, now, reset, CycleVariable.First, CycleVariable.Count)
                     is not { NoMoreChanges: false }
                 : Settled(_animation, animationTarget, now, CycleVariable))
-            && Settled(_poseParameters, poseTarget, now, WholeVariable);
+            && Settled(_poseParameters, poseTarget, now, WholeVariable)
+            // The controllers and the layers too (B876); they latch in the animation's statement, so its arrivals and
+            // changetimes below are theirs. Settled on the stored entries: a guard's rewrite of an older entry leaves it
+            // equal to the newer only where the newer's prev cycle is its cycle (*reasoned*).
+            && Settled(_controllers, TargetFor(_controllers, tick, schedule, WholeVariable), now, WholeVariable)
+            && LayersSettled(tick, schedule, now);
 
         // **The one wake that is a real event rather than a prediction: the next packet.** The engine needs
         // none because the packet arriving IS the notification; a reader holding the whole recording has to
@@ -2264,6 +2381,10 @@ public sealed class ScenePropTrack
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
         int arrived = previous is { } newest ? Math.Max(tick, newest.Last) : tick;
 
+        // **`PreDataUpdate` restores, then the unpack writes what was sent** (B876): before the latch below.
+        ReceiveControllers(pose.BoneControllers, created: previous is null);
+        ReceiveLayers(pose.LayerElements, tick, created: previous is null);
+
         if (previous is { } same && same.Parity == pose.NewSequenceParity && arrived == same.Last)
         {
             // A second update at one tick: the run already names it.
@@ -2340,6 +2461,11 @@ public sealed class ScenePropTrack
             // entry of `m_nMaxCount` floats; the slots past what was stated are zero there and read as zero here
             // (B870), so they are not stored.
             _poseParameters.Add(animationAppliedAt, tick, PoseEntry(pose.PoseParameters, stackalloc float[_poseParameters.Width]));
+
+            // **The other animation-latched variables, in the same `OnLatchInterpolatedVariables` call** (B876): the client's
+            // values, each latch becoming the last networked one (`interpolatedvar.h:651-654`).
+            LatchControllers(animationAppliedAt, tick);
+            LatchLayers(animationAppliedAt, tick);
         }
 
         _lastReceived = received;
@@ -2474,6 +2600,18 @@ public sealed class ScenePropTrack
         _simulation.DropReceivedBefore(cut, HistoryTail);
         _animation.DropReceivedBefore(cut, HistoryTail);
         _poseParameters.DropReceivedBefore(cut, HistoryTail);
+        _controllers.DropReceivedBefore(cut, HistoryTail);
+
+        // A layer watcher removed before the cut answers nothing from it on (B876).
+        foreach (List<LayerLife>? lives in _layerLives)
+        {
+            lives?.RemoveAll(life => life.Until <= cut);
+
+            foreach (LayerLife life in lives ?? [])
+            {
+                life.History.DropReceivedBefore(cut, HistoryTail);
+            }
+        }
 
         _collisions.DropBefore(cut);
         _facts.DropBefore(cut);
@@ -2969,14 +3107,7 @@ public sealed class ScenePropTrack
         // (B870 part 4): `GetInterpolationInfo` computes `frac` per variable from that variable's entries
         // (`interpolatedvar.h:842-847`), and a sequence restart resets the cycle's history and not this one.
         Bracketing? posePair = _poseParameters.Bracket(poseTarget, (int)Math.Floor(tick));
-        float poseFraction = 0f;
-
-        if (posePair is { } held)
-        {
-            int poseFrom = _poseParameters.ChangeTimeAt(held.Older);
-            int poseTo = _poseParameters.ChangeTimeAt(held.Newer);
-            poseFraction = poseTo > poseFrom ? (float)Math.Clamp((poseTarget - poseFrom) / (poseTo - poseFrom), 0.0, 1.0) : 0f;
-        }
+        float poseFraction = Fraction(_poseParameters, posePair, poseTarget);
 
         float cycle = FactsAt(tick).ClientSideAnimated
             ? animationFrom.Cycle
@@ -3099,17 +3230,13 @@ public sealed class ScenePropTrack
             // here with nothing to say so.
             Gestures = from.Gestures,
 
-            // **From the earlier keyframe, not interpolated between two.** The engine DOES
-            // interpolate its layer array (`m_iv_AnimOverlay`), and `CheckForLayerChanges` exists
-            // to stop that interpolation crossing a sequence change — so taking the earlier frame
-            // is a stated approximation rather than parity, and the visible cost is a layer that
-            // steps at the snapshot rate where the engine's slides (B285).
-            Layers = from.Layers,
+            // **Interpolated per element, as the bone setup leaves them** (B876): one `CInterpolatedVar` per
+            // `m_AnimOverlay` element, `CheckForLayerChanges` run at the setup, then `AccumulateLayers`' order.
+            Layers = LayersAt(tick, schedule, from, setup),
+            LayerElements = from.LayerElements,
 
-            // **From the earlier keyframe.** The engine interpolates these as ordinary networked
-            // floats, so this is a stated approximation for the same reason the layers are: a
-            // controller that sweeps steps at the snapshot rate here where the engine's slides.
-            BoneControllers = from.BoneControllers,
+            // **Interpolated from `m_iv_flEncodedController`** (B876, `c_baseanimating.cpp:889`), the client's array.
+            BoneControllers = ControllersAt(tick, schedule, from.BoneControllers),
 
             // **Discrete, and the newest arrival on this list** (B244). A weapon is in a player's
             // hands or it is not; there is no state part-way between holstered and drawn, and the
@@ -3165,7 +3292,9 @@ public sealed class ScenePropTrack
             //
             // **From their OWN history, bracketed on their own changetimes** (B382). One `AddVar` means
             // one `CInterpolatedVar`, and asking the cycle's pair for them was the merge B382 undoes.
-            PoseParameters = PoseBetween(
+            PoseParameters = ArrayBetween(
+                _poseParameters,
+                PoseParameterLoops,
                 from.PoseParameters,
                 posePair,
                 poseFraction,
@@ -3632,7 +3761,7 @@ public sealed class ScenePropTrack
     ///
     /// **The pose parameters are NOT carried here**, though they share this clock: they are their own
     /// history and their own width, so putting them on a pose per end would allocate an array per end per
-    /// entity per frame. <see cref="PoseBetween"/> reads them from that history directly.
+    /// entity per frame. <see cref="ArrayBetween"/> reads them from that history directly.
     /// </remarks>
     private CycleSample Animated(int index, float cycle, HistoryAnchor? anchor = null) =>
         new(cycle, (int)_animation.ValuesAt(index, anchor)[CycleSequence]);
@@ -3740,6 +3869,50 @@ public sealed class ScenePropTrack
         }
     }
 
+    /// <summary><see cref="OnNewModel(IReadOnlyList{bool}, int, bool, Func{int, bool}?)"/> from the install's facts (B876).</summary>
+    /// <param name="facts">The model's facts.</param>
+    /// <param name="at">The tick the model became known.</param>
+    public void OnNewModel(ModelFacts facts, int at)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        OnNewModel(facts.PoseParameterLoops, at, facts.StaticProp, facts.SequenceLoops);
+
+        _sequenceLooping = facts.SequenceLooping;
+
+        // **`m_iv_flEncodedController`, after the pose parameters, in the engine's order** (`c_baseanimating.cpp:1140-1149`):
+        //
+        //     int boneControllerCount = MIN( hdr->numbonecontrollers(), ARRAYSIZE( m_flEncodedController ) );
+        //     m_iv_flEncodedController.SetMaxCount( boneControllerCount );
+        //     for ( i = 0; i < boneControllerCount ; i++ )
+        //     {
+        //         bool loop = (hdr->pBonecontroller( i )->type & (STUDIO_XR | STUDIO_YR | STUDIO_ZR)) != 0;
+        //         m_iv_flEncodedController.SetLooping( loop, i );
+        //         SetBoneController( i, 0.0 );
+        //     }
+        //
+        // A changed width wipes the flags and the last networked value and resets from the live one — the wire's, before
+        // the overwrite (`interpolatedvar.h:1279-1299`); a model with none asks for 0 and gets 1, the engine's own
+        // `MAX( 1, … )` after the compare. The overwrite is of the live value alone: what it leaves is `ResetLatched`'s
+        // and the next update's restore to decide.
+        IReadOnlyList<ModelBoneController> controllers = facts.BoneControllers;
+        int count = Math.Min(controllers.Count, MaxStudioBoneControllers);
+
+        if (count != _controllers.Width)
+        {
+            _controllerLoops = new bool[MaxStudioBoneControllers];
+            Array.Clear(_controllerNetworked);
+            _controllers.SetMaxCount(count, at, _controllerLive.AsSpan(0, Math.Max(1, count)));
+            _controllerLive.AsSpan(0, _controllers.Width).CopyTo(_controllerNetworked);
+        }
+
+        for (int element = 0; element < count; element++)
+        {
+            _controllerLoops[element] = controllers[element].Rotates;
+            _controllerLive[element] = ModelBoneController.EncodedZero(controllers, element);
+        }
+    }
+
     /// <summary>Tells the track what a DRAWN model says, without touching its histories (B870).</summary>
     /// <param name="looping">Whether each of the model's pose parameters wraps, in the model's order.</param>
     /// <param name="staticPropModel">Whether the model carries <c>STUDIOHDR_FLAGS_STATIC_PROP</c>.</param>
@@ -3781,7 +3954,7 @@ public sealed class ScenePropTrack
     /// <summary>Whether a sequence of this track's model loops — <c>IsSequenceLooping</c> — or null before the model is known.</summary>
     /// <remarks>
     /// **What `Interpolate` sets the cycle interpolator's flag from, every frame** (<c>c_baseanimating.cpp:4471-4472</c>,
-    /// B726). Only the model can answer, so the scene hands it over at <see cref="OnNewModel"/>. **Unknown is NOT looping,
+    /// B726). Only the model can answer, so the scene hands it over at <see cref="OnNewModel(ModelFacts, int)"/>. **Unknown is NOT looping,
     /// which is the engine's own answer without a model**: `IsSequenceLooping` reads `GetSequenceFlags`, which returns 0
     /// for a null studio header, a model with no sequences or a sequence out of range (`game/shared/animation.cpp:572-580`).
     /// Told at the update that set the model when the install answers (B870); otherwise when the view first draws it, or
@@ -3824,6 +3997,22 @@ public sealed class ScenePropTrack
 
         _animation.Reset(at, [arrived.Cycle, arrived.Sequence]);
         _poseParameters.Reset(at, PoseEntry(arrived.PoseParameters, stackalloc float[_poseParameters.Width]));
+
+        // **The controllers and the layers from the client's own values** (B876): `m_pValue`, which for the controllers
+        // carries `OnNewModel`'s overwrite, and `Reset` makes it the last networked value (`interpolatedvar.h:750`).
+        ReadOnlySpan<float> controllers = _controllerLive.AsSpan(0, _controllers.Width);
+
+        _controllers.Reset(at, controllers);
+        controllers.CopyTo(_controllerNetworked);
+
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (CurrentLife(element) is { } life)
+            {
+                life.History.Reset(at, life.Live);
+                life.Live.CopyTo(life.Networked, 0);
+            }
+        }
     }
 
     /// <summary>Restarts the animating histories, as a new sequence does in the engine (B383).</summary>
@@ -3867,6 +4056,424 @@ public sealed class ScenePropTrack
         _animation.Reset(at, stated);
     }
 
+    /// <summary>An update's controllers, as `PreDataUpdate` and the unpack leave `m_flEncodedController` (B876).</summary>
+    /// <param name="stated">What the wire states now.</param>
+    /// <param name="created">Whether this is the entity's first update, which restores nothing and sends everything.</param>
+    /// <remarks>
+    /// `Interp_RestoreToLastNetworked` on every update but a creation (<c>c_baseentity.cpp:2164-2167</c>) copies the last
+    /// networked value back over the width (<c>interpolatedvar.h:682-686</c>); then the elements the delta carries are written.
+    /// </remarks>
+    private void ReceiveControllers(IReadOnlyList<float> stated, bool created)
+    {
+        if (!created)
+        {
+            _controllerNetworked.AsSpan(0, _controllers.Width).CopyTo(_controllerLive);
+        }
+
+        for (int element = 0; element < MaxStudioBoneControllers && element < stated.Count; element++)
+        {
+            if (created || element >= _statedControllers.Count ||
+                BitConverter.SingleToInt32Bits(stated[element]) != BitConverter.SingleToInt32Bits(_statedControllers[element]))
+            {
+                _controllerLive[element] = stated[element];
+            }
+        }
+
+        _statedControllers = stated;
+    }
+
+    /// <summary>The latch of `m_iv_flEncodedController`: an entry of the live value, which becomes the last networked one.</summary>
+    private void LatchControllers(int changeTime, int received)
+    {
+        ReadOnlySpan<float> live = _controllerLive.AsSpan(0, _controllers.Width);
+
+        _controllers.Add(changeTime, received, live);
+        live.CopyTo(_controllerNetworked);
+    }
+
+    /// <summary>An update's overlay vector: the resize, the restore and the fields the delta carries (B876).</summary>
+    /// <param name="stated">The elements the wire states now.</param>
+    /// <param name="tick">The arrival.</param>
+    /// <param name="created">Whether this is the entity's first update.</param>
+    /// <remarks>
+    /// The restore runs in `PreDataUpdate`, before the unpack (<c>c_baseentity.cpp:2164-2167</c>); the resize runs in the
+    /// unpack, from the vector's length proxy, before the elements' fields (`ResizeAnimationLayerCallback`,
+    /// <c>c_baseanimatingoverlay.cpp:67-111</c>) — so a new element is restored from nothing and takes every stated field.
+    /// </remarks>
+    private void ReceiveLayers(IReadOnlyList<SceneAnimationLayer> stated, int tick, bool created)
+    {
+        int count = Math.Min(stated.Count, SceneAnimationLayers.MaximumOverlays);
+        Span<float> now = stackalloc float[LayerComponents];
+        Span<float> before = stackalloc float[LayerComponents];
+
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            LayerLife? life = CurrentLife(element);
+
+            if (element >= count)
+            {
+                if (life is not null)
+                {
+                    life.Until = tick;
+                }
+
+                continue;
+            }
+
+            LayerEntry(stated[element], now);
+
+            if (life is null)
+            {
+                (_layerLives[element] ??= []).Add(new LayerLife(tick, now.ToArray()));
+                continue;
+            }
+
+            if (!created)
+            {
+                life.Networked.CopyTo(life.Live, 0);
+            }
+
+            bool stale = element >= _statedLayers.Count;
+
+            if (!stale)
+            {
+                LayerEntry(_statedLayers[element], before);
+            }
+
+            for (int field = 0; field < LayerComponents; field++)
+            {
+                if (created || stale ||
+                    BitConverter.SingleToInt32Bits(now[field]) != BitConverter.SingleToInt32Bits(before[field]))
+                {
+                    life.Live[field] = now[field];
+                }
+            }
+        }
+
+        _statedLayers = stated;
+    }
+
+    /// <summary>The latch of every live element's `CInterpolatedVar&lt; C_AnimationLayer &gt;` (B876).</summary>
+    private void LatchLayers(int changeTime, int received)
+    {
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (CurrentLife(element) is not { } life)
+            {
+                continue;
+            }
+
+            life.History.Add(changeTime, received, life.Live);
+            life.Live.CopyTo(life.Networked, 0);
+
+            float sequence = life.Live[LayerSequence];
+
+            if (life.LatchedSequence is { } last && (int)last != (int)sequence)
+            {
+                life.FirstSequenceChange ??= received;
+            }
+
+            life.LatchedSequence = sequence;
+        }
+    }
+
+    /// <summary>The element's watcher now, or null when the vector does not reach it.</summary>
+    private LayerLife? CurrentLife(int element) =>
+        _layerLives[element] is { Count: > 0 } lives && lives[^1].Until == int.MaxValue ? lives[^1] : null;
+
+    /// <summary>The element's watcher at a tick, or null when the vector did not reach it then.</summary>
+    private LayerLife? LifeAt(int element, int now)
+    {
+        if (_layerLives[element] is not { } lives)
+        {
+            return null;
+        }
+
+        for (int index = lives.Count - 1; index >= 0; index--)
+        {
+            if (lives[index].From <= now)
+            {
+                return now < lives[index].Until ? lives[index] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A layer as a history entry: sequence, cycle, prev cycle, weight, order.</summary>
+    private static void LayerEntry(SceneAnimationLayer layer, Span<float> into)
+    {
+        into[LayerSequence] = layer.Sequence;
+        into[LayerCycle] = layer.Cycle;
+        into[LayerPrevCycle] = layer.PrevCycle;
+        into[LayerWeight] = layer.Weight;
+        into[LayerOrder] = layer.Order;
+    }
+
+    /// <summary>The controllers drawn at a moment: `m_iv_flEncodedController` interpolated (B876).</summary>
+    private IReadOnlyList<float> ControllersAt(double tick, InterpolationSchedule schedule, IReadOnlyList<float> stated)
+    {
+        double target = TargetFor(_controllers, tick, schedule, WholeVariable, out int? floor);
+        Bracketing? pair = _controllers.Bracket(target, (int)Math.Floor(tick));
+
+        return ArrayBetween(_controllers, _controllerLoops, stated, pair, Fraction(_controllers, pair, target), floor);
+    }
+
+    /// <summary>A pair's fraction on its own changetimes, zero across an empty span (`interpolatedvar.h:842-847`).</summary>
+    private static float Fraction(InterpolatedHistory history, Bracketing? pair, double target)
+    {
+        if (pair is not { } held)
+        {
+            return 0f;
+        }
+
+        int from = history.ChangeTimeAt(held.Older);
+        int to = history.ChangeTimeAt(held.Newer);
+
+        return to > from ? (float)Math.Clamp((target - from) / (to - from), 0.0, 1.0) : 0f;
+    }
+
+    /// <summary>The layers drawn at a moment: each element interpolated as its bone setup leaves it, then accumulated (B876).</summary>
+    /// <param name="tick">The moment.</param>
+    /// <param name="schedule">The schedule.</param>
+    /// <param name="from">The live state, whose elements say how long the vector is.</param>
+    /// <param name="setup">The view's record; null for no view, which sets bones up every frame.</param>
+    /// <remarks>
+    /// **The sample is a bone setup**: the engine interpolates at frame start and again inside `CheckForLayerChanges` when
+    /// it sets the bones up (`AccumulateLayers`, <c>c_baseanimatingoverlay.cpp:325</c>), and what it draws is the second.
+    /// An entity the frame does not set up is not drawn, so what this answers for it is not seen.
+    /// </remarks>
+    private IReadOnlyList<SceneAnimationLayer> LayersAt(double tick, InterpolationSchedule schedule, ScenePose from, BoneSetup? setup)
+    {
+        IReadOnlyList<SceneAnimationLayer> stated = from.LayerElements;
+        SceneAnimationLayer[]? drawn = null;
+        int now = (int)Math.Floor(tick);
+
+        for (int element = 0; element < stated.Count && element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (LifeAt(element, now) is not { } life)
+            {
+                continue;
+            }
+
+            SceneAnimationLayer value = LayerAt(life, element, tick, schedule, stated[element], setup);
+
+            if (value != stated[element])
+            {
+                drawn ??= [.. stated];
+                drawn[element] = value;
+            }
+        }
+
+        return drawn is null ? from.Layers : SceneAnimationLayers.Accumulated(drawn);
+    }
+
+    /// <summary>One element interpolated after `CheckForLayerChanges` (B876).</summary>
+    /// <remarks>
+    /// **`CheckForLayerChanges`** (<c>c_baseanimatingoverlay.cpp:207-290</c>): with the pair's `newer` (`pHead`) and
+    /// `older` (`pPrev1`) playing different sequences, the older takes the newer's sequence, its `m_flPrevCycle` as its
+    /// cycle and its weight (<c>:243-248</c>); the entry before (`pPrev2`, the spline's third sample) takes the sequence, the
+    /// weight and a cycle extrapolated between the newer's prev cycle and cycle by `(t2 − t1) / (t0 − t1)`, looping if the
+    /// sequence loops (<c>:250-268</c>); the element's looping flag becomes the sequence's (<c>:277</c>); and it interpolates
+    /// again (<c>:278</c>). The rewrites are of the history's entries, so they stay: the older entry is the third sample of
+    /// the next pair, and the flag, which starts false and is set nowhere else, holds for every later blend.
+    ///
+    /// **Then `_Interpolate` or `_Interpolate_Hermite` of a `C_AnimationLayer`** (<c>interpolatedvar.h:1310-1341</c>,
+    /// <c>:1420-1458</c>; `animationlayer.h:111-170`): one entry is copied; otherwise the sequence, prev cycle and order are
+    /// the newer's, the weight is lerped between the pair, and the cycle is lerped — or splined through the respaced third
+    /// sample — looping if the flag says so.
+    /// </remarks>
+    private SceneAnimationLayer LayerAt(
+        LayerLife life, int element, double tick, InterpolationSchedule schedule, SceneAnimationLayer stated, BoneSetup? setup)
+    {
+        InterpolatedHistory history = life.History;
+        double target = TargetFor(history, tick, schedule, WholeVariable, out int? floor);
+
+        // `if (!GetInterpolationInfo( … )) return` (`interpolatedvar.h:973-974`): an empty history writes nothing.
+        if (history.Bracket(target, (int)Math.Floor(tick)) is not { } pair)
+        {
+            return stated;
+        }
+
+        ReadOnlySpan<float> newer = history.ValuesAt(pair.Newer);
+
+        if (pair.Older == pair.Newer)
+        {
+            return Layer(newer, newer[LayerCycle], newer[LayerWeight], element);
+        }
+
+        Span<float> older = stackalloc float[LayerComponents];
+        Span<float> oldest = stackalloc float[LayerComponents];
+        history.ValuesAt(pair.Older).CopyTo(older);
+
+        int t0 = history.ChangeTimeAt(pair.Newer);
+        int t1 = history.ChangeTimeAt(pair.Older);
+        int t2 = t1;
+
+        // `pPrev2` exists when the engine's list holds an entry past `older` (`interpolatedvar.h:849-853`) — not past a
+        // rise's prune (`:782-795`, B860 review 7).
+        bool hasOldest = pair.Oldest != pair.Older && (floor is not { } held || t1 > held);
+
+        if (hasOldest)
+        {
+            history.ValuesAt(pair.Oldest).CopyTo(oldest);
+            t2 = history.ChangeTimeAt(pair.Oldest);
+        }
+
+        bool looping;
+
+        if ((int)older[LayerSequence] != (int)newer[LayerSequence])
+        {
+            int sequence = (int)newer[LayerSequence];
+
+            looping = _sequenceLooping?.Invoke(sequence) ?? false;
+
+            older[LayerSequence] = newer[LayerSequence];
+            older[LayerCycle] = newer[LayerPrevCycle];
+            older[LayerWeight] = newer[LayerWeight];
+
+            if (hasOldest)
+            {
+                // `if ( fabs( t0 - t1 ) > 0.001f ) num = (t2 - t1) / (t0 - t1);` — distinct ticks always pass.
+                float num = (float)(t2 - t1) / (t0 - t1);
+
+                oldest[LayerSequence] = newer[LayerSequence];
+                oldest[LayerCycle] = looping
+                    ? LoopingLerp(newer[LayerPrevCycle], newer[LayerCycle], num)
+                    : newer[LayerPrevCycle] + ((newer[LayerCycle] - newer[LayerPrevCycle]) * num);
+                oldest[LayerWeight] = newer[LayerWeight];
+            }
+        }
+        else
+        {
+            // The third sample as the guard of ITS pair left it, if that guard ran: `pPrev1` then, with this pair's older as
+            // its head, unrewritten until now.
+            if (hasOldest && (int)oldest[LayerSequence] != (int)older[LayerSequence] &&
+                GuardFired(life, element, history, pair, t2, schedule, setup))
+            {
+                oldest[LayerSequence] = older[LayerSequence];
+                oldest[LayerCycle] = older[LayerPrevCycle];
+                oldest[LayerWeight] = older[LayerWeight];
+            }
+
+            looping = LayerLooping(life, element, history, pair, older, setup);
+        }
+
+        float fraction = Fraction(history, pair, target);
+
+        // `m_bHermite` on `dt2 > 0.0001f` (`interpolatedvar.h:855-859`); the third sample respaced (`:1379-1405`).
+        float cycle = (hasOldest && t1 > t2, looping) switch
+        {
+            (true, true) => LoopingCurve(
+                InterpolatedHistory.Respace(oldest[LayerCycle], older[LayerCycle], t0 - t1, t1 - t2, looping: true),
+                older[LayerCycle], newer[LayerCycle], fraction),
+            (true, false) => Curve(
+                InterpolatedHistory.Respace(oldest[LayerCycle], older[LayerCycle], t0 - t1, t1 - t2, looping: false),
+                older[LayerCycle], newer[LayerCycle], fraction),
+            (false, true) => LoopingLerp(older[LayerCycle], newer[LayerCycle], fraction),
+            (false, false) => older[LayerCycle] + ((newer[LayerCycle] - older[LayerCycle]) * fraction),
+        };
+
+        return Layer(newer, cycle, older[LayerWeight] + ((newer[LayerWeight] - older[LayerWeight]) * fraction), element);
+    }
+
+    /// <summary>A drawn layer: the newer entry's sequence, prev cycle and order with an interpolated cycle and weight.</summary>
+    private static SceneAnimationLayer Layer(ReadOnlySpan<float> newer, float cycle, float weight, int element) =>
+        new((int)newer[LayerOrder], (int)newer[LayerSequence], cycle, weight, element, newer[LayerPrevCycle]);
+
+    /// <summary>Whether the guard ran while a pair (third sample, older) was the one bracketed (B876).</summary>
+    /// <remarks>
+    /// **A view's setups say** — the pairs whose guard it ran are recorded at each setup (<see cref="LayerGuardsAt"/>).
+    /// **No view sets bones up every frame**, so the guard ran if any frame bracketed that pair: the older entry arrived
+    /// while the delayed target was still short of its changetime, which the target then rose through.
+    /// </remarks>
+    private static bool GuardFired(
+        LayerLife life, int element, InterpolatedHistory history, Bracketing pair, int thirdTime, InterpolationSchedule schedule,
+        BoneSetup? setup)
+    {
+        if (setup is { } seen)
+        {
+            return seen.Layers is { } guards && guards[element] is { } guard && guard.Life == life.From &&
+                (guard.Older == thirdTime || guard.Before == thirdTime);
+        }
+
+        int arrived = history.ArrivalAt(pair.Older).Received;
+
+        return arrived - schedule.TicksAt(arrived) < history.ChangeTimeAt(pair.Older);
+    }
+
+    /// <summary>The element's looping flag when this setup's guard does not run: the last guard's, or false (B876).</summary>
+    private bool LayerLooping(
+        LayerLife life, int element, InterpolatedHistory history, Bracketing pair, ReadOnlySpan<float> older, BoneSetup? setup)
+    {
+        if (setup is { } seen)
+        {
+            return seen.Layers is { } guards && guards[element] is { } guard && guard.Life == life.From && guard.Looping;
+        }
+
+        // Every frame set up: the last guard was the last sequence change at or before the older entry, whose sequence the
+        // entries since have kept.
+        return life.FirstSequenceChange is { } changed && changed <= history.ArrivalAt(pair.Older).Received &&
+            (_sequenceLooping?.Invoke((int)older[LayerSequence]) ?? false);
+    }
+
+    /// <summary>What a view's bone setup at a tick leaves of the layers' guards, after the record it had (B876).</summary>
+    /// <param name="at">The setup's tick.</param>
+    /// <param name="was">The view's record before it.</param>
+    /// <returns>Per element, the last guard that ran in its watcher's life; null when none ever ran.</returns>
+    internal LayerGuard?[]? LayerGuardsAt(int at, BoneSetup was)
+    {
+        LayerGuard?[]? guards = was.Layers is { } prior ? [.. prior] : null;
+        InterpolationSchedule schedule = Interpolation.AsOf(UnannouncedRead(at));
+
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (LifeAt(element, at) is not { } life)
+            {
+                continue;
+            }
+
+            InterpolatedHistory history = life.History;
+
+            if (history.Bracket(TargetFor(history, at, schedule, WholeVariable), at) is not { } pair ||
+                pair.Older == pair.Newer ||
+                (int)history.ValuesAt(pair.Older)[LayerSequence] == (int)history.ValuesAt(pair.Newer)[LayerSequence])
+            {
+                continue;
+            }
+
+            int older = history.ChangeTimeAt(pair.Older);
+            int sequence = (int)history.ValuesAt(pair.Newer)[LayerSequence];
+            // The guard before this one in the same watcher stays readable as the next pair's third sample.
+            int? before = null;
+
+            if (guards?[element] is { } last && last.Life == life.From)
+            {
+                before = last.Older == older ? last.Before : last.Older;
+            }
+
+            guards ??= new LayerGuard?[SceneAnimationLayers.MaximumOverlays];
+            guards[element] = new LayerGuard(life.From, older, before, _sequenceLooping?.Invoke(sequence) ?? false);
+        }
+
+        return guards;
+    }
+
+    /// <summary>Whether every live layer history is settled at a moment (B876).</summary>
+    private bool LayersSettled(double tick, InterpolationSchedule schedule, int now)
+    {
+        for (int element = 0; element < SceneAnimationLayers.MaximumOverlays; element++)
+        {
+            if (LifeAt(element, now) is { } life &&
+                !Settled(life.History, TargetFor(life.History, tick, schedule, WholeVariable), now, WholeVariable))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Interpolates each pose parameter from its own history, wrapping what the model wraps.</summary>
     /// <param name="stated">The arrival keyframe's parameters, which set how many the model has.</param>
     /// <param name="pair">The pose-parameter history's own bracketing indices, or null when it cannot.</param>
@@ -3897,17 +4504,20 @@ public sealed class ScenePropTrack
     /// `TimeFixup_Hermite` respaces that sample. Linear until then, which B382 named and left.
     /// </remarks>
     /// <param name="floor">The oldest entry the client still held after a delay rise's prune, or null; no spline older.</param>
-    private IReadOnlyList<float> PoseBetween(
-        IReadOnlyList<float> stated, Bracketing? pair, float fraction, int? floor)
+    /// <param name="history">The array variable's history: the pose parameters, or the bone controllers (B876).</param>
+    /// <param name="looping">Whether each element wraps, as `OnNewModel` set them.</param>
+    private static IReadOnlyList<float> ArrayBetween(
+        InterpolatedHistory history, IReadOnlyList<bool> looping, IReadOnlyList<float> stated, Bracketing? pair, float fraction,
+        int? floor)
     {
         if (stated.Count == 0 || pair is not { } at)
         {
             return stated;
         }
 
-        ReadOnlySpan<float> from = _poseParameters.ValuesAt(at.Older);
-        ReadOnlySpan<float> to = _poseParameters.ValuesAt(at.Newer);
-        int entryWidth = _poseParameters.WidthOf(at.Newer);
+        ReadOnlySpan<float> from = history.ValuesAt(at.Older);
+        ReadOnlySpan<float> to = history.ValuesAt(at.Newer);
+        int entryWidth = history.WidthOf(at.Newer);
         int width = Math.Min(stated.Count, entryWidth);
         bool one = at.Older == at.Newer;
 
@@ -3916,18 +4526,18 @@ public sealed class ScenePropTrack
         // `INTERPOLATE_LINEAR_ONLY` (`c_baseanimating.cpp:890`). The third sample is respaced by `TimeFixup_Hermite`.
         Span<bool> loops = stackalloc bool[entryWidth];
 
-        for (int index = 0; index < loops.Length && index < PoseParameterLoops.Count; index++)
+        for (int index = 0; index < loops.Length && index < looping.Count; index++)
         {
-            loops[index] = PoseParameterLoops[index];
+            loops[index] = looping[index];
         }
 
         Span<float> fixup = stackalloc float[entryWidth];
         // **No third sample older than the pruned floor**, as for the origin and the cycle (B860 review 7):
         // `Truncate( i + 3 )` left nothing before it (`interpolatedvar.h:782-795`), so no valid `oldestindex` (`:851`).
         bool hermite = !one
-            && _poseParameters.ChangeTimeAt(at.Newer) > _poseParameters.ChangeTimeAt(at.Older)
-            && (floor is not { } oldestHeld || _poseParameters.ChangeTimeAt(at.Older) > oldestHeld)
-            && _poseParameters.TimeFixup(at, fixup, loops);
+            && history.ChangeTimeAt(at.Newer) > history.ChangeTimeAt(at.Older)
+            && (floor is not { } oldestHeld || history.ChangeTimeAt(at.Older) > oldestHeld)
+            && history.TimeFixup(at, fixup, loops);
 
         Span<float> blended = stackalloc float[stated.Count];
 

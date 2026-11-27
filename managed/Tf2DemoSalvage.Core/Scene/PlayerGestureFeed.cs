@@ -110,6 +110,14 @@ public readonly record struct GestureTranslation(
 /// <param name="Sequence">The sequence it plays, in the model's own numbering.</param>
 /// <param name="Cycle">How far through, zero to one.</param>
 /// <param name="Weight">How strongly it is applied, <c>m_flWeight</c>.</param>
+/// <param name="Element">
+/// Which element of <c>m_AnimOverlay</c> it is — the engine's one <c>CInterpolatedVar</c> per element
+/// (<c>c_baseanimatingoverlay.cpp:103-108</c>), so the history it is interpolated in (B876).
+/// </param>
+/// <param name="PrevCycle">
+/// <c>m_flPrevCycle</c> (<c>c_baseanimatingoverlay.cpp:43</c>), which <c>CheckForLayerChanges</c> starts an older entry from
+/// when the sequence changes (<c>:246</c>, B876).
+/// </param>
 /// <remarks>
 /// **A player never has one of these** — <c>tf_player.cpp:774</c> excludes the whole array from the
 /// player's send table, and their layers arrive as temp entities instead (B282). Everything else
@@ -123,7 +131,9 @@ public readonly record struct SceneAnimationLayer(
     int Order,
     int Sequence,
     float Cycle,
-    float Weight);
+    float Weight,
+    int Element = 0,
+    float PrevCycle = 0f);
 
 /// <summary>
 /// Turns the <c>CTEPlayerAnimEvent</c> temp entities a demo carries into per-player gesture slots.

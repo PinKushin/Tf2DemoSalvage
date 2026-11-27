@@ -31,6 +31,6 @@ public sealed class BoneSetups
     {
         BoneSetup was = For(track);
 
-        _seen[track] = new BoneSetup(at, track.SequenceParityAt(at), track.UnseenResetAt(at, was));
+        _seen[track] = new BoneSetup(at, track.SequenceParityAt(at), track.UnseenResetAt(at, was), track.LayerGuardsAt(at, was));
     }
 }

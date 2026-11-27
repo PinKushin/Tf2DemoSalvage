@@ -19,6 +19,9 @@ public sealed class AnimationLayerStateTests
     private const int EntityIndex = 1;
     private const int Serial = 3;
 
+    /// <summary>Every element's `m_flPrevCycle` in the fixture.</summary>
+    private const float PrevCycle = 0.05f;
+
     [Test]
     public void AnimationLayers_TwoLayersOutOfOrder_ComeBackSortedByOrder()
     {
@@ -30,8 +33,43 @@ public sealed class AnimationLayerStateTests
         IReadOnlyList<SceneAnimationLayer> layers = state.AnimationLayers();
 
         layers.Count.ShouldBe(2);
-        layers[0].ShouldBe(new SceneAnimationLayer(0, 9, 0.5f, 0.75f));
-        layers[1].ShouldBe(new SceneAnimationLayer(1, 7, 0.25f, 1f));
+        layers[0].ShouldBe(new SceneAnimationLayer(0, 9, 0.5f, 0.75f, Element: 1, PrevCycle: 0.05f));
+        layers[1].ShouldBe(new SceneAnimationLayer(1, 7, 0.25f, 1f, Element: 0, PrevCycle: 0.05f));
+    }
+
+    /// <summary>
+    /// **Every element, unused ones included** (B876): the engine keeps one interpolated variable per element
+    /// (`c_baseanimatingoverlay.cpp:103-108`) whatever its order says, so an element at order 15 is still element 0 of the
+    /// vector, with its own prev cycle.
+    /// </summary>
+    [Test]
+    public void AnimationLayerElements_AnUnusedSlot_IsKeptAtItsElement()
+    {
+        EntityState state = Apply(
+            length: 2,
+            (0, Sequence: 7, Cycle: 0.25f, Weight: 1f, Order: 15),
+            (1, Sequence: 9, Cycle: 0.5f, Weight: 0.75f, Order: 2));
+
+        state.AnimationLayerElements().ShouldBe(
+        [
+            new SceneAnimationLayer(15, 7, 0.25f, 1f, Element: 0, PrevCycle: 0.05f),
+            new SceneAnimationLayer(2, 9, 0.5f, 0.75f, Element: 1, PrevCycle: 0.05f),
+        ]);
+    }
+
+    /// <summary>
+    /// **Two elements claiming one order: the lower element is drawn** — `AccumulateLayers` gives the slot to the first
+    /// and rewrites the other's order to `MAX_OVERLAYS` (`c_baseanimatingoverlay.cpp:313-321`).
+    /// </summary>
+    [Test]
+    public void AnimationLayers_TwoElementsSharingAnOrder_KeepsTheLowerElement()
+    {
+        EntityState state = Apply(
+            length: 2,
+            (0, Sequence: 7, Cycle: 0f, Weight: 1f, Order: 1),
+            (1, Sequence: 9, Cycle: 0f, Weight: 1f, Order: 1));
+
+        state.AnimationLayers().ShouldHaveSingleItem().Sequence.ShouldBe(7);
     }
 
     [Test]
@@ -71,6 +109,7 @@ public sealed class AnimationLayerStateTests
             properties.Add(At(flat, "m_flCycle", element, PropertyValue.FromFloat(cycle)));
             properties.Add(At(flat, "m_flWeight", element, PropertyValue.FromFloat(weight)));
             properties.Add(At(flat, "m_nOrder", element, PropertyValue.FromInt(order)));
+            properties.Add(At(flat, "m_flPrevCycle", element, PropertyValue.FromFloat(PrevCycle)));
         }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -108,6 +147,7 @@ public sealed class AnimationLayerStateTests
                     new SendProperty(SendPropType.Float, "m_flCycle", 1, string.Empty, 0f, 1f, 11, 0),
                     new SendProperty(SendPropType.Float, "m_flWeight", 1, string.Empty, 0f, 1f, 11, 0),
                     new SendProperty(SendPropType.Int, "m_nOrder", 1, string.Empty, 0f, 0f, 5, 0),
+                    new SendProperty(SendPropType.Float, "m_flPrevCycle", 1, string.Empty, 0f, 1f, 11, 0),
                 ]),
                 new SendTable("_LPT_m_AnimOverlay_15", NeedsDecoder: true,
                 [

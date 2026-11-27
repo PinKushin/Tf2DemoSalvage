@@ -1595,32 +1595,46 @@ public sealed class InterpolatedHistory
         // Over the pair's own width, `m_nMaxCount` when it was appended; a stored prefix reads zeros after it (B870).
         int width = pair.Newer == AnchorSlot && anchor is { } reset ? reset.Values.Length : WidthOf(pair.Newer);
 
-        // `fabs( dt1 - dt2 ) > 0.0001f`, on integer ticks: the engine's epsilon is there because its
-        // changetimes are seconds, and a tick axis makes the same test exact.
-        //
-        // `Lerp( 1-frac, prev, start )` with `frac = dt1 / dt2`, which places the sample exactly
-        // `dt1` before `start` rather than wherever the packet happened to land. Already evenly spaced, the stored entry
-        // is the one the spline wants.
-        float toward = 1f - ((float)longer / older);
-
         for (int component = 0; component < width; component++)
         {
             float before = component < previous.Length ? previous[component] : 0f;
             float after = component < start.Length ? start[component] : 0f;
 
-            if (longer == older)
-            {
-                into[component] = before;
-                continue;
-            }
-
-            // `Lerp` is `A + (B - A) * flPercent` (`mathlib.h:629-635`); `float.Lerp` rounds differently.
-            into[component] = looping[component]
-                ? ScenePropTrack.LoopingLerp(before, after, toward)
-                : before + ((after - before) * toward);
+            into[component] = Respace(before, after, longer, older, looping[component]);
         }
 
         return true;
+    }
+
+    /// <summary>One component of `TimeFixup2_Hermite`'s respaced third sample (<c>interpolatedvar.h:1379-1405</c>).</summary>
+    /// <param name="before">The third sample's value, `prev`.</param>
+    /// <param name="after">The older of the pair's, `start`.</param>
+    /// <param name="longer">`dt1`, the bracketing interval in ticks.</param>
+    /// <param name="older">`dt2`, the older interval in ticks; positive, as the caller has checked.</param>
+    /// <param name="looping">Whether the component wraps, `m_bLooping[i]`.</param>
+    /// <returns>The value the spline reads as its third sample.</returns>
+    /// <remarks>
+    /// **Shared with the layers' guard** (B876), whose third sample may be one `CheckForLayerChanges` rewrote and so is not
+    /// a stored entry.
+    /// </remarks>
+    internal static float Respace(float before, float after, int longer, int older, bool looping)
+    {
+        // `fabs( dt1 - dt2 ) > 0.0001f`, on integer ticks: the engine's epsilon is there because its
+        // changetimes are seconds, and a tick axis makes the same test exact. Already evenly spaced, the stored entry
+        // is the one the spline wants.
+        if (longer == older)
+        {
+            return before;
+        }
+
+        // `Lerp( 1-frac, prev, start )` with `frac = dt1 / dt2`, which places the sample exactly
+        // `dt1` before `start` rather than wherever the packet happened to land.
+        float toward = 1f - ((float)longer / older);
+
+        // `Lerp` is `A + (B - A) * flPercent` (`mathlib.h:629-635`); `float.Lerp` rounds differently.
+        return looping
+            ? ScenePropTrack.LoopingLerp(before, after, toward)
+            : before + ((after - before) * toward);
     }
 
     /// <summary>When the next entry after a tick arrives, so a sampler can wake for it.</summary>

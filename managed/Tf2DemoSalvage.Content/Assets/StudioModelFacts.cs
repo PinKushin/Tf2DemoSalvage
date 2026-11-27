@@ -58,9 +58,24 @@ public sealed class StudioModelFacts(Func<string, byte[]?> readFile) : IModelFac
         (IReadOnlyList<StudioPoseParameter> pose, _) =
             StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]);
 
-        return new ModelFacts(
-            [.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(LoopingFlags(table, groups)));
+        bool[] looping = LoopingFlags(table, groups);
+
+        // **The root header's controllers alone** (B876): `CStudioHdr::numbonecontrollers` and `pBonecontroller` read the
+        // model's own `studiohdr_t`, not its includes.
+        return new ModelFacts([.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(looping))
+        {
+            BoneControllers =
+            [
+                .. StudioBoneControllers.Read(root).Select(
+                    controller => new ModelBoneController(controller.Type, controller.Start, controller.End, controller.InputField)),
+            ],
+            SequenceLooping = AsWritten(looping),
+        };
     }
+
+    /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>
+    internal static Func<int, bool> AsWritten(bool[] looping) =>
+        sequence => sequence >= 0 && sequence < looping.Length && looping[sequence];
 
     /// <summary>An `$includemodel`'s bytes, or null when it cannot be read — skipped as `PropModels.Find` skips it (B870 review 5).</summary>
     /// <remarks>

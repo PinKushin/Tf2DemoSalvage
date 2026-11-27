@@ -290,7 +290,10 @@ public sealed class PoseCompletenessTests
         // A sentry's aim layer, which is the other source of layers and the one a player never
         // has (B285). Empty is the default, and an entity whose layers were dropped in a rebuild
         // looks exactly like one that sends none — which is most of them.
-        Layers = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f)],
+        Layers = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f, Element: 0, PrevCycle: 0.125f)],
+
+        // The same layer as the overlay element it is (B876): what the track's layer histories latch.
+        LayerElements = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f, Element: 0, PrevCycle: 0.125f)],
 
         // Four inputs, none of them the 0 or 1 an endpoint would produce anyway, so a rebuild that
         // dropped them reads as a bone at rest rather than as a bone bent to its limit (B288).

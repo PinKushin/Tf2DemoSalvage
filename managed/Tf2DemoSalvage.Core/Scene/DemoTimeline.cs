@@ -7816,6 +7816,7 @@ public sealed class DemoTimeline
         // which are the fastest things on screen, were being sampled with 60 ms of jitter that no
         // other entity shared.
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
+        IReadOnlyList<SceneAnimationLayer> layerElements = state.AnimationLayerElements();
 
         track.Add(
             tick,
@@ -7877,7 +7878,10 @@ public sealed class DemoTimeline
                 // belong to everything else that animates — sentries carry two to four, measured
                 // on `z1800.dem`, and teleporters, dispensers, sappers and taunt props carry them
                 // too. `AccumulateLayers` walks them in `m_nOrder` over the main sequence.
-                Layers = state.AnimationLayers(),
+                Layers = SceneAnimationLayers.Accumulated(layerElements),
+
+                // **Every element, which the track's per-element histories latch** (B876).
+                LayerElements = layerElements,
 
                 // **Networked, and read by `CalcBoneAdj` to bend one bone** (B288). Decoded since
                 // the whitelist was written and applied by nothing until now — a sentry's barrel
@@ -8046,7 +8050,7 @@ public sealed class DemoTimeline
         // model's. Stamped with the arrival, which is `Reset()`'s `curtime`.
         if (modelSet && modelFacts?.FactsOf(model!) is { } facts)
         {
-            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops);
+            track.OnNewModel(facts, tick);
         }
         else if (modelSet && modelFacts is not null && !model!.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
         {
