@@ -165,6 +165,15 @@ public sealed class InterpolationSchedule
     /// </remarks>
     public InterpolationSchedule AsOf(double frameStart) => _asOf[IndexAt(frameStart)];
 
+    /// <summary>The whole schedule this one is a prefix of: every <see cref="AsOf"/> instance of one schedule shares it.</summary>
+    /// <remarks>
+    /// **What a settle depends on** (B876 review 4, item 2): a frame's target is <c>AsOf( frame − 1 )</c>'s delay, and a prefix
+    /// answers <see cref="AsOf"/> as the whole schedule does for every frame start it holds. A sampler at a tick asks only
+    /// frames its own frame start had read, so every prefix gives the whole schedule's settle there, and a memo or a trim's
+    /// carry keyed on this serves all of them.
+    /// </remarks>
+    internal InterpolationSchedule Family => _asOf[^1];
+
     /// <summary>The ticks the steps after the first start at, ascending: where <see cref="AsOf"/> changes its answer.</summary>
     internal ReadOnlySpan<int> StepStarts => _from.AsSpan(1);
 

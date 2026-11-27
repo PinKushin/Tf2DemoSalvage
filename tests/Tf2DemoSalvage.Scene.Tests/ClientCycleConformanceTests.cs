@@ -72,15 +72,20 @@ public sealed class ClientCycleConformanceTests
     /// `flInterval * cyclerate * m_flPlaybackRate` per frame (<c>c_baseanimating.cpp:5492-5493</c>), so a prop 0.5 s into
     /// a loop at one cycle a second whose track says 0.3 rate-weighted seconds have played from a seed of 0.1 is at
     /// 0.1 + 0.3 = 0.4, though its rate now is 2. The control has no integral and keeps the closed form: 0.1 + 0.5 × 2 =
-    /// 1.1, truncated to 0.1.
+    /// 1.1, truncated to 0.1. **The integral is measured to a moment and the frame's time extends it** (review 4, item 1):
+    /// measured to 0.4 s, the frame at 0.5 adds 0.1 × 2, so 0.1 + 0.3 + 0.2 = 0.6.
     /// </remarks>
-    [TestCase(0.3d, 0.4f)]
-    [TestCase(null, 0.1f)]
-    public void Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(double? played, float key)
+    [TestCase(0.3d, 0.5d, 0.4f)]
+    [TestCase(0.3d, 0.4d, 0.6f)]
+    [TestCase(null, 0d, 0.1f)]
+    public void Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(double? played, double playedAt, float key)
     {
         SceneProp prop = Prop() with
         {
-            Pose = new ScenePose { X = 100f, Cycle = 0.1f, PlaybackRate = 2f, PlayedSeconds = played },
+            Pose = new ScenePose
+            {
+                X = 100f, Cycle = 0.1f, PlaybackRate = 2f, PlayedSeconds = played, PlayedAtSeconds = playedAt,
+            },
             ClientSideAnimated = true,
         };
 

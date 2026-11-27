@@ -297,7 +297,11 @@ public sealed partial class EntityModelSet
 
             // **A prop's track integrates its rate** (B876 review 3, item 8(b)): `PlayedSeconds` is the rate-weighted clock,
             // so a rate change mid-sequence bends the cycle where the engine's per-frame `addcycle` does (`:5492-5493`).
-            double played = where.PlayedSeconds ?? (elapsed * where.PlaybackRate);
+            // Extended to THIS frame's time (review 4, item 1): the track measures it to a moment fixed until the next update,
+            // so a settled pose served unchanged still plays, as `FrameAdvance` does every frame (`:5134-5146`).
+            double played = where.PlayedSeconds is { } integral
+                ? integral + ((seconds - where.PlayedAtSeconds) * where.PlaybackRate)
+                : elapsed * where.PlaybackRate;
             double advanced = prop.ClientSideAnimated && !still
                 ? Advance(prop, where.Cycle + (played * cyclesPerSecond), seconds, cyclesPerSecond * where.PlaybackRate)
                 : where.Cycle;

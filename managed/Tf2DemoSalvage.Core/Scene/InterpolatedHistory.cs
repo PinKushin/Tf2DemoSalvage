@@ -1234,7 +1234,7 @@ public sealed class InterpolatedHistory
         lock (_memoLock)
         {
             Memos memos = _memos ??= new Memos();
-            (object, int, int, int) key = (schedule, first, count, changed);
+            (object, int, int, int) key = (KeyOf(schedule), first, count, changed);
             (int through, int? settled) = memos.Settles.TryGetValue(key, out (int Through, int? Settled) known)
                 ? known
                 : (changed - 1, null);
@@ -1276,9 +1276,12 @@ public sealed class InterpolatedHistory
     {
         lock (_memoLock)
         {
-            (_memos ??= new Memos()).Settles[(schedule, first, count, changed)] = (through, settled);
+            (_memos ??= new Memos()).Settles[(KeyOf(schedule), first, count, changed)] = (through, settled);
         }
     }
+
+    /// <summary>A settle cursor's schedule key: the whole schedule a prefix belongs to (B876 review 4, item 2).</summary>
+    private static object KeyOf(object schedule) => schedule is InterpolationSchedule stepped ? stepped.Family : schedule;
 
     /// <summary>
     /// The changetime of the oldest entry a client still held after pruning before a threshold (B860).

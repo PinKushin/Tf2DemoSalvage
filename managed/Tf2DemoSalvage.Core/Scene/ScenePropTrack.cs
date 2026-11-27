@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -375,15 +377,26 @@ public readonly record struct ScenePose
 
     /// <summary>
     /// A client-side-animated cycle's clock, rate-weighted: the integral of <c>m_flPlaybackRate</c> from the clock's
-    /// start to the moment drawn, in seconds. Null where the closed form's <c>elapsed × PlaybackRate</c> stands.
+    /// start to <see cref="PlayedAtSeconds"/>, in seconds. Null where the closed form's <c>elapsed × PlaybackRate</c> stands.
     /// </summary>
     /// <remarks>
     /// **`FrameAdvance` adds `flInterval * cyclerate * m_flPlaybackRate` each frame** (<c>c_baseanimating.cpp:5492-5493</c>)
     /// with the rate last received, so a rate change mid-sequence bends the cycle at the update that carried it. The closed
-    /// form multiplied all the elapsed time by the rate now (B876 review 3, item 8(b)). The scene multiplies this by
-    /// <c>cyclerate</c>.
+    /// form multiplied all the elapsed time by the rate now (B876 review 3, item 8(b)). The scene adds
+    /// <c>(seconds − PlayedAtSeconds) × PlaybackRate</c> for the frame drawn and multiplies by <c>cyclerate</c>.
     /// </remarks>
     public double? PlayedSeconds { get; init; }
+
+    /// <summary>
+    /// The moment <see cref="PlayedSeconds"/> is measured to: the later of the clock's start and the last rate change the
+    /// sampled update had read. Constant between two updates, so a settled pose served unchanged still plays.
+    /// </summary>
+    /// <remarks>
+    /// **The frame's time drives the client's cycle, not the sample's** (B876 review 4, item 1): `FrameAdvance` runs every
+    /// frame (`c_baseanimating.cpp:5134-5146`), whether or not the entity is on the interpolation list. Stamping the integral
+    /// at the sampled tick froze a settled client-side prop at its last wake, where a cold seek drew it playing.
+    /// </remarks>
+    public double PlayedAtSeconds { get; init; }
 
     /// <summary>When this entity last JUMPED, so a sequence change there cuts rather than fades.</summary>
     /// <remarks>
@@ -1947,7 +1960,18 @@ public sealed class ScenePropTrack
     private sealed record ClientSideFlip(int Tick, double Seconds)
     {
         /// <summary>The cycle drawn the frame before the flip, once sampled.</summary>
-        public float? Seed { get; set; }
+        /// <remarks>
+        /// **Published through one reference, never a <c>float?</c> field** (B876 review 4, item 9): two readers on two
+        /// threads may sample it at once, and an eight-byte nullable can be read torn. A boxed value is written whole by
+        /// <see cref="Volatile.Write{T}(ref T, T)"/>; two racing samplers compute the same value, so either write stands.
+        /// </remarks>
+        private StrongBox<float>? _seed;
+
+        /// <summary>The seed once sampled, or null.</summary>
+        public StrongBox<float>? Seed => Volatile.Read(ref _seed);
+
+        /// <summary>Publishes the sampled seed.</summary>
+        public void Publish(float seed) => Volatile.Write(ref _seed, new StrongBox<float>(seed));
     }
 
     /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
@@ -1981,10 +2005,16 @@ public sealed class ScenePropTrack
             return seconds;
         }
 
+        (double at, float rate, double played) = _rates[RateIndexAt(seconds)];
+        return played + (rate * (seconds - at));
+    }
+
+    /// <summary>The last rate change at or before <paramref name="seconds"/>; before the first, the first, which extends backwards.</summary>
+    private int RateIndexAt(double seconds)
+    {
         int low = 0;
         int high = _rates.Count - 1;
 
-        // The last change at or before the moment; before the first, the first rate extends backwards.
         while (low < high)
         {
             int middle = (low + high + 1) / 2;
@@ -1999,8 +2029,44 @@ public sealed class ScenePropTrack
             }
         }
 
-        (double at, float rate, double played) = _rates[low];
-        return played + (rate * (seconds - at));
+        return low;
+    }
+
+    /// <summary>
+    /// The client's own cycle for a client-side-animated pose whose state is <paramref name="stated"/>, as the update at
+    /// <paramref name="now"/> left it: the seed, and the rate-weighted clock measured to a moment fixed until the next update.
+    /// </summary>
+    /// <param name="stated">The pose the latest update at or before <paramref name="now"/> stated.</param>
+    /// <param name="now">The whole tick whose updates have been read.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <remarks>
+    /// **One rule for every sampler** (B876 review 4, item 1): `At`, its first-pose answer and `Held` all hand this, so a
+    /// pose served from a wake, a cold seek and a paused frame carry the same clock, and the scene extends it to the frame
+    /// drawn. `PreDataUpdate` saves the client's cycle (`c_baseanimating.cpp:4648`) and `PostDataUpdate` puts it back
+    /// (`:4689-4692`), from 0 at construction (`:746-747`); a flip seeds what was drawn before it and runs from the flip
+    /// (review 3, item 8(a)); a restart stamped since owns the clock.
+    /// </remarks>
+    private ScenePose WithClientClock(ScenePose stated, int now, double interval)
+    {
+        float cycle = 0f;
+        double clock = stated.AnimationStartSeconds;
+
+        if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
+        {
+            cycle = FlipSeed(flip);
+            clock = flip.Seconds;
+        }
+
+        // The rate the update left in force runs from its change, or from the clock where that is later (item 8(b)).
+        double since = clock;
+        double read = now * interval;
+
+        if (_rates.Count > 0 && _rates[RateIndexAt(read)].Seconds is var changed && changed <= read)
+        {
+            since = Math.Max(clock, changed);
+        }
+
+        return stated with { Cycle = cycle, PlayedSeconds = PlayedTo(since) - PlayedTo(clock), PlayedAtSeconds = since };
     }
 
     /// <summary>Records an update that flipped the entity to client-side animation without restarting its cycle.</summary>
@@ -2035,12 +2101,13 @@ public sealed class ScenePropTrack
     {
         if (flip.Seed is { } seed)
         {
-            return seed;
+            return seed.Value;
         }
 
         double before = Math.BitDecrement((double)flip.Tick);
-        flip.Seed = At(before, Interpolation.AsOf(UnannouncedRead(before)), null)?.Cycle ?? 0f;
-        return flip.Seed.Value;
+        float sampled = At(before, Interpolation.AsOf(UnannouncedRead(before)), null)?.Cycle ?? 0f;
+        flip.Publish(sampled);
+        return sampled;
     }
 
     /// <summary>The no-interp parity last seen on the wire — <c>m_ubInterpolationFrame</c>.</summary>
@@ -3506,7 +3573,9 @@ public sealed class ScenePropTrack
         {
             // Nothing had been received yet, so the first stated pose is all a client would have — its cycle the client's
             // own 0 when it animates itself (review 3, item 8).
-            return FactsAt(tick).ClientSideAnimated ? _keyframes.FirstPose with { Cycle = 0f } : _keyframes.FirstPose;
+            return FactsAt(tick).ClientSideAnimated
+                ? WithClientClock(_keyframes.FirstPose, (int)Math.Floor(tick), schedule.IntervalPerTick)
+                : _keyframes.FirstPose;
         }
 
         // **The pair comes from the SIMULATION HISTORY, chosen by changetime** (B382, B377). The history
@@ -3684,24 +3753,17 @@ public sealed class ScenePropTrack
         // own cycle (`c_baseanimating.cpp:4648`) and `PostDataUpdate` puts it back over whatever arrived (`:4689-4692`), from 0
         // at construction (`:746-747`); `FrameAdvance` then advances it from there (`:5476-5546`). So the seed handed to the
         // client's advance is 0, counted from the clock the timeline stamps at creation and at each frame reset.
-        float cycle = 0f;
+        float cycle;
         double? played = from.PlayedSeconds;
+        double playedAt = from.PlayedAtSeconds;
 
         if (FactsAt(tick).ClientSideAnimated)
         {
-            // **A flip keeps the cycle the client held** (item 8(a)): `PreDataUpdate` saves `m_flOldCycle` (`:4648`) and
-            // the flip's `PostDataUpdate` puts it back (`:4689-4692`), so the seed is the cycle drawn the frame before, and
-            // `FrameAdvance` runs on from the flip's `m_flAnimTime` (`:5480`). A restart stamped since owns the clock.
-            double clock = from.AnimationStartSeconds;
-
-            if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
-            {
-                cycle = FlipSeed(flip);
-                clock = flip.Seconds;
-            }
-
-            // **The rate is integrated, not multiplied through** (item 8(b), `:5492-5493`).
-            played = PlayedTo(tick * schedule.IntervalPerTick) - PlayedTo(clock);
+            // **The client's own cycle and clock** (items 8(a), 8(b); review 4, item 1), one rule with `Held`'s.
+            ScenePose clocked = WithClientClock(from, now, schedule.IntervalPerTick);
+            cycle = clocked.Cycle;
+            played = clocked.PlayedSeconds;
+            playedAt = clocked.PlayedAtSeconds;
         }
         else
         {
@@ -3751,6 +3813,7 @@ public sealed class ScenePropTrack
             // sequence itself follows two lines up.
             AnimationStartSeconds = from.AnimationStartSeconds,
             PlayedSeconds = played,
+            PlayedAtSeconds = playedAt,
 
             // A stamp, so it takes the earlier keyframe's like the one above rather than being
             // blended toward the later one — a discontinuity happened at a moment, and half of one
@@ -3954,7 +4017,14 @@ public sealed class ScenePropTrack
         // tick while `Held` changed answer `delay` ticks later. Measured on
         // `PropsAt_SteppedForward...MatchesAFreshTimelineEverywhere`, the door read 0 where a cold
         // timeline read 64 — at tick 158, which is its keyframe at 150 plus the eight-tick delay.
-        return AtKeyframe((int)Math.Floor(tick));
+        // **A client-side-animated cycle is the client's, held or not** (B876 review 4, item 1): `FrameAdvance` runs for
+        // every entity on the client-side animation list (`c_baseanimating.cpp:5134-5146`), so the held pose hands the same
+        // seed and clock `At` does, never the wire's cycle — a pause does not change the cycle drawn.
+        int now = (int)Math.Floor(tick);
+        ScenePose? held = AtKeyframe(now);
+        return held is { } pose && FactsAt(tick).ClientSideAnimated
+            ? WithClientClock(pose, now, Interpolation.IntervalPerTick)
+            : held;
     }
 
     /// <summary>Advances the animation cycle, allowing for both wrapping and sequence changes.</summary>
@@ -4863,7 +4933,8 @@ public sealed class ScenePropTrack
     /// <param name="schedule">The schedule the frames run under.</param>
     private int? EffectiveArm(LiveValue writes, int armed, int now, InterpolationSchedule schedule)
     {
-        if (writes.Carried is { } carried && carried.Arm == armed && ReferenceEquals(schedule, Interpolation))
+        // The carry holds for every prefix of the track's own schedule, which is what `At` samples under (review 4, item 2).
+        if (writes.Carried is { } carried && carried.Arm == armed && ReferenceEquals(schedule.Family, Interpolation.Family))
         {
             if (carried.Effective is { } before)
             {

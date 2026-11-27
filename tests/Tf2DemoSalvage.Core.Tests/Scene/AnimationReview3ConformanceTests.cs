@@ -185,8 +185,10 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
-    /// **A trim under the predicted schedule** (item 5(d), B860): the only schedule other than a track's own is the
-    /// predicted one, which `ScheduleFor` hands a weapon its class predicts, owned by the recorder, with `cl_predict` on —
+    /// **A trim under the predicted schedule** (item 5(d), B860). Not the only other schedule — review 4 (item 2) found every
+    /// step but the last of a multi-step schedule samples under its own `AsOf` instance, tested in
+    /// <see cref="AnimationReview4ConformanceTests.At_AfterATrimUnderAMultiStepSchedule_DrawsWhatTheUntrimmedTrackDraws"/>.
+    /// The predicted one is what `ScheduleFor` hands a weapon its class predicts, owned by the recorder, with `cl_predict` on —
     /// the same three terms `PredictedFor` gives `SetPredictable`, so the weapon's cycle, pose parameters and controllers
     /// are out of the var map (`RemoveBaseAnimatingInterpolatedVars`, <c>c_baseanimating.cpp:898-912</c>) and draw live,
     /// whatever the trim kept. Armed at 500 with unchanged latches 600-609, 0.9 written without a time at 610; predicted
@@ -210,7 +212,7 @@ public sealed class AnimationReview3ConformanceTests
         drawn.ShouldBe([untrimmedDraws, trimmedDraws]);
     }
 
-    private static ScenePropTrack ArmedLongAgo(int lastLatch = 608, bool predicted = false)
+    internal static ScenePropTrack ArmedLongAgo(int lastLatch = 608, bool predicted = false)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
 
@@ -363,7 +365,7 @@ public sealed class AnimationReview3ConformanceTests
         if (flips)
         {
             drawn.Cycle.ShouldBe(Wire(120 - Delay), 1e-4f);
-            drawn.PlayedSeconds!.Value.ShouldBe(5 * Interval, 1e-6);
+            AnimationReview4ConformanceTests.PlayedBy(drawn, 125 * Interval).ShouldBe(5 * Interval, 1e-6);
             Wire(120 - Delay).ShouldNotBe(0f, "the control: the seed is not the constructed 0");
         }
         else
@@ -395,7 +397,7 @@ public sealed class AnimationReview3ConformanceTests
 
         drawn.PlaybackRate.ShouldBe(later, 1e-4f);
         drawn.AnimationStartSeconds.ShouldBe(100 * Interval, 1e-4);
-        drawn.PlayedSeconds!.Value.ShouldBe(playedTicks * Interval, 1e-6);
+        AnimationReview4ConformanceTests.PlayedBy(drawn, 115 * Interval).ShouldBe(playedTicks * Interval, 1e-6);
     }
 
     private static ScenePose Drawn(DemoTimeline timeline, int tick)
