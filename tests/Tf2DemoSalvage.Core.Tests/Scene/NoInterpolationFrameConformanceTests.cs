@@ -96,9 +96,9 @@ public sealed class NoInterpolationFrameConformanceTests
     }
 
     /// <summary>
-    /// **The same for a prop: a toggle on an update `RecordProp` returns early for** (B880 review 4): at 660 a re-entry
-    /// decoded from no held baseline (B896; a full packet until review 7) restates the prop with parity 1 and no origin
-    /// or parent, so no pose is recorded; at 1320 a delta places it with
+    /// **The same for a prop: a toggle on an update `RecordProp` returns early for** (B880 review 4): at 660 a kept
+    /// re-entry (`SyntheticProp`'s restatement, review 8) states parity 1 and model index 0, no model, so no pose is
+    /// recorded; at 1320 a delta places it with
     /// parity 1. The engine's `PreDataUpdate` ran at 660, so 1320's pose is not flagged. A parity kept on the track, past
     /// those returns, compared 1320's 1 against 0's 0.
     /// </summary>
@@ -156,7 +156,7 @@ public sealed class NoInterpolationFrameConformanceTests
 
     /// <summary>
     /// **A flag ends at an update that records no pose** (B880 review 5): toggled at 660 (a pose), restated at 1320 by a
-    /// re-entry with no origin (no pose, asserted; `SyntheticProp`'s restatement) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
+    /// re-entry naming no model (no pose, asserted; `SyntheticProp`'s restatement) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
     /// ended the flag; the keyframe drawn at 1320 is still 660's, which carried it.
     /// </summary>
     [Test]
@@ -174,7 +174,7 @@ public sealed class NoInterpolationFrameConformanceTests
 
     /// <summary>
     /// **And a toggle on an update that records no pose is flagged from it** (B880 review 5): placed at 660 with parity 0,
-    /// restated at 1320 by a re-entry with no origin and parity 1 (`SyntheticProp`'s restatement). The engine's test is 1320's update's: true.
+    /// restated at 1320 by a re-entry naming no model and parity 1 (`SyntheticProp`'s restatement). The engine's test is 1320's update's: true.
     /// </summary>
     [Test]
     public void At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt()
@@ -283,18 +283,19 @@ public sealed class NoInterpolationFrameConformanceTests
     /// <summary>
     /// **A same-serial re-entry keeps a parity its wire and baseline omit** (B880 reviews 6 and 7): `CL_CopyNewEntity`
     /// (installed engine.dll `FUN_180088f40`, PE stamp `0x6AC41507`) keeps the object and decodes the baseline and the wire
-    /// into it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the properties its buffer names. So a held
-    /// baseline without the field keeps the held 1 (no toggle); a baseline stating 1 gives 1 to 1, one stating 0 toggles;
-    /// a baseline this reader does not hold (B896) forgets, so the parity reads 0 and 1 to 0 toggles. A NEW object's
-    /// first sighting never toggles (B346).
+    /// into it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the properties its buffer names. So a baseline
+    /// without the field keeps the held 1 (no toggle); a baseline stating 1 gives 1 to 1, one stating 0 toggles. Review 7
+    /// also forgot on a baseline this reader "did not hold" (B896), reading 1 to 0; through the timeline's own route no
+    /// such re-entry exists (B880 review 8), and the engine forgets on none, so that case is gone. A NEW object's first
+    /// sighting never toggles (B346).
     /// </summary>
     [Test]
-    public void IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue()
+    public void IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBuffersValueOrKeepsTheHeld()
     {
-        IsNoInterpolationFrameAtReEntry(new ParityBaseline(null)).ShouldBeFalse("a held baseline without it: 1 is kept");
+        IsNoInterpolationFrameAtReEntry(new ParityBaseline(null)).ShouldBeFalse("a baseline without it: 1 is kept");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(1)).ShouldBeFalse("the baseline states 1: 1 to 1");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(0)).ShouldBeTrue("the baseline states 0: 1 to 0");
-        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeTrue("no buffer held: forgotten, 1 to 0");
+        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeFalse("no baseline at all: still kept, 1 to 1");
 
         EntityStateTable table = new(EntityBaselines.None);
         // A new object entering with 1, where its zeroed allocation held 0: the engine would toggle (B875), B346 does not.
@@ -360,15 +361,13 @@ public sealed class NoInterpolationFrameConformanceTests
                 null),
             PropertyValue.FromInt(value));
 
-    /// <summary>A held baseline stating only the parity (or nothing, for null), under an entering entity's own properties.</summary>
+    /// <summary>A baseline stating only the parity (or nothing, for null), under an entering entity's own properties.</summary>
     private sealed class ParityBaseline(int? parity) : IEntityBaselines
     {
         public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity) =>
             entity.UpdateType == EntityUpdateType.Enter && entity.Properties.Count == 0 && parity is { } value
                 ? [Parity(value)]
                 : entity.Properties;
-
-        public bool HoldsTheBaselineOf(DecodedEntity entity) => true;
     }
 
     /// <summary>Player 1 in the frame at a tick.</summary>

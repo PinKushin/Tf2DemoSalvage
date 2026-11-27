@@ -172,8 +172,14 @@ public sealed class ReentryPreservesStateTests
     /// field kind B880 reads or B245 measured. Read in the installed engine.dll (x64, PE stamp `0x6AC41507`):
     /// `CL_CopyNewEntity` (`FUN_180088f40`) keeps a same-serial object and decodes the chosen baseline and the wire into
     /// it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the indices its buffer names — no zeroing pass.
-    /// The control is the same re-entry against a baseline this reader does NOT hold (B896): the engine's buffer would
-    /// have restated the field, so the reader forgets it rather than keep a value it cannot vouch for (B245's bonesaw).
+    /// The control is the same `Enter` with a new serial: a new object, zeroed, so the field is unknown. Review 7 forgot
+    /// on a baseline this reader "did not hold" (B896) as well; through the timeline's route every `Enter` has one (B880
+    /// review 8), and the engine forgets on none.
+    ///
+    /// **And `IsNoInterpolationFrame()` follows what is kept** (B880 review 8, the cavecrew reviewer): the old parity is
+    /// copied before the update (`c_baseentity.cpp:2198`), so a kept 2 against a kept 2 is no frame, and a new object's
+    /// first sighting is none either (B346). An `Old` taken from the held value before a forget, against a forgotten
+    /// current, would read a snap.
     /// </summary>
     /// <param name="table">The declaring send table.</param>
     /// <param name="name">The networked field.</param>
@@ -181,20 +187,22 @@ public sealed class ReentryPreservesStateTests
     [TestCase("DT_BaseAnimating", "m_nSequence")]
     [TestCase("DT_BaseCombatWeapon", "m_iState")]
     [TestCase("DT_BaseEntity", "m_ubInterpolationFrame")]
-    public void Apply_AReEntryOmittingAField_KeepsItOnlyWhereTheBaselineIsHeld(string table, string name)
+    public void Apply_AReEntryOmittingAField_KeepsItOnTheSameObject(string table, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        foreach (bool held in new[] { true, false })
+        foreach (int serial in new[] { 91, 92 })
         {
-            EntityStateTable states = new(new FixedBaselines([], held));
+            EntityStateTable states = new(Baselines());
 
             states.Apply(Enter(serial: 91, Property(table, name, 2)));
             states.Apply(Leave(serial: 0));
-            states.Apply(Enter(serial: 91, Property("moveparent", NoParent)));
+            states.Apply(Enter(serial, Property("moveparent", NoParent)));
             states.TryGet(1, out EntityState? state).ShouldBeTrue();
 
-            state.Integer($"{table}.{name}").ShouldBe(held ? 2 : null, $"baseline held: {held}");
+            bool same = serial == 91;
+            state.Integer($"{table}.{name}").ShouldBe(same ? 2 : null, $"serial {serial}");
+            state.IsNoInterpolationFrame().ShouldBeFalse($"serial {serial}: nothing toggled");
         }
     }
 
@@ -265,11 +273,9 @@ public sealed class ReentryPreservesStateTests
                 ? [.. checkpoint.Values]
                 : entity.Properties;
         }
-
-        public bool HoldsTheBaselineOf(DecodedEntity entity) => true;
     }
 
-    private sealed class FixedBaselines(IReadOnlyList<DecodedProperty> baseline, bool held = true) : IEntityBaselines
+    private sealed class FixedBaselines(IReadOnlyList<DecodedProperty> baseline) : IEntityBaselines
     {
         public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity)
         {
@@ -294,7 +300,5 @@ public sealed class ReentryPreservesStateTests
 
             return [.. merged.Values];
         }
-
-        public bool HoldsTheBaselineOf(DecodedEntity entity) => held;
     }
 }

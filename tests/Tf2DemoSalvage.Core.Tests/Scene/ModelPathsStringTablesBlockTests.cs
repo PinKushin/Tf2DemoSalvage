@@ -36,6 +36,33 @@ public sealed class ModelPathsStringTablesBlockTests
         timeline.ModelPaths().ShouldNotContain(Bird);
     }
 
+    /// <summary>
+    /// **A class baseline only the block carries is the buffer the entity decodes from** (B452, B880 review 8): the
+    /// timeline's route (`DemoStringTables.MessagesOf`, `BaselineBuilder.Route`) hands the block's
+    /// <c>instancebaseline</c> to the decoder, as the engine rebuilds every table from it. The prop's wire omits its
+    /// model; the block's baseline states the bird. The control is the same block without the baseline. The
+    /// `reentry-fields` probe skipped this route until review 8 and reported 295 of 363 classes of a real recording
+    /// without a baseline the timeline held all along (B896).
+    /// </summary>
+    [Test]
+    public void ModelPaths_AModelOnlyTheBlocksClassBaselineStates_IncludesIt()
+    {
+        string classId = SyntheticProp.PropClassId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        (string Text, byte[]? Data)[] precache = [(string.Empty, null), (SyntheticProp.ModelPath, null), (Bird, null)];
+        (string Text, byte[]? Data)[] baseline = [(classId, SyntheticProp.Baseline("m_nModelIndex", BlockOnlyIndex))];
+
+        DemoTimeline withBaseline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+            modelIndex: null,
+            Net.DemoStringTablesTests.Block(
+                (Name: ModelPrecache.TableName, Entries: precache),
+                (Name: Core.Schema.BaselineBuilder.TableName, Entries: baseline))));
+        DemoTimeline without = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+            modelIndex: null, Net.DemoStringTablesTests.Block((Name: ModelPrecache.TableName, Entries: precache))));
+
+        without.ModelPaths().ShouldNotContain(Bird, "the control: without the baseline nothing names the bird");
+        withBaseline.ModelPaths().ShouldContain(Bird);
+    }
+
     /// <summary>A block whose <c>modelprecache</c> is the signon's two entries and one more.</summary>
     private static byte[] Block() => Net.DemoStringTablesTests.Block(
         (ModelPrecache.TableName,

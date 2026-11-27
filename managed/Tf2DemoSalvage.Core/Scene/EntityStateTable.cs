@@ -265,14 +265,20 @@ public sealed class EntityStateTable
         // withholds), so 96 of 118 re-entries leave one unstated. So a same-serial re-entry in a delta packet keeps
         // every property; a new object, or a full packet's restatement (recreated, B877), starts empty.
         //
-        // **Except where this reader does not hold the engine's buffer** (`HoldsTheBaselineOf`, B896): the engine always
-        // has one (a missing class baseline is a fatal `Error`), so an omission there says nothing about the engine's
-        // decode, and the default stands in. That is B245's bonesaw: on `tf2-2026-pub-pov-clean` no `instancebaseline`
-        // entry for `CTFBonesaw` reaches this reader, its slot was merged from the wire alone, and every re-entry omitted
-        // `m_iState` — kept, the last-sent ACTIVE drew a medigun and a melee weapon in one hand. Wherever a baseline IS
-        // held (`z1800`, `demostf-cp_gullywash_f9`), every re-entry states `m_iState` (8 of 8, 2 of 2), so the engine's
-        // re-entry most likely restated it from its buffer and TF2 did not draw it stale — *interpolated* from those two
-        // recordings, since this one's buffer is the one not held.
+        // **No exception for a buffer "this reader does not hold"** (B880 review 8; review 7 forgot there, B896). That
+        // premise came from the `reentry-fields` probe walking packets and signons and skipping the `dem_stringtables`
+        // block, which this timeline has read since B452: through the timeline's own route (`DemoStringTables.MessagesOf`,
+        // `BaselineBuilder.Route`) `tf2-2026-pub-pov-clean` holds 107 class baselines, `CTFBonesaw`'s among them, and not
+        // one of its 29,440 `Enter`s finds no buffer. B245's bonesaw re-enters with `m_iState 1` STATED by its baseline
+        // (8317, 10901: carried, not active), so keeping is the engine's answer there as everywhere. The engine itself has
+        // no such branch: a missing class baseline is a fatal `Error` (`FUN_1800696d0`), not a forget.
+        //
+        // **`Interp_RestoreToLastNetworked` needs no step here** (B880 review 8, the cavecrew reviewer): the engine's
+        // `PreDataUpdate` for a kept object (`c_baseentity.cpp:2164-2167`) first puts back the last NETWORKED values of its
+        // interpolated variables, which its per-frame interpolation had overwritten with blended ones. This table never
+        // writes a blended value into an entity — interpolation happens on the timeline's tracks — so what it holds is
+        // already the last networked value, and the copy of the old parity above runs against exactly what the engine's
+        // does. A forget, the only reset, runs after that copy and only for a new object, whose old parity is null.
         //
         // **The paragraphs above are B231 and they were RIGHT about what they measured.** Rebuilding
         // a door from the CLASS baseline does take the gate off its door — `CDynamicProp`'s
@@ -286,7 +292,7 @@ public sealed class EntityStateTable
         {
             properties = _baselines.EffectiveProperties(entity);
 
-            if (state.JustCreated || !_baselines.HoldsTheBaselineOf(entity))
+            if (state.JustCreated)
             {
                 state.Forget();
             }

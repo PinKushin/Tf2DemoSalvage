@@ -34,14 +34,6 @@ public interface IEntityBaselines
     /// every other update type, and whenever its class has no baseline.
     /// </returns>
     public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity);
-
-    /// <summary>Whether this source holds the whole buffer an entering entity is decoded from (B880 review 7).</summary>
-    /// <param name="entity">An entering entity, after <see cref="EffectiveProperties"/> resolved it.</param>
-    /// <returns>
-    /// <c>true</c> when a field <see cref="EffectiveProperties"/> omits is one the engine's buffer omits too, so the
-    /// client object keeps it; <c>false</c> when the engine's buffer is not held here, so an omission says nothing.
-    /// </returns>
-    public bool HoldsTheBaselineOf(DecodedEntity entity);
 }
 
 /// <summary>Baseline sources for callers that have none.</summary>
@@ -66,8 +58,5 @@ public static class EntityBaselines
 
             return entity.Properties;
         }
-
-        /// <summary>No baselines are held, so an entering entity is rebuilt from what it carries.</summary>
-        public bool HoldsTheBaselineOf(DecodedEntity entity) => false;
     }
 }

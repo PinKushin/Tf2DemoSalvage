@@ -13,7 +13,8 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// <remarks>
 /// **These began as tests for a workaround and now test the real thing** (B248, then B250). The fix
 /// for a weapon's carry state (B245) made an `Enter` forget its accumulated properties and rebuild
-/// from whatever baseline applies — which is what `CL_CopyNewEntity` does — and the checkpoint it
+/// from whatever baseline applies — which `CL_CopyNewEntity` does only for a NEW object (B880 review 7: a same-serial
+/// one is kept and decoded into, and B245's bonesaw was a probe missing its baseline, review 8) — and the checkpoint it
 /// then chose was stored as the bare UPDATE. So a checkpoint could know less than the class
 /// baseline, shadow it, and drop everything only the baseline knew.
 ///
@@ -108,36 +109,52 @@ public sealed class CheckpointLayeringTests
     }
 
     /// <summary>
-    /// **Whether this reader holds the buffer an `Enter` decodes from** (B880 review 7, B896): the class baseline when it
-    /// has one; a slot only when that slot was merged from a held buffer. The engine always has a class baseline (a
-    /// missing one is a fatal `Error`, `FUN_1800696d0`), so a slot merged from the wire alone — the class baseline lost
-    /// here — is partial, and a field it omits says nothing. Four cases: no class baseline (the first `Enter`, then a
-    /// re-entry against the slot it stored), and the same with one.
+    /// **A class baseline that arrives by a later string-table update is the buffer of the next `Enter` that uses it**
+    /// (B880 review 8, the cavecrew reviewer): `GetClassBaseline` looks the entry up when the entity is decoded
+    /// (`FUN_1800696d0`, engine.dll x64 PE stamp `0x6AC41507`), so an update replacing it changes every later `Enter`, and
+    /// none before. `BaselineBuilder.Apply` is the route the timeline takes (`BaselineBuilder.Route`).
     /// </summary>
-    /// <param name="classBaseline">Whether the class baseline is held.</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void HoldsTheBaselineOf_AnEnterAndItsSlot_FollowTheClassBaselineItWasMergedFrom(bool classBaseline)
+    [Test]
+    public void EffectiveProperties_AClassBaselineReplacedByAnUpdate_IsTheBufferOfTheNextEnter()
     {
         EntityDecoder decoder = Decoder();
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
 
-        if (classBaseline)
-        {
-            decoder.SetBaseline(
-                ClassId, EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(10))]));
-        }
+        BaselineBuilder.Replace([Entry(EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(10))]))], decoder);
+        DecodedEntity before = Decode(decoder, slot: false, updateBaseline: false, Entity(EntityUpdateType.Enter));
+        decoder.EffectiveProperties(before).Single(property => property.Index == 0).Value.AsInt
+            .ShouldBe(10, "the control: the create's baseline");
 
-        DecodedEntity first = Decode(decoder, slot: false, updateBaseline: true,
-            Entity(EntityUpdateType.Enter, new DecodedProperty(1, flat[1], PropertyValue.FromInt(1587610))));
-        decoder.HoldsTheBaselineOf(first).ShouldBe(classBaseline, "the first Enter decodes from the class baseline");
+        BaselineBuilder.Apply([Entry(EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(3))]))], decoder);
+        DecodedEntity after = Decode(decoder, slot: false, updateBaseline: false, Entity(EntityUpdateType.Enter));
 
-        DecodedEntity returning = Decode(decoder, slot: true, updateBaseline: false, Entity(EntityUpdateType.Enter));
-
-        decoder.EffectiveProperties(returning).ShouldContain(
-            property => property.Index == 1, "the control: the re-entry decoded from the slot the first Enter stored");
-        decoder.HoldsTheBaselineOf(returning).ShouldBe(classBaseline, "the slot is as held as what it was merged from");
+        decoder.EffectiveProperties(after).Single(property => property.Index == 0).Value.AsInt
+            .ShouldBe(3, "the update replaced the class baseline for every later Enter");
     }
+
+    /// <summary>
+    /// **A class baseline that cannot be decoded whole is no buffer at all — the decode throws** (B880 review 8, the
+    /// cavecrew reviewer): `RecvTable_Decode` (`FUN_18018b740`) returns its overflow flag, and a failed decode stops the
+    /// entity, so no partial buffer is ever decoded into an object. Here too: the entry cut after its first byte reaches
+    /// no "partly held" state.
+    /// </summary>
+    [Test]
+    public void Baseline_ATruncatedEntry_ThrowsRatherThanAPartialBuffer()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+        byte[] whole = EntityDecoder.EncodeProperties(
+            [new DecodedProperty(0, flat[0], PropertyValue.FromInt(10)), new DecodedProperty(1, flat[1], PropertyValue.FromInt(1587610))]);
+
+        decoder.SetBaseline(ClassId, whole);
+        decoder.Baseline(ClassId).ShouldNotBeNull().Count.ShouldBe(2, "the control: the whole entry decodes both");
+
+        decoder.SetBaseline(ClassId, whole.AsSpan(0, 1).ToArray());
+        Should.Throw<Exception>(() => decoder.Baseline(ClassId));
+    }
+
+    /// <summary>An <c>instancebaseline</c> entry for <see cref="ClassId"/>, its text the class id.</summary>
+    private static StringTableEntry Entry(byte[] data) => new(0, "0", data);
 
     // **A test was written here claiming a checkpoint must carry values a DELTA changed, and it was
     // wrong about the protocol** — worth recording, because the reasoning behind it is the sort that

@@ -4255,9 +4255,7 @@ public sealed class DemoTimeline
             // happened to pull the next message.
             long readFrom = Stopwatch.GetTimestamp();
 
-            IReadOnlyList<INetMessage> messages = block
-                ? DemoStringTables.AsCreates(command.Payload.Span)
-                : [.. NetMessageReader.Read(command.Payload.Span, state).Messages];
+            IReadOnlyList<INetMessage> messages = DemoStringTables.MessagesOf(command, state)!;
 
             messageTicks += Stopwatch.GetTimestamp() - readFrom;
 
@@ -4278,6 +4276,13 @@ public sealed class DemoTimeline
 
             foreach (INetMessage message in messages)
             {
+                // **A create — and the dem_stringtables block, read as one — is a fresh table**
+                // (`NameTable.Replace`, B452): every create replaces, every update merges.
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 // **Instance baselines, because an entering entity is a delta against its class.**
                 // Applying them changed no count on any file in the corpus, era or modern - but
                 // "it changed nothing measurable here" is not evidence that it never will, and the
@@ -4418,17 +4423,6 @@ public sealed class DemoTimeline
 
                     case UserMessage { Name: SceneUserMessage.PlayerPickupWeapon } pickup:
                         userMessages.Add(new SceneUserMessage(command.Tick, pickup.UserMessageType, pickup.Body) { Name = pickup.Name });
-                        continue;
-
-                    // **A create — and the dem_stringtables block, read as one — is a fresh table**
-                    // (`NameTable.Replace`, B452): every create below replaces, every update merges.
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Replace(create.Entries, decoder);
-                        continue;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
                         continue;
 
                     // The names `m_iTeamIcons` and `m_iTeamOverlays` index (B709): `GetMaterialNameFromIndex`.

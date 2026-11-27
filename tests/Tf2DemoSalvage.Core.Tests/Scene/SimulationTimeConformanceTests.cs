@@ -1,3 +1,5 @@
+using System;
+
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -185,6 +187,62 @@ public sealed class SimulationTimeConformanceTests
         state.SimulatedAtTick.ShouldNotBeNull();
         state.AnimatedAtTick.ShouldBeNull();
     }
+
+    /// <summary>
+    /// **A time the update did not write keeps its decoded value** (B880 review 8): the receive proxy runs only for a
+    /// property its buffer names (`RecvTable_Decode`, engine.dll x64 PE stamp `0x6AC41507`, `FUN_18018b740`), so a delta
+    /// omitting <c>m_flAnimTime</c> leaves the absolute time. Entity 7's base is 1200 at tick 1234 and 1300 at 1400, so a
+    /// re-decode of the retained offset 30 at 1400 gives 1330 — the control that the case can fail.
+    /// </summary>
+    [Test]
+    public void NoteTickEncodedTimes_ADeltaOmittingTheTimeAcrossABaseChange_KeepsTheDecodedTime()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1230 - tickbase) & 0xff));
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        EntityState.NetworkBase(tick: 1400, entityIndex: 7).ShouldNotBe(tickbase, "the control: the base changed");
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1399 - EntityState.NetworkBase(1400, 7)) & 0xff));
+        state.NoteTickEncodedTimes(1400);
+
+        state.AnimatedAtTick.ShouldBe(1230, "not written at 1400, so the time decoded at 1234 stands");
+        state.SimulatedAtTick.ShouldBe(1399, "written at 1400, so decoded against 1400");
+        state.SimulationBaseTick.ShouldBe(1400);
+    }
+
+    /// <summary>
+    /// **A re-entry from a held baseline that omits the time keeps it** (B880 review 8): the same rule through
+    /// <see cref="EntityStateTable"/>, where an entity stated <c>m_flAnimTime</c>, left, and re-entered at a later base
+    /// with a wire and baseline that both omit it. A new object holds none: another serial, and the same serial in a full
+    /// packet, which the engine recreates (B877) — the second is the one `EntityState.Forget` serves.
+    /// </summary>
+    [Test]
+    public void Apply_AReEntryWhoseBuffersOmitTheAnimTime_KeepsTheDecodedTime()
+    {
+        foreach ((int serial, bool full, int? expected) in new[] { (91, false, (int?)1230), (92, false, null), (91, true, null) })
+        {
+            EntityStateTable table = new(EntityBaselines.None) { PacketTick = 1234 };
+            int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+            table.Apply(new DecodedEntity(
+                7, 0, 91, EntityUpdateType.Enter, [Int("DT_AnimTimeMustBeFirst", "m_flAnimTime", (1230 - tickbase) & 0xff)]));
+            table.Apply(new DecodedEntity(7, 0, 0, EntityUpdateType.Leave, []));
+            table.PacketTick = 1400;
+            table.Apply(new DecodedEntity(7, 0, serial, EntityUpdateType.Enter, [Int("DT_BaseEntity", "m_iTeamNum", 2)]), full);
+
+            table.TryGet(7, out EntityState? state).ShouldBeTrue();
+            state.AnimatedAtTick.ShouldBe(expected, $"serial {serial}, full packet {full}");
+        }
+    }
+
+    private static DecodedProperty Int(string table, string name, int value) =>
+        new(name.GetHashCode(StringComparison.Ordinal) & 0xFF,
+            new FlatProperty(new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0), table, null),
+            PropertyValue.FromInt(value));
 
     /// <summary>Encodes as the server does, then decodes as this project must.</summary>
     /// <remarks>

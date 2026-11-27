@@ -154,9 +154,10 @@ public sealed class EntityStateTableTests
         // **What this test used to claim past that point, and no longer does** (B245): that the
         // entity "will come back with a DELTA, not a fresh ENTER", and therefore keeps its health
         // through the return. The first half is wrong — a decompilation of `engine.dll` shows an
-        // entity re-entering the visible set goes through `CL_CopyNewEntity`, which decodes it
-        // against a baseline rather than against what the client holds, and the corpus agrees:
-        // entity 1138 of `tf2-2026-pub-pov-clean` re-ENTERS at ticks 8317 and 10901.
+        // entity re-entering the visible set goes through `CL_CopyNewEntity`, and the corpus agrees:
+        // entity 1138 of `tf2-2026-pub-pov-clean` re-ENTERS at ticks 8317 and 10901. That path keeps
+        // the same-serial object and decodes its baseline INTO it (B880 reviews 7 and 8: a field the
+        // baseline omits keeps its value), so the health survives unless the baseline restates it.
         //
         // The RETURN is therefore a question about baselines, and it is asked where a baseline can
         // be modelled — `ReentryPreservesStateTests`. What belongs here is the leave itself.

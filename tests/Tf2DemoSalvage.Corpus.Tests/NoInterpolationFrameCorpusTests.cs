@@ -236,22 +236,24 @@ public sealed class NoInterpolationFrameCorpusTests
         Dictionary<int, (int Serial, int Parity)> known = [];
         List<int> ticks = [];
 
-        foreach (DemoCommand command in commands.Where(
-            command => command.Type is DemoCommandType.Packet or DemoCommandType.Signon))
+        // The timeline's own route (B880 review 8): the `dem_stringtables` block too, where a recording begun mid-match
+        // carries baselines it carries nowhere else (B452).
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
+            if (DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
+                continue;
+            }
+
+            foreach (INetMessage message in messages)
+            {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Replace(create.Entries, decoder);
-                        break;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
-                        break;
-
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         ticks.Add(command.Tick);
 

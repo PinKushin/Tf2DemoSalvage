@@ -187,17 +187,20 @@ internal static class SyntheticProp
 
     /// <summary>
     /// A server-animated prop whose packets at <paramref name="unplacedFull"/> restate it — a same-serial `Enter` in a delta
-    /// packet — with only its model and no-interp parity (B880 reviews 4 and 7).
+    /// packet — with model index 0 and its no-interp parity (B880 reviews 4, 7 and 8).
     /// </summary>
     /// <param name="unplacedFull">The ticks whose packet is such a restatement.</param>
     /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
     /// <returns>The demo's bytes.</returns>
     /// <remarks>
-    /// **The fixture holds no class baseline**, so the restatement is decoded from a buffer this reader does not hold
-    /// (`EntityStateTable.Apply`'s `Forget`, B896): it leaves the prop with no origin and no parent, and
-    /// `DemoTimeline.RecordProp` returns before recording a pose — an update the engine still runs `PreDataUpdate` for
-    /// (`c_baseentity.cpp:2198`), on the object it kept. Until review 7 this was a FULL packet, whose `Enter` is a new
-    /// object and compares no parity (B877, B346). The parameter keeps its name.
+    /// **The engine keeps the object and the restatement names no model** (B880 review 8): `CL_CopyNewEntity` keeps a
+    /// same-serial object and decodes only what its buffers name (installed engine.dll, PE stamp `0x6AC41507`,
+    /// `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`), so the prop keeps its origin, and model index 0 is no model
+    /// (`ModelPrecache.Path(0)` is null). `DemoTimeline.RecordProp` returns before recording a pose — an update the engine
+    /// still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`). Review 7's version restated the model and relied on this
+    /// reader forgetting the origin from a baseline it did not hold (B896), a forget the engine never makes; until review 7
+    /// it was a FULL packet, whose `Enter` is a new object and compares no parity (B877, B346). The parameter keeps its
+    /// name.
     /// </remarks>
     public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames) =>
         Demo(unplacedFull, new HashSet<int>(), frames);
@@ -315,7 +318,7 @@ internal static class SyntheticProp
             {
                 properties =
                 [
-                    Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)),
+                    Property(flat, "m_nModelIndex", PropertyValue.FromInt(0)),
                     Property(flat, "m_ubInterpolationFrame", PropertyValue.FromInt(noInterp)),
                 ];
             }
@@ -360,7 +363,7 @@ internal static class SyntheticProp
     /// The prop entering once, its model a precache index, with a <c>dem_stringtables</c> block between the schema and
     /// the snapshot — the order a point-of-view recording writes them (B452).
     /// </summary>
-    /// <param name="modelIndex">The prop's <c>m_nModelIndex</c>.</param>
+    /// <param name="modelIndex">The prop's <c>m_nModelIndex</c> on the wire, or <c>null</c> to leave it to a baseline.</param>
     /// <param name="block">The block's payload, or <c>null</c> to write none.</param>
     /// <returns>The demo's bytes.</returns>
     /// <remarks>
@@ -368,7 +371,7 @@ internal static class SyntheticProp
     /// any higher index is one only the block can name — the shape the 2011 viaduct POV had, whose block alone held
     /// <c>modelprecache</c> entry 552 (<c>stringtables-block</c> probe, 2026-10-29).
     /// </remarks>
-    public static byte[] DemoAfterABlock(int modelIndex, byte[]? block)
+    public static byte[] DemoAfterABlock(int? modelIndex, byte[]? block)
     {
         DemoSchema schema = Schema();
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -391,10 +394,14 @@ internal static class SyntheticProp
 
         List<DecodedProperty> properties =
         [
-            Property(flat, "m_nModelIndex", PropertyValue.FromInt(modelIndex)),
             Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(64f, 0f)),
             Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
         ];
+
+        if (modelIndex is { } stated)
+        {
+            properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(stated)));
+        }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
@@ -419,6 +426,18 @@ internal static class SyntheticProp
                 Body: body)));
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>The prop class's <c>instancebaseline</c> entry data, stating one integer property.</summary>
+    /// <param name="name">The property's networked name.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>The entry's user data, encoded as the server writes a baseline.</returns>
+    public static byte[] Baseline(string name, int value)
+    {
+        DemoSchema schema = Schema();
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        return EntityDecoder.EncodeProperties([Property(decoder.FlattenedFor(PropClassId), name, PropertyValue.FromInt(value))]);
     }
 
     private static DecodedProperty Property(

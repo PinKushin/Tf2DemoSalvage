@@ -85,25 +85,27 @@ public sealed class ReentryFieldsProbe : IProbe
         Dictionary<int, int> serials = [];
         Dictionary<string, (int Enters, int NoBaseline, int Incomplete)> kinds = [];
         Dictionary<string, (int Declared, int Omitted, int OmittedByABaseline)> named = [];
-        Dictionary<string, int> omittedByField = new(StringComparer.Ordinal);
+        Dictionary<string, (int Held, int Lacked)> omittedByField = new(StringComparer.Ordinal);
         List<(int Entity, int Tick)> cycleKept = [];
 
-        foreach (DemoCommand command in commands.Where(
-            command => command.Type is DemoCommandType.Packet or DemoCommandType.Signon))
+        // **The timeline's own route** (B880 review 8): the `dem_stringtables` block too, which this probe skipped until
+        // then, and with it every baseline a recording begun mid-match carries only there (B452).
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
+            if (DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
+                continue;
+            }
+
+            foreach (INetMessage message in messages)
+            {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Replace(create.Entries, decoder);
-                        break;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
-                        break;
-
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         foreach (DecodedEntity entity in decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
                         {
@@ -132,8 +134,13 @@ public sealed class ReentryFieldsProbe : IProbe
                             IReadOnlyList<DecodedProperty> merged = decoder.EffectiveProperties(entity);
                             IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(entity.ClassId);
                             HashSet<int> stated = [.. merged.Select(property => property.Index)];
-                            bool noBaseline = ReferenceEquals(merged, entity.Properties);
-                            bool held = decoder.HoldsTheBaselineOf(entity);
+
+                            // One answer to "is there a buffer": the decoder's class baseline, the one the engine falls
+                            // back to and errors without (`GetClassBaseline`, `FUN_1800696d0`). An empty one is a buffer
+                            // that states nothing, not an absent one (`EntityDecoder.Baseline` keeps null and empty
+                            // apart), though the merge returns the wire alone for both.
+                            bool held = decoder.Baseline(entity.ClassId) is not null;
+                            bool noBaseline = !held;
                             bool incomplete = stated.Count < flat.Count;
 
                             (int enters, int none, int partial) = kinds.GetValueOrDefault(kind);
@@ -151,7 +158,8 @@ public sealed class ReentryFieldsProbe : IProbe
 
                                 if (omitted)
                                 {
-                                    omittedByField[field] = omittedByField.GetValueOrDefault(field) + 1;
+                                    (int byHeld, int byLacked) = omittedByField.GetValueOrDefault(field);
+                                    omittedByField[field] = held ? (byHeld + 1, byLacked) : (byHeld, byLacked + 1);
 
                                     if (field == CycleName && held)
                                     {
@@ -209,7 +217,19 @@ public sealed class ReentryFieldsProbe : IProbe
                 == decoder.FlattenedFor(classId).Count ? 1 : 0;
         }
 
-        output.WriteLine($"CONTROL class baselines at the end: {baselines}, stating every flattened property: {complete}");
+        output.WriteLine(
+            $"CONTROL class baselines at the end: {baselines} of {schema.ServerClasses.Count} classes, "
+            + $"stating every flattened property: {complete}");
+
+        // **Classes whose baseline must be there if the route is right** (B452: a POV recording's `CTFPlayer` baseline is
+        // only in the block; B245's bonesaw is class 190 on `tf2-2026-pub-pov-clean`).
+        foreach (ServerClass mustHold in schema.ServerClasses.Where(
+            entry => entry.ClassName is "CTFPlayer" or "CTFBonesaw"))
+        {
+            output.WriteLine(
+                $"CONTROL {mustHold.ClassName} (class {mustHold.Id}): baseline "
+                + (decoder.Baseline(mustHold.Id) is { } held ? $"held, {held.Count} properties" : "ABSENT"));
+        }
 
         foreach ((string kind, (int enters, int none, int partial)) in kinds.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -221,12 +241,15 @@ public sealed class ReentryFieldsProbe : IProbe
             (int declared, int missing, int missingByABaseline) = named.GetValueOrDefault(field);
             output.WriteLine(
                 $"FIELD {field}: declared on {declared} re-entries, stated by neither on {missing}, "
-                + $"{missingByABaseline} of them from a buffer this reader holds (kept)");
+                + $"{missingByABaseline} of them with the class baseline present (kept)");
         }
 
-        foreach ((string field, int count) in omittedByField.OrderByDescending(pair => pair.Value).Take(10))
+        foreach ((string field, (int byHeld, int byLacked)) in omittedByField
+            .OrderByDescending(pair => pair.Value.Held + pair.Value.Lacked).Take(10))
         {
-            output.WriteLine($"TOP {field}: {count} re-entries state it by neither");
+            output.WriteLine(
+                $"TOP {field}: {byHeld + byLacked} re-entries state it by neither, "
+                + $"{byHeld} with the class baseline present, {byLacked} without");
         }
 
         // **What the kept cycle reaches**: the production timeline's pose at each re-entry whose held buffer omitted
@@ -235,6 +258,7 @@ public sealed class ReentryFieldsProbe : IProbe
         // own advance from it (`ScenePropTrack.At` takes the keyframe's cycle for such a track).
         DemoTimeline timeline = DemoTimeline.Build(bytes);
         int posed = 0;
+        int untracked = 0;
         int nonzero = 0;
         int clientSide = 0;
 
@@ -242,6 +266,7 @@ public sealed class ReentryFieldsProbe : IProbe
         {
             if (timeline.TrackFor(entity, tick) is not { } track || track.Held(tick) is not { } pose)
             {
+                untracked++;
                 continue;
             }
 
@@ -250,8 +275,25 @@ public sealed class ReentryFieldsProbe : IProbe
             clientSide += track.ClientSideAnimated ? 1 : 0;
         }
 
+        // **The positive control for "nonzero 0"**: the same read, `Pose.Cycle` of a recorded keyframe, over every track of
+        // the recording. A server-animated prop sends its cycle, so an instrument that can see a cycle at all finds nonzero
+        // ones here; if this is 0 too, the instrument is blind, not the subject. (A track's later `At` is no control: it
+        // does not advance a client-side cycle, which the scene does.)
+        int keyframes = 0;
+        int keyframesNonzero = 0;
+
+        foreach (ScenePropTrack track in timeline.Props)
+        {
+            foreach ((_, ScenePose pose) in track.Keyframes)
+            {
+                keyframes++;
+                keyframesNonzero += pose.Cycle != 0f ? 1 : 0;
+            }
+        }
+
         output.WriteLine(
-            $"DRAWN re-entries keeping m_flCycle: {cycleKept.Count}, with a track pose {posed}, its cycle nonzero {nonzero}, "
-            + $"client-side animated {clientSide}");
+            $"DRAWN re-entries keeping m_flCycle: {cycleKept.Count}, with a track pose {posed}, without one {untracked}, "
+            + $"its cycle nonzero {nonzero}, client-side animated {clientSide}");
+        output.WriteLine($"CONTROL keyframes over every track: {keyframes}, cycle nonzero {keyframesNonzero}");
     }
 }
