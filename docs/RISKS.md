@@ -47709,7 +47709,8 @@ checked out in another worktree). Each *read* from the cited lines unless marked
   each history counted (`ResetCount`) against the resets read off the entries — review 12's derived both sides from one
   reading — and "late, pruning" is exact: the list replayed frame by frame with the replay's own prune step (`PruneOnce`)
   and the production `Listed`, per variable; review 12's count ignored earlier prunes, an upper bound. gcor and lcor
-  figures: `docs/verification/README.md`.
+  figures: `docs/verification/README.md` — gcor whole (10 pruning of 1,795 late pairs), lcor a seven-match sample and
+  the first 23 of 146 demos; **the rest of lcor not re-run** (about four more hours of a shared slot).
 - Small: the unmemoized public `PrunedFloor`, read only by tests, deleted (D180); `_frameTargets`' remark says what makes
   a kept value whole. *Not verified by looking.*
 

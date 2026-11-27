@@ -170,9 +170,12 @@ probe now replays every frame of every history with the replay's own prune step 
   by demo, simulation | animation pruning: 0 | 0, 11,761 | 2,009, 23,310 | 1,050, 0 | 0, 0 | 0, 41,935 | 3,371,
   24,561 | 428 (in the order listed). Three of the seven prune none. The per-append replay's case stays common in other
   recordings, and matters only inside a delay rise, which none has.
-- **lcor, whole**: not re-run with the exact count at this commit. At the sample's rate (179 MB in 726 s) its 1,941 MB
-  of demos take about 2.2 h (*arithmetic*); a first whole run under the exclusive lock was stopped after 22 CPU-minutes
-  so as not to hold the desktop that long, and a `-Shared` run was queued behind other agents' runs.
+- **lcor, whole: partial, the first 23 of 146 in name order** (2011-12-28 `cp_quay_a3` through 2016-02-16
+  `cp_sunshine_rc9`; 31 min under `-Shared`, one probe process per demo, CPU load 64% at the start, other agents' runs
+  beside it): every one constant at 8 ticks; controls agree on all 46 history sets (546,747 resets). **750,861 late pairs on
+  677,045 ticks, 263,292 pruning** (35%). Stopped there: the remaining 123 are the larger modern matches, at about three
+  demos per 10 min another four hours or more of a shared slot (*arithmetic* from the rate observed). The rest of lcor is
+  not re-measured with the exact count; review 12's 1,295,071 over all of lcor stands only as an upper bound.
 
 ---
 
