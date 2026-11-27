@@ -15,6 +15,16 @@ namespace Tf2DemoSalvage.Core.Tests;
 ///
 /// **The control is the same entity at 21687**, where the WIRE states 2 (probe trace): the instrument reads an active,
 /// drawn weapon when there is one.
+///
+/// **What this pins is the ROUTE, not the keep rule** (B880 review 9, all four reviewers): at 8317 and 10901 the buffer
+/// STATES `m_iState`, so a keeping and a forgetting reader agree, and only a reader that lost the block's baseline
+/// (B896's premise) or decoded the wire alone fails here — the second is the sabotage that reddened it. The keep rule —
+/// a field neither buffer states keeps the object's earlier, different value — is held by the synthetic cases, where the
+/// value is the test's own: `ReentryPreservesStateTests.Apply_AReEntryOmittingAField_KeepsItOnTheSameObject` and the
+/// time twins in `SimulationTimeConformanceTests`. A real-bytes case for it was not found: on this specimen every
+/// re-entry's kept fields (`m_PredictableID`, `m_bIsPlayerSimulated`, `m_flCycle`, `m_flAnimTime`, `m_nActiveWpnClip`)
+/// either hold the value forgetting gives — the cycle, 0 on all 10,740, *measured* (review 8) — or, *interpolated* and not
+/// checked field by field, reach no `ScenePose` field; `m_flAnimTime` reaches only the latch clock.
 /// </remarks>
 public sealed class ReentryWeaponStateCorpusTests
 {

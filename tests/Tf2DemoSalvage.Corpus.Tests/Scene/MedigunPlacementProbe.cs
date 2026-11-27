@@ -370,28 +370,23 @@ public sealed class MedigunPlacementProbe
             table.SetClassName(serverClass.Id, serverClass.ClassName);
         }
 
-        foreach (DemoCommand command in commands
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet))
+        // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Apply(create.Entries, decoder);
-                        continue;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
-                        continue;
-
                     case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
                         foreach (DecodedEntity entity in
                             decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
                         {
-                            table.Apply(entity);
+                            table.Apply(entity, inFullPacket: !snapshot.IsDelta);
                         }
 
                         continue;

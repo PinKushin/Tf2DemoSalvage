@@ -34,6 +34,14 @@ public interface IEntityBaselines
     /// every other update type, and whenever its class has no baseline.
     /// </returns>
     public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity);
+
+    /// <summary>Whether an <c>Enter</c> finds no buffer to decode from where the engine requires one.</summary>
+    /// <param name="entity">The entity as a snapshot described it.</param>
+    /// <returns>True only for an <c>Enter</c> of a recording that carries an <c>instancebaseline</c> table, with neither a
+    /// per-entity slot nor a class baseline for it; false for a source that knows no baselines at all.</returns>
+    /// <remarks>`CL_CopyNewEntity` ends in a fatal <c>Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )</c> there
+    /// (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`, B880 review 9).</remarks>
+    public bool LacksBuffer(DecodedEntity entity) => false;
 }
 
 /// <summary>Baseline sources for callers that have none.</summary>

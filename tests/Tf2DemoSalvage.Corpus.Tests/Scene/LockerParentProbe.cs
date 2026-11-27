@@ -112,30 +112,18 @@ public sealed class LockerParentProbe
         int carriedParent = 0;
         int snapshots = 0;
 
-        foreach (DemoCommand command in commands
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet))
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
                 // **The instance baselines, without which the walk below measures nothing.** A
                 // first pass omitted these and then reported `BASELINE CDynamicProp moveparent
                 // ABSENT` — which was a fact about an empty decoder, not about the demo, and it
-                // very nearly closed off the right answer. `DemoTimeline` applies them at
-                // `DemoTimeline.cs:1086`, so a probe that does not is decoding a different demo.
-                switch (message)
+                // very nearly closed off the right answer. The timeline's own route, the
+                // `dem_stringtables` block included (B452, B880 review 9).
+                if (BaselineBuilder.Route(message, state, decoder))
                 {
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Apply(create.Entries, decoder);
-                        continue;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
-                        continue;
-
-                    default:
-                        break;
+                    continue;
                 }
 
                 if (message is not PacketEntitiesMessage snapshot || snapshot.LengthBits <= 0)
@@ -293,11 +281,9 @@ public sealed class LockerParentProbe
 
         NetDecodeState tableState = new() { NetworkProtocol = (ushort)header.NetworkProtocol };
 
-        foreach (DemoCommand command in commands
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet))
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, tableState).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, tableState) ?? [])
             {
                 IReadOnlyList<StringTableEntry>? entries = message switch
                 {

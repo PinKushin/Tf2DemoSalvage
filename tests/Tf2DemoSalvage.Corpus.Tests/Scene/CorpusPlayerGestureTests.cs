@@ -584,7 +584,8 @@ public sealed class CorpusPlayerGestureTests
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
-            if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
+            // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+            if (DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
                 continue;
             }
@@ -597,21 +598,17 @@ public sealed class CorpusPlayerGestureTests
 
             bool snapshot = false;
 
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in messages)
             {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
                     case ServerInfoMessage info when info.IntervalPerTick > 0f:
                         interval = info.IntervalPerTick;
-                        break;
-
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } created:
-                        BaselineBuilder.Apply(created.Entries, decoder);
-                        break;
-
-                    case UpdateStringTableMessage updated
-                        when state.StringTableName(updated.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(updated.Entries, decoder);
                         break;
 
                     case NetTickMessage netTick:

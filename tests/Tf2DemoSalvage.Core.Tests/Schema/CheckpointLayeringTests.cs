@@ -133,13 +133,15 @@ public sealed class CheckpointLayeringTests
     }
 
     /// <summary>
-    /// **A class baseline that cannot be decoded whole is no buffer at all — the decode throws** (B880 review 8, the
-    /// cavecrew reviewer): `RecvTable_Decode` (`FUN_18018b740`) returns its overflow flag, and a failed decode stops the
-    /// entity, so no partial buffer is ever decoded into an object. Here too: the entry cut after its first byte reaches
-    /// no "partly held" state.
+    /// **A class baseline cut short decodes as far as it goes, as the engine's does** (B880 review 9; review 8's "the
+    /// decode throws" read `RecvTable_Decode`'s return without reading its caller). `CL_CopyNewEntity` (engine.dll x64,
+    /// PE stamp `0x6AC41507`, `FUN_180088f40`) ignores what `RecvTable_Decode` (`FUN_18018b740`) returns for the baseline
+    /// and decodes the wire after it; inside, the flag and the index's six bits are one seven-bit read, and a value read
+    /// past the end is `bf_read`'s 0 (`bitbuf.h:766-773`). Cut after its first byte, the entry's eight bits hold the flag,
+    /// property 0's index and one bit of its value: property 0 at 0, and nothing after it.
     /// </summary>
     [Test]
-    public void Baseline_ATruncatedEntry_ThrowsRatherThanAPartialBuffer()
+    public void Baseline_ATruncatedEntry_DecodesWhatItHoldsAndZeroesTheCutRead()
     {
         EntityDecoder decoder = Decoder();
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
@@ -150,7 +152,11 @@ public sealed class CheckpointLayeringTests
         decoder.Baseline(ClassId).ShouldNotBeNull().Count.ShouldBe(2, "the control: the whole entry decodes both");
 
         decoder.SetBaseline(ClassId, whole.AsSpan(0, 1).ToArray());
-        Should.Throw<Exception>(() => decoder.Baseline(ClassId));
+        IReadOnlyList<DecodedProperty> cut = decoder.Baseline(ClassId).ShouldNotBeNull();
+
+        cut.Count.ShouldBe(1);
+        cut[0].Index.ShouldBe(0);
+        cut[0].Value.AsInt.ShouldBe(0, "the read that ran past the end is bf_read's 0, not the 10 the whole entry held");
     }
 
     /// <summary>An <c>instancebaseline</c> entry for <see cref="ClassId"/>, its text the class id.</summary>

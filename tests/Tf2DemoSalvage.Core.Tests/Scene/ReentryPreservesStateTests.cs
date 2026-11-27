@@ -206,6 +206,85 @@ public sealed class ReentryPreservesStateTests
         }
     }
 
+    /// <summary>
+    /// **An entity a full packet omits is destroyed, so its next same-serial `Enter` is a NEW object** (B880 review 9,
+    /// B877 half 1): the engine destroys every client entity on an uncompressed update and recreates what it lists
+    /// (`iclientnetworkable.h:99-101`), and a full packet carries no removal list. Entity 1 states a field, entity 2 is
+    /// listed, then a full packet lists entity 2 alone and entity 1 re-enters by delta with its old serial: the field is
+    /// unknown, its old parity null. The control is the same sequence with entity 1 restated in the full packet — the
+    /// recreated object then holds what the restatement stated, and the delta re-entry keeps it.
+    /// </summary>
+    [Test]
+    public void WithFullPacketReleases_AnEntityTheFullPacketOmits_ReEntersAsANewObject()
+    {
+        foreach (bool listed in new[] { false, true })
+        {
+            EntityStateTable states = new(Baselines());
+            DecodedEntity other = new(2, ClassId, 7, EntityUpdateType.Enter, []);
+
+            foreach (DecodedEntity entity in states.WithFullPacketReleases(
+                [Enter(serial: 91, Property("DT_BaseEntity", "m_ubInterpolationFrame", 2), Property("m_iTeamNum", 3)), other],
+                isDelta: false))
+            {
+                states.Apply(entity, inFullPacket: true);
+            }
+
+            DecodedEntity restated = Enter(serial: 91, Property("DT_BaseEntity", "m_ubInterpolationFrame", 2), Property("m_iTeamNum", 3));
+            IReadOnlyList<DecodedEntity> full = states.WithFullPacketReleases(listed ? [restated, other] : [other], isDelta: false);
+
+            full.Count.ShouldBe(2, listed ? "the control: both listed, nothing released" : "entity 1 released, entity 2 restated");
+            full[0].UpdateType.ShouldBe(listed ? EntityUpdateType.Enter : EntityUpdateType.Delete);
+
+            foreach (DecodedEntity entity in full)
+            {
+                states.Apply(entity, inFullPacket: true);
+            }
+
+            states.TryGet(1, out _).ShouldBe(listed, listed ? "restated, so held" : "released, so gone");
+            states.Apply(Enter(serial: 91), inFullPacket: false);
+            states.TryGet(1, out EntityState? state).ShouldBeTrue();
+
+            state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(listed ? 3 : null, listed ? "the control: kept" : "a new object holds none");
+            state.JustCreated.ShouldBe(!listed);
+            state.OldNoInterpolationParity.ShouldBe(listed ? 2 : null);
+        }
+    }
+
+    /// <summary>A delta packet is applied as listed: nothing released (B880 review 9).</summary>
+    [Test]
+    public void WithFullPacketReleases_ADeltaPacket_IsTheListItself()
+    {
+        EntityStateTable states = new(Baselines());
+        states.Apply(Enter(serial: 91));
+        IReadOnlyList<DecodedEntity> listed = [new DecodedEntity(2, ClassId, 7, EntityUpdateType.Enter, [])];
+
+        states.WithFullPacketReleases(listed, isDelta: true).ShouldBeSameAs(listed);
+    }
+
+    /// <summary>
+    /// **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
+    /// (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`) ends in a fatal `Error` when `GetClassBaseline` fails. The
+    /// viewer refuses the entity and counts it; the control is the same `Enter` once its class baseline exists.
+    /// </summary>
+    [Test]
+    public void Apply_AnEnterWithNoBuffer_IsRefusedAndCounted()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3)));
+
+        states.TryGet(1, out _).ShouldBeFalse("refused: nothing created from the wire alone");
+        states.EntersRefused.ShouldBe(1);
+
+        source.Holds = true;
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3)));
+
+        states.TryGet(1, out EntityState? state).ShouldBeTrue("the control: with a buffer it enters");
+        state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(3);
+        states.EntersRefused.ShouldBe(1);
+    }
+
     private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>
         new(1, ClassId, serial, EntityUpdateType.Enter, properties);
 
@@ -272,6 +351,26 @@ public sealed class ReentryPreservesStateTests
             return entity.UpdateType == EntityUpdateType.Enter
                 ? [.. checkpoint.Values]
                 : entity.Properties;
+        }
+    }
+
+    /// <summary>A source whose recording carries the baseline table but no entry for the class until told.</summary>
+    private sealed class LackingBaselines : IEntityBaselines
+    {
+        public bool Holds { get; set; }
+
+        public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+
+            return entity.Properties;
+        }
+
+        public bool LacksBuffer(DecodedEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+
+            return entity.UpdateType == EntityUpdateType.Enter && !Holds;
         }
     }
 

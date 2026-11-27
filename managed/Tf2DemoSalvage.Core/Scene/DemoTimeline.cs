@@ -4655,8 +4655,12 @@ public sealed class DemoTimeline
 
                 long entityFrom = Stopwatch.GetTimestamp();
 
-                foreach (DecodedEntity entity in
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
+                // The demo clock a changed tick-encoded time is placed on, once, at its write (B880 review 9).
+                entities.DemoTick = command.Tick;
+
+                // A full packet releases every entity it omits first, as the engine destroys all (B880 review 9, B877).
+                foreach (DecodedEntity entity in entities.WithFullPacketReleases(
+                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
                 {
                     entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
                     dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
@@ -7724,7 +7728,11 @@ public sealed class DemoTimeline
         // **The size of a divergence, counted where the two numbers are both in hand** (B273). The
         // engine stamps an interpolation history entry with the entity's simulation time and this
         // project stamps a keyframe with the packet; the difference is what this bucket holds.
-        if (state.SimulatedAtTick is { } simulated)
+        //
+        // **Only a time THIS update wrote is a reading** (B880 review 9, Haiku). Since review 8 a time the update omits is
+        // kept as decoded (the engine's), and its distance from a later packet's tick is how long ago it was written —
+        // growing without bound, it piled into the ±8 clamp's end buckets and the histogram stopped measuring a lag.
+        if (state.SimulationTimeWritten && state.SimulatedAtTick is { } simulated)
         {
             int lag = Math.Clamp(state.SimulationBaseTick - simulated, -LagZero, LagZero);
 
@@ -7744,12 +7752,12 @@ public sealed class DemoTimeline
                 counts[lag + LagZero]++;
             }
         }
-        else
+        else if (state.SimulatedAtTick is null)
         {
             simulationLag[LagUnknownBucket]++;
         }
 
-        if (state.AnimatedAtTick is { } animated)
+        if (state.AnimationTimeWritten && state.AnimatedAtTick is { } animated)
         {
             animationLag[Math.Clamp(state.SimulationBaseTick - animated, -LagZero, LagZero)
                 + LagZero]++;
@@ -7758,12 +7766,12 @@ public sealed class DemoTimeline
             // keeps a separate interpolation history per variable and stamps each with its own
             // clock; this project keeps ONE keyframe per entity per packet. If the two clocks agree
             // whenever both are sent, that single keyframe is faithful and no split is needed.
-            if (state.SimulatedAtTick is { } alsoSimulated)
+            if (state.SimulationTimeWritten && state.SimulatedAtTick is { } alsoSimulated)
             {
                 clockGap[Math.Clamp(alsoSimulated - animated, -LagZero, LagZero) + LagZero]++;
             }
         }
-        else
+        else if (state.AnimatedAtTick is null)
         {
             animationLag[LagUnknownBucket]++;
         }
@@ -7982,9 +7990,10 @@ public sealed class DemoTimeline
                 // than deleted because it respawns, so this is a property of the moment.
                 Hidden = !state.IsDrawn,
             },
-            appliedAt: state.SimulatedAtTick is { } simulatedAt
-                ? tick - (state.SimulationBaseTick - simulatedAt)
-                : tick,
+            // **The time's stamp, placed once at the write that changed it** (B880 review 9): a kept time keeps its place
+            // on the playback clock, as the engine's `GetLastChangeTime` returns the kept `m_flSimulationTime`
+            // (`c_baseentity.cpp:5964-5987`). Null — a new object's zeroed time — is `curtime`, the packet's tick (`:5983`).
+            appliedAt: state.SimulationStampTick ?? tick,
 
             // **The engine's other latch clock** (B274). `GetLastChangeTime` returns
             // `GetAnimTime()` for the cycle and the pose parameters where it returns
@@ -7995,9 +8004,19 @@ public sealed class DemoTimeline
             // Falls back to the packet tick for an entity that sends none, which is every player:
             // TF2's use client-side animation and `SendProxy_AnimTime` asserts they encode no
             // animation time at all.
-            animationAppliedAt: state.AnimatedAtTick is { } animatedAt
-                ? tick - (state.SimulationBaseTick - animatedAt)
-                : tick);
+            //
+            // **A client-side-animated entity's anim time is the CLIENT's** (B880 review 9, the cavecrew reviewer):
+            // `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame at `GetAnimTime()` and `FrameAdvance`
+            // then sets `m_flAnimTime = curtime` (`c_baseanimating.cpp:5134-5146`, `:5525`), so its clock is the frame's,
+            // not a networked one this entity may still hold — the packet tick here, as before; its per-frame latch is
+            // B876's. A server-animated entity's is the networked time: its stamp, and the zeroed 0 of a new object that
+            // was never sent one, which `GetLastChangeTime` returns as it is and never latches unchanged (`:2570`).
+            animationAppliedAt: track.ClientSideAnimated ? tick : state.AnimationStampTick ?? tick,
+
+            // **The latch compares the TIME, not its stamp** (B880 review 9): `m_flSimulationTime != m_flOldSimulationTime`
+            // (`c_baseentity.cpp:2573`), null standing for the zeroed 0.
+            simulationTime: state.SimulatedAtTick,
+            animationTime: track.ClientSideAnimated ? tick : state.AnimatedAtTick);
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the

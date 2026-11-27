@@ -1137,6 +1137,9 @@ public sealed class ScenePropTrack
 
     private int? _lastAnimationTime;
 
+    /// <summary>Whether an update has set the two times above — the track's first latches both, as it always has.</summary>
+    private bool _timesSeen;
+
     /// <summary>
     /// For each keyframe, the last tick the demo restated that same pose.
     /// </summary>
@@ -2140,6 +2143,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     public InterpolatedHistory Simulation => _simulation;
 
+    /// <summary>The cycle history, for a diagnostic that counts animation latches (B880 review 9).</summary>
+    public InterpolatedHistory Animation => _animation;
+
     /// <summary>The moments the demo stated, in order, with nothing added.</summary>
     /// <remarks>
     /// **What the recording said, as opposed to what gets drawn.** Anything reasoning about the
@@ -2286,8 +2292,26 @@ public sealed class ScenePropTrack
     /// <c>GetSimulationTime()</c> for origin and angles, <c>GetAnimTime()</c> for the cycle and the
     /// pose parameters (<c>c_baseentity.cpp:2806</c>). A server sets them at different moments, so
     /// an entity can move without re-stamping its animation and animate without moving.
+    ///
+    /// The stamps stand for the times here, which is right for a caller whose stamp moves exactly when its time does.
     /// </remarks>
-    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt)
+    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt) =>
+        Add(tick, pose, appliedAt, animationAppliedAt, appliedAt, animationAppliedAt);
+
+    /// <summary>Records a pose with each clock's stamp AND the time the engine's changed-test compares.</summary>
+    /// <param name="tick">When the demo stated it — the packet's own tick.</param>
+    /// <param name="pose">The pose.</param>
+    /// <param name="appliedAt">Where the simulation time sits on the demo's axis: a latch's history stamp.</param>
+    /// <param name="animationAppliedAt">Where the animation time sits on the same axis.</param>
+    /// <param name="simulationTime">The simulation time itself, or null for the zeroed 0 of a new object.</param>
+    /// <param name="animationTime">The animation time itself, or null for the zeroed 0.</param>
+    /// <remarks>
+    /// **The changed-test reads the time, the history the stamp** (B880 review 9, Fable L2, Sonnet M1):
+    /// <c>simTimeChanged = m_flSimulationTime != m_flOldSimulationTime</c> and
+    /// <c>animTimeChanged = m_flAnimTime != m_flOldAnimTime</c> (<c>c_baseentity.cpp:2570-2573</c>) compare the decoded
+    /// values; a stamp derived from them can coincide for two different times, or differ for one.
+    /// </remarks>
+    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime)
     {
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
@@ -2348,7 +2372,7 @@ public sealed class ScenePropTrack
             DiffersFrom(before.Z, received.Z) || DiffersFrom(before.Pitch, received.Pitch) ||
             DiffersFrom(before.Yaw, received.Yaw) || DiffersFrom(before.Roll, received.Roll);
 
-        if (movedOrTurned || _lastSimulationTime != appliedAt)
+        if (movedOrTurned || !_timesSeen || _lastSimulationTime != simulationTime)
         {
             // `AddToHead` is unconditional — an identical value still gets an entry, and those identical
             // entries are what give a restated pose a third spline sample equal to its second.
@@ -2364,7 +2388,7 @@ public sealed class ScenePropTrack
             _simulation.Add(appliedAt, tick, values);
         }
 
-        if (_lastAnimationTime != animationAppliedAt)
+        if (!_timesSeen || _lastAnimationTime != animationTime)
         {
             // **The sequence rides beside the cycle, and it is this project's rather than Valve's.** The
             // engine's cycle history is floats alone because it CLEARS the history when a sequence starts
@@ -2385,8 +2409,9 @@ public sealed class ScenePropTrack
         }
 
         _lastReceived = received;
-        _lastSimulationTime = appliedAt;
-        _lastAnimationTime = animationAppliedAt;
+        _lastSimulationTime = simulationTime;
+        _lastAnimationTime = animationTime;
+        _timesSeen = true;
 
         // Against the pose the caller last GAVE, not the stored one: a stored keyframe may share a value-equal list
         // from an earlier keyframe (D217), and this test has always compared lists by reference.

@@ -295,7 +295,11 @@ public sealed class NoInterpolationFrameConformanceTests
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(null)).ShouldBeFalse("a baseline without it: 1 is kept");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(1)).ShouldBeFalse("the baseline states 1: 1 to 1");
         IsNoInterpolationFrameAtReEntry(new ParityBaseline(0)).ShouldBeTrue("the baseline states 0: 1 to 0");
-        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeFalse("no baseline at all: still kept, 1 to 1");
+        // **A source with no baselines at all is a fixture's, unreachable on a recording** (B880 review 9, D180): a real
+        // one carries the `instancebaseline` table, and an `Enter` finding no buffer there is refused, as `CL_CopyNewEntity`
+        // errors (`EntityStateTable.Apply`, `IEntityBaselines.LacksBuffer`). Kept as the table's behaviour for a reader with
+        // no schema, which keeps what it holds.
+        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeFalse("no baseline source (a fixture): kept, 1 to 1");
 
         EntityStateTable table = new(EntityBaselines.None);
         // A new object entering with 1, where its zeroed allocation held 0: the engine would toggle (B875), B346 does not.

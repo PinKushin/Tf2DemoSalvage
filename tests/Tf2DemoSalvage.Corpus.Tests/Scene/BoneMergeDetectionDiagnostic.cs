@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Probe;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -319,31 +320,8 @@ public sealed class BoneMergeDetectionDiagnostic
             return table;
         }
 
-        int snapshots = 0;
-
-        foreach (DemoCommand command in commands
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet))
-        {
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state)
-                .Messages)
-            {
-                if (message is not PacketEntitiesMessage snapshot || snapshot.LengthBits <= 0)
-                {
-                    continue;
-                }
-
-                foreach (DecodedEntity entity in
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
-                {
-                    table.Apply(entity);
-                }
-
-                if (++snapshots >= packetLimit)
-                {
-                    return table;
-                }
-            }
-        }
+        // The timeline's route, baselines and the `dem_stringtables` block included (B880 review 9: this loaded none).
+        EntityWalk.Apply(commands, state, decoder, table, packetLimit);
 
         return table;
     }

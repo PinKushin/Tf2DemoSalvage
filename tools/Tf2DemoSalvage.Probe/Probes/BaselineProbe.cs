@@ -126,19 +126,20 @@ public sealed class BaselineProbe : IProbe
             }
         }
 
-        foreach (DemoCommand command in commands.Where(
-            command => command.Type is DemoCommandType.Packet or DemoCommandType.Signon))
+        // **The timeline's route** (B880 review 9): the `dem_stringtables` block as creates (B452), and a create REPLACES
+        // where this probe used to merge it — `BaselineBuilder.Route` is what the timeline calls.
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
+                BaselineBuilder.Route(message, state, decoder);
+
                 switch (message)
                 {
                     case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
                         creates++;
                         entriesOffered += create.Entries.Count;
                         Record(create.Entries);
-                        BaselineBuilder.Apply(create.Entries, decoder);
                         break;
 
                     case UpdateStringTableMessage update
@@ -147,7 +148,6 @@ public sealed class BaselineProbe : IProbe
                         updatesTotal++;
                         entriesOffered += update.Entries.Count;
                         Record(update.Entries);
-                        BaselineBuilder.Apply(update.Entries, decoder);
                         break;
 
                     case UpdateStringTableMessage:

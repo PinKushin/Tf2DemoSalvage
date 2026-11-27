@@ -428,6 +428,85 @@ internal static class SyntheticProp
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
+    /// <summary>
+    /// The prop, still, over several packets that each carry their server tick, stating <c>m_flSimulationTime</c> only
+    /// where a frame gives it (B880 review 9).
+    /// </summary>
+    /// <param name="frames">Demo tick, the server's <c>net_Tick</c>, and the absolute simulation tick to encode — or null
+    /// for a packet whose update omits it.</param>
+    /// <returns>The demo's bytes.</returns>
+    /// <remarks>
+    /// The first is a full packet's <c>Enter</c> with the model and origin; the rest are deltas carrying the effects word
+    /// and, where given, the time — encoded as <c>SendProxy_SimulationTime</c> does against the frame's server tick
+    /// (<c>baseentity.cpp:132-146</c>). The demo clock and the server's are the caller's to make drift.
+    /// </remarks>
+    public static byte[] DemoWithSimulationTimes(params (int Tick, int ServerTick, int? Simulated)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        DemoSchema schema = Schema();
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PropClassId);
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                0,
+                ServerInfo(),
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, ModelPath], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < frames.Length; index++)
+        {
+            (int tick, int serverTick, int? simulated) = frames[index];
+            bool full = index == 0;
+
+            List<DecodedProperty> properties = [Property(flat, "m_fEffects", PropertyValue.FromInt(Effects))];
+
+            if (full)
+            {
+                properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)));
+                properties.Add(Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(64f, 0f)));
+                properties.Add(Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)));
+            }
+
+            if (simulated is { } time)
+            {
+                int tickbase = EntityState.NetworkBase(serverTick, PropEntityIndex);
+                properties.Add(Property(
+                    flat, "m_flSimulationTime", PropertyValue.FromInt(time >= tickbase ? (time - tickbase) & 0xff : 0)));
+            }
+
+            properties.Sort((left, right) => left.Index.CompareTo(right.Index));
+
+            byte[] body = decoder.EncodeEntities(
+                [new DecodedEntity(
+                    PropEntityIndex, PropClassId, SerialNumber: 3, full ? EntityUpdateType.Enter : EntityUpdateType.Delta, properties)],
+                [],
+                isDelta: !full,
+                0,
+                out int bits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new NetTickMessage(serverTick, 0, 0),
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : frames[index - 1].Tick,
+                    BaselineIndex: false,
+                    UpdatedEntries: 1,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
     /// <summary>The prop class's <c>instancebaseline</c> entry data, stating one integer property.</summary>
     /// <param name="name">The property's networked name.</param>
     /// <param name="value">Its value.</param>
@@ -524,6 +603,10 @@ internal static class SyntheticProp
                     SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
                 new SendProperty(
                     SendPropType.DataTable, "animtime", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
+                // `SendPropInt( SENDINFO(m_flSimulationTime), SIMULATION_TIME_WINDOW_BITS, SPROP_UNSIGNED|…)`
+                // (`baseentity.cpp:265`), eight bits of offset from the network base (B880 review 9).
+                new SendProperty(
+                    SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
             ]),
             // **The minigun's wind-up state** (B347), four bits unsigned as the engine sends it
             // (`tf_weapon_minigun.cpp:51`). On this fixture's one prop class because the question is

@@ -45,6 +45,9 @@ public sealed class ReentryFieldsProbe : IProbe
     /// <summary>The cycle's networked name (`DT_ServerAnimationData`).</summary>
     private const string CycleName = "m_flCycle";
 
+    /// <summary>The two tick-encoded times, on the tables production reads them from.</summary>
+    private static readonly string[] TimeFields = ["m_flSimulationTime", "m_flAnimTime"];
+
     /// <inheritdoc/>
     public string Name => "reentry-fields";
 
@@ -71,8 +74,13 @@ public sealed class ReentryFieldsProbe : IProbe
             return;
         }
 
-        int traced = arguments.Count > 2 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : -1;
-        string tracedField = arguments.Count > 2 ? arguments[2] : string.Empty;
+        // **The control for "0 without a buffer"** (B880 review 9, Haiku, the cavecrew reviewer): `--skip-block` leaves the
+        // `dem_stringtables` block unrouted, which loses every baseline only it carries (B452) — the count must go nonzero,
+        // or the instrument cannot see a missing buffer.
+        bool skipBlock = arguments.Contains("--skip-block", StringComparer.Ordinal);
+        List<string> positional = [.. arguments.Where(argument => argument != "--skip-block")];
+        int traced = positional.Count > 2 ? int.Parse(positional[1], CultureInfo.InvariantCulture) : -1;
+        string tracedField = positional.Count > 2 ? positional[2] : string.Empty;
 
         byte[] bytes = File.ReadAllBytes(path);
         ushort protocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol;
@@ -87,12 +95,15 @@ public sealed class ReentryFieldsProbe : IProbe
         Dictionary<string, (int Declared, int Omitted, int OmittedByABaseline)> named = [];
         Dictionary<string, (int Held, int Lacked)> omittedByField = new(StringComparer.Ordinal);
         List<(int Entity, int Tick)> cycleKept = [];
+        int releasedByFullPackets = 0;
+        Dictionary<string, (int Declaring, int Omitting)> newTimes = new(StringComparer.Ordinal);
 
         // **The timeline's own route** (B880 review 8): the `dem_stringtables` block too, which this probe skipped until
         // then, and with it every baseline a recording begun mid-match carries only there (B452).
         foreach (DemoCommand command in commands)
         {
-            if (DemoStringTables.MessagesOf(command, state) is not { } messages)
+            if ((skipBlock && command.Type == DemoCommandType.StringTables) ||
+                DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
                 continue;
             }
@@ -107,7 +118,22 @@ public sealed class ReentryFieldsProbe : IProbe
                 switch (message)
                 {
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
-                        foreach (DecodedEntity entity in decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
+                        IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+
+                        // A full packet releases every entity it omits, as production does (B880 review 9, B877): its
+                        // next same-serial `Enter` is a new object, not a re-entry.
+                        if (!snapshot.IsDelta)
+                        {
+                            HashSet<int> listed = [.. decoded.Select(entity => entity.EntityIndex)];
+
+                            foreach (int released in serials.Keys.Where(index => !listed.Contains(index)).ToList())
+                            {
+                                serials.Remove(released);
+                                releasedByFullPackets++;
+                            }
+                        }
+
+                        foreach (DecodedEntity entity in decoded)
                         {
                             if (entity.UpdateType == EntityUpdateType.Delete)
                             {
@@ -135,16 +161,39 @@ public sealed class ReentryFieldsProbe : IProbe
                             IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(entity.ClassId);
                             HashSet<int> stated = [.. merged.Select(property => property.Index)];
 
-                            // One answer to "is there a buffer": the decoder's class baseline, the one the engine falls
-                            // back to and errors without (`GetClassBaseline`, `FUN_1800696d0`). An empty one is a buffer
-                            // that states nothing, not an absent one (`EntityDecoder.Baseline` keeps null and empty
-                            // apart), though the merge returns the wire alone for both.
-                            bool held = decoder.Baseline(entity.ClassId) is not null;
+                            // One answer to "is there a buffer", production's (B880 review 9, Haiku): the per-entity slot
+                            // the snapshot named for this class, else the class baseline — `EntityDecoder.LacksBuffer`,
+                            // which `EntityStateTable.Apply` refuses on as `CL_CopyNewEntity` errors (`FUN_1800696d0`).
+                            // An empty baseline is a buffer that states nothing, not an absent one.
+                            bool held = !decoder.LacksBuffer(entity);
                             bool noBaseline = !held;
                             bool incomplete = stated.Count < flat.Count;
 
                             (int enters, int none, int partial) = kinds.GetValueOrDefault(kind);
                             kinds[kind] = (enters + 1, none + (noBaseline ? 1 : 0), partial + (incomplete ? 1 : 0));
+
+                            // **A new object's times** (B880 review 9, Haiku): `operator new` zeroes it
+                            // (`c_baseentity.cpp:3835-3842`), so a time its buffers omit is 0 — per field, of the new
+                            // objects whose class declares it, how many state it (the control) and how many omit it.
+                            if (kind != "re-entry")
+                            {
+                                foreach (string timeField in TimeFields)
+                                {
+                                    int at = -1;
+
+                                    for (int index = 0; index < flat.Count && at < 0; index++)
+                                    {
+                                        at = flat[index].Property.Name == timeField
+                                            && flat[index].OwnerTable is "DT_BaseEntity" or "DT_AnimTimeMustBeFirst" ? index : -1;
+                                    }
+
+                                    if (at >= 0)
+                                    {
+                                        (int declaring, int omitting) = newTimes.GetValueOrDefault(timeField);
+                                        newTimes[timeField] = (declaring + 1, omitting + (stated.Contains(at) ? 0 : 1));
+                                    }
+                                }
+                            }
 
                             if (kind != "re-entry")
                             {
@@ -200,7 +249,13 @@ public sealed class ReentryFieldsProbe : IProbe
             }
         }
 
-        output.WriteLine(Path.GetFileName(path));
+        output.WriteLine(Path.GetFileName(path) + (skipBlock ? " (CONTROL: dem_stringtables block NOT routed)" : string.Empty));
+        output.WriteLine($"RELEASED by full packets: {releasedByFullPackets}");
+
+        foreach ((string field, (int declaring, int omitting)) in newTimes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            output.WriteLine($"NEW-OBJECT {field}: declared by {declaring}, stated by {declaring - omitting}, omitted (held 0) by {omitting}");
+        }
 
         int baselines = 0;
         int complete = 0;

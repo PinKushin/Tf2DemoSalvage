@@ -1091,24 +1091,66 @@ public sealed partial class EntityState
     /// this packet's tick instead moved it by up to 127 ticks whenever the packet crossed a network base. A forgotten
     /// entity (a new object) holds no time.
     /// </remarks>
-    public void NoteTickEncodedTimes(int tick)
+    public void NoteTickEncodedTimes(int tick) => NoteTickEncodedTimes(tick, demoTick: tick);
+
+    /// <summary>Converts this packet's tick-encoded times, and places a CHANGED one on the demo's axis.</summary>
+    /// <param name="tick">The server tick of the packet carrying the values (<c>net_Tick</c>).</param>
+    /// <param name="demoTick">The demo's tick for the same packet, which the playback clock counts.</param>
+    /// <remarks>
+    /// <see cref="NoteTickEncodedTimes(int)"/>'s decode, plus **the stamp, placed once, at the write that changed the
+    /// time** (B880 review 9, Fable L2, Sonnet M1). The engine's latch compares <c>m_flSimulationTime</c> with
+    /// <c>m_flOldSimulationTime</c> (<c>c_baseentity.cpp:2570-2590</c>) and stamps the history with the time itself
+    /// (<c>GetLastChangeTime</c>, <c>:5964</c>); this project's playback clock is the demo's, so a time is carried onto it
+    /// as <c>demoTick - (tick - time)</c>. Recomputed on every packet, that moved whenever the demo's clock and the server's
+    /// drifted — a POV packet is stamped on arrival (finding 106) — and a kept time looked changed. So the stamp moves
+    /// only when the decoded time does: an unwritten time, and a write restating the same time, keep it.
+    /// </remarks>
+    public void NoteTickEncodedTimes(int tick, int demoTick)
     {
-        if (_simulationTimeWritten)
+        SimulationTimeWritten = _simulationTimeWritten;
+        AnimationTimeWritten = _animTimeWritten;
+
+        if (_simulationTimeWritten &&
+            TickFromOffset(Integer(SimulationTimeKey), tick) is { } simulated &&
+            (simulated != SimulatedAtTick || SimulationStampTick is null))
         {
-            SimulatedAtTick = TickFromOffset(Integer(SimulationTimeKey), tick);
+            SimulatedAtTick = simulated;
+            SimulationStampTick = demoTick - (tick - simulated);
         }
 
-        // The newest update's server tick, written or not: what a kept time's distance is measured from when the timeline
-        // places it on the playback clock (`appliedAt`, `animationAppliedAt`).
+        // Every update's server tick, written or not, as `gpGlobals->tickcount` is every packet's: the base a written time
+        // is decoded against, and what the B273 lag of a WRITTEN time is measured from.
         SimulationBaseTick = tick;
 
-        if (_animTimeWritten)
+        if (_animTimeWritten &&
+            TickFromOffset(Integer(AnimTimeKey), tick) is { } animated &&
+            (animated != AnimatedAtTick || AnimationStampTick is null))
         {
-            AnimatedAtTick = TickFromOffset(Integer(AnimTimeKey), tick);
+            AnimatedAtTick = animated;
+            AnimationStampTick = demoTick - (tick - animated);
         }
 
         _simulationTimeWritten = _animTimeWritten = false;
     }
+
+    /// <summary>Whether the update just applied wrote <c>m_flSimulationTime</c>.</summary>
+    /// <remarks>What the B273 lag histogram counts: a lag is a WRITTEN time's distance from its packet. A kept time's
+    /// distance from a later packet grows without bound and only measured how long ago it was written (B880 review 9).</remarks>
+    public bool SimulationTimeWritten { get; private set; }
+
+    /// <summary>Whether the update just applied wrote <c>m_flAnimTime</c>.</summary>
+    public bool AnimationTimeWritten { get; private set; }
+
+    /// <summary><see cref="SimulatedAtTick"/> on the demo's axis, placed at the write that changed it, or null.</summary>
+    /// <remarks>Null exactly when <see cref="SimulatedAtTick"/> is: a new object's <c>m_flSimulationTime</c> is the
+    /// zeroed 0 (<c>c_baseentity.cpp:3835-3842</c>), for which <c>GetLastChangeTime</c> answers <c>curtime</c>
+    /// (<c>:5980-5983</c>) — the caller's packet tick.</remarks>
+    public int? SimulationStampTick { get; private set; }
+
+    /// <summary><see cref="AnimatedAtTick"/> on the demo's axis, placed at the write that changed it, or null.</summary>
+    /// <remarks>Null exactly when <see cref="AnimatedAtTick"/> is: the zeroed 0, which <c>GetLastChangeTime</c> returns as
+    /// it is (<c>:5974-5977</c>, no fallback) — and an unchanged 0 never latches (<c>:2570</c>).</remarks>
+    public int? AnimationStampTick { get; private set; }
 
     /// <summary>The flat key the simulation time arrives under.</summary>
     private const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
@@ -1166,10 +1208,10 @@ public sealed partial class EntityState
 
     /// <summary>The server tick of the newest data update, which a decoded time's distance is measured from.</summary>
     /// <remarks>
-    /// **Every update's, not only one that wrote a time** (B880 review 8): a time the update did not write is kept as it
-    /// was decoded, and its distance from THIS tick is how far behind the packet it now is — what `appliedAt` and
-    /// `animationAppliedAt` subtract. Until review 8 every update re-decoded the retained offset, so the two always
-    /// matched; they need not now.
+    /// **Every update's, not only one that wrote a time** (B880 review 8). Since review 9 nothing places a kept time on
+    /// the playback clock against it — the stamps (<see cref="SimulationStampTick"/>) are placed at the write — so it
+    /// serves the decode and the B273 lag of a time written by this update
+    /// (<see cref="SimulationTimeWritten"/>).
     ///
     /// **Kept beside the answer rather than recomputed by whoever wants the difference** (B243).
     /// The lag between an entity's simulation and the packet carrying it is only meaningful against
@@ -3224,6 +3266,7 @@ public sealed partial class EntityState
         _properties.Clear();
         _econ[0] = _econ[1] = null;
         SimulatedAtTick = AnimatedAtTick = null;
+        SimulationStampTick = AnimationStampTick = null;
     }
 
     /// <summary>When a key was last written, as a monotonic counter.</summary>

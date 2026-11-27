@@ -117,6 +117,49 @@ public sealed class EntityStateTable
     /// </remarks>
     public int PacketTick { get; set; }
 
+    /// <summary>The demo's tick for the packet being applied, or null to place times on the server's axis.</summary>
+    /// <remarks>Where a CHANGED tick-encoded time is placed on the playback clock, once, at its write
+    /// (<see cref="EntityState.NoteTickEncodedTimes(int, int)"/>, B880 review 9). Null is for a reader with no demo
+    /// clock, whose stamps are then server ticks.</remarks>
+    public int? DemoTick { get; set; }
+
+    /// <summary><c>Enter</c>s refused for finding no buffer to decode from (<see cref="IEntityBaselines.LacksBuffer"/>).</summary>
+    public int EntersRefused { get; private set; }
+
+    /// <summary>A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits.</summary>
+    /// <param name="decoded">What the snapshot listed, in wire order.</param>
+    /// <param name="isDelta">Whether the snapshot was a delta.</param>
+    /// <returns><paramref name="decoded"/> itself for a delta; otherwise a <see cref="EntityUpdateType.Delete"/> per held
+    /// entity the packet does not list, ascending, then <paramref name="decoded"/>.</returns>
+    /// <remarks>
+    /// **A full packet destroys every client entity and recreates what it lists** (B880 review 9, B877 half 1):
+    /// <c>IClientNetworkable::SetDestroyedOnRecreateEntities</c> (<c>iclientnetworkable.h:99-101</c>), and a full packet
+    /// carries no removal list (<c>EntityDecoder.Decode</c> reads removals only on a delta), so an entity it omits is
+    /// gone without being named. Kept, it was a REUSED object: the next same-serial <c>Enter</c> in a delta packet kept
+    /// its properties (B880's re-entry rule) where the engine's object is new — zeroed, its parity null. Released as a
+    /// delete through the same path, so the table, the dormancy record and the tracks end it as they end any delete.
+    /// Before the listed entities, as the engine destroys all before it recreates any.
+    /// </remarks>
+    /// <exception cref="System.ArgumentNullException"><paramref name="decoded"/> is null.</exception>
+    public IReadOnlyList<DecodedEntity> WithFullPacketReleases(IReadOnlyList<DecodedEntity> decoded, bool isDelta)
+    {
+        System.ArgumentNullException.ThrowIfNull(decoded);
+
+        if (isDelta)
+        {
+            return decoded;
+        }
+
+        HashSet<int> listed = [.. decoded.Select(entity => entity.EntityIndex)];
+        List<DecodedEntity> applied = [.. _entities.Values
+            .Where(held => !listed.Contains(held.EntityIndex))
+            .OrderBy(held => held.EntityIndex)
+            .Select(held => new DecodedEntity(held.EntityIndex, held.ClassId, held.SerialNumber, EntityUpdateType.Delete, []))];
+
+        applied.AddRange(decoded);
+        return applied;
+    }
+
     /// <summary>Applies one snapshot's view of an entity.</summary>
     /// <param name="entity">The entity as a snapshot described it.</param>
     /// <exception cref="System.ArgumentNullException"><paramref name="entity"/> is null.</exception>
@@ -133,6 +176,23 @@ public sealed class EntityStateTable
     public void Apply(DecodedEntity entity, bool inFullPacket)
     {
         System.ArgumentNullException.ThrowIfNull(entity);
+
+        // **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
+        // ends in a fatal `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` (engine.dll x64 PE stamp
+        // `0x6AC41507`, `FUN_180088f40`) and plays nothing more. Decode must be total here (decode-must-be-total), so the
+        // viewer refuses the ENTITY, not the recording: nothing is created or kept from it, it is counted, and the loss is
+        // logged — never decoded from the wire alone, which no engine ever drew. Measured 0 on every recording read
+        // (review 8: 0 of 29,440 on `tf2-2026-pub-pov-clean`, 0 of 9,723 on `z1800`).
+        if (_baselines.LacksBuffer(entity))
+        {
+            EntersRefused++;
+            Tf2DemoSalvage.Core.Diagnostics.DecodeLog.Lost(
+                "entities",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"CL_CopyNewEntity: GetClassBaseline({entity.ClassId}) failed; entity {entity.EntityIndex} refused at server tick {PacketTick}."));
+            return;
+        }
 
         if (entity.UpdateType == EntityUpdateType.Delete)
         {
@@ -321,7 +381,7 @@ public sealed class EntityStateTable
         // **After the loop and before anything can read it**, which is where the engine's receive
         // proxy sits. A tick-encoded offset that survives into the next packet is a number about
         // the wrong base, and this is the only moment the right one is in hand.
-        state.NoteTickEncodedTimes(PacketTick);
+        state.NoteTickEncodedTimes(PacketTick, DemoTick ?? PacketTick);
     }
 
     /// <summary>Looks up an entity's accumulated state.</summary>

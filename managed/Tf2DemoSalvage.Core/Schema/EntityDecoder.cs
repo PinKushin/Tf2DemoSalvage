@@ -783,7 +783,14 @@ public sealed class EntityDecoder : IEntityBaselines
 
         // A one-bit continuation flag before each property, rather than a count. The list ends
         // when the flag is clear.
-        while (reader.ReadBit())
+        //
+        // **Read as `bf_read` reads it, for a buffer the engine decodes unchecked** (B880 review 9): `RecvTable_Decode`
+        // (engine.dll x64 PE stamp `0x6AC41507`, `FUN_18018b740`) reads the flag and the index's six bits as one seven-bit
+        // read, and with fewer than seven bits left it ends the list — overflowing if the flag was set. Equivalent for a
+        // whole list (a set flag always has an index behind it), so it applies to that mode alone, where the stream is cut.
+        const int FlagAndShortIndexBits = 7;
+
+        while (!(reader.ZeroPastEnd && reader.BitsRemaining < FlagAndShortIndexBits) && reader.ReadBit())
         {
             // Stryker disable all : a mutant that removes this statement removes the declaration
             // of 'indexPayloadBits' along with it, so its use below no longer names anything
@@ -986,6 +993,27 @@ public sealed class EntityDecoder : IEntityBaselines
     {
         _rawBaselines.Clear();
         _decodedBaselines.Clear();
+        _baselineTableCreated = true;
+    }
+
+    /// <summary>Whether the recording has created its <c>instancebaseline</c> table — every real one does.</summary>
+    private bool _baselineTableCreated;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The engine's buffer choice, as <see cref="EffectiveProperties"/> makes it: the per-entity slot the snapshot named
+    /// for this class, else the class baseline — and with neither, `GetClassBaseline` fails and `CL_CopyNewEntity` ends
+    /// in a fatal <c>Error</c> (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`, `FUN_1800696d0`; B880 review 9).
+    /// A decoder whose recording never created the table (a fixture) is not asked: no recording the engine plays lacks it.
+    /// </remarks>
+    public bool LacksBuffer(DecodedEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        return entity.UpdateType == EntityUpdateType.Enter
+            && _baselineTableCreated
+            && !(_snapshotBaselines.TryGetValue(entity.EntityIndex, out EntityBaselineSlots.Stored slot) && slot.ClassId == entity.ClassId)
+            && !_rawBaselines.ContainsKey(entity.ClassId);
     }
 
     /// <summary>A class's baseline properties, or <c>null</c> if it has none.</summary>
@@ -1010,7 +1038,13 @@ public sealed class EntityDecoder : IEntityBaselines
 
         // A baseline is encoded exactly like an entity delta, so the ordinary property loop
         // reads it - no separate codec, which is the whole reason this was cheap to add.
-        BitReader reader = new(raw);
+        //
+        // **A cut entry decodes as far as it goes, as the engine's does** (B880 review 9). `CL_CopyNewEntity` (engine.dll
+        // x64 PE stamp `0x6AC41507`, `FUN_180088f40`) decodes the baseline with `RecvTable_Decode` (`FUN_18018b740`) and
+        // ignores its result, then decodes the wire: every property read before the end stands, a read past the end is
+        // `bf_read`'s 0 (`bitbuf.h:766-773`), and the list ends there. No error, no abandoned entity — so not a throw that
+        // ends `DemoTimeline.Build` either (decode-must-be-total).
+        BitReader reader = new(raw, zeroPastEnd: true);
         IReadOnlyList<DecodedProperty> decoded = ReadProperties(ref reader, classId);
         _decodedBaselines[classId] = decoded;
         return decoded;
