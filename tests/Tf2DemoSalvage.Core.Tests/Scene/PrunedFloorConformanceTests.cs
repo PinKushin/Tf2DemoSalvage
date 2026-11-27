@@ -361,6 +361,59 @@ public sealed class PrunedFloorConformanceTests
     }
 
     /// <summary>
+    /// Updates at ticks 0-10, 20 and 30 under <see cref="AnchoredRiseConformanceTests.TwoRises"/> (8 ticks through 50, 34
+    /// from 51). <paramref name="changing"/> picks the variable that changes at 0-10 (value = tick) and holds at 20 and 30,
+    /// while the one beside it changes at 20 and 30 only: X and yaw for the origin, yaw and X for the angles, each at
+    /// simulation time = tick; for the cycle, tick/100 at animation time = tick, then 0.10 at 20 and 30, the origin still.
+    /// </summary>
+    private static ScenePropTrack SettledBeforeTheRise(string changing)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = AnchoredRiseConformanceTests.TwoRises(18),
+        };
+
+        foreach (int tick in (int[])[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30])
+        {
+            float early = tick > 10 ? 10 : tick;
+            float late = tick > 10 ? tick : 0;
+            ScenePose pose = changing switch
+            {
+                "origin" => new ScenePose { X = early, Yaw = late },
+                "angles" => new ScenePose { X = late, Yaw = early },
+                _ => new ScenePose { Cycle = early / 100f },
+            };
+
+            bool simulated = changing != "cycle";
+            track.Add(tick, pose, appliedAt: simulated ? tick : 0, animationAppliedAt: simulated ? 0 : tick);
+        }
+
+        return track;
+    }
+
+    /// <summary>
+    /// **A variable that settled before the rise is held, and a held variable does not keep the entity listed** (B891
+    /// review 12, Fable's fixtures): `CheckCLInterpChanged` only sets each variable's amount (<c>c_baseentity.cpp:6443-6465</c>)
+    /// and `Interp_Interpolate` skips one whose `m_bNeedsToInterpolate` its settle frame cleared (<c>:879-887</c>); a latch
+    /// re-arms only the variables it changed (<c>:2828-2829</c>). By hand, origin case: X last changes at 10, so frame 18
+    /// (target 10, past the head) settles it; the latches at 20 and 30 change only yaw. Yaw settles at frame 38. At 51 (delay
+    /// 34, target 17) neither is interpolated, the cycle and pose parameters (one entry at 0 each) settled long before:
+    /// `bNoMoreChanges`, not changing. Asking the origin's history at its held changetime 10 instead finds the pair 10, 20
+    /// with 20 not the head (30), no `pNoMoreChanges` (<c>interpolatedvar.h:865</c>): changing. The angles case is the
+    /// mirror; the cycle's changes at 10 with its animation time advancing at 20 and 30 on the same value.
+    /// </summary>
+    /// <param name="changing">Which held variable the fixture is built around.</param>
+    [TestCase("origin")]
+    [TestCase("angles")]
+    [TestCase("cycle")]
+    public void Motion_AVariableSettledBeforeTheRiseWithLaterLatchesLeavingIt_IsHeldAndSettled(string changing)
+    {
+        ScenePropTrack track = SettledBeforeTheRise(changing);
+
+        track.Motion(51, blend: true, ScheduleAt(track, 51), null).Changing.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// **The angles and the pose parameters floor as the cycle does** (B891 review 11, item 5): the no-reset fixture with
     /// the yaw tick and the simulation time t − 20, the origin still, and one pose parameter tick/100 — so each is its own
     /// engine variable with the cycle's changetimes. From 76 each answers the entry stamped 35: yaw 55, pose 0.55. The
