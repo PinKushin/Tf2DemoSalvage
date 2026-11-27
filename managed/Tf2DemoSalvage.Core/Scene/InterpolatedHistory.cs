@@ -806,33 +806,55 @@ public sealed class InterpolatedHistory
         // whole generation answers each tick as a copy built through it does (`PrunedFloorMemoTests`). Any tick that needs a
         // copy lies in that generation: an entry after the seed arrived after the reset, so a later generation began after it
         // and is refused above. Kept, the copy's own replay memo carries from one sample to the next.
+        Memos read;
+
         lock (_memoLock)
         {
-            Memos memos = _memos ??= new Memos();
+            read = _memos ??= new Memos();
 
-            if (memos.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) known) &&
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) known) &&
                 anchor.Values.Span.SequenceEqual(known.Values))
             {
                 return known.Copy;
             }
+        }
 
-            InterpolatedHistory copy = new(_width, _storesPrefix) { _source = this, _sourceAt = anchor.Time };
-            _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
-            copy.Reset(anchor.Time, anchor.Values.Span);
+        // **Built outside the lock** (B891 review 13): the build walks the seed's whole generation (a 0.3-0.7 ms sample in
+        // the cost probe), and every other memo of this history waited on it. Two threads may both build; the first kept
+        // wins and the other's is dropped, equal by construction. Kept in the memo read above; one a trim replaced is not read.
+        InterpolatedHistory copy = new(_width, _storesPrefix) { _source = this, _sourceAt = anchor.Time };
+        _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
+        copy.Reset(anchor.Time, anchor.Values.Span);
 
-            int generation = _generationStarts[anchor.Seed];
+        int generation = _generationStarts[anchor.Seed];
 
-            for (int index = anchor.Seed + 1; index < _changeTimes.Count && _generationStarts[index] == generation; index++)
+        for (int index = anchor.Seed + 1; index < _changeTimes.Count && _generationStarts[index] == generation; index++)
+        {
+            copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
+        }
+
+        Interlocked.Increment(ref s_copiesBuilt);
+        Interlocked.Add(ref s_copyEntries, copy.Count);
+        BeforeMemoMerge?.Invoke();
+
+        lock (_memoLock)
+        {
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) first) &&
+                anchor.Values.Span.SequenceEqual(first.Values))
             {
-                copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
+                return first.Copy;
             }
 
-            memos.Copies[(anchor.Time, anchor.Seed)] = (anchor.Values.ToArray(), copy);
-            Interlocked.Increment(ref s_copiesBuilt);
+            read.Copies[(anchor.Time, anchor.Seed)] = (anchor.Values.ToArray(), copy);
 
             return copy;
         }
     }
+
+    /// <summary>How many entries the anchored copies built held in all, across every history: the copies' size, carried.</summary>
+    internal static long CopyEntries => Interlocked.Read(ref s_copyEntries);
+
+    private static long s_copyEntries;
 
     /// <summary>How many anchored copies were built, across every history: carried for the cost probe (B243).</summary>
     internal static long CopiesBuilt => Interlocked.Read(ref s_copiesBuilt);
@@ -1275,6 +1297,20 @@ public sealed class InterpolatedHistory
     /// <summary>Where each <see cref="Reset"/>'s three begin, ascending; a trim leaves a partly dropped one negative.</summary>
     private readonly List<int> _resetStarts = [];
 
+    /// <summary>How many <see cref="Reset"/> calls this history holds: counted by the call, for a probe's control (B243).</summary>
+    internal int ResetCount => _resetStarts.Count;
+
+    /// <summary>
+    /// One prune of the engine's list, carried for the same-tick-latch probe (B891 review 13): <see cref="Truncated"/>, the
+    /// replay's own step, rather than a second reading of it.
+    /// </summary>
+    /// <param name="start">The oldest entry still held.</param>
+    /// <param name="through">The newest append the list holds.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="cut">Its cut.</param>
+    /// <returns>The new oldest entry, or null when the prune removed nothing.</returns>
+    internal int? PruneOnce(int start, int through, int frame, double cut) => Truncated(start, through, frame, cut);
+
     /// <summary>
     /// A stretch of entries the latest-change memo examined, from its first change through <see cref="End"/>, and every
     /// change in it: <see cref="Earlier"/> newest first, then <see cref="Later"/> ascending, never empty.
@@ -1441,11 +1477,15 @@ public sealed class InterpolatedHistory
     {
         ArgumentNullException.ThrowIfNull(settles);
 
+        (object, int, int, int) key = (schedule, first, count, changed);
+        Memos read;
+        int through;
+
         lock (_memoLock)
         {
-            Memos memos = _memos ??= new Memos();
-            (object, int, int, int) key = (schedule, first, count, changed);
-            (int through, int? settled) = memos.Settles.TryGetValue(key, out (int Through, int? Settled) known)
+            read = _memos ??= new Memos();
+            int? settled;
+            (through, settled) = read.Settles.TryGetValue(key, out (int Through, int? Settled) known)
                 ? known
                 : (changed - 1, null);
 
@@ -1453,23 +1493,37 @@ public sealed class InterpolatedHistory
             {
                 return found <= last ? found : null;
             }
-
-            for (int frame = through + 1; frame <= last; frame++)
-            {
-                if (settles(frame, state))
-                {
-                    memos.Settles[key] = (frame, frame);
-                    return frame;
-                }
-            }
-
-            if (last > through)
-            {
-                memos.Settles[key] = (last, null);
-            }
-
-            return null;
         }
+
+        // **The scan runs outside the lock** (B891 review 13): its callback reads the history's other memos, which take this
+        // lock again — the latest change, and since review 13 the frame's pruned floor — and the re-entry was the
+        // `Monitor.Enter_Slowpath` the profile of the single-threaded cost probe charged to the memo lock (no other thread
+        // ran, so it was recursion, not contention). Each frame's answer is a function of the frame for one key, so a
+        // thread that scanned meanwhile found the same frames; the cursor only moves forward.
+        int? settledAt = null;
+
+        for (int frame = through + 1; frame <= last; frame++)
+        {
+            if (settles(frame, state))
+            {
+                settledAt = frame;
+                break;
+            }
+        }
+
+        // Into the memo read above: the memo holds frames, not indices, so a trim between cannot make it wrong, and a memo a
+        // trim replaced is no longer read.
+        lock (_memoLock)
+        {
+            if (last > through &&
+                (!read.Settles.TryGetValue(key, out (int Through, int? Settled) now) ||
+                    (now.Settled is null && now.Through < (settledAt ?? last))))
+            {
+                read.Settles[key] = (settledAt ?? last, settledAt);
+            }
+        }
+
+        return settledAt;
     }
 
     /// <summary>
@@ -1824,7 +1878,7 @@ public sealed class InterpolatedHistory
             Interlocked.Increment(ref s_framesReplayed);
         }
 
-        BeforeFloorMerge?.Invoke();
+        BeforeMemoMerge?.Invoke();
 
         bool trimmed;
 
@@ -1858,10 +1912,10 @@ public sealed class InterpolatedHistory
     }
 
     /// <summary>
-    /// Run between the floor's replay and its merge into the memo, for a test to land a trim there deterministically
-    /// (B891 review 13); null in production.
+    /// Run between work done outside the memo lock and its merge back — the floor's replay, the anchored copy's build — for a
+    /// test to land a trim or a second build there deterministically (B891 review 13); null in production.
     /// </summary>
-    internal Action? BeforeFloorMerge { get; set; }
+    internal Action? BeforeMemoMerge { get; set; }
 
     /// <summary>How many times a pruned floor was asked for, across every history (B891 review 13).</summary>
     /// <remarks>

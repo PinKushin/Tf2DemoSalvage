@@ -132,7 +132,7 @@ public sealed class PrunedFloorMemoTests
         (object, int, int) key = (new object(), 0, 1);
         bool trimmed = false;
 
-        history.BeforeFloorMerge = () =>
+        history.BeforeMemoMerge = () =>
         {
             if (!trimmed)
             {
@@ -142,7 +142,7 @@ public sealed class PrunedFloorMemoTests
         };
 
         history.PrunedFloor(key, threshold, cutAt, Ticks - 1, Ticks, scenario.CutOf, scenario.PrunesAt);
-        history.BeforeFloorMerge = null;
+        history.BeforeMemoMerge = null;
         trimmed.ShouldBeTrue();
 
         for (int tick = cutAt; tick <= Ticks; tick++)
@@ -151,6 +151,32 @@ public sealed class PrunedFloorMemoTests
                 history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt),
                 $"seed {seed}, tick {tick}");
         }
+    }
+
+    /// <summary>
+    /// **Two builds of one anchored copy keep the first** (B891 review 13): the copy is built outside the memo lock, so a
+    /// second caller may build it meanwhile. The hook runs a second request between the outer build and its keep; the outer
+    /// call then returns the copy the inner one kept, and a later request returns that same copy.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_BuiltTwiceAtOnce_KeepsTheFirstKept()
+    {
+        InterpolatedHistory history = Build(3, resets: false).History;
+        float[] seed = [0.5f];
+        HistoryAnchor anchor = history.AnchorAt(80, seed) ?? throw new InvalidOperationException("nothing arrived by 80");
+        InterpolatedHistory? inner = null;
+
+        history.BeforeMemoMerge = () =>
+        {
+            history.BeforeMemoMerge = null;
+            inner = history.AnchoredCopy(anchor, 100);
+        };
+
+        InterpolatedHistory? outer = history.AnchoredCopy(anchor, 100);
+
+        inner.ShouldNotBeNull();
+        outer.ShouldBeSameAs(inner);
+        history.AnchoredCopy(anchor, 120).ShouldBeSameAs(inner);
     }
 
     /// <summary>
