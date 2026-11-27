@@ -212,8 +212,28 @@ Raw output:
   reporting a directory of 0 B, so such a map adds its whole lump to the reads and nothing to the "directories" total.
   How many of the 242 lumps are LZMA was not counted; the ratio holds only for the uncompressed ones.
 
+## Corrections (B873 review 3, 2026-11-27)
+
+- **"223 KB a map" is over all 242 maps, not the 151 that pack a model**, which `PakFile.ReadDirectory`'s remark said.
+  Over the 151 it is 263 KB. Measured, not divided by hand: the probe now sums the directories of the maps that pack a
+  model.
+- **The LZMA lumps are counted: none.** `PakFile.ReadWhole` is set where `ReadDirectory` chooses the whole-lump read, and
+  the probe counts it. Its control is `PakFileTests.ReadDirectory_AnLzmaLump_ListsAndReadsItsZip`, where it fires on a
+  liblzma-made lump (and the plain-zip test, where it does not). So the 0.83% holds for every installed map.
+
+Rerun 2026-11-27 on `fix/b873-r3` (this branch's `PakModelCensusProbe`), under `run-exclusive.ps1 -Shared`, same install:
+
+```text
+242 maps; 151 pack a .mdl (9999 in all); directories 53,884,453 B in all, largest 699,001 B; lumps 6,477,375,984 B in all; listing every directory took 1966 ms
+over the 151 that pack a .mdl, directories 39,691,681 B, 262,858 B a map; 0 lumps LZMA, read whole, 0 B
+```
+
+The listing's time differs from the first run's (1,966 ms against 4,416 ms; a warm file cache is the likely reason,
+*not measured*); the byte counts are identical.
+
 ## Verdict
 
 Most installed maps pack a model: 151 of 242 (62%), so a decode without the pakfile gave models no facts on most maps,
-and B873 part 2 was no edge case. Reading the central directory is what makes doing it at decode cheap: on average 0.22 MB
-and 18 ms a map, against a 27 MB average lump (an LZMA lump excepted, read whole — see Corrections). So `PakFile.ReadDirectory` stays the decode's reader.
+and B873 part 2 was no edge case. Reading the central directory is what makes doing it at decode cheap: on average 0.26 MB
+for a map that packs a model (0.22 MB over all) and 18 ms a map, against a 27 MB average lump, and no installed lump is
+LZMA (see Corrections). So `PakFile.ReadDirectory` stays the decode's reader.

@@ -47156,6 +47156,20 @@ instrument for the first, the simulation-lag histogram (`DemoTimeline.Simulation
 conformance test of each worked case, then the branch in `ScenePropTrack`'s sample for a target past a head no later
 packet has followed, with the settle holding the result. *Not fixed*.
 
+## B883 — a fetched map's whole download now precedes the decode, where B507 ran them side by side (2026-11-27) — OPEN, stays
+
+Filed by B873 review 3 (item 14), *read*, *not measured*. B873 part 2 makes the decode wait for the level's pakfile (the
+engine has it mounted before the first entity packet), so a demo whose map is fetched decodes only after the download:
+the load's cost is download + decode where B507 made it max(download, decode). **Why it stays**: the engine's own order is
+the serial one — the client downloads the map and loads the level during sign-on, before it processes any entity
+packet (*interpolated* from the documented search-path order, `PATH_ADD_TO_HEAD`, `public/filesystem.h:141`; the
+download and the level load are in the closed `engine.dll`) — and a decode started without the map would draw a
+pakfile model's histories wrong until a rebuild (option (c) in B873 part 2, rejected there). **Not measured**: the cost
+is one download's time, which only a first open of a demo on a map not installed shows; the measurement needs a network
+fetch and a viewer launch under the machine-wide lock, and was not taken in review 3. What would change the decision: a
+measurement showing a decode worth running before the map, with the facts of only the pakfile's models re-asked after —
+a partial rebuild B873 part 2 did not consider. The overlay says "Fetching the map" meanwhile (B873 review 2, item 8).
+
 ## B882 — a TF weapon's moment- and viewer-dependent world models, and the local first-person exemption, are not in the build (2026-11-26) — OPEN
 
 Found fixing B873 part 1, *read*. The build now sets a TF weapon's item model as `C_BaseCombatWeapon::OnDataChanged` does
@@ -47215,6 +47229,17 @@ why**, beside (1)-(4), (6) and (7) above:
 - **A builder's `m_iObjectType` for any player but the recorder** is never sent (`DT_BuilderLocalData`,
   `SendProxy_SendLocalWeaponDataTable`, `tf_weapon_builder.cpp:32-40`), so the engine's own client keeps
   `BUILDER_INVALID_OBJECT` and the base's model for them too: not a gap, the engine's answer.
+
+**Narrowed by B873 review 3 (2026-11-27, `fix/b873-r3`).** Every `GetWorldModelIndex` branch is now B873's and modelled
+there (D261): (1) the taunt prop, (2) the disguise weapon, (3) the bubble wand and the guitar, (7) the vision-filter
+translation of the base's world model (`C_BaseCombatWeapon::GetWorldModelIndex`, a different code path from
+`ValidateModelIndex`'s `m_nModelIndexOverrides`, which (7) above is and stays). **What remains here is only what a demo
+cannot answer**: (4) the watcher's camera and the cvars `ShouldDrawThisPlayer` reads; (6) a non-TF combat weapon; (7)
+`m_nModelIndexOverrides`; `UpdateModelIndex`'s two view-time callers; and, new from review 3, **an active taunt slot's
+item**, which `UpdateTauntItem` takes from the WATCHER's inventory (`c_tf_player.cpp:4914-4920`) — the view is left as it
+was, the engine's own answer when that lookup is null, and a demo carries no inventory to say otherwise; and **the
+watcher's vision cvars** — `tf_spectate_pyrovision`, `tf_romevision_opt_in`, `tf_replay_pyrovision` — taken at their
+defaults (0) in the weapon vision flags as in `VisionVisibility`.
 
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
@@ -47542,6 +47567,12 @@ unchanged model that resize equals `ResetLatched`'s at the same tick (*reasoned*
 nothing drawn differs. The fix is the same as the rest of this entry — a new track per restated entity — and is filed
 here rather than special-cased in B873.
 
+**That third half is fixed in B873 review 3** (item 2, D261: a part B873 names finishes on its branch): a created TF
+weapon's `HeldModel` is reset with its cache, so a full packet's restatement runs `OnNewModel` for the unchanged model,
+as the engine's new entity does (`WeaponWorldModelBranchConformanceTests.Build_AFullPacketRestatingTheWeapon_…`). What
+this entry keeps: the omitted entities, and every other track's memory across a full packet — the wire-model `modelSet`
+of a non-weapon included.
+
 ## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
@@ -47761,7 +47792,7 @@ Fifteen items; each engine function was read again with clangd, which now parses
     (its cache resets on `JustCreated`, which a full packet's `Enter` sets) but keeps `HeldModel`, so an unchanged model
     runs no `OnNewModel`. Filed in B877 with the rest of that entry's track memory, not fixed here.
 
-Tested by `WeaponItemModelResetConformanceTests` (42), `WeaponModelsTests.WorldModel_*` (12 cases),
+Tested by `WeaponItemModelResetConformanceTests` (42), `WeaponModelsTests.WorldModel_*` (11 cases — "12" until review 3),
 `PakFileTests.ReadDirectory_*` (4), `GameContentTests.ModelFactsAt_*` (5 cases), `MapProviderTests.Installed_*`,
 `ViewerPresenterTests.LoadDemoAsync_AMapThatIsFetched_ReportsTheFetchBeforeTheDecode`,
 `StudioModelFactsTests.WeaponWorldModel_*`, `ModelPrecacheTests.Names_AfterAnEntryIsAddedOrReplaced_AnswersTheTableAsItNowIs`,
@@ -47774,6 +47805,107 @@ viewmodel dropped (the builder test); the observer target unresolved (both stale
 (`…StyledItem…(3, blue)`); the entry reader's catch narrowed (`…EntryThatCannotBeRead…(True)`); a truncated directory
 not rejected (`…DoesNotFit…`); the fetch report removed (`…ReportsTheFetchBeforeTheDecode`); `Installed` answering ""
 (`Installed_…`). *Not verified by looking.*
+
+**Review 3 (2026-11-27, `fix/b873-r3` from `6b87ef25f`; `fix/b873-r2` was checked out in another worktree), *read*.** Fifteen
+items. The weapon's model logic moved out of `DemoTimeline` into `TfWeaponModels` (Core), held by the builder (so a
+checkpoint copies it), because three of its inputs outlive one update: each player's taunt item view, the local player's
+weapon vision flags, and the freeze cam's forced flags. The install's half is `IWeaponModelFacts` (`WeaponModels`
+implements it; `StudioModelFacts` forwards to it).
+
+1. **Every `GetWorldModelIndex` branch B873 names is modelled here, not routed to B882** (D261), each read again:
+   `CTFFlameThrower` and its one subclass `CTFWeaponFlameBall` (clangd type hierarchy) — the bubble wand while
+   `set_weapon_mode` hooks `TF_FLAMETHROWER_MODE_RAINBOW` (3) and the owner taunts `TAUNT_BASE_WEAPON`
+   (`tf_weapon_flamethrower.cpp:2312-2326`); `CTFShotgun_Revenge` (no subclass) — the guitar for an engineer owner taunting
+   `TAUNT_BASE_WEAPON` (`tf_weapon_shotgun.cpp:263-275`); `CTFWeaponBase`'s taunt prop — `GetTauntData()->GetProp( iClass )`
+   while `GetPropIntroScene( iClass )` is unset and the owner taunts `TAUNT_MISC_ITEM` or `TAUNT_LONG`, returned before the
+   cache is computed (`tf_weaponbase.cpp:3565-3595`); and the disguise weapon — `pDisguiseWeapon->GetWorldModelIndex()` for
+   an owner `TF_COND_DISGUISED` of a team other than a local player's on a playing team, the local player's team being the
+   recorder's in a POV demo and 1 in SourceTV's, and 0 — no model — with no local player (`:3609-3632`). **The taunt item is
+   `m_TauntEconItemView`**, which `C_TFPlayer::UpdateTauntItem` fills (`c_tf_player.cpp:4899-4926`) only on an update whose
+   `m_nActiveTauntSlot` or `m_iTauntItemDefIndex` changed, never the creating one (the test sits in `OnDataChanged`'s
+   `else`, `:4419-4458`); and **a packet's `PostDataUpdate`s all run before its `OnDataChanged`s**, so a weapon's
+   `UpdateModelIndex` sees its owner's view as the last packet left it, and its `OnDataChanged` — after the owner's, entity
+   order — sees this packet's. **Not answerable, filed in B882**: an active taunt slot reads the WATCHER's inventory
+   (`Inventory()->GetCacheServerItemInLoadout`, `:4914-4920`), which a demo does not carry — the view is left as it was,
+   the engine's answer when that lookup is null.
+2. **A full packet's recreation, finished here** (D261; B877 keeps the rest): a created entity's `HeldModel` is reset with its
+   cache, so even an unchanged model runs `OnNewModel`, as the engine's new entity, holding NULL, does.
+3. **The builder's creation viewmodel, all four branches and the sapper's** (`c_tf_weapon_builder.cpp:385-401`, `:447-451`):
+   a valid object without `UseItemInfo` names its `Viewmodel`; one with it, an invalid type, no player owner, and every
+   sapper are `CTFWeaponBase::GetViewModel` (`tf_weaponbase.cpp:649-676`) — the owner class's hand model (`model_hands`, or
+   the Gunslinger's arms when `wrench_builds_minisentry` hooks nonzero on the owner, `tf_playerclass_shared.cpp:159-166`)
+   for a valid item that attaches to hands, else the script's `viewmodel` (`weapon_parse.cpp:366`). **Only at
+   `DATA_UPDATE_CREATED`**; the server sets the field itself in `SetSubType` (`tf_weapon_builder.cpp:86-97`), and **a later
+   delta carrying `m_iViewModelIndex` writes the wire's over the override** — a PVS re-entry restating the same value
+   included, since a received property is written whatever it holds. The owner is set at creation (`m_hOwner` arrives
+   with the entity's first data).
+4. **Validity is `m_bInitialized`** (`IsValid()`, `econ_item_view.h:217`; networked `econ_item_view.cpp:189`, `:202`), in the
+   question as `ItemInitialized` (null where the recording's schema declares no such field — an era demo — an item stated
+   then taken as valid). A valid item the install's schema lacks answers the NULL model: `GetStaticData()` is NULL, and so
+   are `GetWorldDisplayModel` (`:1034-1041`) and `GetPlayerDisplayModel` (`:925-927`).
+5. **The vision-filter translation is implemented**: `CTFGameRules::TranslateEffectForVisionFilter`
+   (`tf_gamerules.cpp:17475-17513`) over its `"weapons"` block (`:17405-17424`: Rainblower, Lollichop, three Pyroland
+   bottles), applied by `C_BaseCombatWeapon::GetWorldModelIndex` while game rules exist, and looked up again (-1 for a name
+   no table holds). The flags are `GetLocalPlayerVisionFilterFlags( true )`, which `UpdateLocalPlayerVisionFlags` computes
+   once a frame before entities interpolate (`cdll_util.cpp:94-106`, `cdll_client_int.cpp:2151`): the build computes them
+   after each packet — the next packet's updates read them — from `vision_opt_in_flags` hooked on the recorder over his own
+   list and every item he owns, plus the Halloween bit (`c_tf_player.cpp:8028-8105`), and the freeze cam's forced flags,
+   taken from the killer at the transition (`c_baseplayer.cpp:885-934`). SourceTV's local player holds nothing:
+   0. **Not answerable, filed in B882**: `tf_spectate_pyrovision`, `tf_romevision_opt_in` and `tf_replay_pyrovision` are the
+   watcher's, at their defaults.
+6. **"Empty name → index 0" is settled, *read* (disassembly) and *measured***: `CModelInfoClient::GetModelIndex`
+   (`engine.dll` x64, vtable `0x1803af8b8`, slot 2 `0x1801ca310`, read 2026-11-27) returns -1 for NULL; else the model
+   precache's `FindStringIndex` (`0x1800a3520`, `0xffff` → -1); else `DynamicModels`' (`-2 - 2i`); else the client's own
+   dynamic models (`0x1801ca410`, a lookup with no insertion, `-3 - 2i`); else -1. So "" is the index the precache holds ""
+   at — **entry 0 on every recording measured**: the new `precache-head` probe on ten gcor demos, 2007 to live, POV and
+   SourceTV, prints `[0] ""`, its control `[1]` the level's own `maps/<map>.bsp` on each (z1800: 893 entries;
+   `tf2-live-build11138802-spec-stv-cp_granary`: 1,126). Index 0 is the NULL model, and `m_iCachedModelIndex` stays 0 —
+   recomputed — for an empty name: the review-2 rule, now *read* and *measured* rather than *interpolated*.
+7. **A name the precache lacks is -1 and kept** — no recheck, as the engine keeps it: `m_iCachedModelIndex` is recomputed only
+   while it is 0 and the lookup inserts nothing (item 6). The track's three states are now the code's: null for 0 (the
+   constructor's, an empty name's, and — the build's own — "nothing could answer", re-asked), "" for -1, a path.
+8. **The builder's override is indexed as the client's `PrecacheModel` does**: `modelinfo->GetModelIndex( name )`
+   (`c_baseentity.cpp:4730-4733`) — the NULL model for a name the precache lacks.
+9. **`ItemSchema.PlayerDisplayModel` asks the style's per-class model before its `model_player`** (`econ_item_view.cpp:940-947`).
+10. **`SetSequence( 0 )` persists**: the weapon's client `m_nSequence` (`ScenePropTrack.ClientSequence`) takes the wire's only
+    on a creation or a delta carrying `m_nSequence`, and is 0 after every world-model update.
+11. **The question is built lazily** (`WeaponCall.Question`), only when the install is asked — a cache unset, a creation's
+    builder viewmodel, the flamethrower's mode — and `GetWorldModel()` is asked once per update for the update's own weapon.
+12. Tests: the synchronous `LoadDemo`'s facts (`ViewerPresenter.DecodedWith`, an instrument carried from the decode); the
+    networked style end to end (fixture `WireAttribute`, real `WeaponModels`); the corpus test's model path per item —
+    see below.
+13. **The fetch report is posted, never `Invoke`d from the pool thread** (`Progress<string>`, created on the load's thread):
+    no `InvalidOperationException` from a closing form reaches `PrepareAsync`, whose catch does not take one, and a form
+    with no handle never has a control touched off its thread; a post that cannot be queued is logged and dropped.
+14. **The serial download is filed, B883**, with why it stays.
+15. Records corrected — `PakFile.ReadDirectory`'s remark said 223 KB over the 151 maps that pack a model: that mean is over
+    all 242; over the 151 it is 263 KB (262,858 B, measured by the probe, which now sums those). **None of the 242 lumps is
+    LZMA**: `PakFile.ReadWhole`, set where the whole-lump read is chosen, counted by `pak-models`, its control the LZMA
+    unit test where it fires. Review 2's "`WeaponModelsTests.WorldModel_*` (12 cases)" was 11: five methods at
+    `6b87ef25f`, of 6, 1, 2, 1 and 1 cases.
+
+Tested by `WeaponWorldModelBranchConformanceTests` (29: the bubble wand and its control, the guitar for an engineer and
+not a soldier, the taunt prop only once the view has it and not from the owner's creation nor a base-weapon taunt, the
+restart the update a taunt item arrives reading the model held before it, the disguise weapon for the other team and not
+the same team, SourceTV or no local player, the Rainblower translated by the recorder's vision and not without game
+rules, a full packet's `OnNewModel`, a model precached only later never set, the builder's viewmodel indexed and
+yielding to a restatement, `SetSequence( 0 )` persisting, one `GetWorldModel` an update, `m_bInitialized` asked),
+`WeaponItemModelResetConformanceTests`, `WeaponModelsTests` (validity, per-class order, the builder's four branches and the
+sapper's, the taunt prop, the networked style end to end through a real `DemoTimeline` build), `StudioModelFactsTests`,
+`PakFileTests` (`ReadWhole` both ways), `ViewerPresenterTests` (`LoadDemo`'s facts, an unpostable fetch report, the fetch
+report's order under a posting context), and `CorpusWeaponPoseWidthTests` (the held model's path per item). **Sabotaged,
+each by an exact inverse edit, each reddening its own test and no other**: the rainbow mode inverted (both bubble-wand
+cases); the engineer test dropped (the soldier case); `iLocalTeam > LAST_SHARED_TEAM` loosened (SourceTV); the vision flags
+ignored (the Pyrovision case); the builder's name not indexed (the unprecached builder); the per-update memo off (one ask
+an update); `m_bInitialized` misread (`IsAsked(True)`); the taunt view taken after the owner in `PostDataUpdate` (the
+restart at 20); `UpdateTauntItem` run at creation (the creation case); `HeldModel` kept across a full packet (the full
+packet); -1 not cached (the late precache, and review 2's NULL-kept test); a restatement ignored (the restated builder);
+the wire's sequence always taken (both sequence cases); the intro scene ignored (`TauntProp`); the wire attributes dropped
+(the networked style); the Gunslinger hook ignored (the builder branches); validity as "an item stated" (the
+uninitialised known item); the style's `model_player` first (the per-class order); `LoadDemo` back on the install's facts
+(`LoadDemo_AnInstalledMapThatPacksAModel…(True)`); the closing window's `InvalidOperationException` uncaught (the
+unpostable report). One sabotage first tried did nothing — a condition that was always false — and was replaced; noted
+because a no-op sabotage passes as a pass. *Not verified by looking.*
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

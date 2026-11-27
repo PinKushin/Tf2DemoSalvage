@@ -101,6 +101,29 @@ the whole one exactly on these fields. **Measured on f12** (evidence: **corpus**
 level 3 from 67918 to the demo's end — origin/main drew level 3 at 66600. The item index, owner,
 parent, team and econ attributes had the same shape and moved with it.
 
+## A name back to an index: `GetModelIndex` is four lookups and no insertion (B873 review 3)
+
+The client turns a name into an index in more places than the entity stream: a TF weapon's world model
+(`m_iCachedModelIndex = modelinfo->GetModelIndex( GetWorldModel() )`), a builder's viewmodel (the client's
+`CBaseEntity::PrecacheModel` is the same call, `c_baseentity.cpp:4730-4733`), a taunt prop. `engine/modelinfo.cpp` is
+not in the SDK, so what it returns for a name it lacks, and for `""`, was **interpolated** until review 3. **Read from
+the disassembly** (`engine.dll` x64, 2026-11-27; evidence: **disassembly**): the `VModelInfoClient006` object's vtable
+(`0x1803af8b8`) has `GetModelIndex` in slot 2 (`0x1801ca310`), which returns -1 for NULL; then the model precache's
+`FindStringIndex` (`0xffff` → -1); then the `DynamicModels` table's, as `-2 - 2i`; then the client's own dynamic-model
+dictionary (`0x1801ca410`, a hash lookup that inserts nothing), as `-3 - 2i`; then -1. Nothing registers the name — so a
+model the precache gains only later stays -1 in a cache that kept it, which is exactly what the weapon's cache does
+(it is recomputed only while it is 0).
+
+And `""` is whatever index the precache holds `""` at. **Measured** (evidence: **corpus**, the `precache-head` probe
+on ten gcor demos, 2007 to live, POV and SourceTV): entry 0 is `""` on every one, its control entry 1 the level's own
+`maps/<map>.bsp`. So an empty name is index 0, the NULL model, and a cache holding 0 asks again.
+
+**The wrong turn**: review 2 wrote "an empty name is index 0, the precache's placeholder" as *interpolated* and moved
+on, and review 3's reviewers asked whether a name the precache gains later should be rechecked. Whether the closed
+lookup might REGISTER an unknown name — the client-side dynamic-model dictionary makes that plausible, and nothing in
+the interface says either way — decided the answer. The disassembly settled it: the fourth lookup only reads, so -1 is
+kept as the engine keeps it.
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system
