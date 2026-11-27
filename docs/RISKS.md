@@ -47999,6 +47999,17 @@ Addresses belong to that build only.
   is `:5525` (`m_flAnimTime = curtime`) (*read*). Corrected in `ScenePropTrack`'s `AnimationStartSeconds` remarks and
   review 3's flip test (which said `FrameAdvance` runs "from the flip's time": it runs from the last time the server sent,
   item 5(a)). The other `:5480` citations name the read and stand.
+- **Item 5(c)'s open part, read; not built.** `C_BaseObject::ResetClientsideFrame` sets the cycle to 1.0 when
+  `GetReversesBuildingConstructionSpeed() != 0` (`c_baseobject.cpp:740-743`); that is nonzero only when `HasSapper()` and
+  the FIRST move child is a `C_ObjectSapper` (`:483-495`) whose builder's attribute `sapper_degenerates_buildings` is
+  nonzero (`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( GetBuilder(), …)`, `c_obj_sapper.cpp:45-51`) (*read*). It runs on the frame
+  reset (`c_baseanimating.cpp:5027`) and also when `m_bBuilding` turns on (`c_baseobject.cpp:198-201`), a second trigger
+  the timeline does not model. Building it needs the attribute hook, which lives in Scene (`AttributeHooks`), while the
+  seed is set in Core (`DemoTimeline`'s frame-reset stamp): the seed has to become a Scene decision carried from Core as
+  "reset by the frame toggle or the building flag at tick T", resolved against the sapper and its builder's items at T.
+- **Session 5c stopped here on context.** Still open, in the brief's order: the skip-grid build for items 4, 5(d),
+  5(f) (Part A above); 5(c)'s 1.0; item 3's `Builder.Trim` fixture; items 7, 8 (open parts), 10, 11's
+  `PlayerOriginCorpusTests` half, 12. 5(e) waits on B880.
 - **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
   latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
   (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.
