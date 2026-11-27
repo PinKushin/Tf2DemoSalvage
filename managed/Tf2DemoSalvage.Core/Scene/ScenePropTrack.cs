@@ -967,6 +967,7 @@ public sealed record SceneProp(
 /// <param name="EffectsReceived">The last update that carried <c>m_fEffects</c>, or the creation (B69 h).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="MoveType"><c>m_MoveType</c>: the wire's <c>movetype</c>, or <c>MOVETYPE_NONE</c> (0) until one is stated (B876 review 3).</param>
 public readonly record struct ScenePropFacts(
     string ModelPath,
     int? ItemDefinitionIndex,
@@ -986,7 +987,8 @@ public readonly record struct ScenePropFacts(
     int? Received = null,
     int EffectsReceived = 0,
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null)
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+    int MoveType = 0)
 {
     /// <summary>Which of Valve's model types the path names — <see cref="ScenePropTrack.Kind"/>'s rule.</summary>
     public SceneModelKind Kind => ScenePropTrack.KindOf(ModelPath, ItemDefinitionIndex);
@@ -1502,7 +1504,8 @@ public sealed class ScenePropTrack
     private ScenePropFacts Current() => new(
         ModelPath, ItemDefinitionIndex, ClassName, OfDisguise, TeamNumber,
         AttachedTo, BoneMerged, OwnedBy, AttachmentPoint, Econ, ClientSideAnimated, ItemTeam,
-        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel);
+        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel,
+        MoveType);
 
     /// <summary>An econ item's last update tick, which makes every update of one a stamp of its own (B69); null otherwise.</summary>
     /// <remarks>
@@ -1767,6 +1770,30 @@ public sealed class ScenePropTrack
     /// </summary>
     public bool BoneMergeFastCull { get; internal set; }
 
+    /// <summary>
+    /// <c>m_MoveType</c> as the client holds it: the wire's <c>movetype</c> (<c>RecvProxy_MoveType</c>,
+    /// <c>c_baseentity.cpp:397-400</c>), else <c>Clear()</c>'s <c>MOVETYPE_NONE</c>, 0 (<c>:1023</c>) — which
+    /// `IsFollowingEntity` reads (B876 review 3, item 5).
+    /// </summary>
+    public int MoveType { get; internal set; }
+
+    /// <summary>
+    /// Whether `IsFollowingEntity()` holds at a tick: `IsEffectActive( EF_BONEMERGE ) &amp;&amp; GetMoveType() == MOVETYPE_NONE
+    /// &amp;&amp; GetMoveParent()` (<c>c_baseentity.cpp:3176-3179</c>), all three terms, the move type the wire's.
+    /// </summary>
+    /// <remarks>
+    /// The same predicate as B876's branch (`FollowingAt`, review 3 item 5), shared here for the origin and angles (B891
+    /// review 13): `BaseInterpolatePart1` returns `INTERPOLATE_STOP` for such an entity after `MoveToLastReceivedPosition()`
+    /// (<c>:2845-2850</c>), with `bNoMoreChanges` already 1, so it leaves the list at its first interpolate whatever its
+    /// histories say. The other clause there, `!IsInterpolationEnabled()`, is the static `s_bInterpolate`
+    /// (<c>c_baseentity.h:2156-2158</c>): `cl_interpolate`, off for a timedemo or a paused engine (<c>:3219-3238</c>) —
+    /// global, not a fact of any track.
+    /// </remarks>
+    private bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null, MoveType: MoveTypeNone };
+
+    /// <summary><c>MOVETYPE_NONE</c> (<c>const.h</c>).</summary>
+    private const int MoveTypeNone = 0;
+
     /// <summary>Which entity owns this one, whatever it hangs from.</summary>
     /// <remarks>
     /// Kept apart from <see cref="AttachedTo"/> deliberately: that says where the prop is DRAWN and
@@ -2018,7 +2045,9 @@ public sealed class ScenePropTrack
         // **A client-side-animated cycle is never asked** (B891 review 12): `Interp_Interpolate` never reaches it
         // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:893-894`, `c_baseentity.cpp:6405-6413`), so its history says
         // nothing about `bNoMoreChanges`, rise or not — as `belowAHistory` above and `At` below.
-        bool settled = !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
+        // **A follower is off the list at its first interpolate** (B891 review 13, Haiku): `BaseInterpolatePart1` stops it
+        // before any variable is read (`c_baseentity.cpp:2845-2850`, <see cref="FollowingAt"/>). What it draws is B863's.
+        bool settled = FollowingAt(now) || !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && !belowAHistory
             && (originHeld || Settled(_simulation, target, now, OriginVariable))
             && (anglesHeld || Settled(_simulation, anglesTarget, now, AnglesVariable))

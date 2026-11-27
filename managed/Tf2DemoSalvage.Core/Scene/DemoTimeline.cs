@@ -7688,6 +7688,9 @@ public sealed class DemoTimeline
         // later delta and the branch it takes has to follow.
         track.BoneMerged = boneMerged;
 
+        // `m_MoveType` as the receive proxy leaves it, for `IsFollowingEntity` (B876 review 3, item 5); unstated is `Clear()`'s.
+        track.MoveType = state.MoveType ?? 0;
+
         // **`EF_BONEMERGE_FASTCULL` by the same two halves** (B69): the wire's bit, or the class whose shared `Spawn` adds it
         // on the client — `CEconWearable::Spawn` (`econ_wearable.cpp:115-116`) and `CBaseCombatWeapon::Spawn`
         // (`basecombatweapon_shared.cpp:229`), outside any server guard; `mergesItself` is exactly those two families.
