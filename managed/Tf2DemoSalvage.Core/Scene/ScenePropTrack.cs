@@ -2672,7 +2672,9 @@ public sealed class ScenePropTrack
         // **Every frame's prune, from the furthest-aiming one on** (B891): `Truncate( i + 3 )` ran on the list as each frame
         // held it (B860 review 8), the frames before it had cut too (review 10), and every pruning frame after it cuts what
         // has arrived since — the frame being drawn prunes only after it interpolates.
+        // Memoized per schedule step and variable, so a sample replays only the frames since the last (B891 review 12).
         floor = history.PrunedFloor(
+            (schedule, variable.First, variable.Count),
             cut,
             pruned.Frame,
             (int)Math.Ceiling(tick) - 1,

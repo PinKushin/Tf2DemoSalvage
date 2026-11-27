@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -69,7 +70,7 @@ public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<f
 /// work in both directions."*
 ///
 /// **After a delay rise the prune is visible, so it is answered too** (B860): the delayed target can fall below what the
-/// earlier frames' cuts left, and <see cref="PrunedFloor"/> answers the oldest entry the engine would still hold.
+/// earlier frames' cuts left, and <see cref="PrunedFloor(double, int, int, int, Func{int, double}, Func{int, bool})"/> answers the oldest entry the engine would still hold.
 /// </remarks>
 public sealed class InterpolatedHistory
 {
@@ -759,7 +760,7 @@ public sealed class InterpolatedHistory
     /// which after a reset is the seed, so a latch that repeats a value the stored history held before the reset re-arms
     /// the engine's variable where the stored history sees no change; and the reset's entries carry the arrival, not a
     /// changetime, so the prune keeps a different tail. Every question asked of this copy is asked of that list.
-    /// Allocates; built only while a delay rise is in reach of the target.
+    /// Built only while a delay rise is in reach of the target, once per reset; a trim frees it with the other memos.
     /// </remarks>
     internal InterpolatedHistory? AnchoredCopy(HistoryAnchor anchor, int arrivedBy)
     {
@@ -784,17 +785,44 @@ public sealed class InterpolatedHistory
             return null;
         }
 
-        InterpolatedHistory copy = new(_width, _storesPrefix);
-        _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
-        copy.Reset(anchor.Time, anchor.Values.Span);
-
-        for (int index = anchor.Seed + 1; index <= available; index++)
+        // **Built once per reset and kept** (B891 review 12): every entry of the seed's generation, not only those received by
+        // the tick asked. Every question asked of the copy is bounded by the tick (`arrivedBy`, a frame no later than it), and
+        // an entry received after that tick changes nothing at or before it — its flush is stamped at its own arrival — so the
+        // whole generation answers each tick as a copy built through it does (`PrunedFloorMemoTests`). Any tick that needs a
+        // copy lies in that generation: an entry after the seed arrived after the reset, so a later generation began after it
+        // and is refused above. Kept, the copy's own replay memo carries from one sample to the next.
+        lock (_memoLock)
         {
-            copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
-        }
+            Memos memos = _memos ??= new Memos();
 
-        return copy;
+            if (memos.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) known) &&
+                anchor.Values.Span.SequenceEqual(known.Values))
+            {
+                return known.Copy;
+            }
+
+            InterpolatedHistory copy = new(_width, _storesPrefix);
+            _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
+            copy.Reset(anchor.Time, anchor.Values.Span);
+
+            int generation = _generationStarts[anchor.Seed];
+
+            for (int index = anchor.Seed + 1; index < _changeTimes.Count && _generationStarts[index] == generation; index++)
+            {
+                copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
+            }
+
+            memos.Copies[(anchor.Time, anchor.Seed)] = (anchor.Values.ToArray(), copy);
+            Interlocked.Increment(ref s_copiesBuilt);
+
+            return copy;
+        }
     }
+
+    /// <summary>How many anchored copies were built, across every history: carried for the cost probe (B243).</summary>
+    internal static long CopiesBuilt => Interlocked.Read(ref s_copiesBuilt);
+
+    private static long s_copiesBuilt;
 
     /// <summary>
     /// When the generation holding the newest entry received by <paramref name="arrivedBy"/> began: its first entry's
@@ -1278,6 +1306,13 @@ public sealed class InterpolatedHistory
         /// per frame a rise window examined — bounded by the windows' frames (*reasoned*, review 27, Fable).
         /// </remarks>
         public Dictionary<(object Schedule, int First, int Count, int Changed), (int Through, int? Settled)> Settles { get; } = [];
+
+        /// <summary>The pruned floor's replay, the start after each frame from the furthest-aiming one (B891 review 12).</summary>
+        /// <remarks>One per schedule step, variable, furthest-aiming frame and generation, freed only by a trim.</remarks>
+        public Dictionary<(object Schedule, int First, int Count, int CutAt, double Threshold, int Generation), List<int>> Floors { get; } = [];
+
+        /// <summary>The engine's list after each unseen reset, by the reset's tick and seed, with the value it seeded.</summary>
+        public Dictionary<(int Time, int Seed), (float[] Values, InterpolatedHistory Copy)> Copies { get; } = [];
     }
 
     /// <summary>
@@ -1464,15 +1499,18 @@ public sealed class InterpolatedHistory
     /// <param name="start">The oldest entry held before the frame.</param>
     /// <param name="frame">The frame.</param>
     /// <param name="cut">Its cut.</param>
-    /// <param name="listed">Whether the frame interpolated the variable, asked only of a frame no append arrived on.</param>
+    /// <param name="prunes">
+    /// Whether the frame pruned the variable at all — listed, or reading a latch; asked only of a frame no append arrived
+    /// on, where it is whether the frame interpolated it.
+    /// </param>
     /// <returns>The oldest entry held after it.</returns>
-    private int Replay(int start, int frame, double cut, Func<int, bool> listed)
+    private int Replay(int start, int frame, double cut, Func<int, bool> prunes)
     {
         (int first, int last) = AppendsOn(frame);
 
         if (first > last)
         {
-            return Truncated(start, last, frame, cut) is { } kept && listed(frame) ? kept : start;
+            return Truncated(start, last, frame, cut) is { } kept && prunes(frame) ? kept : start;
         }
 
         for (int latch = Math.Max(first, start); latch <= last; latch++)
@@ -1621,6 +1659,8 @@ public sealed class InterpolatedHistory
             return null;
         }
 
+        Interlocked.Increment(ref s_floorsReplayed);
+
         int start = StartBefore(
             threshold, cutAt, _generationStarts[last], index => CutBefore(index, cutAt, cutOf, prunes));
 
@@ -1628,8 +1668,97 @@ public sealed class InterpolatedHistory
         for (int frame = cutAt; frame <= lastFrame; frame++)
         {
             start = Replay(start, frame, frame == cutAt ? threshold : cutOf(frame), prunes);
+            Interlocked.Increment(ref s_framesReplayed);
         }
 
+        return OldestLive(start, last, arrivedBy);
+    }
+
+    /// <summary>
+    /// <see cref="PrunedFloor(double, int, int, int, Func{int, double}, Func{int, bool})"/>, remembering each frame's
+    /// replayed start so a later sample replays only the frames it adds (B891 review 12).
+    /// </summary>
+    /// <param name="variable">
+    /// What fixes <paramref name="cutOf"/> and <paramref name="prunes"/> as functions of the frame alone: the schedule
+    /// instance and the variable's components. Two calls with equal keys must pass the same two functions.
+    /// </param>
+    /// <param name="threshold">The cut of <paramref name="cutAt"/>.</param>
+    /// <param name="cutAt">The furthest-aiming pruning frame.</param>
+    /// <param name="lastFrame">The last frame whose prune counts.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <param name="cutOf">A frame's cut.</param>
+    /// <param name="prunes">Whether a frame pruned this variable at all.</param>
+    /// <returns>As the unmemoized overload, which it equals.</returns>
+    /// <remarks>
+    /// **Exact because every frame's replay is a function of the history and the frame alone**: `StartBefore` reads only
+    /// entries received before <paramref name="cutAt"/> and the generation, and `Replay` of a frame reads the appends
+    /// received by it and flush ticks, which a later append moves only to a tick after that frame — so the start after
+    /// frame F is the same whichever later tick asks, and consecutive samples differ by the frames between them. The
+    /// tick asked enters only through the generation (a key part) and the final live-entry walk, which runs every call.
+    /// Valid once the history is built, as the settle cursors are; a trim clears it. Proved equal to the unmemoized
+    /// replay by <c>PrunedFloorMemoTests</c>.
+    /// </remarks>
+    internal int? PrunedFloor(
+        (object Schedule, int First, int Count) variable, double threshold, int cutAt, int lastFrame, int arrivedBy,
+        Func<int, double> cutOf, Func<int, bool> prunes)
+    {
+        ArgumentNullException.ThrowIfNull(cutOf);
+        ArgumentNullException.ThrowIfNull(prunes);
+
+        int last = LastReceivedAtOrBefore(arrivedBy);
+
+        if (last < 0)
+        {
+            return null;
+        }
+
+        Interlocked.Increment(ref s_floorsReplayed);
+        int generation = _generationStarts[last];
+        int start;
+
+        lock (_memoLock)
+        {
+            Memos memos = _memos ??= new Memos();
+            (object, int, int, int, double, int) key =
+                (variable.Schedule, variable.First, variable.Count, cutAt, threshold, generation);
+
+            if (!memos.Floors.TryGetValue(key, out List<int>? starts))
+            {
+                starts = [StartBefore(threshold, cutAt, generation, index => CutBefore(index, cutAt, cutOf, prunes))];
+                memos.Floors[key] = starts;
+            }
+
+            // starts[k] is the list's start after frames cutAt .. cutAt + k − 1.
+            for (int frame = cutAt + starts.Count - 1; frame <= lastFrame; frame++)
+            {
+                starts.Add(Replay(starts[^1], frame, frame == cutAt ? threshold : cutOf(frame), prunes));
+                Interlocked.Increment(ref s_framesReplayed);
+            }
+
+            start = starts[Math.Clamp(lastFrame - cutAt + 1, 0, starts.Count - 1)];
+        }
+
+        return OldestLive(start, last, arrivedBy);
+    }
+
+    /// <summary>How many times a pruned floor was computed, the replay reached, across every history (B891 review 12).</summary>
+    /// <remarks>
+    /// **Carried from the code that ran it, for the cost probe** (B243): counted where the replay starts, so a sample that
+    /// asked for a floor is told apart from one that did not without restating the window's arithmetic. Static because
+    /// the replay may run on the anchored copy, which no caller holds.
+    /// </remarks>
+    internal static long FloorsReplayed => Interlocked.Read(ref s_floorsReplayed);
+
+    /// <summary>How many frames a pruned floor's replay walked, across every history: the replay's actual work.</summary>
+    internal static long FramesReplayed => Interlocked.Read(ref s_framesReplayed);
+
+    private static long s_floorsReplayed;
+
+    private static long s_framesReplayed;
+
+    /// <summary>The changetime of the oldest entry live at <paramref name="arrivedBy"/> from <paramref name="start"/> on.</summary>
+    private int? OldestLive(int start, int last, int arrivedBy)
+    {
         for (int index = start; index <= last; index++)
         {
             if (_flushedAt[index] > arrivedBy)

@@ -1,0 +1,203 @@
+using System;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The pruned floor's memo and the cached anchored copy answer exactly what the unmemoized replay and a copy built through
+/// the tick asked answer (B891 review 12).
+/// </summary>
+/// <remarks>
+/// **A property test, because the memo's claim is a universal one**: the start after each replayed frame depends on the
+/// history and the frame alone, so an incremental replay, a scrub back, and a fresh replay agree for every history. The
+/// histories are random with fixed seeds: one or two latches a tick, changetimes up to 25 ticks late (so flushes), resets
+/// on random ticks, and a delay that steps from 8 to 34 to 61 ticks at random points; the frames' prune flags are random
+/// too, since the replay must agree whatever they are.
+/// </remarks>
+public sealed class PrunedFloorMemoTests
+{
+    private const int Ticks = 160;
+
+    private const double Extra = 0.05d / 0.015d;
+
+    /// <summary>A random history, its delay by frame and its frames' prune flags.</summary>
+    private sealed record Scenario(InterpolatedHistory History, int[] Delay, bool[] Prunes, Random Random)
+    {
+        public double CutOf(int frame) => frame - Delay[Math.Clamp(frame, 0, Ticks)] - Extra;
+
+        public bool PrunesAt(int frame) => Prunes[Math.Clamp(frame, 0, Ticks)];
+    }
+
+    private static Scenario Build(int seed)
+    {
+        Random random = new(seed);
+        InterpolatedHistory history = new(width: 1);
+
+        for (int tick = 0; tick <= Ticks; tick++)
+        {
+            if (tick > 0 && random.NextDouble() < 0.04d)
+            {
+                history.Reset(tick, [random.NextSingle()]);
+            }
+
+            int latches = random.NextDouble() switch
+            {
+                < 0.15d => 0,
+                < 0.8d => 1,
+                _ => 2,
+            };
+
+            for (int latch = 0; latch < latches; latch++)
+            {
+                int late = random.NextDouble() < 0.2d ? random.Next(0, 26) : random.Next(0, 3);
+                history.Add(tick - late, tick, [random.NextSingle()]);
+            }
+        }
+
+        int first = random.Next(20, 80);
+        int second = first + random.Next(5, 40);
+        int[] delay = new int[Ticks + 1];
+        bool[] prunes = new bool[Ticks + 1];
+
+        for (int frame = 0; frame <= Ticks; frame++)
+        {
+            delay[frame] = frame switch
+            {
+                _ when frame > second => 61,
+                _ when frame > first => 34,
+                _ => 8,
+            };
+            prunes[frame] = random.NextDouble() < 0.7d;
+        }
+
+        return new Scenario(history, delay, prunes, random);
+    }
+
+    /// <summary>
+    /// **Incremental, scrubbed back and fresh all equal the unmemoized replay**: for each history, a furthest frame chosen
+    /// at random, every tick from it to the end asked in playback order, then forty ticks asked in random order on the same
+    /// memo — each compared with the public overload, which replays from scratch.
+    /// </summary>
+    /// <param name="seed">The history's seed.</param>
+    [Test]
+    public void PrunedFloor_MemoizedAcrossTicksInAnyOrder_EqualsTheUnmemoizedReplay([Range(0, 199)] int seed)
+    {
+        Scenario scenario = Build(seed);
+        InterpolatedHistory history = scenario.History;
+        int cutAt = scenario.Random.Next(10, Ticks - 20);
+        double threshold = scenario.CutOf(cutAt);
+        (object, int, int) key = (new object(), 0, 1);
+        int compared = 0;
+
+        void Compare(int tick)
+        {
+            int? fresh = history.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt);
+            int? memoized = history.PrunedFloor(key, threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt);
+
+            memoized.ShouldBe(fresh, $"seed {seed}, cut at {cutAt}, tick {tick}");
+            compared++;
+        }
+
+        for (int tick = cutAt; tick <= Ticks; tick++)
+        {
+            Compare(tick);
+        }
+
+        for (int ask = 0; ask < 40; ask++)
+        {
+            Compare(scenario.Random.Next(cutAt, Ticks + 1));
+        }
+
+        compared.ShouldBe(Ticks - cutAt + 1 + 40);
+    }
+
+    /// <summary>
+    /// **The hand-run two-latch table** (Fable, B891 review 12): changetimes 1-6 received 1-6, then latch A then latch B on
+    /// tick 10, cut 8 on frame 10; each latch flushes entries at or after its changetime (`AddToHead`,
+    /// <c>interpolatedvar.h:707-718</c>) and then prunes, keeping the newest entry below the cut and two more (<c>:791</c>).
+    /// A10/B4: A's prune keeps 10, 6, 5, 4; B flushes all four, leaving B: 4. A10/B6: B flushes 10 and 6, leaving 6, 5, 4
+    /// after its own prune: 4. A7/B3: A's prune keeps 7, 6, 5; B flushes them: 3. A9/B10: A's prune keeps 9, 6, 5, 4; B
+    /// flushes nothing and its prune keeps the same four below it: 4. Both overloads.
+    /// </summary>
+    /// <param name="a">Latch A's changetime.</param>
+    /// <param name="b">Latch B's changetime.</param>
+    /// <param name="floor">The floor, by hand.</param>
+    [TestCase(10, 4, 4)]
+    [TestCase(10, 6, 4)]
+    [TestCase(7, 3, 3)]
+    [TestCase(9, 10, 4)]
+    public void PrunedFloor_TwoLatchesOnOneTick_MatchesTheHandRunTable(int a, int b, int floor)
+    {
+        InterpolatedHistory history = new(width: 1);
+
+        for (int changeTime = 1; changeTime <= 6; changeTime++)
+        {
+            history.Add(changeTime, changeTime, [changeTime / 100f]);
+        }
+
+        history.Add(a, 10, [a / 100f]);
+        history.Add(b, 10, [b / 100f]);
+
+        history.PrunedFloor(8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true).ShouldBe(floor, "fresh");
+        history.PrunedFloor((new object(), 0, 1), 8d, 10, 10, 10, frame => frame == 10 ? 8d : -100d, _ => true)
+            .ShouldBe(floor, "memoized");
+    }
+
+    /// <summary>
+    /// **The cached anchored copy answers as a copy built through the tick asked**: for each history and a reset anchored at
+    /// a random tick with a random seed value, every later tick's copy (where one is needed) is compared with one built by
+    /// hand from the anchor's `Reset()` and every entry received after its seed by that tick — the bracket at three targets,
+    /// the latest change, the generation's arrival, and the unmemoized floor.
+    /// </summary>
+    /// <param name="seed">The history's seed.</param>
+    [Test]
+    public void AnchoredCopy_CachedAcrossTicks_AnswersAsACopyBuiltThroughTheTick([Range(0, 99)] int seed)
+    {
+        Scenario scenario = Build(seed);
+        InterpolatedHistory history = scenario.History;
+        int time = scenario.Random.Next(20, Ticks - 40);
+        float[] values = [scenario.Random.NextSingle()];
+        int compared = 0;
+
+        if (history.AnchorAt(time, values) is not { } anchor)
+        {
+            Assert.Ignore($"seed {seed}: nothing received by {time}");
+            return;
+        }
+
+        for (int tick = time; tick <= Ticks; tick++)
+        {
+            if (history.AnchoredCopy(anchor, tick) is not { } cached)
+            {
+                continue;
+            }
+
+            InterpolatedHistory built = new(width: 1);
+            built.Reset(anchor.Time, values);
+
+            for (int index = anchor.Seed + 1; index < history.Count && history.ArrivalAt(index).Received <= tick; index++)
+            {
+                built.Add(history.ChangeTimeAt(index), history.ArrivalAt(index).Received, history.ValuesAt(index));
+            }
+
+            string at = $"seed {seed}, anchor {time}, tick {tick}";
+
+            foreach (double target in (double[])[tick - 8.5d, tick - 34d, tick - 61.25d])
+            {
+                cached.BracketVariable(target, tick, 0, 1).ShouldBe(built.BracketVariable(target, tick, 0, 1), $"{at}, {target}");
+            }
+
+            cached.LatestChange(tick, 0, 1).ShouldBe(built.LatestChange(tick, 0, 1), at);
+            cached.GenerationArrival(tick).ShouldBe(built.GenerationArrival(tick), at);
+
+            int cutAt = Math.Max(time, tick - 10);
+            double threshold = scenario.CutOf(cutAt);
+            cached.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt)
+                .ShouldBe(built.PrunedFloor(threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt), at);
+            compared++;
+        }
+
+        compared.ShouldBeGreaterThan(0, $"seed {seed}: the copy was never needed, so nothing was compared");
+    }
+}
