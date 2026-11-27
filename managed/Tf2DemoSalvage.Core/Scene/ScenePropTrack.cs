@@ -1903,6 +1903,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal int? LastFrameReset { get; set; }
 
+    /// <summary>Whether an update has written an animation field into this entity while it animated client-side.</summary>
+    private bool _clientSideWritten;
+
     /// <summary>Whether the CLIENT advances this entity's cycle — <c>m_bClientSideAnimation</c>.</summary>
     /// <remarks>
     /// **Membership in the engine's client-side animation list, which is what it decides** (B259).
@@ -1956,8 +1959,10 @@ public sealed class ScenePropTrack
 
     /// <summary>A flip to client-side animation (B876 review 3, item 8(a)).</summary>
     /// <param name="Tick">The update that carried it.</param>
-    /// <param name="Seconds">That update's time, the cycle clock's new start.</param>
-    private sealed record ClientSideFlip(int Tick, double Seconds)
+    /// <param name="Seconds">That update's time, from which the integral of later rates runs.</param>
+    /// <param name="ClockFrom">`m_flAnimTime` as the flip found it (B876 review 4, item 5(a)): the last time the server sent,
+    /// or the flip's own time where none was ever sent.</param>
+    private sealed record ClientSideFlip(int Tick, double Seconds, double ClockFrom)
     {
         /// <summary>The cycle drawn the frame before the flip, once sampled.</summary>
         /// <remarks>
@@ -1975,14 +1980,21 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
-    /// <param name="seconds">The update's time.</param>
+    /// <param name="tick">The update's tick.</param>
+    /// <param name="interval">Seconds per tick.</param>
     /// <param name="rate">The entity's <c>m_flPlaybackRate</c> after it.</param>
     /// <remarks>
     /// `m_flPlaybackRate` is not an interpolated variable, so the rate a frame's `FrameAdvance` multiplies by is the last
     /// received (<c>c_baseanimating.cpp:5493</c>); kept only where it changes, piecewise constant between.
     /// </remarks>
-    internal void NoteRate(double seconds, float rate)
+    internal void NoteRate(int tick, double interval, float rate)
     {
+        // **In double, as the clock reads it** (B876 review 4, item 6): `WithClientClock` asks for the change at or before
+        // `now × IntervalPerTick`. The caller's `tick * interval` was a float product, which for tick 2706 rounds a hair past
+        // the double — so a sample AT the change's tick missed it, and a stepped timeline whose wake landed there kept the
+        // older pair beside the newer rate while a cold seek read the change (z1800, entity 558 at 2755).
+        double seconds = tick * interval;
+
         if (_rates.Count == 0)
         {
             _rates.Add((seconds, rate, 0d));
@@ -2050,11 +2062,15 @@ public sealed class ScenePropTrack
     {
         float cycle = 0f;
         double clock = stated.AnimationStartSeconds;
+        double lead = 0d;
 
         if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
         {
             cycle = FlipSeed(flip);
             clock = flip.Seconds;
+
+            // The flip frame's one advance spans back to `m_flAnimTime` at the rate then in force (item 5(a), `:5492-5493`).
+            lead = (flip.Seconds - flip.ClockFrom) * RateAt(flip.Seconds);
         }
 
         // The rate the update left in force runs from its change, or from the clock where that is later (item 8(b)).
@@ -2066,13 +2082,29 @@ public sealed class ScenePropTrack
             since = Math.Max(clock, changed);
         }
 
-        return stated with { Cycle = cycle, PlayedSeconds = PlayedTo(since) - PlayedTo(clock), PlayedAtSeconds = since };
+        return stated with { Cycle = cycle, PlayedSeconds = lead + PlayedTo(since) - PlayedTo(clock), PlayedAtSeconds = since };
     }
+
+    /// <summary>The received playback rate in force at <paramref name="seconds"/>; 1 before any.</summary>
+    private float RateAt(double seconds) => _rates.Count == 0 ? 1f : _rates[RateIndexAt(seconds)].Rate;
 
     /// <summary>Records an update that flipped the entity to client-side animation without restarting its cycle.</summary>
     /// <param name="tick">The update.</param>
-    /// <param name="seconds">Its time.</param>
-    internal void NoteFlip(int tick, double seconds) => _flips.Add(new ClientSideFlip(tick, seconds));
+    /// <param name="interval">Seconds per tick.</param>
+    /// <remarks>
+    /// **The first `FrameAdvance` after a flip measures from `m_flAnimTime` as the server last sent it** (B876 review 4,
+    /// item 5(a)): `flInterval = curtime - m_flAnimTime` (<c>c_baseanimating.cpp:5480-5481</c>), and nothing on the client
+    /// stamps `m_flAnimTime` while the entity is server-animated — `FrameAdvance` runs only for the client-side animation
+    /// list (<c>:5134-5146</c>, <c>:6368-6380</c>), and the flip's own update carries no time
+    /// (`SendProxy_ClientSideAnimation` sends none for a client-side-animated entity, <c>baseentity.cpp:148-157</c>). With
+    /// no time ever sent `m_flAnimTime` is 0 and that advance is 0 (<c>:5487-5490</c>), so the clock starts at the flip.
+    /// On the packet tick's axis: the wire's own `m_flAnimTime` is item 5(e), after B880.
+    /// </remarks>
+    internal void NoteFlip(int tick, double interval) =>
+        _flips.Add(new ClientSideFlip(tick, tick * interval, (_lastCarriedTick ?? tick) * interval));
+
+    /// <summary>The tick of the last update that carried <c>m_flAnimTime</c> (B876 review 4, item 5(a)).</summary>
+    private int? _lastCarriedTick;
 
     /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
     private ClientSideFlip? FlipAtOrBefore(int now)
@@ -2823,8 +2855,9 @@ public sealed class ScenePropTrack
     /// **`animTimeChanged` is `m_flAnimTime != m_flOldAnimTime`** (<c>:2570</c>), the old saved in `PreDataUpdate`
     /// (<c>:2188</c>), so it can change only when the update carried the time and its receive proxy ran (review 3, item 6):
     /// compared on the network's axis, where the demo-axis changetime drifts with the packet's offset. **A client-side-animated
-    /// entity's client writes `m_flAnimTime = curtime` every frame it advances** (`StudioFrameAdvance`,
-    /// <c>c_baseanimating.cpp:5353</c>, <c>:5525</c>), so a carried time differs from what the client holds: it latches on
+    /// entity's client writes `m_flAnimTime = curtime` every frame it advances** (`FrameAdvance`, <c>c_baseanimating.cpp:5525</c>,
+    /// called from `UpdateClientSideAnimation`, <c>:5134-5146</c>; `StudioFrameAdvance` returns at once for a client-side-animated
+    /// entity, <c>:5321-5322</c>, so its own stamp at <c>:5353</c> is never reached), so a carried time differs from what the client holds: it latches on
     /// any carried time (review 3, item 8, the cavecrew reviewer).
     /// </remarks>
     public AnimationLatch Add(
@@ -2884,6 +2917,31 @@ public sealed class ScenePropTrack
         bool carried = sent.AnimationTime && animationTime is not null;
         bool animationTimeChanged = !predictable && carried &&
             ((_clientSideAnimated && !created) || _statedAnimationTime != animationTime);
+
+        // **The measurement B876 review 4 item 4 asked for** (B243, the unpack's own sent set): an update that wrote a pose
+        // parameter, controller or layer field into an entity animating client-side before and after it. Those are the
+        // writes `UpdateClientSideAnimation`'s per-frame latch (`c_baseanimating.cpp:5134-5146`) would see next frame.
+        bool clientSideWrite = !created && _clientSideAnimated && clientSide &&
+            (sent.PoseParameters != 0 || sent.Controllers != 0 || sent.Layers != UInt128.Zero);
+        int ticksAfterWrite = _clientSideWritten && previous is { } prior ? arrived - prior.Last : 0;
+        bool firstClientSideWrite = clientSideWrite && !_clientSideWritten;
+
+        // Item 5(b)'s measurement: a carried `m_flAnimTime` on an entity animating client-side before and after it, whose
+        // receive proxy rewinds the client's clock (`RecvProxy_AnimTime`, `c_baseentity.cpp:316-341`).
+        bool clientSideCarried = !created && _clientSideAnimated && clientSide && carried;
+
+        if (carried)
+        {
+            _lastCarriedTick = tick;
+
+            // The unpack's receive proxy runs before `PostDataUpdate` (`c_baseentity.cpp:316-341`): a flip noted for this
+            // update before its `Add` starts from the time the update itself carried.
+            if (_flips.Count > 0 && _flips[^1].Tick == tick)
+            {
+                _flips[^1] = _flips[^1] with { ClockFrom = _flips[^1].Seconds };
+            }
+        }
+        _clientSideWritten |= clientSideWrite;
 
         _clientSideAnimated = clientSide;
 
@@ -2996,7 +3054,8 @@ public sealed class ScenePropTrack
             // reason for ten seconds, and then, on the way back, sinking below its own frame into
             // the floor.
             _heldUntil[^1] = appliedAt;
-            return new AnimationLatch(animationTimeChanged, carried);
+            return new AnimationLatch(
+                animationTimeChanged, carried, clientSideWrite, firstClientSideWrite, ticksAfterWrite, clientSideCarried);
         }
 
         _keyframes.Add(tick, pose);
@@ -3005,7 +3064,8 @@ public sealed class ScenePropTrack
         _appliedAt.Add(appliedAt);
         _animationAppliedAt.Add(animationAppliedAt);
 
-        return new AnimationLatch(animationTimeChanged, carried);
+        return new AnimationLatch(
+            animationTimeChanged, carried, clientSideWrite, firstClientSideWrite, ticksAfterWrite, clientSideCarried);
     }
 
     /// <summary>`m_bClientSideAnimation` as the last update left it, for the flip's re-arm and the latch (review 3).</summary>

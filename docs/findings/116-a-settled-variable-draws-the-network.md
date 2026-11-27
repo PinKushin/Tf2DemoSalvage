@@ -11,7 +11,8 @@ changes (`c_baseentity.cpp:861-893`). Between those moments nothing but the netw
 the delta carried. **So once a variable has settled, the value drawn is that live value**, updated at each arrival,
 latched or not.
 
-Three things set the flag, and one thing that looks as if it should does not:
+Four things set the flag (review 2 counted three; session 5b found the fourth), and one thing that looks as if it
+should does not:
 
 - `AddVar` creates every entry with it set (`c_baseentity.cpp:6404`) — at construction, and for a layer element again at
   every resize, because `ResizeAnimationLayerCallback` removes every surviving watcher and re-adds it
@@ -19,6 +20,15 @@ Three things set the flag, and one thing that looks as if it should does not:
   prediction ends, and for the cycle when `m_bClientSideAnimation` flips (below).
 - A latch whose `NoteChanged` found the value different from the history's head (`interpolatedvar.h:633-639`;
   `c_baseentity.cpp:2828-2829`). A latch of an equal value appends an entry and arms nothing.
+- **A client-side-animated entity's per-frame latch** (B876 review 4, item 4, session 5b). The list above was written
+  as complete and is not: `UpdateClientSideAnimation` calls `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` every
+  frame before `FrameAdvance` (`c_baseanimating.cpp:5134-5146`), at `changetime = m_flAnimTime`, the previous frame's
+  `curtime`, and lists the entity. It runs AFTER `InterpolateServerEntities` in the same frame (`cdll_client_int.cpp:2156`,
+  `:2189`), so it notes the live value the interpolator has just written, and makes that the last networked value. A
+  network write over a settled value draws for one frame, arms the variable, and is then replaced by the interpolated
+  history — which the next latches record again: a delay line of what was drawn, period `lerp − frame interval`
+  (*read*; not observed in TF2, not modelled — frame-dependent). The cycle is excluded from interpolation for these
+  entities (`EXCLUDE_AUTO_INTERPOLATE`, `:892-896`). Measured on z1800: 98 such writes over 39 entities.
 - A clock that ran backwards re-arms everything (`:863-871`). A forward-playing client reaches it rarely, not never:
   ragdoll creation sets bones up at `curtime − boneDt` (`ForceSetupBonesAtTime`, `c_baseanimating.cpp:4775-4781`). Not
   modelled here.
@@ -89,7 +99,11 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
    - A flip to client-side keeps `m_flOldCycle`, the cycle the client held the frame before, which is the interpolated
      or live value the server-animated regime drew. It is not 0 and not the wire's. The model samples that cycle at the
      last moment below the flip's tick, which read the update before it, and runs the clock from the flip
-     (`FrameAdvance`'s first interval is from the flip's `m_flAnimTime`, `:5480`). A restart in the same update resets the
+     (`FrameAdvance`'s first interval is from the flip's `m_flAnimTime`, `:5480`). **Corrected in session 5b**: that
+     `m_flAnimTime` is not the flip's — the flip's update carries none (`SendProxy_ClientSideAnimation`) and nothing on
+     the client stamped it while server-animated, so the first interval runs from the last time the server sent; the
+     stamp that does run each frame is `FrameAdvance`'s `:5525` (`StudioFrameAdvance` returns at once for client-side,
+     `:5321-5322`, so its `:5353` is never reached). A restart in the same update resets the
      cycle after the put-back (`:5021-5028`), so such a flip seeds nothing.
    - The advance is `interval × cyclerate × m_flPlaybackRate` per frame (`:5492-5493`), with the newest received rate.
      A rate change mid-sequence bends the phase from its arrival onward. A closed form multiplying all the elapsed time

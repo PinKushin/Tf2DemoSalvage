@@ -47871,22 +47871,67 @@ Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage
 - **Item 9** (`010ead07b`): the flip seed is published through one `StrongBox` reference with `Volatile`; no race test.
 - **Item 11, first half** (`154ad6e62`): `AnimationLatchesUncarried` deleted, 0 by construction.
 
-**Open — not started this round** (context ran out; each is the review's own wording, condensed):
-- **Item 4**, the per-frame animation latch for client-side-animated entities: `UpdateClientSideAnimation` latches
-  `LATCH_ANIMATION_VAR` every frame before `FrameAdvance` and lists the entity; the server never sends their anim time
-  (`SendProxy_ClientSideAnimation` returns NULL). Cavecrew's fixture: pose 0.2 → 0.8 at tick U with no time — engine 0.8
-  one frame, then ≈0.2 ramping to 0.8 over the delay; ours 0.8. Measure on z1800 and the 2026 gullywash through
-  production; correct the `:5353` citation (the stamp is `:5525`) and findings 116's "list of ways in complete".
-- **Item 5(a)** the first `FrameAdvance` after a flip advances from the last `m_flAnimTime` sent, not the flip update;
-  **5(b)** each carried time rewinds the clock to the packet's (`RecvProxy_AnimTime`, `c_baseentity.cpp:316-341`) —
-  measure how often a client-side entity carries one on z1800; **5(d)** a new sequence's cyclerate applies from the
-  frame it is set; **5(e)** the clock is the wire's `m_flAnimTime`, not `tick × interval` (fixtures with a nonzero
+**Session 5b (2026-11-27, `fix/b876-r5b` from `f131d1653`; `fix/b876-r5` was checked out in another worktree)**:
+- **Item 5(a), done.** The first `FrameAdvance` after a flip spans back to the last `m_flAnimTime` the server sent
+  (`ClientSideFlip.ClockFrom`): `flInterval = curtime − m_flAnimTime` (`c_baseanimating.cpp:5480`), nothing on the client
+  stamps it while server-animated (`StudioFrameAdvance` returns at once only for client-side, `:5321-5322`, but
+  `FrameAdvance` runs only off the client-side list, `:5134-5146`), and the flip's update carries no time
+  (`SendProxy_ClientSideAnimation`, `baseentity.cpp:148-157`) (*read*). With none ever sent, `!m_flAnimTime` zeroes the
+  first interval (`:5487-5490`), so the clock starts at the flip. A time carried by the flip's own update counts (its
+  receive proxy runs before `PostDataUpdate`). Fixture: carried 100, flip 120, read 125 → 25 ticks (was 5); carried 119 →
+  6 (*tested*; sabotage: the lead zeroed reddens both cases; the same-tick carry ignored reddens review 3's
+  `PropsAt_AFlipToClientSideAnimation_KeepsTheCycleDrawnTheFrameBefore(True)`). On the packet tick's axis: 5(e).
+- **Item 6, done, and it found a defect.** `ClientSideCycleCorpusTests.PropsAt_ClientSideAnimatedPropsSteppedThroughA
+  RealMatch_DrawAsAColdSeekDoes`: z1800, one timeline stepped every tick of 3000, a fresh one only at every 250th; every
+  client-side prop's (cycle, played clock, moment) bit-equal. **It failed first**: entity 558 at 2755, stepped (0,
+  0.9075, 40.47) against cold (0, 1.0200, 40.59) — rate changes at 2698 (0.9375) and 2706 (1); the stepped sample, taken at
+  its wake at 2706, measured to 2698's change beside 2706's rate. Root cause: `NoteRate` was handed `tick * interval` with a
+  `float` interval — a float product — while `WithClientClock` reads `now × IntervalPerTick` in double; 2706 × 0.015f
+  rounds past the double, so a sample AT the change's tick missed it (*measured*: restoring the float product alone
+  reproduces the exact failing values; *arithmetic*). Fixed: `NoteRate(tick, interval, rate)` multiplies in double. Now
+  1,416 props compared, 216 with a played clock (*measured*). A rate-change wake was tried first and was NOT the cause
+  (sabotaging it left the corpus test green); removed. No synthetic test pins it: a two-update fixture at 2690/2706 stayed
+  green under the float sabotage (its wakes differ), so it was deleted; the corpus assertion is the instrument.
+  *Not checked*: the other `tick * interval` float products in that method (`AnimationStartSeconds`,
+  `DiscontinuitySeconds`, `ChamberStartedSeconds`) against double readers — the same class, filed here.
+- **Item 4, measured and read; NOT modelled — the review's expected values are wrong, and the engine's behaviour is
+  frame-dependent.** *Measured through production* (`ScenePropTrack.Add`'s own sent set, `animation-latches` probe):
+  z1800 — 98 updates wrote a pose parameter, controller or layer field into an entity client-side before and after them,
+  over 39 entities, 221,521 ticks of those entities' updates after a first such write; the 2026 gullywash
+  (`demostf-cp_gullywash_f9-2026-08-09-0326`) — 441 writes over 117 entities, 1,438,613 ticks after (*measured*; ticks
+  stand in for frames at one frame a tick, *interpolated*).
+  *Read* (`cdll_client_int.cpp:2156`, `:2189`; `c_baseentity.cpp:2806-2836`, `:861-893`; `interpolatedvar.h:626-668`,
+  `:799-890`, `:968-1058`): each frame runs `InterpolateServerEntities` FIRST — which for an armed, listed variable writes
+  the interpolated value over the live one — and THEN `UpdateClientSideAnimations`, whose `OnLatchInterpolatedVariables
+  ( LATCH_ANIMATION_VAR )` notes the LIVE value at `changetime = m_flAnimTime` (the previous frame's `curtime`) and makes it
+  the last networked value (`NoteLastNetworkedValue`). So after a network write of 0.8 over a settled 0.2: that frame draws
+  0.8 (the variable is not armed, nothing interpolates); its latch arms it with (t₋₁, 0.8); every later frame interpolates
+  at `curtime − lerp`, where the history is still 0.2, writes 0.2 live, and latches 0.2 — and the next update's
+  `PreDataUpdate` restores that 0.2. **The 0.8 does not persist**: the history becomes a delay line of what was drawn, with
+  period `lerp − frame interval`, and the 0.8 recurs as an echo smeared by each interpolation (*read*, *reasoned*; not
+  observed in TF2). The cavecrew fixture's "≈0.2 ramping to 0.8 over the delay" omits that the latch records the
+  interpolated live value. The cycle is spared (`EXCLUDE_AUTO_INTERPOLATE` for client-side, `c_baseanimating.cpp:892-896`).
+  **Why not modelled this session**: the result depends on the actual frame times (the history's entries are frame
+  times, and the echo period is `lerp − dt`), so a cold seek cannot reproduce it without a frame grid — this conflicts
+  with B438 (stepped = cold) and needs the lead's design call on the frame model. Sentries, dispensers and teleporters
+  are client-side-animated (`tf_obj_*.cpp` `UseClientSideAnimation`) and their pose parameters are networked, which is
+  why the count is not zero. The `:5353` citation is corrected (`StudioFrameAdvance` returns at once for client-side,
+  `:5321-5322`; the stamp that runs is `FrameAdvance`'s `:5525`); findings 116's list of ways in is extended.
+- **Item 5(b), measured; model waits on 5(e).** Updates carrying `m_flAnimTime` into an entity client-side before and
+  after: z1800 **0**, 2026 gullywash **0** (*measured*, production gate's carried term). On the packet tick's axis the rewind is zero by
+  construction (the carried time IS the arrival); its size is `arrival − wire time`, which is 5(e)'s decoded time.
+- **Items 5(d)/5(f), read; NOT done.** `EntityModelSet.Advance` already is the engine's per-frame rule on the viewer's
+  real frames (`cycle += (seconds − last) × rate`, the frame's rate, `:5492-5493`): a 0.9 s frame IS 1.8 in the engine too.
+  The closed form is the fine-frame limit (1.3); the engine on 0.1 s frames gives 1.4 — the arrival frame integrates its
+  whole interval at the new rate (*arithmetic*). One rule for stepped and cold needs a frame model (same question as
+  item 4) and the sequence's cyclerate in Core (`ModelFacts` has none; `Studio_CPS` depends on pose parameters).
+
+**Open — not started this round** (each is the review's own wording, condensed):
+- **Item 5(e)** the clock is the wire's `m_flAnimTime`, not `tick × interval` (fixtures with a nonzero
   `animationLag`: flip at 120 with `AnimatedAtTick` 117 → engine 8 ticks at 125, ours 5; rate 2 at 110, lag 3, read at
-  115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**;
-  **5(f)** one rule for the stepped `Advance` and the closed form (seed 0, cps 1, rate 1 until 0.5 s then 2; samples 0.0
-  and 0.9 → stepped 1.8, fresh 1.3, 0.1 s frames 1.4), recording "the integral is the fine-frame limit" accurately.
-- **Item 6**, a corpus assertion through `PropsAt`, stepped against cold, for the client-side cycle (seed, integral,
-  flip). The synthetic stepped-vs-cold test of item 1 is not it.
+  115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**. Item 5(a)'s
+  `ClockFrom` and 5(b)'s rewind both move onto it then.
+- **Items 4, 5(d), 5(f)** — above: they wait on the lead's frame-model decision.
 - **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
   latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
   (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.

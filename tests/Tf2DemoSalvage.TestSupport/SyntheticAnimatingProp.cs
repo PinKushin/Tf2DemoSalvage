@@ -135,6 +135,23 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Demo(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames);
 
+    /// <summary>
+    /// The same, except that an update stating the entity client-side animated carries no `m_flAnimTime`, as a real server
+    /// sends it: `SendProxy_ClientSideAnimation` sends no time for such an entity (<c>baseentity.cpp:148-157</c>; B876
+    /// review 4, item 5(a)).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true);
+
     private static byte[] Demo(
         IReadOnlyList<string> models,
         int? animationLag,
@@ -142,7 +159,8 @@ internal static class SyntheticAnimatingProp
         IReadOnlySet<int>? fullPackets,
         IReadOnlyList<bool?>? clientSide,
         IReadOnlyList<float?>? rates,
-        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames,
+        bool timeOnlyServerSide = false)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -191,7 +209,7 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, $"{parameter:000}", PropertyValue.FromFloat(pose[parameter])));
             }
 
-            if (animationLag is { } lag)
+            if (animationLag is { } lag && !(timeOnlyServerSide && clientSide?[index] == true))
             {
                 // Beside a simulation time on the packet tick, as a real entity sends both: the decode carries the
                 // animation time onto the demo's axis through the simulation time's base.

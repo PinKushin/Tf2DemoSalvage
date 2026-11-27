@@ -48,6 +48,9 @@ public sealed class AnimationLatchProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {timeline.AnimationLatches} animation latches"));
+            $"{Path.GetFileName(path)}: {timeline.AnimationLatches} animation latches; client-side writes " +
+            $"{timeline.ClientSideAnimationWrites.Writes} over {timeline.ClientSideAnimationWrites.Entities} entities, " +
+            $"{timeline.ClientSideAnimationWrites.TicksAfter} ticks after a first write; " +
+            $"{timeline.ClientSideAnimationTimesCarried} client-side times carried"));
     }
 }

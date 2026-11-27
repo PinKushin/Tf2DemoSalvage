@@ -2120,6 +2120,16 @@ public sealed class DemoTimeline
     /// </remarks>
     public int AnimationLatches { get; private set; }
 
+    /// <summary>
+    /// B876 review 4 item 4, as `ScenePropTrack.Add` decided from the unpack's sent set: updates that wrote a pose parameter,
+    /// controller or layer field into an entity animating client-side before and after them; the entities that had one;
+    /// and the ticks each such entity's updates spanned after its first.
+    /// </summary>
+    public (int Writes, int Entities, long TicksAfter) ClientSideAnimationWrites { get; private set; }
+
+    /// <summary>Updates that carried <c>m_flAnimTime</c> into an entity animating client-side (B876 review 4, item 5(b)).</summary>
+    public int ClientSideAnimationTimesCarried { get; private set; }
+
     /// <summary>The gap between the two clocks, where an update carried both.</summary>
     private int[] _clockGap = new int[LagBuckets];
 
@@ -3632,7 +3642,7 @@ public sealed class DemoTimeline
         private long messageTicks;
         private readonly int[] simulationLag;
         private readonly int[] animationLag;
-        private readonly int[] animationLatches = new int[1];
+        private readonly int[] animationLatches = new int[5];
         private readonly int[] clockGap;
         private readonly Dictionary<string, int[]> lagByClass;
         private readonly Dictionary<int, SceneRagdoll> corpses;
@@ -6199,6 +6209,8 @@ public sealed class DemoTimeline
             _animationLag = animationLag,
             AnimationLagUnknown = animationLag[LagUnknownBucket],
             AnimationLatches = animationLatches[0],
+            ClientSideAnimationWrites = (animationLatches[1], animationLatches[2], animationLatches[3]),
+            ClientSideAnimationTimesCarried = animationLatches[4],
             _clockGap = clockGap,
             SimulationLagByClass = lagByClass,
             Phases = new TimelinePhases(
@@ -7638,11 +7650,11 @@ public sealed class DemoTimeline
         // frame reset in the same update zeroes the cycle after it (`:5021-5028`), so that flip seeds nothing.
         else if (!fresh && !wasClientSide && track.ClientSideAnimated)
         {
-            track.NoteFlip(tick, tick * interval);
+            track.NoteFlip(tick, interval);
         }
 
         // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`).
-        track.NoteRate(tick * interval, state.PlaybackRate() ?? 1f);
+        track.NoteRate(tick, interval, state.PlaybackRate() ?? 1f);
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
         // `restarted`** (B346). They gate different things: a restart says the animation began
@@ -8087,6 +8099,12 @@ public sealed class DemoTimeline
         // The measurement B876 review 2 asked for: animation latches on an update that did not carry `m_flAnimTime`, which
         // the engine never makes (only a carried time's receive proxy changes it). The gate's own carried term (B243).
         animationLatches[0] += latched.Latched ? 1 : 0;
+
+        // B876 review 4 item 4: client-side writes, the entities first written, and the ticks after a first write.
+        animationLatches[1] += latched.ClientSideWrite ? 1 : 0;
+        animationLatches[2] += latched.FirstClientSideWrite ? 1 : 0;
+        animationLatches[3] += latched.TicksAfterWrite;
+        animationLatches[4] += latched.ClientSideCarried ? 1 : 0;
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the
