@@ -167,6 +167,40 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
+    /// **A kept frame's reset does not alias the next lookup's** (B891 review 13, the cavecrew reviewer): the cycle updated
+    /// every tick 0-99 at tick/100, parity 1 from 37, then at 100 parity 0 and cycle 0.90 — a second restart. The view set
+    /// up at 40 with parity 1, so at 55 (the delay risen 8 → 34 at 50, target 21, inside the rise's reach) its reset is
+    /// 40's and the engine answers that reset's seed, 0.40 (`At_ARiseAfterAKeptResetInsideTheKeptTail_HoldsTheReset`). At
+    /// 100, out of reach, the reset is 100's, seeded 0.90. Asked again at 55 — the kept frame — the answer is still 0.40:
+    /// the kept anchor's values were not overwritten by the lookup at 100.
+    /// </summary>
+    [Test]
+    public void At_AKeptFrameAfterAnotherResetsLookup_KeepsItsOwnSeed()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 99; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= 37 ? 1 : 0 },
+                appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        track.Add(100, new ScenePose { Cycle = 0.90f, NewSequenceParity = 0 }, appliedAt: 100, animationAppliedAt: 100);
+
+        BoneSetup view = new(40, 1, 40);
+
+        float CycleAt(double tick) => track.At(tick, ScheduleAt(track, tick), view)!.Value.Cycle;
+
+        CycleAt(55).ShouldBe(0.40f, "t0, in the rise's reach");
+        track.Motion(100, blend: true, ScheduleAt(track, 100), view);
+        CycleAt(100).ShouldBe(0.90f, "t1, out of reach: target 66 lies below the reset's three entries at 100, the seed");
+        CycleAt(55).ShouldBe(0.40f, "t0 again, the kept frame");
+    }
+
+    /// <summary>
     /// **The kept furthest-aiming pruning frame, extended a frame at a time, is the walk back's frame** (B891 review 12): on
     /// each random track's origin, angles and cycle, `LastListedTarget` asked at every half tick in playback order — so
     /// each call extends the kept answer — against `WalkBack` from the same frame, which walks afresh. Asked at every tick,

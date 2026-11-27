@@ -2599,7 +2599,8 @@ public sealed class ScenePropTrack
 
     /// <summary>
     /// The last frame's targets inside a rise's reach, boxed, kept for the other of `Motion` and `At` (B891 review 12): one
-    /// reference, so a concurrent reader sees a whole value or the one before.
+    /// reference, so a concurrent reader sees a whole value or the one before — whole because nothing it holds is shared:
+    /// the anchor's values are its own copy (review 13; before, they wrapped `_anchorValues`, which the next lookup rewrote).
     /// </summary>
     private object? _frameTargets;
 
@@ -2636,6 +2637,15 @@ public sealed class ScenePropTrack
         double animation = CycleTargetFor(
             tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out bool animationHeld);
         double pose = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor, out bool poseHeld);
+
+        // **The kept anchor owns its values** (B891 review 13, the cavecrew reviewer): `CycleAnchor` fills the track-wide
+        // `_anchorValues`, so a kept anchor wrapping it read the next lookup's seed — another tick's reset — and
+        // `AnchoredCopy` then rebuilt the copy under this reset's key from those values.
+        if (inReach && anchor is { } found)
+        {
+            anchor = found with { Values = found.Values.ToArray() };
+        }
+
         FrameTargets computed = new(
             tick, schedule, setup, origin, originFloor, originHeld, angles, anglesFloor, anglesHeld, animation, animationFloor,
             animationHeld, pose, poseFloor, poseHeld, anchor, looked);
