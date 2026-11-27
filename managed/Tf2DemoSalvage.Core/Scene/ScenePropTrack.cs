@@ -4312,10 +4312,11 @@ public sealed class ScenePropTrack
         // Reset from `m_pValue`, the live array this update left (`interpolatedvar.h:1279-1299`, B876 review 2).
         _poseParameters.SetMaxCount(width, at, PoseEntry(_poseLive, stackalloc float[Math.Max(1, width)]));
 
-        // A changed width zeroes `m_LastNetworkedValue` and its `Reset` copies the live value in (`:1291-1295`, `:750`).
+        // A changed width zeroes `m_LastNetworkedValue` and its `Reset` copies the live value in (`:1291-1295`, `:750`). Only
+        // the copy is kept (B876 review 3, item 11): every reader of `_poseNetworked` reads it below the width, which the
+        // copy covers, so the zeroing past it was unread here.
         if (_poseParameters.Width != was)
         {
-            Array.Clear(_poseNetworked);
             _poseLive.AsSpan(0, _poseParameters.Width).CopyTo(_poseNetworked);
         }
 

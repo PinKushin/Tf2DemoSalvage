@@ -116,13 +116,35 @@ internal sealed class PoseKeyframes
     /// **Every list the pose carries, or no two poses share** (B876 review 1): a list left out compares by reference in
     /// <see cref="WithoutLists"/>, and each update builds its own, so a layered prop's rest was never shared (D217).
     /// </remarks>
+    /// <remarks>
+    /// **The float lists by their bits** (B876 review 3, item 11): `float`'s equality calls −0 and +0 equal, so a stated +0
+    /// after a −0 was stored as the −0, and a live value merged over it compared against the wrong list.
+    /// </remarks>
     internal static bool SameValues(ScenePose left, ScenePose right) =>
-        left.PoseParameters.SequenceEqual(right.PoseParameters)
+        SameBits(left.PoseParameters, right.PoseParameters)
         && left.Layers.SequenceEqual(right.Layers)
         && left.LayerElements.SequenceEqual(right.LayerElements)
-        && left.BoneControllers.SequenceEqual(right.BoneControllers)
+        && SameBits(left.BoneControllers, right.BoneControllers)
         && (left.Gestures is null ? right.Gestures is null : right.Gestures is not null && left.Gestures.SequenceEqual(right.Gestures))
         && WithoutLists(left) == WithoutLists(right);
+
+    private static bool SameBits(IReadOnlyList<float> left, IReadOnlyList<float> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < left.Count; index++)
+        {
+            if (BitConverter.SingleToInt32Bits(left[index]) != BitConverter.SingleToInt32Bits(right[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static ScenePose WithoutLists(ScenePose pose) =>
         pose with

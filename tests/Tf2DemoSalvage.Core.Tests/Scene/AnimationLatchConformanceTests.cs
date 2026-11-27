@@ -243,6 +243,141 @@ public sealed class AnimationLatchConformanceTests
     }
 
     /// <summary>
+    /// **The cycle's unlatched write is a wake too** (B876 review 3, item 11): the pose case with the cycle — 0.2 reset at 0,
+    /// 0.6 carried at 10 with no animation time, and at 20 the collapsed restatement carrying nothing, whose restore makes
+    /// the live cycle 0.2 again. Asked at 19 the track names 20, and draws 0.2 there.
+    /// </summary>
+    [Test]
+    public void Motion_AnUnlatchedCycleWriteUnderACollapsedKeyframe_IsAWake()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        ScenePose held = new() { X = 1f, Cycle = 0.6f };
+
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, null, AnimationSent.Everything, false);
+        track.ResetLatched(0);
+        track.Add(10, held, 10, 10, null, new AnimationSent(0, UInt128.Zero) { Cycle = true }, false);
+        track.Add(20, held, 10, 20, null, default, false);
+
+        track.Motion(19d, blend: true, InterpolationSchedule.Tf2Default).NextWake.ShouldBe(20d);
+        track.At(20d)!.Value.Cycle.ShouldBe(0.2f);
+    }
+
+    /// <summary>
+    /// **A controller's unlatched write is a wake** (item 11): a declared controller, 0.2 reset at 0, 0.6 carried at 10
+    /// with no animation time, and at 20 the collapsed restatement carrying nothing — the restore's 0.2 draws from 20.
+    /// </summary>
+    [Test]
+    public void Motion_AnUnlatchedControllerWriteUnderACollapsedKeyframe_IsAWake()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl");
+        ScenePose held = new() { X = 1f, BoneControllers = [0.6f] };
+
+        track.Add(0, new ScenePose { BoneControllers = [0.2f] }, 0, 0, null, AnimationSent.Everything, false);
+        track.OnNewModel(Facts(new ModelBoneController(TranslateX, 0f, 1f, 0)), at: 0);
+        track.ResetLatched(0);
+        track.Add(10, held, 10, 10, null, new AnimationSent(1, UInt128.Zero), false);
+        track.Add(20, held, 10, 20, null, default, false);
+
+        track.Motion(19d, blend: true, InterpolationSchedule.Tf2Default).NextWake.ShouldBe(20d);
+        track.At(20d)!.Value.BoneControllers[0].ShouldBe(0f);
+    }
+
+    /// <summary>
+    /// **A layer's unlatched write is a wake** (item 11): weight 0.4 at the creation, 0.8 carried at 10 with no animation
+    /// time, and at 20 the collapsed restatement carrying nothing — the restore's 0.4 draws from 20.
+    /// </summary>
+    [Test]
+    public void Motion_AnUnlatchedLayerWriteUnderACollapsedKeyframe_IsAWake()
+    {
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.4f, Element: 0);
+        ScenePose held = Layered(first with { Weight = 0.8f }) with { X = 1f };
+        ScenePropTrack track = NoAnimationTime((0, Layered(first), AnimationSent.Everything));
+
+        track.Add(10, held, 10, 10, null, LayerSent(0, Weight), false);
+        track.Add(20, held, 10, 20, null, default, false);
+
+        track.Motion(19d, blend: true, InterpolationSchedule.Tf2Default).NextWake.ShouldBe(20d);
+        track.At(20d)!.Value.Layers.ShouldHaveSingleItem().Weight.ShouldBe(0.4f);
+    }
+
+    /// <summary>
+    /// **A width change reseeds the last networked pose from the live one** (item 11; `SetMaxCount` then `Reset`,
+    /// `interpolatedvar.h:1291-1295`, `:750`): created [0.2, 0.3], 0.6 carried unlatched at 10, then the model's two
+    /// parameters set the width at 10. An update at 20 carrying nothing restores [0.6, 0.3]. With no width change the last
+    /// networked value is still the creation's, and the restore draws 0.2.
+    /// </summary>
+    [TestCase(true, 0.6f)]
+    [TestCase(false, 0.2f)]
+    public void At_AnUpdateAfterAPoseWidthChange_RestoresTheLiveValueTheResetTook(bool newModel, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f, 0.3f] }, 0, 0, null, AnimationSent.Everything, false);
+        track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f, 0.3f] }, 10, 10, null, PoseSent(0), false);
+
+        if (newModel)
+        {
+            track.OnNewModel([false, false], at: 10, staticPropModel: false);
+        }
+
+        track.Add(20, new ScenePose { X = 2f, PoseParameters = [0.6f, 0.3f] }, 20, 20, null, default, false);
+
+        track.At(20d)!.Value.PoseParameters[0].ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A live value equal to the stated list in its bits draws the stated list itself, once per update** (item 11,
+    /// `MergedArray`): a live +0 under a stated +0 hands back the stated reference, and asked twice at that update the same
+    /// reference; a live −0 under a stated +0 differs in its bits and draws a new list holding −0.
+    /// </summary>
+    [TestCase(0f, true)]
+    [TestCase(-0f, false)]
+    public void At_ALiveValueOverTheStatedList_IsTheStatedListOnlyWhenItsBitsMatch(float live, bool stated)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        float[] statedList = [0f];
+
+        // Created with the live value, which the update at 20 — carrying nothing — restores under a stated +0.
+        track.Add(0, new ScenePose { PoseParameters = [live] }, 0, 0, null, AnimationSent.Everything, false);
+        track.Add(20, new ScenePose { X = 2f, PoseParameters = statedList }, 20, 20, null, default, false);
+
+        // Past the delay, where the keyframe the frame reads is 20's — whose list, as stored, is the stated one (the store
+        // may share a value-equal list from an earlier keyframe, D217, so it is asked of the store).
+        IReadOnlyList<float> drawn = track.At(20d + Delay + 1)!.Value.PoseParameters;
+
+        ReferenceEquals(drawn, track.Held(20d + Delay + 1)!.Value.PoseParameters).ShouldBe(stated);
+        BitConverter.SingleToInt32Bits(drawn[0]).ShouldBe(BitConverter.SingleToInt32Bits(live));
+        track.At(20.5d + Delay + 1)!.Value.PoseParameters.ShouldBeSameAs(drawn);
+    }
+
+    /// <summary>
+    /// **A trim keeps the last arming and write at or before its cut, and drops the rest before it** (item 11,
+    /// `LiveValue.DropBefore`): armed at 0, 10 and 20, written at 10 and 20, cut at 10 — the arming and write at 10 stay,
+    /// 0's goes, and 20's are untouched.
+    /// </summary>
+    [Test]
+    public void DropBefore_ACutOnAnArming_KeepsItAndDropsTheOneBefore()
+    {
+        ScenePropTrack.LiveValue writes = new();
+
+        writes.Armed(0);
+        writes.Wrote(0, [0.2f]);
+        writes.Armed(10);
+        writes.Wrote(10, [0.6f]);
+        writes.Armed(20);
+        writes.Wrote(20, [0.9f]);
+
+        writes.DropBefore(10);
+
+        writes.ArmedBy(9).ShouldBeNull();
+        writes.ArmedBy(10).ShouldBe(10);
+        writes.NotedBy(9).ShouldBeFalse();
+        writes.LiveAt(15).ShouldBe([0.6f]);
+        writes.WriteAfter(10).ShouldBe(20);
+        writes.ArmedBy(25).ShouldBe(20);
+    }
+
+    /// <summary>
     /// **Output level, through the build** (item 7): a synthetic prop stating no animation time, created at 0 with pose
     /// 0.2, sent 0.6 at 10 and nothing at 20. The build's two arguments decide it: `animationTime` — a constant time
     /// latches every update on the packet tick and draws 10 a delay late — and the decoder's sent list — a constant
