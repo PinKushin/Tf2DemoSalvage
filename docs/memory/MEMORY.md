@@ -1,5 +1,5 @@
 - [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
-- [[vision-flags-sit-between-the-phases]] (B873 r5) — flags after PostDataUpdates, before OnDataChanged; providers by parity, fast-remove; holiday bit forces nonzero.
+- [[vision-flags-sit-between-the-phases]] (B873 r5-6) — flags per frame; ValidateModelIndex at every DRAW; item parity key DT_AttributeContainer; cvar read per frame.
 - [[handoff-2026-11-26]] READ FIRST — B860, B870, B871 merged (B871 `56dff0058`); B878 merged `ffbbbe2d9`; B874, B873 with implementers; open B873-B877, B879-B881, B862-B869; API credits empty.
 - [[handoff-2026-11-25]] — B834-B841, B843, B844, B848 merged (B844 `e01aa2987`); next B860; open B842, B845-B847, B850-B855, B857-B861 (B845 owner decision); Codex is the third reviewer.
 - [[handoff-2026-11-17]] — through B773 closed (`b35241abe`, D262); B766, B544, B768 merged; next open RISKS by priority.

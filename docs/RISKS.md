@@ -47292,15 +47292,40 @@ items that ARE on the wire, and one the viewer can answer:
   player sends one: `CTFPlayer` states the array 132 times on z1800 and 56 on the 2026 gullywash, every value 0.
 - **The watcher's `tf_spectate_pyrovision` is read live**: a change re-decodes the open demo (review 5, item 6), and a
   config's value reaches the first decode — it was undeclared, so a config's set was refused. What remains: the rebuild
-  applies the value to packets before the change too.
+  applies the value to packets before the change too. *Superseded by review 6, item 3*: nothing is re-decoded; the view
+  reads the cvar every frame, and a weapon keeps the value its update was played with.
 - **`tf_romevision_opt_in` is answered, not open**: `TF_VISION_FILTER_ROME` is never set, because no client code offers
-  shared vision (review 5, item 2).
+  shared vision (review 5, item 2). *Corrected by review 6*: client code does — `SOCreated`'s Hardy Laurel branch
+  (`tf_item_inventory.cpp:1290`) on a game-coordinator event; with no coordinator the shared bit stays off, the same class
+  of answer as the taunt slot. And the Rome bit comes from the opt-in attribute anyway: the Hardy Laurel (30065) hooks
+  `vision opt in flags` 4 in the installed `items_game.txt` (8 items carry the attribute, 7 with 1, this one with 4), so
+  `VISION_MODE_ROME`'s override is now chosen (review 6, item 5).
 - **The recorder's active taunt slot is back here, with every player's** (review 5, item 4): the slot's item is
   `Inventory()`'s, which the client asks the game coordinator for; this viewer has none, and a rewatching recorder would
   get his loadout of today. The engine's branch for a null lookup — the view unchanged — is what the build does for all;
-  what the recording's watcher saw, with his coordinator answering, a demo cannot say.
+  what the recording's watcher saw, with his coordinator answering, a demo cannot say. *Corrected by review 6, item 6*:
+  the lookup is not null — `Inventory()` is a member, and an inventory the coordinator never filled answers a taunt slot
+  with the invalidated default item (`tf_item_inventory.cpp:1473-1492`, `:705-706`, `:241-242`), now implemented.
 - **Still here**: (4), `UpdateModelIndex`'s two view-time callers, the taunt slot above, the frame-is-a-packet limit
   (review 4, item 9), and `CTFPowerupBottle`'s extra provision while active (an MvM canteen).
+
+**Changed by B873 review 6 (2026-11-27, `fix/b873-r6`).**
+
+- **The watcher's cvar is the view's now**: read every frame; no re-decode (B873 review 6, items 2-3). What stays here:
+  a history an override or translation sizes at an update follows the build's flags, which carry no cvar — with the cvar
+  on, the engine's draw would resize it (*not measured*; the models measured carry no pose parameters).
+- **The frame-is-a-packet limit is narrower**: the build now notes the flags of the frames after a packet too (item 2), the
+  engine's answer whenever the frame rate exceeds the tick rate. What remains is a frame rate BELOW it, or a skip, folding
+  packets into one frame.
+- **New, filed, not modelled** (item 4): the VR headset's alternate model (`CTFWearable::GetWorldModelIndex`,
+  `tf_item_wearable.cpp:457-471`: `m_bUsingVRHeadset` and the item's `GetPlayerDisplayModelAlt`), and a wearable whose wire
+  later changes `m_nModelIndex` with no translation row — the engine validates every draw back to its creation model; this
+  build follows the wire, and the scene re-resolves an item's model by its owner's class.
+- **A second computation of the local flags**: `VisionVisibility.ViewerFlags` (the scene's item hiding and holiday lights)
+  ORs the recorder's drawn gear's grants, apart from the build's `LocalVisionHistory` (providers by parity, the freeze cam,
+  the cvar). Two answers to one engine global (`g_nLocalPlayerVisionFlags`); one should go — filed here, not changed in
+  B873, whose items do not read it.
+- **Rome and the taunt slot are the no-coordinator answers, not "never" and "null"** (items 5-6): see B873 review 6.
 
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
@@ -48059,6 +48084,10 @@ marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, Codex); eleven i
    `IsSharedVisionAvailable( TF_VISION_FILTER_ROME )` reads flags `Init` zeroes and only `OfferSharedVision_Internal` adds,
    from a queue only `OfferSharedVision` fills, which nothing in the client calls (clangd, no caller; control:
    `IsSharedVisionAvailable`'s own caller in `c_tf_player.cpp` found). Not modelled (D180); a test pins the engine's answer.
+   *Corrected by review 6, item 5*: `OfferSharedVision` IS called — `CTFPlayerInventory::SOCreated` for a Hardy Laurel,
+   `CLIENT_DLL` (`tf_item_inventory.cpp:1271-1290`), a file clangd did not index — from a game-coordinator inventory event;
+   so the shared-vision bit is the no-coordinator answer, and Rome is reachable another way (the Hardy Laurel's own
+   `vision opt in flags` is 4).
 3. **Provisions follow the parity, in the engine's list order.** `m_iReapplyProvisionParity` is read
    (`DT_AttributeManager.m_iReapplyProvisionParity`, the key z1800's trace carries, *measured*: 2,171 values); a new
    object's old value is the zeroed 0 (`attribute_manager.cpp:115-125`), and `ReapplyProvision` runs only on a change.
@@ -48075,7 +48104,7 @@ marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, Codex); eleven i
    `Inventory()` (`c_tf_player.cpp:4914-4920`), requested from the game coordinator by SteamID (`UpdateInventory`,
    `:4133-4153`). This viewer has no coordinator, and a recorder rewatching his own demo would be answered with his loadout
    of today, not the recording's — so the lookup is null and the view is left as it was, the recorder included. Review 4's
-   recorder special case is reverted. A refused taunt (`HandleTauntCommand` sets the slot before `PlayTauntSceneFromItem`
+   recorder special case is reverted. *Corrected by review 6, item 6*: not a null lookup — the default item, invalidated. A refused taunt (`HandleTauntCommand` sets the slot before `PlayTauntSceneFromItem`
    can return false, `tf_player.cpp:18268-18273`, `:17428`) changes only the slot and takes the same branch; nothing else
    here reads the slot.
 5. **`ValidateModelIndex` runs for every entity** (`c_baseentity.cpp:2494-2532`, from `PostDataUpdate`, `:2609`): an
@@ -48087,7 +48116,9 @@ marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, Codex); eleven i
    `UpdateModelIndex` and `OnDataChanged` compare against it, `SetModelPointer` runs `OnNewModel` only for a pointer not
    held. **Not for a player**: his model is the viewer's to resolve. Server callers of `SetModelIndexOverride` could not
    be listed — clangd indexes the client tree only (0 references on the definition, which resolves as `C_BaseEntity`), and
-   the hook forbids text search for a symbol — so which classes send overrides is taken from the wire. *Measured* (the CLI
+   the hook forbids text search for a symbol — so which classes send overrides is taken from the wire. *Listed in review
+   6* (PowerShell `Select-String` over the SDK's `game` tree): the tank boss, the ammo packs, the health kits and one prop
+   (review 6, item 10); no player. The counts below are the CLI trace's and are replaced by review 6, item 7's. *Measured* (the CLI
    trace tallied by class and slot): on z1800 only `CBaseAnimating` sends a non-zero override (339 values over 596 slots
    carrying the array; `CTFPlayer` 132 values, all 0), and on the 2026 gullywash likewise (1,716; `CTFPlayer` 56, all 0).
    **What draws differently**: with no vision flag set, nothing — the timeline built with no facts is identical to
@@ -48095,7 +48126,8 @@ marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, Codex); eleven i
    `m_nModelIndex`. With the flags set it does: 18 slots on z1800 (67 on gullywash) carry a Pyro override other than
    their none-mode model, 9 (29) a Halloween one — the pickups the server swaps per vision mode, drawn now as the engine
    draws them under Pyrovision or a holiday.
-6. **`tf_spectate_pyrovision` takes effect mid-playback.** The engine reads it every frame (`c_tf_player.cpp:8083`); the
+6. **`tf_spectate_pyrovision` takes effect mid-playback** (*superseded by review 6, items 2-3*: no re-decode; read per
+   frame by the view). The engine reads it every frame (`c_tf_player.cpp:8083`); the
    presenter now re-decodes the open demo when a decode-read cvar differs from the value it was decoded with, and returns
    to the tick it showed (`ViewerPresenter.TryReloadIfDecodeConVarsChanged`, called from `ViewerSession.Simulate`).
    **Found by the new test, a real gap**: a config's `tf_spectate_pyrovision 1` never reached the decode at all — the
@@ -48145,6 +48177,103 @@ applied to a non-TF entity and a TF weapon's `m_nModelIndex` compared as the poi
 receiving every field (both no-baseline re-entries); `IsTrue` without truncation (0.5); the reload never detecting a
 change (the presenter's change case); the cvar undeclared (the autoexec case); `Sources` dropping every provider (the
 Gunslinger end to end and the goggles end to end). *Not verified by looking.*
+
+**Review 6 (2026-11-27, `fix/b873-r6` from `e1f645d07`; `fix/b873-r5` was checked out in another worktree), *read* unless
+marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, an Antigravity Opus 4.6); thirteen items. SDK searches
+for "no caller" or "every override" are PowerShell `Select-String` over `src/game` (clangd indexes the tree only in part).
+
+1. **The parity key was a player's** (cavecrew, HIGH). *Measured* through the production decoder (the CLI trace of z1800):
+   `DT_AttributeContainer.m_iReapplyProvisionParity` 1,088 values, every `m_hOuter` beside it a `CTFWearable`'s or TF
+   weapon's (771 of them); `DT_AttributeManager` 1,083 values on 33 `CTFPlayer` entries — the control, the player's key.
+   The SDK declares the item's in `DT_AttributeContainer` (`attribute_manager.cpp:62-74`). Review 5 read the player's, so
+   **no real item ever registered a provision**, and every synthetic test passed because the fixture named its item table
+   the same wrong way. Now read by name across both tables; the fixture's table is `DT_AttributeContainer`; and
+   `CorpusProvisionTests` asserts on z1800 the build's own count of parity reapplications
+   (`DemoTimeline.ParityReapplications`) beside its `AddProvider` count — two earlier instruments that read what the build
+   handed the install could not see it (the recorder holds no items: 14,386 vision hooks, every one with one source; a
+   builder's question is cached before its owner's providers register), and a third, the `AddProvider` count alone,
+   **stayed green with the key reverted**: item 9's active-weapon reapply registers provisions too.
+2. **`ValidateModelIndex` runs at every DRAW** (Sonnet, cavecrew, HIGH): `C_BaseAnimating::DrawModel` (`:3194-3196`) and
+   `UpdateWearables` (`c_baseplayer.cpp:2906`) validate with the CURRENT frame's flags. Each entity's choices now ride on
+   its facts (`VisionModels`: the four overrides, a wearable's or pack's translations, a parachute), the local player's
+   flags per frame on the timeline (`LocalVisionHistory`), and the scene resolves at the draw
+   (`MomentScene.ValidateModels`, `VisionFrame`). The update's own validation stays, for the histories `OnNewModel`
+   sizes. **And the frames between packets**: each recomputes the flags (`OnRenderStart`), now over the providers the
+   packet's `OnDataChanged`s registered — the build notes a second set per packet, which the next packet's
+   `PostDataUpdate`s read (review 5's "the next packet reads the same flags" held only at a frame rate equal to the tick
+   rate). Review 5 item 6's "kept until the next update" was the update's validation only.
+3. **No re-decode** (all three). The cvar is the one watcher input of the flags; the view ORs it in per frame
+   (`TimelineMoments.VisionFrameAt`, through `DemoSystems.ClientConVars`). A TF weapon's translation is baked at an update
+   (`UpdateModelIndex`, `OnDataChanged`), so the view picks the update's answer with the value that update was PLAYED with
+   (`ConVarPlayback`: a change splits the updates at the frame before it; a seek backwards replays with the value now).
+   The cvar's change callback (`c_tf_player.cpp:153-160`) re-validates wearables only, with the frame-before's cached
+   flags. `TryReloadIfDecodeConVarsChanged`, `IModelFacts.WatcherConVar`, `StudioModelFacts.ForWatcher` and the decode's
+   snapshot are deleted; the build reads no watcher cvar. Cost: one `VisionFrame` a drawn frame and a pass over the drawn
+   props with choices — not measured. *Divergence, recorded*: a history `OnNewModel` sized at an update follows the
+   build's flags, which carry no cvar; with the cvar on, the engine's draw-time `OnNewModel` would resize it (overrides,
+   translations — all pickups and wearables, no pose parameters measured).
+4. **The other overrides** (all three). `CTFWearable::ValidateModelIndex` and `C_TFAmmoPack::ValidateModelIndex` set
+   `m_nModelIndex = GetWorldModelIndex()` before the base: the creation model (`m_nWorldModelIndex`, from the creating
+   `OnDataChanged`) translated by the frame's weapon flags, or the B.A.S.E. Jumper's pack by its owner's
+   `TF_COND_PARACHUTE_ACTIVE`; the creating update's own validation is untranslated (the world index is still 0). Classes
+   by table: `DT_TFWearable` and below, `DT_AmmoPack`. **Players**: `C_TFPlayer::ValidateModelIndex` runs the base
+   (`:9039`), but no server caller of `SetModelIndexOverride` targets a player (item 10's list), so his overrides stay 0;
+   *read*, replacing "his model is not on the wire". **Not modelled, filed (B882)**: the VR headset's alternate model
+   (`tf_item_wearable.cpp:457-471`); a wearable whose wire later changes `m_nModelIndex` without a translation row.
+5. **Rome** (all three). `OfferSharedVision` IS called — `SOCreated`'s Hardy Laurel branch (`tf_item_inventory.cpp:1290`),
+   a coordinator event: "never set" is the no-coordinator answer, now said so in the code, B882, the memory (both copies)
+   and the test. *Measured* in the installed `items_game.txt`: 8 items carry `vision opt in flags`, 7 with 1 and the Hardy
+   Laurel (30065) with 4 — so Rome IS reachable through the opt-in hook, and `VISION_MODE_ROME` (slot 3) is now chosen in
+   the engine's order. **The reviewers disagreed**: the Antigravity reviewer said `OfferSharedVision` has no caller and the
+   ammo pack's override is a no-op; the search settles both against it (the caller above; `c_tf_ammo_pack.cpp:112-118`
+   translates).
+6. **The taunt slot is not a null lookup** (Sonnet, cavecrew). `Inventory()` is `&m_Inventory`; with no coordinator a taunt
+   slot is `GetBaseItemForClass`'s invalidated `m_pDefaultItem`, which `UpdateTauntItem` copies — so a taunt by definition
+   then by slot leaves no prop. Implemented; tested from a valid view, with an out-of-range slot (NULL) as the control.
+7. **The differential with model facts** (all three). `prop-models` gained `facts` and `forced` (every vision hook
+   answering Pyrovision and Halloween); built at `e1f645d07` (a scratch worktree with the same probe) and at this head on
+   z1800 and the 2026 gullywash: *measured*, **the dumps are identical** in all four runs (3,592 and 5,054 tracks) — the
+   changes this review makes are at the draw, which an update-time dump cannot see, and the parity key changes only which
+   providers register, which no model on these two recordings depends on at an update. **Sensitivity control**: the Pyro
+   override's key sabotaged, the forced z1800 dump changes 24 lines. **Counts through the build** (the `vision-choices`
+   probe, the choices the scene resolves), replacing the CLI trace's "18/67, 9/29": z1800, 48 tracks with choices, all 48
+   draw differently under Pyro, 24 under Halloween, 0 under Rome; the gullywash 245, 245, 107, 0. No wearable, pack or TF
+   weapon translation and no parachute on either. Provisions registered: 725 and 325. *The probe runs here took no
+   machine lock* (run from a script the hook did not see); the sabotage run did.
+8. **Full packets** (Fable, cavecrew). The decoder emits no `Delete` for an entity a full packet omits; the engine destroys
+   it (`iclientnetworkable.h:99-101`). `TfWeaponModels.ReleasedAll` runs on every full packet. The first test reddened
+   nothing under a sabotage — the recorder's own re-`Enter` empties his list anyway — so it now re-enters the omitted item
+   later with its old parity, which only a released item re-registers.
+9. **`provide_on_active` on the client's own state change** (Sonnet): `C_TFPlayer::OnDataChanged` runs `UpdateClientData`
+   when the active weapon changes (`c_tf_player.cpp:4842-4866`), whose per-weapon state change calls
+   `OnActiveStateChanged` → `ReapplyProvision` (`tf_weaponbase.cpp:1368-1378`), parity or not. Modelled, with the client
+   `m_iState` it sets kept until a received one, and `m_fOnTarget` (`WEAPON_IS_ONTARGET` is `0x40`) read.
+10. **Small**: an unstated definition (the stock Bat, 0) provides and joins the list as 0; `IsTrue` is `atof`'s prefix
+    ("1abc" is 1); `UpdateOnRemove` from `Release` is *read* (`c_baseentity.cpp:1253-1270`); the server callers are listed
+    in findings 19; "the function is the base's" corrected there (three overrides, all calling it).
+11. **Re-entry, twice** (Fable): this branch's `EntityStateTable.Received` is `_baselines.EffectiveProperties(entity)`, the
+    very set B880's `Apply` (unmerged, `fix/b880-r8`) decodes an `Enter` from and keeps the rest — a strict subset of its
+    rule, used only to know whether `m_nSequence` or `m_iViewModelIndex` was RECEIVED. **Whichever merges second
+    reconciles to one rule** (DRY) — the accessor goes if `Apply` exposes the received set — and re-gates.
+12. **`CalculateVisionUsingCurrentFlags`** (Antigravity). The freeze cam's `PostDataUpdate` and the cvar callback call it
+    (`c_baseplayer.cpp:901`, `:934`, `:941`; `c_tf_player.cpp:158`): for every alive player, `UpdateWearables` (validate,
+    visibility, shadow), dirty bodygroups, and the active weapon's particles. Its validation reads the cached flags, which
+    only `OnRenderStart` recomputes, and every draw of the same frame validates again before drawing — so it changes no
+    drawn model the draw would not; nothing to model for models, no test.
+13. **Records**: this paragraph; B882; findings 19; `vision-flags-sit-between-the-phases` (both copies).
+
+Tested by `WeaponWorldModelBranchConformanceTests` (122 cases), `VisionFrameTests` (20), `ValidateModelsWiringTests` (3),
+`CorpusProvisionTests` (1). **Sabotaged, each by an exact inverse edit and restored**: the item key back to review 5's
+(26 synthetic provision cases, and the corpus test once it read the parity's own count — its `AddProvider` form passed); the Rome branch (the Rome case); the taunt slot's default view (the
+slot-11 case); `ReleasedAll` a no-op (the full packet's case, after the redesign above); the definition guard restored
+(the definition-0 case); `IsTrue` on the whole string (the two "1abc" cases); a weapon's update-time flags ignored (the
+update-at-10 case); the wearable and pack classes unrecognised (the two translated cases); the active-weapon block off
+(the switch case); the after-packet flags dropped (the never-updated pickup, both goggles translations, the provider
+order, the full packet — every case that needs the packet's own providers); the scene's validation skipped and the
+moment source's cvar unread (one wiring case each). **Observed, not investigated**: one full Presentation run failed
+`LoadDemoAsync_ANewerLoad_SupersedesTheOlderAndTakesTheProgressDownOnce` (`LoadsInFlight` 1 where 2 was asserted right
+after two async starts); the run before passed it, and it passed alone three times — a race in the assertion's timing,
+which this review's change to the load (the deleted cvar snapshot) does not obviously touch. *Not verified by looking.*
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

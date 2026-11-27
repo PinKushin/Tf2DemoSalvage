@@ -1,27 +1,43 @@
 ---
 name: vision-flags-sit-between-the-phases
-description: "UpdateLocalPlayerVisionFlags runs after a frame's PostDataUpdates and before its OnDataChanged events; providers register only on a parity change and leave by fast-remove (B873 review 5)."
+description: "Vision flags are computed per FRAME (after a packet's PostDataUpdates, again in every frame after); ValidateModelIndex runs at every DRAW; the parity key is DT_AttributeContainer on items (B873 reviews 5-6)."
 metadata:
   node_type: memory
   type: project
   originSessionId: 72a3533c-af52-4085-bc81-72fe52ff1ed3
-  modified: 2026-11-27T14:31:56.933Z
+  modified: 2026-11-27T22:00:00.000Z
 ---
 
 `OnRenderStart` (`cdll_client_int.cpp:2135-2194`) runs `UpdateLocalPlayerVisionFlags()` at `:2151` and
-`ProcessOnDataChangedEvents()` at `:2194`, both after the frame's packets ran their `PostDataUpdate`s. So a packet's
-`OnDataChanged`s translate with flags from THAT packet's state and the providers registered through the packet
-BEFORE; the next packet's `PostDataUpdate`s read the same flags. Review 4 computed them after the `OnDataChanged`s and
-set every flag-dependent model one packet late; only a per-tick assertion saw it.
+`ProcessOnDataChangedEvents()` at `:2194`, both after the frame's packets ran their `PostDataUpdate`s. So the frame that
+reads packet N translates its `OnDataChanged`s with flags from N's state and the providers registered through N-1.
+**Every frame after it re-runs the computation** with the providers N's `OnDataChanged`s registered (review 6), and those
+are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. The build notes both per packet.
 
-Providers: `CAttributeManager::OnDataChanged` reapplies only when `m_iReapplyProvisionParity` (wire key
-`DT_AttributeManager.m_iReapplyProvisionParity`) differs from the object's old value — 0 for a new object.
-`AddProvider` appends; `RemoveProvider` is `FindAndFastRemove` (last moves into the hole), so the order a hook walks is
-not insertion order after a remove.
+**`ValidateModelIndex` runs at every draw** (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3194-3196`;
+`UpdateWearables`, `c_baseplayer.cpp:2906`): an override or a wearable's/ammo pack's translation follows the drawn
+frame's flags, an update or not. The build keeps the choices (`VisionModels`) and the flags per frame
+(`LocalVisionHistory`); the scene resolves at the draw. A TF weapon's world-model translation is different: made at an
+update (`UpdateModelIndex`/`OnDataChanged`), kept until the next.
 
-The holiday bit (`TF_VISION_FILTER_HALLOWEEN`) is ORed for ANY player, so a killer holding nothing forces 2 in the
-freeze cam — nonzero, so it replaces the recorder's Pyrovision. Rome is never set: `OfferSharedVision` has no caller.
+The watcher's `tf_spectate_pyrovision` is read every frame (`c_tf_player.cpp:8083`) — the view ORs it in; nothing is
+re-decoded. A weapon keeps the value its update was PLAYED with (`ConVarPlayback`): the cvar's change callback
+re-validates wearables only (`:153-160`, `:8112-8131`), and with the cached flags of the frame before.
 
-**Why:** review 4 deleted the holiday bit as "no reader tests it", missing that it makes the forced value nonzero.
-**How to apply:** for any flag, ask what a NONZERO-ness test reads, not only which bit tests read. See
-[[a-reentry-keeps-what-its-buffer-omits]], [[instrument-bugs-outnumber-decoder-bugs]].
+Providers: `CAttributeManager::OnDataChanged` reapplies only when `m_iReapplyProvisionParity` differs from the object's
+old value — 0 for a new object. **The wire key is `DT_AttributeContainer.m_iReapplyProvisionParity` on an item**
+(`attribute_manager.cpp:62-74`); `DT_AttributeManager` is a PLAYER's. Review 5 read the player's key, so no real item
+ever provided while every synthetic test passed — the fixture used the same wrong name. `AddProvider` appends;
+`RemoveProvider` is `FindAndFastRemove`. A full packet destroys every entity, listed or not. A `provide_on_active`
+weapon also reapplies on the client's own state change (`UpdateClientData` when the active weapon changes), parity or
+not.
+
+The holiday bit is ORed for ANY player, so a killer holding nothing forces 2 in the freeze cam. **Rome is reachable**:
+the Hardy Laurel's `vision opt in flags` is 4; `OfferSharedVision` IS called (`tf_item_inventory.cpp:1290`) but only from
+a game-coordinator inventory event, which a demo viewer never receives.
+
+**Why:** review 5's synthetic schema named the item table as the recorder's trace did for a player, and the corpus had no
+assertion that a real item provides. **How to apply:** for a wire key, measure a REAL entity of the class that reads it
+and keep a corpus assertion on the output; for any flag, ask what a NONZERO-ness test reads; for a per-frame engine call,
+ask whether it runs at the update or at the draw. See [[a-reentry-keeps-what-its-buffer-omits]],
+[[instrument-bugs-outnumber-decoder-bugs]], [[a-property-can-be-declared-by-any-table]].

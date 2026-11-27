@@ -154,6 +154,48 @@ set the item's model again every update. *Measured*: on z1800 the only class sen
 `CBaseAnimating` (339 values; the pickups the server sets per vision mode), and `CTFPlayer` sends 132 values, all 0.
 **The wrong turn**: review 4 measured every TF weapon class at 0 and concluded the build's skipping the field drew what
 the engine draws — true for weapons, and an undrawn override for every other entity, since the function is the base's.
+*Corrected by review 6*: "the base's" is short of it — `ValidateModelIndex` is virtual, and three classes override it
+(PowerShell `Select-String` over the SDK's `game` tree, which clangd only partly indexes): `C_TFPlayer` sets his class
+model first (`c_tf_player.cpp:8988-9040`), `CTFWearable` and `C_TFAmmoPack` set `m_nModelIndex = GetWorldModelIndex()`
+(`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`); every one then calls the base, so the overrides apply to
+all three too.
+
+## The draw validates again: an override follows the FRAME, not the update (B873 review 6)
+
+*Read.* `ValidateModelIndex` is not only `PostDataUpdate`'s. `C_BaseAnimating::DrawModel` calls it before every draw
+(`c_baseanimating.cpp:3194-3196`, under `TF_CLIENT_DLL`), and `C_BasePlayer::UpdateWearables` before a wearable's
+visibility (`c_baseplayer.cpp:2906`). Its flags are `g_nLocalPlayerVisionFlags`, which `UpdateLocalPlayerVisionFlags`
+recomputes once a frame (`cdll_util.cpp:87-104`). So a pickup the server gave a Pyro override, created once and never
+updated again, is drawn as its Pyro model from the first frame Pyrovision is on — and turning Pyrovision on or off swaps it
+with no packet at all. Review 5 resolved the override at the update and kept it "until the next update", which is the
+update's validation only: right for the histories `OnNewModel` sizes then, wrong for what is drawn.
+
+**Who sets an override** (*read*, the same search): the MvM tank and its tracks and bomb (`tf_tank_boss.cpp:106-107`,
+`:339-340`, `:349-350`, `:371-372`, `:393-394`, `:654-655`, none and Rome), the ammo packs (`entity_ammopack.h:41-42`,
+`:74-75`, `:107-108`, none and Pyro), the health kits (`entity_healthkit.h:44-46`, `:84-86`, `:119-121`, `:166-168`, none,
+Pyro and Halloween), and one prop (`props.cpp:1952-1953`, none and Rome). No player — so his overrides stay 0, as the
+wire shows.
+
+**A wearable and an ammo pack translate at the draw too**: their `GetWorldModelIndex` is
+`TranslateEffectForVisionFilter( "weapons", … )` of `m_nWorldModelIndex`, which the creating `OnDataChanged` sets from
+`m_nModelIndex` (`tf_item_wearable.cpp:796-806`, `c_tf_ammo_pack.cpp:59-91`) and nothing changes after — so a dropped
+Rainblower's pack is the plain flamethrower to a watcher without Pyrovision, and the Demoman's bombs are the Pyroland
+bottle to one with it. A TF weapon is the exception: `C_BaseCombatWeapon` has no override, and its translation is made at
+an update and kept until the next.
+
+**The watcher's cvar, then, needs no decode** (review 5 re-decoded the demo, 105 s, on a change). Only one input of the
+local player's flags is the watcher's — `tf_spectate_pyrovision`, for a spectating local player (`c_tf_player.cpp:8080-8087`)
+— and the engine reads it every frame. Its change callback runs `CalculateVisionUsingCurrentFlags`
+(`c_tf_player.cpp:153-160`, `:8112-8131`), which re-validates every alive player's wearables at once — with the flags the
+frame BEFORE cached, since the callback does not recompute them — so it changes nothing the next draw would not. A weapon
+keeps the translation of the update it was played with.
+
+**The wrong turn** was the instrument, again. Review 5's items ran on a synthetic schema whose item table was named
+`DT_AttributeManager`, the key review 5 had measured on z1800's trace — for a PLAYER. Every real item's parity is
+`DT_AttributeContainer.m_iReapplyProvisionParity` (*measured*, the CLI trace of z1800: 1,088 values on
+`DT_AttributeContainer`, every `m_hOuter` of which is a wearable's or TF weapon's — 771; 33 on `DT_AttributeManager`, all
+`CTFPlayer`), so no real item registered a provision, and every synthetic provision test passed reading the same wrong
+name. The test that would have caught it reads the build's own count on a real demo (`CorpusProvisionTests`).
 
 ## Static props are the exception, and the engine agrees
 
