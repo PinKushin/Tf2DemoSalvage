@@ -21,15 +21,18 @@ public sealed class AnchoredRiseConformanceTests
 {
     private static readonly BoneSetup SeenAtTen = new(10, 0, null);
 
-    /// <summary>Updates every tick from 0 to <paramref name="last"/>, cycle tick/100, parity 1 from <paramref name="startsAt"/>.</summary>
-    private static ScenePropTrack Cycling(int last, int startsAt, int lead = 0)
+    /// <summary>
+    /// Updates every tick from <paramref name="first"/> to <paramref name="last"/>, cycle tick/100, parity 1 from
+    /// <paramref name="startsAt"/>.
+    /// </summary>
+    private static ScenePropTrack Cycling(int last, int startsAt, int lead = 0, int first = 0)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
         {
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
         };
 
-        for (int tick = 0; tick <= last; tick++)
+        for (int tick = first; tick <= last; tick++)
         {
             track.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= startsAt ? 1 : 0 },
                 appliedAt: tick, animationAppliedAt: tick + lead);
@@ -131,6 +134,47 @@ public sealed class AnchoredRiseConformanceTests
         ScenePropTrack track = Cycling(last: 60, startsAt: 35, lead: 10);
 
         CycleAt(track, 55, new BoneSetup(35, 1, 35)).ShouldBe(0.35f);
+    }
+
+    /// <summary>
+    /// **A reset the stored history ran itself answers as the engine's list** (B879 review 3, Sonnet and Fable): the same
+    /// fixture as <see cref="At_ARiseAfterAKeptResetWithAnAnimationTimeAhead_HoldsTheReset"/>, with the timeline's own
+    /// `SequenceRestarted` at 35 after the update, as `DemoTimeline` stores a seen parity change. The stored generation is
+    /// the engine's (three entries at the arrival, then the latches), so the copy is skipped and the answer is the same 0.35.
+    /// </summary>
+    [Test]
+    public void At_ARiseAfterAStoredResetTheViewKept_HoldsTheReset()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= 35 ? 1 : 0 },
+                appliedAt: tick, animationAppliedAt: tick + 10);
+
+            if (tick == 35)
+            {
+                track.SequenceRestarted(35);
+            }
+        }
+
+        CycleAt(track, 55, new BoneSetup(35, 1, 35)).ShouldBe(0.35f);
+    }
+
+    /// <summary>
+    /// **A track's first update is a generation start, not a reset** (B879 review 3, Fable): updates from 35 only, the
+    /// animation time 2 ahead, the view keeping the reset at 35. The engine's list is the reset's three at 35 (0.35), then
+    /// latches from changetime 38; the frame at 50 cut at 38.67 and kept 38 and the reset, so the target 21 holds 0.35.
+    /// The stored first entry sits at changetime 37, so reading the stored history as the engine's floors at 37 and blends
+    /// toward 38: about 0.3567.
+    /// </summary>
+    [Test]
+    public void At_ARiseAfterAResetAtTheTracksFirstUpdate_HoldsTheReset()
+    {
+        CycleAt(Cycling(last: 60, startsAt: 35, lead: 2, first: 35), 55, new BoneSetup(35, 1, 35)).ShouldBe(0.35f);
     }
 
     /// <summary>

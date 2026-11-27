@@ -777,10 +777,16 @@ public sealed class InterpolatedHistory
 
         // **A reset the stored history ran itself, at the anchor's tick with the anchor's seed, IS the engine's list** (B879
         // review 2, Fable): the timeline stores the parity change that a view kept as its anchor, so for an ordinary seen
-        // restart the copy would rebuild the generation already held — every latch since, on every sample in a rise.
+        // restart the copy would rebuild the generation already held — every latch since, on every sample in a rise. Only
+        // when the anchor's seed is the reset's LAST entry (review 3, the cavecrew reviewer): an entry stored after the
+        // reset at the same tick is not in the engine's list, which the copy replays from the seed on; and a generation
+        // trimmed into its reset entries is not the engine's three. And only a RESET (review 3, Fable): a history's first
+        // entry also starts a generation, one latch at its animation time, where a reset's three carry the arrival.
         int start = _generationStarts[available];
 
-        if (_received[start] == anchor.Time && SameBits(ValuesAt(start), anchor.Values.Span))
+        if (anchor.Seed == start + ResetEntries - 1 && _received[start] == anchor.Time &&
+            _changeTimes[start] == anchor.Time &&
+            SameBits(ValuesAt(start), anchor.Values.Span))
         {
             return null;
         }

@@ -47444,7 +47444,7 @@ then every later latch received by the tick played, each through `Add` with `Add
 with the seed and the prune keeps that list's tail (`:1057`, `:667`). It allocates, and is built only in the few frames a
 rise is in reach; `At` and `Motion` (the lerp list's settle) both take their cycle target from it.
 
-Tested by `AnchoredRiseConformanceTests` (7, the engine's answer computed by hand from the cited lines): the three
+Tested by `AnchoredRiseConformanceTests` (7 at the fix, 10 after review 3; the engine's answer computed by hand from the cited lines): the three
 reviewers' fixtures (a latch repeating an older value after the reset, 0.20; a latch back to the value before a restated
 reset, 0.30; the animation time 10 ahead of the tick, the reset's 0.35) fail without the copy and pass with it; four
 more pin what already held (a kept reset inside the cut tail, 0.40; one older than the cut, the floor landing inside
@@ -47470,6 +47470,22 @@ answers no either way — so its `Changing` cannot discriminate; it takes its cy
 `LatestChange` counts as a change where the engine's `Reset()` arms nothing — every stretch where the two disagree holds
 the one seed value, so no drawn value differs (Fable, the cavecrew reviewer); `_anchorValues` is one buffer per track,
 safe because the setup-taking `At` and `Motion` run under the timeline's `_sampling` lock (Sonnet). *Not verified by
+looking.*
+
+Review 3 (Codex: no findings; Fable, Sonnet, the cavecrew reviewer). **Review 2's skip was too wide, and its record
+overstated two things.** The skip tested only that the stored generation began at the anchor's tick with the anchor's
+values, which a history's FIRST entry also does — one latch at its animation time, not a reset's three at the arrival.
+Fable's fixture: updates from 35 only, the animation time 2 ahead, the view keeping the reset at 35; the engine holds
+the reset, 0.35, where reading the stored history as the engine's floors at 37 and blends toward 38, about 0.3567. The
+cavecrew reviewer's: an entry stored after the reset at the same tick, which the engine's list does not hold. The skip
+now also needs the seed to be the generation's third entry and that entry's changetime to be the arrival — a real reset,
+whole. "Same seed" in review 2 meant the values, not `HistoryAnchor.Seed`, and "`Motion` looks for the view's reset only
+while a rise is in reach" was true of the target only: the settled clause looked it up on every settled call. Now each
+sample looks it up at most once, and only once a clause needs it (`CycleTargetFor` takes it by reference with a flag; a
+caller that found none passes that answer). Added: the timeline's own `SequenceRestarted` at the anchor (the skip taken,
+0.35, as without it) and Fable's first-update fixture (0.35). Sabotage: the seed and changetime checks removed reddened
+the first-update test alone. The review-2 null control dropped from the repeat-value test could not fail there — the
+hand-built track has no reset of its own, so no view and the view kept at 30 answered the same 0.20. *Not verified by
 looking.*
 
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — OPEN
