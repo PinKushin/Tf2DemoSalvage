@@ -65,7 +65,7 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
    recomputed. Measured on z1800 in `docs/RISKS.md` B876 review 2.
 4. **A per-frame allocation that rose after a change was read as a regression**, and review 2 "corrected" it by
    multiplying by frames and reading a fall. Both compared runs over different frames and ticks; review 3 withdrew both
-   and measured over a fixed tick range (`docs/measurements/2026-11-27-b876-review-3-frame.md`).
+   and left the measurement owed: the machine was never idle to take it.
 5. **"Latched or not" was true of the engine and not of the model** (review 3, Fable). Review 2 drew the live value after
    an unlatched write only; a latch that changed nothing left a marker that sampled the history, and a spline through an
    older entry bent off the settled value (0.2, 0.6, 0.6 drew about 0.67 where the engine draws 0.6). A latch's value is

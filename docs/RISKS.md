@@ -47744,7 +47744,13 @@ Engine side written up in findings 116.
 - **Item 10**: `LayersAt` keeps an answer only when every element drew live and compares bits; `LiveValue.WriteAfter` is a
   binary search; the live merge returns the stated list when bit-equal. **Found on the way**: `LiveValue.Wrote`'s
   equal-value skip compared floats, so a −0 written after a +0 was dropped — now bits. The false allocation claims of
-  reviews 1 and 2 are withdrawn in both measurement records.
+  reviews 1 and 2 are withdrawn in both measurement records. **Not measured**: the machine never went idle in 25 minutes
+  of sampling (load 20-100%, other agents), so no performance claim is made for review 3; the paired Release run over a
+  fixed tick range, allocation per thread and per tick, is owed.
+- **Item 6's 15,250 vs 15,251** (the fix reverted: 16,879 latches less 1,629 uncarried; with it: 15,251) is **not
+  explained**: it needs the two builds' latches compared update by update, not done. Review 3's gate leaves z1800 at
+  15,251 latches, 0 uncarried, and every gcor era demo at 0 uncarried on both points of view (*measured*, Release, under
+  the lock).
 
 Tested by `AnimationReview3ConformanceTests` (20) and the re-spaced looping control; the fingerprint re-recorded with its
 control (a latch's marker never drawn live returns 0x218063165807FBC5); the trim-copy count with the listings and the
