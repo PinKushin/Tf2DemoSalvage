@@ -7672,7 +7672,9 @@ public sealed class DemoTimeline
         // (2 0 -59), and the track never heard it. Nine other entities took the same identity.
         //
         // **Whether this update SET the model** (B870): `SetModelPointer` runs `OnNewModel` only when the model differs
-        // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`).
+        // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`). A TF weapon
+        // holds its item's model instead (B873); a wire model equal to it re-runs `OnNewModel` with the same header, which
+        // resizes nothing and restates the same flags, so the wire's last is compared here.
         bool modelSet = !string.IsNullOrEmpty(model)
             && (fresh || !string.Equals(model, track.ModelPath, StringComparison.Ordinal));
 
@@ -8039,19 +8041,9 @@ public sealed class DemoTimeline
         // model (`c_baseentity.cpp:2583-2609`), and `C_BaseAnimating::PostDataUpdate` reaches the parity block only after
         // its base returns (`c_baseanimating.cpp:4687`, `:4738`) — so the static-prop flag the parity reset reads is the new
         // model's. Stamped with the arrival, which is `Reset()`'s `curtime`.
-        if (modelSet && modelFacts?.FactsOf(model!) is { } facts)
+        if (modelSet)
         {
-            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops);
-        }
-        else if (modelSet && modelFacts is not null && !model!.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
-        {
-            // A brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is not (B873).
-            track.NoStudioHeader();
-        }
-        else if (modelSet && modelFacts is not null)
-        {
-            // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
-            track.FactsUnknown();
+            SetModel(track, model!, tick, modelFacts);
         }
 
         // **A created entity resets every history at its arrival** (B871): `PostDataUpdate`'s `DATA_UPDATE_CREATED` block
@@ -8067,6 +8059,53 @@ public sealed class DemoTimeline
         if (newSequenceStarted)
         {
             track.SequenceRestarted(tick);
+        }
+
+        // **`OnDataChanged`, after all of `PostDataUpdate` above: a TF weapon takes its ITEM's world model** (B873).
+        // `C_BaseCombatWeapon::OnDataChanged` sets `CalcOverrideModelIndex()` — `GetWorldModelIndex()` — when it is not -1
+        // and differs (`c_basecombatweapon.cpp:157-164`, `:505-518`), through `SetModelIndex` → `SetModelPointer` →
+        // `OnNewModel` (`c_baseentity.cpp:1775-1792`). `CTFWeaponBase::GetWorldModelIndex` indexes `GetWorldModel()` once,
+        // into `m_iCachedModelIndex` (`tf_weaponbase.cpp:3597-3607`): the valid item's `model_world`, else its
+        // `model_player` for the owner's class (`:681-701`). An item naming "" indexes nothing, -1, and sets nothing.
+        //
+        // *Not modelled* (B882): the local player's own weapon in first person skips the override
+        // (`c_basecombatweapon.cpp:138-139`) — not drawn then, so only its histories differ — and the overrides that depend
+        // on the moment or the viewer:
+        // a taunt prop, a disguise weapon, the Caber's broken model, the bubble wand and the Frontier Justice guitar.
+        if (modelFacts is not null && combatWeapons.Contains(entity.ClassId))
+        {
+            track.CachedWorldModel ??= modelFacts.WeaponWorldModel(
+                track.ItemDefinitionIndex,
+                track.ClassName,
+                state.Owner() is { } ownerSlot && entities.TryGet(ownerSlot, out EntityState? holder) ? holder.PlayerClass() : null)
+                ?? string.Empty;
+
+            if (track.CachedWorldModel.Length > 0
+                && !string.Equals(track.CachedWorldModel, track.HeldModel, StringComparison.Ordinal))
+            {
+                SetModel(track, track.CachedWorldModel, tick, modelFacts);
+            }
+        }
+    }
+
+    /// <summary>`SetModelPointer` with a different model: the client now holds it, and `OnNewModel` runs (B870, B873).</summary>
+    private static void SetModel(ScenePropTrack track, string model, int tick, IModelFacts? modelFacts)
+    {
+        track.HeldModel = model;
+
+        if (modelFacts?.FactsOf(model) is { } facts)
+        {
+            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops);
+        }
+        else if (modelFacts is not null && !model.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+        {
+            // A brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is not (B873).
+            track.NoStudioHeader();
+        }
+        else if (modelFacts is not null)
+        {
+            // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
+            track.FactsUnknown();
         }
     }
     }

@@ -30,4 +30,18 @@ public interface IModelFacts
     /// <param name="modelPath">The model, as the precache table names it.</param>
     /// <returns>The facts, or null.</returns>
     public ModelFacts? FactsOf(string modelPath);
+
+    /// <summary>
+    /// The model a TF weapon's client sets over the wire's: `CTFWeaponBase::GetWorldModel` (B873) — the item's `model_world`,
+    /// else its `model_player` for the holder's class, "" included; for an item the schema cannot name, the weapon script's.
+    /// </summary>
+    /// <param name="item">The weapon's item definition index; null when the entity states none, an invalid item.</param>
+    /// <param name="weaponClass">The weapon's server class, for the script's answer.</param>
+    /// <param name="playerClass">The owner's class (`m_iClass`); null when it has no player owner, which the engine reads as 0.</param>
+    /// <returns>The path; empty when the item names "" ; null when no install can say, which sets nothing.</returns>
+    /// <remarks>
+    /// **Beside <see cref="FactsOf"/> because the two travel together**: a walk handed one and not the other draws a weapon's
+    /// histories unlike the whole timeline does (B872's lesson). The default is the no-install answer.
+    /// </remarks>
+    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) => null;
 }

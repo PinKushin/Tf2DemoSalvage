@@ -73,6 +73,18 @@ public sealed class StudioModelFactsTests
     }
 
     /// <summary>
+    /// **A weapon's world model is the schema's answer, handed through as asked** (B873); with no schema, null — the
+    /// no-install answer, which sets no model.
+    /// </summary>
+    [Test]
+    public void WeaponWorldModel_WithAndWithoutTheSchema_IsItsAnswerOrNull()
+    {
+        new StudioModelFacts(_ => null, (item, weapon, player) => $"{item} {weapon} {player}")
+            .WeaponWorldModel(211, "CWeaponMedigun", 5).ShouldBe("211 CWeaponMedigun 5");
+        new StudioModelFacts(_ => null).WeaponWorldModel(211, "CWeaponMedigun", 5).ShouldBeNull();
+    }
+
+    /// <summary>
     /// **No file, or one that is not a studio model, is the engine's no-header answer**: null, so the build resizes
     /// nothing (`c_baseanimating.cpp:1042-1072`).
     /// </summary>

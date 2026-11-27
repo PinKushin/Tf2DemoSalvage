@@ -12,14 +12,23 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// What `C_BaseAnimating::OnNewModel` reads of a model, from the installed game's files, for the build (B870).
 /// </summary>
 /// <param name="readFile">Opens a game file by path; null when absent.</param>
+/// <param name="weaponWorldModel">
+/// The item schema's <see cref="IModelFacts.WeaponWorldModel"/>, which this reader cannot answer from a model file (B873);
+/// null for none, the no-install answer.
+/// </param>
 /// <remarks>
 /// **The studio header alone, with what it includes**: the pose parameters merged across the base model and its
 /// `$includemodel`s in group order (`StudioPoseParameterMerge`), `STUDIOHDR_FLAGS_STATIC_PROP`, and each merged sequence's
 /// `STUDIO_LOOPING`. The same reads `PropModels` makes when it loads a model to draw, without the geometry. Cached per path:
 /// a match sets a few hundred models tens of thousands of times.
 /// </remarks>
-public sealed class StudioModelFacts(Func<string, byte[]?> readFile) : IModelFacts
+public sealed class StudioModelFacts(
+    Func<string, byte[]?> readFile, Func<int?, string?, int?, string?>? weaponWorldModel = null) : IModelFacts
 {
+    /// <inheritdoc/>
+    public string? WeaponWorldModel(int? item, string? weaponClass, int? playerClass) =>
+        weaponWorldModel?.Invoke(item, weaponClass, playerClass);
+
     private readonly ConcurrentDictionary<string, ModelFacts?> _facts = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>

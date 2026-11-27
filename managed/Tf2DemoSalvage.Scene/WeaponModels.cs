@@ -135,6 +135,18 @@ public sealed partial class WeaponModels
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
 
+    /// <summary>`CTFWeaponBase::GetWorldModel`: the model a TF weapon's client sets over its wire model (B873).</summary>
+    /// <param name="item">The item definition index, when the weapon states one.</param>
+    /// <param name="weaponClass">Its entity class, for the stock route.</param>
+    /// <param name="forClass">Which player class is holding it.</param>
+    /// <returns>The path; empty for an item's own <c>""</c>; null when nothing names one.</returns>
+    /// <remarks>
+    /// The valid item's `model_world`, else its `model_player` for the class (tf_weaponbase.cpp:681-701) — the same order
+    /// `WeaponPropModels.Resolve` draws a weapon by — and the class route for an item the schema cannot name.
+    /// </remarks>
+    public string? WorldModel(int? item, string? weaponClass, int? forClass) =>
+        (item is { } named ? WorldDisplayModel(named) : null) ?? For(item, weaponClass, forClass);
+
     /// <summary>Every weapon model any player holds at any point in a demo.</summary>
     /// <remarks>
     /// **Resolved up front for the same reason the class models are.** A player switches weapon

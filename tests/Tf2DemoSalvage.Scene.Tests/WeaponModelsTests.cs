@@ -107,6 +107,26 @@ public sealed class WeaponModelsTests
         Weapons().For(GloveItem, GloveServerClass, forClass: Pyro).ShouldBe(GlovePlayerModel);
     }
 
+    /// <remarks>
+    /// **`CTFWeaponBase::GetWorldModel`, which the client sets over a weapon's wire model** (B873, tf_weaponbase.cpp:681-701):
+    /// a valid item's `model_world` first, then its `model_player` for the class, "" included; an item the schema cannot
+    /// name falls to the class route, this project's stand-in for the weapon script (`BaseClass::GetWorldModel`).
+    /// </remarks>
+    /// <param name="item">The weapon's item, or null for none stated.</param>
+    /// <param name="weaponClass">The weapon's server class.</param>
+    /// <param name="playerClass">The holder's class.</param>
+    /// <param name="expected">The model the client sets.</param>
+    [TestCase(GloveItem, GloveServerClass, Pyro, GloveWorldModel)]
+    [TestCase(RocketLauncherItem, RocketLauncherServerClass, 3, RocketLauncherModel)]
+    [TestCase(NoModelLauncherItem, RocketLauncherServerClass, 3, "")]
+    [TestCase(null, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
+    [TestCase(UnknownItem, RocketLauncherServerClass, 3, StockRocketLauncherModel)]
+    public void WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript(
+        int? item, string weaponClass, int playerClass, string expected)
+    {
+        Weapons().WorldModel(item, weaponClass, playerClass).ShouldBe(expected);
+    }
+
     [Test]
     public void For_WithNoInstall_AnswersNullAndSaysWhyOnce()
     {

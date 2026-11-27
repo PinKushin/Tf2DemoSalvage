@@ -201,8 +201,11 @@ public sealed class GameContent
 
     private ClassAnimation? _classAnimation;
 
-    /// <summary>What `OnNewModel` reads of each model, which the decode hands the track when an update sets one (B870).</summary>
-    public StudioModelFacts ModelFacts => _modelFacts ??= new StudioModelFacts(Archives.Read);
+    /// <summary>
+    /// What `OnNewModel` reads of each model, which the decode hands the track when an update sets one (B870); and which
+    /// model a TF weapon's item sets, from the item schema (B873).
+    /// </summary>
+    public StudioModelFacts ModelFacts => _modelFacts ??= new StudioModelFacts(Archives.Read, Weapons.WorldModel);
 
     private StudioModelFacts? _modelFacts;
 

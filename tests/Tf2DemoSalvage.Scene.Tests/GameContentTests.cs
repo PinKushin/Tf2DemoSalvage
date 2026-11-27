@@ -62,6 +62,42 @@ public sealed class GameContentTests
         loggers.Recorder.Count("entities draw as brushwork").ShouldBe(1);
     }
 
+    /// <remarks>
+    /// **The model facts the build reads name a weapon's item model from the install's own schema** (B873): the decode asks
+    /// <c>ModelFacts</c> which model a TF weapon's client sets, and only the item schema knows. A loose `items_game.txt` in a
+    /// folder with no `gameinfo.txt` is what the search path reads then. The control is the same question of a folder with
+    /// no schema, which names nothing.
+    /// </remarks>
+    /// <param name="withSchema">Whether the folder carries an item schema.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ModelFacts_AWeaponOfAKnownItem_NamesTheItemsWorldModel(bool withSchema)
+    {
+        const string world = "models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl";
+        string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "tf");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts", "items"));
+
+        try
+        {
+            if (withSchema)
+            {
+                File.WriteAllText(
+                    Path.Combine(folder, "scripts", "items", "items_game.txt"),
+                    $$"""
+                    "items_game" { "items" { "1181" { "item_class" "tf_weapon_slap" "model_world" "{{world}}" } } }
+                    """);
+            }
+
+            GameContent install = GameContent.Open(folder, new RecordingLoggerFactory());
+
+            install.ModelFacts.WeaponWorldModel(1181, "CTFSlap", 7).ShouldBe(withSchema ? world : null);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
+        }
+    }
+
     [Test]
     public void Open_WithNoLoggers_Refuses()
     {

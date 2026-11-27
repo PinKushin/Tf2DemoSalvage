@@ -47156,6 +47156,22 @@ instrument for the first, the simulation-lag histogram (`DemoTimeline.Simulation
 conformance test of each worked case, then the branch in `ScenePropTrack`'s sample for a target past a head no later
 packet has followed, with the settle holding the result. *Not fixed*.
 
+## B882 — a TF weapon's moment- and viewer-dependent world models, and the local first-person exemption, are not in the build (2026-11-26) — OPEN
+
+Found fixing B873 part 1, *read*. The build now sets a TF weapon's item model as `C_BaseCombatWeapon::OnDataChanged` does
+(`c_basecombatweapon.cpp:157-164`), but `CalcOverrideModelIndex` → `GetWorldModelIndex` has branches the build does not
+take: (1) `CTFWeaponBase::GetWorldModelIndex` replaces the model with a taunt's prop while the owner taunts
+(`TF_COND_TAUNTING`, `TAUNT_MISC_ITEM`/`TAUNT_LONG`, `tf_weaponbase.cpp:3562-3595`), and with the disguise weapon's when the
+owner is a disguised spy of the other team than the LOCAL player's (`:3609-3632`) — the second depends on who watches;
+(2) `CTFFlameThrower` draws the bubble wand in a rainbow-mode taunt (`tf_weapon_flamethrower.cpp:2312-2327`),
+`CTFShotgun_Revenge` the Frontier Justice guitar in an engineer's taunt (`tf_weapon_shotgun.cpp:263-276`), and
+`CTFStickBomb` its broken model once `m_iDetonated` is 1 (`tf_weapon_bottle.cpp:324-339`); (3) the local player's own weapon
+skips the override while its viewmodel is drawn (`c_basecombatweapon.cpp:138-139`) — not drawn then, so only its
+histories differ. Each is an `OnNewModel` the engine runs and the build does not, so a pose history is not resized and a
+static-prop or looping flag is the item model's. Fix shape: the taunt and detonation conditions are on the wire and can be
+read at the update; the disguise and first-person branches need the viewer's team or mode, which the build does not have
+— a view-time restatement as `Describe` does, or a per-team build. *Not fixed*.
+
 ## B878 — a created entity's parity compares against −1 until its first bone setup, so a server-animated entity's cycle history resets on every update before it is drawn (2026-11-26) — OPEN
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -47298,7 +47314,7 @@ anim-state answer reads a timeline the viewer never builds — against the rule 
 Pre-existing for the class scripts. Fix shape: one helper beside `DemoCorpus` that opens the install when present and
 builds as `DecodedDemo.Read` does, and the probes call it. *Not fixed*.
 
-## B873 — two kinds of model reach the build with no facts: an item's, and a map pakfile's (2026-11-26) — OPEN
+## B873 — two kinds of model reach the build with no facts: an item's, and a map pakfile's (2026-11-26) — part 1 FIXED, part 2 OPEN
 
 Found writing B870, *read*. The build asks `IModelFacts` for the path the wire's `m_nModelIndex` names, from the
 install's archives. (1) A weapon whose wire names no model — `CWeaponMedigun`, `CTFMinigun` on `cp_fulgur`
@@ -47310,6 +47326,42 @@ model said — its static-prop exemption and its sequence looping — or nothing
 the flags; after a static-prop model, every cycle reset the engine would run is skipped (B870 review 2, Fable). Fix shape: resolve the item's model in the
 build (the item schema is already in `GameContent`), and give the facts the map's pakfile once it is read — or read the
 header before the decode. *Not fixed*.
+
+**Part 1 fixed (2026-11-26, `fix/b873-item-and-pakfile-model-facts`).** The client-side path, now *read* (clangd): for any
+weapon but the local player's own drawn in first person, `C_BaseCombatWeapon::OnDataChanged` calls
+`CalcOverrideModelIndex()` — `GetWorldModelIndex()` for such a weapon — and `SetModelIndex`es it when it is not -1 and
+differs (`c_basecombatweapon.cpp:125-164`, `:505-518`); `SetModelIndex` is `SetModelPointer` (`c_baseentity.cpp:1775-1780`),
+which runs `OnNewModel` on a different pointer (`:1782-1792`). `CTFWeaponBase::GetWorldModelIndex` indexes `GetWorldModel()`
+once, into `m_iCachedModelIndex` (`tf_weaponbase.cpp:3597-3607`), and `GetWorldModel` is the valid item's `model_world`, else
+its `model_player` for the owner's class (`:681-701`). The wire's `m_nModelIndex` for a player's weapon is the VIEWMODEL,
+which `CBaseCombatWeapon::Equip` sets (`basecombatweapon_shared.cpp:1012-1015`), so the client replaces it on every other
+player's weapon. `OnDataChanged` runs after `PostDataUpdate`, so the parity block reads the model held from the update
+before, or the wire's if this update's `ValidateModelIndex` set one (`c_baseentity.cpp:2494-2532`). The build now does
+this: `IModelFacts.WeaponWorldModel` (the install's `WeaponModels.WorldModel`, through `StudioModelFacts`) is asked once
+per weapon track, with its item, class and the owner's `m_iClass`, and the answer is set after the parity block whenever
+it differs from the model the client holds (`ScenePropTrack.HeldModel`) — at creation, and after the wire set another. A
+wire model equal to the held item model still runs the build's `OnNewModel`, where the engine's pointer compare skips
+it; the same header resizes nothing and restates the same flags, so nothing drawn differs (*reasoned*).
+Tested by `WeaponItemModelResetConformanceTests` (9: the pose history resized at the item's one-parameter model, 0.8
+where the unresized history blends 0.6, with its control; the item model's static-prop flag read by a later restart,
+with its control; a new wire model read by the parity block before the item returns, with its control; asked once with
+item and class; asked with the owner's `m_iClass`; a non-weapon never asked), `WeaponModelsTests.WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript`
+(5), `GameContentTests.ModelFacts_AWeaponOfAKnownItem_NamesTheItemsWorldModel` (2) and
+`StudioModelFactsTests.WeaponWorldModel_WithAndWithoutTheSchema_IsItsAnswerOrNull`. Not taken, *interpolated*: a
+PVS re-entry rewrites `m_nModelIndex` from the baseline (the enter path is closed), which would set the wire's model and
+then the item's again; the build counts an `Enter` with an unchanged wire as no set. The owner is `m_hOwnerEntity`, which
+`Equip` sets beside `m_hOwner` (`basecombatweapon_shared.cpp:988-989`). The engine's moment- and viewer-dependent overrides (taunt props, a disguise
+weapon, the Caber, the local first-person exemption) are B882. The item's `model_player` takes no team here, as
+`WeaponModels.For` takes none.
+
+**Part 2 stays OPEN: a design choice with a visible trade-off, for the owner.** A map's `.mdl` packed in its BSP is read
+through `pak.AheadOf(install)` (`docs/memory/a-level-reads-its-pakfile-first.md`), but the map loads in parallel with the
+decode (B507), so the facts the decode asks have only the install. Three ways, each with a cost: (a) read the BSP's
+pakfile before the decode starts — exact, but the decode waits for the map file's pakfile lump, which on a custom map is
+tens of megabytes, on every open; (b) a facts reader that, asked for a `.mdl` the install lacks, waits for the map load's
+pakfile — the wait only when a pakfile model is set, but it couples the decode to the map load and must not hang when the
+map is absent (D224); (c) rebuild the timeline once the pakfile is read — no wait, but a second decode. *Not measured*:
+how many installed maps pack a `.mdl` (the `pak` probe can count it). *Not fixed. Not verified by looking.*
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

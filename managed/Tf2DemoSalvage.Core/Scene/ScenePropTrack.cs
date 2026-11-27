@@ -1318,6 +1318,21 @@ public sealed class ScenePropTrack
         }
     }
 
+    /// <summary>The model the client HOLDS — `C_BaseEntity::model` — which `SetModelPointer` compares against (B873).</summary>
+    /// <remarks>
+    /// **Not <see cref="ModelPath"/> for a TF weapon**: the wire's is the viewmodel `CBaseCombatWeapon::Equip` sets on the
+    /// server (`basecombatweapon_shared.cpp:1012-1015`), or none, and the client's `OnDataChanged` puts its item's world
+    /// model over it (`c_basecombatweapon.cpp:157-164`). The build compares the item's against it, so the item's model is
+    /// set again only after the wire set another; for anything else it is the wire's last model.
+    /// </remarks>
+    internal string? HeldModel { get; set; }
+
+    /// <summary>
+    /// A TF weapon's world model as first asked — `m_iCachedModelIndex`, computed once and kept (`tf_weaponbase.cpp:3597-3601`);
+    /// empty when nothing could be named, and null until asked (B873).
+    /// </summary>
+    internal string? CachedWorldModel { get; set; }
+
     /// <summary>Which econ item this entity is, when it is one.</summary>
     /// <remarks>
     /// **A weapon's model comes from its ITEM, not from the wire, and for some weapons the wire

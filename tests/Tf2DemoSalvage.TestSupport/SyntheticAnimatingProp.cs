@@ -67,7 +67,42 @@ internal static class SyntheticAnimatingProp
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
-        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag, kinds, fullPackets, item: null, ownerClass: null, frames);
+
+    /// <summary>
+    /// The same entity as a TF weapon of an item (B873): its class reaches `DT_BaseCombatWeapon` and every update states
+    /// `m_iItemDefinitionIndex`, so the client sets the item's world model over the wire's.
+    /// </summary>
+    /// <param name="models">The model precache table; a frame's model index 0 is a weapon whose wire names no model.</param>
+    /// <param name="item">The item definition index every update states.</param>
+    /// <param name="frames">The updates; the first creates the entity.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] WeaponDemo(
+        IReadOnlyList<string> models, int item, params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: null, kinds: null, fullPackets: null, item, ownerClass: null, frames);
+
+    /// <summary>The same weapon, owned (`m_hOwnerEntity`) by a player of the class given, created in the first packet.</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="item">The item definition index every update states.</param>
+    /// <param name="ownerClass">The owner's `m_iClass`.</param>
+    /// <param name="frames">The updates; the first creates both entities.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] OwnedWeaponDemo(
+        IReadOnlyList<string> models,
+        int item,
+        int ownerClass,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: null, kinds: null, fullPackets: null, item, ownerClass, frames);
+
+    private static byte[] Build(
+        IReadOnlyList<string> models,
+        int? animationLag,
+        IReadOnlyList<EntityUpdateType>? kinds,
+        IReadOnlySet<int>? fullPackets,
+        int? item,
+        int? ownerClass,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
     {
         if (kinds is not null && kinds.Count != frames.Length)
         {
@@ -77,6 +112,8 @@ internal static class SyntheticAnimatingProp
         DemoSchema schema = Schema();
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        int classId = item is null ? ClassId : WeaponClassId;
 
         List<DemoCommand> commands =
         [
@@ -91,7 +128,7 @@ internal static class SyntheticAnimatingProp
         {
             (int tick, int modelIndex, float[] pose, float? cycle, int? parity) = frames[index];
 
-            IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+            IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);
 
             List<DecodedProperty> properties =
             [
@@ -124,27 +161,52 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
             }
 
+            if (item is { } definition)
+            {
+                properties.Add(Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition)));
+            }
+
+            if (ownerClass is not null)
+            {
+                properties.Add(Property(
+                    flat, "m_hOwnerEntity", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)));
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
             EntityUpdateType kind = kinds?[index] ?? (index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta);
 
             DecodedEntity prop = new(
                 EntityIndex,
-                ClassId,
+                classId,
                 SerialNumber: kind == EntityUpdateType.Enter ? 3 : 0,
                 kind,
                 kind == EntityUpdateType.Leave ? [] : properties);
 
             bool isDelta = index > 0 && fullPackets?.Contains(index) != true;
 
-            byte[] body = decoder.EncodeEntities([prop], [], isDelta, 0, out int bits);
+            // The owner first, entities being encoded in ascending slot order; it exists from the first packet on.
+            DecodedEntity[] updated = ownerClass is { } playerClass && index == 0
+                ?
+                [
+                    new DecodedEntity(
+                        OwnerIndex,
+                        PlayerClassId,
+                        OwnerSerial,
+                        EntityUpdateType.Enter,
+                        [Property(decoder.FlattenedFor(PlayerClassId), "m_iClass", PropertyValue.FromInt(playerClass))]),
+                    prop,
+                ]
+                : [prop];
+
+            byte[] body = decoder.EncodeEntities(updated, [], isDelta, 0, out int bits);
 
             PacketEntitiesMessage entities = new(
                 MaxEntries: 64,
                 IsDelta: isDelta,
                 DeltaFromTick: isDelta ? frames[index - 1].Tick : null,
                 BaselineIndex: false,
-                UpdatedEntries: 1,
+                UpdatedEntries: updated.Length,
                 LengthBits: bits,
                 UpdateBaseline: false,
                 Body: body);
@@ -171,12 +233,16 @@ internal static class SyntheticAnimatingProp
         throw new InvalidOperationException($"the fixture schema declares no {name}");
     }
 
-    /// <summary>One animating prop class: a model index, a position, two pose parameters, a cycle and a parity.</summary>
+    /// <summary>
+    /// One animating prop class: a model index, a position, two pose parameters, a cycle and a parity; and a weapon class
+    /// with the same, whose chain reaches `DT_BaseCombatWeapon` and its item (B873).
+    /// </summary>
     private static DemoSchema Schema() => new(
         [
             new SendTable("DT_BaseEntity", NeedsDecoder: true,
             [
                 new SendProperty(SendPropType.Int, "m_nModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_hOwnerEntity", 1, string.Empty, 0f, 0f, 21, 0),
                 new SendProperty(SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
                 new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
@@ -206,6 +272,50 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
             ]),
+            new SendTable("DT_ScriptCreatedItem", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iItemDefinitionIndex", 1, string.Empty, 0f, 0f, 16, 0),
+            ]),
+            new SendTable("DT_BaseCombatWeapon", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_WeaponMedigun", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "AnimTimeMustBeFirst", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseentity", 1, "DT_BaseEntity", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_flPoseParameter", 1, "m_flPoseParameter", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "combatweapon", 1, "DT_BaseCombatWeapon", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_TFPlayerClassShared", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iClass", 1, string.Empty, 0f, 0f, 4, 0),
+            ]),
+            new SendTable("DT_TFPlayer", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "m_PlayerClass", 1, "DT_TFPlayerClassShared", 0f, 0f, 0, 0),
+            ]),
         ],
-        [new ServerClass(ClassId, "CDynamicProp", "DT_DynamicProp")]);
+        [
+            new ServerClass(ClassId, "CDynamicProp", "DT_DynamicProp"),
+            new ServerClass(WeaponClassId, "CWeaponMedigun", "DT_WeaponMedigun"),
+            new ServerClass(PlayerClassId, "CTFPlayer", "DT_TFPlayer"),
+        ]);
+
+    /// <summary>The weapon's class (B873).</summary>
+    private const int WeaponClassId = 1;
+
+    /// <summary>The weapon owner's class, a player that states only `m_iClass`.</summary>
+    private const int PlayerClassId = 2;
+
+    /// <summary>The owner's slot, below the weapon's so it is encoded first.</summary>
+    private const int OwnerIndex = 3;
+
+    /// <summary>The owner's serial, which its handle carries above `MAX_EDICT_BITS`.</summary>
+    private const int OwnerSerial = 1;
+
+    /// <summary><c>MAX_EDICT_BITS</c>.</summary>
+    private const int EdictBits = 11;
 }
