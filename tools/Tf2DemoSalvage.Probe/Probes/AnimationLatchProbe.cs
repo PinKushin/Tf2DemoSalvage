@@ -48,7 +48,6 @@ public sealed class AnimationLatchProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {timeline.AnimationLatches} animation latches, " +
-            $"{timeline.AnimationLatchesUncarried} on an update that did not carry m_flAnimTime"));
+            $"{Path.GetFileName(path)}: {timeline.AnimationLatches} animation latches"));
     }
 }

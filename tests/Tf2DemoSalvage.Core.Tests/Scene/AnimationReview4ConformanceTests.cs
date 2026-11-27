@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Net;
@@ -106,6 +107,66 @@ public sealed class AnimationReview4ConformanceTests
         ReferenceEquals(schedule.AsOf(999), schedule).ShouldBe(!stepped, "the control: only the stepped schedule samples under a prefix");
         float[] drawn = [untrimmed.At(1000d)!.Value.PoseParameters[0], trimmed.At(1000d)!.Value.PoseParameters[0]];
         drawn.ShouldBe([0.9f, 0.9f]);
+    }
+
+    /// <summary>
+    /// **A trim carries the listing the real gate gives** (item 3, Sonnet): the fixture of
+    /// <see cref="AnimationReview3ConformanceTests.PropsAt_ALatchOnAnUpdateThatHidTheEntity_ListsNothing"/>, the track
+    /// trimmed at 41 after a timeline bound its `ShouldInterpolate` — as `Builder.Trim` now binds before trimming. Hidden at
+    /// 40's latch, nothing lists it and the live 0.6 draws at 41, trimmed or not; an unbound trim took every listing as
+    /// made and carried the blend. The control is visible at 40: still blending below 0.6.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PropsAt_ATrimAfterALatchTheGateRefused_ListsNothing(bool hidden)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        ScenePose latched = new() { X = 1f, PoseParameters = [0.6f] };
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(
+            40, latched with { Hidden = hidden }, 40, 40, 40,
+            new AnimationSent(0, UInt128.Zero) { PoseParameters = 1, AnimationTime = true }, predictable: false);
+        track.Add(41, latched, 40, 40, 40, default, predictable: false);
+
+        _ = DemoTimeline.ForTracks([track]);
+        track.TrimBefore(41);
+        float drawn = Drawn(DemoTimeline.ForTracks([track]), 41).PoseParameters[0];
+
+        if (hidden)
+        {
+            drawn.ShouldBe(0.6f);
+        }
+        else
+        {
+            drawn.ShouldBeLessThan(0.6f);
+        }
+    }
+
+    /// <summary>
+    /// **A new sequence keeps a client-side cycle** (item 5(c), Fable, Sonnet, the cavecrew reviewer): created at 100, the
+    /// parity changes at 110 with no frame-reset toggle. `ResetSequence`'s parity path resets `m_iv_flCycle` alone
+    /// (<c>c_baseanimating.cpp:4737-4748</c>) and the client's cycle is kept across the update (<c>:4648</c>,
+    /// <c>:4689-4692</c>); only `ResetClientsideFrame` zeroes it (<c>:5021-5028</c>). So the clock still runs from 100: 15
+    /// ticks at 115, where restamping at 110 gave 5. The control is server-animated: the wire's restart stamps 110.
+    /// </summary>
+    [TestCase(true, 100)]
+    [TestCase(false, 110)]
+    public void PropsAt_AParityChangeWithoutAFrameReset_KeepsTheClientSideClock(bool clientSide, int clockTick)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            Models, [clientSide, clientSide], [null, null], (100, 1, [], 0.3f, 0), (110, 1, [], 0.3f, 1)));
+
+        ScenePose drawn = Drawn(timeline, 115);
+
+        // The demo states the interval as a float, 0.015f: a micro-second's tolerance covers the widening.
+        drawn.AnimationStartSeconds.ShouldBe(clockTick * Interval, 1e-6);
+
+        if (clientSide)
+        {
+            PlayedBy(drawn, 115 * Interval).ShouldBe(15 * Interval, 1e-6);
+        }
     }
 
     private static ServerConVars MinimumRatio(int ratio)

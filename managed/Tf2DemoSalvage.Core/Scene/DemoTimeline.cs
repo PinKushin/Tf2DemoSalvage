@@ -2018,10 +2018,8 @@ public sealed class DemoTimeline
         // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`; no class this path serves overrides it) — is
         // `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
         // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
-        foreach (ScenePropTrack track in _props)
-        {
-            track.ShouldInterpolateAt = at => Interpolates(track, track.Held(at), at, viewEntity: null, out _);
-        }
+        _slots = new TrackSlots(_props.Concat(_playerTracks));
+        BindShouldInterpolate(_props, _slots);
 
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
@@ -2040,41 +2038,13 @@ public sealed class DemoTimeline
             _trackByEntity[track.EntityIndex] = track;
         }
 
-        // **Every occupant of each slot, built here and never lazily** (B548): `TrackFor(entity, tick)` and the
-        // move-child walk ask it per child per sample, and a cache written on first read is a write a concurrent
-        // reader can race. Props then players, the order `TrackFor` has always searched.
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
-        {
-            if (!_tracksBySlot.TryGetValue(track.EntityIndex, out List<ScenePropTrack>? occupants))
-            {
-                _tracksBySlot[track.EntityIndex] = occupants = [];
-            }
-
-            occupants.Add(track);
-        }
     }
+
+    /// <summary>Every track by slot and every move child by parent (<see cref="TrackSlots"/>), props then players.</summary>
+    private readonly TrackSlots _slots;
 
     /// <summary>Every track by slot, in the order <see cref="TrackFor(int, double)"/> searches them.</summary>
-    private readonly Dictionary<int, List<ScenePropTrack>> _tracksBySlot = [];
-
-    /// <summary>The first tick after this one at which any occupant of a slot is born, or infinity (B548).</summary>
-    private double NextBirthInSlot(int entityIndex, double tick)
-    {
-        double next = double.PositiveInfinity;
-
-        if (_tracksBySlot.TryGetValue(entityIndex, out List<ScenePropTrack>? occupants))
-        {
-            foreach (ScenePropTrack occupant in occupants)
-            {
-                if (occupant.FirstTick > tick && occupant.FirstTick < next)
-                {
-                    next = occupant.FirstTick;
-                }
-            }
-        }
-
-        return next;
-    }
+    private Dictionary<int, List<ScenePropTrack>> TracksBySlot => _slots.BySlot;
 
     /// <summary>Every model-bearing entity the demo carried, with its pose over time.</summary>
     /// <summary>How far behind the packet each entity's simulation tick was, bucketed.</summary>
@@ -2144,13 +2114,11 @@ public sealed class DemoTimeline
     public int AnimationLagUnknown { get; private set; }
 
     /// <summary>Prop updates that latched the animation variables (B876 review 2), as `ScenePropTrack.Add` decided.</summary>
+    /// <remarks>
+    /// Its uncarried companion went in B876 review 4 (item 11): `Add` latches only on a carried time, so it was 0 by
+    /// construction and observed nothing.
+    /// </remarks>
     public int AnimationLatches { get; private set; }
-
-    /// <summary>
-    /// Of <see cref="AnimationLatches"/>, those on an update that did not carry `m_flAnimTime` (B876 review 2): zero in the
-    /// engine, where only a carried time's receive proxy changes it.
-    /// </summary>
-    public int AnimationLatchesUncarried { get; private set; }
 
     /// <summary>The gap between the two clocks, where an update carried both.</summary>
     private int[] _clockGap = new int[LagBuckets];
@@ -3664,7 +3632,7 @@ public sealed class DemoTimeline
         private long messageTicks;
         private readonly int[] simulationLag;
         private readonly int[] animationLag;
-        private readonly int[] animationLatches = new int[2];
+        private readonly int[] animationLatches = new int[1];
         private readonly int[] clockGap;
         private readonly Dictionary<string, int[]> lagByClass;
         private readonly Dictionary<int, SceneRagdoll> corpses;
@@ -5913,6 +5881,11 @@ public sealed class DemoTimeline
         {
             lease.Refuse("trim");
 
+            // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
+            // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
+            // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
+            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)));
+
             foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
                 track.TrimBefore(trackCut);
@@ -6226,7 +6199,6 @@ public sealed class DemoTimeline
             _animationLag = animationLag,
             AnimationLagUnknown = animationLag[LagUnknownBucket],
             AnimationLatches = animationLatches[0],
-            AnimationLatchesUncarried = animationLatches[1],
             _clockGap = clockGap,
             SimulationLagByClass = lagByClass,
             Phases = new TimelinePhases(
@@ -7640,23 +7612,30 @@ public sealed class DemoTimeline
             track.AnimationStartSeconds = tick * interval;
         }
 
+        bool frameReset = false;
+
         if (state.ClientSideFrameReset() is { } reset)
         {
-            restarted |= track.LastFrameReset is not null
+            frameReset = track.LastFrameReset is not null
                 && reset != track.LastFrameReset
                 && state.ClientSideAnimation() is not 0 and not null;
+            restarted |= frameReset;
 
             track.LastFrameReset = reset;
         }
 
-        if (restarted)
+        // **A client-side cycle restarts only on the frame-reset toggle** (B876 review 4, item 5(c)): a new sequence parity
+        // resets `m_iv_flCycle` alone (`c_baseanimating.cpp:4737-4748`), and `PreDataUpdate`/`PostDataUpdate` keep the
+        // client's own cycle across the update (`:4648`, `:4689-4692`); only `ResetClientsideFrame` zeroes it
+        // (`:5021-5028`). A server-animated entity's restart is the wire's, as before.
+        if (track.ClientSideAnimated ? frameReset : restarted)
         {
             track.AnimationStartSeconds = tick * interval;
         }
 
         // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
         // `m_flOldCycle` back (`c_baseanimating.cpp:4689-4692`) and joins the list; the track samples the seed lazily. A
-        // restart in the same update resets the cycle after it (`:5021-5028`), so that flip seeds nothing.
+        // frame reset in the same update zeroes the cycle after it (`:5021-5028`), so that flip seeds nothing.
         else if (!fresh && !wasClientSide && track.ClientSideAnimated)
         {
             track.NoteFlip(tick, tick * interval);
@@ -8108,7 +8087,6 @@ public sealed class DemoTimeline
         // The measurement B876 review 2 asked for: animation latches on an update that did not carry `m_flAnimTime`, which
         // the engine never makes (only a carried time's receive proxy changes it). The gate's own carried term (B243).
         animationLatches[0] += latched.Latched ? 1 : 0;
-        animationLatches[1] += latched.Latched && !latched.Carried ? 1 : 0;
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the
@@ -8710,7 +8688,7 @@ public sealed class DemoTimeline
         // **A beam is never drawn where interpolation put it.** `C_Beam::AddEntity` ends with
         // `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), which writes the network origin back over whatever
         // `Interpolate` produced, every frame — so a beam stands at the last position it was SENT, not between two.
-        bool blend = interpolating && stated?.Beam is null && Interpolates(track, stated, tick, viewEntity, out revisit);
+        bool blend = interpolating && stated?.Beam is null && Interpolates(_slots, track, stated, tick, viewEntity, out revisit);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
         InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
@@ -8759,6 +8737,7 @@ public sealed class DemoTimeline
         track.At(tick, schedule, _sampledSetups?.For(track));
 
     /// <summary><c>C_BaseEntity::ShouldInterpolate</c>, all four clauses (B385).</summary>
+    /// <param name="slots">Every track by slot and every move child (<see cref="TrackSlots"/>).</param>
     /// <param name="asked">The track being asked about.</param>
     /// <param name="stated">Its last stated pose, or null when it has none at this tick.</param>
     /// <param name="tick">The moment, for asking a movement child the same question.</param>
@@ -8805,8 +8784,8 @@ public sealed class DemoTimeline
     /// and decoding must be total: <c>SetParent</c> refuses a cycle, our decode has no such authority,
     /// and a cycle down a recursive walk is a hang rather than a wrong answer.
     /// </remarks>
-    private bool Interpolates(
-        ScenePropTrack asked, ScenePose? stated, double tick, int? viewEntity, out double revisit)
+    private static bool Interpolates(
+        TrackSlots slots, ScenePropTrack asked, ScenePose? stated, double tick, int? viewEntity, out double revisit)
     {
         revisit = double.PositiveInfinity;
 
@@ -8820,9 +8799,9 @@ public sealed class DemoTimeline
             return true;
         }
 
-        _moveChildren ??= MoveChildren();
+        Dictionary<int, List<int>> moveChildren = slots.Children;
 
-        if (!_moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
+        if (!moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
         {
             return false;
         }
@@ -8845,12 +8824,12 @@ public sealed class DemoTimeline
             // **The occupant alive at the tick, or no child at all** (B548). The map is keyed by slot and holds every
             // parent any occupant ever had, so the question is asked of the entity that exists now; a slot with no
             // live occupant has nothing hanging in it, and its grandchildren are not reached through it.
-            if (TrackFor(child, tick) is not { } hanging)
+            if (slots.TrackFor(child, tick) is not { } hanging)
             {
                 // Its wake still matters to the parent: the slot's NEXT occupant, whichever is born first after the
                 // tick, may hang here. A live child's own death is in its `HeldChangesAfter`, so the two together
                 // re-derive the parent when the child vanishes and when the slot is filled again.
-                revisit = Math.Min(revisit, NextBirthInSlot(child, tick));
+                revisit = Math.Min(revisit, slots.NextBirthInSlot(child, tick));
 
                 continue;
             }
@@ -8875,12 +8854,12 @@ public sealed class DemoTimeline
 
             // The child's own last stated pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's
             // render mode decides, not the parent's.
-            if (Visible(hanging, hanging.Held(tick), tick))
+            if (Visible(hanging, hanging.StatedAt(tick), tick))
             {
                 return true;
             }
 
-            if (_moveChildren.TryGetValue(child, out List<int>? theirs))
+            if (moveChildren.TryGetValue(child, out List<int>? theirs))
             {
                 foreach (int grandchild in theirs)
                 {
@@ -8914,58 +8893,23 @@ public sealed class DemoTimeline
         && track.FactsAt(tick).ModelPath.Length > 0
         && track.EntityIndex != 0;
 
-    /// <summary>Movement children by parent, which is <c>FirstMoveChild</c>/<c>NextMovePeer</c>.</summary>
-    /// <returns>Every entity that hangs off another, indexed by what it hangs off.</returns>
+    /// <summary>
+    /// Binds each prop track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
+    /// <paramref name="slots"/> (B876 review 3, item 5; review 4, item 3).
+    /// </summary>
+    /// <param name="props">The prop tracks.</param>
+    /// <param name="slots">Every track by slot and every move child, over the tracks the answers may need.</param>
     /// <remarks>
-    /// **Built once and not maintained, because sampling happens after decoding.** `AttachedTo` is
-    /// kept current per delta while the timeline is being built (`m_hMoveParent` follows the engine's
-    /// `HierarchySetParent`), and the first caller to reach this is a `PropsAt`, by which time every
-    /// delta has been read. A timeline that gained tracks afterwards would need this invalidated, and
-    /// none does.
-    ///
-    /// **Keyed by entity rather than by track, which is the reuse hazard**
-    /// (`docs/memory/an-entity-index-does-not-name-a-track.md`). A slot reused by a second prop
-    /// parented elsewhere contributes both parents, so the walk considers a child that is no longer
-    /// there — which errs toward interpolating a mover, and that direction is never a visible defect.
-    /// The alternative, keying on the track, would need the walk to know which occupant is alive at
-    /// the tick, and the engine's own list has no such notion: it holds ENTITIES.
+    /// **Asked of the update's own stated pose**, the state fields alone: `Visible` reads the render mode, the draw flag
+    /// and the model, never the cycle, so the client clock's lazy flip seed is not sampled from inside a listing question.
     /// </remarks>
-    private Dictionary<int, List<int>> MoveChildren()
+    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots)
     {
-        Dictionary<int, List<int>> children = [];
-
-        // **Every parent the child EVER had, not its last** (B548): the walk keeps only the child whose parent
-        // at the asked tick is the one it came from, so a wearable that changed hands is visited under each.
-        // **Players too**: `FirstMoveChild` is a property of every `C_BaseEntity`, and a player hung on a parent is
-        // as much its move child as a prop is (B548).
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        foreach (ScenePropTrack track in props)
         {
-            foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
-            {
-                // Stryker disable once : a mutant that empties the guard body leaves 'parent'
-                // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-                if (facts.AttachedTo is not { } parent || parent == track.EntityIndex)
-                {
-                    continue;
-                }
-
-                if (!children.TryGetValue(parent, out List<int>? hanging))
-                {
-                    children[parent] = hanging = [];
-                }
-
-                if (!hanging.Contains(track.EntityIndex))
-                {
-                    hanging.Add(track.EntityIndex);
-                }
-            }
+            track.ShouldInterpolateAt = at => Interpolates(slots, track, track.StatedAt(at), at, viewEntity: null, out _);
         }
-
-        return children;
     }
-
-    /// <summary>Movement children by parent, or null before the first sampling built it.</summary>
-    private Dictionary<int, List<int>>? _moveChildren;
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
@@ -8989,7 +8933,7 @@ public sealed class DemoTimeline
     /// <summary>Whether a handle names an entity alive at a tick, slot and serial both (`CBaseHandle::Get`).</summary>
     private bool Resolves((int Entity, int Serial) handle, double tick)
     {
-        if (_tracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
+        if (TracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
         {
             foreach (ScenePropTrack occupant in occupants)
             {
@@ -9009,7 +8953,7 @@ public sealed class DemoTimeline
     {
         double next = double.PositiveInfinity;
 
-        if (_tracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
+        if (TracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
         {
             foreach (ScenePropTrack occupant in occupants)
             {
@@ -9590,21 +9534,7 @@ public sealed class DemoTimeline
     /// fewer subjects than <see cref="TrackFor(int)"/> does: a player's track lives in
     /// <see cref="PlayerTracks"/> and a scan of <see cref="Props"/> alone would find nothing for one.
     /// </remarks>
-    public ScenePropTrack? TrackFor(int entityIndex, double tick)
-    {
-        if (_tracksBySlot.TryGetValue(entityIndex, out List<ScenePropTrack>? occupants))
-        {
-            foreach (ScenePropTrack track in occupants)
-            {
-                if (track.Alive(tick))
-                {
-                    return track;
-                }
-            }
-        }
-
-        return null;
-    }
+    public ScenePropTrack? TrackFor(int entityIndex, double tick) => _slots.TrackFor(entityIndex, tick);
 
     /// <summary>Every track that has ever occupied one slot, in the order they were recorded.</summary>
     /// <param name="entityIndex">The entity's slot.</param>

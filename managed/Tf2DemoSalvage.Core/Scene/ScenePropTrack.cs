@@ -4027,6 +4027,11 @@ public sealed class ScenePropTrack
             : held;
     }
 
+    /// <summary>The pose the latest update at or before a tick stated, its cycle the wire's: the state fields a gate reads.</summary>
+    /// <param name="tick">The moment.</param>
+    /// <returns>That pose, or null outside the track's life.</returns>
+    internal ScenePose? StatedAt(double tick) => AtKeyframe((int)Math.Floor(tick));
+
     /// <summary>Advances the animation cycle, allowing for both wrapping and sequence changes.</summary>
     /// <remarks>
     /// **A sequence change is a cut, not a blend.** Two animations share no timeline, so a cycle

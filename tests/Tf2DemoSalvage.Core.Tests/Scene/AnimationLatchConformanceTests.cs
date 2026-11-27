@@ -394,7 +394,6 @@ public sealed class AnimationLatchConformanceTests
 
         Drawn(timeline, 10).PoseParameters[0].ShouldBe(0.6f);
         Drawn(timeline, 20).PoseParameters[0].ShouldBe(0.2f);
-        timeline.AnimationLatchesUncarried.ShouldBe(0);
     }
 
     /// <summary>
@@ -411,7 +410,7 @@ public sealed class AnimationLatchConformanceTests
             (10, 1, [0.6f], null, null),
             (20, 1, [0.7f], null, null)));
 
-        (timeline.AnimationLatches, timeline.AnimationLatchesUncarried).ShouldBe((3, 0));
+        timeline.AnimationLatches.ShouldBe(3);
     }
 
     private static ScenePose Drawn(DemoTimeline timeline, int tick)
