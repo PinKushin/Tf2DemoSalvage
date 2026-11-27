@@ -7256,6 +7256,14 @@ public sealed class DemoTimeline
             return;
         }
 
+        // **Every data update's no-interpolation flag reaches the track, before the returns below** (B880 review 5): an
+        // update that records no pose (no origin and no parent, no model and no item) still ran `PreDataUpdate`
+        // (`c_baseentity.cpp:2198`), so it ends the previous update's flag. A pose recorded below restates it at the tick.
+        if (tracks.TryGetValue(entity.EntityIndex, out ScenePropTrack? updated) && updated.Continues(state.SerialNumber))
+        {
+            updated.NoInterpolationUpdate(tick, state.IsNoInterpolationFrame());
+        }
+
         // **A viewmodel is never scenery, and the engine says so in the demo case specifically.**
         // C_BaseViewModel::ShouldDraw, c_baseviewmodel.cpp:277:
         //

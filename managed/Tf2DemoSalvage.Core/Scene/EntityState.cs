@@ -1683,6 +1683,14 @@ public sealed partial class EntityState
     /// </remarks>
     internal int? OldNoInterpolationParity { get; set; }
 
+    /// <summary>`m_ubInterpolationFrame` as the client entity holds it: the wire's value, or 0 where none landed (B880 review 5).</summary>
+    /// <remarks>
+    /// **Zero, not unknown, where neither the update nor its baseline states it**: the client entity is a zeroed allocation
+    /// (`C_BaseEntity::operator new`, `c_baseentity.cpp:3835-3842`), and a re-entry decodes from its baseline, so a field the
+    /// baseline lacks reads 0 after `Forget` — a held nonzero parity then toggles, as it does in the engine.
+    /// </remarks>
+    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? 0;
+
     /// <summary>`IsNoInterpolationFrame()`: the newest data update changed the parity (B880 review 4).</summary>
     /// <remarks>
     /// `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2164-2167`), so it holds from the toggling
@@ -1691,7 +1699,7 @@ public sealed partial class EntityState
     /// </remarks>
     /// <returns>True from a toggling update until the next.</returns>
     public bool IsNoInterpolationFrame() =>
-        OldNoInterpolationParity is { } old && NoInterpolationParity() is { } now && old != now;
+        OldNoInterpolationParity is { } old && old != HeldNoInterpolationParity;
 
     /// <summary>The five condition bitfields, read as <c>CTFPlayerShared::InCond</c> does.</summary>
     /// <remarks>

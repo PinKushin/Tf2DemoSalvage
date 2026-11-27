@@ -19,10 +19,13 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// demo itself and keeps its own last parity per entity from each update's wire properties — never `EntityState`, whose
 /// `PreDataUpdate` copy is what is under test. Per data update: a delta that carries `m_ubInterpolationFrame` toggles when
 /// it differs from the last known value; a delta that omits it does not (an unchanged field is not sent); a new object's
-/// first value is not a toggle (B346); a re-entry whose wire omits the field (its value then the baseline's) is unknown and
-/// skipped. `IsNoInterpolationFrame()` holds from that update until the next (`c_baseentity.h:2164-2167`,
-/// `c_baseentity.cpp:2198`), so the timeline's answer at every update — and for a player, at every frame — must equal it.
-/// That includes each update after a toggling one: a flag stuck until the next toggle fails there.
+/// first value is not a toggle (B346); an `Enter` takes its value from the decoder's merge of its baseline and wire
+/// (`EffectiveProperties`, what `CL_CopyNewEntity` decodes), 0 where neither states it (the zeroed client entity,
+/// `c_baseentity.cpp:3835-3842`; B880 review 5 — review 4 skipped such a re-entry as unknown). `IsNoInterpolationFrame()`
+/// holds from that update until the next (`c_baseentity.h:2164-2167`, `c_baseentity.cpp:2198`), so the timeline's answer
+/// at every update — and for a player, at every frame — must equal it. That includes each update after a toggling one: a
+/// flag stuck until the next toggle fails there. **A track's update need not record a pose** (`RecordProp`'s early
+/// returns): `At` answers there from the newest update, so the comparison holds at those too (B880 review 5).
 /// </remarks>
 public sealed class NoInterpolationFrameCorpusTests
 {
@@ -42,25 +45,27 @@ public sealed class NoInterpolationFrameCorpusTests
         DemoTimeline timeline = TimelineCache.For(path);
         int compared = 0;
         int flagged = 0;
+        int fromBaseline = 0;
 
         foreach ((int entity, List<Update> updates) in Oracle(path).Updates)
         {
-            foreach (Update update in updates)
+            foreach ((int tick, bool expected, bool reentered) in updates)
             {
-                if (update.Toggled is not { } expected ||
-                    timeline.TrackFor(entity, update.Tick) is not { } track ||
-                    track.At(update.Tick) is not { } pose)
+                if (timeline.TrackFor(entity, tick) is not { } track || track.At(tick) is not { } pose)
                 {
                     continue;
                 }
 
                 compared++;
                 flagged += expected ? 1 : 0;
-                pose.NoInterpolationFrame.ShouldBe(expected, $"entity {entity}'s track at its update at {update.Tick}");
+                fromBaseline += reentered ? 1 : 0;
+                pose.NoInterpolationFrame.ShouldBe(expected, $"entity {entity}'s track at its update at {tick}");
             }
         }
 
-        TestContext.Out.WriteLine($"{Specimen}: {flagged} toggling of {compared} track updates compared");
+        TestContext.Out.WriteLine(
+            $"{Specimen}: {flagged} toggling of {compared} track updates compared, {fromBaseline} of them re-entries " +
+            "whose parity came from the baseline");
         compared.ShouldBeGreaterThan(0, "the denominator: track updates compared");
         flagged.ShouldBeGreaterThan(0, "the denominator: toggling track updates");
     }
@@ -79,21 +84,38 @@ public sealed class NoInterpolationFrameCorpusTests
         int flagged = 0;
         int toggles = 0;
 
+        // Each player's cursor into its updates: the ticks rise, so the newest at or before one only moves forward.
+        Dictionary<int, int> cursors = [];
+
         foreach (int tick in ticks)
         {
             foreach (ScenePlayer player in timeline.PlayersAt(tick))
             {
-                if (!updates.TryGetValue(player.EntityIndex, out List<Update>? mine) ||
-                    mine.LastOrDefault(update => update.Tick <= tick) is not { Toggled: { } expected } newest)
+                if (!updates.TryGetValue(player.EntityIndex, out List<Update>? mine))
                 {
                     continue;
                 }
 
+                int next = cursors.GetValueOrDefault(player.EntityIndex);
+
+                while (next < mine.Count && mine[next].Tick <= tick)
+                {
+                    next++;
+                }
+
+                cursors[player.EntityIndex] = next;
+
+                if (next == 0)
+                {
+                    continue;
+                }
+
+                (int newestTick, bool expected, _) = mine[next - 1];
                 compared++;
                 flagged += expected ? 1 : 0;
-                toggles += expected && newest.Tick == tick ? 1 : 0;
+                toggles += expected && newestTick == tick ? 1 : 0;
                 player.NoInterpolationFrame.ShouldBe(
-                    expected, $"player {player.EntityIndex} at {tick}, newest update at {newest.Tick}");
+                    expected, $"player {player.EntityIndex} at {tick}, newest update at {newestTick}");
             }
         }
 
@@ -103,8 +125,10 @@ public sealed class NoInterpolationFrameCorpusTests
         flagged.ShouldBeGreaterThan(0, "the denominator: flagged player frames");
     }
 
-    /// <summary>One data update of one entity, and whether its wire toggled the parity (null: not knowable here).</summary>
-    private sealed record Update(int Tick, bool? Toggled);
+    /// <summary>
+    /// One data update of one entity, whether it toggled the parity, and whether it was a re-entry left to its baseline.
+    /// </summary>
+    private sealed record Update(int Tick, bool Toggled, bool FromBaseline);
 
     /// <summary>Every entity's data updates in order, from the raw stream, and the ticks that carried entities.</summary>
     private static (Dictionary<int, List<Update>> Updates, List<int> Ticks) Oracle(string path)
@@ -118,7 +142,7 @@ public sealed class NoInterpolationFrameCorpusTests
         NetDecodeState state = new() { NetworkProtocol = protocol };
 
         Dictionary<int, List<Update>> updates = [];
-        Dictionary<int, (int Serial, int? Parity)> known = [];
+        Dictionary<int, (int Serial, int Parity)> known = [];
         List<int> ticks = [];
 
         foreach (DemoCommand command in commands.Where(
@@ -142,7 +166,7 @@ public sealed class NoInterpolationFrameCorpusTests
 
                         foreach (DecodedEntity entity in decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
                         {
-                            Record(entity, command.Tick, known, updates);
+                            Record(entity, decoder.EffectiveProperties(entity), command.Tick, known, updates);
                         }
 
                         break;
@@ -153,9 +177,15 @@ public sealed class NoInterpolationFrameCorpusTests
         return (updates, ticks);
     }
 
-    /// <summary>One update's expectation, from its wire properties and the entity's last known parity.</summary>
+    /// <summary>
+    /// One update's expectation, from its properties (an `Enter`'s merged with its baseline) and the entity's last parity.
+    /// </summary>
     private static void Record(
-        DecodedEntity entity, int tick, Dictionary<int, (int Serial, int? Parity)> known, Dictionary<int, List<Update>> updates)
+        DecodedEntity entity,
+        IReadOnlyList<DecodedProperty> properties,
+        int tick,
+        Dictionary<int, (int Serial, int Parity)> known,
+        Dictionary<int, List<Update>> updates)
     {
         int index = entity.EntityIndex;
 
@@ -173,7 +203,7 @@ public sealed class NoInterpolationFrameCorpusTests
 
         int? sent = null;
 
-        foreach (DecodedProperty property in entity.Properties)
+        foreach (DecodedProperty property in properties)
         {
             if (property.Definition.Property.Name == ParityName)
             {
@@ -181,36 +211,20 @@ public sealed class NoInterpolationFrameCorpusTests
             }
         }
 
-        bool had = known.TryGetValue(index, out (int Serial, int? Parity) last);
-        bool fresh = entity.UpdateType == EntityUpdateType.Enter && (!had || last.Serial != entity.SerialNumber);
-        int serial = entity.UpdateType == EntityUpdateType.Enter ? entity.SerialNumber : last.Serial;
+        bool had = known.TryGetValue(index, out (int Serial, int Parity) last);
+        bool enter = entity.UpdateType == EntityUpdateType.Enter;
 
-        bool? toggled;
-        int? now;
+        // A new object — a new slot, a new serial, or a delta for a slot never seen — compares nothing (B346).
+        bool fresh = !had || (enter && last.Serial != entity.SerialNumber);
+        int serial = enter ? entity.SerialNumber : last.Serial;
 
-        if (fresh)
-        {
-            // A new object: its first value is not a toggle (B346). Unknown when the wire left it to the baseline.
-            toggled = false;
-            now = sent;
-        }
-        else if (sent is { } value)
-        {
-            toggled = last.Parity is { } was ? was != value : null;
-            now = value;
-        }
-        else if (entity.UpdateType == EntityUpdateType.Delta)
-        {
-            // An unchanged field is not sent, so the parity held.
-            toggled = false;
-            now = last.Parity;
-        }
-        else
-        {
-            // A re-entry decoded from its baseline: the value is the baseline's, which this oracle does not read.
-            toggled = null;
-            now = null;
-        }
+        // An Enter decodes from its baseline, so an absent field is 0 (the zeroed entity); a delta omitting it held it.
+        int now = sent ?? (enter || fresh ? 0 : last.Parity);
+        bool toggled = !fresh && now != last.Parity;
+
+        // A re-entry whose own wire omits the field took its value from the baseline (or 0): review 4 skipped these.
+        bool fromBaseline = enter && !fresh &&
+            !entity.Properties.Any(property => property.Definition.Property.Name == ParityName);
 
         known[index] = (serial, now);
 
@@ -219,6 +233,6 @@ public sealed class NoInterpolationFrameCorpusTests
             updates[index] = list = [];
         }
 
-        list.Add(new Update(tick, toggled));
+        list.Add(new Update(tick, toggled, fromBaseline));
     }
 }

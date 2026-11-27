@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -111,6 +112,128 @@ public sealed class NoInterpolationFrameConformanceTests
         track.Keyframes.ShouldNotContain(
             frame => frame.Tick == 660, "the control on the early return: 660 recorded no pose");
         track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("1320's update copied 660's parity");
+    }
+
+    /// <summary>
+    /// **A `Leave` copies nothing** (B880 review 5): entered with parity 0, toggled to 1 by a delta, then left. A `Leave`
+    /// runs only `NotifyShouldTransmit( SHOULDTRANSMIT_END )` (`c_baseentity.cpp:2073-2134`), no `PreDataUpdate`, so
+    /// `IsNoInterpolationFrame()` still holds after it; the next delta, omitting the parity, copies 1 over 1 (`:2198`).
+    /// </summary>
+    [Test]
+    public void IsNoInterpolationFrame_AfterALeave_HoldsUntilTheNextDataUpdate()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [Parity(0)]));
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Delta, [Parity(1)]));
+        table.TryGet(Prop, out EntityState? state).ShouldBeTrue();
+        state.IsNoInterpolationFrame().ShouldBeTrue("the control: the delta toggled 0 to 1");
+
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Leave, []));
+        state.IsNoInterpolationFrame().ShouldBeTrue("a Leave runs no PreDataUpdate");
+
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Delta, []));
+        state.IsNoInterpolationFrame().ShouldBeFalse("the delta's PreDataUpdate copied 1 as the old value");
+    }
+
+    /// <summary>
+    /// **The same through the timeline**: toggled at 660, left at 990 (the pose `RecordProp` records on a `Leave` keeps the
+    /// flag), updated without the parity at 1320 (not flagged).
+    /// </summary>
+    [Test]
+    public void At_APropAtItsLeave_KeepsTheTogglingUpdatesFlag()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+            new HashSet<int>(), new HashSet<int> { 990 },
+            (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 1), (Tick: 990, NoInterp: 1), (Tick: 1320, NoInterp: 1)));
+
+        ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
+
+        track.At(990d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("the Leave at 990 ran no PreDataUpdate");
+        track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("1320's update copied 660's parity");
+    }
+
+    /// <summary>
+    /// **A flag ends at an update that records no pose** (B880 review 5): toggled at 660 (a pose), restated at 1320 by a
+    /// full packet with no origin (no pose, asserted) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
+    /// ended the flag; the keyframe drawn at 1320 is still 660's, which carried it.
+    /// </summary>
+    [Test]
+    public void At_AnUpdateThatRecordsNoPoseAfterAToggle_EndsTheFlag()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+            new HashSet<int> { 1320 }, (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 1), (Tick: 1320, NoInterp: 1)));
+
+        ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
+
+        track.Keyframes.ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+        track.At(1000d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("the control: 660 toggled");
+        track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("1320's update restated the parity");
+    }
+
+    /// <summary>
+    /// **And a toggle on an update that records no pose is flagged from it** (B880 review 5): placed at 660 with parity 0,
+    /// restated at 1320 by a full packet with no origin and parity 1. The engine's test is 1320's update's: true.
+    /// </summary>
+    [Test]
+    public void At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
+            new HashSet<int> { 1320 }, (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 0), (Tick: 1320, NoInterp: 1)));
+
+        ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
+
+        track.Keyframes.ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+        track.At(1000d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("the control: no toggle before 1320");
+        track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("1320's update toggled 0 to 1");
+    }
+
+    /// <summary>
+    /// **A re-entry whose wire and baseline omit the parity decodes it as 0** (B880 review 5): the client entity is zeroed
+    /// (`c_baseentity.cpp:3835-3842`) and a re-entry decodes from its baseline, so a held 1 toggles to 0. With a baseline
+    /// stating 1, it does not; a NEW object's first sighting never does (B346).
+    /// </summary>
+    [Test]
+    public void IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue()
+    {
+        IsNoInterpolationFrameAtReEntry(EntityBaselines.None).ShouldBeTrue("no baseline field: 1 to 0");
+        IsNoInterpolationFrameAtReEntry(new ParityBaseline(1)).ShouldBeFalse("the baseline states 1: 1 to 1");
+        IsNoInterpolationFrameAtReEntry(new ParityBaseline(0)).ShouldBeTrue("the baseline states 0: 1 to 0");
+
+        EntityStateTable table = new(EntityBaselines.None);
+        // A new object entering with 1, where its zeroed allocation held 0: the engine would toggle (B875), B346 does not.
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [Parity(0)]));
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 4, EntityUpdateType.Enter, [Parity(1)]));
+        table.TryGet(Prop, out EntityState? created).ShouldBeTrue();
+        created.IsNoInterpolationFrame().ShouldBeFalse("a new serial is a new object: no toggle on its first sighting");
+    }
+
+    /// <summary>Enter with 1, leave, re-enter the same serial with nothing on the wire; the flag after.</summary>
+    private static bool IsNoInterpolationFrameAtReEntry(IEntityBaselines baselines)
+    {
+        EntityStateTable table = new(baselines);
+
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, [Parity(1)]));
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 0, EntityUpdateType.Leave, []));
+        table.Apply(new DecodedEntity(Prop, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter, []));
+        table.TryGet(Prop, out EntityState? state).ShouldBeTrue();
+
+        return state.IsNoInterpolationFrame();
+    }
+
+    /// <summary>`m_ubInterpolationFrame` on `DT_BaseEntity`.</summary>
+    private static DecodedProperty Parity(int value) =>
+        new(0, new FlatProperty(
+                new SendProperty(SendPropType.Int, "m_ubInterpolationFrame", 0, string.Empty, 0f, 0f, 3, 0),
+                "DT_BaseEntity",
+                null),
+            PropertyValue.FromInt(value));
+
+    /// <summary>A baseline stating only the parity, under an entering entity's own properties.</summary>
+    private sealed class ParityBaseline(int parity) : IEntityBaselines
+    {
+        public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity) =>
+            entity.UpdateType == EntityUpdateType.Enter && entity.Properties.Count == 0 ? [Parity(parity)] : entity.Properties;
     }
 
     /// <summary>Player 1 in the frame at a tick.</summary>

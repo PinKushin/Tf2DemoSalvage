@@ -92,14 +92,16 @@ public sealed class TransitionProbe : IProbe
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"timeline: {jumped} no-interpolation updates flagged across {jumpingTracks} of " +
+                $"timeline: {jumped} keyframes flagged no-interpolation (a toggle on an update that recorded no pose " +
+                $"is not a keyframe) across {jumpingTracks} of " +
                 $"{timeline.Props.Count} prop tracks (whole demo)"));
 
         // **And the same question asked of PLAYERS, which is where the answer actually is.** All
         // 332 sends that change the parity on a live entity belong to `CTFPlayer`, so a probe that
         // asked only the prop tracks would report a confident zero about the wrong population —
         // which it did, for one run, while the field was carried on the prop track alone (B346).
-        // A flag holds until the player's next update, so a jump is counted where a player's flag rises, every tick.
+        // A flag holds until the player's next update, so a jump is counted where a player's flag RISES: a rise, not an
+        // update, and the walk visits every tick of the demo (B880 review 5).
         HashSet<int> flaggedBefore = [];
         HashSet<int> jumpingPlayers = [];
         List<int> jumpTicks = [];
@@ -127,8 +129,8 @@ public sealed class TransitionProbe : IProbe
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"timeline: {jumpTicks.Count} player no-interpolation updates across " +
-                $"{jumpingPlayers.Count} players{where}"));
+                $"timeline: {jumpTicks.Count} rises of a player's no-interpolation flag (every tick walked; two " +
+                $"toggling updates back to back are one rise) across {jumpingPlayers.Count} players{where}"));
 
         // **Where the miniguns are, before rendering anything** (B347). "Zero barrels spun" has two
         // causes — the spin never runs, or no minigun is drawn in the window — and only this tells

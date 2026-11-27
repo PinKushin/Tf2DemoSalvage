@@ -183,7 +183,7 @@ internal static class SyntheticProp
     public static byte[] Demo(
         bool clientSideAnimation,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[]
-            frames) => Demo(clientSideAnimation, nextBot: false, unplacedFull: null, frames);
+            frames) => Demo(clientSideAnimation, nextBot: false, unplacedFull: null, leaves: null, frames);
 
     /// <summary>
     /// A server-animated prop whose packets at <paramref name="unplacedFull"/> are full packets restating it with only its
@@ -197,7 +197,19 @@ internal static class SyntheticProp
     /// it with no origin and no parent, and `DemoTimeline.RecordProp` returns before recording a pose — an update the
     /// engine still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`).
     /// </remarks>
-    public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames)
+    public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames) =>
+        Demo(unplacedFull, new HashSet<int>(), frames);
+
+    /// <summary>
+    /// The same, with the packets at <paramref name="leaves"/> carrying the prop's <c>Leave</c> — no data, so no
+    /// <c>PreDataUpdate</c> (B880 review 5). A leaving frame's no-interp parity is not sent.
+    /// </summary>
+    /// <param name="unplacedFull">The ticks whose packet restates the prop with only its model and parity.</param>
+    /// <param name="leaves">The ticks whose packet says the prop left the visible set.</param>
+    /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlySet<int> unplacedFull, IReadOnlySet<int> leaves, params (int Tick, int NoInterp)[] frames)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -205,18 +217,20 @@ internal static class SyntheticProp
             clientSideAnimation: false,
             nextBot: false,
             unplacedFull,
+            leaves,
             [.. frames.Select(frame => (frame.Tick, 0, 0, 0, frame.NoInterp, 0))]);
     }
 
     /// <summary>A one-frame demo of the prop as a NextBot: its class's base chain reaches <c>DT_NextBot</c> (B739).</summary>
     /// <returns>The demo's bytes.</returns>
     public static byte[] NextBotDemo() =>
-        Demo(clientSideAnimation: false, nextBot: true, unplacedFull: null, (1, 0, 0, 0, 0, 0));
+        Demo(clientSideAnimation: false, nextBot: true, unplacedFull: null, leaves: null, (1, 0, 0, 0, 0, 0));
 
     private static byte[] Demo(
         bool clientSideAnimation,
         bool nextBot,
         IReadOnlySet<int>? unplacedFull,
+        IReadOnlySet<int>? leaves,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[] frames)
     {
         ArgumentNullException.ThrowIfNull(frames);
@@ -288,6 +302,7 @@ internal static class SyntheticProp
             ];
 
             bool unplaced = unplacedFull?.Contains(tick) == true;
+            bool leaving = leaves?.Contains(tick) == true;
             bool full = index == 0 || unplaced;
 
             if (unplaced)
@@ -299,14 +314,21 @@ internal static class SyntheticProp
                 ];
             }
 
+            if (leaving)
+            {
+                properties = [];
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            DecodedEntity prop = new(
-                PropEntityIndex,
-                PropClassId,
-                SerialNumber: 3,
-                full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
-                properties);
+            EntityUpdateType kind = full ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+
+            if (leaving)
+            {
+                kind = EntityUpdateType.Leave;
+            }
+
+            DecodedEntity prop = new(PropEntityIndex, PropClassId, SerialNumber: leaving ? 0 : 3, kind, properties);
 
             byte[] body = decoder.EncodeEntities(
                 [prop], [], isDelta: !full, 0, out int bits);

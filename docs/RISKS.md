@@ -47537,18 +47537,22 @@ Recorded, not changed:
   `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2164-2167`), the old copied only in
   `PreDataUpdate` (`c_baseentity.cpp:2198`), so it holds until the entity's next update and the engine cuts (main cut
   too); the per-frame `PendingBlend.Jumped` had expired and the branch faded from the old pose. Now each update carries
-  the answer: `DemoTimeline.RecordProp` sets `ScenePose.NoInterpolationFrame` on the update that toggled the parity (every
-  update records a pose, and the next update's flag differs, so `ScenePropTrack.Add` keeps it as its own keyframe), and
-  `ScenePropTrack.At` takes it from the newest keyframe at or before the tick, not delayed. Players: the player loop
-  visits every player each packet, so only a player in the packet's update (`touchedEntities`) restates the flag
+  the answer: `DemoTimeline.RecordProp` sets `ScenePose.NoInterpolationFrame` on the update that toggled the parity
+  ~~(every update records a pose, and the next update's flag differs, so `ScenePropTrack.Add` keeps it as its own
+  keyframe)~~ — false: `RecordProp`'s early returns record no pose for some updates; superseded by review 5, which
+  carries every update's flag on the track — and `ScenePropTrack.At` takes it from the newest keyframe at or before the
+  tick, not delayed (review 5: from the newest update). Players: ~~the player loop visits every player each packet, so
+  only a player in the packet's update (`touchedEntities`) restates the flag~~ — superseded by review 4: the flag is the
+  entity's own `IsNoInterpolationFrame()`, copied at every update in `EntityStateTable.Apply`
   (`ScenePlayer.NoInterpolationFrame`), and `PlayerProps.Add` carries it to the pose. `TransitionsFor` reads the drawn
   pose's flag at the setup; `PendingBlend.Jumped`, `Saw` and the skip path's `PendingFor` call are gone.
   ~~`DiscontinuitySeconds` stays for the sound schedule~~ — wrong, nothing read it; deleted in review 4. Tested by `NoInterpolationFrameConformanceTests` (a prop and a
   player between their toggling update and the next: true; at the next: false; a player absent from a packet keeps it),
   `SequenceTransitionTests` (a jump and a change in one update, culled or skipped, drawn before another update: one clear,
   nothing fading; a later non-toggling update before the draw: fades; the review-2 tests kept), and
-  `NoInterpolationFrameCorpusTests` on `z1800` (every prop keyframe flagged exactly when its stamp moved; every player
-  frame stamped at its own tick flagged). *Not verified by looking.*
+  `NoInterpolationFrameCorpusTests` on `z1800` ~~(every prop keyframe flagged exactly when its stamp moved; every player
+  frame stamped at its own tick flagged)~~ — superseded by review 4: the stamp is gone and the oracle is the raw update
+  stream. *Not verified by looking.*
 - **The skip tests assert the skip ran** (Fable): each skipped frame simulated the entity (`Simulated` 1) and ran no
   transitioner (`SequenceChangesSeen` unchanged, which a change inside the skip would move). Not `Posed` 0, as the culled
   tests assert: a skip's frame still calls `SetupBones`, whose `BuildBlend` returns early on inputs the skip did not set.
@@ -47586,8 +47590,8 @@ was checked out in another worktree):
   player's flag; `DiscontinuityStampTests` asserts the flag on each keyframe.
 - **The corpus oracle is the raw update stream** (`NoInterpolationFrameCorpusTests`): the test decodes `z1800` itself
   and keeps its own last parity per entity from each update's wire properties (a delta that sends a different value
-  toggles; one that omits the field does not; a new object's first value does not; a re-entry left to its baseline is
-  skipped), then requires every track's pose at each update, and every player frame at the player's newest update,
+  toggles; one that omits the field does not; a new object's first value does not; ~~a re-entry left to its baseline is
+  skipped~~ — review 5 models the baseline), then requires every track's pose at each update, and every player frame at the player's newest update,
   to carry that answer — so a flag stuck past the next update fails there. Denominators asserted nonzero. Measured
   2026-11-27: 842 toggling of 473,228 track updates compared; 835 toggling player updates and 849 flagged of 330,034
   player frames compared.
@@ -47602,6 +47606,58 @@ was checked out in another worktree):
 
 Recorded, not changed: `RecordProp`'s other per-update memories (`LastSequenceParity`, `LastFrameReset`) also sit below
 its early returns; they are B878's and the restart signal's, outside this entry, *not traced* for a stale case.
+(Review 5: `LastFrameReset` is filed as B892; `LastSequenceParity` is not this class.)
+
+**Review 5** (Codex, Fable, Sonnet, the cavecrew reviewer). Fixed on the branch (`fix/b880-r5`, from `cfcb5c63c`;
+`fix/b880-r4` was checked out in another worktree):
+
+- **A prop's flag ended at an update that records no pose.** Review 4 copied the old parity at every update, but the
+  track still answered from its keyframes: toggled at A (a pose), then an update B that `RecordProp` returns early for
+  (no origin and no parent, no model and no item) left `ScenePropTrack.At` on A's flagged keyframe until the next pose,
+  where the engine's `PreDataUpdate` at B (`c_baseentity.cpp:2198`) reports false — and a toggle at such a B was never
+  flagged at all. Now the track holds every data update's flag (`ScenePropTrack._noInterpolationFrames`, a
+  `HeldValues<bool>` set by `Add` and, for an update recording no pose, by `NoInterpolationUpdate` before
+  `RecordProp`'s returns), and `At` applies the newest update's flag on every path out. Trimmed with the track.
+- **A re-entry whose wire omits the parity decodes it from the baseline, 0 where none states it.** The client entity is
+  a zeroed allocation (`C_BaseEntity::operator new`, `c_baseentity.cpp:3835-3842`), and an `Enter` decodes from its
+  baseline (`EffectiveProperties`), so after `Forget` an absent field is 0 — a held nonzero parity toggles, as in the
+  engine. `EntityState.HeldNoInterpolationParity` (`?? 0`) is what is copied and compared; the old value stays null only
+  on a new object (B346's first-sighting rule).
+- **The `Leave` guard is tested**: entered 0, toggled 1, left — still flagged; a later delta omitting the parity — not.
+  Through the timeline too: the pose recorded at the `Leave` keeps the toggling update's flag.
+- **The corpus oracle models the baseline**: an `Enter`'s parity is read from the decoder's merge of baseline and wire,
+  0 where neither states it, so no update is skipped as unknown; the re-entries whose value came from the baseline are
+  counted and printed. A delta for a slot never seen is a new object, as `EntityStateTable` treats it. The player test
+  walks each player's updates with a cursor (it was a `LastOrDefault` per player per tick).
+- Texts: review 3's three claims superseded in place above; findings 83's `ProcessTeleportList` row (the per-update copy
+  is not that loop's analogue — that loop is B875's, not implemented); `PlayerPoseWiringCompletenessTests`' header;
+  `TransitionProbe`'s labels (it counts rises of a player's flag over every tick, and flagged keyframes).
+- Filed: **B892**, the same per-update-copy defect for `m_bLastClientSideFrameReset`.
+
+Tested by `NoInterpolationFrameConformanceTests`: `IsNoInterpolationFrame_AfterALeave_HoldsUntilTheNextDataUpdate`,
+`At_APropAtItsLeave_KeepsTheTogglingUpdatesFlag`, `At_AnUpdateThatRecordsNoPoseAfterAToggle_EndsTheFlag`,
+`At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt` (both directions, each with a no-pose control), and
+`IsNoInterpolationFrame_AReEntryOmittingTheParity_ComparesTheBaselinesValue` (no baseline: 1 to 0; baseline 1: none;
+baseline 0: 1 to 0; a new serial entering with 1 after 0: none). Sabotages: the `Leave` guard removed reddened both
+`Leave` tests; `At` reading the keyframe's flag reddened both no-pose tests; `RecordProp`'s call skipped reddened both
+no-pose tests; the comparison against a null-skipping `now` reddened the re-entry test; the first-sighting null dropped
+reddened it too (after its control was strengthened — a new object entering with 0 could not fail). Measured
+2026-11-27 on `z1800`: 850 toggling of 473,324 track updates compared, 88 of them re-entries whose parity came from the
+baseline (review 4: 842 of 473,228, those skipped); 843 toggling player updates, 857 flagged of 330,042 player frames.
+*Not verified by looking.*
+
+## B892 — a client-side frame reset toggled on an update that records no pose restarts the animation at the next recorded update (2026-11-27) — OPEN
+
+Found in B880 review 5 (the same per-update-copy class as B880 review 4), *read*. `C_BaseAnimating::OnPreDataChanged`
+copies `m_bLastClientSideFrameReset = m_bClientSideFrameReset` on every data update (`c_baseanimating.cpp:4756-4761`),
+and `OnDataChanged` compares the two for a client-side-animated entity (`:5022-5028`), so `ResetClientsideFrame()`
+runs at the update that toggled it. Ours advances `ScenePropTrack.LastFrameReset` in `DemoTimeline.RecordProp` only on
+updates that pass its early returns (no origin and no parent, no model and no item) and only when the property is
+present, so a toggle on an update that records no pose stamps `AnimationStartSeconds` at the next recorded update, where
+the engine restarted at the skipped one. On main already. Fix shape: the same move as B880 review 4's — the old value
+copied in `EntityStateTable.Apply` on every data update but a `Leave`, the toggle read off the entity, the restart
+stamped at the toggling update even when it records no pose. **Not this class**: `LastSequenceParity`, because
+`m_nPrevNewSequenceParity` is written at bone setup (`:1835`), not per update (B878, B880). *Not fixed*.
 
 ## B889 — a model that goes skinned, baked, then the same skinned model again keeps its transition queue (2026-11-27) — OPEN
 

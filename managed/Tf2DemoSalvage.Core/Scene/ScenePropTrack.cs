@@ -374,9 +374,9 @@ public readonly record struct ScenePose
     /// **Update-scoped, as the engine's test is**: `m_ubOldInterpolationFrame != m_ubInterpolationFrame`
     /// (`c_baseentity.h:2164-2167`), the old copied only in `PreDataUpdate` (`c_baseentity.cpp:2198`), so it holds from the
     /// toggling update until the entity's next update, however many frames that is. The entity's own answer
-    /// (`EntityState.IsNoInterpolationFrame`) is copied onto each pose the timeline records; an update that records none
-    /// (`RecordProp`'s early returns) still advances the entity's old value, so the next pose is not flagged by it. A
-    /// non-toggling update's pose differs from a toggling one's, so a flagged keyframe holds until the next keyframe.
+    /// (`EntityState.IsNoInterpolationFrame`) is copied onto each pose the timeline records, and onto the track for an
+    /// update that records none (`RecordProp`'s early returns), whose `PreDataUpdate` still ends the flag; the track's
+    /// `At` reads the newest UPDATE's answer, not the keyframe's (B880 review 5).
     /// It replaced `DiscontinuitySeconds`, a stamp compared between frames, which no production code read after B880
     /// review 3 (deleted in review 4, D180).
     /// </remarks>
@@ -1432,6 +1432,24 @@ public sealed class ScenePropTrack
     /// </remarks>
     public int? TeamNumber { get; internal set; }
 
+    /// <summary>`IsNoInterpolationFrame()` as each data update left it, a pose recorded or not (B880 review 5).</summary>
+    /// <remarks>
+    /// **Not the keyframes**: `RecordProp` returns before recording a pose for an update with no origin and no parent, or
+    /// no model and no item, and the engine's `PreDataUpdate` still ran for it (`c_baseentity.cpp:2198`), ending the
+    /// previous update's flag. A flag read off the keyframe held a toggle past such an update.
+    /// </remarks>
+    private readonly HeldValues<bool> _noInterpolationFrames = new();
+
+    /// <summary>Records whether the data update received at a tick toggled the interpolation parity.</summary>
+    /// <param name="tick">The tick it was received.</param>
+    /// <param name="noInterpolationFrame">The entity's `IsNoInterpolationFrame()` after it.</param>
+    internal void NoInterpolationUpdate(int tick, bool noInterpolationFrame) =>
+        _noInterpolationFrames.Set(tick, noInterpolationFrame);
+
+    /// <summary>The flag the newest data update at or before a tick left; false before the first.</summary>
+    private bool NoInterpolationFrameAt(double tick) =>
+        _noInterpolationFrames.TryAt(tick, out bool flagged) && flagged;
+
     private readonly HeldValues<SceneCollision> _collisions = new();
 
     /// <summary>Records the solidity the entity states at a tick; only a change is kept.</summary>
@@ -2255,6 +2273,9 @@ public sealed class ScenePropTrack
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
         int arrived = previous is { } newest ? Math.Max(tick, newest.Last) : tick;
 
+        // Every update's flag, a restatement's included, which `At` reads rather than the keyframe's (B880 review 5).
+        _noInterpolationFrames.Set(tick, pose.NoInterpolationFrame);
+
         if (previous is { } same && same.Parity == pose.NewSequenceParity && arrived == same.Last)
         {
             // A second update at one tick: the run already names it.
@@ -2468,6 +2489,7 @@ public sealed class ScenePropTrack
 
         _collisions.DropBefore(cut);
         _facts.DropBefore(cut);
+        _noInterpolationFrames.DropBefore(cut);
     }
 
     /// <summary>History entries kept from before a trim's cut: the spline's older samples and a flushed run's.</summary>
@@ -2776,7 +2798,16 @@ public sealed class ScenePropTrack
     /// <param name="schedule">The schedule.</param>
     /// <param name="setup">What the view last knew of this track's setup; null for no view (every update seen).</param>
     /// <returns>The pose.</returns>
-    internal ScenePose? At(double tick, InterpolationSchedule schedule, BoneSetup? setup)
+    internal ScenePose? At(double tick, InterpolationSchedule schedule, BoneSetup? setup) =>
+        Sample(tick, schedule, setup) is { } pose
+            // **The newest data update's flag, not the keyframe's, on every path out** (B880 review 5): an update that
+            // recorded no pose still ended the previous update's flag, and only `_noInterpolationFrames` saw it. Not
+            // interpolated or delayed (review 3): the engine's test is the newest update's.
+            ? pose with { NoInterpolationFrame = NoInterpolationFrameAt(Math.Floor(tick)) }
+            : null;
+
+    /// <summary><see cref="At(double, InterpolationSchedule, BoneSetup?)"/> before the update-scoped flag is applied.</summary>
+    private ScenePose? Sample(double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {
         if (AtKeyframe((int)Math.Floor(tick)) is not { } earlier)
         {
@@ -3014,8 +3045,7 @@ public sealed class ScenePropTrack
             // sequence itself follows two lines up.
             AnimationStartSeconds = from.AnimationStartSeconds,
 
-            // **The newest update's, not interpolated or delayed** (B880 review 3): `from` is the keyframe at or before
-            // the tick asked for, and the engine's test is the newest update's.
+            // Replaced by the newest update's in `At` (B880 review 5); `from`'s meanwhile.
             NoInterpolationFrame = from.NoInterpolationFrame,
 
             // **A sprite's own state takes the earlier keyframe's, because the engine interpolates
