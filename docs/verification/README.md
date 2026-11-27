@@ -147,13 +147,32 @@ main checkout's `tools/corpus/local` junction; its `incoming\` folder is not lco
   145 of lcor at a constant **8 ticks**, and `demostf-koth_ultiduo_r_b7-1490922` at a constant **14**. So the B860/B891
   rise machinery is reached on synthetic tracks only (`prune-replay-cost`).
 - **The probe's control held on every history** (each stored `Reset()` shows as exactly two reset pairs): 30 on gcor, 292
-  on lcor. The first lcor run failed it on 10 of 48 demos — two resets on one tick put one's third beside the next one's
+  on lcor. *A weak control* (B891 review 13): both its sides came from one reading of the entries; the re-run below
+  checks against the histories' own count of `Reset()` calls. The first lcor run failed it on 10 of 48 demos — two resets on one tick put one's third beside the next one's
   first, which it counted as a reset pair — and was re-run whole after the fix.
 - **Late same-tick latch pairs** (a second append on one tick stamped below the first; counted as pairs): z1800 460
-  (simulation) and 1,188 (animation), each on its own tick, **none pruning** (the first append's prune held at most three
-  live entries below its cut); 17 pruning late pairs across all of gcor. **lcor: 1,584,045 late pairs on 1,408,329 ticks,
-  1,295,071 of them pruning** — the case the per-append replay exists for is everywhere in modern recordings, and matters
-  only inside a delay rise, which none has.
+  (simulation) and 1,188 (animation), each on its own tick. The "pruning" figures of this run — 17 across gcor, 1,295,071
+  on lcor — **were upper bounds and are replaced below** (B891 review 13): they recomputed the cut over the generation's
+  live entries and ignored every earlier prune. lcor's 1,584,045 late pairs on 1,408,329 ticks stand.
+
+**Re-run 2026-11-27**, *measured*, `fix/b891-r4` at `3279a2471`, Release, under `run-exclusive.ps1` (B891 review 13): the
+probe now replays every frame of every history with the replay's own prune step and the production `Listed`, per variable
+(origin, angles, cycle), so "pruning" is exact; and its control compares the resets read off the entries with the
+`Reset()` calls each history counted, a second instrument.
+
+- **gcor** (94 s, CPU load 20%): controls agree on all 30 history sets (15 demos × simulation and animation; 37,474 resets,
+  every one two reset pairs). **1,795 late pairs, 10 pruning**: 2010 POV 2 (simulation), 2011 POV 2 and 2, live POV 3 and
+  1; z1800's 460 and 1,188 prune none.
+- **lcor, a sample of seven matches** (726 s, CPU load 3% at the start): `20120118-2043-cp_granary`,
+  `20140607_2350_koth_pro_viaduct_rc4_red_red`, `20171114_2143_cp_badlands_red_blu`, `leeko_badlands_4_63800`,
+  `demostf-cp_process_f12-2026-08-08-2207`, `rgl-pug-2026-08-10-pov`, `tf2-2026-pub-pov-clean` (179 MB of lcor's 1,941):
+  controls agree on all 14 history sets (180,784 resets). **281,725 late pairs on 253,317 ticks, 108,425 pruning** (38%);
+  by demo, simulation | animation pruning: 0 | 0, 11,761 | 2,009, 23,310 | 1,050, 0 | 0, 0 | 0, 41,935 | 3,371,
+  24,561 | 428 (in the order listed). Three of the seven prune none. The per-append replay's case stays common in other
+  recordings, and matters only inside a delay rise, which none has.
+- **lcor, whole**: not re-run with the exact count at this commit. At the sample's rate (179 MB in 726 s) its 1,941 MB
+  of demos take about 2.2 h (*arithmetic*); a first whole run under the exclusive lock was stopped after 22 CPU-minutes
+  so as not to hold the desktop that long, and a `-Shared` run was queued behind other agents' runs.
 
 ---
 
