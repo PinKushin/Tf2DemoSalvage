@@ -173,35 +173,6 @@ public sealed class InterpolationSchedule
         return null;
     }
 
-    /// <summary>
-    /// The furthest the delayed target reached on any whole tick before this one, a frame a tick: what every earlier frame
-    /// pruned its history against (B860).
-    /// </summary>
-    /// <param name="tick">The tick.</param>
-    /// <returns>The target, or negative infinity before the first tick.</returns>
-    /// <remarks>
-    /// The frame at tick u interpolates under the delay the tick before it left (<see cref="AsOf"/>): a step from tick s is
-    /// first used by the frame at s + 1, and the frame at s still aims <c>s − </c>the step before's delay.
-    /// </remarks>
-    public double MaxTargetBefore(double tick)
-    {
-        double last = Math.Ceiling(tick) - 1d;
-        double most = double.NegativeInfinity;
-
-        for (int index = 0; index < _from.Length; index++)
-        {
-            double end = index + 1 < _from.Length ? _from[index + 1] : double.PositiveInfinity;
-            double latest = Math.Min(end, last);
-
-            if (latest >= (double)_from[index] + 1d)
-            {
-                most = Math.Max(most, latest - _ticks[index]);
-            }
-        }
-
-        return most;
-    }
-
     /// <summary>The first tick after this one at which the delay changes, or null when it never does again.</summary>
     /// <param name="tick">The tick.</param>
     /// <returns>The tick, or null.</returns>

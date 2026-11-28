@@ -61,6 +61,58 @@ public sealed class ClockStepBackConformanceTests
     }
 
     /// <summary>
+    /// **A back-step is judged against the lag the signons left, not against zero** (B880 review 12, item 6;
+    /// <c>LastRiseAtOrBefore</c>). Two signons read before every packet: server 0 (the stamp offset 0), then server 30
+    /// (30 off: slams, lag −30, the client 30 ahead). A packet at demo 50, server 51, is 29 off and slams: lag −1, a rise of
+    /// 29. An update every tick at ten units a tick. The frame at 49 aimed at 49 − 8 + 30 = 71 and cut before 67.67: the
+    /// first entry older is 49, kept with 48 and 47. The frame at 50 aims at 50 − 8 + 1 = 43; the oldest held is 47, so
+    /// 470. Judged against 0, −1 is no rise and the frame draws 430.
+    /// </summary>
+    [Test]
+    public void At_AStepBackFromASignonsLag_ReachesNoFurtherBackThanEarlierFramesKept()
+    {
+        ClientClock clock = new();
+        clock.Note(int.MinValue, 0);
+        clock.Note(int.MinValue, 30);
+        clock.Note(50, 51);
+        ScenePropTrack crate = Crate(clock);
+
+        for (int tick = 0; tick <= 99; tick++)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        crate.At(50)!.Value.X.ShouldBe(470f);
+    }
+
+    /// <summary>
+    /// **A frame before birth that aimed further changes nothing drawn** (B880 review 12, item 9): `MaxFrameTargetBefore`
+    /// counts frames before the track existed, which pruned nothing. Hand-computed: the client runs 100 ahead (lag −100)
+    /// from 1, and a packet at 20 slams it back to lag 0, so the frame at 19 aimed 19 − 8 + 100 = 111, before birth at 30.
+    /// An update every tick at ten units a tick. The frame at 40 aims 32, under 111, so the rise branch opens — and finds
+    /// nothing pruned: the frames 30 to 39 aimed 22 to 31, cut before 27.67, and no entry is older than 30. It draws 320,
+    /// as the same track on a clock that never moved does.
+    /// </summary>
+    [Test]
+    public void At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther()
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(1, 101);
+        clock.Note(20, 20);
+        ScenePropTrack stepped = Crate(clock);
+        ScenePropTrack still = Crate(new ClientClock());
+
+        for (int tick = 30; tick <= 99; tick++)
+        {
+            stepped.Add(tick, new ScenePose { X = tick * 10f });
+            still.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        (stepped.At(40)!.Value.X, still.At(40)!.Value.X).ShouldBe((320f, 320f));
+    }
+
+    /// <summary>
     /// **A step back does not send a drawn entity back to its birth pose** (review 5's clause, B880 review 11 item 2c):
     /// born at 40, skin 1 from 45. The frame at 49 aimed at 41, past birth, so it drew from the history; the step sends the
     /// target to 16, before birth, but the skin is a plain networked member, live from the latest update: 1. Round 10 read
@@ -83,6 +135,11 @@ public sealed class ClockStepBackConformanceTests
         clock.Note(0, 0);
         clock.Note(50, 24);
 
+        return Crate(clock);
+    }
+
+    private static ScenePropTrack Crate(ClientClock clock)
+    {
         return new ScenePropTrack(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
         {
             Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], Interval),

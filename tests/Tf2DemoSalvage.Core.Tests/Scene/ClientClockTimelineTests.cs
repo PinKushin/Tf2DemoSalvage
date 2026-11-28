@@ -36,14 +36,16 @@ public sealed class ClientClockTimelineTests
     }
 
     /// <summary>
-    /// **A clock step is a wake** (item 3): sampling forward a tick at a time across the back-step at 145, the forward
-    /// jump at 130, and a forward jump that carries no update of the prop draws what a fresh timeline draws at each tick.
+    /// **Sampling forward a tick at a time across a clock step draws what a fresh timeline draws** (B880 review 11 item 3):
+    /// across the back-step at 145, the forward jump at 130, and a forward jump that carries no update of the prop.
     /// </summary>
     /// <remarks>
-    /// The third is the one only the clock can wake: a prop born at 125 draws its first pose until its target passes birth
-    /// (133 on an unmoved clock), and the jump at 130 — a packet that changes nothing of it, so no arrival — moves the
-    /// target 20 ticks on at once: from 130 it draws its history's last place, 29, not the first pose's 25. The packets
-    /// from 130 list nothing of the prop: a <c>net_Tick</c> and an empty delta, so nothing but the clock can wake it.
+    /// **Regression cover, not a discriminating guard** (B880 review 12): the clock wakes this was written for were removed
+    /// in review 11b (the reasoning is beside the wakes in <c>ScenePropTrack</c>) and it stayed green with both cut, so
+    /// it cannot say whether a step needs one. It holds that stepped and cold sampling agree on these three shapes. The
+    /// third: a prop born at 125 draws its first pose until its target passes birth (133 on an unmoved clock), and the
+    /// jump at 130 — a packet that changes nothing of it — moves the target 20 ticks on at once: from 130 it draws its
+    /// history's last place, 29, not the first pose's 25.
     /// </remarks>
     /// <param name="recording">Which recording.</param>
     [TestCase(0)]

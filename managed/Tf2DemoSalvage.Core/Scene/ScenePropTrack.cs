@@ -1951,7 +1951,7 @@ public sealed class ScenePropTrack
     /// Under the delay schedule a frame knows (B860); the overload without one, read by no caller, went in review 14.
     ///
     /// **One boundary has no wake of its own** (B860 review 17, Sonnet): the first-pose clause of `settled` also asks
-    /// <see cref="InterpolationSchedule.MaxTargetBefore"/>, which moves with the frame, and nothing wakes the track when it
+    /// <see cref="MaxFrameTargetBefore"/>, which moves with the frame, and nothing wakes the track when it
     /// crosses birth. Safe because what the first pose answers there is the settled value either way, so `At`'s answer
     /// does not change at that tick; a change that made the two differ would need a wake added here.
     /// </remarks>
@@ -2777,7 +2777,7 @@ public sealed class ScenePropTrack
     /// <remarks>
     /// **Every step, not only the last rise's** (B860 review 9, Fable): two rises inside one window leave the furthest cut
     /// on the frame before the first. So the walk goes back frame by frame, taking every frame that pruned — listed, or
-    /// reading a latch — and stops once no earlier frame aimed further (<see cref="InterpolationSchedule.MaxTargetBefore"/>
+    /// reading a latch — and stops once no earlier frame aimed further (<see cref="MaxFrameTargetBefore"/>
     /// is the furthest any frame up to there reached), or nothing had arrived.
     /// </remarks>
     private (double Target, int Frame)? LastListedTarget(
@@ -2863,7 +2863,12 @@ public sealed class ScenePropTrack
     /// A frame's target is <c>f − delay(f) − lag(f)</c> (<see cref="FrameTarget"/>), which rises with the frame while
     /// neither changes, so the furthest is the last frame of some stretch: the frame before a delay step takes effect
     /// (step from s, first used by s + 1), the frame before a clock change (read at c, used by c), or the last frame.
+    /// **It counts frames before the track's birth** (B880 review 12, item 9), which pruned nothing. Harmless: a pre-birth
+    /// frame aiming further only opens `TargetFor`'s rise branch, whose walks find no arrival before birth and return the
+    /// plain target (<c>At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther</c>).
     /// </remarks>
+    // ponytail: walks every delay step and clock change on each call; a long paused demo multiplies the clock's changes.
+    // A running maximum per change index, built once in ClientClock, if a profile ever shows it.
     private double MaxFrameTargetBefore(double tick, InterpolationSchedule schedule)
     {
         int last = (int)Math.Ceiling(tick) - 1;
@@ -2890,6 +2895,8 @@ public sealed class ScenePropTrack
     /// <see cref="InterpolationSchedule.LastRiseAtOrBefore"/>) or a client clock set back (the frame before the packet that
     /// set it), B897.
     /// </summary>
+    // ponytail: walks every clock change on each call (a paused demo multiplies them); a precomputed rise list in
+    // ClientClock if a profile ever shows it.
     private int? LastRiseAtOrBefore(double tick, InterpolationSchedule schedule)
     {
         int? rise = schedule.LastRiseAtOrBefore(tick);
