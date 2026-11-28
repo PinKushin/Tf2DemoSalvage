@@ -497,15 +497,56 @@ public sealed partial class EntityModelSet
     {
         if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Speed is not null || prop.Pose.Sequence == -1)
         {
+            _animationFlags.Remove(prop.EntityIndex);
             return false;
         }
 
-        // ponytail: only the class `CDynamicProp` takes C_DynamicProp's override; a TF2 subclass networked under another name
-        // would need adding here.
-        return !string.Equals(prop.ClassName, "CDynamicProp", StringComparison.Ordinal) ||
-            !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned ||
-            skinned.SequenceCycleRate(NetworkedSequence(prop, seconds), PoseValues(skinned, prop.Pose, prop.Pose.Sequence)) != 0f;
+        if (prop.ClassName is not ("CDynamicProp" or "CBasePropDoor" or "CPropVehicleChoreoGeneric"))
+        {
+            return true;
+        }
+
+        int sequence = NetworkedSequence(prop, seconds);
+
+        // `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`) recomputes the list flags only at
+        // `AddToClientSideAnimationList` (`:6324`), at `PostDataUpdate` when the wire changed the sequence, the pose
+        // parameters or the controllers (`:4721-4734`), and at `SetSequence` to a different number (`:5306-5311`).
+        if (_animationFlags.TryGetValue(prop.EntityIndex, out AnimationFlags? flags) && flags.Sequence == sequence &&
+            flags.WireSequence == prop.Pose.Sequence && SameValues(flags.Pose, prop.Pose.PoseParameters) &&
+            SameValues(flags.Controllers, prop.Pose.BoneControllers))
+        {
+            return flags.Animates;
+        }
+
+        // `C_DynamicProp::ComputeClientSideAnimationFlags` (`c_props.cpp:104-117`), on the live pose parameters: the
+        // latched values, with the elements the wire changed written over them.
+        IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+        float[] live = [.. stated];
+
+        if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latch) && latch.Live.Length == stated.Count)
+        {
+            for (int i = 0; i < live.Length; i++)
+            {
+                if (BitConverter.SingleToInt32Bits(stated[i]) == BitConverter.SingleToInt32Bits(latch.Stated[i]))
+                {
+                    live[i] = latch.Live[i];
+                }
+            }
+        }
+
+        bool animates = !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned ||
+            skinned.SequenceCycleRate(sequence, PoseValues(skinned, prop.Pose with { PoseParameters = live }, sequence)) != 0f;
+
+        _animationFlags[prop.EntityIndex] = new AnimationFlags(animates, sequence, prop.Pose.Sequence, stated, prop.Pose.BoneControllers);
+        return animates;
     }
+
+    /// <summary>Each `C_DynamicProp`'s client-side animation list flags, as last computed (B876 session 5j).</summary>
+    private readonly Dictionary<int, AnimationFlags> _animationFlags = [];
+
+    /// <summary>Whether the flags are non-zero, and the sequence, wire sequence, pose and controllers they were computed at.</summary>
+    private sealed record AnimationFlags(
+        bool Animates, int Sequence, int WireSequence, IReadOnlyList<float> Pose, IReadOnlyList<float> Controllers);
 
     /// <summary>Which of the model's pose parameters wrap (`m_iv_flPoseParameter.SetLooping`, `c_baseanimating.cpp:1124-1130`).</summary>
     private bool[] PoseLoops(SceneProp prop, int count)

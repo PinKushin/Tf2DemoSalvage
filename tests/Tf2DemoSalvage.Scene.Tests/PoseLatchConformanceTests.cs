@@ -171,6 +171,59 @@ public sealed class PoseLatchConformanceTests
         drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
     }
 
+    /// <remarks>
+    /// **`C_DynamicProp`'s list flags** (B876 session 5j): `ComputeClientSideAnimationFlags` (`c_props.cpp:104-117`) is 0 for a
+    /// sequence whose `GetSequenceCycleRate` is 0, so `UpdateClientSideAnimations` skips the entity and nothing latches: the
+    /// wire's 0.8 is drawn. The classes that take the override on the wire are `CDynamicProp`, `CBasePropDoor` (`:121`) and
+    /// `CPropVehicleChoreoGeneric`. The controls: the looping sequence (rate 1) latches and echoes; a class without the
+    /// override latches on the still sequence too.
+    /// </remarks>
+    [TestCase("CDynamicProp", 1, false)]
+    [TestCase("CBasePropDoor", 1, false)]
+    [TestCase("CPropVehicleChoreoGeneric", 1, false)]
+    [TestCase("CDynamicProp", 0, true)]
+    [TestCase("CPhysicsProp", 1, true)]
+    public void LatchAnimationVariables_ADynamicPropsStillSequence_LatchesNothing(string className, int sequence, bool echoes)
+    {
+        float[] echo = [0.8f, 0.2f, 0.716796875f, 0.29140625f];
+
+        RunDynamic(className, frame => sequence).ShouldBe(echoes ? echo : [0.8f, 0.8f, 0.8f, 0.8f], tolerance: 1e-6f);
+    }
+
+    /// <remarks>
+    /// **Recomputed when the wire changes the sequence** (`PostDataUpdate`, `c_baseanimating.cpp:4721-4734`): echoing on the
+    /// loop, a switch to the still sequence at 1.08 drops the entity from the list, so 1.08 and 1.12 draw the wire.
+    /// </remarks>
+    [Test]
+    public void LatchAnimationVariables_ADynamicPropSwitchedToAStillSequence_StopsLatching()
+    {
+        RunDynamic("CDynamicProp", frame => frame >= 27 ? 1 : 0).ShouldBe([0.8f, 0.2f, 0.8f, 0.8f], tolerance: 1e-6f);
+    }
+
+    private static List<float> RunDynamic(string className, System.Func<int, int> sequenceAt)
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        List<float> drawn = [];
+
+        models.Add([Prop(0.2f)], ModelFramesFixture.LoopAndStill);
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            SceneProp prop = Prop(frame >= 25 ? 0.8f : 0.2f);
+            props.Clear();
+            props.Add(prop with { ClassName = className, Pose = prop.Pose with { Sequence = sequenceAt(frame) } });
+            models.LatchAnimationVariables(props, Frame(frame));
+
+            if (frame >= 25)
+            {
+                drawn.Add(props[0].Pose.PoseParameters[0]);
+            }
+        }
+
+        return drawn;
+    }
+
     private static PropModels.ModelFrames WithBodyPitch(PropModels.ModelFrames frames) =>
         frames with { Skinned = frames.Skinned! with { PoseParameters = [new StudioPoseParameter("body_pitch", 0f, 1f, 0f)] } };
 

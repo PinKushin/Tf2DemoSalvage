@@ -48308,8 +48308,12 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   (`PoseLatchConformanceTests`, stunned: 0.8, 0.2, 0.716796875, 0.29140625; `AnimStatePoseWritesConformanceTests`, six
   states). Sabotaged: always writing; the taunt dropped. Not modelled: the weapon's `m_PlayerPoseParams`, `m_bDying`, a
   custom model without class animations. No real-demo assertion yet: it needs a control stun on a chosen demo.
-- **Open, in order**: the `C_DynamicProp` exemption; the real-demo assertion for the overlay and controller latches
-  and for a stunned player's pose; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
+- **`C_DynamicProp`'s exemption, done (step 4 commit).** The flags are stored per entity of `CDynamicProp`,
+  `CBasePropDoor`, `CPropVehicleChoreoGeneric` and recomputed only on joining the list or a change of the wire's
+  sequence, pose or controllers or of the effective sequence, from the live (latched) pose. *Tested*
+  (`PoseLatchConformanceTests`, the three classes on a rate-0 sequence draw the wire; a switch to it stops the echo;
+  `ModelFramesFixture.LoopAndStill`). Sabotaged: a class dropped; the sequence left out of the recompute.
+- **Open, in order**: the real-demo assertion for the overlay and controller latches and for a stunned player's pose; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

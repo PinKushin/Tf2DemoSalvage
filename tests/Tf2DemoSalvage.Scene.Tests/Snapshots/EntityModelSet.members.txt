@@ -1,3 +1,9 @@
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|ctor|.ctor|Public|(System.Boolean,System.Int32,System.Int32,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.Single])|ctor
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Animates|()|System.Boolean|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Controllers|()|System.Collections.Generic.IReadOnlyList`1[System.Single]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Pose|()|System.Collections.Generic.IReadOnlyList`1[System.Single]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Sequence|()|System.Int32|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|WireSequence|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|ctor|.ctor|Public|(System.Int32,System.Single,System.Double,System.Single,System.Single)|ctor
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|property|Cycle|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|property|FadeOutSeconds|()|System.Single|get=True|set=True
@@ -118,6 +124,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|ViewmodelPass|Public static|System.Str
 Tf2DemoSalvage.Scene.EntityModelSet|field|WorldPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|_absolute|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.ScenePose]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_ahead|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Core.Scene.SceneProp]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_animationFlags|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_armsCentre|Private|System.Nullable`1[System.ValueTuple`3[System.Single,System.Single,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_attachmentOf|Private|System.Func`3[System.Int32,System.Int32,System.Single[]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_attachments|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]]
@@ -505,6 +512,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticPropColours|Public|(System.
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticPropLighting|Public|(System.Func`4[System.Single,System.Single,System.Single,System.ValueTuple`2[Tf2DemoSalvage.Content.Bsp.PointLighting,System.Nullable`1[Tf2DemoSalvage.Scene.SunLight]]])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticProps|Public|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_Tree|Public|(Tf2DemoSalvage.Content.Bsp.BspLeafTree)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|nested|AnimationFlags|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FadingSequence|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FiledObject|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FiledPlacement|nonpublic

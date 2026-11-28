@@ -130,4 +130,30 @@ public static class ModelFramesFixture
 
     /// <summary><c>STUDIO_REALTIME</c>, <c>studio.h:3086</c>.</summary>
     private const int SequenceRealtime = 0x0100;
+
+    /// <summary>
+    /// <see cref="OneSecondLoop"/> with a sequence appended (number 1) that plays a one-frame animation, so its
+    /// `GetSequenceCycleRate` is 0: `Studio_CPS` is zero for one frame or fewer (`bone_setup.cpp:5543-5546`) and the duration
+    /// of a zero cps is zero (`:5555-5564`, `c_baseanimating.cpp:5258-5267`).
+    /// </summary>
+    /// <param name="path">The model path, unused.</param>
+    /// <returns>The model.</returns>
+    public static PropModels.ModelFrames LoopAndStill(string path)
+    {
+        PropModels.ModelFrames frames = OneSecondLoop(path);
+        PropModels.SkinnedModel skinned = frames.Skinned ?? throw new InvalidOperationException("the loop is skinned");
+        byte[] bytes = AnimatedStudioBytes.OneSecondLoop(animations: 3);
+
+        // Animation 1's `numframes`: the descriptors start at 256, 100 bytes each, `numframes` at 16 (`AnimatedStudioBytes`).
+        BitConverter.TryWriteBytes(bytes.AsSpan(256 + 100 + 16), 1);
+
+        (int group, IReadOnlyList<StudioSequence> sequences) = skinned.Groups[0];
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
+            [(group, [.. sequences, sequences[0] with { Animation = 1, Label = "still" }])];
+
+        return frames with
+        {
+            Skinned = skinned with { Models = [bytes], Groups = groups, Sequences = StudioSequenceTable.Merge(groups) },
+        };
+    }
 }
