@@ -48291,6 +48291,18 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   controller latches needs a demo with a client-side-animated entity whose overlays or controllers change (none in
   `z1800`).
 
+**Session 5j (2026-11-28, `fix/b876-r5j` from `1b191393f`; `fix/b876-r5i` was checked out in another worktree).**
+- **Partial writes, done (`de205c368`).** A packet writes only the pose/controller elements and overlay fields it sent;
+  the scene now copies only the components whose wire value changed (the engine's shape). No test can tell it from a
+  whole write: an armed element's interpolation overwrites every field before the latch, and a 3000-frame echo of the
+  0.8 → 0.4 fixture never settled (*measured*, a throwaway probe test; it oscillates near 0.61).
+- **A resize keeps the survivors, done (`de205c368`).** `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`)
+  keeps each surviving watcher and its history and re-adds it armed (`AddVar`, `c_baseentity.cpp:6404`); an added element
+  starts with no history, armed. *Tested* (`LayerLatchConformanceTests`, an element added and one removed mid-echo: the
+  survivor's echo 0.4, 0.8, 0.45, 0.75 runs on). Sabotaged (a resize restarts every element): both redden.
+- **Open, in order**: the player latch; the `C_DynamicProp` exemption; the real-demo assertion for the overlay and
+  controller latches; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
