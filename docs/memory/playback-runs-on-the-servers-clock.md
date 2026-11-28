@@ -41,15 +41,19 @@ full entities (signon state 6) — measured on six demos, not assumed.
 the unpause (`ClientClock.ServerPausedAt`, folded into `PropsAt`/`PlayersAt`'s `interpolating`, B399's path). Paused
 frames prune and settle nothing, so a rise inside a pause falls after the frame before it
 (`ClientClock.LastUnpausedAtOrBefore`). Paused frames' frametime is 0 and `curtime` drops the remainder
-(`GetFrameTime`/`GetTime`): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b).
+(`GetFrameTime`/`GetTime`, because `_Host_RunFrame` sets `insimulation = IsPaused()` before `GetTime` — not "never
+enters simulation"): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b). `IsPaused` is
+true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draws the whole tick (review 14 item 8).
 
-**The client tick a client-animated cycle turns on drops every paused frame** (review 13c): `MomentInfo.Seconds`
-subtracts `PausedTicks` (`ClientClock.PausedTicksAt`), and every stamp measured against it (`AnimationStartSeconds`,
-`ChamberStartedSeconds`, `ThinkSprite`) subtracts the same — move one and not the other and a stamped cycle is off by the
-difference. Slam lag is NOT in either (granary's is −1,210 ticks). **Corpses pass over a paused tick whole** (review
-13d): `CorpsePhysics.PausedTicksAt` keeps the world on demo ticks (births, record, sounds unchanged) and skips `Simulate`
-and every update on a paused one — `Simulate(frametime 0)`, and `CRagdoll::VPhysicsUpdate` returns on the held `curtime`
-(`ragdoll.cpp:191`); live and `CorpseRecord` take the same rule. **The glow gate fades on the demo frame time**
+**ONE client clock, `ClientClock.ClientTickAt`** (review 14): demo tick less paused frames, whole on a paused frame.
+Every client-side "now" AND every client-side stamp reads it (`ViewFrame.CurTick`, `MomentInfo.Seconds`/
+`ClientSecondsAt`, `RecordProp`'s stamps, the walk's gesture stamps via `Builder.ClientSeconds`, `SpriteClock`, effect
+entities) — move one and not the other and elapsed time is off by the pause. Never add a per-consumer `PausedTicks`
+subtraction again. Consumers still on the demo tick (particles/bursts, viewmodel cycle, faces, corpse fades, bolts, HUD,
+whiz, heal beams, voice) are listed in RISKS B880 review 14. Slam lag is NOT in the clock (granary's is −1,210 ticks;
+review 14 item 5 open). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
+(S..E−1, the frametime-0 frames — not where the paused count rises, S+1..E) and keeps births, record and sounds on
+demo ticks; settle, `LastOriginChange` and the seed span read `ClientTickAt`. **The glow gate fades on the demo frame time**
 (`gpGlobals->frametime`, `c_pixel_visibility.cpp:362, 390`), 0 in either pause — not the real seconds. A probe that notes the clock must go through
 `EntityStateTable.NoteClock`, or nothing latches signon state 6 and every command reads at 0 (`tick-offset` showed 1
 change instead of 18).

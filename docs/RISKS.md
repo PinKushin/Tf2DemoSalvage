@@ -48403,9 +48403,61 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   4,636 (keyframes 3,214/3,217/3,220), hand-written in the test (`_Interpolate_Hermite`, `:1421-1457`; equal spacing, no
   `TimeFixup2_Hermite`). Slam limit raised by one tick reddened it alone. The entry change times are read off the probe
   (offset 1,416 to the keyframes' demo ticks), *measured*, not derived. `07faab27d`.
-- **The review-13 list is closed.** Counts at `07faab27d`: Core 3,535 (40 skipped), Scene 5,450, Presentation 2,350,
-  Content 2,150, Rendering 1,813, Corpus 259 (163 passed, 96 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0
-  warnings. *Not verified by looking.*
+- **The review-13 list is closed** — **corrected in review 14**: it was not. 13c's audit (a) called bursts and trails
+  held; they step on the demo tick through a server pause (the viewer's own pause only holds them), and sprite ramps,
+  gestures, face scenes, the viewmodel cycle, corpse fades, bolts and the HUD clock were never on the client's clock.
+  Counts at `07faab27d`: Core 3,535 (40 skipped), Scene 5,450, Presentation 2,350, Content 2,150, Rendering 1,813, Corpus
+  259 (163 passed, 96 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0 warnings. *Not verified by looking.*
+
+**Review 14** (Gemini, Fable, Sonnet, GLM + the lead: not ready). Branch `fix/b880-r14` from `6f11b7566` (`fix/b880-r13d`
+checked out elsewhere).
+
+- **Item 1, ONE client clock**, *read*: `CL_ReadPackets` (`0x18008e4f0`) holds the client tick while `cl.IsPaused()`, and
+  `_Host_RunFrame` (`0x1801a5eb0`) sets `insimulation = IsPaused()` (`0x1801a6662`-`0x1801a6670`) before `GetTime`, so a
+  paused frame's curtime is the whole tick. `ClientClock.ClientTickAt` is that clock: the demo tick less the paused
+  frames, whole on a paused frame (held at the pause's tick from the frame reading the pause through the one reading the
+  unpause). `DemoTimeline.ClientTickAt`, `ViewFrame.CurTick`, `MomentInfo.ClientSecondsAt`/`Seconds` and
+  `IMomentSource.ClientTickAt` all read it; 13c's `MomentInfo.PausedTicks`/`IMomentSource.PausedTicksAt`/
+  `DemoTimeline.PausedTicksAt` and 13d's `CorpsePhysics.PausedTicksAt` subtractions are gone. The audit, consumer by
+  consumer (held = on the one clock now):
+  - **Held**: cycle clock and its stamps (`MomentInfo.Seconds`; `RecordProp`'s `AnimationStartSeconds`,
+    `ChamberStartedSeconds`, `ThinkSprite`, `DemoTimeline.cs:~7624`); sprite ramps (`FrameParticles.SpriteClock`, `:207`,
+    was the demo tick against a client stamp); effect entities — ropes, beams, rope lights, trail point life
+    (`EffectEntities.cs:~238-248`, curtime and frametime from `ClientTickAt`; rope kicks stay on demo ticks, they are an
+    event window); gesture and scene stamps in the timeline walk (`DemoTimeline.cs` `FireGestures`, `RecordScene`,
+    `StopScene`, `HandleJumping`, `HoldsDeployedPose`, via `Builder.ClientSeconds`; their reader
+    `EntityModels.Layers.cs:229,374,411` subtracts from `MomentInfo.Seconds`, so a gesture was too young by the pause);
+    corpses (item 2); client sounds, friction, exposure, chase easing, glow gate, events (frame time 0, 13b/13d).
+  - **Not held yet** (stamp and now on the demo tick, so elapsed runs through a server pause): particle trails and bursts
+    (`ParticleEffects.cs:234-240` step `now − _tick`; `:481,513,545,643,1172,1195` age `now − burst.Tick`, and `tick −
+    ticks > previous` mixes the axes, so the conversion must take births too); tracer whiz (`BurstEffects.cs:644`); heal
+    beam fade (`BurstEffects.cs:1039`); viewmodel cycle (`ViewmodelScene.cs:214,356`, `(CurrentTick −
+    AnimationStartTick) × interval` against client seconds — demo elapsed); face scenes (`FaceSources.cs:98-121`,
+    `run.Tick × interval` against client seconds — mixed axes); corpse cloak, gib and head-gib fades, `RagdollFade.Gone`
+    (`RagdollProps.cs:281,394,933,1044`, `RagdollFade.cs:88-110`); bolt life (`BoltImpacts.cs:155`); HUD curtime
+    (`HudStates.cs:64,197`, the second on the fixed 66.67 Hz interval); voice frame time (`VoicePresenter.cs:139`);
+    spectator chase easing span (`SpectatorView.cs:785`).
+  - *Tested*: `ClientFrameTimeTests` — `ClientTickAt_AroundAServerPause_HoldsThePausesTick` (2.5, 3, 3.5, 6.5, 7, 7.5, 9
+    → 2.5, 3, 3, 3, 3, 3.5, 5), `SpriteClock_…`, `CurTick_…` (5 → 3, 8.5 → 4.5; control 2.5), the cycle and stamp tests.
+    Sabotage, the clock ignoring the pause: 17 of the family cases reddened, every control stayed green. The gesture
+    stamps have no test of their own yet.
+- **Item 2, the corpse window and seed**, *read*: physics steps by `gpGlobals->frametime` (`physics.cpp:435`), 0 on the
+  frames `ServerPausedAt` names (S..E−1), not where the paused count rises (S+1..E). `CorpsePhysics.Clock` (a
+  `ClientClock`) skips a step when `ServerPausedAt(tick)`, one call a tick; the settle check, `LastOriginChange`
+  (`ragdoll.cpp:124-125`) and the seed's span read `ClientTickAt` (the seed mixed client seconds with a demo-tick span).
+  `CorpsePhysicsWiringTests.Instances_AGibAcrossAServerPause_…` now drives a real `ClientClock` (pause 100, unpause 120);
+  sabotage (the old S+1..E window) reddened it alone. **Not done**: the seek-versus-playthrough seed test.
+- **Item 8, the viewer's own pause**, *read*: `IsPaused` (`0x1800a47c0`) is true on `m_bPaused` (+0x1bc) or on
+  `demoplayer->IsPlaybackPaused()` (vtable +0x38 of `[0x180524e88]`, the object `demo_pause` calls `PausePlayback`, +0x68,
+  on — `0x180076810`). So under `demo_pause` curtime is the whole tick: `ClientFrameTime.Of` floors whenever the client
+  does not run (`Of_TheViewersOwnPause_StopsTheFrameTimeAndDrawsTheWholeTick`, 8.5 → 8). Owner-visible: pausing the
+  viewer mid-tick now draws the whole tick, as TF2 does. The comment that said the paused client "never enters
+  simulation" is corrected.
+- **Item 10**: `ClientTimeAt` once a frame (`FlyCamera`, kept as `_client`; `ShowOnly` keeps its own for the new tick);
+  the stray blank line in `FramePresenter` gone. `GlowFadeSeconds` stays pending item 3.
+- **Not done this round**: item 1's "not held" list above; items 3 (`--shot` glow hang — not reproduced), 4 (paused
+  frame leaves the interpolation list), 5 (cycle at a slam), 6 (first-packet latch), 7 (no full snapshot / delta first),
+  9 (test corrections) and item 2's seed test. *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
