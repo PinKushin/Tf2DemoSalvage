@@ -16,13 +16,15 @@ are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. **Both are
 at one tick and the second overwrote the first, so a weapon's update read back the post-`OnDataChanged` flags and no frame
 could draw the receiving one. Now `LocalVisionHistory.Note(tick, receiving, after)`; the view picks by the tick its frame
 had READ through (a packet above it is this frame's → receiving); a TF weapon carries the flags its `OnDataChanged` USED
-(`VisionModels.Updated`) and never looks them up. Two packets at one tick: first receiving, last after; a backwards
-packet is noted at the last tick. **A frame reading several packets computes ONCE** (review 8): the last packet's
+(`VisionModels.Updated`) and never looks them up. Two packets at one tick: the LATER receiving unless an earlier one registered (then the first
+registering one's), last after; a backwards packet is noted at the last tick (review 9). **A frame reading several packets computes ONCE** (review 8): the last packet's
 receiving record when no earlier packet in the frame registered a provider, else the first's; a registering packet is
-never dropped as settled. The after record is computed only when a provider list changed (`ProviderListChanges`) —
-proved equal to recomputing every packet on z1800. **Game events read the flags the frame BEFORE computed** (they fire
+never dropped as settled. The after record is computed only when a provider list changed OR the local player's
+attribute cache was cleared (`OptInCacheClears`, review 9): `vision_opt_in_flags` is answered from `m_CachedResults`
+until a parity change / Add/RemoveProvider clears it, so the receiving frame reads the OLD value. **Game events read the flags the frame BEFORE computed** (they fire
 as the packet is read; `OnRenderStart` computes after): the HUD takes `MomentPresenter.VisionHeld`, never a hook of its
-own. One frame pick: `LocalVisionHistory.FrameAt`.
+own; Held moves only on a NEW frame (read or drawn tick changed — a reprojection is the same frame); a skip batch's events
+read the render before their host frame (review 9). One frame pick: `LocalVisionHistory.FrameAt`.
 
 **`ValidateModelIndex` runs at every draw** (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3194-3196`;
 `UpdateWearables`, `c_baseplayer.cpp:2906`): an override or a wearable's/ammo pack's translation follows the drawn

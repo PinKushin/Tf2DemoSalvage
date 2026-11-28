@@ -149,6 +149,8 @@ public sealed class VisionFrameTests
     /// had read through 10 did not. Before the first packet, nothing. **A frame that reads 10 AND 11** (a jump, negative
     /// infinity, or a slow frame) computes once before both `OnDataChanged`s (review 8, item 2), so the goggles 10's
     /// registered are not yet in it: 0, not 11's settled Pyro — the build always notes the packet after (here 11, settled).
+    /// **Negative infinity reads every record from the first** — right for a skip's first batch from the demo's start; a
+    /// mid-demo frame of 99 packets is bounded by the batch grid, which the history does not hold (B882, review 9 item 5).
     /// </summary>
     /// <param name="frameRead">The tick the frame had read through.</param>
     /// <param name="tick">The tick it draws.</param>

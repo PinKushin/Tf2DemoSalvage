@@ -47350,8 +47350,19 @@ items that ARE on the wire, and one the viewer can answer:
   one did, whose providers are exact and whose state is the first packet's. **What stays here**: that second case's state
   side, and which packets share a frame at all, which is the watcher's frame timing; and a TF weapon updated in a later
   packet of such a frame still carries that packet's own receiving flags, not the frame's single computation.
-- **`ThirdPersonSwitch` is driven by the recorder's taunt in a point-of-view demo** (review 8, item 10, *read*):
-  `TurnOnTauntCam` (`c_tf_player.cpp:5575`) and `TurnOffTauntCam_Finish` (`:5641`) call it, and
+- **A jump's first frame reads every record from the first** (B873 review 9, item 5, Fable; *read*): `LocalVisionHistory.At`
+  with a negative-infinity read tick takes `first` = 0, so whenever any earlier record registered it answers the FIRST
+  record's receiving flags. Right for a skip's first batch from the demo's start (a rewind reloads); wrong for a frame drawn
+  mid-demo — a rewind's first pre-roll show (`FramePresenter.Seek.cs`, `ShowOnly(rebuilding.Next - 1)`), one frame — since
+  the engine's read loop ends at the 100th `ReadPacket` (B876 5d), so that frame read at most 99 packets. **Not bounded on
+  B873's branch, and why**: the history keeps the TICKS of the records that changed, not packets, so it cannot say where
+  99 packets back falls; and the rewind's pre-roll is the viewer's own rebuild over frames (D257), whose frames are not on
+  the engine's 99-packet grid at all. Bounding it needs B876's batch grid — the packet ordinal of each record and the
+  skip's batch boundaries. `VisionFrameTests.At_ThePacketsTwoRecords_*`'s `(−∞, 12)` case pins today's answer.
+- **`ThirdPersonSwitch` is driven by the recorder's taunt AND the watcher's `tf_taunt_first_person`** in a point-of-view
+  demo (review 8, item 10; reworded in review 9, GLM, *read*): `TurnOnTauntCam` calls it only in the `else` of
+  `if ( tf_taunt_first_person.GetBool() )` (`c_tf_player.cpp:5565-5576`), so a watcher who keeps first person through
+  taunts never switches; `TurnOffTauntCam_Finish` (`:5641`) calls it on the way out, and
   `C_BasePlayer::PostDataUpdate` flushes visibility when `m_bForceLocalPlayerDraw` changes (`c_baseplayer.cpp:945-952`), so
   the recorder's active weapon re-runs `UpdateModelIndex` with that frame's flags. **Decided from the engine: not built on
   B873's branch** — whether the switch happens at all is `g_ThirdPersonManager.WantToUseGameThirdPerson()` and the camera
@@ -48409,7 +48420,8 @@ on the UI thread and down through `OnUi` on the same thread; only the record's w
 1. **Decode cost.** (a) `CreationModel` runs only for the classes whose `GetWorldModelIndex` reads `m_nWorldModelIndex`
    (wearables, ammo packs), and a creating update's `ModelFor` runs once. (b) The after computation runs only when the
    packet's `OnDataChanged`s changed a provider list (`TfWeaponModels.ProviderListChanges`): nothing else
-   `GetVisionFilterFlags` reads moves between the two. **Proved by test**, not argument: z1800 built with the skip and with
+   `GetVisionFilterFlags` reads moves between the two. *(Wrong — corrected in review 9, item 6: the local player's
+   attribute cache moves too, cleared by a parity change; the corpus comparison below is deleted.)* **Proved by test**, not argument: z1800 built with the skip and with
    every packet recomputed notes the same history (`CorpusProvisionTests.Build_SkippingTheUnchangedAfterComputation_*`,
    *measured*: 327 kept records, all registering, 0 whose after flags differ — so on z1800 the equivalence is never
    stressed by a flag change; the synthetic suite is: 8 tests redden when the after record is never recomputed). (c) The
@@ -48439,7 +48451,8 @@ on the UI thread and down through `OnUi` on the same thread; only the record's w
    (`vision-choices`); the synthetic test is the evidence.
 4. **The HUD's events read the frame's one value** (`tf_hud_deathnotice.cpp:790`): the flags the frame BEFORE computed,
    since events fire as the packet is read and `OnRenderStart` computes after (`MomentPresenter.VisionHeld`; a skip frame's
-   events take the last drawn frame's, `VisionDrawn` — *interpolated*). Review 7's hook over the recorder's own list is
+   events take the last drawn frame's, `VisionDrawn` — *interpolated*; review 9 item 7: the engine's order, exact, and the
+   untested `Resolve` lines this left are tested in review 9 item 2). Review 7's hook over the recorder's own list is
    gone. `HolidayVisionFlagsAt` stays: read only when the timeline computed no flags, and the holiday needs no facts.
 5. **One frame pick**: `LocalVisionHistory.FrameAt`, which the moment source and the conformance helper both call; the
    test drives two frames around a registering packet with a cvar flip, and reddens with `At`'s ticks swapped or the cvar
@@ -48459,6 +48472,53 @@ on the UI thread and down through `OnUi` on the same thread; only the record's w
 11. The race test holds only the older load's marshals (an `AsyncLocal` marker in its flow).
 
 **Not this round**: the full-packet omitted-entity hook waits on B880's merge (item 8 of review 7).
+
+**Review 9 (2026-11-27, `fix/b873-r9` from `df676ffe1`; `fix/b873-r8` was checked out in another worktree), *read* unless
+marked.** Fable, Gemini, Sonnet, GLM and the lead.
+
+1. **The held flags move only on a new frame.** `ReprojectScene` shows the moment again at the same tick whenever a followed
+   camera moves, before `BuildOverlay`; review 8 shifted `VisionHeld` on every `Show`, so the HUD's events got this frame's
+   flags. A frame is new when its read tick or drawn tick moved. Decided from the engine for the same class: a skip's batch
+   redrawn at its own tick (`StepSkip`) and a landing on the last batch's tick are the same frame; **a skip's frames are not
+   paused** (`CDemoPlayer::IsPlaybackPaused` false while skipping, FUN_1800729f0), so a paused seek's batch reads on from
+   the batch before and draws the receiving record (`MomentPresenter.Skipping`), not `After(through)`; **a feed reset** (a
+   rewind's window, the first overlay of a demo opened part-way) takes this frame's flags for the replayed window — the
+   engine's skip heard them in batches near the target; *interpolated*, one value for the window — and a first frame with
+   none drawn, 0 (`cdll_util.cpp:94-104`: no local player).
+2. **Both `Resolve` lines tested through the frame sequence** (`FramePresenterHudTests`): the CI install has no HUD scheme,
+   so `VguiHud.Think` returns before a listener hears the events; `FramePresenter.HudEventsHeard` keeps what the last HUD
+   frame was handed (B243). Sabotaged at each line: held↔drawn, 0, the reset's choice.
+3. **A new source nulls both flag values** in the `Source` setter; `_visionSource` deleted.
+4. **Two packets at one tick** take the later packet's receiving record unless an earlier one at that tick registered, then
+   the first registering one's (`LocalVisionHistory.Note`); a backward packet merges by the same rule. Sonnet's case tested.
+5. **A jump's first frame reading every record from the first**: not bounded; recorded in B882 with the reason (the
+   history holds no packet ordinals and the rewind's pre-roll is not on the 99-packet grid — B876's).
+6. **The attribute cache** (`attribute_manager.cpp:331-388`): the local player's `vision_opt_in_flags` hook result is
+   cached; an item's parity change clears it after `ReapplyProvision` (`:148-157`) to its receivers (`:263-270`), even when
+   `ReapplyProvision` changes nothing; so do `AddProvider`/`RemoveProvider` and his own `DT_AttributeManager` parity; a
+   deleted or recreated local player starts cold. The receiving frame reads the cached value, the frames after hook again
+   (`TfWeaponModels.OptInCacheClears` joins the provider count as a reason to recompute). Test: an opt-in definition
+   change on an already-provided item with and without a parity bump (0 then Pyro; 0 then 0). **Not modelled**: the
+   global cache version (`GetGlobalCacheVersion`, `:348-353`), and the killer's own cache under the freeze cam.
+7. **Skip frames: the citation confirmed and the order is exact.** `_Host_RunFrame_Render` has no skip test (findings/31,
+   disassembly 2026-10-05), and FRAME_RENDER_START comes from `SCR_UpdateScreen` (RISKS above, `0x1800e8b40`, disassembly
+   2026-09-30). *Measured* today in the current `engine.dll`: `0x1800e8b40` is called by `FUN_1800e7380` and
+   `FUN_1800e7f90`, both from `FUN_1800e7010`, reached from `FUN_1800e1030`, which has no direct callers (a vtable) — the
+   chain to `_Host_RunFrame_Render` was not re-walked this round. One host frame renders once after all its read loops,
+   so every batch of a frame reads the flags the frame before computed (`StepSkip` captures them); with one batch a frame,
+   the batch before's.
+8. **The corpus skip comparison is deleted with `RecomputeAfterEveryPacket`**: a synthetic fixture (freeze cam start,
+   then team to spectator, at packets that register nothing) asserts the receiving and after records directly, so the
+   switch is not needed. Corpus loses its two cases (floor 212 unchanged).
+9. **Instruments whose reason is gone are deleted** (owner ruling, D180 addition): `VisionCallCounts`
+   (`TfWeaponModels.Calls`, `DemoTimeline.VisionCalls` — also a record copy per prop update) and `ValidatedProps.Made`,
+   `Reused`, `Held` with the `validated-props` probe. None was read by an open item; `decode-cost` keeps its allocation
+   and attribute-hook counts.
+10. Records: **review 8's commit counts** — `47a362871` reads "Core 3683 (3673 + 10 this round)", but it adds two Core
+    test attributes and `8f0cd3d79` the other eight, which also reads 3683: the first commit's count was taken with the
+    second's tests in the tree (GLM right). **The cost table** compares against `e1f645d07`, which already computed once a
+    packet: it shows what review 8 ADDED (+0.25%, +0.14%), not item 1b's saving over recomputing (Sonnet). B882's
+    `ThirdPersonSwitch` reworded; `TimelineFingerprint.MaxDepth` private; the two HUD probes share `HudProbe.FlagsBefore`.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

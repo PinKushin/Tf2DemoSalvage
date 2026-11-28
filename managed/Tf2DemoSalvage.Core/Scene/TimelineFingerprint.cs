@@ -113,7 +113,7 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
     /// unrun (B873 review 7, S4). Thrown at this depth instead, naming the type (review 8, item 7). The deepest real value,
     /// a frame's player's pose's lists, nests well under it.
     /// </summary>
-    internal const int MaxDepth = 64;
+    private const int MaxDepth = 64;
 
     private static void Append(IncrementalHash hash, object? value, ref long values) => Append(hash, value, ref values, 0);
 
