@@ -605,6 +605,12 @@ public readonly record struct ScenePose
     /// <summary>The <c>move_y</c> pose parameter: how much of the motion is sideways.</summary>
     public float MoveY { get; init; }
 
+    /// <summary>
+    /// A player's `ScenePlayer.AnimStateWritesPose`: whether this frame's anim state writes <see cref="MoveX"/>,
+    /// <see cref="MoveY"/> and the aim; where it does not, the drawn values echo their per-frame latch (B876).
+    /// </summary>
+    public bool AnimStateWritesPose { get; init; } = true;
+
     /// <summary>Which skin family paints this entity, where zero is the model's own.</summary>
     /// <remarks>
     /// **A team colour is a different material rather than a tint.** TF2's player models carry two
@@ -4077,6 +4083,7 @@ public sealed class ScenePropTrack
             EyeYaw = from.EyeYaw is null ? null : DemoTimeline.NormalizeAngle(yaw),
             AimYaw = from.AimYaw,
             WaterLevel = from.WaterLevel,
+            AnimStateWritesPose = from.AnimStateWritesPose,
         };
     }
 

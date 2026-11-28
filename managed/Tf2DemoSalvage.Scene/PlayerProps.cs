@@ -476,6 +476,7 @@ public static class PlayerProps
                     // direction regardless of facing.
                     MoveX = player.MoveX,
                     MoveY = player.MoveY,
+                    AnimStateWritesPose = player.AnimStateWritesPose,
 
                     // **RED is skin 0 and BLU is skin 1**, which is the game's own convention:
                     // `m_nSkin = ( team == TF_TEAM_RED ) ? 0 : 1`. Without it every player draws in

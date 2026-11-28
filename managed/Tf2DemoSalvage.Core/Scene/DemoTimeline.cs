@@ -317,6 +317,21 @@ public readonly record struct ScenePlayer(
     public bool IsControlStunned =>
         StunIndex is >= 0 && Conditions.Has(PlayerConditions.Stunned) && ((StunFlags ?? 0) & StunControls) != 0;
 
+    /// <summary>
+    /// Whether `CTFPlayerAnimState::Update` writes the movement and aim pose parameters this frame
+    /// (`tf_playeranimstate.cpp:325-515`); where it does not, they echo their per-frame latch (B876).
+    /// </summary>
+    /// <remarks>
+    /// Nothing for a dead player (`ShouldUpdateAnimState`, `multiplayer_animstate.cpp:1381-1395`: alive or dying; a NODRAW
+    /// player is the scene's to exclude). An immobilized player (`TF_COND_TAUNTING` or `IsControlStunned()`) skips
+    /// `ComputePoseParam_MoveYaw`, but a taunt writes `move_x`/`move_y` through `Taunt_ComputePoseParam_*` and a kart through
+    /// `Vehicle_ComputePoseParam_MoveYaw`, and both still aim (`if ( !bIsImmobilized || bInTaunt || bInKart )`). So only a
+    /// control-stunned player outside a taunt and a kart skips the movement and the aim. Not modelled: `m_bDying`, and a
+    /// custom model without class animations.
+    /// </remarks>
+    public bool AnimStateWritesPose =>
+        IsAlive && (!IsControlStunned || Conditions.Has(PlayerConditions.Taunting) || Conditions.Has(PlayerConditions.HalloweenKart));
+
     /// <summary>`TF_STUN_CONTROLS` (tf_shareddefs.h:1334).</summary>
     private const int StunControls = 1 << 1;
 

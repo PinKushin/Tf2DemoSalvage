@@ -192,6 +192,13 @@ public sealed partial class EntityModelSet
         for (int index = 0; index < props.Count; index++)
         {
             SceneProp prop = props[index];
+
+            if (prop.Pose.Speed is not null)
+            {
+                LatchPlayerPose(props, index, seconds, schedule);
+                continue;
+            }
+
             IReadOnlyList<float> stated = prop.Pose.PoseParameters;
             bool latches = LatchesEveryFrame(prop, seconds);
 
@@ -226,6 +233,76 @@ public sealed partial class EntityModelSet
             {
                 _latchListed.Remove(prop.EntityIndex);
             }
+        }
+    }
+
+    /// <summary>
+    /// A TF2 player's pose parameters through `C_TFPlayer::UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`): the
+    /// frame-start interpolation, then `m_PlayerAnimState->Update` writing the parameters its branch computes, then
+    /// `C_BaseAnimating`'s per-frame latch (B876 session 5j).
+    /// </summary>
+    /// <remarks>
+    /// The anim state writes `move_x`, `move_y`, `body_pitch` and `body_yaw` unless <see cref="ScenePose.AnimStateWritesPose"/>
+    /// is false (dead, or control-stunned outside a taunt and a kart) or the player is NODRAW (`ShouldUpdateAnimState`,
+    /// `multiplayer_animstate.cpp:1381-1395`); then they echo the interpolation. The anim state never writes the model's
+    /// other parameters, which keep their seed. Not modelled: the weapon's `m_PlayerPoseParams`.
+    /// </remarks>
+    private void LatchPlayerPose(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
+    {
+        SceneProp prop = props[index];
+        int entity = prop.EntityIndex;
+        _latchListed.Remove(entity);
+
+        if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Sequence == -1 ||
+            !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned)
+        {
+            _poseLatches.Remove(entity);
+            return;
+        }
+
+        float[] written = PoseValues(skinned, prop.Pose, prop.Pose.Sequence);
+
+        if (written.Length == 0)
+        {
+            _poseLatches.Remove(entity);
+            return;
+        }
+
+        if (!_poseLatches.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != written.Length ||
+            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+        {
+            float[] seed = [.. written];
+            latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, PoseLoops(prop, written.Length), written, seconds);
+        }
+
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        double amount = schedule.SecondsAtTime(frameRead);
+        latch.History.InterpolateIfArmed(seconds, amount, latch.Live, latch.Looping, []);
+
+        if (prop.Pose.AnimStateWritesPose && !prop.Pose.Hidden)
+        {
+            IReadOnlyList<StudioPoseParameter> parameters = skinned.PoseParameters;
+
+            for (int i = 0; i < written.Length; i++)
+            {
+                if (parameters[i].Name is "move_x" or "move_y" or "body_pitch" or "body_yaw")
+                {
+                    latch.Live[i] = written[i];
+                }
+            }
+        }
+
+        latch.History.Latch(seconds, amount, latch.Live);
+        _poseLatches[entity] = latch with { Stated = written, Seconds = seconds };
+
+        if (latch.History.NeedsToInterpolate)
+        {
+            _latchListed.Add(entity);
+        }
+
+        if (!SameValues(written, latch.Live))
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = [.. latch.Live] } });
         }
     }
 

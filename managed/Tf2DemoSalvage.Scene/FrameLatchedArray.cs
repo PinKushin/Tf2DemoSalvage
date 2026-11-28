@@ -99,7 +99,20 @@ public sealed class FrameLatchedArray
     public void InterpolateAndLatch(
         double curtime, double interpolation, Span<float> live, ReadOnlySpan<bool> looping, ReadOnlySpan<LatchedComponent> kinds)
     {
-        // Interp_Interpolate (c_baseentity.cpp:861-873): a step backwards re-arms every variable.
+        InterpolateIfArmed(curtime, interpolation, live, looping, kinds);
+        Latch(curtime, interpolation, live);
+    }
+
+    /// <summary>The frame-start half: `Interp_Interpolate` for this variable (`c_baseentity.cpp:861-873`).</summary>
+    /// <param name="curtime">The frame's `curtime`.</param>
+    /// <param name="interpolation">`GetInterpolationAmount( LATCH_ANIMATION_VAR )`.</param>
+    /// <param name="live">The variable, overwritten when armed.</param>
+    /// <param name="looping">Whether each component wraps.</param>
+    /// <param name="kinds">How each component blends.</param>
+    public void InterpolateIfArmed(
+        double curtime, double interpolation, Span<float> live, ReadOnlySpan<bool> looping, ReadOnlySpan<LatchedComponent> kinds)
+    {
+        // A step backwards re-arms every variable.
         if (curtime < _lastInterpolationTime)
         {
             _needsToInterpolate = true;
@@ -111,7 +124,14 @@ public sealed class FrameLatchedArray
         {
             _needsToInterpolate = false;
         }
+    }
 
+    /// <summary>The `UpdateClientSideAnimation` half: `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`, then the stamp.</summary>
+    /// <param name="curtime">The frame's `curtime`.</param>
+    /// <param name="interpolation">`GetInterpolationAmount( LATCH_ANIMATION_VAR )`.</param>
+    /// <param name="live">The variable as the frame leaves it.</param>
+    public void Latch(double curtime, double interpolation, ReadOnlySpan<float> live)
+    {
         // NoteChanged (interpolatedvar.h:633-667): "differs" against the head, AddToHead with bFlushNewer, then prune.
         bool differs = _history.Count == 0 || !_history[0].Values.AsSpan().SequenceEqual(live);
 

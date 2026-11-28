@@ -378,6 +378,9 @@ public sealed class PoseCompletenessTests
 
         // Waist deep, so a dropped value reads as dry land.
         WaterLevel = 2,
+
+        // False, the opposite of the default, so a dropped value reads as an anim state that writes (B876).
+        AnimStateWritesPose = false,
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

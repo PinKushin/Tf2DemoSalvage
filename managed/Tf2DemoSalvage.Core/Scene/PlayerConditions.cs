@@ -47,6 +47,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// <summary><c>TF_COND_STUNNED</c>, <c>tf_shareddefs.h:705</c> — "Any type of stun. Check iStunFlags for more info."</summary>
     public const int Stunned = 15;
 
+    /// <summary>`TF_COND_TAUNTING` (`tf_shareddefs.h:697`).</summary>
+    public const int Taunting = 7;
+
     /// <summary>`TF_COND_HALLOWEEN_KART` (`tf_shareddefs.h:772`).</summary>
     public const int HalloweenKart = 82;
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -136,6 +137,49 @@ public sealed class PoseLatchConformanceTests
         models.LatchAnimationVariables(props, Frame(20));
         props[0].Pose.PoseParameters[0].ShouldBe(0.8f);
     }
+
+    /// <remarks>
+    /// **A player's pose parameters, B876 session 5j** (*arithmetic*, the scene fixture above): the anim state writes
+    /// `body_pitch` (normalised over 0..1, so the eye pitch −0.8 is 0.8) after the frame-start interpolation and before the
+    /// latch (`c_tf_player.cpp:4275-4303`). Alive, it writes every frame, so 0.8 is drawn throughout. Control-stunned from
+    /// 1.04, it writes nothing (`tf_playeranimstate.cpp`, `if ( !bIsImmobilized || bInTaunt || bInKart )`), so the
+    /// interpolation's echo is drawn: 0.8, 0.2, 0.716796875, 0.29140625, the prop's numbers.
+    /// </remarks>
+    [TestCase(true, new[] { 0.8f, 0.8f, 0.8f, 0.8f })]
+    [TestCase(false, new[] { 0.8f, 0.2f, 0.716796875f, 0.29140625f })]
+    public void LatchAnimationVariables_APlayersAimAfterAStun_EchoesOnlyWhereTheAnimStateSkips(bool writes, float[] expected)
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        List<float> drawn = [];
+
+        models.Add(
+            [Player(0f, true)],
+            path => WithBodyPitch(ModelFramesFixture.OneSecondLoop(path)));
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            props.Clear();
+            props.Add(Player(frame >= 25 ? -0.8f : -0.2f, writes || frame <= 25));
+            models.LatchAnimationVariables(props, Frame(frame));
+
+            // Untouched, the model draws the anim state's value: `body_pitch` is −eye pitch over 0..1.
+            ScenePose pose = props[0].Pose;
+            drawn.Add(pose.PoseParameters.Count == 0 ? -pose.EyePitch!.Value : pose.PoseParameters[0]);
+        }
+
+        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
+    }
+
+    private static PropModels.ModelFrames WithBodyPitch(PropModels.ModelFrames frames) =>
+        frames with { Skinned = frames.Skinned! with { PoseParameters = [new StudioPoseParameter("body_pitch", 0f, 1f, 0f)] } };
+
+    private static SceneProp Player(float eyePitch, bool writes) =>
+        new(7, "models/player/soldier.mdl", SceneModelKind.Studio,
+            new ScenePose { X = 100f, Speed = 0f, EyePitch = eyePitch, AnimStateWritesPose = writes }, null)
+        {
+            ClientSideAnimated = true,
+        };
 
     /// <summary>A model set at a 1/40 s tick: an interpolation amount of 0.125 s.</summary>
     private static EntityModelSet Models() => new() { IntervalPerTick = 0.025f };
