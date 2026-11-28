@@ -25,7 +25,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// at that tick; <c>born</c>, the track's first tick and how many packets the demo wrote at it (a burst is more than
 /// one); the target and the oldest entry pruning left; the generation the pair's walk stopped at (entries below it a
 /// `Reset` cleared, as a creation's `ResetLatched` does); and each bracketing entry as change time, arrival, write offset
-/// (arrival − the packet's server tick) and latch offset (change time − arrival).
+/// (arrival − the packet's server tick; <c>first..last</c> when several packets were written at that demo tick, since the
+/// history keeps the demo tick alone) and latch offset (change time − arrival).
 ///
 /// <code>
 ///   drawn-place &lt;demo&gt; &lt;tick&gt; &lt;entity&gt; [&lt;tick&gt; &lt;entity&gt;...]
@@ -59,7 +60,7 @@ public sealed class DrawnPlaceProbe : IProbe
 
         byte[] bytes = File.ReadAllBytes(path);
         DemoTimeline timeline = DemoTimeline.Build(bytes);
-        (Dictionary<int, int> serverAt, Dictionary<int, int> packetsAt) = PacketsByTick(bytes);
+        (Dictionary<int, (int First, int Last)> serverAt, Dictionary<int, int> packetsAt) = PacketsByTick(bytes);
         List<SceneProp> drawn = [];
 
         for (int index = 0; index + 1 < numbers.Length; index += 2)
@@ -91,7 +92,7 @@ public sealed class DrawnPlaceProbe : IProbe
     }
 
     /// <summary>The bracketing entries: change time, arrival, write and latch offsets, and the origin they hold.</summary>
-    private static string Entries(InterpolatedHistory history, Bracketing? pair, Dictionary<int, int> serverAt)
+    private static string Entries(InterpolatedHistory history, Bracketing? pair, Dictionary<int, (int First, int Last)> serverAt)
     {
         if (pair is not { } found)
         {
@@ -108,12 +109,21 @@ public sealed class DrawnPlaceProbe : IProbe
             int changed = history.ChangeTimeAt(entry.Item2);
             int arrived = history.ArrivalAt(entry.Item2).Received;
             ReadOnlySpan<float> values = history.ValuesAt(entry.Item2);
-            string write = serverAt.TryGetValue(arrived, out int server) ? (arrived - server).ToString(CultureInfo.InvariantCulture) : "-";
+            // **Every packet's offset at that demo tick, not the last one's** (B880 review 12d, item 2): a burst writes several
+            // packets at one demo tick, each with its own net_Tick, and the history keeps the demo tick alone — so which packet
+            // carried the entry is not known here, and one number would be a guess (it made 136 places look unexplained).
+            string write = serverAt.TryGetValue(arrived, out (int First, int Last) server) ? WriteOffsets(arrived, server) : "-";
 
             return string.Create(CultureInfo.InvariantCulture,
                 $" {entry.Item1} [{entry.Item2}] t {changed} arrived {arrived} write {write} latch {changed - arrived} x {values[0]:R} y {values[1]:R} z {values[2]:R}");
         }));
     }
+
+    /// <summary>The write offset of the packets at a demo tick: one number, or <c>first..last</c> for a burst.</summary>
+    private static string WriteOffsets(int arrived, (int First, int Last) server) =>
+        server.First == server.Last
+            ? (arrived - server.Last).ToString(CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture, $"{arrived - server.First}..{arrived - server.Last}");
 
     /// <summary>The last tick at or before a frame at which the clock's lag changed; <see cref="int.MinValue"/> for none.</summary>
     private static int LastChangeAtOrBefore(ClientClock clock, int tick)
@@ -130,11 +140,11 @@ public sealed class DrawnPlaceProbe : IProbe
         return last;
     }
 
-    /// <summary>Each demo tick's last packet <c>net_Tick</c>, and how many packets the demo wrote at it.</summary>
-    private static (Dictionary<int, int> ServerAt, Dictionary<int, int> PacketsAt) PacketsByTick(byte[] bytes)
+    /// <summary>Each demo tick's first and last packet <c>net_Tick</c>, and how many packets the demo wrote at it.</summary>
+    private static (Dictionary<int, (int First, int Last)> ServerAt, Dictionary<int, int> PacketsAt) PacketsByTick(byte[] bytes)
     {
         NetDecodeState state = new() { NetworkProtocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol };
-        Dictionary<int, int> serverAt = [];
+        Dictionary<int, (int First, int Last)> serverAt = [];
         Dictionary<int, int> packetsAt = [];
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
@@ -148,7 +158,9 @@ public sealed class DrawnPlaceProbe : IProbe
             {
                 if (message is NetTickMessage netTick && command.Type == DemoCommandType.Packet)
                 {
-                    serverAt[command.Tick] = netTick.Tick;
+                    serverAt[command.Tick] = serverAt.TryGetValue(command.Tick, out (int First, int Last) seen)
+                        ? (seen.First, netTick.Tick)
+                        : (netTick.Tick, netTick.Tick);
                 }
             }
         }
