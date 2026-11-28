@@ -807,6 +807,11 @@ public sealed class MomentPresenterTests
         /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
         public System.Func<double, double, int?>? VisionAtRead { get; init; }
 
+        /// <summary>The flags a skip's event at a tick found (B873 review 10, item 3); null answers none.</summary>
+        public System.Func<double, int?>? HeardInSkip { get; init; }
+
+        public int? VisionHeardInSkip(double eventTick) => HeardInSkip?.Invoke(eventTick);
+
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 

@@ -129,8 +129,19 @@ public sealed class HudEventFeed
     /// `tf_spectate_pyrovision` on SourceTV, the freeze cam's, the holiday's. Review 7 hooked the recorder's own list here,
     /// a second computation: 0 on SourceTV, blind to the cvar, providers and the freeze cam.
     /// </remarks>
-    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, int localVisionFlags)
+    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, int localVisionFlags) =>
+        Resolve(timeline, events, mapName, _ => localVisionFlags);
+
+    /// <summary>The same, each event with the flags it found (B873 review 10, item 3: a skip's window, event by event).</summary>
+    /// <param name="timeline">The recording.</param>
+    /// <param name="events">The events crossed.</param>
+    /// <param name="mapName">The map's name.</param>
+    /// <param name="localVisionFlags">`GetLocalPlayerVisionFilterFlags()` as each event's tick found it.</param>
+    /// <returns>The events the HUD listens for.</returns>
+    public static IReadOnlyList<HudGameEvent> Resolve(
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<int, int> localVisionFlags)
     {
+        ArgumentNullException.ThrowIfNull(localVisionFlags);
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
 
@@ -147,7 +158,7 @@ public sealed class HudEventFeed
             IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
 
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags));
+                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired.Tick)));
         }
 
         return resolved;

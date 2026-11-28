@@ -4293,6 +4293,12 @@ public sealed class DemoTimeline
                 continue;
             }
 
+            // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3).
+            if (!block)
+            {
+                weaponModels.Vision.NoteRead(command.Tick);
+            }
+
             bool moved = false;
 
             // The events due on frames between the last packet and this one, against the last packet (B437).

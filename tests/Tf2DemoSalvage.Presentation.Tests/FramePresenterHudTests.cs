@@ -525,25 +525,32 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **The first overlay of a demo opened part-way replays the feed's window with this frame's flags** (B873 review 9,
-    /// item 1): no HUD heard those events, and the engine's skip there heard them in batches near the target, so they take
-    /// the frame's own computation — not the frame before's, which for a first frame is none and would read 0.
-    /// *Interpolated:* one value for the window. The control: a demo with no flags gives 0.
+    /// **The first overlay of a demo opened part-way replays the feed's window event by event** (B873 review 10, item 3):
+    /// the engine reads it in a skip from the file's start, so the kill at `FirstTick + 150` finds the flags of the render
+    /// before its own read loop (<c>VisionHeardInSkip</c>), not the frame's drawn flags. Red with this frame's flags, the
+    /// frame before's (none: 0), or one value for the window.
     /// </summary>
-    /// <param name="flags">The flags the first frame computes.</param>
-    [TestCase(VisionModels.PyroFlag)]
-    [TestCase(0)]
-    public void BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_ReplaysTheWindowWithThisFramesFlags(int flags)
+    /// <param name="heard">The flags the kill's tick found in the skip.</param>
+    /// <param name="drawn">The flags the first frame computes.</param>
+    [TestCase(VisionModels.PyroFlag, 0)]
+    [TestCase(0, VisionModels.PyroFlag)]
+    public void BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_ReplaysEachEventWithItsLoopsFlags(int heard, int drawn)
     {
-        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        int kill = Timeline.FirstTick + 150;
+        DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
         Window window = new(timeline);
-        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionFlags = flags };
+        window.Moments.Source = new MomentPresenterTests.StubSource
+        {
+            Recorder = null,
+            VisionFlags = drawn,
+            HeardInSkip = tick => (int)tick == kill ? heard : drawn,
+        };
         int opened = timeline.FirstTick + 200;
 
         window.Moments.Show(opened, Playing(opened));
         window.Overlay(opened);
 
-        window.Frames.HudEventsHeard.Select(heard => (heard.Event.Name, heard.LocalVisionFlags)).ShouldBe([("object_destroyed", flags)]);
+        window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags)).ShouldBe([("object_destroyed", heard)]);
     }
 
     /// <summary>

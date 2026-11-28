@@ -1,5 +1,6 @@
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -149,8 +150,9 @@ public sealed class VisionFrameTests
     /// had read through 10 did not. Before the first packet, nothing. **A frame that reads 10 AND 11** (a jump, negative
     /// infinity, or a slow frame) computes once before both `OnDataChanged`s (review 8, item 2), so the goggles 10's
     /// registered are not yet in it: 0, not 11's settled Pyro — the build always notes the packet after (here 11, settled).
-    /// **Negative infinity reads every record from the first** — right for a skip's first batch from the demo's start; a
-    /// mid-demo frame of 99 packets is bounded by the batch grid, which the history does not hold (B882, review 9 item 5).
+    /// **Negative infinity reads on from the read loop before its tick's** (review 10, item 3): with no grid noted, as here,
+    /// that is every record from the first — a skip's first loop (<see cref="At_AJumpWithAGrid_ReadsOnFromTheLoopBefore"/>
+    /// has a grid).
     /// </summary>
     /// <param name="frameRead">The tick the frame had read through.</param>
     /// <param name="tick">The tick it draws.</param>
@@ -170,6 +172,80 @@ public sealed class VisionFrameTests
         history.Note(11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
         history.At(tick, frameRead).Vision.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The engine's skip grid** (B873 review 10, item 3; `CDemoPlayer::ReadPacket` NULL at its 100th call, engine.dll
+    /// `0x180072ee0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. A signon at 0 and
+    /// packets at 1-150: the first loop ends at the 99th command, packet 98, and the second does not end before 150. Red
+    /// with the signon not counted (99), with 100 a loop (99), or with the builder not noting reads (negative infinity).
+    /// </summary>
+    /// <param name="tick">A tick the skip reads.</param>
+    /// <param name="expected">The last tick of the loop before its loop.</param>
+    [TestCase(150d, 98d)]
+    [TestCase(99d, 98d)]
+    [TestCase(98d, double.NegativeInfinity)]
+    public void SkipReadBefore_ASignonAnd150Packets_EndsTheFirstLoopAtThe99thCommand(double tick, double expected)
+    {
+        DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon };
+        DemoCommand[] commands = [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1, 150).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))];
+
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, commands));
+
+        timeline.LocalVision.SkipReadBefore(tick).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A jump reads on from the loop before its tick's, and a skip's event finds the render before its loop** (B873
+    /// review 10, item 3; `cdll_client_int.cpp:2151`). Loops end at 10 and 11; packet 10 registers goggles (receiving 0,
+    /// after Pyro), 11 is settled Pyro. A jump drawing 12 read through 11: 11's after record, Pyro — where reading every
+    /// record from the first answered 10's receiving 0. An event at 10 is in the first loop, before any render: 0. One at
+    /// 11 found the render of 10, which read from the start: 10's receiving, 0. One at 12 found the render of 11, which read
+    /// through 10: 11's receiving, Pyro.
+    /// </summary>
+    /// <param name="eventTick">The event's tick.</param>
+    /// <param name="expected">The flags it found.</param>
+    [TestCase(10d, 0)]
+    [TestCase(11d, 0)]
+    [TestCase(12d, VisionModels.PyroFlag)]
+    public void HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop(double eventTick, int expected)
+    {
+        LocalVisionHistory history = WithLoopsEndingAt10And11();
+
+        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(eventTick).Vision).ShouldBe((VisionModels.PyroFlag, expected));
+    }
+
+    /// <summary>The jump half of <see cref="HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop"/>, alone.</summary>
+    [Test]
+    public void At_AJumpWithAGrid_ReadsOnFromTheLoopBefore()
+    {
+        LocalVisionHistory history = WithLoopsEndingAt10And11();
+
+        (history.SkipReadBefore(12d), history.At(12d, double.NegativeInfinity).Vision).ShouldBe((11d, VisionModels.PyroFlag));
+    }
+
+    private static LocalVisionHistory WithLoopsEndingAt10And11()
+    {
+        LocalVisionHistory history = new();
+
+        for (int read = 0; read < 98; read++)
+        {
+            history.NoteRead(5);
+        }
+
+        history.NoteRead(10);
+
+        for (int read = 0; read < 98; read++)
+        {
+            history.NoteRead(11);
+        }
+
+        history.NoteRead(11);
+        history.NoteRead(12);
+        history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
+        history.Note(11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+
+        return history;
     }
 
     /// <summary>

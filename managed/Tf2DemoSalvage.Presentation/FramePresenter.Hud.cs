@@ -131,6 +131,9 @@ public sealed partial class FramePresenter
     /// </remarks>
     internal IReadOnlyList<HudGameEvent> HudEventsHeard { get; private set; } = [];
 
+    /// <summary>The flags each event of a reset window found, made once (B873 review 10, item 3).</summary>
+    private Func<int, int>? _heardInSkip;
+
     /// <summary>One skip frame of the HUD: its batch's game events and user messages, heard and not painted.</summary>
     private void SkipHudFrame(DemoTimeline timeline, int through)
     {
@@ -255,12 +258,14 @@ public sealed partial class FramePresenter
         {
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
             // The moment was shown first this frame, so the flags the events find are the frame before's (B873 review 8, item 4).
-            // A reset replays a window no HUD heard — a rewind's, or the first overlay of a demo opened part-way: the engine's skip there
-            // heard each event at a batch near the target, so they take this frame's flags; with none drawn, 0, the client
-            // with no local player (`cdll_util.cpp:94-104`). *Interpolated*: one value for the window (review 9, item 1).
-            VisionFrame? found = hudReset ? _moments.VisionDrawn : _moments.VisionHeld;
+            // A reset replays a window no HUD heard — a rewind's, or the first overlay of a demo opened part-way: the engine reads
+            // it in a skip from the file's start, so each event finds the flags of the render before its own read loop, 0 in
+            // the first (`cdll_util.cpp:94-104`; B873 review 10, item 3).
+            string map = _overlay.MapName ?? string.Empty;
 
-            hudEvents = HudEventFeed.Resolve(hudTimeline, crossed, _overlay.MapName ?? string.Empty, found?.Vision ?? 0);
+            hudEvents = hudReset
+                ? HudEventFeed.Resolve(hudTimeline, crossed, map, _heardInSkip ??= tick => _moments.Source?.VisionHeardInSkip(tick) ?? 0)
+                : HudEventFeed.Resolve(hudTimeline, crossed, map, _moments.VisionHeld?.Vision ?? 0);
             HudEventsHeard = hudEvents;
         }
 

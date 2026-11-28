@@ -64,6 +64,86 @@ public sealed class LocalVisionHistory
 
     private int _lastTick = int.MinValue;
 
+    /// <summary>The tick of the last command each read loop of a skip from the file's start reads; ascending.</summary>
+    private readonly List<int> _skipBatchEnds = [];
+
+    /// <summary>The `Packet` and `Signon` commands noted so far, and the highest tick among them.</summary>
+    private (int Count, int Tick) _reads = (0, int.MinValue);
+
+    /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
+    private const int SkipBatchCommands = 99;
+
+    /// <summary>One `ReadPacket` a skip from the file's start makes: a `Packet` or `Signon` command, in file order.</summary>
+    /// <param name="tick">The command's tick.</param>
+    /// <remarks>
+    /// **The engine's batch grid** (B873 review 10, item 3; B876 session 5d's design, built here): while skipping,
+    /// `CDemoPlayer::ReadPacket` (engine.dll `0x180072ee0`, PE stamp `0x6ac41507`) counts its calls and returns NULL at the
+    /// 100th, ending `CNetChan::ProcessPlayback`'s read loop (`0x1801d2870`), and the host frame renders. A backwards
+    /// `demo_gototick` reloads and skips from the file's first command (`0x180074e10`), and a demo opened part-way is
+    /// played from the start and skipped, so the signon counts toward the first batch. A command behind the last is
+    /// counted at the last tick, as <see cref="Note"/> places it.
+    /// </remarks>
+    internal void NoteRead(int tick)
+    {
+        _reads = (_reads.Count + 1, Math.Max(tick, _reads.Tick));
+
+        if (_reads.Count % SkipBatchCommands == 0)
+        {
+            _skipBatchEnds.Add(_reads.Tick);
+        }
+    }
+
+    /// <summary>
+    /// The tick the read loop before the one that reads a tick ended at, in a skip from the file's start; negative
+    /// infinity in the first loop.
+    /// </summary>
+    /// <param name="tick">A tick the skip reads.</param>
+    /// <returns>The last tick read before the loop that reads <paramref name="tick"/>.</returns>
+    /// <remarks>
+    /// A loop that ends at a tick reads it, so the loop before ends below it. *Interpolated, one part*: which loops share a
+    /// host frame — `_Host_RunFrame` runs one per tick the frame built up (FUN_1801a4570), the watcher's frame timing — taken
+    /// as one, as <c>DemoSkip.Frames</c> takes it.
+    /// </remarks>
+    public double SkipReadBefore(double tick)
+    {
+        // The first end at or above the tick; the one before it is the answer.
+        int low = 0;
+        int high = _skipBatchEnds.Count;
+
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+
+            if (_skipBatchEnds[middle] < tick)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low > 0 ? _skipBatchEnds[low - 1] : double.NegativeInfinity;
+    }
+
+    /// <summary>
+    /// What a game event at a tick found in `g_nLocalPlayerVisionFlags` when a skip from the file's start read it: the
+    /// flags of the last render before its read loop (B873 review 10, item 3).
+    /// </summary>
+    /// <param name="eventTick">The event's packet tick.</param>
+    /// <returns>That render's computation; all zero in the first loop, before any render (`cdll_util.cpp:94-104`).</returns>
+    /// <remarks>
+    /// An event fires as its packet is read; `UpdateLocalPlayerVisionFlags` runs at the render after the loop
+    /// (`cdll_client_int.cpp:2151`). That render drew the loop before's last tick, having read through the loop before it.
+    /// </remarks>
+    public LocalVisionFlags HeardInSkip(double eventTick)
+    {
+        double rendered = SkipReadBefore(eventTick);
+
+        return double.IsNegativeInfinity(rendered) ? default : At(rendered, double.NegativeInfinity);
+    }
+
     /// <summary>Whether any packet was noted: false for a recording built without the install's facts.</summary>
     public bool Computed => _ticks.Count > 0;
 
@@ -120,7 +200,8 @@ public sealed class LocalVisionHistory
     /// <summary>The flags of the frame drawing a tick.</summary>
     /// <param name="tick">The tick the frame draws.</param>
     /// <param name="frameRead">
-    /// The tick the frame had read through before its own packets; negative infinity for a jump, which reads them all.
+    /// The tick the frame had read through before its own packets; negative infinity for a jump, which reads on from the
+    /// read loop before its tick's (<see cref="SkipReadBefore"/>).
     /// </param>
     /// <returns>The computation that frame drew with; all zero before the first packet.</returns>
     /// <remarks>
@@ -129,7 +210,7 @@ public sealed class LocalVisionHistory
     /// state is the LAST packet's, his providers those registered before the FIRST. The last packet's receiving record is
     /// exactly that when no packet before it in the frame changed a provider list; otherwise the providers are the first
     /// packet's receiving record's, and that record's state is the first packet's — the one case the build cannot answer
-    /// exactly, since which packets share a frame is the watcher's frame timing (B882).
+    /// exactly, since which packets share a frame is the watcher's frame timing.
     /// </remarks>
     public LocalVisionFlags At(double tick, double frameRead)
     {
@@ -141,8 +222,9 @@ public sealed class LocalVisionHistory
             return default;
         }
 
-        // The first record this frame read: the first above the tick it had read through.
-        int first = FirstAbove(frameRead);
+        // The first record this frame read: the first above the tick it had read through. A jump is the last read loop of a
+        // skip from the file's start, which read on from the loop before it (B873 review 10, item 3).
+        int first = FirstAbove(double.IsNegativeInfinity(frameRead) ? SkipReadBefore(tick) : frameRead);
 
         if (first > index)
         {

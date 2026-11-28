@@ -122,4 +122,33 @@ public sealed class ValidateModelsWiringTests
 
         (before, after, again).ShouldBe((0, VisionModels.PyroFlag, 0));
     }
+
+    /// <summary>
+    /// **An event in a skip's first read loop finds no local player** (B873 review 10, item 3; `cdll_util.cpp:94-104`): no
+    /// render has run, so `g_nLocalPlayerVisionFlags` is 0 even with the spectator's `tf_spectate_pyrovision` on, where the
+    /// frame drawn at the same tick has Pyro. A timeline with no facts answers none.
+    /// </summary>
+    [Test]
+    public void VisionHeardInSkip_AnEventInTheFirstReadLoop_FindsNoLocalPlayer()
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+                ["", Wire],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                    GameRules = true,
+                    SourceTv = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+                },
+                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
+        TimelineMoments moments = new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
+        {
+            WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null,
+        };
+
+        (moments.VisionHeardInSkip(5d), moments.VisionFrameAt(4d, 5d)?.Vision, new TimelineMoments(DemoTimeline.Build(demo)).VisionHeardInSkip(5d))
+            .ShouldBe((0, VisionModels.PyroFlag, null));
+    }
 }
