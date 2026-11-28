@@ -48459,6 +48459,50 @@ checked out elsewhere).
   frame leaves the interpolation list), 5 (cycle at a slam), 6 (first-packet latch), 7 (no full snapshot / delta first),
   9 (test corrections) and item 2's seed test. *Not verified by looking.*
 
+**Review 14, continuation (14b)**. Branch `fix/b880-r14b` from `bdbc34ef1` (`fix/b880-r14` checked out elsewhere).
+
+- **Item 1, the rest of the consumers onto `ClientClock.ClientTickAt`**, *read* (Source SDK 2013, each the clock named):
+  - **Particle trails and bursts** — `ParticleMgr()->Simulate( gpGlobals->frametime )` (cdll_client_int.cpp:2234), 0 on a
+    paused frame. `ParticleEffects.Clock` (set from `DemoTimeline.Clock` by `FrameParticles` and `BurstEffects`): a trail's
+    step is the client span between frames, its replay steps each frame's client span (0 through a pause), its sleep time
+    is client ticks; a burst's age, stop, fade and sleep are client ticks since it fired (`BurstSlot.Fired`), and only a
+    past tick's points and dormancy are asked of the recording, at the new `ClientClock.DemoTickAt` (the inverse; a held
+    time maps to the frame that read the pause, whose world the frozen server keeps). Births stay on the demo's ticks,
+    compared with demo ticks — no mixed axes. Held.
+  - **Tracer whiz** — `FX_TracerSound` checks and sets on `gpGlobals->curtime` (clientsideeffects_test.cpp:262,288):
+    `BurstEffects.Whiz` on `ClientTickAt`. Held.
+  - **Heal beam fade** — no timer of its own: `UpdateEffects` only stops emission (tf_weapon_medigun.cpp:2369-2397), so the
+    fade is the particles' own life on `frametime`. The offer window and the seek's replay start (`AddHealBeams`) are
+    counted on the client's clock. Held.
+  - **Viewmodel cycle** — `C_BaseViewModel::Interpolate` and `StudioFrameAdvance` read `gpGlobals->curtime`
+    (c_baseviewmodel.cpp:175-183, c_baseanimating.cpp:5340-5353): the elapsed span in `ViewmodelScene.Build` is
+    `IViewmodelSource.ClientTickAt` (the timeline's clock). Held.
+  - **Face scenes** — `m_flCurrentTime += gpGlobals->frametime` (c_sceneentity.cpp:992): `FaceSources` stamps each scene's
+    start and stop and each voice's start on the client's clock (`DemoAppearance` passes `timeline.Clock`). Held.
+  - **Corpse cloak, gib and head-gib fades, `RagdollFade`** — `frametime` (c_tf_player.cpp:1394, 1429-1481, 1518;
+    c_baseanimating.cpp:540) and `curtime` (c_tf_player.cpp:1538, 1549; c_gib.cpp:85-120): `RagdollProps.Fill`/`Recorded`
+    take the clock, a corpse's age is client ticks, `RagdollFade.Gone` takes the creation on the same clock, and a gib's
+    recorded window (`GibLastTick`) is carried back to the demo tick at that age. Held.
+  - **Bolts** — `die` against `gpGlobals->curtime` (c_tf_projectile_arrow.cpp:91-119): `BoltImpacts.Fill` takes the clock.
+    Held.
+  - **HUD curtime** — `HudStates.For` sets `CurTime` from `ClientTickAt` (`gpGlobals->curtime`). `HudStates.From`'s own
+    66.67 Hz `CurTime` is overwritten by `For`, its only production caller. Held.
+  - **Spectator chase easing** — `CalcChaseCamView` eases by `gpGlobals->frametime` (c_baseplayer.cpp:1556):
+    `SpectatorView.ClientTickAt` (set by `ViewerPresenter`) makes the frame span the client's. Held.
+  - **Voice frame time** — not moved. `CVoiceStatus::Frame` reads `gpGlobals->curtime` and ignores its `frametime`
+    (voice_status.cpp:183); `VoicePresenter` feeds the engine's `Voice_Idle`, whose argument is the host frame time, which a
+    server pause does not stop. *Interpolated*: `Voice_Idle`'s caller is in the closed engine and was not read this round.
+  - *Tested*: `ParticleFrameClockConformanceTests` (bursts played and seeked, a trail, across a pause 102-106: 6 ticks of
+    age against the control's 10), `BoltImpactsConformanceTests.Fill_AnArrowAcrossAServerPause_…`,
+    `RagdollPropsTests` (gib window 933 against 833, cloak 0.3 against 1), `ViewmodelCycleAdvanceTests.Build_AViewmodelAcross
+    AServerPause_…`, `FaceFlexTests.FaceSources_AScenePastAServerPause_…`, `ClientFrameTimeTests.For_AroundAServerPause_…`
+    (HUD 9 → 5). Shared fixture `PausedClock.From`. Sabotage, `ClientTickAt` ignoring the pause: 24 paused cases reddened
+    across Scene (8) and Presentation (16), every control green.
+  - **Untested still**: the whiz, the heal beam window, the chase span and the gesture stamps have no family test of their
+    own.
+- **Still not done (14c)**: item 2's seek-versus-playthrough seed test; items 3, 4, 5, 6, 7, 9 as listed above. Counts at
+  this commit: Scene 5,467, Presentation 2,365; build 0 warnings. *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

@@ -366,7 +366,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
         if (Arrows?.Invoke() is { Count: > 0 } arrows)
         {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into);
+            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, timeline.Clock);
         }
 
         // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
@@ -402,7 +402,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 // and `BodyAtDeath` treats either being null as "no install".
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
-                timeline.RecorderEntityIndex);
+                timeline.RecorderEntityIndex,
+                timeline.Clock);
         }
     }
 
@@ -417,7 +418,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Gibs,
                 timeline.IntervalPerTick,
                 Appearance?.Invoke(),
-                Bodygroups?.Invoke())
+                Bodygroups?.Invoke(),
+                timeline.Clock)
             : [];
 
     /// <inheritdoc />

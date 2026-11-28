@@ -73,6 +73,12 @@ public static class RagdollProps
     /// <param name="recorder">
     /// A point-of-view demo's recorder, whose own decapitated head his death cam hides (B746); null for SourceTV.
     /// </param>
+    /// <param name="clock">
+    /// The client's clock every corpse's age is counted on (B880 review 14, item 1): the cloak, dissolve and alpha fades
+    /// step `gpGlobals->frametime` and the death delay, gib and fade timers read `gpGlobals->curtime` (c_tf_player.cpp:1394,
+    /// 1429-1481, 1518, 1538, 1549; c_gib.cpp:85-120; c_baseanimating.cpp:540), which a server pause holds. Null for one
+    /// that never pauses.
+    /// </param>
     /// <returns>How many were appended.</returns>
     /// <remarks>
     /// **Appended rather than cleared, because this runs after the props.** The scene's buffer is
@@ -97,7 +103,8 @@ public static class RagdollProps
         float intervalPerTick = 0f,
         IPlayerAppearance? appearance = null,
         IModelBodygroups? bodygroups = null,
-        int? recorder = null)
+        int? recorder = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
@@ -109,7 +116,7 @@ public static class RagdollProps
         {
             drawn += Emit(
                 corpses, at, tick, modelForClass, into, fade, visible, items, gibsOf, intervalPerTick, appearance, bodygroups,
-                recorder);
+                recorder, clock ?? ClientClock.None);
         }
 
         return drawn;
@@ -123,6 +130,7 @@ public static class RagdollProps
     /// <param name="intervalPerTick">Seconds per tick; a gib's window ends at its own <c>fadetime</c>.</param>
     /// <param name="appearance">What each worn item hides, or null.</param>
     /// <param name="bodygroups">The class model's part table, or null.</param>
+    /// <param name="clock">The client's clock a gib's fade is counted on (<see cref="Fill"/>); null for one that never pauses.</param>
     /// <returns>One entry per simulated body — a corpse, or each of a gibbed corpse's pieces — with the last tick it is emitted.</returns>
     /// <remarks>
     /// **The props are <see cref="Fill"/>'s own, emitted at the death tick with no fade**: the fade shortens what is DRAWN, not what
@@ -137,11 +145,13 @@ public static class RagdollProps
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf = null,
         float intervalPerTick = 0f,
         IPlayerAppearance? appearance = null,
-        IModelBodygroups? bodygroups = null)
+        IModelBodygroups? bodygroups = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
 
+        clock ??= ClientClock.None;
         List<RecordedCorpse> recorded = [];
         List<SceneProp> emitted = [];
 
@@ -152,7 +162,7 @@ public static class RagdollProps
             emitted.Clear();
             Emit(
                 corpses, at, corpse.FirstTick, modelForClass, emitted, null, null, items, gibsOf, intervalPerTick, appearance, bodygroups,
-                recorder: null);
+                recorder: null, clock);
 
             foreach (SceneProp prop in emitted)
             {
@@ -162,7 +172,7 @@ public static class RagdollProps
                 }
                 else if (IsGib(prop.ClassName))
                 {
-                    recorded.Add(new RecordedCorpse(prop, GibLastTick(corpse, prop, modelForClass, gibsOf, intervalPerTick)));
+                    recorded.Add(new RecordedCorpse(prop, GibLastTick(corpse, prop, modelForClass, gibsOf, intervalPerTick, clock)));
                 }
             }
         }
@@ -176,7 +186,8 @@ public static class RagdollProps
         SceneProp gib,
         Func<int, string?> modelForClass,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
-        float intervalPerTick)
+        float intervalPerTick,
+        ClientClock clock)
     {
         // `Gibs` emits a piece with a fade of zero seconds for ever — no clock, no fade. The piece is indexed in the list it
         // was thrown from, the model he was drawn as (`Broken`, B766), not the body's.
@@ -197,15 +208,17 @@ public static class RagdollProps
             return corpse.LastTick;
         }
 
+        // Walked in client ticks since the death, then carried to the last demo tick at that age: a server pause holds the
+        // fade's clock (B880 review 14, item 1), so the piece stays as many more demo ticks as the pause held.
         double ends = Math.Floor((fadeTime + FadeOutSeconds) / intervalPerTick) - 2d;
-        int last = corpse.FirstTick + (int)Math.Clamp(ends, 0d, int.MaxValue - (double)corpse.FirstTick - 1d);
+        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)corpse.FirstTick - 1d);
 
-        while (Fading(fadeTime, (double)(last + 1 - corpse.FirstTick) * intervalPerTick) > 0f)
+        while (Fading(fadeTime, (double)(age + 1) * intervalPerTick) > 0f)
         {
-            last++;
+            age++;
         }
 
-        return last;
+        return (int)clock.DemoTickAt(clock.ClientTickAt(corpse.FirstTick) + age + 1) - 1;
     }
 
     /// <summary>One corpse's props at a tick — its body and wearables, or its gibs — appended to <paramref name="into"/>.</summary>
@@ -222,7 +235,8 @@ public static class RagdollProps
         float intervalPerTick,
         IPlayerAppearance? appearance,
         IModelBodygroups? bodygroups,
-        int? recorder)
+        int? recorder,
+        ClientClock clock)
     {
         SceneRagdoll corpse = corpses[at];
 
@@ -230,6 +244,9 @@ public static class RagdollProps
         {
             return 0;
         }
+
+        // Its age in ticks on the client's clock, which a server pause holds (B880 review 14, item 1; `Fill`'s clock).
+        double age = clock.ClientTickAt(tick) - clock.ClientTickAt(corpse.FirstTick);
 
         // **One index per CORPSE, not per slot** (B318). Keying on the corpse's own entity index
         // would give the second occupant of a reused slot the first one's per-entity caches, and
@@ -257,7 +274,7 @@ public static class RagdollProps
         // **The pieces on every exit, because they outlive the body** (B746): each is its own `C_PhysPropClientside`, released
         // by its own `fadetime` (`physpropclientside.cpp:412-433`), whatever becomes of the ragdoll entity or its fade. After
         // the body and what it wears, so a corpse's props keep their order.
-        int Pieces() => Thrown(corpses, at, model, tick, modelForClass, gibsOf, intervalPerTick, recorder, into);
+        int Pieces() => Thrown(corpses, at, model, tick, age, modelForClass, gibsOf, intervalPerTick, recorder, into);
 
         // **A gibbed death draws PIECES and no body** (B371). `CreateTFGibs` spawns the gibs
         // and then removes the ragdoll outright — `EndFadeOut()`, or
@@ -278,8 +295,8 @@ public static class RagdollProps
         // the set — asking under the corpse's own slot would report every corpse unseen and
         // expire each one on the long timer, a fade that looks plausible and is never right.
         if (fade is not null &&
-            fade.Gone(corpse, tick * fade.IntervalPerTick,
-                visible?.Contains(drawnAs) ?? false))
+            fade.Gone(corpse, clock.ClientTickAt(tick) * fade.IntervalPerTick,
+                visible?.Contains(drawnAs) ?? false, clock.ClientTickAt(corpse.FirstTick) * fade.IntervalPerTick))
         {
             return Pieces();
         }
@@ -391,7 +408,7 @@ public static class RagdollProps
             // **A Your Eternal Reward victim fades out over a second** — `m_bCloaked`, ramped by
             // `ClientThink` from the corpse's creation (`PlayerInvisibility.Ragdoll`). Zero without a clock.
             CorpseInvisibility: PlayerInvisibility.Ragdoll(
-                corpse.Cloaked, (float)((tick - corpse.FirstTick) * intervalPerTick)),
+                corpse.Cloaked, (float)(age * intervalPerTick)),
 
             // **The dead player's face** (B513, `C_TFRagdoll::SetupWeights`).
             FaceOf: corpse.PlayerIndex));
@@ -413,6 +430,7 @@ public static class RagdollProps
         int at,
         string model,
         double tick,
+        double age,
         Func<int, string?> modelForClass,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
         float intervalPerTick,
@@ -435,12 +453,12 @@ public static class RagdollProps
 
         if (corpse.Gib)
         {
-            return Gibs(corpse, broken, tick, intervalPerTick, gibsOf, into);
+            return Gibs(corpse, broken, age, intervalPerTick, gibsOf, into);
         }
 
         // **The decapitated head, thrown beside the body** (B746): `CreateTFHeadGib` after `CreateTFRagdoll` when
         // `IsDecapitation()` (`c_tf_player.cpp:1240-1245`).
-        if (!IsDecapitation(corpse) || HeadGib(corpse, broken, tick, intervalPerTick, gibsOf) is not { } head)
+        if (!IsDecapitation(corpse) || HeadGib(corpse, broken, age, intervalPerTick, gibsOf) is not { } head)
         {
             return 0;
         }
@@ -900,7 +918,7 @@ public static class RagdollProps
     /// <summary>The pieces one gibbed corpse is drawn as, in place of its body (B371).</summary>
     /// <param name="corpse">The corpse that gibbed.</param>
     /// <param name="model">Its class model, whose <c>.phy</c> declares the pieces.</param>
-    /// <param name="tick">The tick being drawn.</param>
+    /// <param name="age">Ticks since the corpse was made, on the client's clock.</param>
     /// <param name="intervalPerTick">Seconds per tick, for the fade.</param>
     /// <param name="gibsOf">Resolves a model's break list, or null when models are not open.</param>
     /// <param name="into">Where the props are appended.</param>
@@ -918,7 +936,7 @@ public static class RagdollProps
     private static int Gibs(
         SceneRagdoll corpse,
         string model,
-        double tick,
+        double age,
         float intervalPerTick,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
         ICollection<SceneProp> into)
@@ -930,7 +948,7 @@ public static class RagdollProps
             return 0;
         }
 
-        double since = intervalPerTick > 0f ? (tick - corpse.FirstTick) * intervalPerTick : 0d;
+        double since = intervalPerTick > 0f ? age * intervalPerTick : 0d;
 
         int drawn = 0;
         int count = Math.Min(pieces.Count, MaximumGibsPerCorpse);
@@ -1034,14 +1052,14 @@ public static class RagdollProps
     /// `UTIL_IsLowViolence`, false for an ordinary client.
     /// </remarks>
     private static SceneProp? HeadGib(
-        SceneRagdoll corpse, string model, double tick, float intervalPerTick, Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf)
+        SceneRagdoll corpse, string model, double age, float intervalPerTick, Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf)
     {
         if (gibsOf?.Invoke(model) is not { Count: > 0 } pieces || HeadPiece(corpse, pieces) is not { } piece)
         {
             return null;
         }
 
-        double since = intervalPerTick > 0f ? (tick - corpse.FirstTick) * intervalPerTick : 0d;
+        double since = intervalPerTick > 0f ? age * intervalPerTick : 0d;
         float fading = Fading(pieces[piece].FadeTime, since);
 
         return fading > 0f ? GibProp(corpse, piece, pieces[piece], fading, HeadGibClassName) : null;

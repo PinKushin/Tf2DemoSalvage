@@ -574,6 +574,7 @@ public sealed class BurstEffects
         SearchTicks += steppingAt - searchingAt;
         Searches++;
 
+        _particles.Clock = timeline.Clock;
         _particles.Bursts(
             _burstsNow,
             timeline.IntervalPerTick,
@@ -641,7 +642,9 @@ public sealed class BurstEffects
             return;
         }
 
-        double now = tick * (_frame.Timeline?.IntervalPerTick ?? (1f / 66f));
+        // `gpGlobals->curtime` for the check and the set (`FX_TracerSound`, clientsideeffects_test.cpp:262,288): the
+        // client's clock, which a server pause holds (B880 review 14, item 1).
+        double now = (_frame.Timeline?.ClientTickAt(tick) ?? tick) * (_frame.Timeline?.IntervalPerTick ?? (1f / 66f));
 
         if (now < _lastWhizAsked)
         {
@@ -967,7 +970,8 @@ public sealed class BurstEffects
             beam => beam.Owner is { } owner &&
                     timeline.ViewmodelAt(tick, owner) is { } held &&
                     string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
-                    held.WeaponItem == beam.Item);
+                    held.WeaponItem == beam.Item,
+            timeline.Clock);
     }
 
     /// <summary>The same over the demo's beams as data, which a test can supply (D214).</summary>
@@ -981,6 +985,10 @@ public sealed class BurstEffects
     /// <param name="systems">The loaded particle systems by name.</param>
     /// <param name="inEyesOf">The player whose eyes the view is in, or null for any other camera.</param>
     /// <param name="handsHold">Whether the beam's medic holds THIS medigun in his hands; null for never.</param>
+    /// <param name="clock">
+    /// The client's clock the fade window is counted on (B880 review 14, item 1): a stopped beam's particles live out their
+    /// lives on `gpGlobals->frametime`, which a server pause holds; null for one that never pauses.
+    /// </param>
     internal void AddHealBeams(
         IReadOnlyList<SceneHealBeam> beams,
         int? recorder,
@@ -991,8 +999,12 @@ public sealed class BurstEffects
         int tick,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         int? inEyesOf = null,
-        Func<SceneHealBeam, bool>? handsHold = null)
+        Func<SceneHealBeam, bool>? handsHold = null,
+        ClientClock? clock = null)
     {
+        clock ??= ClientClock.None;
+        double now = clock.ClientTickAt(tick);
+
         if (tick < _healBeamTick)
         {
             _healBeamFrom.Clear();
@@ -1009,7 +1021,7 @@ public sealed class BurstEffects
         {
             SceneHealBeam beam = beams[index];
 
-            if (beam.Start > tick || (beam.End is { } end && tick >= end + HealBeamFadeTicks))
+            if (beam.Start > tick || (beam.End is { } end && now >= clock.ClientTickAt(end) + HealBeamFadeTicks))
             {
                 continue;
             }
@@ -1036,7 +1048,7 @@ public sealed class BurstEffects
 
             if (!_healBeamFrom.TryGetValue(index, out int from))
             {
-                from = Math.Max(beam.Start, tick - HealBeamFadeTicks);
+                from = Math.Max(beam.Start, (int)clock.DemoTickAt(now - HealBeamFadeTicks));
                 _healBeamFrom[index] = from;
             }
 

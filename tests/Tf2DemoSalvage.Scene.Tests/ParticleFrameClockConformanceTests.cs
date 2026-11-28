@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -216,6 +217,59 @@ public sealed class ParticleFrameClockConformanceTests
         effects.Update([(7, here, null, 0)], trail, Interval, null, 1, 1d);
 
         effects.TrailEffect(7)!.Particles.Age.ShouldBe(Interval, 1e-6f);
+    }
+
+    /// <summary>
+    /// A server pause read at 102 and lifted at 106 holds the client's clock for four frames (B880 review 14, item 1):
+    /// `Simulate( gpGlobals->frametime )` (cdll_client_int.cpp:2234) with `frametime` 0 on each (`GetFrameTime`, engine.dll
+    /// x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>), so ten demo ticks age an effect six.
+    /// </summary>
+    private static ClientClock PausedFrom102To106() => PausedClock.From(102, 106);
+
+    [TestCase(true, 6)]
+    [TestCase(false, 10)]
+    public void Bursts_PlayedAcrossAServerPause_AgeOnTheClientsClock(bool paused, int ticks)
+    {
+        ParticleEffects effects = new() { Clock = paused ? PausedFrom102To106() : ClientClock.None };
+        ParticleBurst burst = Emitting(key: 1, tick: 100);
+
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            effects.Bursts([burst], Interval, null, tick, tick);
+        }
+
+        effects.BurstParticles(1)!.Age.ShouldBe(ticks * Interval, 1e-6f);
+    }
+
+    /// <remarks>A seek's replay walks the same client time playing would have: the held frames add none.</remarks>
+    [Test]
+    public void Bursts_SeekedPastAServerPause_ReplayTheClientsTimeOnly()
+    {
+        ParticleEffects paused = new() { Clock = PausedFrom102To106() };
+        ParticleEffects unpaused = new();
+        ParticleEffects control = new();
+
+        paused.Bursts([Emitting(key: 1, tick: 100)], Interval, null, 110, 110d, seeked: true);
+        unpaused.Bursts([Emitting(key: 1, tick: 100)], Interval, null, 106, 106d, seeked: true);
+        control.Bursts([Emitting(key: 1, tick: 100)], Interval, null, 110, 110d, seeked: true);
+
+        paused.BurstParticles(1)!.Age.ShouldBe(unpaused.BurstParticles(1)!.Age);
+        control.BurstParticles(1)!.Age.ShouldBeGreaterThan(paused.BurstParticles(1)!.Age, "the control: ten ticks replayed");
+    }
+
+    [TestCase(true, 6)]
+    [TestCase(false, 10)]
+    public void Update_ATrailPlayedAcrossAServerPause_AgesOnTheClientsClock(bool paused, int ticks)
+    {
+        ParticleEffects effects = new() { Clock = paused ? PausedFrom102To106() : ClientClock.None };
+        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
+
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            effects.Update([(7, Along(5f), null, tick - 100)], trail, Interval, null, tick, tick);
+        }
+
+        effects.TrailEffect(7)!.Particles.Age.ShouldBe(ticks * Interval, 1e-6f);
     }
 
     private static ParticleControlPoint Along(float x) =>

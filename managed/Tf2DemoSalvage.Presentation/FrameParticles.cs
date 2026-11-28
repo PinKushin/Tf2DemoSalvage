@@ -680,6 +680,7 @@ public sealed class FrameParticles
             }
         }
 
+        _particles.Clock = frame.Timeline?.Clock ?? ClientClock.None;
         _particles.Update(
             _projectilesNow,
             trail,

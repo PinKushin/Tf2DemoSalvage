@@ -782,7 +782,9 @@ public sealed class SpectatorView
             return ViewAt(frame.Origin, frame.Angles, aspect);
         }
 
-        double advanced = _frame is { } last ? (tick - last.Tick) * SecondsPerTick : 0d;
+        double advanced = _frame is { } last
+            ? ((ClientTickAt?.Invoke(tick) ?? tick) - (ClientTickAt?.Invoke(last.Tick) ?? last.Tick)) * SecondsPerTick
+            : 0d;
         double seconds = advanced is > 0d and <= 1d ? advanced : 0d;
 
         // **Going back is a reload** (B738): TF2 reaches an earlier tick by playing the demo again from its start, so its
@@ -886,6 +888,13 @@ public sealed class SpectatorView
     /// start at zero — the bots specimen's recorder died at demo tick 1376 with a death time of server tick 1758.
     /// </remarks>
     public Func<int, int?>? ServerTickAt { get; set; }
+
+    /// <summary>The client's clock at a demo moment (`ClientClock.ClientTickAt`), for the chase's frame time; null keeps the demo's.</summary>
+    /// <remarks>
+    /// `CalcChaseCamView` eases the distance by `gpGlobals->frametime` (c_baseplayer.cpp:1556), 0 on a frame a server pause
+    /// holds (B880 review 14, item 1): the frame that reads the unpause steps one tick, not the pause's length.
+    /// </remarks>
+    public Func<double, double>? ClientTickAt { get; set; }
 
     /// <summary>Whether entities interpolate this frame: false while paused; null interpolates.</summary>
     /// <remarks>

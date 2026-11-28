@@ -94,6 +94,24 @@ public sealed class BoltImpactsConformanceTests
         gone.ShouldBeEmpty();
     }
 
+    /// <remarks>
+    /// `die = curtime + life` against `gpGlobals->curtime` (c_tf_projectile_arrow.cpp:91-119), which a server pause holds
+    /// (B880 review 14, item 1): a pause of 100 ticks keeps the arrow 100 demo ticks longer; the control has none.
+    /// </remarks>
+    [TestCase(true, 2109, true)]
+    [TestCase(true, 2111, false)]
+    [TestCase(false, 2009, true)]
+    [TestCase(false, 2011, false)]
+    public void Fill_AnArrowAcrossAServerPause_LivesOnTheClientsClock(bool paused, int tick, bool standing)
+    {
+        StuckArrow arrow = new(0, 10, "a.mdl", (0f, 0f, 0f), 0f, 0f, 0, 1f, 30f);
+        List<SceneProp> into = [];
+
+        BoltImpacts.Fill([arrow], tick, 0.015f, into, paused ? PausedClock.From(500, 600) : null);
+
+        into.Count.ShouldBe(standing ? 1 : 0);
+    }
+
     private static string? Names(int index) => index switch
     {
         0 => "TFBoltImpact",

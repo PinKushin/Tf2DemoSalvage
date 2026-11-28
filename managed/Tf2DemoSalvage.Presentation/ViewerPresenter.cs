@@ -242,6 +242,7 @@ public sealed partial class ViewerPresenter : IDisposable
             RagdollOf = CorpseOf,
             EntityOf = ObjectOf,
             ServerTickAt = tick => _timeline?.ServerTickAt(tick),
+            ClientTickAt = tick => _timeline?.ClientTickAt(tick) ?? tick,
 
             // The moment samples its players with the window's `Playing`; the cameras follow those same bodies (B747).
             Interpolating = () => _viewerWindow?.Frame().Playing ?? true,

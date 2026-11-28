@@ -48,6 +48,11 @@ public interface IViewmodelSource
     /// a viewer answering only with the main hand is one model short of what that player saw.
     /// </remarks>
     public SceneViewmodel? OffHandAt(int tick, int player);
+
+    /// <summary>The client's clock at a demo tick (<see cref="ClientClock.ClientTickAt"/>); the demo's own for a source that never pauses.</summary>
+    /// <param name="tick">The demo tick.</param>
+    /// <returns>`gpGlobals->curtime` in ticks.</returns>
+    public double ClientTickAt(int tick) => tick;
 }
 
 /// <summary>A demo timeline, as a source of viewmodels.</summary>
@@ -65,6 +70,9 @@ public sealed class TimelineViewmodels(DemoTimeline timeline) : IViewmodelSource
     /// <inheritdoc/>
     public SceneViewmodel? OffHandAt(int tick, int player) =>
         timeline.OffHandViewmodelAt(tick, player);
+
+    /// <inheritdoc/>
+    public double ClientTickAt(int tick) => timeline.ClientTickAt(tick);
 }
 
 /// <summary>
@@ -211,7 +219,11 @@ public sealed class ViewmodelScene
         // **Now, less however long ago the animation restarted** — expressed as elapsed TICKS rather
         // than by rebuilding demo time from the tick, so it holds whatever the caller's clock is.
         // `m_nAnimationParity` is what says it restarted at all; see `ViewmodelAnimation.RestartAt`.
-        double started = seconds - ((tick - weapon.AnimationStartTick) * intervalPerTick);
+        // Elapsed on the client's clock, which `seconds` is on and a server pause holds (B880 review 14, item 1):
+        // `C_BaseViewModel::Interpolate` and `StudioFrameAdvance` read `gpGlobals->curtime` (c_baseviewmodel.cpp:175-183,
+        // c_baseanimating.cpp:5340-5353).
+        double started = seconds -
+            ((viewmodels.ClientTickAt(tick) - viewmodels.ClientTickAt(weapon.AnimationStartTick)) * intervalPerTick);
 
         // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
         // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
@@ -353,7 +365,7 @@ public sealed class ViewmodelScene
             // with its own `m_nAnimationParity`, so a spy's watch restarts when the watch restarts —
             // borrowing the weapon's start would tie two independent animations together.
             double offHandStarted =
-                seconds - ((tick - offHand.AnimationStartTick) * intervalPerTick);
+                seconds - ((viewmodels.ClientTickAt(tick) - viewmodels.ClientTickAt(offHand.AnimationStartTick)) * intervalPerTick);
 
             props.Add(new SceneProp(
                 OffHandEntityIndex,

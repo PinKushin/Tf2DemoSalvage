@@ -4,6 +4,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -68,6 +69,15 @@ public sealed class ParticleEffects
 
     /// <summary>How many effects are running.</summary>
     public int Count => _running.Count;
+
+    /// <summary>
+    /// The client's clock the effects simulate on (B880 review 14, item 1): `ParticleMgr()->Simulate( gpGlobals->frametime )`
+    /// (cdll_client_int.cpp:2234), and `frametime` is 0 on a frame a server pause holds (`GetFrameTime`,
+    /// engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>), so every age, step, stop and sleep time is counted on
+    /// <see cref="ClientClock.ClientTickAt"/>; only a past tick's points and dormancy are asked of the recording, at
+    /// <see cref="ClientClock.DemoTickAt"/>.
+    /// </summary>
+    public ClientClock Clock { get; set; } = ClientClock.None;
 
     /// <summary>The sheet each system's material carries, for `Lifetime From Sequence`; null before a map's materials load.</summary>
     public Func<ParticleSystem, IReadOnlyList<SheetSequence>?>? Sheets { get; set; }
@@ -266,11 +276,13 @@ public sealed class ParticleEffects
             _trailSleep.Clear();
             _orphans.Clear();
             _serialOf.Clear();
-            advanced = 0d;
         }
 
         // A played frame is one step, of at most 0.1 s (`UpdateAllEffects`, particlemgr.cpp:1947).
-        float last = MathF.Min((float)(advanced * seconds), FrameStepLimit);
+        // `gpGlobals->frametime` on the client's clock: 0 through a server pause (B880 review 14, item 1). Births stay on
+        // the demo's ticks below, compared with the demo's ticks; only the time stepped is the client's.
+        float last = MathF.Min(
+            (float)((played ? Clock.ClientTickAt(now) - Clock.ClientTickAt(previous) : 0d) * seconds), FrameStepLimit);
 
         _alive.Clear();
 
@@ -307,7 +319,7 @@ public sealed class ParticleEffects
                 _running[entity] = effect;
 
                 // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
-                _trailSleep[entity] = now + (ParticleEffect.SleepAfter(definition) / seconds);
+                _trailSleep[entity] = Clock.ClientTickAt(now) + (ParticleEffect.SleepAfter(definition) / seconds);
 
                 // **Made in the frame its rocket appeared, it simulates nothing of that frame** (B557 row 6):
                 // `Simulate( 0.0f )` on the first frame (particlemgr.cpp:1572-1575), and it is never replayed. A rocket that
@@ -339,14 +351,16 @@ public sealed class ParticleEffects
                 for (int step = 1; step <= ticks; step++)
                 {
                     float along = (float)step / ticks;
+                    int into = tick - ticks + step;
 
+                    // Each replayed frame's `frametime` on the client's clock: 0 for one a server pause held.
                     effect.Step(
                         new ParticleControlPoint(
                             Vector3.Lerp(start.At, at.At, along),
                             at.Forward,
                             at.Right,
                             at.Up),
-                        seconds);
+                        (float)((Clock.ClientTickAt(into) - Clock.ClientTickAt(into - 1)) * seconds));
                 }
 
                 continue;
@@ -427,7 +441,7 @@ public sealed class ParticleEffects
     /// `BuildParticleSimList`'s skip, `flNow` against `m_flNextSleepTime` (particlemgr.cpp:1775).
     /// </summary>
     private bool TrailAsleep(int entity, ParticleEffect effect, double now) =>
-        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && now >= sleepAt && effect.Particles.Count > 0;
+        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && Clock.ClientTickAt(now) >= sleepAt && effect.Particles.Count > 0;
 
     /// <summary>Steps every one-shot, starting one for each that is offered and not already running.</summary>
     /// <param name="live">
@@ -542,9 +556,12 @@ public sealed class ParticleEffects
                 FlushBursts(seconds);
             }
 
-            double wanted = now - burst.Tick;
+            // Its age on the client's clock (B880 review 14, item 1): a server pause between its dispatch and now ages it
+            // not at all. Whether it fired yet is the demo's question, since a pause holds every tick inside it at one time.
+            double fired = Clock.ClientTickAt(burst.Tick);
+            double wanted = Clock.ClientTickAt(now) - fired;
 
-            if (wanted < 0d)
+            if (now < burst.Tick)
             {
                 // Offered before it fires. Nothing to show yet, and starting it would run it early.
                 continue;
@@ -659,7 +676,9 @@ public sealed class ParticleEffects
             // A rebuild replays whole ticks first, each where its points were then (B527); the last step — the only one a
             // played frame takes — runs to this frame's moment on this frame's points.
             // `StopEmission` lands before the frame's `Simulate`, so a step that crosses the stop is split there.
-            slot.StopAt = burst.StopTick is { } stopping ? stopping - burst.Tick : double.MaxValue;
+            slot.StopAt = burst.StopTick is { } stopping ? Clock.ClientTickAt(stopping) - fired : double.MaxValue;
+            slot.Fired = fired;
+            slot.Clock = Clock;
 
             // **Every step is asked of the caller here, serially, and simulated on the workers** — the ends, the dormancy and,
             // for a replay, each tick's points (`History`) are caller code, asked as `Update` runs `UpdateControlPoint` before
@@ -850,12 +869,12 @@ public sealed class ParticleEffects
         while (reachedTo < slot.Wanted && (!slot.Rebuild || slot.Ends.Count < chunk))
         {
             double next = NextEnd(slot, burst, reachedTo);
-            bool dormant = burst.DormantAt?.Invoke(burst.Tick + (int)Math.Floor(next)) == true;
+            bool dormant = burst.DormantAt?.Invoke(DemoOf(slot, Math.Floor(next))) == true;
 
             // A replayed tick before the moment is stepped on that tick's points; the last step on the frame's (B527).
             bool past = slot.Rebuild && next < slot.Wanted && burst.History is not null;
             (ParticleControlPoint at, ParticleControlPoint? second) =
-                past ? burst.History!(burst.Tick + (int)next) : (default, null);
+                past ? burst.History!(DemoOf(slot, (int)next)) : (default, null);
 
             slot.Ends.Add(new PlannedStep(next, dormant, past, at, second));
             reachedTo = next;
@@ -887,7 +906,7 @@ public sealed class ParticleEffects
         // snapshot, which lands on a tick.
         if (!slot.Rebuild && burst.DormantAt is { } asked)
         {
-            next = DormancyChange(asked, burst.Tick, reachedTo, wanted);
+            next = DormancyChange(asked, slot, reachedTo, wanted);
         }
 
         if (reachedTo < slot.StopAt && next > slot.StopAt)
@@ -936,7 +955,7 @@ public sealed class ParticleEffects
             // time. `SetDormant` (`0x000e5c60`) checks emission-stopped (`+0x69`) only on ENTERING dormancy, so an
             // effect already stopped never goes dormant; once dormant, the wake calls `StartEmission` whatever stopped
             // since, and that clears the stop.
-            bool stoppedHere = !stopCleared && burst.StopTick is { } stopsAt && burst.Tick + reachedTo >= stopsAt;
+            bool stoppedHere = !stopCleared && reachedTo >= slot.StopAt;
 
             if (wasDormant && !dormant)
             {
@@ -944,7 +963,7 @@ public sealed class ParticleEffects
                 nextSleep = reachedTo + noDraw;
                 // Only a stop already landed is cleared; one still to come stops the effect when it arrives. Same basis
                 // as `stoppedHere`: the time the step starts from, which is where the wake runs.
-                stopCleared = burst.StopTick is { } landed && burst.Tick + reachedTo >= landed;
+                stopCleared = reachedTo >= slot.StopAt;
                 stoppedHere = false;
             }
 
@@ -1001,7 +1020,7 @@ public sealed class ParticleEffects
 
             // A stopped effect only fades: its particles live out their lives and no more are born. **Its points
             // still follow** — `StopEmission` leaves the effect in the property's list (particle_property.cpp:251).
-            if (dormant || (!stopCleared && burst.StopTick is { } stop && burst.Tick + reachedTo >= stop))
+            if (dormant || (!stopCleared && reachedTo >= slot.StopAt))
             {
                 running.Effect.SetControlPoint(0, at);
                 running.Effect.Fade(step);
@@ -1124,6 +1143,10 @@ public sealed class ParticleEffects
         public double Wanted;
         public double NoDraw;
         public double StopAt;
+
+        /// <summary>The client's clock and the time on it the burst fired at: every tick count here is since then.</summary>
+        public double Fired;
+        public ClientClock Clock = ClientClock.None;
         public int Taken;
         public double ReachedTo;
         public double NextSleep;
@@ -1192,7 +1215,7 @@ public sealed class ParticleEffects
                 continue;
             }
 
-            double wanted = now - running.Tick;
+            double wanted = Clock.ClientTickAt(now) - Clock.ClientTickAt(running.Tick);
             double reached = running.SimulatedTo;
 
             // Nothing left to fade: the rest of the gap changes nothing, and Retire takes it.
@@ -1244,15 +1267,15 @@ public sealed class ParticleEffects
     /// step is asked at the tick it simulates into, so it ends at the last whole tick still in the first tick's state,
     /// or at <paramref name="to"/> when every tick of the span agrees.
     /// </summary>
-    private static double DormancyChange(Func<int, bool> dormantAt, int fired, double from, double to)
+    private static double DormancyChange(Func<int, bool> dormantAt, BurstSlot slot, double from, double to)
     {
         int first = (int)Math.Floor(from) + 1;
         int last = (int)Math.Floor(to);
-        bool state = dormantAt(fired + first);
+        bool state = dormantAt(DemoOf(slot, first));
 
         for (int at = first + 1; at <= last; at++)
         {
-            if (dormantAt(fired + at) != state)
+            if (dormantAt(DemoOf(slot, at)) != state)
             {
                 return at - 1;
             }
@@ -1260,6 +1283,9 @@ public sealed class ParticleEffects
 
         return to;
     }
+
+    /// <summary>The demo tick a burst's whole client ticks since it fired land on, for asking the recording.</summary>
+    private static int DemoOf(BurstSlot slot, double since) => (int)slot.Clock.DemoTickAt(slot.Fired + since);
 
     /// <summary>Sets a burst's <see cref="ParticleBurst.Points"/>.</summary>
     private static void SetPoints(ParticleEffect effect, IReadOnlyList<(int Point, ParticleControlPoint At)>? points)
@@ -1472,7 +1498,7 @@ public sealed class ParticleEffects
             {
                 // `Render`: the sleep time at least this frame's simulation time plus the no-draw time.
                 _trailSleep[entity] = Math.Max(
-                    _trailSleep.GetValueOrDefault(entity), _tick + (ParticleEffect.SleepAfter(effect.System) / _seconds));
+                    _trailSleep.GetValueOrDefault(entity), Clock.ClientTickAt(_tick) + (ParticleEffect.SleepAfter(effect.System) / _seconds));
             }
 
             if (view is null || _mainKeys.Contains(TrailKey(entity)))
@@ -1508,7 +1534,7 @@ public sealed class ParticleEffects
             RunningBurst running = _bursts[key];
             double noDraw = ParticleEffect.SleepAfter(running.Effect.System) / _seconds;
 
-            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (_burstNow - running.Tick) + noDraw) };
+            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (Clock.ClientTickAt(_burstNow) - Clock.ClientTickAt(running.Tick)) + noDraw) };
         }
 
         return _mainGather.Handed;

@@ -381,6 +381,42 @@ public sealed class RagdollPropsTests
     }
 
     /// <remarks>
+    /// **The pieces' and the cloak's clocks are the client's** (B880 review 14, item 1): `gpGlobals->curtime` and
+    /// `frametime` (c_gib.cpp:85-120, c_tf_player.cpp:1394), which a server pause from 200 to 300 holds — so a piece lasts
+    /// 100 demo ticks longer, 933 against 833, and Fill agrees on both sides. The control is the same corpse with no pause.
+    /// </remarks>
+    [TestCase(true, 933)]
+    [TestCase(false, 833)]
+    public void Recorded_AGibbedCorpseAcrossAServerPause_EndsEachPieceOnTheClientsClock(bool paused, int last)
+    {
+        SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
+        ClientClock? clock = paused ? PausedClock.From(200, 300) : null;
+
+        IReadOnlyList<RecordedCorpse> recorded =
+            RagdollProps.Recorded([gibbed], Classes, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock);
+
+        recorded.ShouldAllBe(piece => piece.LastTick == last);
+
+        List<SceneProp> scene = [];
+        RagdollProps.Fill([gibbed], last, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(3);
+        RagdollProps.Fill([gibbed], last + 1, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(0);
+    }
+
+    /// <remarks>Created at 100, a pause from 110 to 200: at 210 the cloak has ramped 20 client ticks, 0.3; the control 110 ticks, 1.</remarks>
+    [TestCase(true, 0.3f)]
+    [TestCase(false, 1f)]
+    public void Fill_ACloakedCorpseAcrossAServerPause_RampsOnTheClientsClock(bool paused, float invisibility)
+    {
+        List<SceneProp> scene = [];
+
+        RagdollProps.Fill(
+            [Corpse(SceneTeams.Red) with { Cloaked = true, LastTick = 1000 }], tick: 210d, Classes, scene, intervalPerTick: 0.015f,
+            clock: paused ? PausedClock.From(110, 200) : null);
+
+        scene.ShouldHaveSingleItem().CorpseInvisibility.ShouldBe(invisibility, 1e-5f);
+    }
+
+    /// <remarks>
     /// **A piece's window is read from the list it was thrown from** (B766): a spy drawn as the dispenser throws the
     /// dispenser's pieces, so their `fadetime` is the dispenser's, not his class's. Here the dispenser's list has five
     /// pieces of 5 seconds against the medic's three of 10: (5 + 1) / 0.015 is 400 ticks, so 500 is each one's last. Read
