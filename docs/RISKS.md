@@ -48221,6 +48221,38 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   skipped; one fewer, `ServerPauseCorpusTests` deleted) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212;
   build 0 warnings. *Not verified by looking.*
 - **Not done**: the 2 + 134 unexplained differing places of item 4, and why entity 1148's pair at 4,554 omits entry 42.
+  Both closed in 12d.
+
+**Review 12d** (continuation; branch `fix/b880-r12d` from `656d11c72`, `fix/b880-r12c` checked out elsewhere).
+
+- **Item 1, entity 1148's pair at 4,554 is the engine's**, *read* and *measured*. Demo 4,553 on `tf2-2026-pub-pov-clean`
+  is a FULL packet (`svc_packetentities delta 0`, 697 entities), on which every `Enter` is a creation (`JustCreated`,
+  B871), so `PostDataUpdate`'s `DATA_UPDATE_CREATED` block runs `ResetLatched` (`c_baseentity.cpp:2612-2617`):
+  `ClearHistory` and three entries at `curtime`, 8,639 (`interpolatedvar.h:740-751`). Entry 42 (8,608) is in the
+  generation that cleared; the engine no longer holds it. The target 8,632 is below all three, so `GetInterpolationInfo`
+  finds none and answers the oldest walked, `older = newer` (`:877-882`): entry 43 alone. No divergence. `drawn-place`
+  now prints the generation the walk stopped at (`InterpolatedHistory.GenerationStartAt`, the floor `BracketVariable`
+  reads): `[43] arrived 4553` at 4,554, `[1] arrived 4506` at 4,552 (the control). Test
+  `Bracket_ATargetBetweenAnEntryAndALaterReset_HoldsTheResetsOldest` on 1148's numbers; sabotage (the floor 0) reddened it.
+  `afe69a0bb`.
+- **Item 2, the 2 + 134 places were an instrument fault**: `drawn-place` charged every entry arriving at a demo tick the
+  LAST packet's `net_Tick` there. A burst writes several packets at one demo tick (demo 10,435 on pub: ten, server
+  16,367–16,377), and the history keeps only the demo tick, so an entry's write offset inside a burst is a range; the
+  last packet's (−5,942) is the client's offset, which made those places look as though review 9 and head aimed at one
+  stamp (B243: a value recomputed by a second route). The probe now prints `first..last` at a burst tick. Re-run on the
+  136 at this head (recording offsets −1,692 and −10,315 reproduce 12c's 33/2 and 499/134): every one has `same True`,
+  target = tick − lag − delay, and a bracketed entry from a burst whose packets' offsets straddle the client's — review
+  9 aimed it at its own packet's offset, the same mechanism as the other 3,662 and 22,925. Against the pair: 128 at
+  fraction 0 draw the older entry exactly, 1 held draws its entry, 7 fractional. Nothing unexplained remains. `3227e1902`.
+- **Item 3, `KeptSimulationTimeCorpusTests`' POV case is synthetic** (D38):
+  `PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget` — updates every tick at server + 4,900, then + 4,905 from
+  demo 130: 5 off, no slam (`SetServerTick`'s limit is 10), lag 0; stamps at −4,900, so frame 150 draws X = 50 − delay.
+  Sabotage (each time stamped at its own packet's offset, review 9's rule) drew 55 − delay, the control, and also reddened
+  the signon and two-packet-tick tests. The lcor assertion (entity 534) is deleted; the z1800 case stays, as gcor runs it.
+  The lag half of 534's arithmetic is `PropsAt_AfterAPacketSetsTheClockBack_DrawsOnTheClientsClock`'s. `520b491bc`.
+- Counts at the item-3 commit: Core 3,528 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 252 (156 passed, 96
+  skipped; one fewer) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. No engine rule
+  changed, so `playback-runs-on-the-servers-clock` is unchanged. *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
