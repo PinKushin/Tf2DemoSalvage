@@ -48122,9 +48122,18 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   `InterpolationSchedule.MaxTargetBefore` deleted (no production caller, D180; six test cases with it), citations fixed,
   "client tick is 0" corrected everywhere to the engine's `clientTick + simTicksThisFrame − 1`, the stepped-vs-cold test
   called regression cover, `=string.Join` spacing, ponytail ceilings on the per-call clock-change walks. `fb1debeee`.
+- **Item 12 (fix-11's 12, half)**: `SimulationStampTick`/`AnimationStampTick` gone; `RecordProp` derives each stamp as
+  the time plus `StampOffset ?? 0`. `298d6fbc3`. **Item 8**: an over-long array writes nothing — no property listed, the
+  held elements stand (`Array_Decode` skips its loop); a test patches the count to 5 in a body with `m_iNext` 77 after
+  the array and decodes `m_iNext` 77 alone; sabotage (store it) reddened three. **Item 10**:
+  `cl_clockdrift_max_ms_threadmode` defaults to "0" (`FUN_18000bf90`); the threaded-host flag is set only by
+  `FUN_1801a4860` under `host_thread_mode` nonzero and `[0x1805389ac] == 6` (state not identified); stated beside the
+  constant — review 11's live numbers fit 150 ms, not 0. `f496b5db9`.
 - **Not done**: item 2 (the back-step re-arm — B897 re-opened below), item 3 (server pause), item 5 (lazy `Curtime`
-  fallbacks), item 7 (refused-`Enter` control), item 8 (array test reads the next property; skip in a delta), item 10
-  (thread-mode drift limit), items 11 and 12 (fix-11's 6 and 12). Counts at `fb1debeee`: Core 3,516 (40 skipped).
+  fallbacks), item 7 (refused-`Enter` control), item 11 (fix-11's 6: the per-place instrument, 1148 at 4,554, 534's
+  533.75), item 12's `RecordProp` model-less return (removing it moves a model-less entity into `players`; a test needs
+  a synthetic `m_nModelIndex 0`). Counts at `f496b5db9`: Core 3,517 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 253 (156 passed, 97
+  skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — RE-OPENED (B880 review 12)
 
