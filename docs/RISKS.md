@@ -48102,11 +48102,45 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   against `build/gate.sh`'s Corpus floor of 212 (a `.trx` total; the brief's 283 was wrong); build 0 warnings. *Not
   verified by looking.*
 
-## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 11)
+**Review 12** (Fable, Gemini, Sonnet, GLM + the lead: not ready). Branch `fix/b880-r12` from `3449cd891`
+(`fix/b880-r11b` checked out elsewhere).
 
-Fixed on `fix/b880-r11` (`9428d32a8`): see B880's review-11 paragraph. **Measured** with the `tick-offset` probe's
+- **One signon rule (item 1)**: `EntityStateTable.ReadAt` places a command's messages (a signon before every packet, or
+  after the last packet read); `NoteNetTick(server, type, tick)` applies it, so production, `EntityWalk`, the probes and the
+  corpus walkers share it, and the convar history's stamp reads it too. `tick-offset` runs production's table and walks
+  back-steps from `LagAt(int.MinValue)`. Re-measured: pub POV 30 changes (15 back-steps), `rgl-pug` 7 (3), `z1800` 0,
+  2008 granary POV 19 (17); review 11's 29/1/1 came from the walkers' misplaced signon (finding 106). `ce3d88e0e`.
+- **Item 4, the first packet's clock**: signon → first packet server-tick gaps on every gcor demo plus the two POVs are
+  in finding 106 — every POV past the limit (198 to 8,243), every SourceTV and `z1800` inside it (3 to 8), a named D259
+  exception (the watcher's load time is not in the file). *Observed* live on the live STV granary: the engine read the
+  first packet (demo 4) at playback start, the client at the signon's 2,196 (`ex -4`), then ran on the signon's offset —
+  production's lag 0. That first packet read at playback start rather than its demo tick is a demo-player schedule
+  difference, *not filed*, for the lead.
+- **Item 6**: `At_AStepBackFromASignonsLag_ReachesNoFurtherBackThanEarlierFramesKept` (hand-computed 470; `previous = 0`
+  draws 430, reddened). **Item 9**: no clamp — frames before birth only open the rise branch, whose walks find no
+  arrival; `At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther` (320 both). **Item 13 (part)**:
+  `InterpolationSchedule.MaxTargetBefore` deleted (no production caller, D180; six test cases with it), citations fixed,
+  "client tick is 0" corrected everywhere to the engine's `clientTick + simTicksThisFrame − 1`, the stepped-vs-cold test
+  called regression cover, `=string.Join` spacing, ponytail ceilings on the per-call clock-change walks. `fb1debeee`.
+- **Not done**: item 2 (the back-step re-arm — B897 re-opened below), item 3 (server pause), item 5 (lazy `Curtime`
+  fallbacks), item 7 (refused-`Enter` control), item 8 (array test reads the next property; skip in a delta), item 10
+  (thread-mode drift limit), items 11 and 12 (fix-11's 6 and 12). Counts at `fb1debeee`: Core 3,516 (40 skipped).
+
+## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — RE-OPENED (B880 review 12)
+
+**Re-opened** (review 12, Fable F1, lead-verified): `C_BaseEntity::Interp_Interpolate` (`c_baseentity.cpp:861-873`) sets
+every entry's `m_bNeedsToInterpolate` when `currentTime < m_lastInterpolationTime` — `curtime`, which a clock back-step
+lowers and a delay rise does not, against the curtime of the last frame THAT entity was interpolated. So an entity on the
+interpolation list at a back-step of 2 or more re-interpolates its settled variables at the fallen target, and a settled
+entity put back on the list by a latch later re-arms everything if `curtime` is still below its last interpolation time.
+`ScenePropTrack.TargetFor` holds a settled variable across every rise. Shapes to test: origin moving with angles settled
+2 ticks before a 13-tick back-step (angles draw the older value); a settled crate, clock back 26, then a latch changing
+only angles (origin re-armed, drawn mid-slide). *Not fixed.*
+
+Review 11 fix on `fix/b880-r11` (`9428d32a8`): see B880's review-11 paragraph. **Measured** with the `tick-offset` probe's
 production clock: 15 back-steps on `tf2-2026-pub-pov-clean`, 0 on `rgl-pug-2026-08-10-pov` — the "~2,900" below was from
-memory and counted every-packet offset steps the engine's drift limit never acts on.
+memory and counted every-packet offset steps the engine's drift limit never acts on. (Review 12: 15 and 3 under the
+shared signon rule.)
 
 Found in B880 review 10, *read* and *measured*. The frame's target follows the client clock (`ClientClock`), which a
 packet's `net_Tick` can set back — `tf2-2026-pub-pov-clean` sets it 46 ticks back at demo 4,553 after a hitch, and steps
