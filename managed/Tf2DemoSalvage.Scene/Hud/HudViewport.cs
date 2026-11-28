@@ -92,6 +92,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// </param>
 /// <param name="Coaching">The local player's `m_bIsCoaching`: the spectator GUI's `m_bCoaching` follows it (B733).</param>
 /// <param name="Student">The local player's `m_hStudent` as an entity index, 0 for none.</param>
+/// <param name="RunTime">The client's run time in seconds, which only a seek sets back (<see cref="SeekClock"/>); null for none.</param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -147,8 +148,16 @@ public readonly record struct HudState(
     Func<FreezeCalloutSources?>? FreezeCallouts = null,
     int DesiredPlayerClass = 0,
     bool Coaching = false,
-    int Student = 0)
+    int Student = 0,
+    float? RunTime = null)
 {
+    /// <summary>
+    /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),
+    /// which only a seek sets back — not <see cref="CurTime"/>, which a slam also steps back, through which the engine's
+    /// panels keep their `m_flNextThink` and fire flags (B880 review 15, item 3). Curtime where no run time was given.
+    /// </summary>
+    public float SeekClock => RunTime ?? CurTime;
+
     /// <summary>`cl_entitylist->GetEnt` for a dropped weapon or revive marker: the one at that index, or null.</summary>
     /// <param name="index">The entity index.</param>
     /// <returns>The entity.</returns>

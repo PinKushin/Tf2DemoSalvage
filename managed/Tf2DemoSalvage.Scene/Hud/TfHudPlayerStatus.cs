@@ -228,12 +228,13 @@ public class TfHudPlayerHealth : VguiEditablePanel
     public void Think(HudState state)
     {
         // A seek backwards restarts playback, which `ResetHUD` answers with `Reset` (:702) — TF2 cannot seek back at all.
-        if (state.CurTime < _lastCurTime)
+        if (state.SeekClock < _lastCurTime)
         {
             _nextThink = state.CurTime + 0.05f;
         }
 
-        _lastCurTime = state.CurTime;
+        // Told by the run clock: a slam's back-step of curtime keeps `m_flNextThink` (B880 review 15, item 3).
+        _lastCurTime = state.SeekClock;
 
         if (_nextThink >= state.CurTime)
         {

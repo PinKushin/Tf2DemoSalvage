@@ -168,6 +168,22 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
+    /// **A panel tells a seek by the run clock** (B880 review 15, item 3): across the slam's back-step at 20 the HUD's
+    /// <c>HudState.SeekClock</c> runs on, 19 → 20, where curtime steps 19 → −5 — so no panel resets, re-arms its
+    /// throttle or replays an unlock line, as the engine keeps `m_flNextThink` through it. The control: a seek from 30 back
+    /// to 19 sets the seek clock back.
+    /// </summary>
+    [Test]
+    public void For_AcrossASlam_TheHudsSeekClockRunsOnWhereCurtimeStepsBack()
+    {
+        float interval = Slammed.IntervalPerTick;
+
+        (HudStates.For(Slammed, 19).SeekClock, HudStates.For(Slammed, 20).SeekClock, HudStates.For(Slammed, 20).CurTime)
+            .ShouldBe((19 * interval, 20 * interval, -5 * interval));
+        HudStates.For(Slammed, 19).SeekClock.ShouldBeLessThan(HudStates.For(Slammed, 30).SeekClock, "the control: a seek back");
+    }
+
+    /// <summary>
     /// Frames 1 to 40 of a client-animated prop, restarted at 10, whose `net_Tick`s slam the client back 25 at 20 (offset
     /// −1000 to −975) and forward 15 at 35 (−990).
     /// </summary>
