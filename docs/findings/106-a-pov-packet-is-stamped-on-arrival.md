@@ -159,3 +159,13 @@ packet at demo 4, server 2,200): with `cl_clock_showdebuginfo 1` the engine prin
 2,196 and read the demo-4 packet at the start of playback, then ran at demo time + 2,196 — the signon's offset, which
 production holds (lag 0 throughout). The one difference is that first packet read at playback start rather than at its
 demo tick, a demo-player schedule question the clock does not model; *not filed here*, for the lead.
+
+**Settled and modelled in B880 review 12b, measured in 12c.** *Read*: `CDemoPlayer::ReadPacket` (`0x1800741e0`) holds a
+command back for its tick only at signon state 6, which the first full packet entities set
+(`CClientState::ProcessPacketEntities`, `0x18006ac80`: `if ( state == 5 ) SetSignonState( 6, … )`), so every command
+through that packet is read on frame 0 (`EntityStateTable.ReadAt`). That rests on the first packet carrying the full
+entities, *measured* with `tick-offset`'s "first entities" line: on `z1800` (demo 6, 545 entries), the 2008 granary POV
+(demo 0, 227) and SourceTV (demo 4, 399), the live SourceTV granary (demo 4, 348), `rgl-pug-2026-08-10-pov` (demo 0, 214)
+and `tf2-2026-pub-pov-clean` (demo 0, 650), the first `PacketEntities` read is full — no delta-from — and sits in the
+first packet beside its `net_Tick`. The control is in the same line: each demo's first full snapshot was found, so the
+instrument sees one when it is there. The live granary's `ex -4` is now what the model computes.

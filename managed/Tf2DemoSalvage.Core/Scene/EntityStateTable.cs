@@ -164,9 +164,11 @@ public sealed class EntityStateTable
     /// playback tick only once the signon state is 6 (FULL); `dem_synctick` sets the start tick, so the playback tick is 0
     /// on that frame; and the state reaches FULL only on the first (full) packet entities
     /// (<c>0x18006ac80</c>: <c>if ( state == 5 ) SetSignonState( 6, … )</c>). So every command through the first packet
-    /// is read on frame 0. Taken as the first packet by tick, which assumes the first packet carries the full entities
-    /// (<em>assumed</em>, not measured: a walker that reads only <c>net_Tick</c>s cannot see them, and this rule is
-    /// shared with those walkers).
+    /// is read on frame 0. Taken as the first packet by tick, because the first packet carries the full entities —
+    /// <em>measured</em> (B880 review 12c, item 3, `tick-offset`'s "first entities" line): on <c>z1800</c> (demo 6, 545
+    /// entries), both 2008 granaries (POV demo 0, 227; SourceTV demo 4, 399), the live SourceTV granary (demo 4, 348),
+    /// <c>rgl-pug-2026-08-10-pov</c> (demo 0, 214) and <c>tf2-2026-pub-pov-clean</c> (demo 0, 650) the first
+    /// <c>PacketEntities</c> read is full (no delta-from) and sits in the first packet, beside its <c>net_Tick</c>.
     /// </remarks>
     public int ReadAt(DemoCommandType type, int demoTick)
     {

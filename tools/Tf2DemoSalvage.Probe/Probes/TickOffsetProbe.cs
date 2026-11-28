@@ -73,11 +73,23 @@ public sealed class TickOffsetProbe : IProbe
             // clock runs between, one per host frame, while the watcher's client loads.
             int? signonServer = null;
             int? firstPacketServer = null;
+            string? firstEntities = null;
+            string? firstFull = null;
 
             foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
             {
                 foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
                 {
+                    // The first entity snapshots as read (B880 review 12c, item 3): the engine reaches signon state 6 on
+                    // the first FULL one, which `EntityStateTable.ReadAt` takes to be the first packet's.
+                    if (message is PacketEntitiesMessage entities && (firstEntities is null || (firstFull is null && !entities.IsDelta)))
+                    {
+                        string seen = string.Create(CultureInfo.InvariantCulture,
+                            $"{command.Type} demo {command.Tick} server {serverTick} {(entities.IsDelta ? $"delta from {entities.DeltaFromTick}" : "full")}, {entities.UpdatedEntries} entries, {entities.LengthBits} bits; ReadAt {table.ReadAt(command.Type, command.Tick)}");
+                        firstEntities ??= seen;
+                        firstFull ??= entities.IsDelta ? null : seen;
+                    }
+
                     if (message is ServerInfoMessage { IntervalPerTick: > 0f } info)
                     {
                         clock.IntervalPerTick = info.IntervalPerTick;
@@ -153,7 +165,9 @@ public sealed class TickOffsetProbe : IProbe
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"  signon net_Tick {signonServer?.ToString(CultureInfo.InvariantCulture) ?? "none"}, first packet net_Tick {firstPacketServer}, gap {firstPacketServer - signonServer}"));
 
-            string byCommand = string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
+            output.WriteLine($"  first entities: {firstEntities ?? "none"}; first full: {firstFull ?? "none"}");
+
+            string byCommand =string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{name}: {snapshots} snapshots, {offsets.Count} offsets, {steps.Values.Sum()} changes; by command {byCommand}"));
