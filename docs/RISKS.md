@@ -48341,6 +48341,23 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   `ScenePlayer.AnimStateUpdates` is `IsAlive`, and `AnimStateWritesPose` builds on it. *Tested*
   (`AnimStatePoseWritesConformanceTests`, alive, stunned, dying, dead). Sabotaged (dying counted): the dying case reddens.
   Still not modelled: a custom model without class animations (`tf_playeranimstate.cpp:340-367`).
+- **The real-demo assertion for the player pose latch: no searched demo holds a control stun** (*measured*, new probe
+  `control-stun-search`, through `PlayersAt` and `ScenePlayer.AnimStateWritesPose`/`AnimStateUpdates`, every tick).
+  `TF_STUN_CONTROLS` is set only by the Sandman's max-range ball off a boss (`tf_weapon_bat.cpp:748-752`), the
+  stun-on-hit attributes (`tf_weaponbase.cpp:5343`, `:5357`, `:5399`), `trigger_stun` (`tf_triggers.cpp:83`), the MvM
+  sapper (`tf_obj_sapper.cpp:736`), a grappled flag carrier (`tf_weapon_grapplinghook.cpp:596`) and `tf_player_shared.cpp:4607`
+  (*read*, clangd references). Searched (lcor, by absolute path; live player-ticks / stunned ticks by flags): the pubs
+  `tf2-2026-pub-pov-clean` (383,598; flags 1: 2,026, 5: 21) and `-cheater` (115,107; none); the 2010 pubs
+  `auto-20100615-2238-koth_disneyworld_b1` (1,360,065; 1: 7,084) and `auto-20101109-2141-cp_badlands` (1,214,119; 1: 340);
+  `demostf-koth_harvest_event-1491260` (180,117; 193: 1,772, 257: 1,017, the ghosts' loser state); 
+  `tf2-2009-build3862-pov-cp_badlands` (35,060; none); `esea_match_2184869` (2,080,223; none);
+  `demostf-cp_process_f12-2026-08-08-2207` (929,784; none); `rgl-pug-2026-08-10-pov` (1,068,817; none);
+  `serveme-627619-stv-2026-08-07` (679,902; none); `etf2l-12030-stv-2020-07-23` (1,226,199; none);
+  `20120909_1804_cp_gullywash_final1_red_fags` (232,667; 1: 111); `20111228-2032-cp_quay_a3` (857,082; 1: 413);
+  `tf2-2026-pov-koth_lakeside-triggers` (563; none). Fourteen demos, **zero ticks with flag 2**. **Control**: the same
+  instrument reads stuns in six of them (flags 1, 5, 193, 257), so it sees `TF_COND_STUNNED` and the flags; the branch
+  itself is held by the Core tests. No assertion is kept. Needed: a recording with a Sandman moonshot at max range, a
+  `trigger_stun`, or a stun-on-hit weapon (a pub or a Halloween map with `trigger_stun`, recorded with the TF2 MCP).
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
