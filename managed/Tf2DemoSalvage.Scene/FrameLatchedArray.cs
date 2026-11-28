@@ -61,6 +61,18 @@ public sealed class FrameLatchedArray
         AnimTime = at;
     }
 
+    /// <summary>A watcher added to a live entity: no history, armed (`AddVar`, `c_baseentity.cpp:6395-6414`).</summary>
+    /// <param name="animTime">The entity's `m_flAnimTime`.</param>
+    public FrameLatchedArray(double animTime)
+    {
+        AnimTime = animTime;
+        _needsToInterpolate = true;
+    }
+
+    /// <summary>`AddVar` re-adding this watcher (`ResizeAnimationLayerCallback`, `c_baseanimatingoverlay.cpp:104-109`): the
+    /// history stays, and the var map's new entry is armed (`m_bNeedsToInterpolate = true`, `c_baseentity.cpp:6404`).</summary>
+    public void Readd() => _needsToInterpolate = true;
+
     /// <summary>`m_flAnimTime`: the changetime the next latch stamps.</summary>
     public double AnimTime { get; private set; }
 

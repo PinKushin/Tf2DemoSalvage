@@ -126,7 +126,28 @@ public sealed class LayerLatchConformanceTests
         Run(clientSide: false).ShouldBe([0.4f, 0.4f, 0.4f, 0.4f]);
     }
 
-    private static List<float> Run(bool clientSide)
+    /// <remarks>
+    /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`) keeps element 0's watcher when a second element
+    /// arrives at 1.04, so its echo runs on as without the resize: 0.4, 0.8, 0.45, 0.75. Restarting it from the wire would
+    /// draw 0.4 at 1.04. The added element, with no history, draws the wire's 0.9 on its first frame.
+    /// </remarks>
+    [Test]
+    public void LatchAnimationVariables_AnOverlayAddedMidEcho_KeepsTheSurvivorsEcho()
+    {
+        List<float> addedFirst = [];
+
+        Run(clientSide: true, addedFrom: 26, added: addedFirst).ShouldBe([0.4f, 0.8f, 0.45f, 0.75f], tolerance: 1e-5f);
+        addedFirst[0].ShouldBe(0.9f);
+    }
+
+    /// <remarks>Removing the second element keeps element 0's watcher too: its echo is unchanged.</remarks>
+    [Test]
+    public void LatchAnimationVariables_AnOverlayRemovedMidEcho_KeepsTheSurvivorsEcho()
+    {
+        Run(clientSide: true, addedFrom: 0, addedUntil: 26).ShouldBe([0.4f, 0.8f, 0.45f, 0.75f], tolerance: 1e-5f);
+    }
+
+    private static List<float> Run(bool clientSide, int addedFrom = int.MaxValue, int addedUntil = int.MaxValue, List<float>? added = null)
     {
         EntityModelSet models = new() { IntervalPerTick = 0.025f };
         List<SceneProp> props = [];
@@ -135,10 +156,12 @@ public sealed class LayerLatchConformanceTests
         for (int frame = 15; frame <= 28; frame++)
         {
             SceneAnimationLayer layer = new(Order: 0, Sequence: 1, Cycle: 0.3f, Weight: frame >= 25 ? 0.4f : 0.8f);
+            bool two = frame >= addedFrom && frame < addedUntil;
+            SceneAnimationLayer[] elements = two ? [layer, new SceneAnimationLayer(Order: 1, Sequence: 1, Cycle: 0.6f, Weight: 0.9f)] : [layer];
             props.Clear();
             props.Add(new SceneProp(
                 7, "models/buildables/teleporter.mdl", SceneModelKind.Studio,
-                new ScenePose { X = 100f, LayerElements = [layer], Layers = [layer] }, null)
+                new ScenePose { X = 100f, LayerElements = elements, Layers = elements }, null)
             {
                 ClientSideAnimated = clientSide,
             });
@@ -147,6 +170,11 @@ public sealed class LayerLatchConformanceTests
             if (frame >= 25)
             {
                 drawn.Add(props[0].Pose.Layers[0].Weight);
+            }
+
+            if (two && props[0].Pose.Layers.Count > 1)
+            {
+                added?.Add(props[0].Pose.Layers[1].Weight);
             }
         }
 

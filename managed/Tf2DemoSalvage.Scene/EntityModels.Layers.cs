@@ -262,10 +262,13 @@ public sealed partial class EntityModelSet
         }
         else if (!SameValues(stated, latch.Stated))
         {
-            // A packet wrote the variable since the last frame.
+            // A packet wrote the variable since the last frame: only the elements it sent (`RecvProxy` per element).
             for (int i = 0; i < stated.Count; i++)
             {
-                latch.Live[i] = stated[i];
+                if (BitConverter.SingleToInt32Bits(stated[i]) != BitConverter.SingleToInt32Bits(latch.Stated[i]))
+                {
+                    latch.Live[i] = stated[i];
+                }
             }
         }
 
@@ -290,10 +293,10 @@ public sealed partial class EntityModelSet
     /// (`DoAnimationEvents`, `:441`; the setup's call at `:325` then finds nothing left to rewrite).
     /// </summary>
     /// <remarks>
-    /// An element the wire changed since the last frame is written whole, as the pose parameters are: a packet writes only
-    /// the fields it sent, but a written element is armed and its interpolation overwrites every field before the latch, so
-    /// the difference never reaches what is drawn while the echo runs (a 5000-frame echo never settled, session 5i). A
-    /// change in the element count, a seek or a first frame starts every element from the wire.
+    /// A packet writes only the fields it sent, here the fields whose wire value changed, as the pose parameters' elements
+    /// are. No frame tells this from writing the element whole while an echo runs (its interpolation overwrites every
+    /// field before the latch, and a 3000-frame echo never settled, session 5j), but it is the engine's shape. A change in
+    /// the element count, a seek or a first frame starts every element from the wire.
     /// </remarks>
     private void LatchLayers(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
     {
@@ -306,11 +309,9 @@ public sealed partial class EntityModelSet
             return;
         }
 
-        if (!_layerLatches.TryGetValue(prop.EntityIndex, out LayerLatch? latch) || latch.Live.Length != stated.Count ||
+        if (!_layerLatches.TryGetValue(prop.EntityIndex, out LayerLatch? latch) ||
             seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
         {
-            // ponytail: a resize restarts every element; the engine keeps the surviving elements' histories
-            // (`ResizeAnimationLayerCallback`, `:72-111`). Keep them if a resize mid-animation is ever seen.
             FrameLatchedArray[] histories = new FrameLatchedArray[stated.Count];
             float[][] seeded = new float[stated.Count][];
 
@@ -324,11 +325,23 @@ public sealed partial class EntityModelSet
         }
         else
         {
+            if (latch.Live.Length != stated.Count)
+            {
+                latch = Resized(latch, stated);
+            }
+
             for (int element = 0; element < stated.Count; element++)
             {
-                if (stated[element] != latch.Stated[element])
+                float[] sent = Components(stated[element]);
+                float[] before = Components(latch.Stated[element]);
+
+                // A packet writes only the fields it sent.
+                for (int field = 0; field < sent.Length; field++)
                 {
-                    Components(stated[element]).CopyTo(latch.Live[element], 0);
+                    if (BitConverter.SingleToInt32Bits(sent[field]) != BitConverter.SingleToInt32Bits(before[field]))
+                    {
+                        latch.Live[element][field] = sent[field];
+                    }
                 }
             }
         }
@@ -361,6 +374,41 @@ public sealed partial class EntityModelSet
         {
             ReplaceProp(props, index, prop with { Pose = prop.Pose with { Layers = SceneAnimationLayers.Accumulated(drawn) } });
         }
+    }
+
+    /// <summary>
+    /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`): the surviving elements keep their histories,
+    /// live values and looping flags and are re-added armed; an added element starts with no history, armed, at the wire's
+    /// value; a removed one is dropped.
+    /// </summary>
+    private static LayerLatch Resized(LayerLatch latch, IReadOnlyList<SceneAnimationLayer> stated)
+    {
+        int count = stated.Count;
+        FrameLatchedArray[] histories = new FrameLatchedArray[count];
+        float[][] live = new float[count][];
+        bool[] looping = new bool[count];
+        SceneAnimationLayer[] before = new SceneAnimationLayer[count];
+        double animTime = latch.Histories[0].AnimTime;
+
+        for (int element = 0; element < count; element++)
+        {
+            if (element < latch.Live.Length)
+            {
+                histories[element] = latch.Histories[element];
+                histories[element].Readd();
+                live[element] = latch.Live[element];
+                looping[element] = latch.Looping[element];
+                before[element] = latch.Stated[element];
+            }
+            else
+            {
+                histories[element] = new FrameLatchedArray(animTime);
+                live[element] = Components(stated[element]);
+                before[element] = stated[element];
+            }
+        }
+
+        return latch with { Histories = histories, Live = live, Looping = looping, Stated = before };
     }
 
     /// <summary>An overlay element as <see cref="FrameLatchedArray.LayerComponents"/> floats.</summary>
