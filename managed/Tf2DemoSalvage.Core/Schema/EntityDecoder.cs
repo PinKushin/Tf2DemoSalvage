@@ -821,10 +821,18 @@ public sealed class EntityDecoder : IEntityBaselines
                 // Stryker restore all
             }
 
+            PropertyValue value = ReadValue(ref reader, flat[index], out int coordShape, out int[]? elementShapes);
+
+            // An array over its maximum writes nothing (`ReadArray`): the held elements stand.
+            if (flat[index].Property.Type == SendPropType.Array && elementShapes is null)
+            {
+                continue;
+            }
+
             properties.Add(new DecodedProperty(
                 index,
                 flat[index],
-                ReadValue(ref reader, flat[index], out int coordShape, out int[]? elementShapes),
+                value,
                 indexPayloadBits,
                 coordShape,
                 elementShapes));
@@ -898,7 +906,7 @@ public sealed class EntityDecoder : IEntityBaselines
     }
 
     private static PropertyValue ReadArray(
-        ref BitReader reader, FlatProperty flat, out int[] elementShapes)
+        ref BitReader reader, FlatProperty flat, out int[]? elementShapes)
     {
         if (flat.ArrayElement is not SendProperty element)
         {
@@ -921,16 +929,18 @@ public sealed class EntityDecoder : IEntityBaselines
         // (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180186120`, decompiled) does: it reads the count, hands the RAW count
         // to the RecvProp's array-length proxy (`+0x28`) if it has one, then runs the element loop only when there is no
         // RecvProp or `count <= m_nElements` (`+0x50`) — no error, and the next property is read from the bits after the
-        // count. Where ours differs, and why it cannot matter (D259): (1) the bound is the SendProp's element count, the
-        // only table a demo carries — the client's RecvProp is compiled into whichever client plays it, and TF2's match
-        // its SendProps; (2) with no RecvProp (a prop the client does not receive) the engine's loop is unbounded but
-        // limited by the count's own width, while ours stops at the maximum — a client that lacks the prop discards it,
-        // and the bits it consumes are the server's, which never writes past the maximum (`Array_Encode`); (3) we store an
-        // empty array where the engine writes nothing to a fixed array and its length proxy resizes a `CUtlVector` to the
-        // count. All three need a count the server never sends, so only a corrupt stream reaches them.
+        // count. **Nothing is written** (B880 review 12, item 8): the elements already held stand, so the property is not
+        // stored at all (`elementShapes` null tells the caller). Where ours differs, and why it cannot matter (D259): (1)
+        // the bound is the SendProp's element count, the only table a demo carries — the client's RecvProp is compiled into
+        // whichever client plays it, and TF2's match its SendProps; (2) with no RecvProp (a prop the client does not
+        // receive) the engine's loop is unbounded but limited by the count's own width, while ours stops at the maximum — a
+        // client that lacks the prop discards it, and the bits it consumes are the server's, which never writes past the
+        // maximum (`Array_Encode`); (3) a `CUtlVector`'s length proxy resizes it to the raw count, which we do not model.
+        // All three need a count the server never sends, so only a corrupt stream reaches them.
         if (count > flat.Property.ElementCount)
         {
-            count = 0;
+            elementShapes = null;
+            return default;
         }
 
         List<PropertyValue> values = new(count);

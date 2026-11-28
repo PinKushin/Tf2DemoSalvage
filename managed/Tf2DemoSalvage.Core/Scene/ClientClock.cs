@@ -38,6 +38,17 @@ namespace Tf2DemoSalvage.Core.Scene;
 public sealed class ClientClock
 {
     /// <summary><c>cl_clockdrift_max_ms</c>'s default; a cheat, so a demo's viewer runs it.</summary>
+    /// <remarks>
+    /// **Not <c>cl_clockdrift_max_ms_threadmode</c>** (B880 review 12, item 10): <c>SetServerTick</c> takes that one when
+    /// the threaded-host flag <c>DAT_1807531a8</c> is set. Its default is "0" (registered at <c>FUN_18000bf90</c>, string
+    /// <c>0x18035fe18</c>, cheat flag <c>0x4000</c>), which would make every off-by-one packet slam. The flag is written
+    /// only by <c>FUN_1801a4860</c> (the host frame): cleared unless the process is not dedicated, has two or more
+    /// processors, <c>[0x1805389ac]</c> is 6, <c>[0x1806dd9a8]</c> is clear and <c>host_thread_mode</c> (the convar at
+    /// <c>0x180756c38</c>) is nonzero — 1 sets it from a call's result, 2 sets it outright. <em>Read</em> from the
+    /// disassembly; which state <c>[0x1805389ac]</c> is during <c>playdemo</c> is not settled here. <em>Observed</em>: the
+    /// live playback of review 11 printed numbers this 150 ms limit reproduces and a limit of 0 does not, so the flag was
+    /// clear there.
+    /// </remarks>
     private const float ClockDriftMaxMs = 150f;
 
     private readonly ChunkedList<int> _ticks = new();
