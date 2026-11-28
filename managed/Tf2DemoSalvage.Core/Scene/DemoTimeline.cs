@@ -4653,17 +4653,12 @@ public sealed class DemoTimeline
 
                 long entityFrom = Stopwatch.GetTimestamp();
 
-                // A full packet releases every entity it omits first, as the engine destroys all (B880 review 9, B877).
-                foreach (DecodedEntity entity in entities.WithFullPacketReleases(
+                // The one snapshot route (B880 review 13, item 3): a full packet releases every entity it omits first, as
+                // the engine destroys all (B880 review 9, B877); a refused update created nothing and is left out, so
+                // nothing observes it, and what its slot held was released just before it (B880 review 10).
+                foreach (DecodedEntity entity in entities.ApplySnapshot(
                     decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
                 {
-                    // A refused update created nothing, so nothing observes it (B880 review 10); what the slot held was
-                    // released just before it, through the ordinary delete.
-                    if (!entities.Apply(entity, inFullPacket: !snapshot.IsDelta))
-                    {
-                        continue;
-                    }
-
                     dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
                     pointCameras.Observe(
                         entity.EntityIndex,

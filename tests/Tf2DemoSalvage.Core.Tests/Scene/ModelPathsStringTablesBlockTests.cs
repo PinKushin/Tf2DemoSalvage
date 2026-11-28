@@ -83,6 +83,30 @@ public sealed class ModelPathsStringTablesBlockTests
         withBaseline.ModelPaths().ShouldContain(Bird);
     }
 
+    /// <summary>
+    /// **The timeline takes the one snapshot route, so a refused `Enter` draws nothing** (B880 review 13, item 3): the
+    /// block creates <c>instancebaseline</c> with a baseline for another class only, so the prop's `Enter` finds no buffer
+    /// and `CL_CopyNewEntity` would end in its fatal <c>Error</c> (engine.dll x64 PE stamp `0x6AC41507`,
+    /// `FUN_180088f40`); `EntityStateTable.ApplySnapshot` leaves it out and the timeline observes nothing of it. Control:
+    /// the same block with the prop class's baseline makes the prop.
+    /// </summary>
+    [Test]
+    public void Build_AnEnterWithNoBuffer_MakesNoTrack()
+    {
+        foreach (bool holds in new[] { false, true })
+        {
+            int classId = SyntheticProp.PropClassId + (holds ? 0 : 1);
+            (string Text, byte[]? Data)[] baseline =
+                [(classId.ToString(System.Globalization.CultureInfo.InvariantCulture), SyntheticProp.Baseline("m_nModelIndex", 1))];
+
+            DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+                modelIndex: 1,
+                Net.DemoStringTablesTests.Block((Name: Core.Schema.BaselineBuilder.TableName, Entries: baseline))));
+
+            timeline.Props.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(holds ? 1 : 0, $"buffer {holds}");
+        }
+    }
+
     /// <summary>A block whose <c>modelprecache</c> is the signon's two entries and one more.</summary>
     private static byte[] Block() => Net.DemoStringTablesTests.Block(
         (ModelPrecache.TableName,

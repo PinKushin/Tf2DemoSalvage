@@ -89,6 +89,6 @@ public static class EntityWalk
         ArgumentNullException.ThrowIfNull(decoder);
         ArgumentNullException.ThrowIfNull(table);
 
-        return table.ApplySnapshot(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta);
+        return [.. table.ApplySnapshot(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)];
     }
 }
