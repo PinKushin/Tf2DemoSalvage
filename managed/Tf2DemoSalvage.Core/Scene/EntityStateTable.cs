@@ -136,7 +136,14 @@ public sealed class EntityStateTable
     /// <param name="demoTick">Its tick.</param>
     /// <remarks>A packet's <c>net_Tick</c> notes it too, so a walker reading only <c>net_Tick</c>s agrees on every
     /// recording a server wrote, each of whose packets carries one.</remarks>
-    public void NotePacket(int demoTick) => _lastPacketTick = demoTick;
+    public void NotePacket(int demoTick)
+    {
+        _firstPacketTick ??= demoTick;
+        _lastPacketTick = demoTick;
+    }
+
+    /// <summary>The demo tick of the first packet read: the one read at playback start (<see cref="ReadAt"/>).</summary>
+    private int? _firstPacketTick;
 
     /// <summary>
     /// The demo tick a command's messages apply at: a packet's own; a signon's before every packet
@@ -151,12 +158,21 @@ public sealed class EntityStateTable
     /// applies before any packet (B843 review 4). A signon after a packet (none is known) is taken to apply when read,
     /// after that packet (<em>interpolated</em>: the demo player's command loop is closed). One rule for the clock and
     /// the convar history (B880 review 12, item 1).
+    ///
+    /// **The first packet is read at playback start, demo tick 0** (B880 review 12b, item 4). `CDemoPlayer::ReadPacket`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a command back while its tick is past the
+    /// playback tick only once the signon state is 6 (FULL); `dem_synctick` sets the start tick, so the playback tick is 0
+    /// on that frame; and the state reaches FULL only on the first (full) packet entities
+    /// (<c>0x18006ac80</c>: <c>if ( state == 5 ) SetSignonState( 6, … )</c>). So every command through the first packet
+    /// is read on frame 0. Taken as the first packet by tick, which assumes the first packet carries the full entities
+    /// (<em>assumed</em>, not measured: a walker that reads only <c>net_Tick</c>s cannot see them, and this rule is
+    /// shared with those walkers).
     /// </remarks>
     public int ReadAt(DemoCommandType type, int demoTick)
     {
         if (type != DemoCommandType.Signon)
         {
-            return demoTick;
+            return demoTick == _firstPacketTick && demoTick > 0 ? 0 : demoTick;
         }
 
         return _lastPacketTick == int.MinValue ? int.MinValue : _lastPacketTick + 1;

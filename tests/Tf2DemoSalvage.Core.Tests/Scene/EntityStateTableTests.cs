@@ -38,6 +38,29 @@ public sealed class EntityStateTableTests
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
     }
 
+    /// <summary>
+    /// **The first packet is read at playback start, not at its demo tick** (B880 review 12b, item 4).
+    /// `CDemoPlayer::ReadPacket` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a packet back for
+    /// its tick only once the client's signon state is 6 (FULL); `dem_synctick` starts the playback tick at 0, and the
+    /// client reaches FULL only on the first packet entities (`CClientState::ProcessPacketEntities`, <c>0x18006ac80</c>:
+    /// state 5 → 6). So the first packet, at demo 6, is read on frame 0. Hand-computed: the signon (server 1,000) sets the
+    /// offset 0 − 1,000; the first packet, server 1,300, is 300 off and slams on frame 0: client 1,300 there, lag −300. The
+    /// packet at demo 7, server 1,301, finds the client at 1,307, 6 off: no slam, lag −300. Read at its demo tick the slam
+    /// would leave lag −294.
+    /// </summary>
+    [Test]
+    public void NoteNetTick_TheFirstPacket_IsReadAtPlaybackStart()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        table.NoteNetTick(1000, Core.Container.DemoCommandType.Signon, 5000);
+        table.NoteNetTick(1300, Core.Container.DemoCommandType.Packet, 6);
+        table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
+
+        (table.Clock.LagAt(0), table.Clock.LagAt(7)).ShouldBe((-300, -300));
+        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
+    }
+
     [Test]
     public void EntityState_ADelta_KeepsPropertiesEarlierSnapshotsSet()
     {
