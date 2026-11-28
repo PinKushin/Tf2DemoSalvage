@@ -69,7 +69,9 @@ public sealed class HudModelLoadsProbe : IProbe
         GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
         game.ChosenHud = null;
         GameArchives archives = game.HudArchives;
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(arguments[0]));
+        // Built with the install's facts, as the viewer builds it (B873 review 11, item 10): without them the timeline computes
+        // no vision flags at all, and every event resolved 0 — the control below caught it.
+        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(arguments[0]), models: game.ModelFacts);
 
         // The level's two lists as a load runs them (review 21 item 6, one method): a FRESH timeline each run, so `Needed`
         // walks the carried items as a load's does and `ToPack` takes the held walk; one discarded warm-up, then the median
@@ -83,7 +85,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
         for (int run = 0; run < 4; run++)
         {
-            DemoTimeline fresh = DemoTimeline.Build(demoBytes);
+            DemoTimeline fresh = DemoTimeline.Build(demoBytes, models: game.ModelFacts);
             clock.Restart();
             DemoModels.Needed(fresh, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
@@ -154,6 +156,16 @@ public sealed class HudModelLoadsProbe : IProbe
         {
             Source = new TimelineMoments(timeline),
         };
+        // **The control for the flags** (B873 review 11, item 10): the same frames through a second production presenter whose
+        // watcher has `tf_spectate_pyrovision` on — a SourceTV recording's local player is a spectator, so from his first
+        // render every event must resolve with Pyro (`c_tf_player.cpp:8080-8087`). An instrument that reads 0 there is broken.
+        MomentPresenter control = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null },
+        };
+        HudEventFeed controlFeed = new();
+        SortedDictionary<int, int> flagCounts = [];
+        SortedDictionary<int, int> controlCounts = [];
         int frames = 0;
         int local = 0;
         int withClass = 0;
@@ -169,8 +181,26 @@ public sealed class HudModelLoadsProbe : IProbe
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            presenter.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
-            hud.Frame(state, HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, presenter.Source, presenter.VisionHeld), reset, messages);
+            MomentView view = new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
+            presenter.Show(tick, view);
+            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, presenter.Source, presenter.VisionHeld);
+            hud.Frame(state, heard, reset, messages);
+
+            // Each event's flags as production resolved them — the value the HUD was handed (B243).
+            foreach (int flags in heard.Select(fired => fired.LocalVisionFlags))
+            {
+                flagCounts[flags] = flagCounts.GetValueOrDefault(flags) + 1;
+            }
+
+            (bool controlReset, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, tick);
+            control.Show(tick, view);
+
+            foreach (int flags in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, control.Source, control.VisionHeld)
+                         .Select(fired => fired.LocalVisionFlags))
+            {
+                controlCounts[flags] = controlCounts.GetValueOrDefault(flags) + 1;
+            }
+
             frames++;
             local += state.HasLocalPlayer ? 1 : 0;
             if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and var playerClass })
@@ -199,8 +229,18 @@ public sealed class HudModelLoadsProbe : IProbe
             CultureInfo.InvariantCulture,
             $"layout census: {resRead.Count} .res files read, {withModels.Count} with model blocks: {string.Join(", ", withModels)}; outside Layouts: {outside.Count}"));
 
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"events heard, by the vision flags they resolved with: {string.Join(", ", flagCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}; " +
+            $"control (tf_spectate_pyrovision 1): {string.Join(", ", controlCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}"));
+
         // The controls.
         List<string> failed = [];
+
+        if (timeline.IsSourceTv && controlCounts.Keys.All(flags => (flags & VisionModels.PyroFlag) == 0) && controlCounts.Count > 0)
+        {
+            failed.Add("the control: a SourceTV spectator with tf_spectate_pyrovision 1 resolved no event with Pyro");
+        }
 
         if (outside.Count > 0)
         {
