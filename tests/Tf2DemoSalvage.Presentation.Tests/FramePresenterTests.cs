@@ -208,6 +208,16 @@ public sealed class FramePresenterTests
         frames.SeekPending.ShouldBeTrue();
     }
 
+    /// <remarks>
+    /// **The glow gate fades on `gpGlobals->frametime`** (`GetFractionVisible`, `c_pixel_visibility.cpp:362, 390`), which
+    /// `GetFrameTime` answers 0 while paused (B880 review 13d): a paused frame of 0.05 real seconds fades nothing; a playing
+    /// one at half speed fades its 0.025 demo seconds, not the real 0.05.
+    /// </remarks>
+    [TestCase(0d, 0f)]
+    [TestCase(0.025d, 0.025f)]
+    public void GlowFadeSeconds_AFrameOfRealSecondsAndDemoSeconds_IsTheDemoSeconds(double demoSeconds, float expected) =>
+        FramePresenter.GlowFadeSeconds(Frame() with { FrameSeconds = 0.05f, DemoFrameSeconds = demoSeconds }).ShouldBe(expected);
+
     /// <remarks>A new demo's first move is a skip: it does not move from the last demo's tick (D221).</remarks>
     [Test]
     public void ShowMomentOver_ANewDemoAtTheSameTickAndJumpCount_IsASkip()

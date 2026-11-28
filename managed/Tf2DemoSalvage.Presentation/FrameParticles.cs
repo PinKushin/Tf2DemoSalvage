@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Tick">The whole tick being shown.</param>
 /// <param name="Viewing">The camera this frame, whose basis the quads face.</param>
 /// <param name="Drawn">The entities the frame drew.</param>
-/// <param name="FrameSeconds">The frame's real duration, for the glow gate's fade.</param>
+/// <param name="FrameSeconds">The demo time this frame covered, for the glow gate's fade: `gpGlobals->frametime`, zero while paused.</param>
 /// <param name="ViewportHeight">The viewport's height in pixels, for the glow proxies.</param>
 /// <param name="DoPixelVisibility">`r_dopixelvisibility`.</param>
 /// <param name="ShownTick">The moment the frame showed, fraction included, which the trails are stepped to (D221); null for <paramref name="Tick"/>.</param>
@@ -796,8 +796,11 @@ public sealed class FrameParticles
         // for the entity sprites and the beams' halos. It was a line of sight, all or nothing (`GlowSight`, the
         // engine's fallback), which left a ceiling lamp seen at a slant a fifth brighter than TF2's.
         //
-        // **The frame's real duration, where the engine's is the demo's** and so zero while paused: this camera
-        // flies while paused, and a glow held where the pause found it would then be wrong for good.
+        // **The demo's frame time, zero while paused** (B880 review 13d): `GetFractionVisible` approaches its target
+        // at `gpGlobals->frametime * fadeTimeInv` (`c_pixel_visibility.cpp:362, 390`), and `GetFrameTime` (engine.dll
+        // `0x1800a4040`) answers 0 while `cl.IsPaused()`, so a glow holds its fade through a pause and resumes after.
+        // It was the real frame seconds, for a camera flying while paused; the engine's camera flies on the same
+        // held fade.
         //
         // **`r_dopixelvisibility 0` is the engine's line of sight** (`GlowSight`, `c_pixel_visibility.cpp:567-570`),
         // and a user's config may say so (D69): brushes AND static props, as `MASK_OPAQUE` is — on

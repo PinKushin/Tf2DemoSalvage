@@ -78,6 +78,11 @@ public readonly record struct ViewFrame(
 /// </remarks>
 public sealed partial class FramePresenter
 {
+    /// <summary>The seconds the glow gate fades over this frame: `gpGlobals->frametime`, 0 in either pause (B880 review 13d).</summary>
+    /// <param name="frame">The frame being drawn.</param>
+    /// <returns>The demo time the frame covered, never the real seconds (`c_pixel_visibility.cpp:362, 390`).</returns>
+    internal static float GlowFadeSeconds(in ViewFrame frame) => (float)frame.DemoFrameSeconds;
+
     private readonly EntityModelSet _models;
 
     private readonly MomentScene _moment;
@@ -609,7 +614,8 @@ public sealed partial class FramePresenter
             tick,
             viewing,
             _moment.Drawn,
-            _frame.FrameSeconds,
+
+            GlowFadeSeconds(_frame),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
             _frame.ShownTick,
