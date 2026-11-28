@@ -151,4 +151,30 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     frames the cps is 0.96 and the rate 0.9599999. A sequence the model lacks lasts 0.1 s (`:5604-5608`), so it plays at
     10 cycles a second — not at sequence 0's rate, which is what drawing it as sequence 0 suggests. The scene's
     per-frame advance for client-side props (stepped on the viewer's frames since this session, creation, frame reset and
-    flip each started as above) still multiplies by the played sequence's `Studio_CPS`; filed in RISKS B876.
+    flip each started as above) still multiplies by the played sequence's `Studio_CPS`; filed in RISKS B876. *Fixed in
+    sessions 5f and 5g*: props and players both advance at `GetSequenceCycleRate( hdr, GetSequence() )` of the networked
+    sequence.
+15. **A changetime is a float time, not a tick** (session 5g, *read*). The per-frame latch stamps `GetLastChangeTime(
+    LATCH_ANIMATION_VAR )`, which is `GetAnimTime()` (`c_baseentity.cpp:5964-5977`) — the previous `FrameAdvance`'s
+    `curtime` (`c_baseanimating.cpp:5525`), a frame time between two ticks. The project's one history held integer ticks;
+    it now holds floats, the engine's own type, and the engine's `0.0001f` epsilon sits where the engine has it
+    (`AddToHead`'s flush, `interpolatedvar.h:701`; the spline's `dt2` gate, `:851`; `TimeFixup2_Hermite`, `:1393`). On whole
+    ticks each epsilon test is the old integer comparison, which is why it never showed before frames entered the history.
+16. **The out-of-range sequence is played at 10 for exactly one frame** (session 5g, *read*, *tested*).
+    `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), inside
+    the bone setup, so `FrameAdvance` reads the wire's number only on the frame before the first `SetupBones` after it
+    arrives; every later frame reads 0 until the wire sends another number.
+17. **The per-frame latch makes the wire an echo** (session 5h, *read*, *arithmetic*, *tested*; the corpus check on `z1800`
+    below). For a client-side-animated entity the wire never latches (no `m_flAnimTime`), so a packet only writes the live
+    variable. `InterpolateServerEntities` then overwrites it if the variable is armed, and `UpdateClientSideAnimation`
+    latches whatever is left (`cdll_client_int.cpp:2156`, `:2189`; `c_baseanimating.cpp:5134-5146`). So the frame a packet
+    lands on a SETTLED variable draws the wire's value; the next frame, armed, interpolates an interpolation amount back
+    where the history is all the old value, draws the old value and latches it; then the spline runs over a history of
+    what was drawn: settled at 0.2, a write of 0.8 at 0.04 s frames with a 0.1 s amount draws 0.8, 0.425, 0.734375,
+    0.494140625. The interpolation is the spline — `m_iv_flPoseParameter`, `m_iv_flEncodedController` and each overlay
+    register with no `INTERPOLATE_LINEAR_ONLY` (`c_baseanimating.cpp:889-896`, `c_baseanimatingoverlay.cpp:107`) — with an
+    overlay's weight linear inside it (`animationlayer.h:157-165`). **And the amount is never 0.1 s**:
+    `GetInterpolationAmount` rounds to whole ticks and adds one, so at 66.7 ticks a second it is 0.12 s, and the echo's
+    first frame draws the old value rather than a blend. The flex weights already ran this latch (`ActorFace`); it is now
+    one implementation (`FrameLatchedArray`) for flexes and pose parameters. *Wrong first assumption*: that a write
+    always reaches the drawn value; on an armed variable it never does.
