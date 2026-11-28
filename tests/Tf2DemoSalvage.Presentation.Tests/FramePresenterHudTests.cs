@@ -727,6 +727,42 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A rewind spread over host frames renders nothing between its pre-roll batches either** (B873 review 13, item 4,
+    /// Fable): with `SkipsAcrossFrames`, `StepSkip` shows the tick posed last after each batch. That show is the viewer's
+    /// own pre-roll (D246), as the batches are, so it asks no vision flags; the landing asks once, as a jump from the file's
+    /// start (`SkipToTick` `0x180074e10`). Before: each between-frame show rendered at a pre-roll tick, and the first
+    /// reloaded there.
+    /// </summary>
+    [Test]
+    public void StepSkip_ARewindAcrossFrames_RendersOnceAtItsLandingAsAJump()
+    {
+        Window window = new();
+        int target = Timeline.FirstTick + 300;
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.RewindsAtOnce = true;
+        window.Frames.SkipsAcrossFrames = true;
+        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
+
+        for (int frame = 0; frame < 50; frame++)
+        {
+            window.Step(0.016f);
+        }
+
+        int before = source.VisionReads.Count;
+        window.Seek(target, showsMoments: true, playing: false);
+
+        for (int frame = 0; frame < 50; frame++)
+        {
+            window.Step(0.016f);
+        }
+
+        List<double> reads = [.. source.VisionReads.Skip(before)];
+
+        reads.ShouldBe([double.NegativeInfinity]);
+    }
+
+    /// <summary>
     /// **A reset window's events are asked with where their skip started, and a forward skip's first loop takes the frame
     /// before** (B873 review 11, item 5): the source answers null for an event whose render before is the one drawn before
     /// the jump, and the frame's held flags stand for it. Red with the start dropped (null asked) or the fallback 0.

@@ -204,10 +204,21 @@ public sealed partial class FramePresenter
             rebuilding.Frames++;
             StepRebuild(rebuilding, RewindTicksPerFrame);
 
-            // Drawn as the tick posed last, with every entity, as a skip's frame is; the landing has shown its own.
+            // Drawn as the tick posed last, with every entity, as a skip's frame is; the landing has shown its own. Still the
+            // pre-roll, this viewer's own (D246): it renders no vision, so the landing's jump is the rewind's one render and its
+            // plaque is over the state before the rewind (B873 review 13, item 4).
             if (_rebuild is not null)
             {
-                ShowOnly(rebuilding.Next - 1);
+                _moments.PreRolls = true;
+
+                try
+                {
+                    ShowOnly(rebuilding.Next - 1);
+                }
+                finally
+                {
+                    _moments.PreRolls = false;
+                }
             }
 
             return true;
