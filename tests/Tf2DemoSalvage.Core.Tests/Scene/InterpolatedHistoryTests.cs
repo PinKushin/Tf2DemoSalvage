@@ -177,6 +177,26 @@ public sealed class InterpolatedHistoryTests
     }
 
     /// <summary>
+    /// **A target between an entry before a reset and the reset's entries answers the reset's oldest, not the pair across
+    /// it** (B880 review 12d, item 1 — entity 1148 on `tf2-2026-pub-pov-clean` at demo 4,554): entries at 8,544 and 8,608
+    /// arrive at 4,506; a full packet at 4,553 recreates the entity, whose `ResetLatched` clears the history and adds three
+    /// entries at 8,639 (`c_baseentity.cpp:2612-2617`, `interpolatedvar.h:740-751`). Target 8,632 is below all three, so
+    /// `GetInterpolationInfo` finds none and answers the oldest walked, `older = newer` (`:877-882`): index 2, generation 2.
+    /// Bracketing 8,608 with 8,639 would draw from an entry the engine deleted.
+    /// </summary>
+    [Test]
+    public void Bracket_ATargetBetweenAnEntryAndALaterReset_HoldsTheResetsOldest()
+    {
+        InterpolatedHistory history = new(1);
+        history.Add(8544, 4506, [1f]);
+        history.Add(8608, 4506, [2f]);
+        history.Reset(4553, [3f], 8639);
+
+        (history.Bracket(8632, 4554), history.GenerationStartAt(4)).ShouldBe(
+            (new Bracketing(2, 2, 2, NoMoreChanges: false), 2));
+    }
+
+    /// <summary>
     /// **A rewind walks back in several steps, each appending what it met** (B860 merge review 4): values 1, 2, 3, 3, 5,
     /// 5, 7, 8 at ticks 1 to 8. Asked at 8 (8), then 5 (5), then 2 (2) — two walks back — then between them at 4 (3), 6 (5)
     /// and 3 (3): every answer the latest change at or before the tick.

@@ -23,7 +23,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///
 /// Per place: <c>lag</c> at the frame; <c>step</c>, the last clock change at or before it and whether the entity latched
 /// at that tick; <c>born</c>, the track's first tick and how many packets the demo wrote at it (a burst is more than
-/// one); the target and the oldest entry pruning left; and each bracketing entry as change time, arrival, write offset
+/// one); the target and the oldest entry pruning left; the generation the pair's walk stopped at (entries below it a
+/// `Reset` cleared, as a creation's `ResetLatched` does); and each bracketing entry as change time, arrival, write offset
 /// (arrival − the packet's server tick) and latch offset (change time − arrival).
 ///
 /// <code>
@@ -97,7 +98,12 @@ public sealed class DrawnPlaceProbe : IProbe
             return " pair none";
         }
 
-        return string.Concat(new[] { ("oldest", found.Oldest), ("older", found.Older), ("newer", found.Newer) }.Select(entry =>
+        // The generation the walk stopped at: entries below it were cleared by a `Reset` (B880 review 12d, item 1).
+        int generation = history.GenerationStartAt(found.Newer);
+        string reset = string.Create(CultureInfo.InvariantCulture,
+            $" generation [{generation}] arrived {history.ArrivalAt(generation).Received}");
+
+        return reset + string.Concat(new[] { ("oldest", found.Oldest), ("older", found.Older), ("newer", found.Newer) }.Select(entry =>
         {
             int changed = history.ChangeTimeAt(entry.Item2);
             int arrived = history.ArrivalAt(entry.Item2).Received;

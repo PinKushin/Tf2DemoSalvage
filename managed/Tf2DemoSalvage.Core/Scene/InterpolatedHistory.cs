@@ -345,6 +345,15 @@ public sealed class InterpolatedHistory
     /// </remarks>
     public (int Received, int FlushedAt) ArrivalAt(int index) => (_received[index], _flushedAt[index]);
 
+    /// <summary>The first entry of the generation an entry belongs to: the floor <see cref="BracketVariable"/> walks to.</summary>
+    /// <param name="index">The entry.</param>
+    /// <returns>The index the last <see cref="Reset"/> before it began at, or 0.</returns>
+    /// <remarks>
+    /// For the per-place probe (B880 review 12d, item 1): an entry below this is one `ClearHistory` deleted, and the probe
+    /// reported such an entry as unbracketed with no reason. The value <see cref="BracketVariable"/> reads (B243).
+    /// </remarks>
+    internal int GenerationStartAt(int index) => _generationStarts[index];
+
     /// <summary>One entry's components, in the order they were appended.</summary>
     /// <param name="index">Which entry, oldest first.</param>
     /// <returns>Exactly the width the history had when this entry was added.</returns>
