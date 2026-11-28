@@ -48134,7 +48134,25 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   (`AnimationReview4ConformanceTests`; sabotaged, the toggle test read as `==` reddens both). `ModelFramesFixture.TwoRateLoop`
   has sequence 1 at 2 cycles a second; the scene's sequence change at 0.5 on 0.1 s frames gives 0.6 then 0.8 (control
   0.5, 0.6), 5(f) (`ClientCycleConformanceTests`; sabotaged, `AdvanceProp` bypassed reddens it with four others).
-- **Open, in order**: item 4's per-frame latch; the seek grid, its conformance test and the z1800 `PropsAt` assertion.
+- **Item 4, read; NOT built — the one-owner place needs a time unit `InterpolatedHistory` does not have.**
+  `UpdateClientSideAnimation` latches BEFORE `FrameAdvance` (`c_baseanimating.cpp:5139-5144`: `OnLatchInterpolatedVariables(
+  LATCH_ANIMATION_VAR )`, then `FrameAdvance( 0.0f )`), so the entry's `changetime` (`GetLastChangeTime`, `m_flAnimTime`,
+  `c_baseentity.cpp:2808`) is the PREVIOUS frame's `curtime`; `NoteChanged` adds the live value unconditionally
+  (`interpolatedvar.h:649`) and makes it the last networked value (`:651-654`) (*read*). The latched value is the live one
+  `InterpolateServerEntities` just wrote, so the history is a delay line of drawn values (5b). The only owner that holds
+  these histories is Core's `InterpolatedHistory`, whose change times are **integer ticks** (`Add(int changeTime, …)`);
+  the viewer's frames are arbitrary doubles. Reusing it (no second implementation) means either change times in a finer
+  unit or the per-frame latch only on tick-aligned frames — a design call on the history's time axis, filed for the lead,
+  not taken here. On the skip grid (below) every frame IS a packet tick, so the cold half fits the integer axis as is.
+- **The seek grid, scoped; NOT built.** The packet count belongs in `Builder.Run`'s command loop (`frames[^1].Tick >=
+  command.Tick` merges a tick's packets, so the count cannot come from `_frames`); a list the pass appends to must join
+  the length-marked outputs of `BuilderSnapshot` (D217) so a checkpoint's window resumes with it. B860's `FrameStart`
+  reads `_frames.TickAt(frame − SkipBatchPackets)`; on the real count its far end is the packet 99 back (100 calls, the
+  last NULL), and the signon's packets count toward the first batch while B860 review 3's floor (never before the first
+  packet) still holds — B860's tests on command-less `ForTracks` timelines keep the estimate.
+- **Open, in order, for 5g**: item 4's time-axis call, then its latch; the grid, its conformance test (cold seek to T =
+  a stepped walk on the grid) and the z1800 `PropsAt` assertion; players' `Studio_CPS` advance (above). Also still:
+  5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
