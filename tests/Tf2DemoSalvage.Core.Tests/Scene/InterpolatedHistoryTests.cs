@@ -616,7 +616,8 @@ public sealed class InterpolatedHistoryTests
 
     /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
-    /// 1,000 and cut to its last 2 must copy five int lists of 2 and one float list of 2, not of 1,024.
+    /// 1,000 and cut to its last 2 must copy four int lists of 2 and two float lists of 2 (the values, and the changetimes —
+    /// floats since B876 session 5g), not of 1,024.
     /// </remarks>
     [Test]
     public void DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept()
@@ -632,6 +633,6 @@ public sealed class InterpolatedHistoryTests
         System.Collections.Generic.Dictionary<System.Type, (long Objects, long Elements)> created = [];
         StateCopy.Of(history, new System.Collections.Generic.HashSet<object>(), prior: null, out _, created);
 
-        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (5L, 10L), (1L, 2L)));
+        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (4L, 8L), (2L, 4L)));
     }
 }

@@ -396,7 +396,7 @@ public sealed class JitterProbe : IProbe
         for (int index = 0; index < history.Count; index++)
         {
             (int received, int flushedAt) = history.ArrivalAt(index);
-            int changeTime = history.ChangeTimeAt(index);
+            int changeTime = (int)history.ChangeTimeAt(index);
 
             // The moment the drawn target lands on this entry's changetime. Only meaningful once the entry
             // has arrived, and only while nothing has flushed it — the two bounds `Bracket` itself applies.

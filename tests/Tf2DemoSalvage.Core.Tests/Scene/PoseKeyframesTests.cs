@@ -175,7 +175,8 @@ public sealed class PoseKeyframesTests
         // since the latches change nothing after it: 212 in 27. And the interpolation-list arrivals (B876 review 3), every
         // update a latch, kept from the last at or before the cut — 999 and 1000: 214 in 28; and the settle cursor each of the
         // three armed variables carries across the trim (item 5), one dictionary entry whose buckets are a 3-slot int array:
-        // 223 in 31. Untrimmed, each would be its 1,024-slot capacity.
-        created[typeof(int[])].ShouldBe((31L, 223L));
+        // 223 in 31. Untrimmed, each would be its 1,024-slot capacity. Less each history's changetimes, a float list since
+        // B876 session 5g (four lists of 10): 183 in 27.
+        created[typeof(int[])].ShouldBe((27L, 183L));
     }
 }

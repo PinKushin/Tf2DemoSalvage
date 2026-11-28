@@ -3703,8 +3703,8 @@ public sealed class ScenePropTrack
         // **The changetimes come from the history entries themselves**, which is the point of B382: no
         // side-table reconstructs when a value applied, because the entry that carries the value carries
         // its own changetime, exactly as `CInterpolatedVarEntry` does.
-        int fromTick = _simulation.ChangeTimeAt(pair.Older);
-        int toTick = _simulation.ChangeTimeAt(pair.Newer);
+        double fromTick = _simulation.ChangeTimeAt(pair.Older);
+        double toTick = _simulation.ChangeTimeAt(pair.Newer);
 
         // **A span of zero gives a fraction of zero and the walk CONTINUES, which is the engine's
         // shape.** `GetInterpolationInfo` guards the division with `if ( dt > 0.0001f )` and leaves
@@ -3730,8 +3730,8 @@ public sealed class ScenePropTrack
         if (Math.Abs(anglesTarget - target) > 1e-9d &&
             _simulation.Bracket(anglesTarget, (int)Math.Floor(tick)) is { } anglesPair)
         {
-            int anglesFrom = _simulation.ChangeTimeAt(anglesPair.Older);
-            int anglesTo = _simulation.ChangeTimeAt(anglesPair.Newer);
+            double anglesFrom = _simulation.ChangeTimeAt(anglesPair.Older);
+            double anglesTo = _simulation.ChangeTimeAt(anglesPair.Newer);
             float anglesFraction = anglesTo > anglesFrom
                 ? (float)Math.Clamp((anglesTarget - anglesFrom) / (anglesTo - anglesFrom), 0.0, 1.0)
                 : 0f;
@@ -4379,8 +4379,8 @@ public sealed class ScenePropTrack
             return (held, held, simulationHasPrevious ? held : null, fraction);
         }
 
-        int fromTick = _animation.ChangeTimeAt(pair.Older, anchor);
-        int toTick = _animation.ChangeTimeAt(pair.Newer, anchor);
+        double fromTick = _animation.ChangeTimeAt(pair.Older, anchor);
+        double toTick = _animation.ChangeTimeAt(pair.Newer, anchor);
 
         // **A span of zero gives a fraction of zero and the walk CONTINUES, exactly as on the simulation
         // clock.** `GetInterpolationInfo` guards its division with `if ( dt > 0.0001f )` and returns true
@@ -5532,8 +5532,8 @@ public sealed class ScenePropTrack
             return 0f;
         }
 
-        int from = history.ChangeTimeAt(held.Older);
-        int to = history.ChangeTimeAt(held.Newer);
+        double from = history.ChangeTimeAt(held.Older);
+        double to = history.ChangeTimeAt(held.Newer);
 
         return to > from ? (float)Math.Clamp((target - from) / (to - from), 0.0, 1.0) : 0f;
     }
@@ -5689,9 +5689,9 @@ public sealed class ScenePropTrack
         Span<float> oldest = stackalloc float[LayerComponents];
         bool hasOldest = Guarded(life, element, pair, floor, tick, schedule, setup, guardRunsNow: true, older, oldest, out bool looping);
 
-        int t0 = history.ChangeTimeAt(pair.Newer);
-        int t1 = history.ChangeTimeAt(pair.Older);
-        int t2 = hasOldest ? history.ChangeTimeAt(pair.Oldest) : t1;
+        double t0 = history.ChangeTimeAt(pair.Newer);
+        double t1 = history.ChangeTimeAt(pair.Older);
+        double t2 = hasOldest ? history.ChangeTimeAt(pair.Oldest) : t1;
         float fraction = Fraction(history, pair, target);
 
         // `m_bHermite` on `dt2 > 0.0001f` (`interpolatedvar.h:855-859`); the third sample respaced (`:1379-1405`).
@@ -5750,13 +5750,13 @@ public sealed class ScenePropTrack
 
         history.ValuesAt(pair.Older).CopyTo(older);
 
-        int t0 = history.ChangeTimeAt(pair.Newer);
-        int t1 = history.ChangeTimeAt(pair.Older);
+        double t0 = history.ChangeTimeAt(pair.Newer);
+        double t1 = history.ChangeTimeAt(pair.Older);
 
         // `pPrev2` exists when the engine's list holds an entry past `older` (`interpolatedvar.h:849-853`) — not past a
         // rise's prune (`:782-795`, B860 review 7).
         bool hasOldest = pair.Oldest != pair.Older && (floor is not { } held || t1 > held);
-        int t2 = t1;
+        double t2 = t1;
 
         if (hasOldest)
         {
@@ -5785,7 +5785,7 @@ public sealed class ScenePropTrack
             {
                 // `float num = 0; if ( fabs( t0 - t1 ) > 0.001f ) num = (t2 - t1) / (t0 - t1);` — on whole ticks the
                 // test is `t0 != t1`, which a bracket of two entries always passes; kept as the engine wrote it.
-                float num = t0 != t1 ? (float)(t2 - t1) / (t0 - t1) : 0f;
+                float num = Math.Abs(t0 - t1) > 0.001f ? (float)(t2 - t1) / (float)(t0 - t1) : 0f;
 
                 oldest[LayerSequence] = newer[LayerSequence];
                 oldest[LayerCycle] = looping
@@ -5841,7 +5841,7 @@ public sealed class ScenePropTrack
     private static bool PairGuarded(
         LayerLife life, int element, int olderIndex, int newerIndex, double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {
-        int older = life.History.ChangeTimeAt(olderIndex);
+        int older = (int)life.History.ChangeTimeAt(olderIndex);
 
         if (setup is { } seen)
         {
@@ -5919,7 +5919,7 @@ public sealed class ScenePropTrack
     {
         int? found = null;
         int last = (int)Math.Ceiling(before) - 1;
-        int ends = history.ChangeTimeAt(newer);
+        int ends = (int)history.ChangeTimeAt(newer);
 
         int frame = from;
 
@@ -5994,7 +5994,7 @@ public sealed class ScenePropTrack
                 continue;
             }
 
-            int older = history.ChangeTimeAt(pair.Older);
+            int older = (int)history.ChangeTimeAt(pair.Older);
             int sequence = (int)history.ValuesAt(pair.Newer)[LayerSequence];
             // The guard before this one in the same watcher stays readable as the next pair's third sample.
             int? before = null;
