@@ -896,7 +896,15 @@ public sealed class MomentPresenterTests
         /// <summary>The flags a skip's event at a tick found (B873 review 10, item 3); null answers none.</summary>
         public System.Func<double, int?>? HeardInSkip { get; init; }
 
-        public int? VisionHeardInSkip(double eventTick) => HeardInSkip?.Invoke(eventTick);
+        /// <summary>Where each skip that asked started (<c>from</c>), in order (B873 review 11, item 5).</summary>
+        public List<int?> HeardFrom { get; } = [];
+
+        public int? VisionHeardInSkip(SceneGameEvent fired, int? from)
+        {
+            HeardFrom.Add(from);
+
+            return HeardInSkip?.Invoke(fired.Tick);
+        }
 
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];

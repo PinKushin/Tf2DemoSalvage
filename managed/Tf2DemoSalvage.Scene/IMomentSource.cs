@@ -122,12 +122,16 @@ public interface IMomentSource
     public VisionFrame? VisionFrameAt(double frameRead, double tick) => null;
 
     /// <summary>
-    /// The local player's vision flags a game event found when a skip from the demo's start read it — a rewind's window,
-    /// or the first overlay of a demo opened part-way (B873 review 10, item 3); null for a source with no recording.
+    /// The local player's vision flags a game event found when a skip read it — a rewind's window, a far jump forward, or the
+    /// first overlay of a demo opened part-way (B873 review 10, item 3; review 11, item 5).
     /// </summary>
-    /// <param name="eventTick">The event's tick.</param>
-    /// <returns>`g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it, or null.</returns>
-    public int? VisionHeardInSkip(double eventTick) => null;
+    /// <param name="fired">The event.</param>
+    /// <param name="from">The tick a forward skip started from, or null for one from the demo's start.</param>
+    /// <returns>
+    /// `g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it; null when that render is the one
+    /// drawn before the skip (its first loop forward), or for a source with no recording.
+    /// </returns>
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from) => null;
 
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -321,10 +325,14 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     /// <remarks>The cvar as read now: the skip's renders ran with the watcher's console as it stands.</remarks>
-    public int? VisionHeardInSkip(double eventTick) =>
-        timeline.LocalVision.Computed
-            ? timeline.LocalVision.HeardInSkip(eventTick).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from)
+    {
+        ArgumentNullException.ThrowIfNull(fired);
+
+        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Tick, fired.Read, from) is { } heard
+            ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
             : null;
+    }
 
     private const string SpectatePyrovision = "tf_spectate_pyrovision";
 

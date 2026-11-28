@@ -24,7 +24,7 @@ public sealed record SoundSkip(int? From, int To, IReadOnlyList<SkipFrame> Frame
 public static class DemoSkip
 {
     /// <summary>The packets one read loop takes while skipping.</summary>
-    public const int PacketsPerFrame = 99;
+    public const int PacketsPerFrame = LocalVisionHistory.SkipBatchCommands;
 
     /// <summary>The most demo seconds a frame can carry: `Host_FilterTime` (engine.dll FUN_18019ffe0) caps a demo frame at 0.1 s.</summary>
     private const double LongestFrameSeconds = 0.1;
@@ -43,21 +43,27 @@ public static class DemoSkip
             : 1;
 
     /// <summary>The last tick of each batch a skip reads and renders before the frame that reaches its target.</summary>
-    /// <param name="first">The first tick the skip reads.</param>
+    /// <param name="reads">The recording's `Packet` and `Signon` commands: the one grid (<see cref="LocalVisionHistory.LoopEndAfter"/>).</param>
+    /// <param name="from">The tick a forward skip starts from, or null for one from the file's start.</param>
     /// <param name="to">The tick it skips to.</param>
     /// <returns>Each frame's last tick, ascending, every one before <paramref name="to"/>.</returns>
     /// <remarks>
-    /// `CDemoPlayer::ReadPacket` (engine.dll FUN_180072ee0) counts its calls while skipping and returns null at the
+    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) counts its calls while skipping and returns null at the
     /// 100th, ending the read loop; `_Host_RunFrame` (FUN_1801a4570) then renders. The batch that reaches the target is
-    /// the frame the skip lands on — the viewer's own landing frame, whose sounds play — so it is not listed.
-    /// *Interpolated, twice:* one packet per tick, and one read loop per frame — the engine runs one per tick the host
-    /// frame built up, so a frame slower than a tick reads 198 or more.
+    /// the frame the skip lands on — the viewer's own landing frame, whose sounds play — so it is not listed. Counted in
+    /// commands, the signon among them from the file's start, never in ticks (B873 review 11, item 5).
+    /// *Interpolated:* one read loop per frame — the engine runs one per tick the host frame built up, so a frame slower than
+    /// a tick reads 198 or more; the watcher's frame time is not in the file (a named D259 exception).
     /// </remarks>
-    public static IReadOnlyList<int> Frames(int first, int to)
+    public static IReadOnlyList<int> Frames(LocalVisionHistory reads, int? from, int to)
     {
+        ArgumentNullException.ThrowIfNull(reads);
+
         List<int> frames = [];
 
-        for (int through = first + PacketsPerFrame - 1; through < to; through += PacketsPerFrame)
+        for (int read = from is { } position ? reads.ReadsThrough(position) : 0;
+            reads.LoopEndAfter(read) is { } through && through < to;
+            read += PacketsPerFrame)
         {
             frames.Add(through);
         }

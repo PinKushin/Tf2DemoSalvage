@@ -33,6 +33,27 @@ public sealed class HudEventFeedTests
         crossed.Select(fired => fired.Tick).ShouldBe([200, 300]);
     }
 
+    /// <remarks>
+    /// **A far jump forward skips on from where it was** (B873 review 11, item 5; `SkipToTick` reloads only for a target
+    /// behind): its reset says where the skip started, so the replayed window's loops count from there. A jump back, the
+    /// first frame and a played frame say none. Red with every reset from the file's start (null).
+    /// </remarks>
+    [Test]
+    public void Advance_AFarJumpForward_ResetsFromWhereItWas()
+    {
+        HudEventFeed feed = new();
+
+        feed.Advance(Events, Interval, 100);
+        int? first = feed.ResetFrom;
+        feed.Advance(Events, Interval, 150);
+        int? played = feed.ResetFrom;
+        feed.Advance(Events, Interval, 2000);
+        int? forward = feed.ResetFrom;
+        feed.Advance(Events, Interval, 1000);
+
+        (first, played, forward, feed.ResetFrom).ShouldBe(((int?)null, (int?)null, (int?)150, (int?)null));
+    }
+
     [Test]
     public void Advance_ASeekBackward_ResetsAndReplaysTheWindow()
     {

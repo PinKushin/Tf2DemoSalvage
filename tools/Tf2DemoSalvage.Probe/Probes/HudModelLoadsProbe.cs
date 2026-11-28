@@ -148,11 +148,12 @@ public sealed class HudModelLoadsProbe : IProbe
         HudEventFeed feed = new();
         string map = Path.GetFileNameWithoutExtension(arguments[0]);
 
-        // The flags production resolves with, carried from the source's own per-frame call (B873 review 10, item 9): each
-        // frame reads on from the one before, and its events find the frame before's computation.
-        TimelineMoments moments = new(timeline);
-        VisionFrame? held = null;
-        double? lastTick = null;
+        // The flags production resolves with, carried from production's own presenter (B873 review 11, item 10; B243): each
+        // frame is shown as the viewer shows it, and its events take the presenter's `VisionHeld`, never one rebuilt here.
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(timeline),
+        };
         int frames = 0;
         int local = 0;
         int withClass = 0;
@@ -168,10 +169,8 @@ public sealed class HudModelLoadsProbe : IProbe
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            VisionFrame? drawn = moments.VisionFrameAt(lastTick ?? double.NegativeInfinity, tick);
-            hud.Frame(state, HudEventFeed.ResolveFrame(timeline, crossed, map, reset, moments, held), reset, messages);
-            held = drawn;
-            lastTick = tick;
+            presenter.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+            hud.Frame(state, HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, presenter.Source, presenter.VisionHeld), reset, messages);
             frames++;
             local += state.HasLocalPlayer ? 1 : 0;
             if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and var playerClass })

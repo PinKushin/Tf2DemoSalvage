@@ -169,6 +169,48 @@ internal static class SyntheticEffects
         params Effect[] effects) =>
         DemoWithLightStyles(entities, effectNames, particleNames, [], changes, effects);
 
+    /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <returns>The padded demo's bytes.</returns>
+    /// <remarks>
+    /// **A skip's read loops are counted in commands, not ticks** (B873 review 11, item 5): a demo of a handful of packets
+    /// skips to any target in one loop, as the engine's would. A recording has a packet every tick, so a skip's frames
+    /// fall every 99 ticks only when the fixture has one too.
+    /// </remarks>
+    public static byte[] WithAPacketEveryTick(byte[] demo)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int last = read.Where(command => command.Type == DemoCommandType.Packet).Max(command => command.Tick);
+        HashSet<int> written = [.. read.Where(command => command.Type == DemoCommandType.Packet).Select(command => command.Tick)];
+        List<DemoCommand> padded = [];
+        int next = read.First(command => command.Type == DemoCommandType.Packet).Tick + 1;
+
+        foreach (DemoCommand command in read)
+        {
+            for (; command.Type == DemoCommandType.Packet && next < command.Tick; next++)
+            {
+                if (!written.Contains(next))
+                {
+                    padded.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, next));
+                }
+            }
+
+            padded.Add(command);
+        }
+
+        for (; next <= last; next++)
+        {
+            if (!written.Contains(next))
+            {
+                padded.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, next));
+            }
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. padded]);
+    }
+
     /// <summary>The same, with a `lightstyles` table at signon: each style's pattern, by index.</summary>
     /// <param name="entities">Each entity's slot, class and properties.</param>
     /// <param name="effectNames">The `EffectDispatch` string table, by index.</param>

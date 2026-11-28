@@ -34,12 +34,12 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </remarks>
 public sealed class FramePresenterHudTests
 {
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
         [],
-        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal))));
+        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
 
     /// <summary>A frame presenter with a window attached that records everything the HUD asks it.</summary>
     private sealed class Window
@@ -490,7 +490,7 @@ public sealed class FramePresenterHudTests
         window.Asked.Clear();
         window.Seek(500d);
 
-        window.Asked.ShouldBe(DemoSkip.Frames(Timeline.FirstTick, 500), "each skip frame asks the window about its own last tick");
+        window.Asked.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500), "each skip frame asks the window about its own last tick");
         window.Audio.Count("(no HUD yet)").ShouldBe(0);
     }
 
@@ -558,7 +558,7 @@ public sealed class FramePresenterHudTests
     /// **A skip batch's events find the flags the batch before computed** (`SkipHudFrame`; B873 review 9, items 2 and 7): a
     /// skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31), and a batch's events fire as its packets
     /// are read, before its render. The kill is in the second batch (`FirstTick + 150`); the first batch, drawn at
-    /// `FirstTick + 98`, computes <paramref name="firstBatch"/>, every later frame <paramref name="later"/>. Red with
+    /// the 99th command, computes <paramref name="firstBatch"/>, every later frame <paramref name="later"/>. Red with
     /// `VisionHeld` passed (the frame before the seek, which computed nothing) or 0.
     /// </summary>
     /// <param name="firstBatch">The flags the first batch computes.</param>
@@ -569,7 +569,7 @@ public sealed class FramePresenterHudTests
     {
         DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
         Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
         window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? firstBatch : later };
         List<(string, int)> heard = [];
 
@@ -593,7 +593,7 @@ public sealed class FramePresenterHudTests
     {
         DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
         Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
         window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? VisionModels.PyroFlag : 0 };
         window.Frames.SkipsAcrossFrames = true;
         List<(string, int)> heard = [];
@@ -617,7 +617,7 @@ public sealed class FramePresenterHudTests
     {
         DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
         Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
         window.Frames.SkipsAcrossFrames = true;
@@ -643,7 +643,7 @@ public sealed class FramePresenterHudTests
     {
         DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
         Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
         int target = timeline.FirstTick + 400;
 
         // The receiving computation of anything past the first batch is Pyro; the computation after it, 0.
@@ -716,6 +716,25 @@ public sealed class FramePresenterHudTests
         (reads[0], reads[1], reads[^1], window.Moments.ShowsSkipFrames).ShouldBe((double.NegativeInfinity, target - FramePresenter.RewindPreRollTicks, target - 1d, false));
     }
 
+    /// <summary>
+    /// **A reset window's events are asked with where their skip started, and a forward skip's first loop takes the frame
+    /// before** (B873 review 11, item 5): the source answers null for an event whose render before is the one drawn before
+    /// the jump, and the frame's held flags stand for it. Red with the start dropped (null asked) or the fallback 0.
+    /// </summary>
+    /// <param name="heard">What the source answers for the event.</param>
+    /// <param name="expected">The flags the event carries.</param>
+    [TestCase(4, 4)]
+    [TestCase(null, 2)]
+    public void ResolveFrame_AResetWindow_AsksWithItsSkipsStartAndFallsBackToTheFrameBefore(int? heard, int expected)
+    {
+        MomentPresenterTests.StubSource source = new() { Recorder = null, HeardInSkip = _ => heard };
+        SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>());
+
+        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, 150, source, new VisionFrame(2, 2, new ConVarPlayback()));
+
+        (source.HeardFrom.Single(), events.Single().LocalVisionFlags).ShouldBe(((int?)150, expected));
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
@@ -748,7 +767,7 @@ public sealed class FramePresenterHudTests
             commands.Add(command);
         }
 
-        return DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]));
+        return DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));
     }
 
     [Test]

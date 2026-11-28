@@ -72,6 +72,9 @@ public sealed class HudEventFeed
         bool reset = _lastTick is not { } last || tick < last || tick - last > windowTicks;
         int from = reset ? tick - windowTicks : _lastTick!.Value;
 
+        // A far jump forward skips on from where it was, without a reload; anything else from the file's start (review 11, item 5).
+        ResetFrom = reset && _lastTick is { } position && tick >= position ? position : null;
+
         _lastTick = tick;
 
         List<SceneGameEvent> crossed = Crossed(events, static fired => fired.Tick, ref _eventsOrderOf, ref _eventsInOrder, from, tick, out int eventsExamined);
@@ -81,6 +84,12 @@ public sealed class HudEventFeed
 
         return (reset, crossed, arrived);
     }
+
+    /// <summary>
+    /// Where the skip behind the last reset started: the tick the feed had reached, for a jump forward past its window; null
+    /// for a jump back, the first frame, or no reset — a skip from the file's start (`SkipToTick`, engine.dll `0x180074e10`).
+    /// </summary>
+    public int? ResetFrom { get; private set; }
 
     /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
     public int Examined { get; private set; }
@@ -136,10 +145,10 @@ public sealed class HudEventFeed
     /// <param name="timeline">The recording.</param>
     /// <param name="events">The events crossed.</param>
     /// <param name="mapName">The map's name.</param>
-    /// <param name="localVisionFlags">`GetLocalPlayerVisionFilterFlags()` as each event's tick found it.</param>
+    /// <param name="localVisionFlags">`GetLocalPlayerVisionFilterFlags()` as each event found it.</param>
     /// <returns>The events the HUD listens for.</returns>
     public static IReadOnlyList<HudGameEvent> Resolve(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<int, int> localVisionFlags)
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<SceneGameEvent, int> localVisionFlags)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
@@ -158,7 +167,7 @@ public sealed class HudEventFeed
             IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
 
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired.Tick)));
+                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired)));
         }
 
         return resolved;
@@ -172,19 +181,21 @@ public sealed class HudEventFeed
     /// <param name="events">The events the feed crossed this frame.</param>
     /// <param name="mapName">The map's name.</param>
     /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
+    /// <param name="from">Where that skip started (<see cref="ResetFrom"/>): null from the file's start.</param>
     /// <param name="source">The moment source, or null.</param>
     /// <param name="held">The flags the frame before this one computed, or null with none.</param>
     /// <returns>The events the HUD listens for.</returns>
     /// <remarks>
     /// The events of a played frame's packets fire as they are read, before this frame's computation
     /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
-    /// or the first overlay of a demo opened part-way — is read by a skip from the file's start, each event finding the
-    /// render before its own read loop (review 10, item 3).
+    /// a far jump forward's, or the first overlay of a demo opened part-way — is read by a skip, each event finding the
+    /// render before its own read loop (review 10, item 3); a forward skip's first loop finds the frame before it (review 11,
+    /// item 5).
     /// </remarks>
     public static IReadOnlyList<HudGameEvent> ResolveFrame(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, int? from, IMomentSource? source, VisionFrame? held) =>
         reset
-            ? Resolve(timeline, events, mapName, tick => source?.VisionHeardInSkip(tick) ?? 0)
+            ? Resolve(timeline, events, mapName, fired => source?.VisionHeardInSkip(fired, from) ?? held?.Vision ?? 0)
             : Resolve(timeline, events, mapName, held?.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>

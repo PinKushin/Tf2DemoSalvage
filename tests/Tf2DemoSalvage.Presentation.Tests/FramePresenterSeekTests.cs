@@ -83,12 +83,12 @@ public sealed class FramePresenterSeekTests
         during.ShouldAllBe(static count => count == 0);
     }
 
-    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.Demo(
+    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
         [],
         [],
         [],
-        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal))));
+        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
 
     /// <summary>A frame presenter with its parts in reach, and everything a seek calls back recorded.</summary>
     private sealed class Seeking
@@ -252,12 +252,12 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d);
         seek.Step();
 
-        seek.Demo = DemoTimeline.Build(SyntheticEffects.Demo(
+        seek.Demo = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [],
             [],
             [],
-            new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal))));
+            new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
         seek.HudFrames.Clear();
         seek.Show(300d);
 
@@ -269,7 +269,7 @@ public sealed class FramePresenterSeekTests
         }
 
         seek.Shown[^1].ShouldBe(300d, "the moment asked of the new demo is shown");
-        seek.HudFrames[0].ShouldBe(seek.Demo.FirstTick + DemoSkip.PacketsPerFrame - 1, "from the new demo's start");
+        seek.HudFrames[0].ShouldBe(DemoSkip.Frames(seek.Demo.LocalVision, null, 300)[0], "from the new demo's start");
         seek.Audio.Count("skip: to 500").ShouldBe(0, "the old walk hands nothing to the deck");
         seek.Render.Count(FramePresenter.SkipLandedLine + " 500").ShouldBe(0);
         seek.Render.Count(FramePresenter.SkipLandedLine + " 300").ShouldBe(1);
@@ -314,7 +314,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
         seek.Landed(700);
 
-        int frames = DemoSkip.Frames(Timeline.FirstTick, 700).Count;
+        int frames = DemoSkip.Frames(Timeline.LocalVision, null, 700).Count;
 
         seek.HudFrames.Count.ShouldBe(frames, "the control: the read went on through both");
         seek.Audio.Count($"skip: to 700 from the start in {frames} frames made {frames} HUD").ShouldBe(1);
@@ -345,7 +345,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
         seek.Landed(reached - 150);
 
-        int second = DemoSkip.Frames(Timeline.FirstTick, reached - 150).Count;
+        int second = DemoSkip.Frames(Timeline.LocalVision, null, reached - 150).Count;
 
         seek.Audio.Count($"wave deck: a skip to tick {reached} from the start over 3 frames dealt 3 script sounds").ShouldBe(1);
         seek.Audio.Count($"wave deck: a skip to tick {reached - 150} from the start over {second + 1} frames dealt {second} script sounds").ShouldBe(1);
@@ -386,7 +386,7 @@ public sealed class FramePresenterSeekTests
 
         int reached = seek.HudFrames[^1];
 
-        reached.ShouldBe(Timeline.FirstTick + DemoSkip.PacketsPerFrame - 1, "the control: 120 was behind what it had read, so it reloaded");
+        reached.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500)[0], "the control: 120 was behind what it had read, so it reloaded");
 
         // Ahead of what the reload has read, though behind the first target: only the target moves.
         seek.Show(650d);
@@ -587,7 +587,8 @@ public sealed class FramePresenterSeekTests
         perFrame.ShouldAllBe(batches => batches <= 1, "99 packets a frame");
         seek.HudFrames.Count.ShouldBeGreaterThan(2, "the control: it read batches");
 
-        int last = Timeline.FirstTick - 1;
+        // One packet a tick from the signon's tick 0, which the first loop counts (B873 review 11, item 5).
+        int last = -1;
 
         foreach (int through in seek.HudFrames)
         {
@@ -629,7 +630,7 @@ public sealed class FramePresenterSeekTests
 
         seek.Show(250d);
         seek.Frames.StepSkip(HostFrame(0f));
-        seek.HudFrames[^1].ShouldBe(Timeline.FirstTick + DemoSkip.PacketsPerFrame - 1, "a target behind reads from the start, as `SkipToTick` reloads");
+        seek.HudFrames[^1].ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500)[0], "a target behind reads from the start, as `SkipToTick` reloads");
 
         seek.Frames.FinishSkip();
         seek.Shown[^1].ShouldBe(250d);
@@ -1066,7 +1067,7 @@ public sealed class FramePresenterSeekTests
     public void ShowMomentOver_TheFirstSeek_RunsAHudFrameAndAShowEveryNinetyNinePacketsFromTheDemosStartThenShowsTheMoment()
     {
         Seeking seek = new();
-        IReadOnlyList<int> frames = DemoSkip.Frames(Timeline.FirstTick, 500);
+        IReadOnlyList<int> frames = DemoSkip.Frames(Timeline.LocalVision, null, 500);
 
         frames.Count.ShouldBeGreaterThan(2, "the control: five hundred ticks is several frames of ninety-nine packets");
 
@@ -1145,7 +1146,7 @@ public sealed class FramePresenterSeekTests
         seek.HudFrames.Clear();
         seek.Show(600d);
 
-        seek.HudFrames.ShouldBe(DemoSkip.Frames(101, 600));
+        seek.HudFrames.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, 100, 600));
         seek.Audio.Count("skip: to 600 from 100 in ").ShouldBe(1);
     }
 
@@ -1158,7 +1159,7 @@ public sealed class FramePresenterSeekTests
         seek.HudFrames.Clear();
         seek.Show(300d);
 
-        seek.HudFrames.ShouldBe(DemoSkip.Frames(Timeline.FirstTick, 300), "a skip back reloads the demo and reads from its start");
+        seek.HudFrames.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 300), "a skip back reloads the demo and reads from its start");
         seek.Audio.Count("skip: to 300 from the start in ").ShouldBe(1);
     }
 
@@ -1170,7 +1171,7 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d, hud: false);
 
         seek.HudFrames.ShouldBeEmpty();
-        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.FirstTick, 500).Count + 1);
+        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500).Count + 1);
         seek.Audio.Count("(no HUD yet)").ShouldBe(1);
     }
 

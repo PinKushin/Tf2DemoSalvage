@@ -4428,7 +4428,7 @@ public sealed class DemoTimeline
                     // names while handling the event and a slot can hold someone else later.
                     case GameEventMessage { Name: { } eventName } gameEvent:
                         rosterAtEvent ??= new Dictionary<int, PlayerInfo>(bySlot);
-                        SceneGameEvent heard = new(command.Tick, eventName, gameEvent.Values, rosterAtEvent);
+                        SceneGameEvent heard = new(command.Tick, eventName, gameEvent.Values, rosterAtEvent) { Read = weaponModels.Vision.Reads };
 
                         gameEvents.Add(heard);
 

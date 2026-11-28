@@ -151,7 +151,7 @@ public sealed class VisionFrameTests
     /// infinity, or a slow frame) computes once before both `OnDataChanged`s (review 8, item 2), so the goggles 10's
     /// registered are not yet in it: 0, not 11's settled Pyro — the build always notes the packet after (here 11, settled).
     /// **Negative infinity reads on from the read loop before its tick's** (review 10, item 3): with no grid noted, as here,
-    /// that is every record from the first — a skip's first loop (<see cref="At_AJumpWithAGrid_ReadsOnFromTheLoopBefore"/>
+    /// that is every record from the first — a skip's first loop (<see cref="HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop"/>
     /// has a grid).
     /// </summary>
     /// <param name="frameRead">The tick the frame had read through.</param>
@@ -176,7 +176,7 @@ public sealed class VisionFrameTests
 
     /// <summary>
     /// **The engine's skip grid** (B873 review 10, item 3; `CDemoPlayer::ReadPacket` NULL at its 100th call, engine.dll
-    /// `0x180072ee0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. A signon at 0 and
+    /// `0x1800741e0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. A signon at 0 and
     /// packets at 1-150: the first loop ends at the 99th command, packet 98, and the second does not end before 150. Red
     /// with the signon not counted (99), with 100 a loop (99), or with the builder not noting reads (negative infinity).
     /// </summary>
@@ -212,7 +212,76 @@ public sealed class VisionFrameTests
     {
         LocalVisionHistory history = WithLoopsEndingAt10And11();
 
-        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(eventTick).Vision).ShouldBe((VisionModels.PyroFlag, expected));
+        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip((int)eventTick, 0, null)?.Vision).ShouldBe((VisionModels.PyroFlag, expected));
+    }
+
+    /// <summary>
+    /// **A forward skip counts its loops from its position** (B873 review 11, item 5): `demo_gototick` forward does not
+    /// reload, and `ReadPacket`'s counter starts at 0 there. One command a tick at 1-150, Pyro settled from 60. From 50, an
+    /// event at 100 is in the skip's first loop (commands 51-149), whose render before is the frame drawn before the jump:
+    /// null, for the caller to take. From the file's start it is in the second loop, after the render of 99: Pyro.
+    /// </summary>
+    [Test]
+    public void HeardInSkip_AForwardSkip_CountsItsLoopsFromItsPosition()
+    {
+        LocalVisionHistory history = new();
+
+        for (int tick = 1; tick <= 150; tick++)
+        {
+            history.NoteRead(tick);
+        }
+
+        history.Note(60, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+
+        (history.HeardInSkip(100, 0, 50)?.Vision, history.HeardInSkip(100, 0, null)?.Vision, history.HeardInSkip(150, 0, 50)?.Vision)
+            .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag));
+    }
+
+    /// <summary>
+    /// **A loop boundary inside one tick is settled by the command's ordinal** (B873 review 11, item 6). 98 commands at 5,
+    /// two at 10 (the 99th and 100th), one at 11; packet 10 settled Pyro. The 99th is in the first loop (before any render:
+    /// 0), the 100th in the second, after the render drawing 10 (Pyro); a jump drawing 10 or 11 read on from a loop that
+    /// ended AT 10. Red with events keyed by tick alone (both 0).
+    /// </summary>
+    [Test]
+    public void HeardInSkip_TheNinetyNinthAndHundredthAtOneTick_FallInTwoLoops()
+    {
+        LocalVisionHistory history = new();
+
+        for (int read = 0; read < 98; read++)
+        {
+            history.NoteRead(5);
+        }
+
+        history.NoteRead(10);
+        history.NoteRead(10);
+        history.NoteRead(11);
+        history.Note(10, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+
+        (history.HeardInSkip(10, 99, null)?.Vision, history.HeardInSkip(10, 100, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
+            .ShouldBe(((int?)0, (int?)VisionModels.PyroFlag, 10d, 10d));
+    }
+
+    /// <summary>
+    /// **A hundred commands or more at one tick span loops that all end at it** (B873 review 11, item 6). 250 commands at 7,
+    /// packet 7 registering goggles (receiving 0, after Pyro). The 50th is heard before any render (0); the 150th after the
+    /// render of the first loop, which read from the start (receiving, 0); the 220th after the second's, which read on from
+    /// a loop that ended at 7 — every record at 7 read, so the record after (Pyro).
+    /// </summary>
+    [Test]
+    public void HeardInSkip_TwoHundredFiftyCommandsAtOneTick_TakeEachLoopsRender()
+    {
+        LocalVisionHistory history = new();
+
+        for (int read = 0; read < 250; read++)
+        {
+            history.NoteRead(7);
+        }
+
+        history.Note(7, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
+
+        (history.HeardInSkip(7, 50, null)?.Vision, history.HeardInSkip(7, 150, null)?.Vision, history.HeardInSkip(7, 220, null)?.Vision, history.SkipReadBefore(7))
+            .ShouldBe(((int?)0, (int?)0, (int?)VisionModels.PyroFlag, 7d));
     }
 
     private static LocalVisionHistory WithLoopsEndingAt10And11()
