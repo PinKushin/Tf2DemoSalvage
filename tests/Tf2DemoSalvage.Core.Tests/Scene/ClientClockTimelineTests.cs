@@ -112,6 +112,38 @@ public sealed class ClientClockTimelineTests
         DrawnX(timeline, 120).ShouldBe(20f - delay, 0.001f);
     }
 
+    /// <summary>
+    /// **A server pause holds the client tick, so every frame of it draws what its first drew** (B880 review 12c, item 2;
+    /// written, D38, where `ServerPauseCorpusTests` needed an lcor demo). `CL_ReadPackets` (engine.dll x64 PE stamp
+    /// <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()`, before it reads the
+    /// frame's packets; the demo's tick runs on. Shaped as SourceTV wrote the gullywash pause: a packet every tick to demo
+    /// 20 (server 1,000 + tick, X = tick), `svc_SetPause` true in the packet at 20, nothing until demo 60, whose packet
+    /// (server 1,021, X 21) unpauses, then a packet every tick again.
+    /// Hand-computed: stamps are server ticks at the first offset −1,000, so X = stamp. Frames 21–60 are held, lag
+    /// t − 20; the packet at 60 is offset −961 against the held −1,000 + 40, 1 off, no slam. So frames 21, 40 and 60 all
+    /// aim at 20 − delay; at 70 the lag stays 40 and the frame aims at 30 − delay. Unmodelled, the frame at 40 aims at
+    /// 40 − delay, past the newest entry, and draws 20; the packet at 60 slams to lag 39 and 70 aims at 31 − delay.
+    /// </summary>
+    [Test]
+    public void At_EveryFrameOfAServerPause_DrawsWhatItsFirstFrameDrew()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
+            0.015f,
+            [
+                .. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (float)tick, (bool?)null)),
+                (20, 1020, 20f, true),
+                (60, 1021, 21f, false),
+                .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, tick - 39f, (bool?)null)),
+            ]));
+        ScenePropTrack player = timeline.PlayerTracks.Single();
+        int delay = timeline.Interpolation.TicksAt(40);
+
+        (player.Clock.LagAt(20), player.Clock.LagAt(21), player.Clock.LagAt(60), player.Clock.LagAt(70)).ShouldBe((0, 1, 40, 40));
+        new[] { player.At(21d)!.Value.X, player.At(40d)!.Value.X, player.At(60d)!.Value.X }
+            .ShouldBe([20f - delay, 20f - delay, 20f - delay], 0.001f);
+        player.At(70d)!.Value.X.ShouldBe(30f - delay, 0.001f);
+    }
+
     private static float DrawnX(DemoTimeline timeline, double tick)
     {
         List<SceneProp> drawn = [];

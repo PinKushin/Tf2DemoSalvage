@@ -2964,7 +2964,8 @@ internal static class SyntheticPlayer
         DemoSchema schema,
         float intervalPerTick,
         List<(int Tick, IReadOnlyDictionary<string, PropertyValue> Values)> snapshots,
-        bool teamOnEnter = true)
+        bool teamOnEnter = true,
+        IReadOnlyList<INetMessage[]>? preludes = null)
     {
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -3006,18 +3007,54 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
-                    BaselineIndex: false,
-                    UpdatedEntries: 1,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body)));
+                [
+                    .. preludes?[index] ?? [],
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64,
+                        IsDelta: index > 0,
+                        DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
+                        BaselineIndex: false,
+                        UpdatedEntries: 1,
+                        LengthBits: bits,
+                        UpdateBaseline: false,
+                        Body: body),
+                ]));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>
+    /// One player moving along X, each packet carrying its server's <c>net_Tick</c> and, where given, a
+    /// <c>svc_SetPause</c> (B880 review 12c, item 2): a server pause written as SourceTV writes one.
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Demo tick, the server's tick, the player's X, and the pause message's <c>m_bPaused</c>, or
+    /// null for none.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    public static byte[] DemoOfAServerPause(
+        float intervalPerTick, params (int Tick, int ServerTick, float X, bool? Paused)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        return DemoOfSnapshots(
+            Schema(),
+            intervalPerTick,
+            [
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
+                        ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                    })),
+            ],
+            preludes:
+            [
+                .. snapshots.Select(snapshot => snapshot.Paused is { } paused
+                    ? new INetMessage[] { new NetTickMessage(snapshot.ServerTick, 0, 0), new SetPauseMessage(paused) }
+                    : [new NetTickMessage(snapshot.ServerTick, 0, 0)]),
+            ]);
     }
 
     /// <summary>Several players moving across several snapshots, each with a life state.</summary>
