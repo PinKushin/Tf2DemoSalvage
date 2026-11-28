@@ -48300,8 +48300,16 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   keeps each surviving watcher and its history and re-adds it armed (`AddVar`, `c_baseentity.cpp:6404`); an added element
   starts with no history, armed. *Tested* (`LayerLatchConformanceTests`, an element added and one removed mid-echo: the
   survivor's echo 0.4, 0.8, 0.45, 0.75 runs on). Sabotaged (a resize restarts every element): both redden.
-- **Open, in order**: the player latch; the `C_DynamicProp` exemption; the real-demo assertion for the overlay and
-  controller latches; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
+- **A player's pose parameters, done (`318495fb8`).** The anim state writes after the interpolation and before the latch;
+  read again in full (`tf_playeranimstate.cpp:325-515`), only a control stun outside a taunt and a kart, death, or
+  NODRAW leave `move_x`, `move_y`, `body_pitch`, `body_yaw` to echo — a taunt writes the movement through
+  `Taunt_ComputePoseParam_*` (unconditionally, `:821-860`), so 5i's "move yaw echoes when taunting" was wrong.
+  `ScenePlayer.AnimStateWritesPose` (Core) is the branch; `EntityModelSet.LatchPlayerPose` the latch. *Tested*
+  (`PoseLatchConformanceTests`, stunned: 0.8, 0.2, 0.716796875, 0.29140625; `AnimStatePoseWritesConformanceTests`, six
+  states). Sabotaged: always writing; the taunt dropped. Not modelled: the weapon's `m_PlayerPoseParams`, `m_bDying`, a
+  custom model without class animations. No real-demo assertion yet: it needs a control stun on a chosen demo.
+- **Open, in order**: the `C_DynamicProp` exemption; the real-demo assertion for the overlay and controller latches
+  and for a stunned player's pose; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

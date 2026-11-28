@@ -178,8 +178,8 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// **Who latches** (`c_baseanimating.cpp:5134-5146`): an entity with `m_bClientSideAnimation` and a sequence other than −1,
     /// except a `C_DynamicProp` whose sequence has no cycle rate (`c_props.cpp:104-117`: its list flags are 0, so
-    /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and are not
-    /// latched here. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
+    /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and take
+    /// <see cref="LatchPlayerPose"/>. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
     /// and an armed variable's interpolation then overwrites it before the latch reads it (<see cref="FrameLatchedArray"/>).
     /// A seek (backwards, or more than <see cref="LongestCycleStep"/>) or a first frame starts from the wire's value.
     /// </remarks>
