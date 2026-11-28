@@ -263,6 +263,21 @@ public sealed class MomentPresenter
     /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>
     public bool ShowsSkipFrames { get; set; }
 
+    /// <summary>While true, the shows pose a rewind's pre-roll (D246): no render, so no vision flags computed (B873 review 12, item 7).</summary>
+    /// <remarks>
+    /// The engine's way back reloads and skips from the file's first command (`SkipToTick` `0x180074e10`); this viewer's
+    /// pre-roll is its own posing and draws nothing, so the loading plaque's state stands until the landing, which
+    /// <see cref="Jump"/> makes the last read loop on the file-start grid.
+    /// </remarks>
+    public bool PreRolls { get; set; }
+
+    /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
+    public void Jump()
+    {
+        _framedAt = null;
+        _hostFrameRead = null;
+    }
+
     /// <summary>
     /// Opens or closes one host frame (`_Host_RunFrame`): every show between the two is that frame's — its skip batches, its
     /// landing, a reprojection after the camera moved — with one <c>FRAME_START</c> and one `OnRenderStart` (B873 review 10,
@@ -470,7 +485,7 @@ public sealed class MomentPresenter
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
-            Vision = DrawnVision(source, tick),
+            Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

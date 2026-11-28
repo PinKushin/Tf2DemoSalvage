@@ -653,6 +653,7 @@ public sealed partial class FramePresenter
         _models.SimulatesOnly = true;
         _models.WalksEvents = true;
         _models.Paused = false;
+        _moments.PreRolls = true;
 
         try
         {
@@ -677,6 +678,7 @@ public sealed partial class FramePresenter
             _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
             _models.WalksEvents = false;
             _models.Paused = paused;
+            _moments.PreRolls = false;
             rebuild.PosingTicks += Stopwatch.GetTimestamp() - began;
 
             // A batch that failed leaves no rewind behind holding the corpses and the event walk; last, so nothing above undoes it.
@@ -708,6 +710,10 @@ public sealed partial class FramePresenter
                 $"{RewindRebuiltLine} {rebuild.Target - Math.Min(rebuild.First, rebuild.Target)} ticks before {rebuild.Target} in {rebuild.PosingTicks * 1000d / Stopwatch.Frequency:0.0} ms over {rebuild.Frames} frames"));
 
         ReplayModelDecals(rebuild.Target);
+
+        // The landing is the last read loop of a skip from the file's start (`SkipToTick` `0x180074e10`): a jump,
+        // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7).
+        _moments.Jump();
 
         try
         {

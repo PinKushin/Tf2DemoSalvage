@@ -694,13 +694,16 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A paused rewind's pre-roll reads on as a skip's frames do** (B873 review 11, item 8): the engine's way back is a reload
-    /// and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while skipping). Paused at 400, a rewind
-    /// to 300 poses 167-299 and lands: the first pre-roll frame is a jump (negative infinity), each later one reads through
-    /// the tick before, and the landing through 299 — where paused frames read their own tick (`At(t, t)`).
+    /// **A paused rewind renders once, at its landing, as a jump from the file's start** (B873 review 12, item 7): the
+    /// engine's way back is a reload and a skip from the file's first command (`SkipToTick` `0x180074e10`), whose frames are
+    /// not paused (`CDemoPlayer::IsPlaybackPaused` false while skipping), so the landing is the last read loop on the
+    /// file-start grid — `At(target, −∞)`. The pre-roll (167-299) is this viewer's own posing (D246) and draws nothing, so
+    /// it renders nothing either: the loading plaque's state stands until the landing. Paused at 400, a rewind to 300 asks
+    /// the vision flags once, with negative infinity. Before: the first pre-roll frame jumped, each later one read through
+    /// the tick before, and the landing read through 299.
     /// </summary>
     [Test]
-    public void ShowMoment_APausedRewind_ReadsItsPreRollAndLandingOnFromTheLast()
+    public void ShowMoment_APausedRewind_RendersOnceAtItsLandingAsAJump()
     {
         Window window = new();
         int target = Timeline.FirstTick + 300;
@@ -713,7 +716,9 @@ public sealed class FramePresenterHudTests
         window.Seek(target, showsMoments: true, playing: false);
         List<double> reads = [.. source.VisionReads.Skip(before)];
 
-        (reads[0], reads[1], reads[^1], window.Moments.ShowsSkipFrames).ShouldBe((double.NegativeInfinity, target - FramePresenter.RewindPreRollTicks, target - 1d, false));
+        window.ShouldSatisfyAllConditions(
+            () => reads.ShouldBe([double.NegativeInfinity]),
+            () => window.Moments.ShowsSkipFrames.ShouldBeFalse());
     }
 
     /// <summary>
