@@ -48171,6 +48171,57 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   1148 at 4,554 and entity 534's 533.75 with engine arithmetic. Not started in 12b. `ServerPauseCorpusTests` runs only
   where lcor is read (it skips under `GCOR_ONLY`); its measurement is the `pause-hold` probe's.
 
+**Review 12c** (continuation; branch `fix/b880-r12c` from `21006724e`, `fix/b880-r12b` checked out elsewhere).
+
+- **Item 1, every walker honours `svc_SetPause`**: `EntityStateTable.NoteClock` takes any message and routes a
+  `net_Tick` or a `svc_SetPause` to the clock. `DemoTimeline`, `EntityWalk`, `EntityCensusProbe`, `ReentryFieldsProbe`,
+  `NoInterpolationFrameCorpusTests`, `MedigunPlacementProbe`, `CorpusPlayerGestureTests`, `PropAnimationProbe` and
+  `LockerParentProbe` call it (the last seven ignored the pause before); `tick-offset` keeps its own branches because it
+  reports both. Test `NoteClock_ASetPauseThroughTheSharedRoute_HoldsTheClientTick` (lag 15 at 25, 30 at 40 and 60);
+  sabotage (the pause consumed, not noted) reddened it (lag 0 at 25). `d5953764c`.
+- **Item 2, the pause written**: `SyntheticPlayer.DemoOfAServerPause` (a `net_Tick` and an optional `svc_SetPause` per
+  snapshot). `At_EveryFrameOfAServerPause_DrawsWhatItsFirstFrameDrew`, shaped as SourceTV wrote gullywash: lag (0, 1, 40,
+  40) at demo 20, 21, 60, 70; frames 21, 40 and 60 draw X 20 − delay, 70 draws 30 − delay (hand-computed). Sabotage
+  reddened it with (0, 0, 39, 39), the unmodelled slam. `ServerPauseCorpusTests` deleted: every assertion it made (lag 0
+  before, the pause's length at its end, one place at the first and last frame) is covered. The gullywash measurement stays
+  with the `pause-hold` probe (12b, above: pause at demo 5,325, unpause at 6,742, server 31,858 → 31,859; 13 players
+  held 5,326 → 6,741, 0 moved; control 5,000 → 5,300, 12 moved; unmodelled, 11 moved). `5dc2fe1b5`.
+- **Item 3, the first packet carries the full entities**, *measured* (`tick-offset`'s new "first entities" line): the
+  first `PacketEntities` is full (no delta-from) and in the first packet beside its `net_Tick` on `z1800` (demo 6, 545
+  entries), 2008 granary POV (0, 227) and SourceTV (4, 399), live SourceTV granary (4, 348), `rgl-pug-2026-08-10-pov`
+  (0, 214), `tf2-2026-pub-pov-clean` (0, 650). The premise of `ReadAt` holds; finding 106 records it. `9f77a3275`.
+- **Item 4 (fix-11's 6), the per-place instrument**: `drawn-place <demo> <tick> <entity>… | --file` reports, per place,
+  production's drawn place, the client clock's lag, the delay, the target, the pruned floor and the bracketing pair
+  (`ScenePropTrack.OriginSampleAt`, the calls `Sample` makes), each entry's change time, arrival, write offset (demo −
+  server of its packet) and latch offset, the last clock step and whether the entity latched there, and the birth tick
+  with how many packets the demo wrote at it. Its control is on every line: `same` says whether `At(double)`, whose
+  schedule it uses, draws what `PropsAt` drew — true on all 27,122 places measured.
+  **Drawn places, head against review 9** (`5bde5a121`; `latch-drawn` every 11 ticks, production's `PropsAt`): pub POV
+  3,695 of 1,514,538 differ (2,949 over a unit, max 461.2 at entity 1148, demo 4,510); `rgl-pug` 23,424 of 1,982,650
+  (20,753 over a unit, max 317.3 at entity 505, 75,713). Same place sets on both builds. **Classified**: the client's
+  offset at the frame (lag + first offset) against the newest bracketed entry's write offset differs by 1 to 10 ticks
+  at 3,662 of 3,695 and 22,925 of 23,424 — review 9 aimed each entry at its own packet's offset, head at the client's,
+  which `SetServerTick` moves only past the drift limit (the engine's rule, finding 106). Of the rest (33 and 499, the
+  newest entry at the client's offset): 31 and 365 bracket an older entry written at another offset (still the same
+  mechanism, one entry further back), and **2 and 134 are unexplained** — every bracketed entry at the client's offset,
+  most several latches arriving in one packet (`rgl-pug` 1,056 entity 532: entries at 3,504/3,505/3,506 arriving
+  1,047/1,049). Not resolved here; review 9's own sample for those places was not instrumented.
+  **Entity 1148**: at 4,510 (born at 4,506 in a 127-packet burst) lag −4,123, delay 8, target 4,510 + 4,123 − 8 = 8,625;
+  newest entry 8,608 (arrived 4,506, x 5402 y −2061 z 456) is before it, so it holds that place: drawn (5402, −2061,
+  456), the place after the teleport. At 4,554 the 4,553 packet set the clock back 37 (lag −4,086): target 8,632; the
+  pair is entry 43 alone (8,639, arrived 4,553), older than the target, so the oldest is answered
+  (`interpolatedvar.h:877-882`) — the same place. *Observed, not settled*: entry 42 (8,608) lies below the target and
+  is not bracketed, with no pruned floor reported; the drawn value cannot show it (every entry holds one place).
+  **Entity 534 at 13,596**: lag −4,246, delay 8 (`TIME_TO_TICKS(0.1)` + 1), target 17,834; entries 17,833 (z 467.75),
+  17,834 (z 476), 17,835 (z 484.25), all from the 13,593 packet; fraction 0, so z 476 — the code draws 476.
+  `KeptSimulationTimeCorpusTests` asserted 533.75 (review 10's value, 7 ticks of 8.25 later: the lag before reviews 11-12
+  placed the signon and first packet) and so has been red where lcor is read since then; it now asserts 476 with the
+  arithmetic beside it. It skips under `GCOR_ONLY`, so this commit could not run it.
+- Counts at the item-4 commit: Core 3,526 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 253 (156 passed, 97
+  skipped; one fewer, `ServerPauseCorpusTests` deleted) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212;
+  build 0 warnings. *Not verified by looking.*
+- **Not done**: the 2 + 134 unexplained differing places of item 4, and why entity 1148's pair at 4,554 omits entry 42.
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

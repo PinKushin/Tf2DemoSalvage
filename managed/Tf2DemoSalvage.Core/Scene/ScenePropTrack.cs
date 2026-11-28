@@ -3119,6 +3119,21 @@ public sealed class ScenePropTrack
         return pose.NoInterpolationFrame == flagged ? pose : pose with { NoInterpolationFrame = flagged };
     }
 
+    /// <summary>
+    /// The origin's sample at a tick as <see cref="At(double)"/> takes it, for the per-place probe (B880 review 12c, item
+    /// 4): the client clock's lag, the delay, the target, the pruned floor and the bracketing pair — the values
+    /// <see cref="Sample"/> uses, from the same calls with the same inputs (B243), not a recomputation.
+    /// </summary>
+    /// <param name="tick">The moment drawn.</param>
+    /// <returns>The values.</returns>
+    internal (int Lag, int Delay, double Target, int? Floor, Bracketing? Pair) OriginSampleAt(double tick)
+    {
+        InterpolationSchedule schedule = Interpolation.AsOf(UnannouncedRead(tick));
+        double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? floor);
+
+        return (Clock.LagAt(tick), schedule.TicksAt(tick), target, floor, _simulation.Bracket(target, (int)Math.Floor(tick)));
+    }
+
     /// <summary><see cref="At(double, InterpolationSchedule, BoneSetup?)"/> before the update-scoped flag is applied.</summary>
     private ScenePose? Sample(double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {

@@ -30,3 +30,8 @@ clock changes and the signon-to-first-packet gap. Birth is the creating packet's
 never at its block tick, which is the server's recording start (2008 granary: 3,822 against packets from 0). A walker
 that calls `ClientClock.Note` itself, or passes a block tick, measures a different clock than the viewer — review 11's
 counts were wrong that way (finding 106). Related: [[a-float-tick-time-misses-a-double-read]].
+
+**A walker hands every message to `EntityStateTable.NoteClock`** (review 12c), which takes both clock messages:
+`net_Tick` and `svc_SetPause` (a pause holds the client tick, `CL_ReadPackets`). Handling `net_Tick` alone is how seven
+walkers ran a clock production does not on a paused demo. The first packet is read on frame 0 because it carries the
+full entities (signon state 6) — measured on six demos, not assumed.
