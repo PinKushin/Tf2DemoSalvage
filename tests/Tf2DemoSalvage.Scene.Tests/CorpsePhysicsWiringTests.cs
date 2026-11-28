@@ -394,6 +394,41 @@ public sealed class CorpsePhysicsWiringTests
         models.Corpses.Roots[gib.EntityIndex].X.ShouldBeGreaterThan(before.X, "the control: it moves on after the pause");
     }
 
+    /// <summary>
+    /// **A seek past a pause seeds the pose a playthrough did** (B880 review 14, item 2): a corpse dies at 90 and the server
+    /// pauses from 100 to 120. Played through, it is seeded on the frame of its death at that frame's curtime; met first
+    /// by a seek to 139, the span back to its death is the client's 29 ticks, not the demo's 49, so the death pose is set
+    /// up at the same moment — and the seed is a function of that moment alone. The control: the demo's span would put
+    /// the seek's seed 20 ticks early.
+    /// </summary>
+    [Test]
+    public void Instances_ACorpseMetBySeekPastAServerPause_IsSeededAtThePlaythroughsMoment()
+    {
+        double Played(EntityModelSet models, ClientClock clock, params int[] ticks)
+        {
+            List<SceneProp> drawn = [Corpse() with { FirstTick = 90 }];
+            models.Corpses.Clock = clock;
+            models.Add(drawn, _ => Frames());
+
+            foreach (int tick in ticks)
+            {
+                models.CurrentTick = tick;
+                models.Instances(drawn, [], seconds: clock.ClientTickAt(tick) * models.IntervalPerTick);
+            }
+
+            return models.Corpses.SeedSeconds[9];
+        }
+
+        ClientClock clock = PausedClock.From(100, 120);
+        EntityModelSet seeking = new() { Geometry = _ => Frames() };
+        double playedThrough = Played(new EntityModelSet { Geometry = _ => Frames() }, clock, 90, 99, 119, 139);
+        double sought = Played(seeking, clock, 139);
+
+        playedThrough.ShouldBe(90 * (double)seeking.IntervalPerTick);
+        BitConverter.DoubleToInt64Bits(sought).ShouldBe(BitConverter.DoubleToInt64Bits(playedThrough), "the same moment, bit for bit");
+        seeking.Corpses.Born[9].ShouldBe(90, "the control: the seek did seed it from its death, not where it was met");
+    }
+
     /// <remarks>
     /// **The shadow reads the simulation, not the death pose** (B702, finding 107): a stepped corpse's shadow origin is its root
     /// body where `Advance` carried it, which a second of falling in an empty world has taken well below the death spot at the

@@ -83,6 +83,7 @@ public sealed class CorpsePhysics
     private readonly Dictionary<int, int> _contacts = [];
     private readonly Dictionary<int, int> _born = [];
     private readonly Dictionary<int, Vector3> _seeded = [];
+    private readonly Dictionary<int, double> _seedSeconds = [];
 
     /// <summary><see cref="Advance"/>'s and <see cref="Retire"/>'s working sets, owned so a step allocates none of them.</summary>
     private readonly HashSet<int> _seededNow = [];
@@ -168,6 +169,9 @@ public sealed class CorpsePhysics
 
     /// <summary>Where each corpse's root body was placed when it was seeded.</summary>
     public IReadOnlyDictionary<int, Vector3> Seeded => _seeded;
+
+    /// <summary>The client time each corpse's death pose was set up at — the value the seed used (B243, B880 review 14).</summary>
+    public IReadOnlyDictionary<int, double> SeedSeconds => _seedSeconds;
 
     /// <summary>How hard each corpse was hit — <c>m_vecForce</c>, the vector the seed used.</summary>
     public IReadOnlyDictionary<int, (float X, float Y, float Z)> Blows => _blows;
@@ -657,7 +661,9 @@ public sealed class CorpsePhysics
             // Stryker disable once : a mutant that empties the guard body leaves 'start'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
             // Seeded at the birth's `curtime`: the span back to it is on the client's clock, as `seconds` is (B880 review 14).
-            if (Seed(corpse, seconds - ((Clock.ClientTickAt(tick) - Clock.ClientTickAt(birth)) * interval)) is not { } start)
+            double seedSeconds = seconds - ((Clock.ClientTickAt(tick) - Clock.ClientTickAt(birth)) * interval);
+
+            if (Seed(corpse, seedSeconds) is not { } start)
             {
                 continue;
             }
@@ -701,6 +707,7 @@ public sealed class CorpsePhysics
             _running[corpse.EntityIndex] = (ragdoll, birth);
             _born[corpse.EntityIndex] = birth;
             _seeded[corpse.EntityIndex] = start.Length > 0 ? start[0].Position : Vector3.Zero;
+            _seedSeconds[corpse.EntityIndex] = seedSeconds;
             seeded.Add(corpse.EntityIndex);
         }
     }
