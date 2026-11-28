@@ -65,6 +65,34 @@ public sealed class PoseLatchConformanceTests
         drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: 1e-6f);
     }
 
+    /// <remarks>
+    /// B876 session 5i, item 3: `m_iv_flEncodedController` takes the same latch (`c_baseanimating.cpp:889`,
+    /// `LATCH_ANIMATION_VAR`, no `INTERPOLATE_LINEAR_ONLY`), so the same fixture draws the same echo.
+    /// </remarks>
+    [Test]
+    public void LatchAnimationVariables_AClientSidePropsBoneController_DrawsTheEcho()
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        List<float> drawn = [];
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            SceneProp prop = Prop(0.5f);
+            props.Clear();
+            props.Add(prop with { Pose = prop.Pose with { BoneControllers = [frame >= 25 ? 0.8f : 0.2f] } });
+            models.LatchAnimationVariables(props, Frame(frame));
+
+            if (frame >= 25)
+            {
+                drawn.Add(props[0].Pose.BoneControllers[0]);
+                props[0].Pose.PoseParameters[0].ShouldBe(0.5f, "the pose parameters did not move");
+            }
+        }
+
+        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: 1e-6f);
+    }
+
     [Test]
     public void LatchAnimationVariables_AServerAnimatedProp_DrawsTheWire()
     {

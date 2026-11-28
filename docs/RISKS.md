@@ -48257,6 +48257,12 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   interpolation overwrites every field before the latch, and a 5000-frame echo never settled, so no frame tells the two
   apart (*measured* in a fixture, not kept as a test). A resize of the overlay vector restarts every element (ponytail
   comment in `LatchLayers`). Not verified by looking.
+- **The bone controllers' per-frame latch, done.** `m_iv_flEncodedController` takes the same latch as the pose parameters
+  (`c_baseanimating.cpp:889`: `LATCH_ANIMATION_VAR`, spline, never set looping); the pose block became one helper
+  (`EntityModelSet.Latch`) for both, which also reads the pose parameters' looping flags on every reseed rather than only
+  the first. *Tested* (`PoseLatchConformanceTests`): the 5h echo 0.8, 0.2, 0.716796875, 0.29140625 on a controller, the
+  pose parameters untouched. Sabotaged (controllers not latched): that test reddens. **No output-level check is possible on
+  `z1800`** (*measured*, every tick): client-side-animated entities there carry controllers but not one value ever changes.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

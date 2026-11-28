@@ -199,40 +199,26 @@ public sealed partial class EntityModelSet
             {
                 LatchLayers(props, index, seconds, schedule);
                 prop = props[index];
+                stated = prop.Pose.PoseParameters;
             }
             else
             {
                 _layerLatches.Remove(prop.EntityIndex);
             }
 
-            if (!latches || stated.Count == 0)
+            // `m_iv_flEncodedController`: the same latch, spline, never looping (`c_baseanimating.cpp:889`).
+            if (Latch(_controllerLatches, prop, latches, prop.Pose.BoneControllers, loopsFrom: null, seconds, schedule) is { } controllers)
             {
-                _poseLatches.Remove(prop.EntityIndex);
-                _latchListed.Remove(prop.EntityIndex);
-                continue;
+                ReplaceProp(props, index, prop with { Pose = prop.Pose with { BoneControllers = controllers } });
+                prop = props[index];
             }
 
-            if (!_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latch) || latch.Live.Length != stated.Count ||
-                seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+            if (Latch(_poseLatches, prop, latches, stated, loopsFrom: prop, seconds, schedule) is { } poses)
             {
-                float[] seed = [.. stated];
-                latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, PoseLoops(prop, stated.Count), stated, seconds);
-            }
-            else if (!SameValues(stated, latch.Stated))
-            {
-                // A packet wrote `m_flPoseParameter` since the last frame.
-                for (int i = 0; i < stated.Count; i++)
-                {
-                    latch.Live[i] = stated[i];
-                }
+                ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = poses } });
             }
 
-            // `FRAME_START` hands the variable its amount before the frame's packets are read (B860).
-            double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
-            latch.History.InterpolateAndLatch(seconds, schedule.SecondsAtTime(frameRead), latch.Live, latch.Looping);
-            _poseLatches[prop.EntityIndex] = latch with { Stated = stated, Seconds = seconds };
-
-            if (latch.History.NeedsToInterpolate)
+            if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latched) && latched.History.NeedsToInterpolate)
             {
                 _latchListed.Add(prop.EntityIndex);
             }
@@ -240,12 +226,55 @@ public sealed partial class EntityModelSet
             {
                 _latchListed.Remove(prop.EntityIndex);
             }
+        }
+    }
 
-            if (!SameValues(stated, latch.Live))
+    /// <summary>Each client-side-animated entity's `m_iv_flEncodedController`, latched every frame (B876 session 5i).</summary>
+    private readonly Dictionary<int, PoseLatch> _controllerLatches = [];
+
+    /// <summary>One float array's per-frame latch for one entity.</summary>
+    /// <param name="store">The variable's latches.</param>
+    /// <param name="prop">The entity.</param>
+    /// <param name="latches">Whether the entity latches this frame.</param>
+    /// <param name="stated">The wire's value.</param>
+    /// <param name="loopsFrom">The entity whose model's pose parameters say which components wrap; null for none.</param>
+    /// <param name="seconds">The frame's `curtime`.</param>
+    /// <param name="schedule">The interpolation schedule.</param>
+    /// <returns>The drawn values when they differ from the wire's; null otherwise.</returns>
+    private float[]? Latch(
+        Dictionary<int, PoseLatch> store, SceneProp prop, bool latches, IReadOnlyList<float> stated, SceneProp? loopsFrom,
+        double seconds, InterpolationSchedule schedule)
+    {
+        int entity = prop.EntityIndex;
+
+        if (!latches || stated.Count == 0)
+        {
+            store.Remove(entity);
+            return null;
+        }
+
+        if (!store.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != stated.Count ||
+            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+        {
+            float[] seed = [.. stated];
+            bool[] loops = loopsFrom is null ? [] : PoseLoops(loopsFrom, stated.Count);
+            latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, loops, stated, seconds);
+        }
+        else if (!SameValues(stated, latch.Stated))
+        {
+            // A packet wrote the variable since the last frame.
+            for (int i = 0; i < stated.Count; i++)
             {
-                ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = [.. latch.Live] } });
+                latch.Live[i] = stated[i];
             }
         }
+
+        // `FRAME_START` hands the variable its amount before the frame's packets are read (B860).
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        latch.History.InterpolateAndLatch(seconds, schedule.SecondsAtTime(frameRead), latch.Live, latch.Looping);
+        store[entity] = latch with { Stated = stated, Seconds = seconds };
+
+        return SameValues(stated, latch.Live) ? null : [.. latch.Live];
     }
 
     /// <summary>Each client-side-animated entity's `m_iv_AnimOverlay` elements, latched every frame (B876 session 5i).</summary>
