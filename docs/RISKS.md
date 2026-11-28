@@ -48135,6 +48135,42 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   a synthetic `m_nModelIndex 0`). Counts at `f496b5db9`: Core 3,517 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 253 (156 passed, 97
   skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
 
+**Review 12b** (continuation; branch `fix/b880-r12b` from `53cd6a837`, `fix/b880-r12` checked out elsewhere).
+
+- **Item 2, the back-step re-arm**: `Interp_Interpolate`'s `currentTime < m_lastInterpolationTime` re-arm modelled
+  (`ScenePropTrack.ReArmedAfter`); Fable's scenarios A (yaw 19, held 20) and B (X 210, held 300) hand-computed; B897
+  closed. `782dde74c`.
+- **Item 5, lazy `Curtime`**: every update's packet `curtime` held by arrival; `SeedAt` and the unseen cycle reset
+  (`CycleAnchor`) read it; the 6-argument `Add` and `Born`'s fallback gone. Test: an unseen reset while the client runs 9
+  behind seeds at 119, cycle 0.6 (0.6931 sabotaged). `8f569ddcb`.
+- **Item 3, server pause**: *read* — `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only while
+  `!IsPaused()` (`0x1800a47c0`, `m_bPaused` +0x1bc), before reading packets; the demo player's tick runs on
+  `host_tickcount`. Modelled: `ClientClock.Pause` (one lag tick a paused frame, drift tested against the held tick), fed
+  from `svc_SetPause` in `DemoTimeline`, `EntityWalk` and `tick-offset`. *Measured* on
+  `demostf-cp_gullywash_f9-2026-08-09-0326` (the only probed demo with a pause; rgl-pug, pub POV, three demos.tf STVs and
+  `z1800` hold none but `z1800`'s lone unpause): pause at demo 5,325 (server 31,858), unpause at 6,742 (31,859), SourceTV
+  wrote no packet between; 0 lag changes, lag 1,417 after. New `pause-hold` probe: 13 players held 5,326 → 6,741, 0
+  moved (control 5,000 → 5,300: 12 moved); unmodelled, 11 moved and one 1,417-tick back-step. `ServerPauseCorpusTests`
+  asserts it on that lcor demo (skips under `GCOR_ONLY`). `25013937c`.
+- **Item 4, the first packet**: *read* — `CDemoPlayer::ReadPacket` (`0x1800741e0`) gates a command on the playback tick
+  only at signon state 6, which the first full packet entities set (`0x18006ac80`: 5 → 6), and `dem_synctick` starts the
+  playback tick at 0. So the first packet is read on frame 0: `EntityStateTable.ReadAt` places it there. Not an owner
+  question and no longer a named D259 exception for the first packet's own read (the gap measurements of review 12 stand).
+  2008 granary POV now 18 lag changes (16 back-steps), was 19 (17); the live STV granary's "ex −4" is now what the model
+  computes. `25cd4e45c`.
+- **Item 7**: `EntityStateTable.ApplySnapshot` holds the walkers' release-then-apply route once; a Core test drives it
+  with a lacking baseline (the release alone applied; sabotage reddened). `ba3acb43d`.
+- **Item 12, `RecordProp`'s model-less return**: *read* — `C_BaseEntity::ShouldDraw` (`c_baseentity.cpp:1437-1451`) is
+  `(model != 0) && …`, so an entity with `m_nModelIndex 0` and no item is drawn by nothing and enters no leaf: no track
+  is the engine's answer, and the return stays. Tested (`Build_AnEntityWithModelIndexZero_MakesNoTrack`: index 0 no prop
+  and no player track; control index 1 a prop); sabotage (never return) reddened it and two B878 reset tests that build
+  on model-less entities.
+- Counts at the item-12 commit: Core 3,524 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 254 (156 passed, 98
+  skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
+- **Not done**: item 11 (fix-11's 6): the per-place instrument, re-classifying drawn places under the new clock, entity
+  1148 at 4,554 and entity 534's 533.75 with engine arithmetic. Not started in 12b. `ServerPauseCorpusTests` runs only
+  where lcor is read (it skips under `GCOR_ONLY`); its measurement is the `pause-hold` probe's.
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

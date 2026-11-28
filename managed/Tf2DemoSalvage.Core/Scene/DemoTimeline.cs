@@ -7404,6 +7404,8 @@ public sealed class DemoTimeline
         // other player went undrawn. `WeaponModels.For` has resolved exactly this for the viewmodel
         // and the followed player since B222; the weapon entities other players carry were the one
         // caller that never asked.
+        // **No model, no item: nothing draws it** (B880 review 12b, item 6): `C_BaseEntity::ShouldDraw` is
+        // `(model != 0) && …` (`c_baseentity.cpp:1437-1451`), so `m_nModelIndex 0` never enters the leaf system.
         if (model is null && item is null)
         {
             return;

@@ -1,3 +1,5 @@
+using System.Linq;
+
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -25,6 +27,24 @@ public sealed class ModelPathsStringTablesBlockTests
         DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(BlockOnlyIndex, Block()));
 
         timeline.ModelPaths().ShouldContain(Bird);
+    }
+
+    /// <summary>
+    /// **An entity with no model is drawn by nothing, so it gets no track** (B880 review 12b, item 6): `C_BaseEntity::
+    /// ShouldDraw` (<c>c_baseentity.cpp:1437-1451</c>) returns <c>(model != 0) &amp;&amp; …</c>, and <c>m_nModelIndex 0</c>
+    /// names no model, so the engine never adds it to the leaf system. `RecordProp` returns before making a track for it —
+    /// neither a prop nor a player track. Control: the same entity at index 1, the precached prop, is a prop.
+    /// </summary>
+    [Test]
+    public void Build_AnEntityWithModelIndexZero_MakesNoTrack()
+    {
+        foreach (int index in new[] { 0, 1 })
+        {
+            DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(index, block: null));
+
+            timeline.Props.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(index, $"index {index}");
+            timeline.PlayerTracks.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(0, $"index {index}");
+        }
     }
 
     [Test]
