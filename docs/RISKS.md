@@ -48373,6 +48373,40 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   interpolation computed independently of `ScenePropTrack`, which no test helper does yet.
 - Counts: see the item commits. *Not verified by looking.*
 
+**Review 13d** (continuation). Branch `fix/b880-r13d` from `3000daa49` (`fix/b880-r13c` checked out elsewhere).
+
+- **Item 1, corpses hold through a server pause**, *read*: `PhysicsSimulate` hands `physenv->Simulate` `frametime`
+  (`physics.cpp:432-446`), 0 while paused, and `CRagdoll::VPhysicsUpdate` returns when `m_lastUpdate == curtime`
+  (`ragdoll.cpp:191-193`), which the held client tick keeps equal. `CorpsePhysics.PausedTicksAt` passes over a paused tick
+  whole (no step, update or settle check); the world stays on demo ticks, so births, the record and tick-keyed sounds are
+  unchanged; the settle check measures on the client's curtime. `ViewerPresenter` hands the live corpses and
+  `CorpseRecord` the same rule; the record seeds on the client's seconds. `CorpsePhysicsWiringTests.Instances_AGibAcross
+  AServerPause_HoldsItsPlaceExactlyAndStepsOnAfter` (held exactly through 100-119, 33 steps; 53 and moved at 139);
+  sabotage reddened it alone. *Measured*: `pause-hold` (now counts the timeline's corpses) on granary POV 15,514.5 →
+  15,546.5: 0 of 13 corpses alive — the pause holds none; control badlands (lcor) 3,000 → 9,000: 27 of 138. Instrument
+  bug caught by that control: `TimelineMoments.RecordedCorpses` answers none without a game install (0 of 0 on z1800 and
+  badlands); the probe reads `timeline.Corpses`. `148753d45`.
+- **Item 2, the glow fade**, *read*: not `CGlowObjectManager` — the fade 13c named is the pixel-visibility gate,
+  `GetFractionVisible` approaching at `gpGlobals->frametime * fadeTimeInv` (`c_pixel_visibility.cpp:362, 390`), 0 while
+  paused. Not in `docs/ABOVE-VALVE.md`, so a divergence: `FramePresenter.GlowFadeSeconds` hands the demo frame time, 0 in
+  either pause (the viewer's own shares it, B399). Owner-visible: a glow neither fades in nor out while paused, whatever
+  the camera does. `GlowFadeSeconds_AFrameOfRealSecondsAndDemoSeconds_IsTheDemoSeconds`; sabotage reddened both cases.
+  `73fc372f3`.
+- **Item 3, 13c's stamp change tested**: `ClientFrameTimeTests.Show_AFrameAfterARestartFollowingAServerPause_Runs
+  TheCycleOneTickFromItsStamp` — a client-animated prop (`SyntheticProp.DemoWithFrameResetsAndPauses`), paused 3 → 7,
+  frame reset toggled at 9: stamp at client tick 5, frame 10 builds client tick 6, elapsed exactly one tick. Stamping on
+  the demo tick reddened it alone. `8d48e71b0`.
+- **Item 4 (review 13 item 7), the real-demo moving-clock assertion**: `ServerPauseCorpusTests.At_TheGranaryRecorder
+  AcrossABackStep_DrawsTheEnginesHermitePlace`, recorder entity 2, back-step at demo 3,231 (lag −1,422 → −1,411, delay
+  8). Frame 3,233: target 4,636, an entry's change time — fraction 0, the keyframe of demo 3,220 exactly
+  (`interpolatedvar.h:845`). Frame 3,231: target 4,634, `Lerp_Hermite` at t = 1/3 through the entries of 4,630/4,633/
+  4,636 (keyframes 3,214/3,217/3,220), hand-written in the test (`_Interpolate_Hermite`, `:1421-1457`; equal spacing, no
+  `TimeFixup2_Hermite`). Slam limit raised by one tick reddened it alone. The entry change times are read off the probe
+  (offset 1,416 to the keyframes' demo ticks), *measured*, not derived. `07faab27d`.
+- **The review-13 list is closed.** Counts at `07faab27d`: Core 3,535 (40 skipped), Scene 5,450, Presentation 2,350,
+  Content 2,150, Rendering 1,813, Corpus 259 (163 passed, 96 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0
+  warnings. *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

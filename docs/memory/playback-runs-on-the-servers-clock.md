@@ -46,8 +46,11 @@ frames prune and settle nothing, so a rise inside a pause falls after the frame 
 **The client tick a client-animated cycle turns on drops every paused frame** (review 13c): `MomentInfo.Seconds`
 subtracts `PausedTicks` (`ClientClock.PausedTicksAt`), and every stamp measured against it (`AnimationStartSeconds`,
 `ChamberStartedSeconds`, `ThinkSprite`) subtracts the same — move one and not the other and a stamped cycle is off by the
-difference. Slam lag is NOT in either (granary's is −1,210 ticks). Corpses still step on the demo tick through a pause
-(engine: `PhysicsSimulate` steps by frametime, 0) — open. A probe that notes the clock must go through
+difference. Slam lag is NOT in either (granary's is −1,210 ticks). **Corpses pass over a paused tick whole** (review
+13d): `CorpsePhysics.PausedTicksAt` keeps the world on demo ticks (births, record, sounds unchanged) and skips `Simulate`
+and every update on a paused one — `Simulate(frametime 0)`, and `CRagdoll::VPhysicsUpdate` returns on the held `curtime`
+(`ragdoll.cpp:191`); live and `CorpseRecord` take the same rule. **The glow gate fades on the demo frame time**
+(`gpGlobals->frametime`, `c_pixel_visibility.cpp:362, 390`), 0 in either pause — not the real seconds. A probe that notes the clock must go through
 `EntityStateTable.NoteClock`, or nothing latches signon state 6 and every command reads at 0 (`tick-offset` showed 1
 change instead of 18).
 
