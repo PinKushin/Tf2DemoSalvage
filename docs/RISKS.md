@@ -48135,7 +48135,17 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   a synthetic `m_nModelIndex 0`). Counts at `f496b5db9`: Core 3,517 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 253 (156 passed, 97
   skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
 
-## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — RE-OPENED (B880 review 12)
+## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
+
+**Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable
+settled, for the entity's first listed frame (a latch, or a variable still listed) and the last listed frame before it;
+curtime `f − lag(f)` below that frame's re-arms every variable, so `TargetFor` no longer holds it and it is drawn at the
+fallen target under the pruned floor. Tested by Fable's two shapes, hand-computed:
+`At_AStepBackWhileTheEntityIsListed_ReArmsAnglesThatHadSettled` (scenario A: yaw 19, held 20) and
+`At_ALatchWhileTheClockIsBehindItsLastFrame_ReArmsASettledOrigin` (scenario B: X 210, held 300); the settled crate with no
+latch after the step still holds 300. Sabotage (`<` → `>` on the curtime test) reddened exactly those two. Ceiling
+(`ponytail:` beside it): `Listed` does not see a re-arm itself, exact while one back-step's re-arm settles before the
+next. *Not verified by looking.*
 
 **Re-opened** (review 12, Fable F1, lead-verified): `C_BaseEntity::Interp_Interpolate` (`c_baseentity.cpp:861-873`) sets
 every entry's `m_bNeedsToInterpolate` when `currentTime < m_lastInterpolationTime` — `curtime`, which a clock back-step

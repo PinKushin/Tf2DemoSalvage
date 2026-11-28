@@ -2057,7 +2057,8 @@ public sealed class ScenePropTrack
                 // **No clock step** (B880 review 11 item 3): a slam moves the target, but only a track that blends and is
                 // settled is not re-sampled every frame, and its answer does not move — forward, the target stays past the
                 // head (settled is `bNoMoreChanges` for every later target); back, `TargetFor` holds it as a rise (B897), the
-                // engine's entity off `g_InterpolationList`. Every clock-carried moment above is behind a settled track.
+                // engine's entity off `g_InterpolationList` until a latch (an arrival, a wake above) lists it again and, with
+                // curtime still below its last frame's, re-arms it (`ReArmedAfter`). Every clock-carried moment above is behind a settled track.
             ])
         {
             if (moment is { } at && at > tick && at < next)
@@ -2729,7 +2730,10 @@ public sealed class ScenePropTrack
         // changetime, a fraction of zero, so no later latch that left it alone can bend a spline through it (review 3).
         // A latch read on the rise's own frame counts too (B860 review 12, Fable): that frame still runs under the old delay,
         // and if its target passed the latch it settled there.
-        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is not null &&
+        // **Unless a back-step re-armed it since** (B897, B880 review 12 item 2): `Interp_Interpolate` sets every entry's
+        // `m_bNeedsToInterpolate` on a listed frame whose curtime fell below the entity's last (`c_baseentity.cpp:861-873`).
+        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is { } settle &&
+            !ReArmedAfter(settle, now, schedule) &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
             return heldAt;
@@ -2916,6 +2920,96 @@ public sealed class ScenePropTrack
         }
 
         return rise;
+    }
+
+    /// <summary>
+    /// Whether a frame after <paramref name="settled"/> and through <paramref name="now"/> re-armed every variable: the
+    /// entity on the interpolation list with curtime below the curtime of the last frame it was on it (B897).
+    /// </summary>
+    /// <remarks>
+    /// `C_BaseEntity::Interp_Interpolate` (<c>c_baseentity.cpp:861-873</c>): <c>if ( currentTime &lt;
+    /// map-&gt;m_lastInterpolationTime )</c> sets every entry's `m_bNeedsToInterpolate`, then stores `currentTime`. It runs
+    /// only for an entity on `g_InterpolationList`, so `m_lastInterpolationTime` is the curtime of the last listed frame.
+    /// A frame's curtime is <c>f − lag(f)</c> in ticks (<see cref="ClientClock"/>), which falls only where the clock
+    /// changes, so only frames from each change on are asked: the first listed one, against the last listed before it.
+    /// </remarks>
+    // ponytail: `Listed` does not see a re-arm itself, so frames a re-armed variable stays listed for are not counted as
+    // the entity's; exact only while a back-step's re-arm settles before the next one.
+    private bool ReArmedAfter(int settled, int now, InterpolationSchedule schedule)
+    {
+        for (int? change = Clock.NextChangeAfter(settled); change is { } at && at <= now;)
+        {
+            if (NextEntityListedFrame(at, schedule) is not { } frame || frame > now)
+            {
+                return false;
+            }
+
+            if (LastEntityListedFrameBefore(frame, schedule) is { } previous &&
+                frame - Clock.LagAt(frame) < previous - Clock.LagAt(previous))
+            {
+                return true;
+            }
+
+            change = Clock.NextChangeAfter(frame);
+        }
+
+        return false;
+    }
+
+    /// <summary>Every engine variable of the track's var map, with the history holding it.</summary>
+    private (InterpolatedHistory History, HistoryVariable Variable)[] VarMap =>
+    [
+        (_simulation, OriginVariable),
+        (_simulation, AnglesVariable),
+        (_animation, CycleVariable),
+        (_poseParameters, WholeVariable),
+    ];
+
+    /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
+    private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
+    {
+        int? next = null;
+
+        foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
+        {
+            if (history.LatestArrival(from) == from || Listed(history, from, schedule, variable))
+            {
+                return from;
+            }
+
+            if (history.ArrivesAfter(from) is { } arrives && (next is not { } so || arrives < so))
+            {
+                next = arrives;
+            }
+        }
+
+        // Nothing listed at `from` stays off the list until a latch adds it (`OnLatchInterpolatedVariables`).
+        return next;
+    }
+
+    /// <summary>The last frame before a tick the entity was on the list: its last latch or a variable's settle frame.</summary>
+    private int? LastEntityListedFrameBefore(int frame, InterpolationSchedule schedule)
+    {
+        int? last = null;
+
+        foreach ((InterpolatedHistory history, HistoryVariable variable) in VarMap)
+        {
+            int? listed = history.LatestArrival(frame - 1);
+
+            if (history.LatestChange(frame - 1, variable.First, variable.Count) is { } changed)
+            {
+                // Listed from its latch through the frame that settled it, which ran `Interp_Interpolate` too.
+                int through = SettleFrame(history, changed, frame - 1, schedule, variable) ?? frame - 1;
+                listed = listed is { } arrived ? Math.Max(arrived, through) : through;
+            }
+
+            if (listed is { } at && (last is not { } so || at > so))
+            {
+                last = at;
+            }
+        }
+
+        return last;
     }
 
     /// <summary>The pose to draw at a moment, interpolated between keyframes.</summary>

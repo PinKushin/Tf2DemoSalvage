@@ -42,6 +42,55 @@ public sealed class ClockStepBackConformanceTests
     }
 
     /// <summary>
+    /// **A latch while the clock is still behind re-arms every variable** (B897, B880 review 12 item 2, Fable's scenario B).
+    /// `C_BaseEntity::Interp_Interpolate` (<c>c_baseentity.cpp:861-873</c>) sets every entry's `m_bNeedsToInterpolate` when
+    /// `currentTime` is below the map's `m_lastInterpolationTime`, the curtime of the last frame the entity was on the list.
+    /// The crate of <see cref="At_ASettledEntityAfterTheClockStepsBack_HoldsWhereItRested"/> settles at frame 38 (target 30,
+    /// past every entry): curtime 38, then off the list. The clock steps 26 back at 50. A latch at 55 changes only the yaw
+    /// and lists it again at curtime 55 − 26 = 29 &lt; 38, so the origin is re-armed and drawn at 55 − 8 − 26 = 21. The
+    /// frame at 38 cut before 30 − 3.33 = 26.67, keeping 24 with 21 and 18, so 21 is held: 210, mid-slide. Held, 300.
+    /// </summary>
+    [Test]
+    public void At_ALatchWhileTheClockIsBehindItsLastFrame_ReArmsASettledOrigin()
+    {
+        ScenePropTrack crate = Crate();
+
+        for (int tick = 0; tick <= 30; tick += 3)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        crate.Add(55, new ScenePose { X = 300f, Yaw = 90f });
+
+        crate.At(55)!.Value.X.ShouldBe(210f, 0.001f);
+    }
+
+    /// <summary>
+    /// **An entity on the list at a step back re-arms a variable that settled before it** (B897, B880 review 12 item 2,
+    /// Fable's scenario A). An update every ten ticks, the origin moving ten units a tick, the yaw following the tick to 20
+    /// and still from then. The frame at 38 aims at 30, past every entry (30 the newest): both settle, curtime 38. The latch
+    /// at 40 changes the origin only, which lists the entity again; the same packet sets the clock 13 back, so curtime is
+    /// 40 − 13 = 27 &lt; 38 and the yaw is re-armed too. Its target is 40 − 8 − 13 = 19; nothing earlier frames cut reaches
+    /// it (the frame at 38 cut before 26.67, keeping 20, 10 and 0), so the yaw is drawn between 10 and 20 on a straight
+    /// line: 19. Held, 20.
+    /// </summary>
+    [Test]
+    public void At_AStepBackWhileTheEntityIsListed_ReArmsAnglesThatHadSettled()
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(40, 27);
+        ScenePropTrack mover = Crate(clock);
+
+        for (int tick = 0; tick <= 90; tick += 10)
+        {
+            mover.Add(tick, new ScenePose { X = tick * 10f, Yaw = tick < 20 ? tick : 20 });
+        }
+
+        mover.At(40)!.Value.Yaw.ShouldBe(19f, 0.001f);
+    }
+
+    /// <summary>
     /// **A moving entity cannot reach history earlier frames pruned.** An update every three ticks at ten units a tick. The
     /// frame at 49 aimed at 41 and cut before 41 − 3.33 = 37.67: the first entry older is 36, kept with 33 and 30. The frame
     /// at 50 aims at 16; the oldest entry held is 30, so 300. Round 10 compared with the earlier frames' reach taken at

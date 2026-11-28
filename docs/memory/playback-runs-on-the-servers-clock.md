@@ -1,6 +1,6 @@
 ---
 name: playback-runs-on-the-servers-clock
-description: "Demo playback's client clock moves only when a net_Tick is >10 ticks off (correction is on in playdemo); stamps are server times at one offset; ClientClock lags the target; B897 re-opened (B880 reviews 10-12)"
+description: "Demo playback's client clock moves only when a net_Tick is >10 ticks off (correction is on in playdemo); stamps are server times at one offset; ClientClock lags the target; B897 closed: a back-step re-arms a listed entity (B880 reviews 10-12)"
 metadata:
   type: project
 ---
@@ -15,10 +15,11 @@ correction-off branch and slammed every packet: wrong. While a packet is read, `
 
 In this project: stamps are `time + StampOffset` (the first `net_Tick`'s demo − server); `ClientClock.Note(demo, server)`
 runs the drift rule once per `net_Tick` (`EntityStateTable.NoteNetTick(server, commandType, demoTick)`), and a track's
-target is `tick − delay − Clock.LagAt(tick)`. A lag rise (client set back) is a rise to B860's floor. **B897 is
-RE-OPENED** (review 12): `Interp_Interpolate` (`c_baseentity.cpp:861-873`) re-arms every variable of an entity it
-interpolates when `curtime` fell below that entity's last interpolation time, so a settled variable of an entity on the
-list re-interpolates at the fallen target; this project holds it instead. Not modelled yet.
+target is `tick − delay − Clock.LagAt(tick)`. A lag rise (client set back) is a rise to B860's floor. **B897 closed
+again** (review 12b): `Interp_Interpolate` (`c_baseentity.cpp:861-873`) re-arms every variable of an entity it
+interpolates when `curtime` fell below that entity's last interpolation time, so a settled variable re-interpolates at
+the fallen target once the entity is listed (moving, or a latch) — `ScenePropTrack.ReArmedAfter`; held only while off
+the list.
 
 **Why:** four review rounds argued which packet's offset was right; the engine slams only past the limit.
 **How to apply:** a new history writer stamps `time + StampOffset`; a reset seeds with its packet's carried `curtime`, not
