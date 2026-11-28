@@ -48503,6 +48503,49 @@ checked out elsewhere).
 - **Still not done (14c)**: item 2's seek-versus-playthrough seed test; items 3, 4, 5, 6, 7, 9 as listed above. Counts at
   this commit: Scene 5,467, Presentation 2,365; build 0 warnings. *Not verified by looking.*
 
+**Review 14, continuation (14c)**. Branch `fix/b880-r14c` from `629f9fe44` (`fix/b880-r14b` checked out elsewhere).
+
+- **Item 1 tail**, *tested*: the four families 14b left untested, each across a pause with a control outside it —
+  `BurstEffectsStepTests.StepOver_TwoTracersAroundAServerPause_…` (whiz cooldown, 2 → 1), `BurstEffectsTests.AddHealBeams_
+  AStoppedBeamAcrossAServerPause_…` (fade ends at 381, not 331), `SpectatorViewObserverTests.Eye_TheDeathCamAroundAServer
+  Pause_…` (48 u/s for 5 client ticks, 3.6, against 10, 7.2), `SyntheticGesturePostureTests.Build_AReloadAfterAServerPause_…`
+  (starts at client 110, control 120; fixture `GestureSnapshot.SetPause`). Sabotage, `ClientTickAt` ignoring the pause:
+  exactly the four paused cases reddened, every control green.
+- **Voice**, *read* (disassembly): `Voice_Idle` (`0x180059380`) is called at `0x1801a730e` with XMM0 = `[0x1807571ac]`,
+  `host_frametime`, written only by `Host_FilterTime` (`0x1801a1920`), which scales by `host_timescale` and the demo
+  player's playback scale and clamps, and reads no `IsPaused`. So voice stays on the host frame time through a server
+  pause; `VoicePresenter` cites it. Every consumer of the RISKS-14 audit is now held or cited.
+- **Item 2**, *tested*: `CorpsePhysics.SeedSeconds` reports the time the seed used (B243); `CorpsePhysicsWiringTests.
+  Instances_ACorpseMetBySeekPastAServerPause_…` (death 90, pause 100-120): played through and sought to 139 seed at the same
+  time bit for bit, 90 × interval. Sabotage, the span on demo ticks: that test alone reddened.
+- **Item 4**, *read and fixed*: a paused frame's `BaseInterpolatePart1` answers `INTERPOLATE_STOP` with `bNoMoreChanges` 1
+  (`c_baseentity.cpp:2841-2849`), so `Interpolate` removes the entity from the list (`:2927`; `c_baseanimating.cpp:
+  4476-4479`); only `OnLatchInterpolatedVariables` adds it back (`:2832-2834`). `ScenePropTrack.OffTheListAfterAPause`
+  (`ClientClock.LastPauseEndAtOrBefore` against the entity's latest arrival) makes props and players draw held until a
+  latch from the unpause frame on. `ClientClockTimelineTests.PropsAt_AfterAnUnpauseUntilItsNextUpdate_…` failed first
+  (111, 116 at 140, 145), now 119, 119 and 121 at the latch at 150. **13a item 6 corrected**: a paused frame prunes and
+  settles nothing, but it does take the entity off the list. Players use the same call; no player-specific test.
+- **Item 6**, *fixed*: `NoteNetTick` and `NotePause` start a packet only when its demo tick differs from the last, so a
+  `net_Tick` after the packet's full `PacketEntities` stays on frame 0 and a packet holding only `svc_SetPause` gets its
+  own latch (two `EntityStateTableTests`, both failing first). Ceiling (`ponytail:`): a walker that never calls
+  `NotePacket` reads a second packet at the same tick with the first's latch; the timeline calls it at every packet.
+- **Item 9**: the slam-in-pause test now asserts at frame 40 with a latch there (item 4 keeps an un-latched entity held);
+  the granary Hermite test computes `t` from float times and asserts against a tolerance a tenth of the Hermite-Lerp gap,
+  with the gap itself as the control; the z1800 frame-0 test says it cannot tell 13b's rule from 12b's and names the
+  synthetic tests that do; `SyntheticDemo.From` puts `SignonFull` after the last signon or data tables.
+- **Not done (14d)**:
+  - **Item 5, cycle at a slam — a divergence, read not fixed**: the one clock is the demo tick less paused frames
+    (`ClientClock.ClientTickAt`), but the engine's curtime is the client tick, which a slam also moves (`f − LagAt(f)`).
+    So a back-step does not stall a client-animated cycle (`FrameAdvance` returns on `flInterval <= 0.001` without
+    restamping, `c_baseanimating.cpp:5480-5485`) and a fall does not add its span (`:5525`). The fix puts the slam lag
+    into the one clock, makes the cycle `rate × (running maximum of curtime − start)`, and needs `ClientClock.DemoTickAt`
+    (the particles' inverse) to survive a clock that is no longer monotone.
+  - **Item 3**, `--shot` glow hang: not measured — the desktop lock was held by another run for the whole session.
+    *Read*: a capture frame with `DemoFrameSeconds` 0 moves no glow toward its goal (`PixelVisibility.cs:394`), so
+    `Settled` can only come true if the first query's goal equals the starting brightness.
+  - **Item 7**, no full snapshot / delta first: not started.
+  *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

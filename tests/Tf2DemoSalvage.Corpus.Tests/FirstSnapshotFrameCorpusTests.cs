@@ -10,6 +10,12 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// <c>PacketEntities</c> sets (<c>0x18006ac80</c>), so the packet carrying it is read on frame 0 whatever its demo tick.
 /// <c>z1800</c>'s is at demo 6 (`tick-offset`, B880 review 12c): read at its demo tick, frames 0 to 5 drew nothing.
 /// </summary>
+/// <remarks>
+/// **This cannot tell 13b's rule from 12b's** (B880 review 14, item 9, Sonnet): <c>z1800</c>'s first packet is also its
+/// first full one, so "the first packet on frame 0" (12b) and "every packet through the first full one on frame 0" (13b)
+/// read it the same. The synthetic <c>EntityStateTableTests.ReadAt_AFirstPacketThatIsNotFull_…</c> and
+/// <c>ReadAt_ALaterPacketAtTheFirstFullPacketsTick_…</c> hold 13b's rule; this holds only the real demo's output.
+/// </remarks>
 public sealed class FirstSnapshotFrameCorpusTests
 {
     [Test]

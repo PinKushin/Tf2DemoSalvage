@@ -94,8 +94,18 @@ internal static class SyntheticDemo
     {
         ArgumentNullException.ThrowIfNull(commands);
 
-        // After the schema when there is one, as a real first packet follows `dem_datatables`.
+        // After the schema when there is one, as a real first packet follows `dem_datatables`; without one, after the
+        // signons that open the demo (B880 review 14, item 9: it went first, before them). A signon a test placed after a
+        // packet stays after the first packet.
         int at = Array.FindIndex(commands, static command => command.Type == DemoCommandType.DataTables) + 1;
+
+        if (at == 0)
+        {
+            while (at < commands.Length && commands[at].Type == DemoCommandType.Signon)
+            {
+                at++;
+            }
+        }
 
         return AsRecorded(protocol, [.. commands[..at], SignonFull(protocol), .. commands[at..]]);
     }

@@ -60,16 +60,25 @@ public sealed class ServerPauseCorpusTests
         ScenePose after = recorder.At(3233d).ShouldNotBeNull();
         (after.X, after.Y, after.Z).ShouldBe((newer.X, newer.Y, newer.Z));
 
-        // At the back-step: `Lerp_Hermite(1/3, p0, p1, p2)` by hand, per axis.
-        const float t = 1f / 3f;
+        // At the back-step: `Lerp_Hermite(t, p0, p1, p2)` by hand, per axis, with `t` as `_Interpolate_Hermite` computes
+        // it — float times, `( currentTime - older.changetime ) / ( newer.changetime - older.changetime )` (review 14 item 9).
+        float interval = Timeline().IntervalPerTick;
+        float t = (((3231 - 8 + 1411) * interval) - (4633 * interval)) / ((4636 * interval) - (4633 * interval));
         float Hermite(float p0, float p1, float p2) =>
             (p1 * ((2f * t * t * t) - (3f * t * t) + 1f)) + (p2 * ((-2f * t * t * t) + (3f * t * t))) +
             ((p1 - p0) * ((t * t * t) - (2f * t * t) + t)) + ((p2 - p1) * ((t * t * t) - (t * t)));
+        float Lerp(float p1, float p2) => p1 + (t * (p2 - p1));
 
         ScenePose at = recorder.At(3231d).ShouldNotBeNull();
-        at.X.ShouldBe(Hermite(oldest.X, older.X, newer.X), 1e-3f);
-        at.Y.ShouldBe(Hermite(oldest.Y, older.Y, newer.Y), 1e-3f);
-        at.Z.ShouldBe(Hermite(oldest.Z, older.Z, newer.Z), 1e-3f);
+        (float X, float Y, float Z) hermite = (Hermite(oldest.X, older.X, newer.X), Hermite(oldest.Y, older.Y, newer.Y), Hermite(oldest.Z, older.Z, newer.Z));
+        (float X, float Y, float Z) lerp = (Lerp(older.X, newer.X), Lerp(older.Y, newer.Y), Lerp(older.Z, newer.Z));
+        float gap = MathF.Max(MathF.Abs(hermite.X - lerp.X), MathF.Max(MathF.Abs(hermite.Y - lerp.Y), MathF.Abs(hermite.Z - lerp.Z)));
+        float tolerance = gap / 10f;
+
+        gap.ShouldBeGreaterThan(0.01f, "the control: on these keyframes Hermite and a straight Lerp part by more than the tolerance");
+        at.X.ShouldBe(hermite.X, tolerance);
+        at.Y.ShouldBe(hermite.Y, tolerance);
+        at.Z.ShouldBe(hermite.Z, tolerance);
 
         // The control: the two places differ from each other and from the newest held before the back-step.
         ScenePose held = Keyframe(recorder, 3227);

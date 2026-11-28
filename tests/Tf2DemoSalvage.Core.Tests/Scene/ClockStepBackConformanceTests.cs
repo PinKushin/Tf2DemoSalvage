@@ -170,8 +170,10 @@ public sealed class ClockStepBackConformanceTests
     /// 25, lag 35 at 30), unpaused at 40. The crate slides 0 to 120 over 0 to 12 (an entry every 3 ticks) and rests. Frame
     /// 19 aimed 11, the last interpolated frame: not settled (the newest is 12), cut before 7.67, keeping the first entry
     /// older, 6, with 3 and 0 (<c>interpolatedvar.h:791</c>). Frames 20 to 29 would aim 12 and settle it, but are paused.
-    /// Frame 30 aims 30 − 35 − 8 = −13, before every entry: the oldest kept, 0, so 0. With the rise placed at the paused
-    /// frame 29, the crate settled at 20 and held 120.
+    /// Frame 30 is paused and drawn uninterpolated, so the fall is read on frame 40, the first interpolated one (B880 review
+    /// 14, item 9): a resting update there, X 120, latches the crate back onto the list (review 14 item 4), and the frame
+    /// aims 40 − 45 − 8 = −13, before every entry: the oldest kept, 0, so 0. With the rise placed at the paused frame 29,
+    /// the crate settled at 20 and held 120.
     /// </summary>
     [Test]
     public void At_ASlamInsideAServerPause_FallsAfterTheFrameBeforeThePause()
@@ -188,8 +190,10 @@ public sealed class ClockStepBackConformanceTests
             crate.Add(tick, new ScenePose { X = tick * 10f });
         }
 
-        (clock.LagAt(29), clock.LagAt(30), clock.LastUnpausedAtOrBefore(29), clock.LastUnpausedAtOrBefore(40)).ShouldBe((9, 35, 19, 40));
-        crate.At(30)!.Value.X.ShouldBe(0f, 0.001f);
+        crate.Add(40, new ScenePose { X = 120f });
+
+        (clock.LagAt(29), clock.LagAt(40), clock.LastUnpausedAtOrBefore(29), clock.LastUnpausedAtOrBefore(40)).ShouldBe((9, 45, 19, 40));
+        crate.At(40)!.Value.X.ShouldBe(0f, 0.001f);
     }
 
     /// <summary>

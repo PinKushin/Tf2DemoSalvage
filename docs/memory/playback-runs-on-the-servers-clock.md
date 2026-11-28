@@ -40,7 +40,9 @@ full entities (signon state 6) — measured on six demos, not assumed.
 `InterpolateServerEntities` clears `s_bInterpolate` from the frame reading `svc_SetPause` true up to the frame reading
 the unpause (`ClientClock.ServerPausedAt`, folded into `PropsAt`/`PlayersAt`'s `interpolating`, B399's path). Paused
 frames prune and settle nothing, so a rise inside a pause falls after the frame before it
-(`ClientClock.LastUnpausedAtOrBefore`). Paused frames' frametime is 0 and `curtime` drops the remainder
+(`ClientClock.LastUnpausedAtOrBefore`) — **but they take every entity OFF the interpolation list** (`bNoMoreChanges` 1,
+`c_baseentity.cpp:2927`), and only a latch puts it back: after the unpause an entity is drawn held until its next update
+(`ScenePropTrack.OffTheListAfterAPause`, review 14 item 4). A test of an interpolated draw after a pause needs a latch. Paused frames' frametime is 0 and `curtime` drops the remainder
 (`GetFrameTime`/`GetTime`, because `_Host_RunFrame` sets `insimulation = IsPaused()` before `GetTime` — not "never
 enters simulation"): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b). `IsPaused` is
 true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draws the whole tick (review 14 item 8).
@@ -49,9 +51,10 @@ true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draw
 Every client-side "now" AND every client-side stamp reads it (`ViewFrame.CurTick`, `MomentInfo.Seconds`/
 `ClientSecondsAt`, `RecordProp`'s stamps, the walk's gesture stamps via `Builder.ClientSeconds`, `SpriteClock`, effect
 entities) — move one and not the other and elapsed time is off by the pause. Never add a per-consumer `PausedTicks`
-subtraction again. Consumers still on the demo tick (particles/bursts, viewmodel cycle, faces, corpse fades, bolts, HUD,
-whiz, heal beams, voice) are listed in RISKS B880 review 14. Slam lag is NOT in the clock (granary's is −1,210 ticks;
-review 14 item 5 open). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
+subtraction again. Every consumer is on it (14b/14c) except voice, which the engine runs on `host_frametime`
+(`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). Slam lag is NOT in the clock (granary's is
+−1,210 ticks) — a known divergence: the engine's curtime is `f − LagAt(f)`, so a cycle should stall on a back-step and
+jump on a fall (review 14 item 5, open; fixing it makes the clock non-monotone, which `DemoTickAt` must survive). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
 (S..E−1, the frametime-0 frames — not where the paused count rises, S+1..E) and keeps births, record and sounds on
 demo ticks; settle, `LastOriginChange` and the seed span read `ClientTickAt`. **The glow gate fades on the demo frame time**
 (`gpGlobals->frametime`, `c_pixel_visibility.cpp:362, 390`), 0 in either pause — not the real seconds. A probe that notes the clock must go through
@@ -61,4 +64,6 @@ change instead of 18).
 **Every command through the first FULL snapshot reads at frame 0** (review 13b): signon state 6 comes from a full
 `PacketEntities`, latched in `EntityStateTable` via `NoteClock`; `DemoTimeline` rebinds each command's tick before any
 reader. A synthetic fixture with no full snapshot therefore reads everything at 0 — `SyntheticDemo.From` opens with
-`SignonFull` for that reason; `AsRecorded` writes exactly what a test gave.
+`SignonFull` for that reason (after the last signon or data tables); `AsRecorded` writes exactly what a test gave. The
+first-frame latch is ONE per packet, set at its start (`NotePacket`, or a clock message of a new demo tick) — never
+re-set mid-packet after its full snapshot (review 14 item 6).
