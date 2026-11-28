@@ -148,6 +148,32 @@ public sealed class ClientClock
         }
     }
 
+    /// <summary>Whether the frame drawing a moment ran with the server paused: <c>engine-&gt;IsPaused()</c> at its render.</summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>True from the frame that read the pause up to, not including, the frame that read the unpause.</returns>
+    /// <remarks>
+    /// `C_BaseEntity::InterpolateServerEntities` (<c>c_baseentity.cpp:3226-3229</c>) clears <c>s_bInterpolate</c> when
+    /// <c>engine-&gt;IsPaused()</c>, which is <c>cl.IsPaused()</c> (engine.dll x64 PE stamp <c>0x6AC41507</c>, thunk
+    /// <c>0x180071ba0</c>, <c>0x1800a47c0</c>: `m_bPaused` at +0x1bc). It runs at render start, after the frame's
+    /// `CL_ReadPackets`, so the frame that reads `svc_SetPause` true already draws uninterpolated and the frame that reads
+    /// the unpause interpolates again (B880 review 13, item 1) — the same no-interpolation path as the viewer's own pause
+    /// (B399).
+    /// </remarks>
+    public bool ServerPausedAt(double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+
+        for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] <= whole; index++)
+        {
+            if (whole < _pauseEnds[index])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Paused frames from the first pause through a tick: how far the client tick fell behind the demo's.</summary>
     // ponytail: walks every pause on each call; a running sum per pause if a demo with many pauses ever profiles.
     private int PausedThrough(int tick)

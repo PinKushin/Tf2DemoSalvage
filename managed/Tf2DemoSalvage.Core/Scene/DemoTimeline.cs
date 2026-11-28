@@ -8134,6 +8134,11 @@ public sealed class DemoTimeline
         // tests running in parallel — and two callers rebuilding it at once corrupt the wake queue. The
         // lock makes each call whole; that the answer then depends on nothing but its own arguments is
         // what the sampling below guarantees, and `DemoTimelineSampleOrderTests` holds it to.
+        // **A server pause is the viewer's pause to the interpolation** (B880 review 13, item 1): `engine->IsPaused()` is
+        // `cl.IsPaused()`, true while `svc_SetPause` holds `m_bPaused`, and clears `s_bInterpolate` the same way
+        // (`c_baseentity.cpp:3226`, `ClientClock.ServerPausedAt`).
+        interpolating &= !Clock.ServerPausedAt(tick);
+
         lock (_sampling)
         {
             Sample(tick, into, viewEntity, interpolating, setups);
@@ -9218,6 +9223,9 @@ public sealed class DemoTimeline
 
         // Indexed: a `foreach` over the interface boxed its enumerator every frame (B599).
         IReadOnlyList<ScenePlayer> players = PlayersAt((int)Math.Floor(tick));
+
+        // A server pause is the viewer's pause to the interpolation: `engine->IsPaused()` (B880 review 13, item 1).
+        interpolating &= !Clock.ServerPausedAt(tick);
 
         for (int at = 0; at < players.Count; at++)
         {

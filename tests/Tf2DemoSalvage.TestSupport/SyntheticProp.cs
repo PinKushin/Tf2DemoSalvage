@@ -481,8 +481,20 @@ internal static class SyntheticProp
             frames);
     }
 
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> with a <c>svc_SetPause</c> after the packets at given ticks (B880 review 13, item 1).
+    /// </summary>
+    /// <param name="pauses">Each pause message's demo tick (one of the frames') and its <c>m_bPaused</c>.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionAndPauses(
+        (int Tick, bool Paused)[] pauses, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, pauses);
+
     private static byte[] Motion(
-        DemoCommand[]? signons, (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
+        DemoCommand[]? signons,
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames,
+        (int Tick, bool Paused)[]? pauses = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -550,6 +562,11 @@ internal static class SyntheticProp
                     LengthBits: bits,
                     UpdateBaseline: false,
                     Body: body)));
+
+            foreach ((int _, bool paused) in (pauses ?? []).Where(pause => pause.Tick == tick))
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new SetPauseMessage(paused)));
+            }
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);

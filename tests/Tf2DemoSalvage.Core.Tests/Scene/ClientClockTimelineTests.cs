@@ -140,19 +140,22 @@ public sealed class ClientClockTimelineTests
     }
 
     /// <summary>
-    /// **A server pause holds the client tick, so every frame of it draws what its first drew** (B880 review 12c, item 2;
-    /// written, D38, where `ServerPauseCorpusTests` needed an lcor demo). `CL_ReadPackets` (engine.dll x64 PE stamp
-    /// <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()`, before it reads the
-    /// frame's packets; the demo's tick runs on. Shaped as SourceTV wrote the gullywash pause: a packet every tick to demo
-    /// 20 (server 1,000 + tick, X = tick), `svc_SetPause` true in the packet at 20, nothing until demo 60, whose packet
-    /// (server 1,021, X 21) unpauses, then a packet every tick again.
-    /// Hand-computed: stamps are server ticks at the first offset −1,000, so X = stamp. Frames 21–60 are held, lag
-    /// t − 20; the packet at 60 is offset −961 against the held −1,000 + 40, 1 off, no slam. So frames 21, 40 and 60 all
-    /// aim at 20 − delay; at 70 the lag stays 40 and the frame aims at 30 − delay. Unmodelled, the frame at 40 aims at
-    /// 40 − delay, past the newest entry, and draws 20; the packet at 60 slams to lag 39 and 70 aims at 31 − delay.
+    /// **A server pause draws without interpolation, and holds the client tick for the unpause** (B880 review 12c item 2,
+    /// corrected by review 13 item 1; written, D38, where `ServerPauseCorpusTests` needed an lcor demo).
+    /// `C_BaseEntity::InterpolateServerEntities` clears <c>s_bInterpolate</c> while <c>engine-&gt;IsPaused()</c>
+    /// (<c>c_baseentity.cpp:3226</c>; `cl.IsPaused`, engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a47c0</c>), so
+    /// from the frame that reads the pause until the one that reads the unpause every entity draws its last received
+    /// value. `CL_ReadPackets` (<c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()`, before it reads
+    /// the frame's packets; the demo's tick runs on. Shaped as SourceTV wrote the gullywash pause: a packet every tick to
+    /// demo 20 (server 1,000 + tick, X = tick), `svc_SetPause` true in the packet at 20, nothing until demo 60, whose
+    /// packet (server 1,021, X 21) unpauses, then a packet every tick again.
+    /// Hand-computed: frames 20, 21 and 40 are paused and draw the last received X, 20; frame 19, before it, aims at
+    /// 19 − delay. Frames 21–60 hold the client tick, lag t − 20; the packet at 60 is offset −961 against the held −1,000 +
+    /// 40, 1 off, no slam; so frame 60, interpolating again, aims at 20 − delay, and 70 at 30 − delay. Interpolated
+    /// through the pause (review 12c), frames 21 and 40 drew 20 − delay.
     /// </summary>
     [Test]
-    public void At_EveryFrameOfAServerPause_DrawsWhatItsFirstFrameDrew()
+    public void PlayersAt_EveryFrameOfAServerPause_DrawsTheLastReceivedValue()
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
             0.015f,
@@ -166,9 +169,38 @@ public sealed class ClientClockTimelineTests
         int delay = timeline.Interpolation.TicksAt(40);
 
         (player.Clock.LagAt(20), player.Clock.LagAt(21), player.Clock.LagAt(60), player.Clock.LagAt(70)).ShouldBe((0, 1, 40, 40));
-        new[] { player.At(21d)!.Value.X, player.At(40d)!.Value.X, player.At(60d)!.Value.X }
-            .ShouldBe([20f - delay, 20f - delay, 20f - delay], 0.001f);
-        player.At(70d)!.Value.X.ShouldBe(30f - delay, 0.001f);
+        new[] { 19d, 20d, 21d, 40d, 60d, 70d }.Select(tick => DrawnPlayerX(timeline, tick))
+            .ShouldBe([19f - delay, 20f, 20f, 20f, 20f - delay, 30f - delay], 0.001f);
+    }
+
+    /// <summary>
+    /// **The props take the server pause through the same flag** (B880 review 13, item 1): `PropsAt` as `PlayersAt`. A prop
+    /// at X = tick (server 4,900 ahead, stamps on the demo's ticks) to demo 119, whose packet pauses; demo 140's packet
+    /// (server 5,020, X 120) unpauses. Hand-computed: 118 aims at 118 − delay; 119 and 130 are paused and draw the last
+    /// received X, 119; 140 interpolates again with the lag 21 the pause left (offset −4,880 against the held −4,900 + 21,
+    /// 1 off, no slam), aiming at 119 − delay.
+    /// </summary>
+    [Test]
+    public void PropsAt_EveryFrameOfAServerPause_DrawsTheLastReceivedValue()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotionAndPauses(
+            [(119, true), (140, false)],
+            [
+                .. Enumerable.Range(100, 20).Select(tick => (tick, 4900 + tick, (int?)null, (float?)tick, true)),
+                (140, 5020, null, 120f, true),
+            ]));
+        int delay = timeline.Interpolation.TicksAt(130);
+
+        new[] { 118d, 119d, 130d, 140d }.Select(tick => DrawnX(timeline, tick))
+            .ShouldBe([118f - delay, 119f, 119f, 119f - delay], 0.001f);
+    }
+
+    private static float DrawnPlayerX(DemoTimeline timeline, double tick)
+    {
+        List<ScenePlayer> drawn = [];
+        timeline.PlayersAt(tick, drawn);
+
+        return drawn.Single().X;
     }
 
     private static float DrawnX(DemoTimeline timeline, double tick)
