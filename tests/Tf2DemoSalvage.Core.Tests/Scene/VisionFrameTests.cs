@@ -202,16 +202,16 @@ public sealed class VisionFrameTests
     /// **A jump reads on from the loop before its tick's, and a skip's event finds the render before its loop** (B873
     /// review 10, item 3; `cdll_client_int.cpp:2151`). Loops end at 10 and 11; packet 10 registers goggles (receiving 0,
     /// after Pyro), 11 is settled Pyro. A jump drawing 12 read through 11: 11's after record, Pyro — where reading every
-    /// record from the first answered 10's receiving 0. An event at 10 is in the first loop, before any render: 0. One at
-    /// 11 found the render of 10, which read from the start: 10's receiving, 0. One at 12 found the render of 11, which read
-    /// through 10: 11's receiving, Pyro.
+    /// record from the first answered 10's receiving 0. An event at 10 is in the first loop, whose render before is the
+    /// loading plaque's (review 11, item 9): null, the caller's held flags. One at 11 found the render of 10, which read from
+    /// the start: 10's receiving, 0. One at 12 found the render of 11, which read through 10: 11's receiving, Pyro.
     /// </summary>
     /// <param name="eventTick">The event's tick.</param>
     /// <param name="expected">The flags it found.</param>
-    [TestCase(10d, 0)]
+    [TestCase(10d, null)]
     [TestCase(11d, 0)]
     [TestCase(12d, VisionModels.PyroFlag)]
-    public void HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop(double eventTick, int expected)
+    public void HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop(double eventTick, int? expected)
     {
         LocalVisionHistory history = WithLoopsEndingAt10And11();
 
@@ -242,8 +242,8 @@ public sealed class VisionFrameTests
 
     /// <summary>
     /// **A loop boundary inside one tick is settled by the command's ordinal** (B873 review 11, item 6). 98 commands at 5,
-    /// two at 10 (the 99th and 100th), one at 11; packet 10 settled Pyro. The 99th is in the first loop (before any render:
-    /// 0), the 100th in the second, after the render drawing 10 (Pyro); a jump drawing 10 or 11 read on from a loop that
+    /// two at 10 (the 99th and 100th), one at 11; packet 10 settled Pyro. The 99th is in the first loop (the plaque's
+    /// render, null: review 11, item 9), the 100th in the second, after the render drawing 10 (Pyro); a jump drawing 10 or 11 read on from a loop that
     /// ended AT 10. Red with events keyed by tick alone (both 0).
     /// </summary>
     [Test]
@@ -262,12 +262,13 @@ public sealed class VisionFrameTests
         history.Note(10, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
         (history.HeardInSkip(10, 99, null)?.Vision, history.HeardInSkip(10, 100, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
-            .ShouldBe(((int?)0, (int?)VisionModels.PyroFlag, 10d, 10d));
+            .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, 10d, 10d));
     }
 
     /// <summary>
     /// **A hundred commands or more at one tick span loops that all end at it** (B873 review 11, item 6). 250 commands at 7,
-    /// packet 7 registering goggles (receiving 0, after Pyro). The 50th is heard before any render (0); the 150th after the
+    /// packet 7 registering goggles (receiving 0, after Pyro). The 50th is heard in the first loop (the plaque's render,
+    /// null: review 11, item 9); the 150th after the
     /// render of the first loop, which read from the start (receiving, 0); the 220th after the second's, which read on from
     /// a loop that ended at 7 — every record at 7 read, so the record after (Pyro).
     /// </summary>
@@ -284,7 +285,7 @@ public sealed class VisionFrameTests
         history.Note(7, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
 
         (history.HeardInSkip(7, 50, null)?.Vision, history.HeardInSkip(7, 150, null)?.Vision, history.HeardInSkip(7, 220, null)?.Vision, history.SkipReadBefore(7))
-            .ShouldBe(((int?)0, (int?)0, (int?)VisionModels.PyroFlag, 7d));
+            .ShouldBe(((int?)null, (int?)0, (int?)VisionModels.PyroFlag, 7d));
     }
 
     private static LocalVisionHistory WithLoopsEndingAt10And11()

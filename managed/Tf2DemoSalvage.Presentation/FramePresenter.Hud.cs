@@ -142,7 +142,7 @@ public sealed partial class FramePresenter
         (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, through);
 
         // A skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31; `SCR_UpdateScreen` sends
-        // FRAME_RENDER_START, engine.dll 0x1800e8b40), so a batch's events find the flags the last render computed: the
+        // FRAME_RENDER_START, engine.dll 0x1800e9d40 in PE stamp 0x6AC41507), so a batch's events find the flags the last render computed: the
         // previous batch's, or with several batches in one host frame, the render before that frame (B873 review 9, item 7).
         // Production's one route (`ResolveFrame`; review 11, item 7): a back skip's first batch resets the feed, and its window's
         // events each find the render before their own read loop.

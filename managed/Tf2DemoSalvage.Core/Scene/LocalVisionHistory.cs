@@ -158,13 +158,21 @@ public sealed class LocalVisionHistory
     /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>); 0 for unknown, taken as its tick's last.</param>
     /// <param name="from">The tick the skip started from — a forward jump's position — or null for one from the file's start.</param>
     /// <returns>
-    /// That render's computation; all zero in the first loop from the file's start, before any render
-    /// (`cdll_util.cpp:94-104`); null in the first loop of a forward skip, whose render before is the one the viewer drew
-    /// before the jump.
+    /// That render's computation; null in the first loop, whose render before is not the recording's: the one the viewer
+    /// drew before a forward jump, or for a skip from the file's start the loading plaque's (below) — the caller's held
+    /// flags, all zero with none.
     /// </returns>
     /// <remarks>
     /// An event fires as its packet is read; `UpdateLocalPlayerVisionFlags` runs at the render after the loop
     /// (`cdll_client_int.cpp:2151`). That render drew the loop before's last tick, having read through the loop before it.
+    ///
+    /// **A reload's first loop reads the pre-rewind flags, not 0** (B873 review 11, item 9; engine.dll x64 PE stamp
+    /// `0x6ac41507`, disassembly read 2026-11-28): `CDemoPlayer::StartPlayback` (`0x180074ed0`, "Playing demo from %s") calls
+    /// `SCR_BeginLoadingPlaque` (`0x1800e9ba0`) first, which runs `SCR_UpdateScreen` (`0x1800e9d40`, gl_screen.cpp) twice
+    /// BEFORE setting `scr_disabled_for_loading` — each sends `FRAME_RENDER_START` (`FUN_18006f940(5)`), so `OnRenderStart`
+    /// (`cdll_client_int.cpp:2270-2285`, `:2151`) computes with the old, still-connected local player. No render runs again
+    /// until `CL_FullyConnected` (`0x18008d120`) ends the plaque at signon, inside the first loop, so its events find those
+    /// flags. A first open has no player then: `cdll_util.cpp:95-97` zeroes them.
     /// </remarks>
     public LocalVisionFlags? HeardInSkip(int eventTick, int eventRead, int? from)
     {
@@ -174,7 +182,7 @@ public sealed class LocalVisionHistory
 
         if (start <= origin)
         {
-            return origin == 0 ? default(LocalVisionFlags) : null;
+            return null;
         }
 
         int before = start - SkipBatchCommands;

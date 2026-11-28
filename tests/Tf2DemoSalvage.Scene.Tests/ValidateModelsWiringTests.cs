@@ -124,12 +124,14 @@ public sealed class ValidateModelsWiringTests
     }
 
     /// <summary>
-    /// **An event in a skip's first read loop finds no local player** (B873 review 10, item 3; `cdll_util.cpp:94-104`): no
-    /// render has run, so `g_nLocalPlayerVisionFlags` is 0 even with the spectator's `tf_spectate_pyrovision` on, where the
-    /// frame drawn at the same tick has Pyro. A timeline with no facts answers none.
+    /// **An event in a skip's first read loop finds the render before the skip, which the recording does not hold** (B873
+    /// review 11, item 9, superseding review 10's 0): a reload's loading plaque renders twice with the old local player
+    /// before rendering stops (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`), so the moment source answers none and
+    /// the caller takes the flags it held — even where the frame drawn at the same tick has Pyro. A timeline with no facts
+    /// answers none too.
     /// </summary>
     [Test]
-    public void VisionHeardInSkip_AnEventInTheFirstReadLoop_FindsNoLocalPlayer()
+    public void VisionHeardInSkip_AnEventInTheFirstReadLoop_IsLeftToTheCaller()
     {
         byte[] demo = SyntheticAnimatingProp.Weapon(
                 ["", Wire],
@@ -151,6 +153,6 @@ public sealed class ValidateModelsWiringTests
         SceneGameEvent fired = new(5, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>());
 
         (moments.VisionHeardInSkip(fired, null), moments.VisionFrameAt(4d, 5d)?.Vision, new TimelineMoments(DemoTimeline.Build(demo)).VisionHeardInSkip(fired, null))
-            .ShouldBe((0, VisionModels.PyroFlag, null));
+            .ShouldBe(((int?)null, VisionModels.PyroFlag, (int?)null));
     }
 }
