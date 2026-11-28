@@ -8677,7 +8677,9 @@ public sealed class DemoTimeline
         // **A beam is never drawn where interpolation put it.** `C_Beam::AddEntity` ends with
         // `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), which writes the network origin back over whatever
         // `Interpolate` produced, every frame — so a beam stands at the last position it was SENT, not between two.
-        bool blend = interpolating && stated?.Beam is null && Interpolates(track, stated, tick, viewEntity, out revisit);
+        // And a pause leaves it off the list until its next latch (B880 review 14, item 4).
+        bool blend = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick) &&
+            Interpolates(track, stated, tick, viewEntity, out revisit);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
         InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
@@ -9365,7 +9367,8 @@ public sealed class DemoTimeline
         // A point-of-view recorder no view placed is still the local player, predicted when `cl_predict` is on (B860).
         ScenePose? now = track.At(tick, PlayerSchedule(player.EntityIndex, track, FrameRead(tick)));
 
-        if ((interpolating ? now : track.Held(tick)) is not { } pose)
+        // A pause leaves him off the interpolation list until his next latch (B880 review 14, item 4).
+        if ((interpolating && !track.OffTheListAfterAPause(tick) ? now : track.Held(tick)) is not { } pose)
         {
             return player;
         }

@@ -195,6 +195,31 @@ public sealed class ClientClockTimelineTests
             .ShouldBe([118f - delay, 119f, 119f, 119f - delay], 0.001f);
     }
 
+    /// <summary>
+    /// **A paused frame takes the entity off the interpolation list, and only a latch puts it back** (B880 review 14,
+    /// item 4): `BaseInterpolatePart1` on a paused frame calls `MoveToLastReceivedPosition`, returns `INTERPOLATE_STOP` with
+    /// `bNoMoreChanges` 1 (<c>c_baseentity.cpp:2841-2849</c>), and `Interpolate` then calls `RemoveFromInterpolationList`
+    /// (<c>:2927</c>; <c>c_baseanimating.cpp:4476-4479</c> the same); `AddToInterpolationList` is called again only from
+    /// `OnLatchInterpolatedVariables` (<c>:2832-2834</c>). The prop of the test above, last updated at 119 — within the
+    /// delay of the pause — but not in the unpause packet at 140, nor until 150 (X 130, server 5,030). Hand-computed:
+    /// 140 and 145 draw the last received X, 119, where interpolating would aim at 124 − delay; 150, latched, interpolates
+    /// again to 129 − delay.
+    /// </summary>
+    [Test]
+    public void PropsAt_AfterAnUnpauseUntilItsNextUpdate_HoldsTheLastReceivedValue()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotionAndPauses(
+            [(119, true), (140, false)],
+            [
+                .. Enumerable.Range(100, 20).Select(tick => (tick, 4900 + tick, (int?)null, (float?)tick, true)),
+                .. Enumerable.Range(140, 10).Select(tick => (tick, 4880 + tick, (int?)null, (float?)null, false)),
+                (150, 5030, null, 130f, true),
+            ]));
+        int delay = timeline.Interpolation.TicksAt(150);
+
+        new[] { 140d, 145d, 150d }.Select(tick => DrawnX(timeline, tick)).ShouldBe([119f, 119f, 129f - delay], 0.001f);
+    }
+
     private static float DrawnPlayerX(DemoTimeline timeline, double tick)
     {
         List<ScenePlayer> drawn = [];

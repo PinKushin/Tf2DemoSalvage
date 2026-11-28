@@ -3016,6 +3016,39 @@ public sealed class ScenePropTrack
 
     private (InterpolatedHistory History, HistoryVariable Variable)[]? _varMap;
 
+    /// <summary>
+    /// Whether a server pause took the entity off the interpolation list and no latch has put it back by a moment: it is
+    /// drawn at its last received values until then (B880 review 14, item 4).
+    /// </summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>True when a pause has ended at or before it and nothing of the entity arrived from that frame on.</returns>
+    /// <remarks>
+    /// A paused frame's `BaseInterpolatePart1` calls `MoveToLastReceivedPosition` and answers `INTERPOLATE_STOP` with
+    /// `bNoMoreChanges` 1 (<c>c_baseentity.cpp:2841-2849</c>), so `Interpolate` calls `RemoveFromInterpolationList`
+    /// (<c>:2927</c>; `C_BaseAnimating::Interpolate`, <c>c_baseanimating.cpp:4476-4479</c>); only
+    /// `OnLatchInterpolatedVariables` adds it again (<c>:2832-2834</c>). A latch inside the pause is undone by the next
+    /// paused frame, so only one from the frame that read the unpause on counts.
+    /// </remarks>
+    public bool OffTheListAfterAPause(double tick)
+    {
+        int frame = (int)Math.Floor(tick);
+
+        if (Clock.LastPauseEndAtOrBefore(frame) is not { } end)
+        {
+            return false;
+        }
+
+        foreach ((InterpolatedHistory history, HistoryVariable _) in VarMap)
+        {
+            if (history.LatestArrival(frame) is { } arrived && arrived >= end)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
     private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
     {

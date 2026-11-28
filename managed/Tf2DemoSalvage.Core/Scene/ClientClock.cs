@@ -174,13 +174,30 @@ public sealed class ClientClock
         return false;
     }
 
+    /// <summary>The frame that read the last unpause at or before a frame, or null when no pause has ended by then.</summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The first unpaused frame after the latest pause ended at or before it.</returns>
+    public int? LastPauseEndAtOrBefore(int frame)
+    {
+        int? end = null;
+
+        for (int index = 0; index < _pauseEnds.Count && _pauseEnds[index] <= frame; index++)
+        {
+            end = _pauseEnds[index];
+        }
+
+        return end;
+    }
+
     /// <summary>The last frame at or before a whole tick that ran unpaused, so interpolated (<see cref="ServerPausedAt"/>).</summary>
     /// <param name="frame">The frame.</param>
     /// <returns>It, or the frame before the pause holding it.</returns>
     /// <remarks>
-    /// A paused frame calls `MoveToLastReceivedPosition` and returns before `Interpolate` (<c>c_baseentity.cpp:2845</c>),
-    /// so it prunes nothing and settles nothing: the frame drawn before a fall that lands inside a pause is the one before
-    /// the pause (B880 review 13, item 6).
+    /// A paused frame calls `MoveToLastReceivedPosition` and returns `INTERPOLATE_STOP` before `Interp_Interpolate`
+    /// (<c>c_baseentity.cpp:2841-2849</c>), so it prunes nothing and settles nothing: the frame drawn before a fall that
+    /// lands inside a pause is the one before the pause (B880 review 13, item 6). It does take the entity off the
+    /// interpolation list (`bNoMoreChanges` 1, <c>:2927</c>), until its next latch (B880 review 14, item 4;
+    /// <see cref="ScenePropTrack.OffTheListAfterAPause"/>).
     /// </remarks>
     public int LastUnpausedAtOrBefore(int frame)
     {
