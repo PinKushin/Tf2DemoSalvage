@@ -4307,9 +4307,16 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3).
+            // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3). A later
+            // tick's command is read after the frame before rendered, so that frame's `OnDataChanged`s and its frame start
+            // count the reads through its own last command, whatever this one carries (B873 review 12, item 4, Gemini).
             if (!block)
             {
+                if (frameTick < command.Tick)
+                {
+                    EndFrame();
+                }
+
                 weaponModels.Vision.NoteRead(command.Tick);
             }
 

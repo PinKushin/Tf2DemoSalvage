@@ -387,6 +387,13 @@ internal static class SyntheticAnimatingProp
             commands.Add(serverInfo is not null
                 ? SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages])
                 : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, [.. messages]));
+
+            if (weapon?.EmptyPacketAfter?.Contains(index) == true)
+            {
+                commands.Add(serverInfo is not null
+                    ? SyntheticDemo.PacketAfter(serverInfo, tick + 1)
+                    : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick + 1));
+            }
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
@@ -1013,6 +1020,12 @@ internal sealed record TfWeaponSpec
 
     /// <summary>Whether the game rules say `m_bPlayingMannVsMachine`.</summary>
     public bool MannVsMachine { get; init; }
+
+    /// <summary>
+    /// The frames followed by a packet with no messages, one tick later: a `ReadPacket` the skip counts that runs no
+    /// `PostDataUpdate` (B873 review 12, item 4).
+    /// </summary>
+    public IReadOnlySet<int>? EmptyPacketAfter { get; init; }
 }
 
 /// <summary>An item at <paramref name="Index"/>, entering at <paramref name="FromFrame"/> (B873 review 5, item 3).</summary>
