@@ -199,11 +199,7 @@ public sealed class EntityStateTable
     /// </remarks>
     public void NoteNetTick(int serverTick, DemoCommandType type, int demoTick)
     {
-        if (type == DemoCommandType.Packet)
-        {
-            NotePacket(demoTick);
-        }
-
+        StartsPacket(type, demoTick);
         PacketTick = serverTick;
         Clock.Note(ReadAt(type, demoTick), serverTick);
     }
@@ -227,7 +223,26 @@ public sealed class EntityStateTable
     /// <param name="paused">The message's <c>m_bPaused</c>.</param>
     /// <param name="type">The command carrying it.</param>
     /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
-    public void NotePause(bool paused, DemoCommandType type, int demoTick) => Clock.Pause(ReadAt(type, demoTick), paused);
+    public void NotePause(bool paused, DemoCommandType type, int demoTick)
+    {
+        StartsPacket(type, demoTick);
+        Clock.Pause(ReadAt(type, demoTick), paused);
+    }
+
+    /// <summary>
+    /// A clock message of a packet not yet noted starts it (B880 review 14, item 6): ONE first-frame latch per packet, set
+    /// before its messages as `CDemoPlayer::ReadPacket` (<c>0x1800741e0</c>) decides — never again mid-packet, where a full
+    /// <c>PacketEntities</c> already read would flip it.
+    /// </summary>
+    // ponytail: a packet is told from the last by its demo tick, so a walker that never calls NotePacket reads a second
+    // packet at the same tick with the first's latch; the timeline calls NotePacket at every packet's start.
+    private void StartsPacket(DemoCommandType type, int demoTick)
+    {
+        if (type == DemoCommandType.Packet && demoTick != _lastPacketTick)
+        {
+            NotePacket(demoTick);
+        }
+    }
 
     /// <summary>
     /// The clock's messages in one route (B880 review 12c, item 1): a <c>net_Tick</c> (<see cref="NoteNetTick"/>) or a

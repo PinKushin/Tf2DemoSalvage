@@ -67,6 +67,45 @@ public sealed class EntityStateTableTests
     }
 
     /// <summary>
+    /// **One first-frame latch per packet, set at its start** (B880 review 14, item 6): `CDemoPlayer::ReadPacket`
+    /// (<c>0x1800741e0</c>) decides once, before the packet's messages, so a <c>net_Tick</c> read after the packet's full
+    /// <c>PacketEntities</c> is still read on frame 0. Hand-computed: signon server 1,000 (offset −1,000); the packet at
+    /// demo 6 carries the full snapshot, then <c>net_Tick</c> 1,300: read at 0, so lag −300 from 0. Re-latched mid-packet
+    /// it was read at 6, leaving lag 0 before 6.
+    /// </summary>
+    [Test]
+    public void NoteClock_ANetTickAfterThePacketsFullSnapshot_IsReadOnThePacketsFrame()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteNetTick(1000, Core.Container.DemoCommandType.Signon, 5000);
+        table.NotePacket(6);
+        table.NoteClock(FullSnapshot, Packet, 6);
+        table.NoteClock(new Core.Net.NetTickMessage(1300, 0, 0), Packet, 6);
+
+        (table.Clock.LagAt(0), table.ReadAt(Packet, 6)).ShouldBe((-300, 0));
+    }
+
+    /// <summary>
+    /// **A packet with a <c>svc_SetPause</c> and no <c>net_Tick</c> is its own packet** (B880 review 14, item 6): a walker
+    /// that routes only clock messages still starts it. Hand-computed: the full packet at demo 0; the next, at 10, carries
+    /// only the pause, read at 10 once signon state is 6 — so frame 5 is not paused. A stale latch read it at 0.
+    /// </summary>
+    [Test]
+    public void NoteClock_APauseAloneInAPacketAfterTheFullOne_IsReadAtItsOwnTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0);
+        table.NoteClock(FullSnapshot, Packet, 0);
+        table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10);
+
+        (table.Clock.ServerPausedAt(5), table.Clock.ServerPausedAt(10)).ShouldBe((false, true));
+    }
+
+    /// <summary>
     /// **A first packet that is not full leaves the signon state at 5, so reading goes on at frame 0** (B880 review 13b,
     /// item 4b; <c>0x18006ac80</c> moves 5 → 6 on a full snapshot only). Hand-computed: packets at demo 5 (no entities)
     /// and 6 (a delta) and the full one at 8 are all read at 0; the packet at 9 at 9. A `ConsoleCmd` at demo 7, before
