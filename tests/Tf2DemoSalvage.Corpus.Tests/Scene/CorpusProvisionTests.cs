@@ -74,8 +74,10 @@ public sealed class CorpusProvisionTests
     /// **A real recording's drawn frame carries the playback's render, through the presenter** (B873 review 12d): the
     /// recorded inputs name the local player and his team, the moment source's playback renders them once per drawn frame,
     /// and the spectator's `GetVisionFilterFlags` takes the watcher's `tf_spectate_pyrovision` (`c_tf_player.cpp:8080-8087`).
-    /// The last two frames, as the presenter shows them. The control: the cvar off draws 0, and the inputs hold the
-    /// local spectator.
+    /// The first two frames after the first packet, as the presenter shows them: the signon names the spectator, and a
+    /// signon is read before any frame (B873 review 12, item 12 — this recording's signon commands are stamped 13923, past
+    /// most of its packets, and noted at that tick every frame before 13923 drew with no local player). The control: the
+    /// cvar off draws 0, and the inputs hold the local spectator.
     /// </summary>
     /// <param name="cvar">The watcher's `tf_spectate_pyrovision`.</param>
     /// <param name="expected">`g_nLocalPlayerVisionFlags` of the second frame.</param>
@@ -83,16 +85,16 @@ public sealed class CorpusProvisionTests
     [TestCase("0", 0)]
     public void Show_ARealSpectatorRecordingUnderSpectatePyrovision_DrawsTheRendersFlags(string cvar, int expected)
     {
-        // SourceTV: its local player is its own spectator `CTFPlayer`. Measured 2026-11-28: this recording sends that player
-        // only at tick 13923, its last packet, so the frames drawn are the last two; every frame before has no local player
-        // and draws 0 whatever the cvar. (The point-of-view recording of the session is on team 2, where the cvar never joins.)
+        // SourceTV: its local player is its own spectator `CTFPlayer`, sent in the signon. (The point-of-view recording of the
+        // session is on team 2, where the cvar never joins.) 12d's record that this recording sends him only at 13923 was
+        // the signon's stamp, read as a packet's.
         DemoTimeline timeline = Built("tf2-live-build11138802-spec-stv-cp_granary");
         MomentPresenter presenter = new(
             new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
         {
             Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null },
         };
-        int tick = (int)timeline.LocalVision.TickOfRead(timeline.LocalVision.Reads);
+        int tick = timeline.FirstTick + 1;
         MomentView view = new(CurrentTick: 0, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
         presenter.Show(tick - 1, view);

@@ -4310,14 +4310,26 @@ public sealed class DemoTimeline
             // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3). A later
             // tick's command is read after the frame before rendered, so that frame's `OnDataChanged`s and its frame start
             // count the reads through its own last command, whatever this one carries (B873 review 12, item 4, Gemini).
+            // **A signon command is read before any frame draws, whatever tick its writer stamped** (B873 review 12, item 12):
+            // `CDemoPlayer::StartPlayback` reads the signon section before playback's first tick, and z1800's signon commands
+            // carry 70718, past its last packet (57549), so noted at their own tick they clamped every later command to it and
+            // no drawn frame ever read past the signon. Stamped as the ConVar history stamps one (B843): before every packet,
+            // or just after the last for a late signon.
+            int readTick = command.Tick;
+
+            if (command.Type == DemoCommandType.Signon)
+            {
+                readTick = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
+            }
+
             if (!block)
             {
-                if (frameTick < command.Tick)
+                if (frameTick < readTick)
                 {
                     EndFrame();
                 }
 
-                weaponModels.Vision.NoteRead(command.Tick);
+                weaponModels.Vision.NoteRead(readTick);
             }
 
             bool moved = false;
@@ -4755,7 +4767,7 @@ public sealed class DemoTimeline
 
                 // A later tick is a later frame: the frame before renders, and runs its `OnDataChanged`s, first (B873 review
                 // 11, item 3).
-                if (frameTick < command.Tick)
+                if (frameTick < readTick)
                 {
                     EndFrame();
                 }
@@ -4884,7 +4896,7 @@ public sealed class DemoTimeline
                         }
                     }
 
-                    frameTick = Math.Max(command.Tick, frameTick ?? int.MinValue);
+                    frameTick = Math.Max(readTick, frameTick ?? int.MinValue);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;

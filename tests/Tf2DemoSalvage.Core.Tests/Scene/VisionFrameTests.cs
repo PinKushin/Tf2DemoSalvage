@@ -19,6 +19,28 @@ public sealed class VisionFrameTests
     private const string PyroModel = "models/weapons/c_models/c_rainblower/c_rainblower.mdl";
 
     /// <summary>
+    /// **A signon command is read before the first frame, whatever tick its writer stamped** (B873 review 12, item 12):
+    /// `CDemoPlayer::StartPlayback` reads the signon section before playback's first tick. z1800's signon commands carry
+    /// 70718, past its last packet (57549); noted at that tick, every later command was clamped to it, so no frame ever
+    /// read past the signon and its local spectator was never applied (every event 0 under `tf_spectate_pyrovision`). The
+    /// demo's first packet, made a signon stamped past the last packet: the last tick reads every command, the first
+    /// packet's tick reads the signon and itself, and the tick before it the signon alone.
+    /// </summary>
+    [Test]
+    public void ReadsThrough_ASignonStampedPastTheLastPacket_IsReadBeforeTheFirstFrame()
+    {
+        byte[] plain = SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo([new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))], [], [], []));
+        DemoCommand[] commands = [.. DemoCommandReader.Read(System.MemoryExtensions.AsMemory(plain, DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        int first = System.Array.FindIndex(commands, command => command.Type == DemoCommandType.Packet);
+        int firstPacket = commands.Skip(first + 1).First(command => command.Type == DemoCommandType.Packet).Tick;
+        commands[first] = commands[first] with { Type = DemoCommandType.Signon, Tick = 1_000_000 };
+        LocalVisionHistory history = DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, commands)).LocalVision;
+
+        (history.ReadsThrough(int.MaxValue - 1), history.ReadsThrough(firstPacket), history.ReadsThrough(firstPacket - 1))
+            .ShouldBe((history.Reads, 2, 1));
+    }
+
+    /// <summary>
     /// **An update keeps the value it was played with** (`c_tf_player.cpp:153-160`, `:8112-8131`): a console change runs
     /// `CalculateVisionUsingCurrentFlags`, which re-validates wearables only, so a weapon translated at an update before the
     /// change keeps that translation and one after takes the new. Frames drawing 10, 20 (the change) and 30, observed with

@@ -43,7 +43,10 @@ public sealed class HudProbe : IProbe
         if (arguments.Count >= 2 && arguments[0].EndsWith(".dem", StringComparison.OrdinalIgnoreCase))
         {
             AttributeHooks? hooks = items is null ? null : new AttributeHooks(items);
-            Tf2DemoSalvage.Core.Scene.DemoTimeline timeline = Tf2DemoSalvage.Core.Scene.DemoTimeline.Build(File.ReadAllBytes(arguments[0]));
+            // With the install's facts, as the viewer builds it: without them no vision flag is computed (B873 review 12, item 12).
+            Tf2DemoSalvage.Core.Scene.DemoTimeline timeline = Tf2DemoSalvage.Core.Scene.DemoTimeline.Build(
+                File.ReadAllBytes(arguments[0]),
+                models: GameContent.Open(new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder(), Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).ModelFacts);
             int tick = int.Parse(arguments[1], CultureInfo.InvariantCulture);
 
             state = HudStates.For(timeline, tick, new TfWeaponData(archives.Read), hooks);
@@ -65,6 +68,7 @@ public sealed class HudProbe : IProbe
             (bool reset, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = feed.Advance(timeline, tick);
             events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), reset, feed.ResetFrom, feed.ReloadedFrom, new TimelineMoments(timeline), null);
             output.WriteLine($"events replayed: {events.Count}; chat messages replayed: {messages.Count}");
+            output.WriteLine($"their vision flags, as ResolveFrame handed them: {string.Join(", ", events.GroupBy(fired => fired.LocalVisionFlags).OrderBy(group => group.Key).Select(group => $"{group.Key}: {group.Count()}"))}");
         }
 
         output.WriteLine($"state: {state}");

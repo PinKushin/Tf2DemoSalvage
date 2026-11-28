@@ -64,7 +64,9 @@ public sealed class HudModelLoadsProbe : IProbe
             return;
         }
 
-        int stride = arguments.Count >= 2 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 33;
+        // One frame a tick by default: the production cadence at the tick rate (B873 review 12, item 12), where every frame's
+        // events hear the frame before's flags. A stride skips the renders the events between would have heard.
+        int stride = arguments.Count >= 2 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 1;
         string? folder = new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder();
         GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
         game.ChosenHud = null;
@@ -166,6 +168,12 @@ public sealed class HudModelLoadsProbe : IProbe
         HudEventFeed controlFeed = new();
         SortedDictionary<int, int> flagCounts = [];
         SortedDictionary<int, int> controlCounts = [];
+
+        // The control's events split at the first render (B873 review 12, item 12): a first open's first read loop hears the
+        // loading plaque, which has no local player (0, `cdll_util.cpp:95-97`); every later event hears a render that had
+        // the spectator, so Pyro (`c_tf_player.cpp:8080-8087`).
+        SortedDictionary<int, int> controlFirstLoop = [];
+        int? spectatorFrom = null;
         int frames = 0;
         int local = 0;
         int withClass = 0;
@@ -182,7 +190,10 @@ public sealed class HudModelLoadsProbe : IProbe
 
             host.BeginFrame(1920, 1080);
             MomentView view = new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
+            // One host frame a show, as the viewer's loop opens and closes one around each drawn frame.
+            presenter.HostFrame(true);
             presenter.Show(tick, view);
+            presenter.HostFrame(false);
             IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, feed.ReloadedFrom, presenter.Source, presenter.VisionHeld);
             hud.Frame(state, heard, reset, messages);
 
@@ -193,12 +204,21 @@ public sealed class HudModelLoadsProbe : IProbe
             }
 
             (bool controlReset, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, tick);
+            control.HostFrame(true);
             control.Show(tick, view);
+            control.HostFrame(false);
 
-            foreach (int flags in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, control.VisionHeld)
-                         .Select(fired => fired.LocalVisionFlags))
+            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, control.VisionHeld))
             {
-                controlCounts[flags] = controlCounts.GetValueOrDefault(flags) + 1;
+                bool firstLoop = controlReset && controlFeed.ResetFrom is null && controlFeed.ReloadedFrom is null && fired.Event.Read <= LocalVisionHistory.SkipBatchCommands;
+                SortedDictionary<int, int> counts = firstLoop ? controlFirstLoop : controlCounts;
+                counts[fired.LocalVisionFlags] = counts.GetValueOrDefault(fired.LocalVisionFlags) + 1;
+            }
+
+            // The control's own computation: the first frame whose render had a spectator local player to apply the cvar to.
+            if (spectatorFrom is null && (control.VisionDrawn?.Vision & VisionModels.PyroFlag) != 0)
+            {
+                spectatorFrom = tick;
             }
 
             frames++;
@@ -232,14 +252,32 @@ public sealed class HudModelLoadsProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"events heard, by the vision flags they resolved with: {string.Join(", ", flagCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}; " +
-            $"control (tf_spectate_pyrovision 1): {string.Join(", ", controlCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}"));
+            $"control (tf_spectate_pyrovision 1): first open's first loop {string.Join(", ", controlFirstLoop.Select(pair => $"{pair.Key}: {pair.Value}"))}" +
+            $" (none when empty), after it {string.Join(", ", controlCounts.Select(pair => $"{pair.Key}: {pair.Value}"))}; " +
+            $"the control first drew Pyro at tick {spectatorFrom?.ToString(CultureInfo.InvariantCulture) ?? "never"} (first tick {timeline.FirstTick})"));
 
         // The controls.
         List<string> failed = [];
 
-        if (timeline.IsSourceTv && controlCounts.Keys.All(flags => (flags & VisionModels.PyroFlag) == 0) && controlCounts.Count > 0)
+        // **The flags' control** (B873 review 12, item 12): where the cvar can apply — a SourceTV recording whose spectator
+        // the first render already had — every event after the first open's first loop must resolve with Pyro, every event
+        // inside it with 0, and an empty run proves nothing. Fable F9, Sonnet F10, GLM F3: "some Pyro" passed a broken
+        // instrument that resolved most events 0.
+        if (timeline.IsSourceTv)
         {
-            failed.Add("the control: a SourceTV spectator with tf_spectate_pyrovision 1 resolved no event with Pyro");
+            if (controlCounts.Count == 0)
+            {
+                failed.Add("the control: no event after the first loop, so the flags were never tested");
+            }
+            else if (controlCounts.Keys.Any(flags => (flags & VisionModels.PyroFlag) == 0))
+            {
+                failed.Add($"the control: {controlCounts.Where(pair => (pair.Key & VisionModels.PyroFlag) == 0).Sum(pair => pair.Value)} events after the first loop resolved without Pyro");
+            }
+
+            if (controlFirstLoop.Keys.Any(flags => flags != 0))
+            {
+                failed.Add("the control: an event in a first open's first loop resolved non-zero (the plaque has no local player)");
+            }
         }
 
         if (outside.Count > 0)
