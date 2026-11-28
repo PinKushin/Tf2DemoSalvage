@@ -48330,6 +48330,49 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   253 (157 passed, 96 skipped; at `1458d3a0e`) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0 warnings. *Not verified by
   looking.*
 
+**Review 13c** (continuation). Branch `fix/b880-r13c` from `0ca31edf6` (`fix/b880-r13b` checked out elsewhere).
+
+- **Item 2 finished: a client-animated cycle stands through a server pause**, *read*: `CL_ReadPackets` (`0x18008e4f0`)
+  does not advance the client tick while `cl.IsPaused()`, `GetTime` (`0x1800a4320`) is that tick, and `FrameAdvance`
+  measures from `curtime` against `m_flAnimTime = curtime` (`c_baseanimating.cpp:5480`). 13b held the frame time and the
+  interpolation, but the clock a client cycle turns on (`MomentInfo.Seconds`) was the demo tick, one tick a frame through
+  the pause. Now `MomentInfo.PausedTicks` (`ClientClock.PausedTicksAt`) is subtracted, and the stamps measured against
+  it (`AnimationStartSeconds`, `ChamberStartedSeconds`, `ThinkSprite`) subtract the same; zero without a pause. Slam lag
+  is not folded in — those stamps are on the demo axis, so moving "now" alone would put a stamped cycle `lag` ticks off
+  (granary's lag is −1,210, 18 s). `ClientFrameTimeTests.Show_AFrameOfAServerPause_BuildsTheCycleOnTheHeldClientTick`
+  (curtime 3 ticks on frames 3.5–6.5, 3.5 on 7.5, 4.5 on 8.5; control 2.5); `PausedTicks = 0` reddened four cases. The
+  stamp change has no test of its own. `9710a5fe7`.
+  - **Audit (a)**, from the viewer's pause route: bursts and trails step on `ShownTick`/`Playing`
+    (`FramePresenter.cs:606-616`, `BurstEffects.cs:416`); heal beams, overheals, overhead icons take `!Playing`
+    (`BurstEffects.cs:962, 1171, 1242`); client sounds and friction take `DemoFrameSeconds`
+    (`FramePresenter.cs:572-583`, `SoundPresenter.ClientSounds.cs:344`); events take `FrameModels.Paused`
+    (`FramePresenter.Seek.cs:110`); the glow fade takes the real frame seconds by its documented choice for a flying
+    camera (`FrameParticles.cs:795-811`), the same for both pauses. **Open divergence**: corpses step on the demo tick
+    (`EntityModels.CorpsesAndBounds.cs:86`, `CorpsePhysics.Advance`), where `PhysicsSimulate` steps
+    `physenv->Simulate( gpGlobals->frametime … )` (`physics.cpp:437-447`), 0 while paused — a corpse falls on through a
+    pause. Its births are demo ticks too, and `CorpseRecord` drives the same clock in the background, so the fix moves
+    both; not done here.
+  - **Measured (c)**, `pause-hold` (now also the cycle clock `MomentPresenter` built) on
+    `tf2-2008-build3420-spec-pov-cp_granary`: 15,514.5 → 15,546.5 (inside the pause) 1 player held, 0 moved, cycle
+    clock 232.694995 s held (paused ticks 1 → 33); control 15,400.5 → 15,432.5: 0 held, 1 moved, cycle clock
+    231.007495 → 231.487495 s.
+  - **Instrument bug found**: since 13b's signon-state latch, `tick-offset` fed `NoteNetTick` alone, never the full
+    snapshot that latches state 6, so every command read at 0 — 1 lag change, and the unpause printed lag −16,708. It now
+    routes every message through `EntityStateTable.NoteClock`: 18 changes, 16 back-steps, pause −1,210 → −1,176 (the
+    control: review 13's count before the latch).
+- **Item 2b (synthetic `svc_SetPause` without `svc_ServerInfo`)**: the protocol-0 rule
+  (`docs/memory/a-synthetic-packet-without-serverinfo-is-protocol-0.md`) — the decode state learns the protocol and the
+  message-type width only from `svc_ServerInfo` (`NetMessageReader.TypeBitsOf`), which every real signon carries. No real
+  pause is dropped.
+- **Item 7 (real-demo assertion)**: `ServerPauseCorpusTests.PausedTicksAt_TheGranaryPause_CountsEachPausedFrame`
+  (0 at 15,513, 1 at 15,514, 33 at 15,546.5, 34 at 15,547 and after); `PausedTicksAt` answering 0 reddened four of five.
+  A held-place assertion on the recorder (15,513 vs 15,546.5) was written and deleted: it stayed green with the clock
+  hold and the no-interpolation path both sabotaged. **Not done**: a drawn place at a slam and after a back-step at
+  engine-arithmetic values (the granary's changes: falls at demo 0 and 3, rises at 261, 2,608, 2,877, 3,231, 4,693,
+  5,791, 6,921, 7,347, 8,439, 9,065, 9,155, 9,202, 11,153, 11,250, 13,524, 14,769) — the expected value needs the Hermite
+  interpolation computed independently of `ScenePropTrack`, which no test helper does yet.
+- Counts: see the item commits. *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

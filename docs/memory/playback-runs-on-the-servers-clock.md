@@ -41,8 +41,15 @@ full entities (signon state 6) — measured on six demos, not assumed.
 the unpause (`ClientClock.ServerPausedAt`, folded into `PropsAt`/`PlayersAt`'s `interpolating`, B399's path). Paused
 frames prune and settle nothing, so a rise inside a pause falls after the frame before it
 (`ClientClock.LastUnpausedAtOrBefore`). Paused frames' frametime is 0 and `curtime` drops the remainder
-(`GetFrameTime`/`GetTime`): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b); particles
-and a held-cycle test are still open.
+(`GetFrameTime`/`GetTime`): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b).
+
+**The client tick a client-animated cycle turns on drops every paused frame** (review 13c): `MomentInfo.Seconds`
+subtracts `PausedTicks` (`ClientClock.PausedTicksAt`), and every stamp measured against it (`AnimationStartSeconds`,
+`ChamberStartedSeconds`, `ThinkSprite`) subtracts the same — move one and not the other and a stamped cycle is off by the
+difference. Slam lag is NOT in either (granary's is −1,210 ticks). Corpses still step on the demo tick through a pause
+(engine: `PhysicsSimulate` steps by frametime, 0) — open. A probe that notes the clock must go through
+`EntityStateTable.NoteClock`, or nothing latches signon state 6 and every command reads at 0 (`tick-offset` showed 1
+change instead of 18).
 
 **Every command through the first FULL snapshot reads at frame 0** (review 13b): signon state 6 comes from a full
 `PacketEntities`, latched in `EntityStateTable` via `NoteClock`; `DemoTimeline` rebinds each command's tick before any
