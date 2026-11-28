@@ -2042,6 +2042,8 @@ public sealed class ScenePropTrack
                 schedule.Reaches(Curtime(born) + 1 + lag, tick),
                 // A frame's schedule ends at its frame start; the step after is the timeline's to notice (B860).
                 schedule.NextChangeAfter(tick),
+                // A packet that slams the client clock moves the target at once (B880 review 11).
+                Clock.NextChangeAfter(tick),
             ])
         {
             if (moment is { } at && at > tick && at < next)
@@ -2085,7 +2087,7 @@ public sealed class ScenePropTrack
 
         return tick - schedule.TicksAt(tick) - lag <= born
             && Math.Max(Math.Max(target, anglesTarget), Math.Max(animationTarget, poseTarget)) <= born
-            && schedule.MaxTargetBefore(tick) - lag <= born;
+            && MaxFrameTargetBefore(tick, schedule) <= born;
     }
 
     /// <summary>
@@ -2666,9 +2668,10 @@ public sealed class ScenePropTrack
         // **A target at or past every earlier frame's ends the rise's effect**: nothing pruned is that recent, and from here
         // a held variable is sampled as one that never saw a rise is. That a latch which changed nothing does not re-arm a
         // variable at any tick, rise or not, is B864; this keeps the walks below to the few frames after a rise.
-        // A rise is the DELAY's: a clock step back is not one here, and the earlier frames' reach is taken at this frame's
-        // lag (B880 review 10, recorded in B880 as a divergence).
-        if (schedule.LastRiseAtOrBefore(tick) is not { } rise || target >= schedule.MaxTargetBefore(tick) - lag)
+        // A rise is the delay's or the clock's (B897, B880 review 11): a packet that sets the client clock back drops the
+        // target below what earlier frames pruned to, as a longer delay does, and each earlier frame reached as far as its
+        // OWN delay and lag let it.
+        if (LastRiseAtOrBefore(tick, schedule) is not { } rise || target >= MaxFrameTargetBefore(tick, schedule))
         {
             return target;
         }
@@ -2748,7 +2751,7 @@ public sealed class ScenePropTrack
 
         while (history.LatestArrival(frame) is { } arrived)
         {
-            if (most is { } best && schedule.MaxTargetBefore(frame + 1) - Clock.LagAt(frame) <= best.Target)
+            if (most is { } best && MaxFrameTargetBefore(frame + 1, schedule) <= best.Target)
             {
                 break;
             }
@@ -2813,6 +2816,61 @@ public sealed class ScenePropTrack
     /// <remarks>On the engine's clock: the frame's <see cref="ClientClock"/> lag is the packets it read (B880 review 10).</remarks>
     private double FrameTarget(int frame, InterpolationSchedule schedule) =>
         frame - schedule.AsOf(frame - 1).TicksAt(frame) - Clock.LagAt(frame);
+
+    /// <summary>
+    /// The furthest any whole frame before this tick aimed: what every earlier frame pruned against (B860), with the
+    /// client clock's steps as well as the delay's (B897, B880 review 11).
+    /// </summary>
+    /// <remarks>
+    /// A frame's target is <c>f − delay(f) − lag(f)</c> (<see cref="FrameTarget"/>), which rises with the frame while
+    /// neither changes, so the furthest is the last frame of some stretch: the frame before a delay step takes effect
+    /// (step from s, first used by s + 1), the frame before a clock change (read at c, used by c), or the last frame.
+    /// </remarks>
+    private double MaxFrameTargetBefore(double tick, InterpolationSchedule schedule)
+    {
+        int last = (int)Math.Ceiling(tick) - 1;
+        double most = FrameTarget(last, schedule);
+
+        foreach (int start in schedule.StepStarts)
+        {
+            if (start < last)
+            {
+                most = Math.Max(most, FrameTarget(start, schedule));
+            }
+        }
+
+        for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= last; change = Clock.NextChangeAfter(at))
+        {
+            most = Math.Max(most, FrameTarget(at - 1, schedule));
+        }
+
+        return most;
+    }
+
+    /// <summary>
+    /// The last frame at or before a tick still drawn before a fall of the target: a delay that rose (its step's start,
+    /// <see cref="InterpolationSchedule.LastRiseAtOrBefore"/>) or a client clock set back (the frame before the packet that
+    /// set it), B897.
+    /// </summary>
+    private int? LastRiseAtOrBefore(double tick, InterpolationSchedule schedule)
+    {
+        int? rise = schedule.LastRiseAtOrBefore(tick);
+        int previous = 0;
+
+        for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
+        {
+            int lag = Clock.LagAt(at);
+
+            if (lag > previous && (rise is not { } so || at - 1 > so))
+            {
+                rise = at - 1;
+            }
+
+            previous = lag;
+        }
+
+        return rise;
+    }
 
     /// <summary>The pose to draw at a moment, interpolated between keyframes.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>

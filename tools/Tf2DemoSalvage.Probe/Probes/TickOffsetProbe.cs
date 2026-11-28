@@ -106,7 +106,7 @@ public sealed class TickOffsetProbe : IProbe
             int slams = 0;
             int backSteps = 0;
             int previousLag = 0;
-            double at = double.NegativeInfinity;
+            double at = int.MinValue;
 
             while (clock.NextChangeAfter(at) is { } change)
             {
