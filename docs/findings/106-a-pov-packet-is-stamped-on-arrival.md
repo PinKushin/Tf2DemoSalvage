@@ -101,3 +101,20 @@ recording has 171 offsets over 27,478 snapshots, and after a client hitch a burs
 the client 46 ticks BACK at the next packet — the engine redraws an entity where it stood 46 ticks before, a prop just
 teleported included. Moving the stamps to one offset and the target by the clock's lag changed 0 drawn places on the two
 steady SourceTV recordings (the control) and 1,547 and 10,912 on the two POV ones.
+
+**Wrong in its second half: `net_Tick` does not set the client tick during playback** (B880 review 11, 2026-11-27).
+The "client tick := packet tick" reading took the branch where clock correction is OFF. `SetServerTick` slams the client
+tick to `n − simTicksThisFrame + 1` only when correction is off, the client tick is 0, or
+`|n − (clientTick + simTicksThisFrame − 1)| > (int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)` — 10 ticks at
+66.67 Hz (`cl_clockdrift_max_ms` 150, a cheat; `_threadmode` under the threaded-host flag). Correction is on when
+`cl_clock_correction` is set and the threaded-host flag or `NET_IsMultiplayer` (`0x1801d7a10`) holds, less a listen server
+with no fake lag. *Read* from the disassembly, then *observed* live: TF2 playing `tf2-2026-pub-pov-clean` with
+`cl_clock_showdebuginfo 1` printed `CClockDriftMgr::ShowDebugInfo`'s drift line (the same predicate, `0x180166120`) every
+frame, never "Clock drift disabled.", with 0.00 ms adjustment — `AdjustFrameTime` (`0x180165c70`) skips a demo being
+played back. So a ±1 or ±2 offset step moves nothing; only a jump past 10 ticks does. Through the hitch the engine
+printed, after the 4,506 burst, `lo -12, hi 0, avg -3.000, ex -9`, and at 4,553 `hi 37, avg 2.312, ex 0`; the rule fed
+the probe's server ticks reproduces every one (slams at 10297, 10309, 10321; the client ends 9 behind 10330; 4,553 finds
+it 37 ahead, not 46). Production's clock now changes 29 times on the pub POV (15 back-steps), once on `rgl-pug` (0
+back-steps), where round 10's changed 12,162 and 53,674 times. While a packet is read `curtime` is the packet's server
+tick regardless (`CClientState::ProcessTick`, `0x1801fb8c0`), which is what a reset seeds with. The round-10 drawn
+differences were measured under the every-packet clock and are not the engine's; they were not re-measured.

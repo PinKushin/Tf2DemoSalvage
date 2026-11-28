@@ -48052,7 +48052,47 @@ out elsewhere). Engine: `engine.dll` x64, PE stamp `0x6AC41507`, project `tf2eng
 - **`ClientSideAnimated` flipping (item 14)**: a client-side-animated update's compared anim time is the server tick, the
   axis of a networked one, so a flip compares like with like.
 
-## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — OPEN
+**Review 11** (Fable, Gemini, Sonnet, GLM + the lead; branch `fix/b880-r11` from `472ed0277`, `fix/b880-r10` being
+checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
+
+- **The client clock moves only past the drift limit (item 1, blocking), settled live.** `SetServerTick`
+  (`0x180165fa0`) slams the client tick only when correction is off, the client tick is 0, or the packet is more than
+  `(int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)` = 10 ticks off; correction is on during `playdemo` —
+  *observed*: TF2 (tf2 MCP), `playdemo tf2-2026-pub-pov-clean`, `cl_clock_showdebuginfo 1` printed the drift line every
+  frame, never "Clock drift disabled.", adjustment 0.00 ms (`AdjustFrameTime` skips playback). Around the hitch the
+  engine printed `lo -12 hi 0 avg -3.000 ex -9` after the 4,506 burst and `hi 37 avg 2.312 ex 0` at 4,553 — the rule
+  reproduces each (finding 106). `ClientClock.Note(demoTick, serverTick)` runs it, once per `net_Tick`
+  (`EntityStateTable.NoteNetTick`, item 4; `StampOffset` the first `net_Tick`'s); lists are `ChunkedList<int>` (item 8).
+  Production clock changes: pub POV 29 (15 back-steps), `rgl-pug` 1 (0), `z1800` 1 (signon to first snapshot). The
+  `simTicksThisFrame` terms cancel at one tick a frame. `f31922509`.
+- **B897 closed here (item 2)**: a clock change that raises the lag is a rise (`LastRiseAtOrBefore`), and the earlier
+  frames' reach is each frame's own `f − delay(f) − lag(f)` (`MaxFrameTargetBefore`), in `TargetFor`, `LastListedTarget`
+  and `FirstPoseAnswers`. `ClockStepBackConformanceTests` (3, hand-computed). `9428d32a8`.
+- **Clock steps wake (item 3), wiring gated (item 5)**: `DemoTimeline.Sample` counts clock changes beside delay steps;
+  a track's wakes include `Clock.NextChangeAfter`; the clock is given at track creation.
+  `ClientClockTimelineTests.PropsAt_AfterAPacketSetsTheClockBack_DrawsOnTheClientsClock` reddens with either wire cut.
+  **Open**: the stepped-vs-cold test across a back-step, a forward jump and a no-update jump did NOT redden with both
+  wakes cut — no recording built yet needs them. `a099af294`.
+- **Resets seed with the packet's `curtime` (item 9, reset half)**: `CClientState::ProcessTick` (`0x1801fb8c0`) sets
+  `curtime` to the server tick; `Add(..., curtime)` carries it and `SeedAt` uses it. **Birth half open**: carrying the
+  creating packet's `curtime` as birth made `NoDrawTrackTests` fail (stepped `PropsAt` drops entity 521 at 239 on
+  `tf2-2008-build3420-spec-pov-cp_granary` where `At` draws it), so birth is still `Curtime(FirstTick)` read lazily and
+  `PropsAt_ATwoPacketTickThatSlamsTheClock_KeepsTheCreatingPacketsBirth` is `[Ignore]`d with that reason. `dabedbc7b`.
+- **Refusals (item 7, a/b/e)**: a delete and a full packet omitting the index leave a refusal standing; a wire delete
+  then a refused `Enter` releases once. `d4d49b37e`. **Open**: c (`NoInterpolationFrameCorpusTests`' oracle through
+  `EntityWalk.ApplySnapshot`), d (`ReentryFieldsProbe` honouring `Apply`'s bool).
+- **Not done this round**: item 6 (the per-place instrument and the `latch-drawn` r9-vs-head classification — round 10's
+  1,547 / 10,912 were measured under the every-packet clock and are void; entity 1148 at 4,554 and entity 534's 533.75
+  not re-measured, the latter a self-golden whose test skips under gcor), item 10 (`Array_Decode`'s proxy and guard),
+  item 11's ABOVE-VALVE row, item 12's small items. Counts at `d4d49b37e`: Core 3,518 (41 skipped), Scene 5,449,
+  Presentation 2,338, Corpus 253 (156 passed, 97 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0 warnings. *Not
+  verified by looking.*
+
+## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 11)
+
+Fixed on `fix/b880-r11` (`9428d32a8`): see B880's review-11 paragraph. **Measured** with the `tick-offset` probe's
+production clock: 15 back-steps on `tf2-2026-pub-pov-clean`, 0 on `rgl-pug-2026-08-10-pov` — the "~2,900" below was from
+memory and counted every-packet offset steps the engine's drift limit never acts on.
 
 Found in B880 review 10, *read* and *measured*. The frame's target follows the client clock (`ClientClock`), which a
 packet's `net_Tick` can set back — `tf2-2026-pub-pov-clean` sets it 46 ticks back at demo 4,553 after a hitch, and steps
