@@ -47714,6 +47714,77 @@ checked out in another worktree). Each *read* from the cited lines unless marked
 - Small: the unmemoized public `PrunedFloor`, read only by tests, deleted (D180); `_frameTargets`' remark says what makes
   a kept value whole. *Not verified by looking.*
 
+**Corrections to review 13's record, made in review 14**: the kept anchor's copy was one alias of the scratch, not the
+fix — every caller of `CycleAnchor` shared it, so the anchor now allocates its own values; `BeforeMemoMerge` runs in
+`PrunedFloor` and `AnchoredCopy`, never in `SettleFrame`; and `WindowEquivalence.Start` does NOT let a comparison contend
+with the UI thread's samples — the window's answers are taken on the worker, the whole timeline's one per `Step` on the
+thread that owns it (`WindowEquivalence.cs:22-26`, `:67-73`), so only that thread samples the whole timeline. The
+0.5-1.5 µs `Motion` regression was not the `Settles` floor check: the cost probe's moving track reaches it 0 times
+(*measured*, review 14's carried `SettleFloorChecks`); it stays unattributed (*not profiled*). Granary 2012 is not
+representative of the copy's cost: its props rarely change parity; review 14 ran two modern matches.
+
+**Review 14** (Fable, Gemini, Sonnet, the cavecrew reviewer, Beam, and the lead; branch `fix/b891-r5` from `d5f4671e5`,
+`fix/b891-r4` being checked out elsewhere). Each *read* from the cited lines unless marked; every fix has its test and a
+sabotage, listed in its commit:
+
+- **A flip arms but does not list** (Fable; `AddVar` sets only `m_bNeedsToInterpolate`, `c_baseentity.cpp:6404`; the
+  entity joins the list at a latch, `:2834-2836`, at `OnNewModel`, `c_baseanimating.cpp:1157-1158`, or by `cl_interp_all`,
+  `:61-77`; `ProcessInterpolatedList` interpolates listed entities only, `:3129-3134`, every armed variable of each,
+  `:875-890`). `ListedFrom`: the flip's own frame when a latch came with it or another variable kept the entity listed,
+  else the first non-reset latch in either history or model set after it; until then the cycle is `Unlisted`, holds its
+  networked value, and neither interpolates nor prunes. Review 13's two flip tests asserted the engine's wrong values
+  (0.29 and 0.17 with no latch: the engine draws 0.50 and 0.30, off the list); each now has a latching twin at the old
+  value and a no-latch case at the networked one.
+- **A client-side cycle is never held** (Gemini): `TargetFor`'s hold now skips an excluded frame (Gemini's fixture, 0.05
+  where the hold drew 0.10). `Settles` needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at
+  or before a server-side frame (a gate was written and was dead).
+- **The flip is recorded at the tick `_facts.Set` clamps to** (B548; Gemini, Sonnet, the cavecrew reviewer).
+- **Each anchor owns its seed** (Fable, Sonnet, the cavecrew reviewer, Beam): `CycleAnchor` allocates per lookup that
+  finds an unseen reset; `TargetsAt`'s copy is gone.
+- **A pair whose third sample a prune removed settles on the pair alone** (Fable; `IsIdxValid`, `interpolatedvar.h:851`,
+  `:865-870`): `Settled` and `Settles` take the variable's floor, and with `older` at or below it compare the newer head and
+  the older only. Fable's fixture settles at 64, not 72; a control keeping its third sample does not. **Not done**: the
+  anchored branch of `Motion`'s cycle check (`CycleSettled` through `BracketAnchored`) still reads the stored sample.
+- **A latch after an unseen reset at its own tick** (Fable, the cavecrew reviewer): the anchored copy's flag reads its
+  source through the reset's tick only when that tick's first update latched, else through the tick before
+  (`HistoryAnchor.FirstLatched`). Bounding by the seed index, as the review proposed, changes nothing: the later latch IS
+  the seed. **Divergence kept**: a later same-tick latch is taken to restate the seed, exact when the tick's updates carry
+  one networked cycle.
+- **The anchored copy is built through the tick asked** (item 8, *measured*): a 60,000-entry generation's first sample
+  13,685 µs → 1,309 µs, a 200-entry control 894 µs (so the remainder is not the copy); extensions build a new copy over at
+  least twice the entries, published by reference. On rgl-pug-2026-08-10-pov: 3,841 props sampled, 2 with a view's unseen
+  reset, both building (27 copies); median 1.7 µs, p99 15.5 µs. On tf2-2026-pub-pov-clean (before the change): 1,343
+  sampled, 3 with an unseen reset. **The outliers are attributed**: the slowest samples (13.5-14.2 ms) each saw a gen-0 GC,
+  two also a floor replay of 2,257 and 71,641 frames; the earlier 50-96 ms ones were the probe's own rise placed past the
+  recording's end (fixed: the rise now lies inside it). A floor replay walks every frame since its start whether or not
+  anything prunes there — measured, not fixed this round.
+- **The settle floor check, measured** (`prune-replay-cost`, Release, under `run-exclusive.ps1`): reached 0 times by the
+  moving track, 8 a run by a track holding 40 ticks before the rise (median 2.2 µs, p99 17.7 µs a `Motion`), 8 a run by one
+  armed thousands of ticks before a rise it never settles in (median 1.7 µs, p99 510 µs, max 654 µs). Per asking sample,
+  `Motion` 2.8 µs (range 2.7-16.3), `At` 3.4 (3.3-13.5), both 5.2 (4.1-15.1), both with a view 6.7 (4.4-7.9), the
+  medians under the 0.01 ms bar; but **a range that crosses the bar is above it** (review 12), and every route without a
+  view, and `At` and `Motion` with one, cross it in their slowest round (13.5-16.9 µs); only both-with-a-view (4.4-7.9)
+stays under. Raw output: the commit `ffb29e0f7` message, copied from this session's
+  run; not kept. Per frame that is µs × the props sampled; how many `Motion` calls a frame makes on a real
+  match was not counted this round.
+- **A trim never overlaps a read** (item 9): `TrimBefore`'s one production caller is the checkpoint pass's `Builder.Trim`
+  on that pass's own builder; windows resume from copies and never trim; a handed-out timeline refuses a trim
+  (`Trim_AfterTheOutputIsHandedOut_IsRefused`). Review 13's trim retry in `PrunedFloor` was dead code and is deleted
+  (D180) with its test; the merge's concurrent-reader rule has its own (`…ASecondReaderBetweenReplayAndMerge…`, whose first
+  version passed under its sabotage). `BeforeMemoMerge` is marked test-only.
+- **The kept frame is dropped by `OnNewModel`, `ResetLatched` and `SequenceRestarted`** too (Sonnet).
+- **Instruments**: `CopiesBuilt` counts kept copies; `FloorsAsked`'s double count went with the retry; `same-tick-latch`'s
+  prune walk takes each entry at the running maximum of the arrivals and reports how far it reached — all of it on z1800,
+  live granary STV, rgl-pug-2026-08-10-pov and tf2-2026-pub-pov-clean, none with an entry received below an earlier one —
+  and its cut is the production `FrameTarget`, carried. Its counts are **exact** under the replay model, not upper bounds
+  (Beam's reading was of the cut's second route, which gave the same arithmetic).
+- **On a real match, `63f10e99b` against review 14's head** (item 12, *measured*, new `rise-samples` probe, the same
+  imposed rise as `anchored-copy-cost`, no view, rgl-pug-2026-08-10-pov): 384,100 samples of 3,841 props. **`At` is
+  identical on every sample** (position, angles and cycle printed round-trip). `Motion` differs on 7,016: 4,098 samples of
+  98 props read changing before and settled now — never the other way — and 2,918 differ in the wake alone. The diff spans
+  reviews 13 and 14 together (the `Settles` floor, the reset that arms nothing, the pruned third sample, the flip rule), not
+  the `Settles` change alone. Raw files not kept. *Not verified by looking.*
+
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
 Found in B878 review 1 (the cavecrew reviewer), *read*. `ScenePropTrack.At` computes the cycle's target and its
@@ -47952,6 +48023,9 @@ models the same two for the cycle's delay-rise hold and for `Motion`'s whole-ent
 (`EntityState.MoveType`, `ScenePropFacts.MoveType`, the `DemoTimeline` assignment) were ported verbatim from B876's
 `be2ec3d80`, so those hunks are one; the re-arm is B891's `ScenePropTrack.ArmedAt` (a changing latch or the latest
 `m_bClientSideAnimation` flip, `ClientSideFlipAtOrBefore`) beside B876's listing record — one predicate must remain.
+B891 review 14 adds that a flip arms without listing (`ScenePropTrack.ListedFrom`: the entity is listed again at the
+flip's frame only if another variable kept it listed, else at the next latch or model set); whichever record survives
+the merge (B876's `_flips`/`NoteFlip` or B891's `_clientSideFlips`) must carry that rule, and `ListedFrom` is its one home.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
