@@ -48551,6 +48551,48 @@ checked out elsewhere).
   at*, and the viewer's log was empty on the killed run, so the waiting gate is *read*, not logged.
   *Not verified by looking.*
 
+**Review 14, continuation (14d)**, done by the lead inline (owner, 2026-11-28: *"after these subs finish, take over with
+just yourself"*). Branch `fix/b880-r14d` from `b4cab8888`.
+
+- **Item 5, curtime is the slammed client tick** (`0eeee6bca`), *read and fixed*: review 14's one clock was the run time
+  (the frames the client ran). The engine has two: `gpGlobals->curtime` is the client tick, which `SetServerTick`
+  (`0x180165fa0`) slams; the sum of `gpGlobals->frametime` is not slammed. `ClientClock.CurTickAt` (run time less the slam
+  lag: `f − LagAt(f)`, what the interpolation target already lags by) and `HighestCurTickAt`/`HighestCurTickBetween` (the
+  highest curtime drawn) join `ClientTickAt`. `FrameAdvance` returns on `curtime − m_flAnimTime <= 0.001` without
+  restamping and adds the whole interval otherwise (`c_baseanimating.cpp:5480-5485, 5525`), so a client-animated cycle
+  runs on the highest curtime (`EntityModelSet.CycleSeconds`, `MomentInfo.CycleSeconds`; a frame reset stamps on it); a
+  viewmodel's `Interpolate` keeps curtime (`c_baseviewmodel.cpp:175-195`). Every consumer audited by its engine line:
+  - *curtime*: HUD, whiz cooldown (a seek still told by run time going back), sprites (`sprite.cpp:644-655, 725-735`),
+    effect-entity time, bolts and gibs (freed the first frame curtime reaches them, `physpropclientside.cpp:405-433`,
+    never back), ragdoll fade deadline, corpse settle and seed (`ragdoll.cpp:124-125`), jump timer and deployed hold
+    (`tf_playeranimstate.cpp:1028, 1323, 1354`), transitions and autoplay layers, viewmodel bob
+    (`tf_weaponbase.cpp:4743-4757`), dlight die.
+  - *run time*: particles, face scenes, gesture and scene layers (`multiplayer_animstate.cpp:1289`;
+    `EntityModelSet.RunSeconds`) and the landing gesture's start, corpse physics steps, chase camera, heal-beam fade, dlight
+    decay (*interpolated*: `CL_DecayLights` not read), the jiggle bones' wall-clock stand-in.
+  - *Tested*: `ClientClockTests.CurTickAt_ABackStepThenAFall_…` (7 cases, run time the control);
+    `ClientFrameTimeTests.Show_ARestartedCycleAcrossASlamsBackStepAndFall_…` (elapsed 9, 10, 10, 10, 15 ticks; curtime 9,
+    −15, −5, −1, 15 the control) and `For_AcrossASlam_TheHudsCurTimeSteps`; `ClientCycleConformanceTests.Simulate_AClient
+    CycleAfterABackStep_…` (frame 15; viewmodel 7.5 the control); `BoltImpactsConformanceTests.Fill_AnArrowAcrossASlam_…`.
+    Sabotages: the clock ignoring slams (6 cases red, control green); the peak loop off (2); `CycleSeconds` ignored (client
+    case red, viewmodel green); `MomentInfo.CycleSeconds` on curtime (3 red); the bolt on curtime now (1); HUD on run time (2).
+  - *Divergence kept*: the peak before a slam at `k` is the limit frames approach (frame `k − 1` plus its tick); the
+    engine's is the last frame drawn before `k`, which depends on the frame rate. An entity that joins the client-side
+    animation list below an earlier peak waits for the global peak, where the engine's `m_flAnimTime` starts at its join.
+- **Item 7, no full snapshot / delta first** (`41a4f2b68`), *read (disassembly) and fixed*: `CClientState::
+  ProcessPacketEntities` (`0x1801faf60`) returns true for a delta while `m_nDeltaTick` (+0x1a8) is −1, before
+  `CL_ProcessPacketEntities` (`0x180089550`) parses it; `CBaseClientState::ProcessPacketEntities` (`0x18006ac80`) sets
+  signon state 6 and `m_nDeltaTick` on a full packet. `EntityStateTable.Drops` (taken by the timeline and `EntityWalk`
+  before decoding) drops such a delta and latches FULL on a full one — several corpus walkers hand only clock messages to
+  `NoteClock`, and without the latch they dropped every delta (four corpus tests red). A demo with none:
+  `DemoTimeline.ReadAFullSnapshot` false, opens empty, `DecodedDemo` logs a warning (D224). *Tested*:
+  `EntityStateTableTests.Drops_…` (two) and `Build_ADeltaBeforeTheFirstFullSnapshot_IsDropped` (full at tick 5: first X 5;
+  none: no prop; full first: X 1, control), on `SyntheticProp.DemoWithFullAt`, written as recorded (`SyntheticDemo.From`'s
+  empty full snapshot first made both cases pass for the wrong reason). Sabotages: never dropping (3 red, control green);
+  no latch (the walker test red).
+- **Counts** at `41a4f2b68`: Core 3,552, Scene 5,476, Presentation 2,378, Content 2,150, Rendering 1,813, gcor Corpus 259;
+  build 0 warnings. **Review 14's list is closed**; review 15 next. *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

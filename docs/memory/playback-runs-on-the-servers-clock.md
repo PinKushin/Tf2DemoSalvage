@@ -47,16 +47,20 @@ frames prune and settle nothing, so a rise inside a pause falls after the frame 
 enters simulation"): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b). `IsPaused` is
 true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draws the whole tick (review 14 item 8).
 
-**ONE client clock, `ClientClock.ClientTickAt`** (review 14): demo tick less paused frames, whole on a paused frame.
-Every client-side "now" AND every client-side stamp reads it (`ViewFrame.CurTick`, `MomentInfo.Seconds`/
-`ClientSecondsAt`, `RecordProp`'s stamps, the walk's gesture stamps via `Builder.ClientSeconds`, `SpriteClock`, effect
-entities) — move one and not the other and elapsed time is off by the pause. Never add a per-consumer `PausedTicks`
-subtraction again. Every consumer is on it (14b/14c) except voice, which the engine runs on `host_frametime`
-(`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). Slam lag is NOT in the clock (granary's is
-−1,210 ticks) — a known divergence: the engine's curtime is `f − LagAt(f)`, so a cycle should stall on a back-step and
-jump on a fall (review 14 item 5, open; fixing it makes the clock non-monotone, which `DemoTickAt` must survive). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
+**TWO client clocks, each consumer on the one its engine line reads** (review 14 items 1, 5). Both hold through a
+server pause (whole tick on a paused frame); a consumer's "now" AND its stamps read the same one, or elapsed time is
+off. Never add a per-consumer `PausedTicks` subtraction again.
+- `ClientClock.ClientTickAt` = run time, the sum of `gpGlobals->frametime` (demo tick less paused frames; no slam):
+  particles, face scenes, gesture/scene layers (`EntityModelSet.RunSeconds`, `Builder.ClientSeconds`), corpse physics
+  steps, chase camera, heal-beam fade, dlight decay, a seek's "went back" test.
+- `ClientClock.CurTickAt` = `gpGlobals->curtime` = run time less slam lag (`f − LagAt(f)`; a slam steps it back or
+  forward): HUD, whiz cooldown, sprites, effect entities, bolts, gibs, ragdoll fade, corpse settle/seed, jump timer,
+  deployed hold, transitions/autoplay, viewmodel Interpolate and bob (`MomentInfo.Seconds`, `CurSeconds`).
+- `HighestCurTickAt`/`HighestCurTickBetween` = the highest curtime drawn: `FrameAdvance`'s cycle (`CycleSeconds`, the
+  restart stamp) and any timer that acts once for good (bolt `die`, a gib's death).
+Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
 (S..E−1, the frametime-0 frames — not where the paused count rises, S+1..E) and keeps births, record and sounds on
-demo ticks; settle, `LastOriginChange` and the seed span read `ClientTickAt`. **The glow gate fades on the demo frame time**
+demo ticks; settle, `LastOriginChange` and the seed span read `CurTickAt`. **The glow gate fades on the demo frame time**
 (`gpGlobals->frametime`, `c_pixel_visibility.cpp:362, 390`), 0 in either pause — not the real seconds. A probe that notes the clock must go through
 `EntityStateTable.NoteClock`, or nothing latches signon state 6 and every command reads at 0 (`tick-offset` showed 1
 change instead of 18).
@@ -66,4 +70,7 @@ change instead of 18).
 reader. A synthetic fixture with no full snapshot therefore reads everything at 0 — `SyntheticDemo.From` opens with
 `SignonFull` for that reason (after the last signon or data tables); `AsRecorded` writes exactly what a test gave. The
 first-frame latch is ONE per packet, set at its start (`NotePacket`, or a clock message of a new demo tick) — never
-re-set mid-packet after its full snapshot (review 14 item 6).
+re-set mid-packet after its full snapshot (review 14 item 6). A delta before the first full is dropped unread
+(`EntityStateTable.Drops`, `0x1801faf60`: `m_nDeltaTick == -1`); `Drops` latches FULL on a full one too, so a walker
+that notes only clock messages still keeps later deltas. No full at all: `ReadAFullSnapshot` false, opens empty, logged
+(D224) (review 14 item 7).
