@@ -447,6 +447,20 @@ internal static class SyntheticProp
     {
         ArgumentNullException.ThrowIfNull(frames);
 
+        return DemoWithMotion([.. frames.Select(frame => (frame.Tick, frame.ServerTick, frame.Simulated, (float?)null, true))]);
+    }
+
+    /// <summary>
+    /// <see cref="DemoWithSimulationTimes"/> with the prop's X stated where a frame gives it, so it moves (B880 review 11).
+    /// </summary>
+    /// <param name="frames">Demo tick, the server's <c>net_Tick</c>, the absolute simulation tick (or null), X (or null to
+    /// leave the origin unsent; the first frame's null is 64), and whether the packet lists the prop at all — one that does
+    /// not is an empty delta, a <c>net_Tick</c> and nothing of the prop.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
         DemoSchema schema = Schema();
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PropClassId);
@@ -463,7 +477,7 @@ internal static class SyntheticProp
 
         for (int index = 0; index < frames.Length; index++)
         {
-            (int tick, int serverTick, int? simulated) = frames[index];
+            (int tick, int serverTick, int? simulated, float? x, bool listed) = frames[index];
             bool full = index == 0;
 
             List<DecodedProperty> properties = [Property(flat, "m_fEffects", PropertyValue.FromInt(Effects))];
@@ -471,8 +485,12 @@ internal static class SyntheticProp
             if (full)
             {
                 properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)));
-                properties.Add(Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(64f, 0f)));
                 properties.Add(Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)));
+            }
+
+            if (full || x is not null)
+            {
+                properties.Add(Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(x ?? 64f, 0f)));
             }
 
             if (simulated is { } time)
@@ -484,9 +502,9 @@ internal static class SyntheticProp
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
+            EntityUpdateType update = full ? EntityUpdateType.Enter : EntityUpdateType.Delta;
             byte[] body = decoder.EncodeEntities(
-                [new DecodedEntity(
-                    PropEntityIndex, PropClassId, SerialNumber: 3, full ? EntityUpdateType.Enter : EntityUpdateType.Delta, properties)],
+                listed || full ? [new DecodedEntity(PropEntityIndex, PropClassId, SerialNumber: 3, update, properties)] : [],
                 [],
                 isDelta: !full,
                 0,
@@ -501,7 +519,7 @@ internal static class SyntheticProp
                     IsDelta: !full,
                     DeltaFromTick: full ? null : frames[index - 1].Tick,
                     BaselineIndex: false,
-                    UpdatedEntries: 1,
+                    UpdatedEntries: listed || full ? 1 : 0,
                     LengthBits: bits,
                     UpdateBaseline: false,
                     Body: body)));

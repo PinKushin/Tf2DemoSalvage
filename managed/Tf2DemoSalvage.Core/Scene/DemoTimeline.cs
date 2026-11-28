@@ -2674,6 +2674,9 @@ public sealed class DemoTimeline
     /// </summary>
     public InterpolationSchedule Interpolation { get; private init; } = InterpolationSchedule.Tf2Default;
 
+    /// <summary>The client clock the recording's packets ran, which every prop track draws on (B880 review 11).</summary>
+    internal ClientClock Clock { get; private init; } = ClientClock.None;
+
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
 
@@ -6128,6 +6131,7 @@ public sealed class DemoTimeline
         {
             MaxClients = maxClients,
             Interpolation = interpolation,
+            Clock = entities.Clock,
             FogControllersSeen = fogControllersSeen,
             FogControllerProperties = fogProperties,
             IntervalPerTick = interval,
@@ -7432,8 +7436,9 @@ public sealed class DemoTimeline
         {
             // Empty rather than null for a weapon whose model is not on the wire yet: the track's
             // path is a string, and `Follow` fills it in when a later update names one.
+            // On the client clock from its first update: the clock every packet ran (B880 reviews 10 and 11).
             track = new ScenePropTrack(
-                entity.EntityIndex, model ?? string.Empty, state.SerialNumber);
+                entity.EntityIndex, model ?? string.Empty, state.SerialNumber) { Clock = entities.Clock };
             tracks[entity.EntityIndex] = track;
             fresh = true;
 
@@ -7802,7 +7807,6 @@ public sealed class DemoTimeline
         // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
         // client's (`ClientClock`), carried by the recording's one offset.
         int curtime = entities.StampOffset is { } stampOffset ? entities.PacketTick + stampOffset : tick;
-        track.Clock = entities.Clock;
 
         track.Add(
             tick,
@@ -8220,8 +8224,10 @@ public sealed class DemoTimeline
         //
         // **And so does a new delay schedule** (B860): a frame learns a step only at the frame start after reading it, so
         // the step is not a tick any track's `Motion` can name. The steps are a server's bounds arriving, a few a recording.
+        // **And so does a client clock step** (B880 review 11): a packet that slams the clock moves every track's target at
+        // once, on the frame that reads it — packets are read before the frame draws, so through the tick itself.
         _sampledRead = FrameRead(tick);
-        int steps = DelayStepsThrough(_sampledRead);
+        int steps = DelayStepsThrough(_sampledRead) + ClockStepsThrough(tick);
         bool newSchedule = steps != _sampledSteps;
 
         _sampledSteps = steps;
@@ -8436,6 +8442,19 @@ public sealed class DemoTimeline
 
     /// <summary><c>sv_client_predict</c>: -1 leaves <c>cl_predict</c> to the client, which TF2 sets to 1.</summary>
     private const string ClientPredictConVar = "sv_client_predict";
+
+    /// <summary>How many times the client clock (<see cref="ClientClock"/>) changed through a tick: every track shares one.</summary>
+    private int ClockStepsThrough(double tick)
+    {
+        int count = 0;
+
+        for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
+        {
+            count++;
+        }
+
+        return count;
+    }
 
     /// <summary>How many steps of any track's delay schedule a frame start through <paramref name="read"/> knows.</summary>
     private int DelayStepsThrough(double read)

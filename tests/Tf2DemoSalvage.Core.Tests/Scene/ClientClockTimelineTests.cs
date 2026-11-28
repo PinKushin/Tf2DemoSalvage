@@ -1,0 +1,103 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The client clock through the production route (B880 review 11, items 3 and 5): a prop on a recording whose server clock
+/// stops or jumps, drawn by <c>DemoTimeline.PropsAt</c>.
+/// </summary>
+/// <remarks>
+/// The prop moves one unit a server tick, its simulation time the server tick, so the engine draws X = (target on the
+/// stamp axis) − 100 wherever the target is bracketed: stamps are server ticks at the first <c>net_Tick</c>'s offset
+/// (−4900), and X = server − 5000.
+/// </remarks>
+public sealed class ClientClockTimelineTests
+{
+    /// <summary>
+    /// **The packet that slams the clock back moves what is drawn** — the gate for the wiring (`NoteNetTick`, the track's
+    /// <c>Clock</c>). Updates every tick to demo 129 (server 5029), none to 144, then server 5030 at demo 145: offset −4885
+    /// against −4900, 15 past the drift limit of 10, so the clock is set back 15. At 150 the frame aims at
+    /// 150 − delay − 15 on the stamp axis, which the history still holds (frame 144 aimed 136 and kept 127 to 129), so
+    /// X = 35 − delay. With no clock the target is 15 ticks later, past every entry: the control.
+    /// </summary>
+    [Test]
+    public void PropsAt_AfterAPacketSetsTheClockBack_DrawsOnTheClientsClock()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(StoppedServer());
+        int delay = timeline.Interpolation.TicksAt(150);
+
+        float x = DrawnX(timeline, 150);
+
+        x.ShouldBe(35f - delay, 0.001f);
+        x.ShouldNotBe(35f, "the control: on the demo's clock the frame would aim past the newest entry");
+    }
+
+    /// <summary>
+    /// **A clock step is a wake** (item 3): sampling forward a tick at a time across the back-step at 145, the forward
+    /// jump at 130, and a forward jump that carries no update of the prop draws what a fresh timeline draws at each tick.
+    /// </summary>
+    /// <remarks>
+    /// The third is the one only the clock can wake: a prop born at 125 draws its first pose until its target passes birth
+    /// (133 on an unmoved clock), and the jump at 130 — a packet that changes nothing of it, so no arrival — moves the
+    /// target 20 ticks on at once: from 130 it draws its history's last place, 29, not the first pose's 25. The packets
+    /// from 130 list nothing of the prop: a <c>net_Tick</c> and an empty delta, so nothing but the clock can wake it.
+    /// </remarks>
+    /// <param name="recording">Which recording.</param>
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void PropsAt_SteppedAcrossAClockStep_MatchesAFreshTimelineEverywhere(int recording)
+    {
+        byte[] demo = recording switch
+        {
+            0 => StoppedServer(),
+            1 => JumpingServer(),
+            _ => SyntheticProp.DemoWithMotion(
+            [
+                .. Enumerable.Range(125, 5).Select(Moving(4900)),
+                .. Enumerable.Range(130, 40).Select(tick => (tick, tick + 4920, (int?)null, (float?)null, false)),
+            ]),
+        };
+        DemoTimeline stepped = DemoTimeline.Build(demo);
+
+        for (int tick = 126; tick <= 165; tick++)
+        {
+            DrawnX(stepped, tick).ShouldBe(DrawnX(DemoTimeline.Build(demo), tick), $"tick {tick}");
+        }
+
+        if (recording == 2)
+        {
+            DrawnX(DemoTimeline.Build(demo), 131).ShouldBe(29f, "the premise: the jump moved the target past birth");
+        }
+    }
+
+    private static float DrawnX(DemoTimeline timeline, double tick)
+    {
+        List<SceneProp> drawn = [];
+        timeline.PropsAt(tick, drawn);
+
+        return drawn.Single(prop => prop.EntityIndex == SyntheticProp.PropEntityIndex).Pose.X;
+    }
+
+    /// <summary>The server's clock stops for 15 demo ticks after 129, then runs on: one slam back at 145.</summary>
+    private static byte[] StoppedServer() =>
+        SyntheticProp.DemoWithMotion(
+        [
+            .. Enumerable.Range(100, 30).Select(Moving(4900)),
+            .. Enumerable.Range(145, 30).Select(Moving(4885)),
+        ]);
+
+    /// <summary>The server's clock jumps 20 ticks ahead at demo 130: one slam forward.</summary>
+    private static byte[] JumpingServer() =>
+        SyntheticProp.DemoWithMotion(
+        [
+            .. Enumerable.Range(100, 30).Select(Moving(4900)),
+            .. Enumerable.Range(130, 45).Select(Moving(4920)),
+        ]);
+
+    private static System.Func<int, (int, int, int?, float?, bool)> Moving(int serverAhead) =>
+        tick => (tick, tick + serverAhead, tick + serverAhead, tick + serverAhead - 5000f, true);
+}
