@@ -49,6 +49,15 @@ internal sealed class TfWeaponModels
 
     private int? _recordedLocal;
 
+    /// <summary>Packets recorded; a mark below is the count when it was made, so a release before a packet shares its mark.</summary>
+    private int _packets;
+
+    /// <summary>The mark at which each slot's object was last released: a handle naming it may have changed liveness.</summary>
+    private readonly Dictionary<int, int> _arrivals = [];
+
+    /// <summary>The mark at which each player last queued its `OnDataChanged` on the playback side.</summary>
+    private readonly Dictionary<int, int> _playerQueued = [];
+
     /// <summary>
     /// A player's `OnDataChanged`, as far as the taunt item goes: `UpdateTauntItem` when `m_nActiveTauntSlot` or
     /// `m_iTauntItemDefIndex` differs from the update before (`c_tf_player.cpp:4392-4393`, `:4455-4458`), never on the
@@ -197,11 +206,37 @@ internal sealed class TfWeaponModels
             {
                 _recorded[facts.Slot] = facts;
                 Record(new VisionInput(VisionInputKind.Entity, facts.Slot, facts));
+
+                if (player)
+                {
+                    _playerQueued[facts.Slot] = _packets;
+                }
+            }
+            else if (player && ActiveWeaponMayHaveChanged(facts))
+            {
+                // **Every entity in the packet gets its `OnDataChanged`** (`PostDataUpdate` queues it): unchanged facts
+                // still run `C_TFPlayer::OnDataChanged`'s active-weapon block (`c_tf_player.cpp:4843-4866`), which sees
+                // `m_hActiveWeapon` resolve once its weapon has arrived, or stop resolving once it has gone, and runs
+                // `UpdateClientData()` (B873 review 13b, item 3). Recorded only then: otherwise the block compares equal
+                // and the queue is all it would add.
+                _playerQueued[facts.Slot] = _packets;
+                Record(new VisionInput(VisionInputKind.Updated, facts.Slot));
             }
         }
 
         Step?.EndPacket();
+        _packets++;
     }
+
+    /// <summary>
+    /// Whether an unchanged player's active weapon handle may resolve differently from his last queued `OnDataChanged`:
+    /// its slot's object was released since — a delete, or a new object, which `ApplyPacket` releases before this packet's
+    /// facts are read.
+    /// </summary>
+    private bool ActiveWeaponMayHaveChanged(in VisionEntity player) =>
+        EntityState.Slot(player.ActiveWeapon) is { } weapon
+        && _arrivals.TryGetValue(weapon, out int at)
+        && at > _playerQueued.GetValueOrDefault(player.Slot, -1);
 
     /// <summary>One input: kept for the playback side, and applied to the build's own step.</summary>
     private void Record(in VisionInput input)
@@ -296,6 +331,7 @@ internal sealed class TfWeaponModels
     {
         _creationModels.Remove(entityIndex);
         _recorded.Remove(entityIndex);
+        _arrivals[entityIndex] = _packets;
         Record(new VisionInput(VisionInputKind.Released, entityIndex));
     }
 

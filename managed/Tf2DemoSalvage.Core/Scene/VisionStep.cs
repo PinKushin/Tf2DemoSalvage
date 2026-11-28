@@ -86,6 +86,12 @@ public enum VisionInputKind
 
     /// <summary>The local player's slot changed; -1 for none.</summary>
     LocalSlot,
+
+    /// <summary>
+    /// An entity in the packet whose facts did not change: its `OnDataChanged` is queued all the same (B873 review 13b,
+    /// item 3).
+    /// </summary>
+    Updated,
 }
 
 /// <summary>One recorded input to <see cref="VisionStep"/>, in command order.</summary>
@@ -172,13 +178,10 @@ internal sealed class VisionStep(IModelFacts facts)
         {
             case VisionInputKind.Entity:
                 _entities[input.Entity.Slot] = input.Entity;
-                _localUpdated |= input.Entity.Slot == _local;
-
-                if (_queued.Add(input.Entity.Slot))
-                {
-                    _changed.Add(input.Entity.Slot);
-                }
-
+                Queue(input.Entity.Slot);
+                break;
+            case VisionInputKind.Updated:
+                Queue(input.Slot);
                 break;
             case VisionInputKind.Released:
                 Released(input.Slot);
@@ -195,6 +198,17 @@ internal sealed class VisionStep(IModelFacts facts)
             default:
                 _local = input.Slot >= 0 ? input.Slot : null;
                 break;
+        }
+    }
+
+    /// <summary>An entity's `PostDataUpdate`: its `OnDataChanged` queued, once per render, in the order each first came.</summary>
+    private void Queue(int slot)
+    {
+        _localUpdated |= slot == _local;
+
+        if (_queued.Add(slot))
+        {
+            _changed.Add(slot);
         }
     }
 

@@ -1531,6 +1531,74 @@ public sealed class WeaponWorldModelBranchConformanceTests
         Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A player in the packet runs `OnDataChanged` whatever changed** (B873 review 13b, item 3; `c_tf_player.cpp:4843-4866`):
+    /// the recorder's `m_hActiveWeapon` names item 8 at packet 0, before item 8 exists, so the block compares NULL with
+    /// NULL. Item 8 (`provide_on_active`, Pyrovision, holstered on the wire) arrives at packet 1, where the recorder is sent
+    /// with nothing the vision facts hold (`m_iClass` restated): his `OnDataChanged` now resolves the handle, runs
+    /// `UpdateClientData()`, item 8 goes active and provides, and the playback's next render draws Pyro. Sent at packet 2
+    /// instead, the same at that packet. The control: the recorder never sent again — no `OnDataChanged`, no
+    /// `UpdateClientData`, 0.
+    /// </summary>
+    /// <param name="restatedAt">The packet the recorder is sent in again, or null for none.</param>
+    /// <param name="expected">The vision flags the playback draws at the end.</param>
+    [TestCase(1, VisionModels.PyroFlag)]
+    [TestCase(2, VisionModels.PyroFlag)]
+    [TestCase(null, 0)]
+    public void Frame_AnUnchangedPlayerInTheActiveWeaponsArrivingPacket_RunsUpdateClientData(int? restatedAt, int expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel())
+        {
+            ProvidesOnActive = new HashSet<int> { 7001 },
+            Pyrovision = new HashSet<int> { 7001 },
+        };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        const int Holstered = 1;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int>
+                        {
+                            ["m_iTeamNum"] = 2,
+                            ["m_hMyWeapons.000"] = (1 << 11) | 8,
+                            ["m_hActiveWeapon"] = (1 << 11) | 8,
+                        },
+                        _ when frame == restatedAt => new Dictionary<string, int> { ["m_iClass"] = 7 },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7001, 1, frame => frame == 1 ? new ExtraItemFrame(recorder, 1, State: Holstered, WeaponOwner: true) : null),
+                    ],
+                },
+                Frames(3)),
+            models: facts);
+
+        LocalVisionHistory history = timeline.LocalVision;
+        ConVarPlayback playback = new();
+        double read = double.NegativeInfinity;
+
+        // One frame per command, then one more: a render's `OnDataChanged`s run when the next frame begins.
+        for (int reads = 1; reads <= history.Reads + 1; reads++)
+        {
+            double tick = history.TickOfRead(reads) + (reads > history.Reads ? 0.5d : 0d);
+            playback.Renders.Frame(history, read, tick);
+            read = tick;
+        }
+
+        playback.Renders.Frame(history, read, read).Vision.ShouldBe(expected);
+    }
+
     /// <summary>`INVALID_NETWORKED_EHANDLE_VALUE`: every bit of the 21 networked (`NUM_NETWORKED_EHANDLE_BITS`).</summary>
     private const int InvalidHandle = (1 << 21) - 1;
 
