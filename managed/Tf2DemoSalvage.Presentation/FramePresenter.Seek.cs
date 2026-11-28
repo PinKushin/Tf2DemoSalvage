@@ -27,7 +27,8 @@ public sealed partial class FramePresenter
     private Action<DemoTimeline, int>? _skipHudFrame;
 
     /// <summary>The flags the host frame before this one computed, while <see cref="StepSkip"/> runs its batches; null otherwise.</summary>
-    private int? _skipFrameVision;
+    /// <remarks>Wrapped, since a frame before any render holds none — 0 to its events — which is not "no skip running".</remarks>
+    private (VisionFrame? Held, bool Running) _skipFrameVision;
 
     /// <summary>The device a seek's decals are placed on, or null before there is one.</summary>
     private IDecalUpload? _seekDevice;
@@ -235,7 +236,7 @@ public sealed partial class FramePresenter
 
         // One host frame renders once, after all its read loops (`_Host_RunFrame`, findings/31): every batch's events find the
         // flags the frame before computed, not the batch before's (B873 review 9, item 7).
-        _skipFrameVision = _moments.VisionDrawn?.Vision ?? 0;
+        _skipFrameVision = (_moments.VisionDrawn, true);
 
         try
         {
@@ -249,7 +250,7 @@ public sealed partial class FramePresenter
         }
         finally
         {
-            _skipFrameVision = null;
+            _skipFrameVision = default;
         }
 
         // Drawn as the frame it is, with every entity: the batch's own show is entities only, and poses nothing it can be seen by.

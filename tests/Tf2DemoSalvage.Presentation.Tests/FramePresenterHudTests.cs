@@ -662,6 +662,36 @@ public sealed class FramePresenterHudTests
         (window.Frames.Skipping, window.Moments.VisionDrawn?.Vision, window.Moments.VisionHeld?.Vision).ShouldBe((false, VisionModels.PyroFlag, 0));
     }
 
+    /// <summary>
+    /// **A back skip through the walk replays its first batch's window event by event** (B873 review 11, item 7): with no
+    /// rewind at once, going back reloads and skips from the file's start (`0x180074e10`), so the first batch resets the
+    /// feed and its kill finds the render before its own read loop (<c>VisionHeardInSkip</c>), as every reset window does
+    /// through <c>HudEventFeed.ResolveFrame</c>. Red with the batch's events taking the frame before's drawn flags.
+    /// </summary>
+    /// <param name="heard">The flags the kill's tick found in the skip.</param>
+    /// <param name="drawn">The flags every frame computes.</param>
+    [TestCase(VisionModels.PyroFlag, 0)]
+    [TestCase(0, VisionModels.PyroFlag)]
+    public void ShowMoment_ABackSkipsFirstBatch_ResolvesEachEventWithItsLoopsFlags(int heard, int drawn)
+    {
+        int kill = Timeline.FirstTick + 50;
+        DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
+        Window window = new(timeline);
+        window.Moments.Source = new MomentPresenterTests.StubSource
+        {
+            Recorder = null,
+            VisionFlags = drawn,
+            HeardInSkip = tick => (int)tick == kill ? heard : drawn,
+        };
+        List<(string, int)> events = [];
+
+        window.Moments.Show(timeline.FirstTick + 400, Playing(timeline.FirstTick + 400));
+        window.Overlay(timeline.FirstTick + 400);
+        window.Seek(timeline.FirstTick + 300, showsMoments: true, afterEachShow: () => events.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+
+        events.Distinct().ShouldBe([("object_destroyed", heard)]);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>

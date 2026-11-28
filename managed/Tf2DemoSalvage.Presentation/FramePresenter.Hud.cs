@@ -144,7 +144,10 @@ public sealed partial class FramePresenter
         // A skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31; `SCR_UpdateScreen` sends
         // FRAME_RENDER_START, engine.dll 0x1800e8b40), so a batch's events find the flags the last render computed: the
         // previous batch's, or with several batches in one host frame, the render before that frame (B873 review 9, item 7).
-        HudEventsHeard = HudEventFeed.Resolve(timeline, crossed, _window?.MapName() ?? string.Empty, _skipFrameVision ?? _moments.VisionDrawn?.Vision ?? 0);
+        // Production's one route (`ResolveFrame`; review 11, item 7): a back skip's first batch resets the feed, and its window's
+        // events each find the render before their own read loop.
+        HudEventsHeard = HudEventFeed.ResolveFrame(
+            timeline, crossed, _window?.MapName() ?? string.Empty, reset, _moments.Source, _skipFrameVision.Running ? _skipFrameVision.Held : _moments.VisionDrawn);
 
         hud.Frame(
 
