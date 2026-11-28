@@ -14,9 +14,10 @@ public sealed record SceneGameEvent(int Tick, string Name, IReadOnlyDictionary<s
 {
     /// <summary>
     /// The ordinal of the `Packet` or `Signon` command that carried it, counted from the file's first (<see cref="LocalVisionHistory.Reads"/>);
-    /// 0 when not read from a file. Which skip read loop heard it (B873 review 11, items 5-6).
+    /// which skip read loop heard it (B873 review 11, items 5-6). Required (review 12, item 13): the build stamps every event
+    /// it reads; an event the client makes itself, which no skip resolves, says 0.
     /// </summary>
-    public int Read { get; init; }
+    public required int Read { get; init; }
 
     /// <summary>`IGameEvent::GetInt`: a whole-number field, or <paramref name="fallback"/> when absent.</summary>
     /// <param name="key">The field.</param>

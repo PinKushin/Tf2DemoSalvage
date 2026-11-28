@@ -373,7 +373,7 @@ public sealed class MomentPresenterTests
 
         IReadOnlyList<Tf2DemoSalvage.Scene.Hud.HudGameEvent> events = HudEventFeed.Resolve(
             timeline,
-            [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>())],
+            [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 }],
             "cp_test",
             presenter.VisionHeld?.Vision ?? 0);
 

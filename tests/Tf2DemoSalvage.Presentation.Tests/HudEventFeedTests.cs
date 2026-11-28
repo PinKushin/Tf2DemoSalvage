@@ -13,7 +13,7 @@ public sealed class HudEventFeedTests
     private const float Interval = 0.015f;
 
     private static readonly IReadOnlyList<SceneGameEvent> Events =
-        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()))];
+        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = i })];
 
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
@@ -186,7 +186,7 @@ public sealed class HudEventFeedTests
     }
 
     private static SceneGameEvent Event(int tick, int id) =>
-        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>());
+        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
     private static SceneUserMessage Message(int tick) => new(tick, 4, new byte[] { (byte)tick });
 }

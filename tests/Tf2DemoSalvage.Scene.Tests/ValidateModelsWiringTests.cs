@@ -150,7 +150,7 @@ public sealed class ValidateModelsWiringTests
             WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null,
         };
 
-        SceneGameEvent fired = new(5, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>());
+        SceneGameEvent fired = new(5, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 };
 
         (moments.VisionHeardInSkip(fired, null), moments.VisionFrameAt(4d, 5d)?.Vision, new TimelineMoments(DemoTimeline.Build(demo)).VisionHeardInSkip(fired, null))
             .ShouldBe(((int?)null, VisionModels.PyroFlag, (int?)null));

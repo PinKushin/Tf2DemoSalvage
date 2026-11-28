@@ -215,7 +215,7 @@ public sealed class VisionFrameTests
     {
         LocalVisionHistory history = WithLoopsEndingAt10And11();
 
-        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip((int)eventTick, 0, null)?.Vision).ShouldBe((VisionModels.PyroFlag, expected));
+        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(history.ReadsThrough(eventTick), null)?.Vision).ShouldBe((VisionModels.PyroFlag, expected));
     }
 
     /// <summary>
@@ -236,7 +236,8 @@ public sealed class VisionFrameTests
 
         history.Note(60, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
-        (history.HeardInSkip(100, 0, 50)?.Vision, history.HeardInSkip(100, 0, null)?.Vision, history.HeardInSkip(150, 0, 50)?.Vision)
+        // One command a tick from 1: the command at tick t is the t-th.
+        (history.HeardInSkip(100, 50)?.Vision, history.HeardInSkip(100, null)?.Vision, history.HeardInSkip(150, 50)?.Vision)
             .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag));
     }
 
@@ -261,7 +262,7 @@ public sealed class VisionFrameTests
         history.NoteRead(11);
         history.Note(10, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
-        (history.HeardInSkip(10, 99, null)?.Vision, history.HeardInSkip(10, 100, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
+        (history.HeardInSkip(99, null)?.Vision, history.HeardInSkip(100, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
             .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, 10d, 10d));
     }
 
@@ -284,7 +285,7 @@ public sealed class VisionFrameTests
 
         history.Note(7, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
 
-        (history.HeardInSkip(7, 50, null)?.Vision, history.HeardInSkip(7, 150, null)?.Vision, history.HeardInSkip(7, 220, null)?.Vision, history.SkipReadBefore(7))
+        (history.HeardInSkip(50, null)?.Vision, history.HeardInSkip(150, null)?.Vision, history.HeardInSkip(220, null)?.Vision, history.SkipReadBefore(7))
             .ShouldBe(((int?)null, (int?)0, (int?)VisionModels.PyroFlag, 7d));
     }
 

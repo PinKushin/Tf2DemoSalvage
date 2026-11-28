@@ -561,7 +561,7 @@ public sealed class TfFreezePanelConformanceTests
         HudState at = state ?? State(1f);
         Dictionary<int, PlayerInfo> roster = new() { [1] = new PlayerInfo("Me", 101, string.Empty, 1, false, false) };
 
-        panel.HandleGameEvent(new HudGameEvent(new SceneGameEvent(0, name, fields, roster), at.CurTime, at.Players ?? [], 1, default, string.Empty, 0), at);
+        panel.HandleGameEvent(new HudGameEvent(new SceneGameEvent(0, name, fields, roster) { Read = 0 }, at.CurTime, at.Players ?? [], 1, default, string.Empty, 0), at);
     }
 
     private static TfFreezePanel Built(int wide = 640, int tall = 480)

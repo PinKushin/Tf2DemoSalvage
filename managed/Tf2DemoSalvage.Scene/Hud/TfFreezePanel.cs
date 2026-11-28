@@ -789,5 +789,6 @@ public sealed class FreezeEvents
     }
 
     private static SceneGameEvent Event(string name, Dictionary<string, object?> fields) =>
-        new(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>());
+        // The panel's own event, read from no command (`SceneGameEvent.Read`).
+        new(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 }

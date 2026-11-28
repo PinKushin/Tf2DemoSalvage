@@ -143,7 +143,7 @@ public sealed class SceneGameEventTests
                 SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, Declaration),
             ]));
 
-    private static SceneGameEvent Event(Dictionary<string, object?> values) => new(0, "test", values, new Dictionary<int, PlayerInfo>());
+    private static SceneGameEvent Event(Dictionary<string, object?> values) => new(0, "test", values, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
     private static GameEventMessage Death(int userId, int attacker) =>
         new(1, "player_death", new Dictionary<string, object?> { ["userid"] = (short)userId, ["attacker"] = (short)attacker });

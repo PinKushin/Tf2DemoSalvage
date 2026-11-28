@@ -728,7 +728,7 @@ public sealed class FramePresenterHudTests
     public void ResolveFrame_AResetWindow_AsksWithItsSkipsStartAndFallsBackToTheFrameBefore(int? heard, int expected)
     {
         MomentPresenterTests.StubSource source = new() { Recorder = null, HeardInSkip = _ => heard };
-        SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>());
+        SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
         IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, 150, source, new VisionFrame(2, 2, new ConVarPlayback()));
 

@@ -183,8 +183,7 @@ public sealed class LocalVisionHistory
     /// What a game event found in `g_nLocalPlayerVisionFlags` when a skip read it: the flags of the last render before its
     /// read loop (B873 review 10, item 3; review 11, item 5).
     /// </summary>
-    /// <param name="eventTick">The event's packet tick.</param>
-    /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>); 0 for unknown, taken as its tick's last.</param>
+    /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>).</param>
     /// <param name="from">The tick the skip started from — a forward jump's position — or null for one from the file's start.</param>
     /// <returns>
     /// That render's computation; null in the first loop, whose render before is not the recording's: the one the viewer
@@ -203,11 +202,10 @@ public sealed class LocalVisionHistory
     /// until `CL_FullyConnected` (`0x18008d120`) ends the plaque at signon, inside the first loop, so its events find those
     /// flags. A first open has no player then: `cdll_util.cpp:95-97` zeroes them.
     /// </remarks>
-    public LocalVisionFlags? HeardInSkip(int eventTick, int eventRead, int? from)
+    public LocalVisionFlags? HeardInSkip(int eventRead, int? from)
     {
         int origin = from is { } position ? ReadsThrough(position) : 0;
-        int read = eventRead > 0 ? eventRead : ReadsThrough(eventTick);
-        int start = LoopStart(read, origin);
+        int start = LoopStart(eventRead, origin);
 
         if (start <= origin)
         {

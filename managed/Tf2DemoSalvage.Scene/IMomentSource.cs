@@ -329,7 +329,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Tick, fired.Read, from) is { } heard
+        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from) is { } heard
             ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
             : null;
     }

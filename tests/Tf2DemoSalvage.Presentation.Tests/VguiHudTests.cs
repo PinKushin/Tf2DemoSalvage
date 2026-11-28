@@ -94,7 +94,7 @@ public sealed class VguiHudTests
     private static HudState Local => new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: []);
 
     private static HudGameEvent RestartTimer(int time) => new(
-        new Core.Scene.SceneGameEvent(0, "restart_timer_time", new System.Collections.Generic.Dictionary<string, object?> { ["time"] = time }, new System.Collections.Generic.Dictionary<int, Core.Net.PlayerInfo>()),
+        new Core.Scene.SceneGameEvent(0, "restart_timer_time", new System.Collections.Generic.Dictionary<string, object?> { ["time"] = time }, new System.Collections.Generic.Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 },
         1f,
         [],
         1,
