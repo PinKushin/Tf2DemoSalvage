@@ -4550,8 +4550,18 @@ public sealed class DemoTimeline
                     // own commands are numbered from the start of the recording. The two axes are
                     // never mixed: what leaves this decode is a LAG, the difference between two
                     // server-axis numbers, which is then applied to a demo tick (B273).
+                    // **A signon's is read where the convars' is** (B880 review 11, item 9): its block tick is the server's when
+                    // recording began (`tf2-2008-build3420-spec-pov-cp_granary`: 3,822 against a first packet at 0), and
+                    // filed there the first packet's slam held only from 3,822, so every tick before it drew on the wrong clock.
                     case NetTickMessage netTick:
-                        entities.NoteNetTick(netTick.Tick, command.Tick);
+                        int readAt = command.Tick;
+
+                        if (command.Type == DemoCommandType.Signon)
+                        {
+                            readAt = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
+                        }
+
+                        entities.NoteNetTick(netTick.Tick, readAt);
                         continue;
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes

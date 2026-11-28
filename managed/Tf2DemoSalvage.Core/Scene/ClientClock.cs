@@ -55,11 +55,14 @@ public sealed class ClientClock
     public int? FirstOffset { get; private set; }
 
     /// <summary>Runs one <c>net_Tick</c> through <c>SetServerTick</c>.</summary>
-    /// <param name="demoTick">The demo tick of the packet carrying it.</param>
+    /// <param name="demoTick">
+    /// The demo tick of the packet carrying it; <see cref="int.MinValue"/> for a signon read before every packet, whose
+    /// block tick is not a playback tick — taken as read at demo tick 0.
+    /// </param>
     /// <param name="serverTick">The tick it carries.</param>
     internal void Note(int demoTick, int serverTick)
     {
-        int offset = demoTick - serverTick;
+        int offset = (demoTick == int.MinValue ? 0 : demoTick) - serverTick;
         int maxDriftTicks = (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
 
         FirstOffset ??= offset;

@@ -457,7 +457,32 @@ internal static class SyntheticProp
     /// leave the origin unsent; the first frame's null is 64), and whether the packet lists the prop at all — one that does
     /// not is an empty delta, a <c>net_Tick</c> and nothing of the prop.</param>
     /// <returns>The demo's bytes.</returns>
-    public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
+    public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> after a signon carrying a <c>net_Tick</c>, stamped as a real recording stamps its
+    /// signon: with the server's tick when recording began, not a playback tick (B880 review 11, item 9).
+    /// </summary>
+    /// <param name="signons">Each signon block's tick and its <c>net_Tick</c>.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithSignonClock(
+        (int Tick, int ServerTick)[] signons, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(signons);
+
+        return Motion(
+            [
+                .. signons.Select(signon =>
+                    SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, signon.Tick, new NetTickMessage(signon.ServerTick, 0, 0))
+                        with { Type = DemoCommandType.Signon }),
+            ],
+            frames);
+    }
+
+    private static byte[] Motion(
+        DemoCommand[]? signons, (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -474,6 +499,8 @@ internal static class SyntheticProp
                 SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, ModelPath], maxEntries: 8)),
             SyntheticDemo.DataTables(schema),
         ];
+
+        commands.AddRange(signons ?? []);
 
         for (int index = 0; index < frames.Length; index++)
         {

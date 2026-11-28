@@ -83,8 +83,6 @@ public sealed class ClientClockTimelineTests
     /// the second packet's and birth was 120, so the first pose's X 0 was drawn.
     /// </summary>
     [Test]
-    [Ignore("B880 review 11 item 9, birth half open: carrying the creating packet's curtime as birth made stepped PropsAt " +
-        "drop entity 521 at 239 on tf2-2008-build3420-spec-pov-cp_granary where At draws it (NoDrawTrackTests). RISKS B880.")]
     public void PropsAt_ATwoPacketTickThatSlamsTheClock_KeepsTheCreatingPacketsBirth()
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
@@ -92,6 +90,24 @@ public sealed class ClientClockTimelineTests
         int delay = timeline.Interpolation.TicksAt(100);
 
         DrawnX(timeline, 100).ShouldBe(20f - delay, 0.001f);
+    }
+
+    /// <summary>
+    /// **A signon's <c>net_Tick</c> is read before every packet, not at its block tick** (B880 review 11, item 9). The
+    /// signons are stamped as the 2008 granary POV stamps them — blocks 3,725 and 3,822 with server ticks 70 and 119, the
+    /// second slamming the clock, against a first packet at 0 — and the packets here run from demo 100 at server 5,000. The
+    /// first packet slams the clock from there, so at 120 the frame draws X = 20 − delay, as on a recording with no
+    /// signon. Filed at the signon's 3,822, the slam held only from 3,822 and every earlier tick aimed thousands of ticks
+    /// before the history.
+    /// </summary>
+    [Test]
+    public void PropsAt_ASignonStampedWithTheServersStartTick_DrawsOnThePacketsClock()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithSignonClock(
+            [(3725, 70), (3822, 119)], [.. Enumerable.Range(100, 30).Select(Moving(4900))]));
+        int delay = timeline.Interpolation.TicksAt(120);
+
+        DrawnX(timeline, 120).ShouldBe(20f - delay, 0.001f);
     }
 
     private static float DrawnX(DemoTimeline timeline, double tick)

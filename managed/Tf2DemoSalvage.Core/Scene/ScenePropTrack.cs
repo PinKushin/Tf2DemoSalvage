@@ -1274,6 +1274,12 @@ public sealed class ScenePropTrack
     /// <summary>The latest update's arrival and its packet's <c>curtime</c>, which a reset in that update seeds with.</summary>
     private (int Arrival, int Curtime)? _packetCurtime;
 
+    /// <summary>The creating packet's <c>curtime</c> on the stamp axis: the creation <c>Reset()</c>'s (B880 review 11, item 9).</summary>
+    private int? _bornCurtime;
+
+    /// <summary>Birth on the stamp axis: carried from the creating packet, not the clock's lag read later at its demo tick.</summary>
+    private int Born => _bornCurtime ?? Curtime(_keyframes.FirstTick);
+
     /// <summary><c>curtime</c> for a reset at an update's arrival: its packet's, else the client clock's (B880 review 11).</summary>
     private int SeedAt(int at) => _packetCurtime is { } packet && packet.Arrival == at ? packet.Curtime : Curtime(at);
 
@@ -1966,7 +1972,6 @@ public sealed class ScenePropTrack
             return (false, next);
         }
 
-        int born = _keyframes.FirstTick;
         int now = (int)Math.Floor(tick);
 
         // The same targets `At` samples at, per engine variable (B860).
@@ -2045,7 +2050,7 @@ public sealed class ScenePropTrack
                 _simulation.HeadChangeTime(now) is { } simulated ? schedule.Reaches(simulated + lag, tick) : null,
                 _animation.HeadChangeTime(now) is { } animated ? schedule.Reaches(animated + lag, tick) : null,
                 // One past `born`: at a target of exactly `born` the answer is still the first keyframe.
-                schedule.Reaches(Curtime(born) + 1 + lag, tick),
+                schedule.Reaches(Born + 1 + lag, tick),
                 // A frame's schedule ends at its frame start; the step after is the timeline's to notice (B860).
                 schedule.NextChangeAfter(tick),
                 // A packet that slams the client clock moves the target at once (B880 review 11).
@@ -2088,9 +2093,7 @@ public sealed class ScenePropTrack
     {
         // Birth on the stamp axis — the creation `Reset()`'s `curtime` — and the delayed moment on the engine's clock
         // (B880 review 10).
-        // ponytail: birth still read from the clock at the first keyframe's tick, lazily — B880 review 11 item 9's birth half
-        // is open (RISKS B880): carrying the creating packet's curtime made stepped PropsAt drop a prop `At` draws.
-        int born = Curtime(_keyframes.FirstTick);
+        int born = Born;
         int lag = Clock.LagAt(tick);
 
         return tick - schedule.TicksAt(tick) - lag <= born
@@ -2495,6 +2498,8 @@ public sealed class ScenePropTrack
             return;
         }
 
+        // Birth: the creating packet's `curtime`, carried (B880 review 11, item 9).
+        _bornCurtime ??= curtime;
         _keyframes.Add(tick, pose);
         _lastAdded = pose;
         _heldUntil.Add(appliedAt);
