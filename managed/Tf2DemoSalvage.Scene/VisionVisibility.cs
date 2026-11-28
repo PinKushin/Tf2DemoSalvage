@@ -37,14 +37,6 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 public static class VisionVisibility
 {
-    /// <summary>The attribute an item grants its wearer, as the schema names it.</summary>
-    /// <remarks>
-    /// `CALL_ATTRIB_HOOK_INT( nVisionOptInFlags, vision_opt_in_flags )` (<c>c_tf_player.cpp:8043</c>).
-    /// The attribute's NAME is what <c>ItemSchema.AttributeDefinitionIndex</c> takes; its class is
-    /// the same words with underscores, and they are not interchangeable.
-    /// </remarks>
-    public const string OptInAttribute = "vision opt in flags";
-
     /// <summary>`TF_VISION_FILTER_HALLOWEEN` (shareddefs.h:978).</summary>
     public const int HalloweenFlag = 1 << 1;
 

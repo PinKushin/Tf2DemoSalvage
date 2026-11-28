@@ -333,6 +333,32 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **The validated copies are reused while their sample stands, and released by a frame with no flags** (B873 review 7,
+    /// S5; review 8, item 9): the pickup redrawn under Pyro is copied once and reused the next frame; a frame whose source
+    /// has no flags still ends the frame, so nothing is held after it.
+    /// </remarks>
+    [Test]
+    public void Show_APickupRedrawnTwiceThenAFrameWithoutFlags_ReusesItsCopyThenHoldsNothing()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
+        StubSource source = new()
+        {
+            Recorder = null,
+            VisionFlags = VisionModels.PyroFlag,
+            Props = [new SceneProp(30, Pickup, SceneModelKind.Studio, new ScenePose(), Vision: new VisionModels(null, PyroPickup, null, null, null, null))],
+        };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10, View());
+        presenter.Show(tick: 11, View());
+        (long Made, long Reused, int Held) twoFrames = (scene.Validated.Made, scene.Validated.Reused, scene.Validated.Held);
+        source.VisionFlags = null;
+        presenter.Show(tick: 12, View());
+
+        (twoFrames, scene.Validated.Held).ShouldBe(((1L, 1L, 1), 0));
+    }
+
+    /// <remarks>
     /// **A seek's players-only replay never asks for the frame's vision** (B873 review 7, item 7): the cvar's played-with
     /// record is one call per drawn frame in playback order, and a replay at an earlier tick would read as a rewind and
     /// reset it. The control: the same presenter drawing normally asks once.

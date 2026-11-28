@@ -78,18 +78,30 @@ public sealed class StudioModelFacts(
     {
         StudioModelInfo model = StudioModel.Read(root);
 
-        List<byte[]> files = [root, .. StudioModelGroups.Read(root).Select(Include).OfType<byte[]>()];
+        List<byte[]> files = Files(root);
         List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
             [.. files.Select((file, group) => (group, StudioSequences.Read(file)))];
 
         StudioSequenceTable table = StudioSequenceTable.Merge(groups);
 
-        (IReadOnlyList<StudioPoseParameter> pose, _) =
-            StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]);
-
         return new ModelFacts(
-            [.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(LoopingFlags(table, groups)));
+            [.. MergedPoseParameters(files).Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(LoopingFlags(table, groups)));
     }
+
+    /// <summary>
+    /// The merged pose parameters <see cref="FactsOf"/> reads its loop flags from — names, ranges and loops — for an
+    /// instrument comparing two models (the `vision-poses` probe, B873 review 8, item 8); null without the file.
+    /// </summary>
+    /// <param name="modelPath">The model.</param>
+    /// <returns>The parameters, in the merged order.</returns>
+    public IReadOnlyList<StudioPoseParameter>? PoseParametersOf(string modelPath) =>
+        readFile(modelPath) is { } root ? MergedPoseParameters(Files(root)) : null;
+
+    /// <summary>The root model and the `$includemodel`s it reads, in group order.</summary>
+    private List<byte[]> Files(byte[] root) => [root, .. StudioModelGroups.Read(root).Select(Include).OfType<byte[]>()];
+
+    private static IReadOnlyList<StudioPoseParameter> MergedPoseParameters(List<byte[]> files) =>
+        StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]).Item1;
 
     /// <summary>An `$includemodel`'s bytes, or null when it cannot be read — skipped as `PropModels.Find` skips it (B870 review 5).</summary>
     /// <remarks>

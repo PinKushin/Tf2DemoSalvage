@@ -623,6 +623,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         {
             ValidateModels(_drawn, players, frame, _validated);
         }
+        else
+        {
+            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
+            _validated.EndFrame();
+        }
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
@@ -1845,6 +1850,9 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
     private readonly ValidatedProps _validated = new();
+
+    /// <summary>The validated copies, for the presenter's tests and the `validated-props` probe's count (B873 review 8, item 9).</summary>
+    internal ValidatedProps Validated => _validated;
 
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>

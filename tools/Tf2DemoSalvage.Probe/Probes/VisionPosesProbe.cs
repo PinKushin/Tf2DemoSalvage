@@ -60,12 +60,14 @@ public sealed class VisionPosesProbe : IProbe
     public string Name => "vision-poses";
 
     /// <inheritdoc/>
-    public string Summary => "pose parameters of every model a vision choice swaps in, beside its source (B873): vision-poses";
+    public string Summary =>
+        "pose parameters (names, ranges, loops) of every model a vision choice swaps in, beside its source (B873): vision-poses [<demo> ...]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(arguments);
 
         if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder() is not { } folder)
         {
@@ -74,22 +76,97 @@ public sealed class VisionPosesProbe : IProbe
         }
 
         Content.Assets.StudioModelFacts facts = GameContent.Open(folder, NullLoggerFactory.Instance).ModelFacts;
-        output.WriteLine($"CONTROL models/player/heavy.mdl: {Describe(facts.FactsOf("models/player/heavy.mdl"))}");
+
+        // The control is ASSERTED (B873 review 8, item 8): a reader that answers nothing for the Heavy answers nothing for
+        // anything, and every pair would read "same" with zero parameters each.
+        IReadOnlyList<Content.Assets.StudioPoseParameter> heavy = facts.PoseParametersOf("models/player/heavy.mdl")
+            ?? throw new InvalidOperationException("CONTROL FAILED: models/player/heavy.mdl could not be read.");
+
+        if (heavy.Count == 0)
+        {
+            throw new InvalidOperationException("CONTROL FAILED: models/player/heavy.mdl read with no pose parameters.");
+        }
+
+        output.WriteLine($"CONTROL models/player/heavy.mdl: {Describe(heavy)}");
         int differ = 0;
 
         foreach ((string from, string to) in Pairs)
         {
-            ModelFacts? source = facts.FactsOf(from);
-            ModelFacts? target = facts.FactsOf(to);
-            bool same = source is not null && target is not null
-                && source.PoseParameterLoops.SequenceEqual(target.PoseParameterLoops);
+            IReadOnlyList<Content.Assets.StudioPoseParameter>? source = facts.PoseParametersOf(from);
+            IReadOnlyList<Content.Assets.StudioPoseParameter>? target = facts.PoseParametersOf(to);
+
+            // Names, ranges and loop values, in order: what `OnNewModel` sizes and what a pose value means.
+            bool same = source is not null && target is not null && source.SequenceEqual(target);
             differ += same ? 0 : 1;
             output.WriteLine($"{(same ? "same  " : "DIFFER")} {from} {Describe(source)} -> {to} {Describe(target)}");
         }
 
-        output.WriteLine($"{Pairs.Length} pairs, {differ} differ or lack facts");
+        output.WriteLine($"{Pairs.Length} pairs, {differ} differ or lack a file");
+
+        // **The cross-check** (review 8, item 8): every (drawn, chosen) pair the build's own choices hold on a recording
+        // must be in the list above, or the list is not the set.
+        foreach (string argument in arguments)
+        {
+            if (DemoCorpus.Find(argument, output) is not { } path)
+            {
+                continue;
+            }
+
+            DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path), models: facts);
+            HashSet<(string, string)> found = [];
+
+            foreach (ScenePropTrack track in timeline.Props)
+            {
+                foreach ((_, ScenePropFacts stamp) in track.FactsHistory)
+                {
+                    if (stamp.Vision is { } vision)
+                    {
+                        AddPairs(found, stamp.ModelPath, vision);
+                    }
+                }
+            }
+
+            HashSet<(string, string)> listed =
+            [
+                .. Pairs.SelectMany(pair => new[]
+                {
+                    (pair.From.ToUpperInvariant(), pair.To.ToUpperInvariant()), (pair.To.ToUpperInvariant(), pair.From.ToUpperInvariant()),
+                }),
+            ];
+            List<(string, string)> missing = [.. found.Where(pair => !listed.Contains(pair))];
+            output.WriteLine($"{Path.GetFileName(path)}: {found.Count} pairs the choices hold, {missing.Count} not listed");
+
+            foreach ((string from, string to) in missing)
+            {
+                output.WriteLine($"  NOT LISTED {from} -> {to}");
+            }
+        }
     }
 
-    private static string Describe(ModelFacts? facts) =>
-        facts is null ? "(no facts)" : $"[{facts.PoseParameterLoops.Count}: {string.Join(',', facts.PoseParameterLoops.Select(loop => loop ? 'L' : '-'))}]";
+    /// <summary>Each (fallback, choice) pair a stamp's choices can draw, where the two differ.</summary>
+    private static void AddPairs(HashSet<(string, string)> found, string model, VisionModels vision)
+    {
+        string fallback = vision.Wire ?? model;
+
+        foreach (string? choice in new[] { vision.Halloween, vision.Pyro, vision.Rome, vision.None })
+        {
+            Add(found, fallback, choice);
+        }
+
+        Add(found, vision.World, vision.WorldPyro);
+        Add(found, vision.ParachuteClosed, vision.ParachuteOpen);
+    }
+
+    private static void Add(HashSet<(string, string)> found, string? from, string? to)
+    {
+        if (from is { Length: > 0 } source && to is { Length: > 0 } target && !string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+        {
+            found.Add((source.ToUpperInvariant(), target.ToUpperInvariant()));
+        }
+    }
+
+    private static string Describe(IReadOnlyList<Content.Assets.StudioPoseParameter>? pose) =>
+        pose is null
+            ? "(no file)"
+            : $"[{pose.Count}: {string.Join(", ", pose.Select(parameter => $"{parameter.Name} {parameter.Start:G4}..{parameter.End:G4}{(parameter.Loop != 0f ? " L" : string.Empty)}"))}]";
 }

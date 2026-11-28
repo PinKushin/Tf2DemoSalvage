@@ -1109,9 +1109,13 @@ public sealed class ViewerPresenterTests
         string olderPath = WriteDemo("older", ticks: 111);
         string newerPath = WriteDemo("newer", ticks: 222);
         using ManualResetEventSlim held = new(initialState: false);
+
+        // Only the OLDER load's marshals wait (B873 review 8, item 11): `OnUi` runs in the calling load's async flow, which
+        // carries this marker from the call that started it; the newer load's flow never sees it set.
+        AsyncLocal<bool> olderLoad = new();
         view.Marshalling = () =>
         {
-            if (!held.Wait(TimeSpan.FromMinutes(1)))
+            if (olderLoad.Value && !held.Wait(TimeSpan.FromMinutes(1)))
             {
                 throw new TimeoutException("the test never opened the marshal gate");
             }
@@ -1119,7 +1123,9 @@ public sealed class ViewerPresenterTests
 
         using (loader)
         {
+            olderLoad.Value = true;
             Task<DemoLoadResult> older = loader.LoadDemoAsync(olderPath);
+            olderLoad.Value = false;
             Task<DemoLoadResult> newer = loader.LoadDemoAsync(newerPath);
 
             int counted = loader.LoadsInFlight;

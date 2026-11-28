@@ -381,6 +381,9 @@ internal sealed class TfWeaponModels
     /// </remarks>
     public int ProviderListChanges { get; private set; }
 
+    /// <summary>How many times the vision work ran: the build's own counts, for the `decode-cost` probe (review 8, item 1d).</summary>
+    internal VisionCallCounts Calls { get; set; }
+
     /// <summary>
     /// The control for <see cref="ProviderListChanges"/>'s skip: when set on the building thread, every packet computes its
     /// after record again, as the engine's frames do, so a test can compare the two histories (B873 review 8, item 1b).
@@ -479,6 +482,7 @@ internal sealed class TfWeaponModels
     /// <returns>The computation, for <see cref="LocalVisionHistory.Note"/>.</returns>
     public LocalVisionFlags UpdateVisionFlags(in WeaponContext context)
     {
+        Calls = Calls with { UpdateVisionFlags = Calls.UpdateVisionFlags + 1 };
         EntityState? local = LocalPlayer(context);
         bool freezeFraming = local?.ObserverMode() == ObserverModes.FreezeCam;
 
@@ -1129,6 +1133,7 @@ internal sealed class TfWeaponModels
     /// </remarks>
     private static List<AttributeSource> Sources(EntityState player, in WeaponContext context)
     {
+        context.Weapons.Calls = context.Weapons.Calls with { Sources = context.Weapons.Calls.Sources + 1 };
         List<AttributeSource> sources = [new AttributeSource(null, null, player.EconAttributes(EconAttributeList.Local))];
 
         if (context.Weapons._providers.TryGetValue(player.EntityIndex, out List<int>? providers))
@@ -1267,6 +1272,12 @@ internal sealed class TfWeaponModels
     /// <summary>An econ entity's `m_iOldReapplyProvisionParity` and `m_hOldProvidee`, as its last `OnDataChanged` left them.</summary>
     private readonly record struct ProvisionState(int Parity, (int Slot, int Serial)? Providee);
 }
+
+/// <summary>How many times the build ran the vision work, its own counts (B873 review 8, item 1d).</summary>
+/// <param name="UpdateVisionFlags">`UpdateLocalPlayerVisionFlags` computations.</param>
+/// <param name="Sources">Attribute-source lists built for a player's hook.</param>
+/// <param name="VisionOf">Draw-time choice sets made for a prop update.</param>
+public readonly record struct VisionCallCounts(long UpdateVisionFlags, long Sources, long VisionOf);
 
 /// <summary>The recording as one update finds it, for <see cref="TfWeaponModels"/>.</summary>
 internal readonly record struct WeaponContext(

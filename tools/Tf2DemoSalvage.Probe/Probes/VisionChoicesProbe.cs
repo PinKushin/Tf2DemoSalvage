@@ -83,8 +83,11 @@ public sealed class VisionChoicesProbe : IProbe
                     [.. track.FactsHistory.Where(entry => entry.Facts.Vision is not null).Select(entry => (entry.Facts.ModelPath, entry.Facts.Vision!))]);
             }
 
+            // A non-weapon whose wire names no precached model falls back to the NULL model (B873 review 8, item 3).
+            int nullWires = timeline.Props.Count(track => track.FactsHistory.Any(entry => entry.Facts.Vision is { Wire.Length: 0 }));
             output.WriteLine(
-                $"{Path.GetFileName(path)}: tracks {timeline.Props.Count}, {columns}; provisions registered {timeline.ProvisionsRegistered}");
+                $"{Path.GetFileName(path)}: tracks {timeline.Props.Count}, {columns}; provisions registered {timeline.ProvisionsRegistered}; " +
+                $"tracks with a NULL-model wire fallback {nullWires}");
         }
     }
 

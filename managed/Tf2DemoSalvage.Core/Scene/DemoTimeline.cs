@@ -2780,6 +2780,12 @@ public sealed class DemoTimeline
     internal int ParityReapplications { get; private init; }
 
     /// <summary>
+    /// How many times the build ran the vision work (B873 review 8, item 1d): the build's own counts, for the `decode-cost`
+    /// probe, never recomputed.
+    /// </summary>
+    public VisionCallCounts VisionCalls { get; private init; }
+
+    /// <summary>
     /// The local player's vision flags per frame, the watcher's `tf_spectate_pyrovision` left to the view (B873 review 6):
     /// what `ValidateModelIndex` and a TF weapon's translation read. Empty with no model facts, which compute none.
     /// </summary>
@@ -6278,6 +6284,7 @@ public sealed class DemoTimeline
             IsSourceTv = isSourceTv,
             ProvisionsRegistered = weaponModels.ProvisionsAdded,
             ParityReapplications = weaponModels.ParityReapplications,
+            VisionCalls = weaponModels.Calls,
             LocalVision = weaponModels.Vision,
             LevelName = levelName,
             MapHash = mapHash,
@@ -7511,6 +7518,7 @@ public sealed class DemoTimeline
         // resolve with that frame's flags. The update's own validation, for the histories, is the same rule with this
         // frame's flags. `m_nWorldModelIndex` is the model the creating update left (the wire's `m_nModelIndex`).
         string? wireModel = model;
+        weaponModels.Calls = weaponModels.Calls with { VisionOf = weaponModels.Calls.VisionOf + 1 };
         VisionModels? vision = TfWeaponModels.VisionOf(
             state,
             creationModel,
