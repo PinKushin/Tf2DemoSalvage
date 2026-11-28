@@ -491,10 +491,25 @@ internal static class SyntheticProp
         (int Tick, bool Paused)[] pauses, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
         Motion(null, frames, pauses);
 
+    /// <summary>
+    /// <see cref="DemoWithMotionAndPauses"/> for a client-animated prop (<c>m_bClientSideAnimation</c> 1) whose
+    /// <c>m_bClientSideFrameReset</c> each frame states (B880 review 13d): a toggle restarts its animation.
+    /// </summary>
+    /// <param name="pauses">As <see cref="DemoWithMotionAndPauses"/>.</param>
+    /// <param name="frameResets">The frame reset each frame's tick states.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithFrameResetsAndPauses(
+        (int Tick, bool Paused)[] pauses,
+        IReadOnlyDictionary<int, int> frameResets,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, pauses, frameResets);
+
     private static byte[] Motion(
         DemoCommand[]? signons,
         (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames,
-        (int Tick, bool Paused)[]? pauses = null)
+        (int Tick, bool Paused)[]? pauses = null,
+        IReadOnlyDictionary<int, int>? frameResets = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -537,6 +552,16 @@ internal static class SyntheticProp
                 int tickbase = EntityState.NetworkBase(serverTick, PropEntityIndex);
                 properties.Add(Property(
                     flat, "m_flSimulationTime", PropertyValue.FromInt(time >= tickbase ? (time - tickbase) & 0xff : 0)));
+            }
+
+            if (frameResets is not null)
+            {
+                if (full)
+                {
+                    properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+                }
+
+                properties.Add(Property(flat, "m_bClientSideFrameReset", PropertyValue.FromInt(frameResets[tick])));
             }
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));

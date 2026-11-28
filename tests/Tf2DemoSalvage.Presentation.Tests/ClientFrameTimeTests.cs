@@ -56,6 +56,34 @@ public sealed class ClientFrameTimeTests
         presenter.BuiltFor.ShouldNotBeNull().Seconds.ShouldBe(clientTick * Paused.IntervalPerTick, 1e-9);
     }
 
+    /// <summary>
+    /// An animation restarted after a pause is stamped on the client's clock (B880 review 13d): `m_flAnimTime = curtime`
+    /// (`c_baseanimating.cpp:5480`) at the restart, demo tick 9, is client tick 5 (four ticks paused), and frame 10 builds
+    /// client tick 6, so the cycle's elapsed time (`seconds − AnimationStartSeconds`, `EntityModels.Simulation`) is exactly one
+    /// tick. Stamped on the demo's tick it would be three ticks before the restart.
+    /// </summary>
+    [Test]
+    public void Show_AFrameAfterARestartFollowingAServerPause_RunsTheCycleOneTickFromItsStamp()
+    {
+        DemoTimeline restarted = DemoTimeline.Build(SyntheticProp.DemoWithFrameResetsAndPauses(
+            [(3, true), (7, false)],
+            Enumerable.Range(1, 10).ToDictionary(tick => tick, tick => tick >= 9 ? 1 : 0),
+            [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + (tick is > 3 and < 7 ? 3 : tick), (int?)null, (float?)tick, true))]));
+
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(restarted),
+        };
+
+        presenter.Show(
+            ClientFrameTime.Of(restarted, playing: true, 10, 0.015).Tick,
+            new MomentView(CurrentTick: 10, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        double stamp = restarted.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;
+        stamp.ShouldBe(5 * restarted.IntervalPerTick, 1e-9, "stamped at the restart's client tick");
+        (presenter.BuiltFor.ShouldNotBeNull().Seconds - stamp).ShouldBe(restarted.IntervalPerTick, 1e-9);
+    }
+
     /// <summary>The viewer's own pause (B399): no frame time, the moment as the transport holds it.</summary>
     [Test]
     public void Of_TheViewersOwnPause_StopsTheFrameTimeAndKeepsTheMoment() =>
