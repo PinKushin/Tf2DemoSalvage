@@ -113,6 +113,25 @@ public sealed class ClientClockTests
         laggedX.ShouldNotBe(control.At(122d)!.Value.X, "the control: the unlagged clock draws further along");
     }
 
+    /// <summary>
+    /// **A reset seeds with its packet's <c>curtime</c>, the server tick, not the client clock** (B880 review 11, item 9):
+    /// the packet at demo 100 carries server time 103 on the stamp axis, 3 ticks of drift the clock does not follow (under
+    /// its limit of 10), and <c>CInterpolatedVar::Reset</c> adds three entries at <c>gpGlobals->curtime</c>
+    /// (<c>interpolatedvar.h:740-746</c>), which <c>CClientState::ProcessTick</c> set from the <c>net_Tick</c>
+    /// (<c>0x1801fb8c0</c>). The client clock's 100 is the control.
+    /// </summary>
+    [Test]
+    public void ResetLatched_UnderDriftTheClockDoesNotFollow_SeedsWithThePacketsServerTime()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");
+
+        track.Add(100, new ScenePose { X = 1f }, appliedAt: 103, animationAppliedAt: 103, simulationTime: 103, animationTime: null, curtime: 103);
+        track.ResetLatched(100);
+
+        track.Simulation.ChangeTimeAt(track.Simulation.Count - 1).ShouldBe(103);
+        track.Simulation.ChangeTimeAt(track.Simulation.Count - 3).ShouldBe(103, "three seeds, none at the clock's 100");
+    }
+
     private static ScenePropTrack Moving()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");

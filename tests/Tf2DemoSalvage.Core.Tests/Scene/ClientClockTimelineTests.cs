@@ -74,6 +74,26 @@ public sealed class ClientClockTimelineTests
         }
     }
 
+    /// <summary>
+    /// **Birth is the creating packet's <c>curtime</c>, not the clock's lag at its demo tick read later** (item 9). Two
+    /// packets at demo 100: the first creates the prop at server 5000 (stamp 100, X 0); the second, server 5020, slams the
+    /// clock 20 ticks on and moves it to X 20 (stamp 120). The creation's <c>Reset</c> seeded at 100
+    /// (<c>CClientState::ProcessTick</c>, <c>0x1801fb8c0</c>: <c>curtime</c> is the packet's server tick), so the frame at
+    /// 100, aiming at 120 − delay, is past birth and draws the history: X = 20 − delay. Read lazily, the lag at demo 100 is
+    /// the second packet's and birth was 120, so the first pose's X 0 was drawn.
+    /// </summary>
+    [Test]
+    [Ignore("B880 review 11 item 9, birth half open: carrying the creating packet's curtime as birth made stepped PropsAt " +
+        "drop entity 521 at 239 on tf2-2008-build3420-spec-pov-cp_granary where At draws it (NoDrawTrackTests). RISKS B880.")]
+    public void PropsAt_ATwoPacketTickThatSlamsTheClock_KeepsTheCreatingPacketsBirth()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+            (100, 5000, 5000, 0f, true), (100, 5020, 5020, 20f, true), (101, 5021, null, null, true)));
+        int delay = timeline.Interpolation.TicksAt(100);
+
+        DrawnX(timeline, 100).ShouldBe(20f - delay, 0.001f);
+    }
+
     private static float DrawnX(DemoTimeline timeline, double tick)
     {
         List<SceneProp> drawn = [];

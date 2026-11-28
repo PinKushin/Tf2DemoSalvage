@@ -8036,7 +8036,10 @@ public sealed class DemoTimeline
             // `curtime` as `FrameAdvance` wrote it — the SERVER tick here, the axis a networked anim time is on, so a track
             // whose `m_bClientSideAnimation` flips compares like with like (B880 review 10, Sonnet).
             simulationTime: state.SimulatedAtTick,
-            animationTime: track.ClientSideAnimated ? curtime - (entities.StampOffset ?? 0) : state.AnimatedAtTick);
+            animationTime: track.ClientSideAnimated ? curtime - (entities.StampOffset ?? 0) : state.AnimatedAtTick,
+
+            // What a reset in this update seeds with, and the birth stamp: the packet's server tick (B880 review 11, item 9).
+            curtime: curtime);
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the

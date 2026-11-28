@@ -1268,8 +1268,14 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal ClientClock Clock { get; set; } = ClientClock.None;
 
-    /// <summary>The engine's <c>curtime</c> at a whole demo tick, on the stamp axis.</summary>
+    /// <summary>The engine's <c>curtime</c> at a whole demo tick, on the stamp axis: the client clock's, between packets.</summary>
     private int Curtime(int tick) => tick - Clock.LagAt(tick);
+
+    /// <summary>The latest update's arrival and its packet's <c>curtime</c>, which a reset in that update seeds with.</summary>
+    private (int Arrival, int Curtime)? _packetCurtime;
+
+    /// <summary><c>curtime</c> for a reset at an update's arrival: its packet's, else the client clock's (B880 review 11).</summary>
+    private int SeedAt(int at) => _packetCurtime is { } packet && packet.Arrival == at ? packet.Curtime : Curtime(at);
 
     /// <summary>TF2's tick interval, and the fallback when a demo states none.</summary>
     /// <remarks>
@@ -2082,6 +2088,8 @@ public sealed class ScenePropTrack
     {
         // Birth on the stamp axis — the creation `Reset()`'s `curtime` — and the delayed moment on the engine's clock
         // (B880 review 10).
+        // ponytail: birth still read from the clock at the first keyframe's tick, lazily — B880 review 11 item 9's birth half
+        // is open (RISKS B880): carrying the creating packet's curtime made stepped PropsAt drop a prop `At` draws.
         int born = Curtime(_keyframes.FirstTick);
         int lag = Clock.LagAt(tick);
 
@@ -2335,8 +2343,30 @@ public sealed class ScenePropTrack
     /// <c>animTimeChanged = m_flAnimTime != m_flOldAnimTime</c> (<c>c_baseentity.cpp:2570-2573</c>) compare the decoded
     /// values; a stamp derived from them can coincide for two different times, or differ for one.
     /// </remarks>
-    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime)
+    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime) =>
+        Add(tick, pose, appliedAt, animationAppliedAt, simulationTime, animationTime, Curtime(tick));
+
+    /// <summary>
+    /// <see cref="Add(int, ScenePose, int, int, int?, int?)"/> with the packet's <c>curtime</c> on the stamp axis: what a
+    /// reset during this update seeds with (B880 review 11, item 9).
+    /// </summary>
+    /// <param name="tick">When the demo stated it — the packet's own tick.</param>
+    /// <param name="pose">The pose.</param>
+    /// <param name="appliedAt">Where the simulation time sits on the demo's axis: a latch's history stamp.</param>
+    /// <param name="animationAppliedAt">Where the animation time sits on the same axis.</param>
+    /// <param name="simulationTime">The simulation time itself, or null for the zeroed 0 of a new object.</param>
+    /// <param name="animationTime">The animation time itself, or null for the zeroed 0.</param>
+    /// <param name="curtime">
+    /// <c>gpGlobals->curtime</c> while this packet is read: its SERVER tick — <c>CClientState::ProcessTick</c> (engine.dll
+    /// x64 PE stamp <c>0x6AC41507</c>, <c>0x1801fb8c0</c>) sets <c>tickcount</c> and <c>curtime</c> from the <c>net_Tick</c>
+    /// after <c>SetServerTick</c>, whatever the client clock does — carried by the one stamp offset. Stored when the update
+    /// arrives: the clock's lag at this demo tick, read later, is the LAST packet's of the tick.
+    /// </param>
+    public void Add(
+        int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime, int curtime)
     {
+        _packetCurtime = (Math.Max(tick, _updateArrival), curtime);
+
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
         // **At its arrival, not its stamp**: packet ticks do not always rise — a signon carries the server's tick, and a
@@ -3921,7 +3951,7 @@ public sealed class ScenePropTrack
         // (`c_baseanimating.cpp:1122`). A model declaring more is malformed, and a downloaded one is untrusted input (D32).
         int width = Math.Min(looping.Count, MaxStudioPoseParameters);
 
-        _poseParameters.SetMaxCount(width, at, PoseEntry(arrived, stackalloc float[Math.Max(1, width)]), Curtime(at));
+        _poseParameters.SetMaxCount(width, at, PoseEntry(arrived, stackalloc float[Math.Max(1, width)]), SeedAt(at));
 
         for (int index = 0; index < width; index++)
         {
@@ -4001,7 +4031,7 @@ public sealed class ScenePropTrack
     {
         if (_lastReceived is { } received)
         {
-            _simulation.Reset(at, [received.X, received.Y, received.Z, received.Pitch, received.Yaw, received.Roll], Curtime(at));
+            _simulation.Reset(at, [received.X, received.Y, received.Z, received.Pitch, received.Yaw, received.Roll], SeedAt(at));
         }
 
         if (_keyframes.Count == 0)
@@ -4011,8 +4041,8 @@ public sealed class ScenePropTrack
 
         ScenePose arrived = _keyframes[^1].Pose;
 
-        _animation.Reset(at, [arrived.Cycle, arrived.Sequence], Curtime(at));
-        _poseParameters.Reset(at, PoseEntry(arrived.PoseParameters, stackalloc float[_poseParameters.Width]), Curtime(at));
+        _animation.Reset(at, [arrived.Cycle, arrived.Sequence], SeedAt(at));
+        _poseParameters.Reset(at, PoseEntry(arrived.PoseParameters, stackalloc float[_poseParameters.Width]), SeedAt(at));
     }
 
     /// <summary>Restarts the animating histories, as a new sequence does in the engine (B383).</summary>
@@ -4053,7 +4083,7 @@ public sealed class ScenePropTrack
             _keyframes.Count > 0 ? _keyframes[^1].Pose.Sequence : 0f,
         ];
 
-        _animation.Reset(at, stated, Curtime(at));
+        _animation.Reset(at, stated, SeedAt(at));
     }
 
     /// <summary>Interpolates each pose parameter from its own history, wrapping what the model wraps.</summary>
