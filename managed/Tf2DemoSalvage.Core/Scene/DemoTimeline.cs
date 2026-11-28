@@ -2677,6 +2677,11 @@ public sealed class DemoTimeline
     /// <summary>The client clock the recording's packets ran, which every prop track draws on (B880 review 11).</summary>
     internal ClientClock Clock { get; private init; } = ClientClock.None;
 
+    /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
+    public bool ServerPausedAt(double tick) => Clock.ServerPausedAt(tick);
+
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
 

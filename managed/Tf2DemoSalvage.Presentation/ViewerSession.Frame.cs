@@ -54,10 +54,17 @@ public sealed partial class ViewerSession
     /// <summary>Builds the scene at a moment, with no replay before it.</summary>
     private void ShowOnly(double tick)
     {
-        _shownTick = tick;
+        // The client's time, a server pause included (B880 review 13b, item 2): whole ticks, and no interpolation.
+        ClientFrameTime client = ClientTimeAt(tick);
 
-        _presenter.Show(tick, _transport.Playing);
+        _shownTick = client.Tick;
+
+        _presenter.Show(client.Tick, client.Running);
     }
+
+    /// <summary>The client's time for this frame at a moment of the transport (<see cref="ClientFrameTime.Of"/>).</summary>
+    private ClientFrameTime ClientTimeAt(double tick, double seconds = 0d) =>
+        ClientFrameTime.Of(_presenter.Timeline, _transport.Playing, tick, seconds);
 
     /// <summary>The tick this frame draws: the transport's, or on a skip's frame the one it has read to, where the HUD and the camera are.</summary>
     private int TickOfThisFrame => _presenter.Skipping ? (int)_shownTick : _transport.CurrentTick;
@@ -67,7 +74,7 @@ public sealed partial class ViewerSession
         new(
             TickOfThisFrame,
             _shownTick,
-            _transport.Playing,
+            ClientTimeAt(_shownTick).Running,
             _window.Viewport.Width,
             _window.Viewport.Height,
             (float)_clock.LastFrameSeconds,
@@ -453,7 +460,8 @@ public sealed partial class ViewerSession
         // recovery is `m_flLastDistance += gpGlobals->frametime * 32.0f` (`hltvcamera.cpp:227`),
         // and frametime stops when the game does. A paused demo therefore keeps flying and stops
         // easing, and both halves of that are the engine's rather than a choice made here.
-        _demoFrameSeconds = _transport.Playing ? seconds : 0d;
+        // A server pause stops it too, through the same value (`ClientFrameTime`, B880 review 13b item 2).
+        _demoFrameSeconds = ClientTimeAt(_shownTick, seconds).DemoSeconds;
 
         // Every frame's duration passes through here, so this is where the worst one is noticed —
         // and where the meter takes its reading, rather than starting a second clock (B174).
