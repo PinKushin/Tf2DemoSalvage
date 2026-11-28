@@ -2053,8 +2053,11 @@ public sealed class ScenePropTrack
                 schedule.Reaches(Born + 1 + lag, tick),
                 // A frame's schedule ends at its frame start; the step after is the timeline's to notice (B860).
                 schedule.NextChangeAfter(tick),
-                // A packet that slams the client clock moves the target at once (B880 review 11).
-                Clock.NextChangeAfter(tick),
+
+                // **No clock step** (B880 review 11 item 3): a slam moves the target, but only a track that blends and is
+                // settled is not re-sampled every frame, and its answer does not move — forward, the target stays past the
+                // head (settled is `bNoMoreChanges` for every later target); back, `TargetFor` holds it as a rise (B897), the
+                // engine's entity off `g_InterpolationList`. Every clock-carried moment above is behind a settled track.
             ])
         {
             if (moment is { } at && at > tick && at < next)
@@ -2890,7 +2893,8 @@ public sealed class ScenePropTrack
     private int? LastRiseAtOrBefore(double tick, InterpolationSchedule schedule)
     {
         int? rise = schedule.LastRiseAtOrBefore(tick);
-        int previous = 0;
+        // From the lag a signon read before every packet left (`ClientClock.Note`), which the walk below starts after.
+        int previous = Clock.LagAt(int.MinValue);
 
         for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
         {

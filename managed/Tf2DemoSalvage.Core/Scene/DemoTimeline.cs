@@ -8237,10 +8237,10 @@ public sealed class DemoTimeline
         //
         // **And so does a new delay schedule** (B860): a frame learns a step only at the frame start after reading it, so
         // the step is not a tick any track's `Motion` can name. The steps are a server's bounds arriving, a few a recording.
-        // **And so does a client clock step** (B880 review 11): a packet that slams the clock moves every track's target at
-        // once, on the frame that reads it — packets are read before the frame draws, so through the tick itself.
+        // **A client clock step is not** (B880 review 11 item 3): each track reads the clock live, and one it would move is
+        // re-sampled every frame anyway (`ScenePropTrack.Motion`).
         _sampledRead = FrameRead(tick);
-        int steps = DelayStepsThrough(_sampledRead) + ClockStepsThrough(tick);
+        int steps = DelayStepsThrough(_sampledRead);
         bool newSchedule = steps != _sampledSteps;
 
         _sampledSteps = steps;
@@ -8455,19 +8455,6 @@ public sealed class DemoTimeline
 
     /// <summary><c>sv_client_predict</c>: -1 leaves <c>cl_predict</c> to the client, which TF2 sets to 1.</summary>
     private const string ClientPredictConVar = "sv_client_predict";
-
-    /// <summary>How many times the client clock (<see cref="ClientClock"/>) changed through a tick: every track shares one.</summary>
-    private int ClockStepsThrough(double tick)
-    {
-        int count = 0;
-
-        for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
-        {
-            count++;
-        }
-
-        return count;
-    }
 
     /// <summary>How many steps of any track's delay schedule a frame start through <paramref name="read"/> knows.</summary>
     private int DelayStepsThrough(double read)
