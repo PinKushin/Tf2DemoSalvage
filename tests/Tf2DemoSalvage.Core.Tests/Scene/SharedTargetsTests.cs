@@ -282,6 +282,45 @@ public sealed class SharedTargetsTests
     }
 
     /// <summary>
+    /// **Each anchor owns its seed** (B891 review 14; Fable, Sonnet, the cavecrew reviewer, Beam): the previous fixture's two
+    /// unseen resets, looked up one after the other and then from many threads at once. A track-wide scratch made the
+    /// first anchor read the second's seed, and two samplers tear each other's.
+    /// </summary>
+    [Test]
+    public void CycleAnchor_TwoResetsLookedUpOnOneTrack_KeepTheirOwnSeeds()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick <= 99; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f, NewSequenceParity = tick >= 37 ? 1 : 0 },
+                appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        track.Add(100, new ScenePose { Cycle = 0.90f, NewSequenceParity = 0 }, appliedAt: 100, animationAppliedAt: 100);
+
+        BoneSetup view = new(40, 1, 40);
+        HistoryAnchor first = track.CycleAnchor(55, view)!.Value;
+        float firstSeed = first.Values.Span[0];
+        HistoryAnchor second = track.CycleAnchor(100, view)!.Value;
+        float secondSeed = second.Values.Span[0];
+
+        secondSeed.ShouldNotBe(firstSeed, "the fixture's two resets seed differently");
+        first.Values.Span[0].ShouldBe(firstSeed, "a later lookup leaves an earlier anchor alone");
+
+        System.Threading.Tasks.Parallel.For(0, 20_000, index =>
+        {
+            bool early = index % 2 == 0;
+            HistoryAnchor anchor = track.CycleAnchor(early ? 55 : 100, view)!.Value;
+
+            anchor.Values.Span[0].ShouldBe(early ? firstSeed : secondSeed);
+        });
+    }
+
+    /// <summary>
     /// **The kept furthest-aiming pruning frame, extended a frame at a time, is the walk back's frame** (B891 review 12): on
     /// each random track's origin, angles and cycle, `LastListedTarget` asked at every half tick in playback order — so
     /// each call extends the kept answer — against `WalkBack` from the same frame, which walks afresh. Asked at every tick,

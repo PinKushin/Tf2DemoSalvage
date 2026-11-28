@@ -1208,8 +1208,6 @@ public sealed class ScenePropTrack
             tick >= Last || Stride == 0 ? Last : First + ((tick - First) / Stride * Stride);
     }
 
-    /// <summary>The value a view's unseen reset seeds (B878), reused so sampling does not allocate.</summary>
-    private readonly float[] _anchorValues = new float[CycleComponents];
 
     /// <summary>
     /// For each keyframe, when the entity said its ANIMATION applied.
@@ -2774,7 +2772,7 @@ public sealed class ScenePropTrack
     /// <summary>
     /// The last frame's targets inside a rise's reach, boxed, kept for the other of `Motion` and `At` (B891 review 12): one
     /// reference, so a concurrent reader sees a whole value or the one before — whole because nothing it holds is shared:
-    /// the anchor's values are its own copy (review 13; before, they wrapped `_anchorValues`, which the next lookup rewrote).
+    /// each anchor `CycleAnchor` returns owns its values (review 14; they wrapped a track-wide scratch the next lookup rewrote).
     /// </summary>
     private object? _frameTargets;
 
@@ -2814,15 +2812,6 @@ public sealed class ScenePropTrack
         double animation = CycleTargetFor(
             tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out bool animationHeld);
         double pose = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor, out bool poseHeld);
-
-        // **The kept anchor owns its values** (B891 review 13, the cavecrew reviewer): `CycleAnchor` fills the track-wide
-        // `_anchorValues`, so a kept anchor wrapping it read the next lookup's seed — another tick's reset — and
-        // `AnchoredCopy` then rebuilt the copy under this reset's key from those values.
-        if (inReach && anchor is { } found)
-        {
-            anchor = found with { Values = found.Values.ToArray() };
-        }
-
         FrameTargets computed = new(
             tick, schedule, setup, origin, originFloor, originHeld, angles, anglesFloor, anglesHeld, animation, animationFloor,
             animationHeld, pose, poseFloor, poseHeld, anchor, looked);
@@ -4065,7 +4054,7 @@ public sealed class ScenePropTrack
     /// **For a server-animated studio model only**: a client-side-animated cycle is never interpolated
     /// (`c_baseanimating.cpp:892-896`), and `PostDataUpdate` resets only a non-static-prop model's (`:4745`).
     /// </remarks>
-    private HistoryAnchor? CycleAnchor(double tick, BoneSetup? setup)
+    internal HistoryAnchor? CycleAnchor(double tick, BoneSetup? setup)
     {
         int now = (int)Math.Floor(tick);
 
@@ -4085,11 +4074,16 @@ public sealed class ScenePropTrack
             return null;
         }
 
+        // **Its own array** (B891 review 14): the anchor is handed to `CycleSettled`, `CycleTargetFor`, `At` and kept frame
+        // targets, and `AnchoredCopy` memoizes the copy it builds under the anchor's values; a track-wide scratch shared by
+        // two samplers tore the seed, and the memo key named values the copy was not built from. One allocation per lookup
+        // that finds an unseen reset — a view with a stale setup across a parity change.
         ScenePose stated = _keyframes[keyframe].Pose;
-        _anchorValues[0] = stated.Cycle;
-        _anchorValues[CycleSequence] = stated.Sequence;
+        float[] seeded = new float[CycleComponents];
+        seeded[0] = stated.Cycle;
+        seeded[CycleSequence] = stated.Sequence;
 
-        return _animation.AnchorAt(at, _anchorValues);
+        return _animation.AnchorAt(at, seeded);
     }
 
     /// <summary>
