@@ -36,6 +36,33 @@ public sealed class ClientClockTimelineTests
     }
 
     /// <summary>
+    /// **A drift inside the limit moves nothing: stamps stay at the first offset and the target at tick − lag − delay**
+    /// (B880 review 12d, item 3; written, D38, where `KeptSimulationTimeCorpusTests` asserted entity 534 at 13,596 on an lcor
+    /// demo). `CClockDriftMgr::SetServerTick` sets the client clock only when it is more than the drift limit (10 ticks)
+    /// off (finding 106), and the target is `curtime − interpolation_amount` (`interpolatedvar.h:810`). Updates every tick
+    /// to demo 129 at server tick + 4,900, then from 130 at tick + 4,905: 5 off, no slam, lag 0. Stamps are server ticks
+    /// at −4,900, so X = stamp − 100, and frame 150 aims at 150 − delay: X = 50 − delay. Stamped at each packet's own offset
+    /// (review 9's rule), the entries from 130 sit 5 ticks earlier on the stamp axis and the frame draws 55 − delay: the
+    /// control.
+    /// </summary>
+    [Test]
+    public void PropsAt_ADriftInsideTheLimit_DrawsAtTheFirstOffsetsTarget()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+        [
+            .. Enumerable.Range(100, 30).Select(Moving(4900)),
+            .. Enumerable.Range(130, 30).Select(Moving(4905)),
+        ]));
+        int delay = timeline.Interpolation.TicksAt(150);
+
+        timeline.Props.Single(track => track.EntityIndex == SyntheticProp.PropEntityIndex).Clock.LagAt(150).ShouldBe(0);
+        float x = DrawnX(timeline, 150);
+
+        x.ShouldBe(50f - delay, 0.001f);
+        x.ShouldNotBe(55f - delay, "the control: review 9's per-packet stamps");
+    }
+
+    /// <summary>
     /// **Sampling forward a tick at a time across a clock step draws what a fresh timeline draws** (B880 review 11 item 3):
     /// across the back-step at 145, the forward jump at 130, and a forward jump that carries no update of the prop.
     /// </summary>
