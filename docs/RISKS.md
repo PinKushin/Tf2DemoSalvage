@@ -48711,6 +48711,31 @@ worktree).** Done, each red before its fix:
 skipped), Rendering 1813 (58 skipped), gcor Corpus 250 (155 run, 95 skipped); builds 0 warnings. The corpus run's
 `docs/WIRE-COVERAGE.md` rewrite is not committed.
 
+**Review 12, continued (12c, 2026-11-28, `fix/b873-r12c` from `feee1065a`; `fix/b873-r12b` was checked out in another
+worktree).**
+
+- **Item 4's order fix (`aa4a87578`) sabotaged after the fact**: removing the `if (frameTick < command.Tick) EndFrame();`
+  before `NoteRead` reddens exactly
+  `Build_AnEntitylessPacketAfterTheFrame_DoesNotCountIntoItsFrameStartWindow(True,95.0d,1)` (159 of 160 in its class
+  pass); the exact inverse restores 160 of 160.
+- **Item 4's main part, design settled by the engine (D259), NOT built.** `ProcessOnDataChangedEvents` runs where the
+  render is (`cdll_client_int.cpp:2194`, once per render), so the computation moves to the playback side: the builder
+  records each command's `OnDataChanged` inputs in command order — per econ entity its parity, owner handle (slot,
+  serial), disguise, `provide_on_active` and client weapon state; per player his parity and active-weapon handle; releases
+  (immediate, per packet) and full packets; and each provider's and the local player's attribute sources for the
+  `vision_opt_in_flags` hook — and one shared step, called once per read loop while skipping and once per host frame while
+  playing, compares each changed entity's parity against the value at the previous render (`OnPreDataChanged`'s
+  snapshot, `c_baseentity.cpp:2153-2157`, `attribute_manager.cpp:138-161`), reapplies provision, clears caches and
+  computes `UpdateLocalPlayerVisionFlags` with the facts' hook. It replaces `TfWeaponModels`' frame starts
+  (`_frameStarts`, `VisionUnderFrameStarts`, `NoteFrameStart`) and `LocalVisionHistory`'s variants and registered
+  counts. **Why not built in 12c**: the step is stateful per render, so every reader of the pure query
+  `LocalVisionHistory.At(tick, frameRead)` — the blast radius is about sixty files, `HudViewport`, `Device3D`, `DemoSkip`,
+  `VisionFrame` and 187 references in `VisionFrameTests` among them — must be fed by the presenter's render sequence
+  instead, a rewind replaying the step in 99-command loops from the file's start. That is a session of its own; a
+  half-built step that production does not read is dead code (D180). Items 6 and 10 build on it (the records become
+  command-keyed inputs, which is item 10's keying), so they wait with it.
+- **Still open (D261)**: items 4, 6, 7, 10, 12, 15 and the 12c records (memory `vision-flags-sit-between-the-phases`).
+
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
 Found writing B870, *read*. `DemoTimeline.Checkpoints.Walk` starts its builder with `classes` and `models` both null
