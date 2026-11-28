@@ -193,8 +193,19 @@ public sealed partial class EntityModelSet
         {
             SceneProp prop = props[index];
             IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+            bool latches = LatchesEveryFrame(prop, seconds);
 
-            if (!LatchesEveryFrame(prop, seconds) || stated.Count == 0)
+            if (latches)
+            {
+                LatchLayers(props, index, seconds, schedule);
+                prop = props[index];
+            }
+            else
+            {
+                _layerLatches.Remove(prop.EntityIndex);
+            }
+
+            if (!latches || stated.Count == 0)
             {
                 _poseLatches.Remove(prop.EntityIndex);
                 _latchListed.Remove(prop.EntityIndex);
@@ -236,6 +247,96 @@ public sealed partial class EntityModelSet
             }
         }
     }
+
+    /// <summary>Each client-side-animated entity's `m_iv_AnimOverlay` elements, latched every frame (B876 session 5i).</summary>
+    private readonly Dictionary<int, LayerLatch> _layerLatches = [];
+
+    /// <summary>One entity's per-frame overlay latch: a history per element, the live elements, their `SetLooping` flags.</summary>
+    private sealed record LayerLatch(
+        FrameLatchedArray[] Histories, float[][] Live, bool[] Looping, IReadOnlyList<SceneAnimationLayer> Stated, double Seconds);
+
+    /// <summary>
+    /// The overlays' share of the per-frame latch: each element's watcher interpolated if armed and latched
+    /// (`c_baseanimatingoverlay.cpp:107`, `LATCH_ANIMATION_VAR`), then `CheckForLayerChanges` at the frame's `curtime`
+    /// (`DoAnimationEvents`, `:441`; the setup's call at `:325` then finds nothing left to rewrite).
+    /// </summary>
+    /// <remarks>
+    /// An element the wire changed since the last frame is written whole, as the pose parameters are: a packet writes only
+    /// the fields it sent, but a written element is armed and its interpolation overwrites every field before the latch, so
+    /// the difference never reaches what is drawn while the echo runs (a 5000-frame echo never settled, session 5i). A
+    /// change in the element count, a seek or a first frame starts every element from the wire.
+    /// </remarks>
+    private void LatchLayers(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
+    {
+        SceneProp prop = props[index];
+        IReadOnlyList<SceneAnimationLayer> stated = prop.Pose.LayerElements;
+
+        if (stated.Count == 0)
+        {
+            _layerLatches.Remove(prop.EntityIndex);
+            return;
+        }
+
+        if (!_layerLatches.TryGetValue(prop.EntityIndex, out LayerLatch? latch) || latch.Live.Length != stated.Count ||
+            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+        {
+            // ponytail: a resize restarts every element; the engine keeps the surviving elements' histories
+            // (`ResizeAnimationLayerCallback`, `:72-111`). Keep them if a resize mid-animation is ever seen.
+            FrameLatchedArray[] histories = new FrameLatchedArray[stated.Count];
+            float[][] seeded = new float[stated.Count][];
+
+            for (int element = 0; element < stated.Count; element++)
+            {
+                seeded[element] = Components(stated[element]);
+                histories[element] = new FrameLatchedArray(seeded[element], seconds);
+            }
+
+            latch = new LayerLatch(histories, seeded, new bool[stated.Count], stated, seconds);
+        }
+        else
+        {
+            for (int element = 0; element < stated.Count; element++)
+            {
+                if (stated[element] != latch.Stated[element])
+                {
+                    Components(stated[element]).CopyTo(latch.Live[element], 0);
+                }
+            }
+        }
+
+        PropModels.SkinnedModel? skinned = _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) ? frames.Skinned : null;
+        Func<int, bool> sequenceLoops = sequence => skinned is not null && sequence >= 0 && sequence < skinned.Sequences.Count &&
+            skinned.Loops(sequence);
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        double amount = schedule.SecondsAtTime(frameRead);
+        bool changed = false;
+        SceneAnimationLayer[] drawn = new SceneAnimationLayer[stated.Count];
+
+        for (int element = 0; element < stated.Count; element++)
+        {
+            float[] live = latch.Live[element];
+
+            latch.Histories[element].InterpolateAndLatch(
+                seconds, amount, live, [false, latch.Looping[element], false, false, false], FrameLatchedArray.LayerKinds);
+            latch.Histories[element].CheckForLayerChanges(seconds, amount, live, ref latch.Looping[element], sequenceLoops);
+
+            drawn[element] = new SceneAnimationLayer(
+                (int)live[FrameLatchedArray.LayerOrder], (int)live[FrameLatchedArray.LayerSequence], live[FrameLatchedArray.LayerCycle],
+                live[FrameLatchedArray.LayerWeight], stated[element].Element, live[FrameLatchedArray.LayerPrevCycle]);
+            changed |= drawn[element] != stated[element];
+        }
+
+        _layerLatches[prop.EntityIndex] = latch with { Stated = stated, Seconds = seconds };
+
+        if (changed)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { Layers = SceneAnimationLayers.Accumulated(drawn) } });
+        }
+    }
+
+    /// <summary>An overlay element as <see cref="FrameLatchedArray.LayerComponents"/> floats.</summary>
+    private static float[] Components(SceneAnimationLayer layer) =>
+        [layer.Sequence, layer.Cycle, layer.Weight, layer.Order, layer.PrevCycle];
 
     /// <summary>Whether `UpdateClientSideAnimation` latches this entity this frame.</summary>
     private bool LatchesEveryFrame(SceneProp prop, double seconds)

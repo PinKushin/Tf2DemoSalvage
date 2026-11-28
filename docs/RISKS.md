@@ -48236,6 +48236,28 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   under another name would be missed) and per frame rather than at `ClientSideAnimationChanged` (`:5110-5127`). Then,
   after B873 merges, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
+**Session 5i (2026-11-28, `fix/b876-r5i` from `8a6d0e432`; `fix/b876-r5h` was checked out in another worktree).**
+- **The cycle, read: latched every frame, never interpolated** (`00e42bdb8`; findings 116 §18). The first `PostDataUpdate`
+  carrying `m_bClientSideAnimation` re-adds `m_iv_flCycle` with `EXCLUDE_AUTO_INTERPOLATE` at the var map's tail
+  (`c_baseanimating.cpp:4689-4692`, `:6326`; `c_baseentity.cpp:6380-6384`), before any frame; `Interp_Interpolate` walks only
+  the head entries (`:866`, `:875`). Nothing reads the cycle's per-frame history, so nothing is built.
+- **The overlays' per-frame latch, done.** `FrameLatchedArray` takes a per-component blend (`LatchedComponent`: the curve, an
+  always-linear weight, the newer's sequence/order/prev cycle — `animationlayer.h:111-170`); an overlay extrapolates to the
+  newer entry (the template default, `interpolatedvar.h:126-130`); `oldest` is kept whenever it exists (`:849-853`); and
+  `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`) runs on the per-frame history after the latch, rewriting
+  `pPrev1`/`pPrev2`, setting the element's looping flag and re-interpolating. `LatchAnimationVariables` latches each element
+  of a client-side-animated entity. *Tested* (`LayerLatchConformanceTests`): the weight echo 0.4, 0.6, 0.5, 0.55; the guard
+  across a sequence change draws 0.075 where the bare spline gives 0.35; the looping flag; through the scene at 0.125 s
+  0.4, 0.8, 0.45, 0.75, and a server-animated control drawing the wire. Sabotaged: the weight splined (two echo tests),
+  the guard never firing (two guard tests), `pPrev2` not rewritten (the guard test), the scene not latching layers (the
+  scene test). **No output-level check is possible on `z1800`** (*measured*, a probe over every tick): the only entities
+  there with overlay elements are `CObjectSentrygun`s, all server-animated; a client-side-animated entity with overlays
+  needs another demo (taunt props, per `PlayerGestureFeed`'s note, are the candidates). A packet writes only the fields it
+  sent, but the scene writes a changed element (and a changed pose array) whole: the write arms the variable and its
+  interpolation overwrites every field before the latch, and a 5000-frame echo never settled, so no frame tells the two
+  apart (*measured* in a fixture, not kept as a test). A resize of the overlay vector restarts every element (ponytail
+  comment in `LatchLayers`). Not verified by looking.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
