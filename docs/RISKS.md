@@ -48313,7 +48313,16 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   sequence, pose or controllers or of the effective sequence, from the live (latched) pose. *Tested*
   (`PoseLatchConformanceTests`, the three classes on a rate-0 sequence draw the wire; a switch to it stops the echo;
   `ModelFramesFixture.LoopAndStill`). Sabotaged: a class dropped; the sequence left out of the recompute.
-- **Open, in order**: the real-demo assertion for the overlay and controller latches and for a stunned player's pose; then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
+- **The real-demo assertion for the overlay and controller latches: no demo searched has the case** (*measured*,
+  probe `client-side-latch-search`, through `PropsAt`, every tick of each named demo). Searched: gcor `z1800`,
+  `tf2-live-build11138802-spec-stv-cp_granary`, `tf2-2013-build1729296-spec-stv-cp_granary`; lcor
+  `demostf-cp_process_f12-2026-08-08-2207`, `demostf-cp_sunshine-2026-08-07-2001`,
+  `20140607_2350_koth_pro_viaduct_rc4_red_red`, `20171114_2143_cp_badlands_red_blu`. Client-side-animated entities
+  (players excluded): 321, 115, 102, 212, 284, 92, 229 — every one carries controllers, **none carries an overlay
+  element**, and no controller value changes after 30 settled ticks in any. **Control**: the same change test on the
+  pose parameters fires on `z1800` (20) and viaduct (4), so the instrument sees changes. No assertion is kept: there is
+  no drawn value for it to read. A demo with a taunt prop or another client-side entity with overlays is what is needed.
+- **Open, in order**: a stunned player's pose on a chosen demo (the probe could add a control-stun search); then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
