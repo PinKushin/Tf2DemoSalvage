@@ -118,3 +118,11 @@ it 37 ahead, not 46). Production's clock now changes 29 times on the pub POV (15
 back-steps), where round 10's changed 12,162 and 53,674 times. While a packet is read `curtime` is the packet's server
 tick regardless (`CClientState::ProcessTick`, `0x1801fb8c0`), which is what a reset seeds with. The round-10 drawn
 differences were measured under the every-packet clock and are not the engine's; they were not re-measured.
+
+**A signon's `net_Tick` is not at its block's tick** (B880 review 11b, *measured*). Carrying birth from the creating
+packet made a 2008 prop vanish from the stepped sampler, and the cause was the clock, not the sampler: the 2008 granary
+POV's signon blocks are stamped 3,725 and 3,822 with `net_Tick` 70 and 119 — the server's tick when recording began, as
+its convars' are (B843) — while its packets start at demo tick 0 (server ~1,533). The clock's rule that "a packet stamped
+below the newest change is read after it" filed the first packet's slam at 3,822, so the lag read 0 from demo 0 to 3,821
+and every frame there aimed ~5,000 ticks before the history; the lazy birth sat on the same wrong axis and hid it. A
+signon is read before every packet (or after the last packet read), and its `net_Tick` now is too.

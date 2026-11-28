@@ -48071,21 +48071,35 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
 - **Clock steps wake (item 3), wiring gated (item 5)**: `DemoTimeline.Sample` counts clock changes beside delay steps;
   a track's wakes include `Clock.NextChangeAfter`; the clock is given at track creation.
   `ClientClockTimelineTests.PropsAt_AfterAPacketSetsTheClockBack_DrawsOnTheClientsClock` reddens with either wire cut.
-  **Open**: the stepped-vs-cold test across a back-step, a forward jump and a no-update jump did NOT redden with both
-  wakes cut — no recording built yet needs them. `a099af294`.
+  The stepped-vs-cold test across a back-step, a forward jump and a no-update jump did not redden with both wakes cut,
+  and **11b removed both** (`6f59520e7`): a step can only matter to a track that blends and is settled (the rest
+  re-sample every frame, and `Held` reads no clock); forward, its target stays past the head; back, `TargetFor` holds
+  it as a rise (B897). That test stays as the guard. `a099af294`.
 - **Resets seed with the packet's `curtime` (item 9, reset half)**: `CClientState::ProcessTick` (`0x1801fb8c0`) sets
-  `curtime` to the server tick; `Add(..., curtime)` carries it and `SeedAt` uses it. **Birth half open**: carrying the
-  creating packet's `curtime` as birth made `NoDrawTrackTests` fail (stepped `PropsAt` drops entity 521 at 239 on
-  `tf2-2008-build3420-spec-pov-cp_granary` where `At` draws it), so birth is still `Curtime(FirstTick)` read lazily and
-  `PropsAt_ATwoPacketTickThatSlamsTheClock_KeepsTheCreatingPacketsBirth` is `[Ignore]`d with that reason. `dabedbc7b`.
+  `curtime` to the server tick; `Add(..., curtime)` carries it and `SeedAt` uses it. `dabedbc7b`. **Birth half (11b,
+  `2ee7d8f44`)**: birth is the first keyframe's packet `curtime`, carried; the test is un-`[Ignore]`d. 11a's failure was
+  not a wake gap but a clock defect it exposed: `ClientClock` filed the first packet's slam at the SIGNON's block tick.
+  The 2008 granary POV's signons are blocks 3,725 and 3,822 with `net_Tick` 70 and 119 — the server's tick when
+  recording began — and its packets start at demo 0, so the lag was 0 from demo 0 to 3,821 and every tick before it
+  aimed ~5,000 ticks before the history (*measured*: carried birth 5,188 against a lag of 0 at demo 0; after the fix
+  birth 1,463, `LagAt(0)` −1,463). A signon's `net_Tick` is now read where the convar history reads a signon: before
+  every packet (`int.MinValue`, offset as read at demo 0 — *interpolated*), or after the last packet read.
+  `PropsAt_ASignonStampedWithTheServersStartTick_DrawsOnThePacketsClock` holds it.
 - **Refusals (item 7, a/b/e)**: a delete and a full packet omitting the index leave a refusal standing; a wire delete
-  then a refused `Enter` releases once. `d4d49b37e`. **Open**: c (`NoInterpolationFrameCorpusTests`' oracle through
-  `EntityWalk.ApplySnapshot`), d (`ReentryFieldsProbe` honouring `Apply`'s bool).
-- **Not done this round**: item 6 (the per-place instrument and the `latch-drawn` r9-vs-head classification — round 10's
-  1,547 / 10,912 were measured under the every-packet clock and are void; entity 1148 at 4,554 and entity 534's 533.75
-  not re-measured, the latter a self-golden whose test skips under gcor), item 10 (`Array_Decode`'s proxy and guard),
-  item 11's ABOVE-VALVE row, item 12's small items. Counts at `d4d49b37e`: Core 3,518 (41 skipped), Scene 5,449,
-  Presentation 2,338, Corpus 253 (156 passed, 97 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0 warnings. *Not
+  then a refused `Enter` releases once. `d4d49b37e`. c and d (11b, `5ce7f8680`): the oracle walks
+  `EntityWalk.ApplySnapshot` and records only what was applied; `ReentryFieldsProbe` skips a refused `Enter`.
+- **`Array_Decode` (item 10, 11b, `22f7b449a`)**: decompiled — count read, the RecvProp's length proxy called with the
+  raw count, the loop run only with no RecvProp or `count <= m_nElements`; no error. A live packet's over-long array now
+  decodes no element as a baseline's did; the three remaining differences are stated beside the code (server never
+  writes such a count). `FUN_18018b740`'s past-class break re-checked: unchecked indexing below 0xfff, as review 10 said.
+- **ABOVE-VALVE row (item 11, 11b)** names the dropped occupant and the refused later deltas. Item 12: the guard fold
+  done; `curtime - (StampOffset ?? 0)` is NOT `PacketTick` when no `net_Tick` has come (it is the demo tick then), so it
+  stays; `UpdatesMovedOrTurned`/`UpdatesHeld` stay, read by `latch-drawn`, which item 6 needs.
+- **Not done (11b)**: item 6 (the per-place instrument and the `latch-drawn` r9-vs-head classification — round 10's
+  1,547 / 10,912 are void; entity 1148 at 4,554 and entity 534's 533.75 not re-measured); item 12's `RecordProp`
+  model-less return and the `SimulationStampTick`/`AnimationStampTick` derivation. Counts at `22f7b449a`: Core 3,519
+  (40 skipped), Scene 5,449, Presentation 2,338, Corpus 253 (156 passed, 97 skipped) under `TF2DEMOSALVAGE_GCOR_ONLY=1`
+  against `build/gate.sh`'s Corpus floor of 212 (a `.trx` total; the brief's 283 was wrong); build 0 warnings. *Not
   verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 11)

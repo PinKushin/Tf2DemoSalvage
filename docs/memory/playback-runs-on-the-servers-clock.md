@@ -20,4 +20,6 @@ runs the drift rule once per `net_Tick` (`EntityStateTable.NoteNetTick`), and a 
 **How to apply:** a new history writer stamps `time + StampOffset`; a reset seeds with its packet's carried `curtime`, not
 the clock; a reader comparing a stamp with a frame tick subtracts the lag. Check a clock claim against the live
 `cl_clock_showdebuginfo` line (lo/hi/ex), not the decompile alone. `tick-offset <demo> [--range a b]` prints production's
-clock changes. Open: birth still lazy (RISKS B880 review 11). Related: [[a-float-tick-time-misses-a-double-read]].
+clock changes. Birth is the creating packet's carried `curtime` (11b). A signon's `net_Tick` is read before every packet,
+never at its block tick, which is the server's recording start (2008 granary: 3,822 against packets from 0) — filed
+there, the first slam held only from 3,822 (finding 106). Related: [[a-float-tick-time-misses-a-double-read]].
