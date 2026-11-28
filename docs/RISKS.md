@@ -48599,16 +48599,43 @@ unless marked.** Fable, Gemini, Sonnet, GLM and the lead. Not ready; the items d
    frame time is not in the file. `TfWeaponModels`' clear comment: a receiver that is itself an item has no TF case (the
    providee is the item's `GetOwnerEntity()`, `econ_entity.cpp:285-308`). Memory `vision-flags-sit-between-the-phases`
    (both copies) carries host frame, grid, per-player caches, killer read.
-9. **NOT done, open on this branch (D261)**: **item 3** (one frame reading N packets: every `PostDataUpdate`, one
-   `UpdateLocalPlayerVisionFlags`, then the clears — *read*: `ProcessOnDataChangedEvents` runs once per render at
-   `cdll_client_int.cpp:2194`, after `:2151`, so the clears are per FRAME; the record build still keeps the first
-   registering packet's receiving record); **item 4** (the `m_CachedResults` refill frame carried playback-side until the
-   next clear); **item 9** (whether a render runs with no local player during a reload: `0x1800e8b40`, the address
-   findings/31 gives for `SCR_UpdateScreen`, decompiles as FUN_1800e89c0 in this build, so the chain needs re-walking);
-   item 10's flag count with its control. Context ran out before them.
+9. **Continued on `fix/b873-r11b`** (from `e9530e044`; `fix/b873-r11` was checked out in another worktree):
+   - **Item 3** (`47a3f2de6`), *read*: `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`) walks the frame's
+     queue once a render, one event per entity (`m_pStoredEvent`). The builder now queues a tick's entities once each
+     and runs their `OnDataChanged`s when a later tick arrives or the build ends (`EndFrame`); a received `m_iState` is
+     still written per packet. `TfWeaponModels` keeps a frame start (provider lists and opt-in caches) after each
+     registering record within one 99-command loop, releases applied to it as they happen (`UpdateOnRemove` is
+     immediate), and each record keeps its receiving flags under each start that differs for the local player;
+     `LocalVisionHistory.At` takes the variant for the start before a frame's first packet. *Ponytail*: a frame reading
+     more than one loop answers as one inside the last. Tests: a same-tick pair runs one `AddProvider` (two at two ticks),
+     a skip loop with a respawn's provider mid-loop draws spectator without Pyro. The instrument
+     `RecordingWeaponFacts` skips a variant's hook (D180 seam).
+   - **Item 9** (`c7a2b69ee`), *disassembly* (PE `0x6AC41507`): `CDemoPlayer::StartPlayback` (`0x180074ed0`) calls
+     `SCR_BeginLoadingPlaque` (`0x1800e9ba0`), which renders twice (`SCR_UpdateScreen` `0x1800e9d40`, sending
+     `FRAME_RENDER_START` as `FUN_18006f940(5)`) with the old player before going dark; `CL_FullyConnected`
+     (`0x18008d120`) ends it at signon, inside the first loop. So a rewind's first loop hears the pre-rewind flags:
+     `HeardInSkip` answers null there and the caller's held flags stand. findings/31 records the addresses
+     (`0x1800e8b40` is an earlier build's). *Interpolated*: a `RewindsAtOnce` rewind takes the presenter's held flags,
+     which its pre-roll's skip frames may have moved; and a FIRST open's plaque has no player (0, `cdll_util.cpp:95-97`),
+     where the fallback takes whatever the caller holds — the probe's control below resolves its first window with Pyro.
+   - **FrameStart's grid** (`9afc2c6b2`): `DemoTimeline.FrameStart` reads `LocalVision.SkipReadBefore`; the
+     100-frame `SkipBatchPackets` is deleted (B876 note above). Test: a loop boundary inside a tick.
+   - **Item 10** (`00e4bb0e8`): `hud-model-loads` counts each event's flags as `ResolveFrame` handed them, beside a
+     control presenter with `tf_spectate_pyrovision 1`. **The control caught the instrument**: the probe built its
+     timeline without the install's facts, so no flags existed (439 events, all 0, control too). Fixed to
+     `game.ModelFacts`. *Measured* on `z1800.dem` (gcor, stride 33, under the lock): 1,744 HUD frames, 439 events, all
+     0 (SourceTV, cvar off); control 439, all Pyro. `hud` ran once (stock state, no demo: panels and quads only).
+   - **NOT done (D261, open on this branch): item 4**, the `m_CachedResults` refill frame carried playback-side.
+     Design read, not built: `GetVisionFilterFlags` is `optIn | holiday` (`TfWeaponModels.VisionFilterFlags`), so a
+     record needs its fresh hook value and holiday bits apart, a flag for an `OnDataChanged` clear of the local
+     player's cache and one for a release before the computation; a playback object beside `ConVarPlayback` holds
+     the cached value across frames (refilled by the first frame after a clear, with that frame's fresh value or
+     variant), walks a jump's loops on the grid from the reload (empty cache), and `VisionFrameAt` passes the frame's
+     read tick. Context ran out.
 
-*Measured* (2026-11-28, at `255a9225a` plus this record's comment edit): Core 3705 (3703 - 1 + 3), Scene 5477,
-Presentation 2375 (2365 + 10), Content 2155, Rendering 1813, gcor Corpus 250; solution build 0 warnings.
+*Measured* (2026-11-28, at `e9530e044`): Core 3705, Scene 5477, Presentation 2375, Content 2155, Rendering 1813, gcor
+Corpus 250. At `47a3f2de6`: Core 3709 (+4), Scene 5477, Presentation 2375, Content 2155, Rendering 1813, gcor Corpus
+250 (155 run, 95 skipped). At `9afc2c6b2`: Core 3710, Scene 5477, Presentation 2375. Builds 0 warnings.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

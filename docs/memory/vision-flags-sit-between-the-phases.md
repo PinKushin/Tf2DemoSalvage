@@ -16,10 +16,10 @@ are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. **Both are
 at one tick and the second overwrote the first, so a weapon's update read back the post-`OnDataChanged` flags and no frame
 could draw the receiving one. Now `LocalVisionHistory.Note(tick, receiving, after)`; the view picks by the tick its frame
 had READ through (a packet above it is this frame's → receiving); a TF weapon carries the flags its `OnDataChanged` USED
-(`VisionModels.Updated`) and never looks them up. Two packets at one tick: the LATER receiving unless an earlier one registered (then the first
-registering one's), last after; a backwards packet is noted at the last tick (review 9). **A frame reading several packets computes ONCE** (review 8): the last packet's
-receiving record when no earlier packet in the frame registered a provider, else the first's; a registering packet is
-never dropped as settled. The after record is computed only when a provider list changed OR the local player's
+(`VisionModels.Updated`) and never looks them up. Two packets at one tick are one frame; a backwards packet is noted at
+the last tick (review 9). **A frame reading several packets computes ONCE** (review 8; corrected review 11b): the LAST
+packet's state over the providers and caches before the FIRST — its own receiving record when no earlier packet in the
+frame registered, else its variant for that frame start; a registering packet is never dropped as settled. The after record is computed only when a provider list changed OR the local player's
 attribute cache was cleared (`OptInCacheClears`, review 9): `vision_opt_in_flags` is answered from `m_CachedResults`
 until a parity change / Add/RemoveProvider clears it, so the receiving frame reads the OLD value. **Game events read the flags the frame BEFORE computed** (they fire
 as the packet is read; `OnRenderStart` computes after): the HUD takes `MomentPresenter.VisionHeld`, never a hook of its
@@ -71,3 +71,11 @@ assertion that a real item provides. **How to apply:** for a wire key, measure a
 and keep a corpus assertion on the output; for any flag, ask what a NONZERO-ness test reads; for a per-frame engine call,
 ask whether it runs at the update or at the draw. See [[a-reentry-keeps-what-its-buffer-omits]],
 [[instrument-bugs-outnumber-decoder-bugs]], [[a-property-can-be-declared-by-any-table]].
+
+**Review 11b (2026-11-28):** `OnDataChanged` is per FRAME, one event per entity (`cdll_client_int.cpp:2051-2067`), so
+the build runs a tick's `OnDataChanged`s once, after all its packets (`EndFrame`), and a frame reading several packets
+draws the LAST packet's state over the providers and caches before its FIRST (per-record variants per frame start;
+releases are immediate). **A reload renders twice before going dark**: `StartPlayback` → `SCR_BeginLoadingPlaque`
+(engine.dll `0x1800e9ba0`, build `0x6AC41507`) runs `SCR_UpdateScreen` (`0x1800e9d40`) with the old player, so a
+rewind's first skip loop hears the pre-rewind flags, not 0. A probe built without `models:` has no vision flags at all
+— give a flag count a control that must be non-zero.
