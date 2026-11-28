@@ -124,7 +124,8 @@ public sealed class FramePresenterHudTests
         /// <param name="tick">The target.</param>
         /// <param name="showsMoments">Whether each frame shows the moment too, as the viewer's show does.</param>
         /// <param name="afterEachShow">Run after each frame's show: a skip batch's HUD frame has just run.</param>
-        public void Seek(double tick, bool showsMoments = false, Action? afterEachShow = null) => Frames.ShowMoment(
+        /// <param name="playing">Whether the transport plays while the moments are shown.</param>
+        public void Seek(double tick, bool showsMoments = false, Action? afterEachShow = null, bool playing = true) => Frames.ShowMoment(
             Frame(tick),
             tick,
             null,
@@ -132,7 +133,7 @@ public sealed class FramePresenterHudTests
             {
                 if (showsMoments)
                 {
-                    Moments.Show(shown, new MomentView(CurrentTick: (int)shown, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+                    Moments.Show(shown, new MomentView(CurrentTick: (int)shown, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f) { Playing = playing });
                 }
 
                 afterEachShow?.Invoke();
@@ -690,6 +691,29 @@ public sealed class FramePresenterHudTests
         window.Seek(timeline.FirstTick + 300, showsMoments: true, afterEachShow: () => events.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
 
         events.Distinct().ShouldBe([("object_destroyed", heard)]);
+    }
+
+    /// <summary>
+    /// **A paused rewind's pre-roll reads on as a skip's frames do** (B873 review 11, item 8): the engine's way back is a reload
+    /// and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while skipping). Paused at 400, a rewind
+    /// to 300 poses 167-299 and lands: the first pre-roll frame is a jump (negative infinity), each later one reads through
+    /// the tick before, and the landing through 299 — where paused frames read their own tick (`At(t, t)`).
+    /// </summary>
+    [Test]
+    public void ShowMoment_APausedRewind_ReadsItsPreRollAndLandingOnFromTheLast()
+    {
+        Window window = new();
+        int target = Timeline.FirstTick + 300;
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.RewindsAtOnce = true;
+
+        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
+        int before = source.VisionReads.Count;
+        window.Seek(target, showsMoments: true, playing: false);
+        List<double> reads = [.. source.VisionReads.Skip(before)];
+
+        (reads[0], reads[1], reads[^1], window.Moments.ShowsSkipFrames).ShouldBe((double.NegativeInfinity, target - FramePresenter.RewindPreRollTicks, target - 1d, false));
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);

@@ -624,6 +624,11 @@ public sealed partial class FramePresenter
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
         HoldSkip();
 
+        // The engine's way back is a reload and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while
+        // skipping, FUN_1800729f0): each pre-roll frame and the landing read on from the last, never their own tick (B873 review
+        // 11, item 8).
+        _moments.ShowsSkipFrames = true;
+
         if (!SkipsAcrossFrames)
         {
             FinishSkip();
@@ -703,7 +708,15 @@ public sealed partial class FramePresenter
                 $"{RewindRebuiltLine} {rebuild.Target - Math.Min(rebuild.First, rebuild.Target)} ticks before {rebuild.Target} in {rebuild.PosingTicks * 1000d / Stopwatch.Frequency:0.0} ms over {rebuild.Frames} frames"));
 
         ReplayModelDecals(rebuild.Target);
-        ShowOnly(rebuild.Tick);
+
+        try
+        {
+            ShowOnly(rebuild.Tick);
+        }
+        finally
+        {
+            _moments.ShowsSkipFrames = false;
+        }
     }
 
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
@@ -717,6 +730,7 @@ public sealed partial class FramePresenter
         _rebuild = null;
         _models.HoldsCorpses = rebuild.Was.Corpses;
         _models.WalksEvents = rebuild.Was.Walks;
+        _moments.ShowsSkipFrames = false;
     }
 
     /// <summary>The start of the line a rewind's entity rebuild writes, with how many ticks it posed and how long it took.</summary>
