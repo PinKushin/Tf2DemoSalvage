@@ -41,8 +41,10 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// level's two lists as a load runs them — a fresh timeline each run, `Needed` walking and `ToPack` taking the held walk —
 /// and the carried-item walk alone, each a warm median of three.
 /// <code>
-///   hud-model-loads "F:/SteamLibrary/steamapps/common/Team Fortress 2/tf/tf2-2026-pub-pov-clean.dem" [stride]
+///   hud-model-loads "F:/SteamLibrary/steamapps/common/Team Fortress 2/tf/tf2-2026-pub-pov-clean.dem" [stride] [from]
 /// </code>
+/// `from` opens the demo part way (B873 review 13c): a first open at its first tick plays the first 99 commands' events
+/// in played frames, so only an open past them replays them in a skip's first read loop, which the control splits out.
 /// </remarks>
 public sealed class HudModelLoadsProbe : IProbe
 {
@@ -50,7 +52,7 @@ public sealed class HudModelLoadsProbe : IProbe
     public string Name => "hud-model-loads";
 
     /// <inheritdoc/>
-    public string Summary => "every model the HUD's panels ask to load over a demo, against the level's preload: hud-model-loads <demo> [stride]";
+    public string Summary => "every model the HUD's panels ask to load over a demo, against the level's preload: hud-model-loads <demo> [stride] [from]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -60,7 +62,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
         if (arguments.Count < 1)
         {
-            output.WriteLine("usage: hud-model-loads <demo> [stride]");
+            output.WriteLine("usage: hud-model-loads <demo> [stride] [from]");
             return;
         }
 
@@ -179,7 +181,9 @@ public sealed class HudModelLoadsProbe : IProbe
         int withClass = 0;
         HashSet<int> classesSeen = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += stride)
+        int from = arguments.Count >= 3 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : timeline.FirstTick;
+
+        for (int tick = from; tick <= timeline.LastTick; tick += stride)
         {
             (bool reset, IReadOnlyList<SceneGameEvent> crossed, IReadOnlyList<SceneUserMessage> messages) = feed.Advance(timeline, tick);
             HudState state = HudStates.For(timeline, tick, scripts, hooks);

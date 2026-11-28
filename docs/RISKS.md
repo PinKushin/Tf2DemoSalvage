@@ -48899,12 +48899,32 @@ Done, each sabotaged (exact inverse, the right test red, restored):
    not a spectator, so `tf_spectate_pyrovision` does not reach it); SourceTV 17-19 each and z1800 439, all Pyro under the
    control. lcor is not junctioned into this worktree, so no named lcor demo was searched.
 
-**Still open (D261 — this branch is not ready for the gate):**
-- **Item 5 (review 13 item 1 end to end)**: a synthetic demo with two commands a tick through `FramePresenter` over
-  `TimelineMoments`, asserting `RenderedAt` and a HUD event's flags across a 99-command boundary. Not built: no synthetic
-  writer here emits two packets a tick with the vision facts and a game event; the existing coverage is `DemoSkipTests`
-  over a recorded history and `FramePresenterHudTests` over a stub source.
-- **Item 9 on lcor**: a named lcor match whose first 99 commands carry a HUD event, once lcor is junctioned.
+**Review 13c (2026-11-28, `fix/b873-r13c` from `2ec2644e2`; `fix/b873-r13b` was checked out in another worktree).**
+Done:
+
+1. **13b item 5, end to end** (`0376ad936`). The shared writer (`SyntheticAnimatingProp.Weapon`, `TfWeaponSpec`) gains
+   `MapHolidayType` (a game-rules delta per frame) and `GameEventAt` (an event after a frame's entities, declared in its
+   packet). `FramePresenterHudTests.ShowMoment_ASkipOverTwoPacketsATick_RendersAtLoopEndsAndTheSecondLoopsEventHearsTheFirst`
+   runs a POV demo of 320 packets, two a tick, through `DemoTimeline.Build` with the install's facts (`StudioModelFacts`
+   over `WeaponModels`, a fixed non-holiday clock), `TimelineMoments`, `MomentPresenter` and `FramePresenter.ShowMoment` —
+   no stub. Commands 99 and 100 share tick 59, Halloween comes on in command 100, and an `object_destroyed` sits in the
+   second loop: renders at 99/198/297 are 0, 2, 2 and the event resolves with 0. Sabotage (the frame keyed by tick,
+   `history.ReadsThrough(tick)` for `reads ?? …`): renders `[0, 2, null]`, the event 2; restored.
+2. **13b item 4 on lcor, and 13b's gcor reading corrected** (this commit). *Read*: a first open at the first tick plays
+   the first 99 commands' events in played frames, not in a skip, so `hud-model-loads` from the first tick can fill its
+   first-loop half only with an event at or before that tick. **13b's "none has a HUD event in its first loop" therefore
+   said what the instrument could not see**, not what the demos hold. `first-loop-events` (new probe) over eight named lcor
+   demos, *measured* (events with `Read` ≤ 99 / at or before the first tick / after the loop): etf2l-12025 POV 59/0/—,
+   etf2l-12030 STV 30/0/—, demostf process f12 STV 18/0/15170, demostf product STV 37/0/—, 2013 granary POV 40/0/—,
+   2017 badlands POV 59/0/—, esea 2184869 0/0/4247, auto-20101109 badlands 6/5/2201 (the five are `server_cvar`).
+   `hud-model-loads` gains `[from]`, a first open part way. *Measured*, Release, under the lock:
+   - **etf2l-12030 STV, stride 10, from 120**: control's first loop **0: 2**, after it **1 (Pyro): 564**; the control
+     first drew Pyro at 120; production 0: 566 (cvar off); every control passed. The real-bytes first-loop control holds:
+     the skip's first loop hears the plaque (0), every later event the spectator's render.
+   - **auto-20101109 badlands (a spectator's POV), from the first tick**: first loop empty — the five `server_cvar` are
+     not HUD events — after it Pyro: 257; production 0: 257.
+   - **etf2l-12025 POV, from the first tick**: first loop empty, after it 0: 701 (a player's POV: the cvar does not reach
+     him), production 0: 701; class panel Soldier asked and held.
 
 **At the merge (after B880 merges first):** B880's `1458d3a0e` rebinds commands through the first full snapshot to frame 0
 via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp take `ReadAt` as the one source and B873's
