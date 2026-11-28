@@ -2096,10 +2096,10 @@ public sealed class ScenePropTrack
         // before any variable is read (`c_baseentity.cpp:2845-2850`, <see cref="FollowingAt"/>). What it draws is B863's.
         bool settled = FollowingAt(now) || !FirstPoseAnswers(tick, schedule, target, anglesTarget, animationTarget, poseTarget)
             && !belowAHistory
-            && (originHeld || Settled(_simulation, target, now, OriginVariable))
-            && (anglesHeld || Settled(_simulation, anglesTarget, now, AnglesVariable))
+            && (originHeld || Settled(_simulation, target, now, OriginVariable, originFloor))
+            && (anglesHeld || Settled(_simulation, anglesTarget, now, AnglesVariable, anglesFloor))
             && (clientSideCycle || animationHeld || CycleSettled())
-            && (poseHeld || Settled(_poseParameters, poseTarget, now, WholeVariable));
+            && (poseHeld || Settled(_poseParameters, poseTarget, now, WholeVariable, poseFloor));
 
         // The view's reset is looked up at most once per call, and only when the clauses before it hold (B879 review 3).
         bool CycleSettled()
@@ -2109,7 +2109,7 @@ public sealed class ScenePropTrack
             return found is { } reset
                 ? _animation.BracketAnchored(animationTarget, now, reset, CycleVariable.First, CycleVariable.Count)
                     is not { NoMoreChanges: false }
-                : Settled(_animation, animationTarget, now, CycleVariable);
+                : Settled(_animation, animationTarget, now, CycleVariable, animationFloor);
         }
 
         // **The one wake that is a real event rather than a prediction: the next packet.** The engine needs
@@ -2176,8 +2176,18 @@ public sealed class ScenePropTrack
     /// to the stated list. Each of those changes only at a keyframe or an arrival, both of them wakes.
     /// </remarks>
     /// <param name="variable">Which of the history's engine variables (B860 review 2).</param>
-    private static bool Settled(InterpolatedHistory history, double target, int now, HistoryVariable variable) =>
-        history.BracketVariable(target, now, variable.First, variable.Count) is not { NoMoreChanges: false };
+    /// <param name="floor">The variable's oldest held entry when a rise's pruning is in reach (<see cref="Unpruned"/>).</param>
+    private static bool Settled(InterpolatedHistory history, double target, int now, HistoryVariable variable, int? floor) =>
+        history.BracketVariable(target, now, variable.First, variable.Count) is not { NoMoreChanges: false } pair ||
+        !Unpruned(history, pair, floor) && history.SettledWithoutOldest(pair, now, variable.First, variable.Count);
+
+    /// <summary>
+    /// Whether the engine still held the third sample of a pair: false when `older` is the oldest entry a prune left
+    /// (B891 review 14, Fable), which only a rise's reach can make so (out of it, `Truncate( i + 3 )` keeps two entries
+    /// below any `older`). The settle then compares the pair alone (<see cref="InterpolatedHistory.SettledWithoutOldest"/>).
+    /// </summary>
+    private static bool Unpruned(InterpolatedHistory history, Bracketing pair, int? floor) =>
+        floor is not { } oldest || history.ChangeTimeAt(pair.Older) > oldest;
 
     /// <summary>
     /// Whether the delayed moment lies below the oldest entry a variable still holds (B891).
@@ -3212,14 +3222,16 @@ public sealed class ScenePropTrack
         InterpolatedHistory list = history.ListAt(frame);
         double target = FrameTarget(frame, schedule);
 
-        if (list.BracketVariable(target, frame, variable.First, variable.Count) is not { NoMoreChanges: true })
+        // **Or the pair alone, when the frame's prunes took the third sample** (B891 review 14, Fable; <see cref="Unpruned"/>).
+        if (list.BracketVariable(target, frame, variable.First, variable.Count) is not { } pair ||
+            !pair.NoMoreChanges && !list.SettledWithoutOldest(pair, frame, variable.First, variable.Count))
         {
             return false;
         }
 
         TargetFor(list, frame, schedule.AsOf(frame - 1), variable, out int? floor, out _, cycleOf);
 
-        return !BelowEveryEntry(target, floor);
+        return !BelowEveryEntry(target, floor) && (pair.NoMoreChanges || !Unpruned(list, pair, floor));
     }
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>

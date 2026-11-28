@@ -974,6 +974,28 @@ public sealed class InterpolatedHistory
         return shorter <= 0 || Same(newer, oldest, first, count);
     }
 
+    /// <summary>
+    /// Whether a pair settles when the engine holds no third sample below it (B891 review 14, Fable): its newer is the
+    /// head and both hold the same value over the variable.
+    /// </summary>
+    /// <param name="pair">The pair <see cref="BracketVariable"/> answered.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <param name="first">The variable's first component.</param>
+    /// <param name="count">Its component count; negative for the whole entry.</param>
+    /// <returns>Whether <see cref="Settled"/> holds once its third sample is dropped.</returns>
+    /// <remarks>
+    /// The caller decides that the engine pruned the sample <see cref="Older"/> finds: with `older` the oldest entry left,
+    /// `IsIdxValid( oldestindex )` is false, `m_bHermite` stays false (<c>interpolatedvar.h:851-859</c>), and the settle at
+    /// <c>:865-870</c> compares the pair alone. This history keeps pruned entries for a scrub, so `Older` still finds one.
+    /// </remarks>
+    public bool SettledWithoutOldest(Bracketing pair, int arrivedBy, int first, int count)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        return available >= 0 && pair.Older != pair.Newer &&
+            pair.Newer == Head(_generationStarts[available], arrivedBy) && Same(pair.Newer, pair.Older, first, count);
+    }
+
     /// <summary>The changetime of the newest entry held, or null when nothing is live.</summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>Its changetime — the last moment this history can interpolate toward.</returns>
