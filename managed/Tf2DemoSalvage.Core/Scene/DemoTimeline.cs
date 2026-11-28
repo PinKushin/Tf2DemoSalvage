@@ -2682,6 +2682,11 @@ public sealed class DemoTimeline
     /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
     public bool ServerPausedAt(double tick) => Clock.ServerPausedAt(tick);
 
+    /// <summary>Frames a server pause held the client tick through a moment (<see cref="ClientClock.PausedTicksAt"/>).</summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>The paused frames; every client-side stamp subtracts the same, so a stamp and the frame drawing it agree.</returns>
+    public int PausedTicksAt(double tick) => Clock.PausedTicksAt(tick);
+
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
 
@@ -7607,9 +7612,13 @@ public sealed class DemoTimeline
             track.LastFrameReset = reset;
         }
 
+        // `gpGlobals->curtime` for the client's stamps below: the demo's time less the frames a server pause held the client
+        // tick, as the frame drawing them subtracts (`MomentInfo.Seconds`, B880 review 13c item 1).
+        double clientSeconds = (tick - entities.Clock.PausedTicksAt(tick)) * interval;
+
         if (restarted)
         {
-            track.AnimationStartSeconds = tick * interval;
+            track.AnimationStartSeconds = clientSeconds;
         }
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
@@ -7641,13 +7650,13 @@ public sealed class DemoTimeline
         {
             if (track.ChamberWasSettled && chamber.Current != chamber.Goal)
             {
-                track.ChamberStartedSeconds = tick * interval;
+                track.ChamberStartedSeconds = clientSeconds;
             }
 
             track.ChamberWasSettled = chamber.Current == chamber.Goal;
         }
 
-        track.ThinkSprite(state, tick * interval);
+        track.ThinkSprite(state, clientSeconds);
 
         // **The model, kept current for the same reason and on the engine's own adjacent line.**
         // `C_BaseEntity::PostDataUpdate` (`c_baseentity.cpp:2603`) calls `HierarchySetParent` and

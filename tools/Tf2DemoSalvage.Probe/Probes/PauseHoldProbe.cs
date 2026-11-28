@@ -4,7 +4,11 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -26,7 +30,7 @@ public sealed class PauseHoldProbe : IProbe
     public string Name => "pause-hold";
 
     /// <inheritdoc/>
-    public string Summary => "players' drawn origins and clock lag at two ticks, held across a server pause (B880 r12b): pause-hold <demo> <tick> <tick>";
+    public string Summary => "players' drawn origins, clock lag and the client cycle clock at two ticks, held across a server pause (B880 r12b, r13c): pause-hold <demo> <tick> <tick>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -61,5 +65,27 @@ public sealed class PauseHoldProbe : IProbe
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{arguments[0]} {first} -> {second}: {same} held, {moved} moved"));
+
+        // The clock a client-animated cycle is advanced on (B880 review 13c, item 1): the `MomentInfo` production builds for
+        // each frame, through the frame's client time and `MomentPresenter`, read back as built.
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(timeline),
+        };
+
+        MomentInfo Built(double transport)
+        {
+            presenter.Show(
+                ClientFrameTime.Of(timeline, playing: true, transport, timeline.IntervalPerTick).Tick,
+                new MomentView(CurrentTick: (int)transport, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+            return presenter.BuiltFor ?? throw new InvalidOperationException("the moment was not built");
+        }
+
+        MomentInfo from = Built(first);
+        MomentInfo to = Built(second);
+
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"cycle clock: tick {from.Tick} paused {from.PausedTicks} curtime {from.Seconds:0.######} -> tick {to.Tick} paused {to.PausedTicks} curtime {to.Seconds:0.######}: {(Math.Abs(from.Seconds - to.Seconds) < 1e-9 ? "held" : "MOVED")}"));
     }
 }

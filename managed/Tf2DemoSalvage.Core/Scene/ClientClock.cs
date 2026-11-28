@@ -195,6 +195,11 @@ public sealed class ClientClock
         return frame;
     }
 
+    /// <summary>Frames a server pause held the client tick, through the frame drawing a moment (B880 review 13c, item 1).</summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>The paused frames at or before its whole tick: what `gpGlobals->curtime` lost against the demo's time.</returns>
+    public int PausedTicksAt(double tick) => PausedThrough((int)Math.Floor(tick));
+
     /// <summary>Paused frames from the first pause through a tick: how far the client tick fell behind the demo's.</summary>
     // ponytail: walks every pause on each call; a running sum per pause if a demo with many pauses ever profiles.
     private int PausedThrough(int tick)

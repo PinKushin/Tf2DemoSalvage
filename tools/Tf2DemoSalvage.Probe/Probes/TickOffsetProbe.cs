@@ -90,6 +90,10 @@ public sealed class TickOffsetProbe : IProbe
                         firstFull ??= entities.IsDelta ? null : seen;
                     }
 
+                    // Production's one clock route (B880 review 12c item 1), which also latches signon state 6 on the first
+                    // full snapshot; without it every command read at 0 and the clock showed one change (B880 review 13c).
+                    table.NoteClock(message, command.Type, command.Tick);
+
                     if (message is ServerInfoMessage { IntervalPerTick: > 0f } info)
                     {
                         clock.IntervalPerTick = info.IntervalPerTick;
@@ -97,7 +101,6 @@ public sealed class TickOffsetProbe : IProbe
                     else if (message is NetTickMessage tick)
                     {
                         serverTick = tick.Tick;
-                        table.NoteNetTick(tick.Tick, command.Type, command.Tick);
 
                         if (command.Type == DemoCommandType.Signon)
                         {
@@ -110,8 +113,7 @@ public sealed class TickOffsetProbe : IProbe
                     }
                     else if (message is SetPauseMessage pause)
                     {
-                        // Production's route (B880 review 12b item 3): the client tick holds while paused.
-                        table.NotePause(pause.Paused, command.Type, command.Tick);
+                        // Noted above through production's route (B880 review 12b item 3): the client tick holds while paused.
                         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                             $"  svc_SetPause {pause.Paused} at demo {command.Tick} ({command.Type}), server {serverTick}, lag then {clock.LagAt(command.Tick)}"));
                     }

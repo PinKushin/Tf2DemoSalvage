@@ -160,7 +160,16 @@ public readonly record struct MomentInfo(
     /// an animation is advanced by elapsed time, the way the client advances it in
     /// <c>C_BaseAnimating::FrameAdvance</c> — the server never sends one, so a viewer replaying only
     /// what was networked leaves every health pack frozen on its first frame.
+    ///
+    /// **Less the frames a server pause held the client tick** (B880 review 13c, item 1): `FrameAdvance` reads
+    /// `gpGlobals->curtime`, the client tick (`GetTime`, engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4320</c>),
+    /// which `CL_ReadPackets` (<c>0x18008e4f0</c>) does not advance while `cl.IsPaused()`, so a client-animated cycle
+    /// stands through a pause. The stamps it is measured from (<c>m_flAnimTime = curtime</c>) subtract the same
+    /// (`DemoTimeline`'s `RecordProp`), so a stamp and the frame drawing it agree.
     /// </remarks>
     public double Seconds =>
-        Tick * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
+        (Tick - PausedTicks) * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
+
+    /// <summary>Frames a server pause held the client tick through this moment (<c>ClientClock.PausedTicksAt</c>); 0 for a caller with none.</summary>
+    public int PausedTicks { get; init; }
 }

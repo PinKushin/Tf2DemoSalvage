@@ -1,7 +1,10 @@
 using System.Linq;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -27,6 +30,31 @@ public sealed class ClientFrameTimeTests
     [Test]
     public void Of_AFractionalTickAfterTheUnpause_RunsOnTheTransportsTime() =>
         ClientFrameTime.Of(Paused, playing: true, 8.5, 0.015).ShouldBe(new ClientFrameTime(true, 8.5, 0.015));
+
+    /// <summary>
+    /// A client-animated cycle stands through the pause (B880 review 13c, item 1): the moment each frame shows is built with
+    /// the curtime `FrameAdvance` reads, the client tick, held at 3 on frames 3 to 6 and on 7 (the unpause frame, whose
+    /// tick advance ran before it read the unpause). Controls: 2.5 before the pause; 8.5 runs again, four paused ticks behind.
+    /// </summary>
+    [TestCase(2.5, 2.5)]
+    [TestCase(3.5, 3d)]
+    [TestCase(4.5, 3d)]
+    [TestCase(6.5, 3d)]
+    [TestCase(7.5, 3.5)]
+    [TestCase(8.5, 4.5)]
+    public void Show_AFrameOfAServerPause_BuildsTheCycleOnTheHeldClientTick(double transport, double clientTick)
+    {
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(Paused),
+        };
+
+        presenter.Show(
+            ClientFrameTime.Of(Paused, playing: true, transport, 0.015).Tick,
+            new MomentView(CurrentTick: (int)transport, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        presenter.BuiltFor.ShouldNotBeNull().Seconds.ShouldBe(clientTick * Paused.IntervalPerTick, 1e-9);
+    }
 
     /// <summary>The viewer's own pause (B399): no frame time, the moment as the transport holds it.</summary>
     [Test]

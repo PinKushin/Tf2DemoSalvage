@@ -405,6 +405,9 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+
+            // `gpGlobals->curtime` is the client's clock, held through a server pause (B880 review 13c, item 1).
+            PausedTicks = source.PausedTicksAt(tick),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).
