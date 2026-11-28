@@ -283,11 +283,59 @@ public sealed class MomentPresenterTests
         (int? Held, int? Drawn) twoFrames = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
 
         presenter.Source = new StubSource { Recorder = null, VisionFlags = VisionModels.PyroFlag };
+        (int? Held, int? Drawn) beforeAnyShow = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
         presenter.Show(tick: 12, View());
 
-        ((int? Held, int? Drawn) TwoFrames, int? AfterNewSource) expected = ((0, VisionModels.PyroFlag), null);
+        ((int? Held, int? Drawn) TwoFrames, (int? Held, int? Drawn) BeforeAnyShow, int? AfterNewSource) expected =
+            ((0, VisionModels.PyroFlag), (null, null), null);
 
-        (twoFrames, presenter.VisionHeld?.Vision).ShouldBe(expected);
+        (twoFrames, beforeAnyShow, presenter.VisionHeld?.Vision).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A second build of one frame is the same `OnRenderStart`** (B873 review 9, item 1): `ReprojectScene` shows the moment
+    /// again at the same tick whenever a followed camera moves, before the overlay reads <see cref="MomentPresenter.VisionHeld"/>.
+    /// The events of the frame drawing 11 must still find the frame drawing 10's flags (0), not this frame's (Pyro). The
+    /// control: the next frame (12) moves them on.
+    /// </remarks>
+    [Test]
+    public void Show_TheSameFrameTwice_HoldsTheFrameBeforesFlagsUntilANewFrame()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 11, View());
+        presenter.Show(tick: 11, View());
+        int? reshown = presenter.VisionHeld?.Vision;
+        presenter.Show(tick: 12, View());
+
+        (reshown, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
+    }
+
+    /// <remarks>
+    /// **A skip's frames read on while the transport is paused** (B873 review 9, item 1): `CDemoPlayer::IsPlaybackPaused`
+    /// answers false while skipping (engine.dll FUN_1800729f0), so a batch drawn at 20 had read through the batch before
+    /// (10), not through 20 — the source is asked for the receiving frame. Paused and not skipping, the frame read its tick.
+    /// </remarks>
+    /// <param name="skipping">Whether the frames are a skip's.</param>
+    /// <param name="read">The read tick the second frame asks for.</param>
+    [TestCase(true, 10d)]
+    [TestCase(false, 20d)]
+    public void Show_APausedSkipsBatch_ReadsOnFromTheBatchBefore(bool skipping, double read)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        presenter.Skipping = skipping;
+        MomentView paused = View() with { Playing = false };
+
+        presenter.Show(tick: 10, paused);
+        presenter.Show(tick: 20, paused);
+
+        source.VisionReads[^1].ShouldBe(read);
     }
 
     /// <remarks>
@@ -713,7 +761,7 @@ public sealed class MomentPresenterTests
         new(CurrentTick: 0, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary>A moment source that counts what was asked of it.</summary>
-    private sealed class StubSource : IMomentSource
+    internal sealed class StubSource : IMomentSource
     {
         public int Players { get; init; }
 
@@ -745,6 +793,9 @@ public sealed class MomentPresenterTests
         /// <summary>The flags every frame answers with; null for a source with no recording (B873 review 7, item 3).</summary>
         public int? VisionFlags { get; set; }
 
+        /// <summary>The flags by drawn tick, over <see cref="VisionFlags"/> when set.</summary>
+        public System.Func<double, int?>? VisionAt { get; init; }
+
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 
@@ -752,7 +803,7 @@ public sealed class MomentPresenterTests
         {
             VisionReads.Add(frameRead);
 
-            return VisionFlags is { } flags ? new VisionFrame(flags, flags, new ConVarPlayback()) : null;
+            return (VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags ? new VisionFrame(flags, flags, new ConVarPlayback()) : null;
         }
 
         /// <summary>The one entity the source calls dormant, at tick 12 only (B69).</summary>

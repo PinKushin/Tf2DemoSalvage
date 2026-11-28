@@ -26,6 +26,9 @@ public sealed partial class FramePresenter
     /// <summary>One skip frame of the HUD, or null while there is no HUD yet.</summary>
     private Action<DemoTimeline, int>? _skipHudFrame;
 
+    /// <summary>The flags the host frame before this one computed, while <see cref="StepSkip"/> runs its batches; null otherwise.</summary>
+    private int? _skipFrameVision;
+
     /// <summary>The device a seek's decals are placed on, or null before there is one.</summary>
     private IDecalUpload? _seekDevice;
 
@@ -226,12 +229,23 @@ public sealed partial class FramePresenter
 
         walk.FramesDrawn++;
 
-        for (int batch = 0; batch < batches && _skipWalk is not null; batch++)
+        // One host frame renders once, after all its read loops (`_Host_RunFrame`, findings/31): every batch's events find the
+        // flags the frame before computed, not the batch before's (B873 review 9, item 7).
+        _skipFrameVision = _moments.VisionDrawn?.Vision ?? 0;
+
+        try
         {
-            read += walk.Phase == SkipPhase.Frames ? 1 : 0;
-            walk.Batches += walk.Phase == SkipPhase.Frames ? 1 : 0;
-            walk.MostBatchesInAFrame = Math.Max(walk.MostBatchesInAFrame, read);
-            StepWalk(walk, DemoSkip.PacketsPerFrame);
+            for (int batch = 0; batch < batches && _skipWalk is not null; batch++)
+            {
+                read += walk.Phase == SkipPhase.Frames ? 1 : 0;
+                walk.Batches += walk.Phase == SkipPhase.Frames ? 1 : 0;
+                walk.MostBatchesInAFrame = Math.Max(walk.MostBatchesInAFrame, read);
+                StepWalk(walk, DemoSkip.PacketsPerFrame);
+            }
+        }
+        finally
+        {
+            _skipFrameVision = null;
         }
 
         // Drawn as the frame it is, with every entity: the batch's own show is entities only, and poses nothing it can be seen by.
@@ -269,6 +283,7 @@ public sealed partial class FramePresenter
         }
 
         _skipWalk = null;
+        _moments.Skipping = false;
         _decals.AbandonReplay();
         _sound.DropSkip();
         ReleaseSkip();
@@ -328,6 +343,7 @@ public sealed partial class FramePresenter
         _skipWalk = null;
         ReleaseSkip();
         ShowOnly(walk.Tick);
+        _moments.Skipping = false;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _renderLog.LogInformation(
@@ -511,6 +527,9 @@ public sealed partial class FramePresenter
             CorpseTicksAtStart = _models.Corpses.SteppingTicks,
         };
         HoldSkip();
+
+        // Its frames, and the one it lands on, read on from the last however the transport stands (B873 review 9, item 1).
+        _moments.Skipping = true;
         BeginDecalWalk(_skipWalk);
 
         if (!SkipsAcrossFrames)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -7,6 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -41,8 +44,9 @@ public sealed class FramePresenterHudTests
     /// <summary>A frame presenter with a window attached that records everything the HUD asks it.</summary>
     private sealed class Window
     {
-        public Window()
+        public Window(DemoTimeline? timeline = null)
         {
+            _timeline = timeline ?? Timeline;
             EntityModelSet models = new();
             MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
             SoundPresenter sound = new(
@@ -64,8 +68,8 @@ public sealed class FramePresenterHudTests
             Game = GameContent.Open(null, NullLoggerFactory.Instance);
             Models = models;
             Moment = moment;
-            Frames = new FramePresenter(
-                models, moment, new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance), sound, NullLogger.Instance, NullLogger.Instance, Audio);
+            Moments = new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance);
+            Frames = new FramePresenter(models, moment, Moments, sound, NullLogger.Instance, NullLogger.Instance, Audio);
             Frames.AttachHud(new HudWindow(
                 new FpsPanelTests.SolidGdi(),
                 () => Game,
@@ -74,7 +78,7 @@ public sealed class FramePresenterHudTests
                 {
                     Asked.Add(tick);
 
-                    return (new HudView(Timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], Frame(tick));
+                    return (new HudView(_timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], Frame(tick));
                 },
                 () =>
                 {
@@ -110,16 +114,43 @@ public sealed class FramePresenterHudTests
 
         public int Clocks { get; private set; }
 
+        /// <summary>The moment presenter the frames show through.</summary>
+        public MomentPresenter Moments { get; }
+
         public VguiDrawList? Overlay(int tick) =>
-            Frames.BuildOverlay(new OverlayFrame(Timeline, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d), null);
+            Frames.BuildOverlay(new OverlayFrame(_timeline, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d), null);
 
         /// <summary>A seek: the transport jumps, so the move is a skip (D221).</summary>
-        public void Seek(double tick) => Frames.ShowMoment(Frame(tick), tick, null, static shown => Frame(shown), ++_jumps);
+        /// <param name="tick">The target.</param>
+        /// <param name="showsMoments">Whether each frame shows the moment too, as the viewer's show does.</param>
+        /// <param name="afterEachShow">Run after each frame's show: a skip batch's HUD frame has just run.</param>
+        public void Seek(double tick, bool showsMoments = false, Action? afterEachShow = null) => Frames.ShowMoment(
+            Frame(tick),
+            tick,
+            null,
+            shown =>
+            {
+                if (showsMoments)
+                {
+                    Moments.Show(shown, new MomentView(CurrentTick: (int)shown, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+                }
+
+                afterEachShow?.Invoke();
+
+                return Frame(shown);
+            },
+            ++_jumps);
+
+        /// <summary>One host frame of a skip under way, <paramref name="seconds"/> long.</summary>
+        public void Step(float seconds) =>
+            Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true, 2048, 50));
 
         private int _jumps;
 
-        private static ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+        private readonly DemoTimeline _timeline;
+
+        private ViewFrame Frame(double shown) =>
+            new(_timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
     }
 
     [Test]
@@ -446,6 +477,146 @@ public sealed class FramePresenterHudTests
 
         window.Asked.ShouldBe(DemoSkip.Frames(Timeline.FirstTick, 500), "each skip frame asks the window about its own last tick");
         window.Audio.Count("(no HUD yet)").ShouldBe(0);
+    }
+
+    /// <summary>
+    /// **A played frame's events find the flags the frame BEFORE computed** (`BuildOverlay`; B873 review 9, items 1-2;
+    /// `cdll_client_int.cpp:2151`): the moment is shown first, so its computation is this frame's, and the events of its
+    /// packets fired before it. Frame 1 draws `FirstTick + 100` with <paramref name="before"/>, frame 2 draws `+ 200` with
+    /// <paramref name="now"/> — shown twice, as `ReprojectScene` does when the camera moved — and crosses an
+    /// `object_destroyed`, whose `CTFHudDeathNotice` reads Pyro vision (`tf_hud_deathnotice.cpp:790`). Red with `VisionDrawn`
+    /// passed, the second show shifting the held flags, or 0.
+    /// </summary>
+    /// <param name="before">The flags frame 1 computes.</param>
+    /// <param name="now">The flags frame 2 computes.</param>
+    [TestCase(0, VisionModels.PyroFlag)]
+    [TestCase(VisionModels.PyroFlag, 0)]
+    public void BuildOverlay_AFrameReshownAfterTheCameraMoved_ResolvesItsEventsWithTheFrameBeforesFlags(int before, int now)
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = before };
+        window.Moments.Source = source;
+        int first = timeline.FirstTick + 100;
+        int second = timeline.FirstTick + 200;
+
+        window.Moments.Show(first, Playing(first));
+        window.Overlay(first);
+        source.VisionFlags = now;
+        window.Moments.Show(second, Playing(second));
+        window.Moments.Show(second, Playing(second));
+        window.Overlay(second);
+
+        window.Frames.HudEventsHeard.Select(heard => (heard.Event.Name, heard.LocalVisionFlags)).ShouldBe([("object_destroyed", before)]);
+    }
+
+    /// <summary>
+    /// **The first overlay of a demo opened part-way replays the feed's window with this frame's flags** (B873 review 9,
+    /// item 1): no HUD heard those events, and the engine's skip there heard them in batches near the target, so they take
+    /// the frame's own computation — not the frame before's, which for a first frame is none and would read 0.
+    /// *Interpolated:* one value for the window. The control: a demo with no flags gives 0.
+    /// </summary>
+    /// <param name="flags">The flags the first frame computes.</param>
+    [TestCase(VisionModels.PyroFlag)]
+    [TestCase(0)]
+    public void BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_ReplaysTheWindowWithThisFramesFlags(int flags)
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionFlags = flags };
+        int opened = timeline.FirstTick + 200;
+
+        window.Moments.Show(opened, Playing(opened));
+        window.Overlay(opened);
+
+        window.Frames.HudEventsHeard.Select(heard => (heard.Event.Name, heard.LocalVisionFlags)).ShouldBe([("object_destroyed", flags)]);
+    }
+
+    /// <summary>
+    /// **A skip batch's events find the flags the batch before computed** (`SkipHudFrame`; B873 review 9, items 2 and 7): a
+    /// skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31), and a batch's events fire as its packets
+    /// are read, before its render. The kill is in the second batch (`FirstTick + 150`); the first batch, drawn at
+    /// `FirstTick + 98`, computes <paramref name="firstBatch"/>, every later frame <paramref name="later"/>. Red with
+    /// `VisionHeld` passed (the frame before the seek, which computed nothing) or 0.
+    /// </summary>
+    /// <param name="firstBatch">The flags the first batch computes.</param>
+    /// <param name="later">The flags every later frame computes.</param>
+    [TestCase(VisionModels.PyroFlag, 0)]
+    [TestCase(0, VisionModels.PyroFlag)]
+    public void ShowMoment_AKillInASkipsSecondBatch_ResolvesWithTheFirstBatchsFlags(int firstBatch, int later)
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? firstBatch : later };
+        List<(string, int)> heard = [];
+
+        window.Overlay(timeline.FirstTick);
+        window.Seek(timeline.FirstTick + 400, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+
+        heard.ShouldBe([("object_destroyed", firstBatch)]);
+    }
+
+    /// <summary>
+    /// **One host frame renders once, after all its read loops** (B873 review 9, item 7; `_Host_RunFrame`, findings/31): a
+    /// frame long enough for two batches reads the kill in its second, and the flags it finds are the render before that
+    /// frame's — here none, since nothing was drawn before the seek — not the first batch's Pyro. A frame of one batch
+    /// renders between them, so its kill finds the first batch's. Red with the capture removed (both Pyro).
+    /// </summary>
+    /// <param name="seconds">The host frame's length: 0.031 s is two 15 ms ticks, 0.016 s one.</param>
+    /// <param name="expected">The flags the kill carries.</param>
+    [TestCase(0.031f, 0)]
+    [TestCase(0.016f, VisionModels.PyroFlag)]
+    public void StepSkip_TwoBatchesInOneHostFrame_TheSecondsEventsFindTheRenderBeforeTheFrame(float seconds, int expected)
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? VisionModels.PyroFlag : 0 };
+        window.Frames.SkipsAcrossFrames = true;
+        List<(string, int)> heard = [];
+
+        window.Overlay(timeline.FirstTick);
+        window.Seek(timeline.FirstTick + 400, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+        window.Step(seconds);
+        window.Step(seconds);
+
+        heard.Distinct().ShouldBe([("object_destroyed", expected)]);
+    }
+
+    private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
+
+    /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
+    private static DemoTimeline WithAnObjectDestroyedAt(int tick)
+    {
+        GameEventListMessage declaration = new([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]);
+        GameEventMessage destroyed = new(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)2 });
+        byte[] demo = SyntheticEffects.Demo(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
+            [],
+            [],
+            [],
+            new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)));
+        List<DemoCommand> commands = [];
+        bool added = false;
+
+        foreach (DemoCommand command in DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)))
+        {
+            if (command.Type == DemoCommandType.Stop)
+            {
+                continue;
+            }
+
+            if (!added && command.Type == DemoCommandType.Packet && command.Tick > tick)
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, declaration, destroyed));
+                added = true;
+            }
+
+            commands.Add(command);
+        }
+
+        return DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]));
     }
 
     [Test]

@@ -208,6 +208,12 @@ public sealed class MomentPresenter
             _bonesSetUp.Clear();
             _viewReported = false;
             _untaken = false;
+
+            // A new recording starts from a client that has computed nothing: no local player, so 0 (`cdll_util.cpp:94-104`).
+            // A skip's HUD frame can run before its first `Show` and must not read the old recording's flags (review 9, item 3).
+            VisionDrawn = null;
+            VisionHeld = null;
+            _visionAt = null;
         }
     }
 
@@ -250,6 +256,9 @@ public sealed class MomentPresenter
     /// sequence from the timeline, so nothing it poses depends on a prop.
     /// </summary>
     public bool PlayersOnly { get; set; }
+
+    /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
+    public bool Skipping { get; set; }
 
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
@@ -294,7 +303,9 @@ public sealed class MomentPresenter
         // interpolates nothing (B399); so playing on from it starts there (B860 review 3, Fable). Anything else is a jump — a
         // rewind, the first frame of a demo opened part-way — which the engine reads as a skip, a hundred packets a frame:
         // negative infinity hands that to the source (review 2, Sonnet).
-        if (!view.Playing)
+        // A skip's frames are not paused whatever the transport says (`CDemoPlayer::IsPlaybackPaused` answers false while
+        // skipping, engine.dll FUN_1800729f0): each reads its batch on from the frame before (B873 review 9, item 1).
+        if (!view.Playing && !Skipping)
         {
             _frameRead = tick;
             _framedAt = tick;
@@ -428,16 +439,23 @@ public sealed class MomentPresenter
             return null;
         }
 
-        // A new recording starts from a client that has computed nothing.
-        VisionHeld = ReferenceEquals(source, _visionSource) ? VisionDrawn : null;
+        // Only a NEW frame moves the held flags on (B873 review 9, item 1): a second build of the same frame — a reprojection
+        // after the camera moved, a skip's batch redrawn at its own tick, a landing on the last batch's tick — is the same
+        // `OnRenderStart`, so the events of its packets still find the frame before's (`cdll_client_int.cpp:2151`). A frame
+        // is new when the tick it had read through or the tick it draws moved.
+        if (_visionAt != (_frameRead, tick))
+        {
+            VisionHeld = VisionDrawn;
+            _visionAt = (_frameRead, tick);
+        }
+
         VisionDrawn = source.VisionFrameAt(_frameRead, tick);
-        _visionSource = source;
 
         return VisionDrawn;
     }
 
-    /// <summary>The source <see cref="VisionDrawn"/> came from.</summary>
-    private IMomentSource? _visionSource;
+    /// <summary>The read and drawn ticks of the frame <see cref="VisionDrawn"/> belongs to; null before the first of this source.</summary>
+    private (double Read, double Tick)? _visionAt;
 
     /// <summary>The last drawn frame's flags (`g_nLocalPlayerVisionFlags` once its `OnRenderStart` ran); null with none.</summary>
     /// <remarks>What a game event read during a frame that draws nothing — a skip's — finds (B873 review 8, item 4).</remarks>
