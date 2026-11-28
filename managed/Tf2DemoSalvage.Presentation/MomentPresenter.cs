@@ -386,8 +386,8 @@ public sealed class MomentPresenter
             // and the viewer cannot derive.
             source.RoundStateAt(tick),
 
-            // The same, and for the same reason — who recorded it decides whose vision filters
-            // the scene is drawn through (B354).
+            // The same, and for the same reason: who recorded it (B354). The vision filters are not his own list any more
+            // but the frame's flags, `Vision` below (B873 review 7, item 2).
             source.Recorder,
             source.HolidayVisionFlagsAt(tick),
             source.ServerTimeAt(tick),
@@ -407,7 +407,7 @@ public sealed class MomentPresenter
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
-            Vision = PlayersOnly ? null : source.VisionFrameAt(_frameRead, tick),
+            Vision = DrawnVision(source, tick),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).
@@ -417,6 +417,38 @@ public sealed class MomentPresenter
         _posed = false;
         _reposing = false;
     }
+
+    /// <summary>
+    /// This drawn frame's flags from the source, once — and the frame before's kept as <see cref="VisionHeld"/>.
+    /// </summary>
+    private VisionFrame? DrawnVision(IMomentSource source, double tick)
+    {
+        if (PlayersOnly)
+        {
+            return null;
+        }
+
+        // A new recording starts from a client that has computed nothing.
+        VisionHeld = ReferenceEquals(source, _visionSource) ? VisionDrawn : null;
+        VisionDrawn = source.VisionFrameAt(_frameRead, tick);
+        _visionSource = source;
+
+        return VisionDrawn;
+    }
+
+    /// <summary>The source <see cref="VisionDrawn"/> came from.</summary>
+    private IMomentSource? _visionSource;
+
+    /// <summary>The last drawn frame's flags (`g_nLocalPlayerVisionFlags` once its `OnRenderStart` ran); null with none.</summary>
+    /// <remarks>What a game event read during a frame that draws nothing — a skip's — finds (B873 review 8, item 4).</remarks>
+    public VisionFrame? VisionDrawn { get; private set; }
+
+    /// <summary>
+    /// The flags the frame before the last drawn one computed: what a game event of the last drawn frame's packets found,
+    /// since those fire as the packet is read and the flags are computed after (`cdll_client_int.cpp:2151`; B873 review 8,
+    /// item 4).
+    /// </summary>
+    public VisionFrame? VisionHeld { get; private set; }
 
     /// <summary>The source and tick <see cref="_entityDormant"/> answers for, this build's.</summary>
     private (IMomentSource Source, double Tick) _dormantOf;

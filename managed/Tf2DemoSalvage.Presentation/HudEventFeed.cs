@@ -116,14 +116,20 @@ public sealed class HudEventFeed
     /// <param name="timeline">The demo.</param>
     /// <param name="events">The events.</param>
     /// <param name="mapName">The demo's map, such as `cp_process_final`.</param>
-    /// <param name="hooks">The attribute hooks, or null where no install is open — then no vision is granted.</param>
+    /// <param name="localVisionFlags">
+    /// `g_nLocalPlayerVisionFlags` as the events find it: the flags the frame before computed (<see cref="MomentPresenter.VisionHeld"/>).
+    /// </param>
     /// <returns>The events as the HUD receives them.</returns>
     /// <remarks>
-    /// `GetLocalPlayerVisionFilterFlags` (c_tf_player.cpp:8028) is `CALL_ATTRIB_HOOK_INT( vision_opt_in_flags )` on the local
-    /// player. **Not applied:** `tf_spectate_pyrovision`, 0 by default, and the Halloween and Rome arms, whose bits no death
-    /// notice tests.
+    /// **One value, the frame's** (B873 review 8, item 4): `CTFHudDeathNotice::OnGameEvent` asks
+    /// `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` (`tf_hud_deathnotice.cpp:790`), which reads
+    /// `g_nLocalPlayerVisionFlags` (`cdll_util.cpp:117-125`) — set once a frame by `UpdateLocalPlayerVisionFlags` in
+    /// `OnRenderStart` (`cdll_client_int.cpp:2151`), after the frame's packets, whose game events fire as they are read. So an
+    /// event sees the flags the frame BEFORE computed: the opt-in hook over the local player and his providers, the watcher's
+    /// `tf_spectate_pyrovision` on SourceTV, the freeze cam's, the holiday's. Review 7 hooked the recorder's own list here,
+    /// a second computation: 0 on SourceTV, blind to the cvar, providers and the freeze cam.
     /// </remarks>
-    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, AttributeHooks? hooks)
+    public static IReadOnlyList<HudGameEvent> Resolve(DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, int localVisionFlags)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
@@ -139,18 +145,9 @@ public sealed class HudEventFeed
             }
 
             IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
-            int vision = 0;
-
-            foreach (ScenePlayer player in players)
-            {
-                if (player.EntityIndex == local && hooks is not null)
-                {
-                    vision = AttributeHooks.RoundFloatToInt(hooks.OnPlayer(player, "vision_opt_in_flags", 0f));
-                }
-            }
 
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", vision));
+                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags));
         }
 
         return resolved;

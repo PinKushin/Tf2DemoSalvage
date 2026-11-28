@@ -162,7 +162,7 @@ public sealed class HudModelLoadsProbe : IProbe
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            hud.Frame(state, HudEventFeed.Resolve(timeline, crossed, map, hooks), reset, messages);
+            hud.Frame(state, HudEventFeed.Resolve(timeline, crossed, map, timeline.LocalVision.At(tick - 1, tick - 1).With(false).Vision), reset, messages);
             frames++;
             local += state.HasLocalPlayer ? 1 : 0;
             if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and var playerClass })

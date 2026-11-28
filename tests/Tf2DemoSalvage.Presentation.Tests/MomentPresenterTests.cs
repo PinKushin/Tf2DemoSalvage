@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -262,6 +263,73 @@ public sealed class MomentPresenterTests
             () => scene.Drawn.Count(prop => prop.ItemDefinitionIndex is not null).ShouldBe(items),
             () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup),
             () => source.VisionReads.ShouldBe([double.NegativeInfinity]));
+    }
+
+    /// <remarks>
+    /// **A game event finds the flags the frame BEFORE computed** (B873 review 8, item 4; `tf_hud_deathnotice.cpp:790`,
+    /// `cdll_client_int.cpp:2151`): events fire as a frame reads its packets, and `UpdateLocalPlayerVisionFlags` runs after.
+    /// So after the frame drawing 11 (Pyro) the held flags are the frame drawing 10's (none); a new recording holds nothing.
+    /// </remarks>
+    [Test]
+    public void Show_TwoFramesThenANewSource_HoldsTheFrameBeforesFlagsAndForgetsThemOnTheNewSource()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 11, View());
+        (int? Held, int? Drawn) twoFrames = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
+
+        presenter.Source = new StubSource { Recorder = null, VisionFlags = VisionModels.PyroFlag };
+        presenter.Show(tick: 12, View());
+
+        ((int? Held, int? Drawn) TwoFrames, int? AfterNewSource) expected = ((0, VisionModels.PyroFlag), null);
+
+        (twoFrames, presenter.VisionHeld?.Vision).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A SourceTV death notice under the watcher's `tf_spectate_pyrovision` sees Pyro** (B873 review 8, item 4): the HUD's
+    /// events take the frame's one value — the spectator's `GetVisionFilterFlags` with the cvar (`c_tf_player.cpp:8080-8087`)
+    /// — through the real moment source and presenter, so `CTFHudDeathNotice` applies the pyro assister fallback
+    /// (`tf_hud_deathnotice.cpp:790-877`, pinned by `HandleGameEvent_APyroVisionFallbackAssister_IsReadByItsFirstByte`).
+    /// Review 7 hooked the recorder's own list: 0 on SourceTV whatever the cvar. The control: the cvar off.
+    /// </remarks>
+    /// <param name="cvar">The watcher's `tf_spectate_pyrovision`.</param>
+    /// <param name="expected">The flags the event carries.</param>
+    [TestCase("1", VisionModels.PyroFlag)]
+    [TestCase("0", 0)]
+    public void Show_ASourceTvRecordingUnderSpectatePyrovision_GivesTheHudsEventsPyro(string cvar, int expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                ["", "models/items/ammopack_large.mdl"],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                    GameRules = true,
+                    SourceTv = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+                },
+                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null));
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
+
+        presenter.Show(tick: 5, View());
+        presenter.Show(tick: 6, View());
+
+        IReadOnlyList<Tf2DemoSalvage.Scene.Hud.HudGameEvent> events = HudEventFeed.Resolve(
+            timeline,
+            [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>())],
+            "cp_test",
+            presenter.VisionHeld?.Vision ?? 0);
+
+        events.Single().LocalVisionFlags.ShouldBe(expected);
     }
 
     /// <remarks>
@@ -649,7 +717,7 @@ public sealed class MomentPresenterTests
         public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => Dormant;
 
         /// <summary>The flags every frame answers with; null for a source with no recording (B873 review 7, item 3).</summary>
-        public int? VisionFlags { get; init; }
+        public int? VisionFlags { get; set; }
 
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];

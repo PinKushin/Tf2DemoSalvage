@@ -1892,13 +1892,11 @@ public sealed class WeaponWorldModelBranchConformanceTests
     private static string? Drawn(
         DemoTimeline timeline, ScenePropTrack track, double tick, bool spectatePyrovision, double? frameRead = null)
     {
-        double read = frameRead ?? tick;
-        ConVarPlayback playback = new();
-        playback.Observe(read, spectatePyrovision);
-        (int vision, int weaponVision) = timeline.LocalVision.At(tick, read).With(spectatePyrovision);
+        // Production's own pick (review 8, item 5): the moment source makes the frame with this one call.
+        VisionFrame frame = timeline.LocalVision.FrameAt(frameRead ?? tick, tick, spectatePyrovision, new ConVarPlayback());
 
         return track.FactsAt(tick).Vision is { } choices
-            ? new VisionFrame(vision, weaponVision, playback).Resolve(track.HeldModel ?? string.Empty, choices, false)
+            ? frame.Resolve(track.HeldModel ?? string.Empty, choices, false)
             : track.HeldModel;
     }
 

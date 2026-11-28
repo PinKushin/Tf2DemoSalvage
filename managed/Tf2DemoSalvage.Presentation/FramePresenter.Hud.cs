@@ -141,7 +141,8 @@ public sealed partial class FramePresenter
             // engine draws no view while a demo skips, so `CalcFreezeCamView` starts no freeze cam there (B752).
             // *Interpolated:* a freeze cam whose second passes inside a skip places none.
             HudStateAt(through) with { FreezeCallouts = null },
-            HudEventFeed.Resolve(timeline, crossed, _window?.MapName() ?? string.Empty, _hudHooks),
+            // A skip draws nothing, so its events find the last drawn frame's flags (B873 review 8, item 4).
+            HudEventFeed.Resolve(timeline, crossed, _window?.MapName() ?? string.Empty, _moments.VisionDrawn?.Vision ?? 0),
             reset,
             messages,
             paint: false);
@@ -242,7 +243,8 @@ public sealed partial class FramePresenter
         if (_overlay.Timeline is { } hudTimeline)
         {
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
-            hudEvents = HudEventFeed.Resolve(hudTimeline, crossed, _overlay.MapName ?? string.Empty, _hudHooks);
+            // The moment was shown first this frame, so the flags the events find are the frame before's (B873 review 8, item 4).
+            hudEvents = HudEventFeed.Resolve(hudTimeline, crossed, _overlay.MapName ?? string.Empty, _moments.VisionHeld?.Vision ?? 0);
         }
 
         partAt = Part("hud events", partAt);

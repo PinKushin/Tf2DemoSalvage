@@ -308,11 +308,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
-        _spectatePyrovision.Observe(frameRead, spectatePyrovision);
-
-        (int vision, int weaponVision) = timeline.LocalVision.At(tick, frameRead).With(spectatePyrovision);
-
-        return new VisionFrame(vision, weaponVision, _spectatePyrovision);
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision);
     }
 
     private const string SpectatePyrovision = "tf_spectate_pyrovision";

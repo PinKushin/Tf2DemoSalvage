@@ -151,6 +151,25 @@ public sealed class LocalVisionHistory
     /// <summary>How many of the records before an index changed a provider list.</summary>
     private int RegisteredBefore(int index) => index > 0 ? _registered[index - 1] : 0;
 
+    /// <summary>
+    /// One drawn frame's flags, the cvar as this frame read it noted for the updates it plays: the one composition the moment
+    /// source and every test read (B873 review 8, item 5).
+    /// </summary>
+    /// <param name="frameRead">The tick the frame had read through before its own packets.</param>
+    /// <param name="tick">The tick it draws.</param>
+    /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as this frame reads it.</param>
+    /// <param name="playback">The record of the cvar as each update was played; one call per drawn frame.</param>
+    /// <returns>The frame's flags.</returns>
+    public VisionFrame FrameAt(double frameRead, double tick, bool spectatePyrovision, ConVarPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+
+        playback.Observe(frameRead, spectatePyrovision);
+        (int vision, int weaponVision) = At(tick, frameRead).With(spectatePyrovision);
+
+        return new VisionFrame(vision, weaponVision, playback);
+    }
+
     /// <summary>The index of the first record above a tick; the count when none is.</summary>
     private int FirstAbove(double frameRead)
     {

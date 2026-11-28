@@ -191,6 +191,29 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
+    /// **The frame production makes** (`FrameAt`, the moment source's one call; B873 review 8, item 5): two frames around a
+    /// packet whose `OnDataChanged` registered goggles (10: receiving none, after Pyro), with the watcher's cvar turned on at
+    /// the second. The first frame, which read 10, draws its receiving flags; the second, which reads 11, 11's; the weapon
+    /// updated at 11 was played with the cvar on, the one at 10 with it off. Each argument's order is load-bearing: the
+    /// history asked with the ticks swapped answers 5's Halloween, and the cvar noted at the drawn tick instead of the read
+    /// one plays 11's update with the old value.
+    /// </summary>
+    [Test]
+    public void FrameAt_TwoFramesAroundARegisteringPacketAndACvarFlip_AreTheEnginesFramesAndUpdates()
+    {
+        LocalVisionHistory history = new();
+        history.Note(5, new LocalVisionFlags(VisionModels.HalloweenFlag, false, 0), new LocalVisionFlags(VisionModels.HalloweenFlag, false, 0));
+        history.Note(10, default, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
+        history.Note(11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+        ConVarPlayback playback = new();
+
+        int first = history.FrameAt(9d, 10.5d, spectatePyrovision: false, playback).Vision;
+        int second = history.FrameAt(10.5d, 11d, spectatePyrovision: true, playback).Vision;
+
+        (first, second, playback.PlayedWith(10), playback.PlayedWith(11)).ShouldBe((0, VisionModels.PyroFlag, false, true));
+    }
+
+    /// <summary>
     /// **A packet that registered is kept even when its flags equal a settled record** (review 8, item 2): the next
     /// multi-packet frame must see that a provider list changed before its last packet.
     /// </summary>

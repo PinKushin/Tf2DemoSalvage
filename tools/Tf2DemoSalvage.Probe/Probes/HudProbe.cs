@@ -60,7 +60,9 @@ public sealed class HudProbe : IProbe
                 };
             }
             (_, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = new HudEventFeed().Advance(timeline, tick);
-            events = HudEventFeed.Resolve(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), hooks);
+            // The flags the frame before the tick computed, with the watcher's cvars at their defaults (B873 review 8, item 4).
+            events = HudEventFeed.Resolve(
+                timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), timeline.LocalVision.At(tick - 1, tick - 1).With(false).Vision);
             output.WriteLine($"events replayed: {events.Count}; chat messages replayed: {messages.Count}");
         }
 
