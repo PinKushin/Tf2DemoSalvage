@@ -147,6 +147,12 @@ public sealed class HudModelLoadsProbe : IProbe
 
         HudEventFeed feed = new();
         string map = Path.GetFileNameWithoutExtension(arguments[0]);
+
+        // The flags production resolves with, carried from the source's own per-frame call (B873 review 10, item 9): each
+        // frame reads on from the one before, and its events find the frame before's computation.
+        TimelineMoments moments = new(timeline);
+        VisionFrame? held = null;
+        double? lastTick = null;
         int frames = 0;
         int local = 0;
         int withClass = 0;
@@ -162,7 +168,10 @@ public sealed class HudModelLoadsProbe : IProbe
             state = state with { ConVars = state.ConVars with { Client = WatcherDefault } };
 
             host.BeginFrame(1920, 1080);
-            hud.Frame(state, HudEventFeed.Resolve(timeline, crossed, map, HudProbe.FlagsBefore(timeline, tick)), reset, messages);
+            VisionFrame? drawn = moments.VisionFrameAt(lastTick ?? double.NegativeInfinity, tick);
+            hud.Frame(state, HudEventFeed.ResolveFrame(timeline, crossed, map, reset, moments, held), reset, messages);
+            held = drawn;
+            lastTick = tick;
             frames++;
             local += state.HasLocalPlayer ? 1 : 0;
             if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and var playerClass })

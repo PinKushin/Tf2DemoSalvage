@@ -164,6 +164,29 @@ public sealed class HudEventFeed
         return resolved;
     }
 
+    /// <summary>
+    /// One HUD frame's events with the flags production resolves them with — the one route the viewer and the probes take
+    /// (B873 review 10, item 9; B243).
+    /// </summary>
+    /// <param name="timeline">The recording.</param>
+    /// <param name="events">The events the feed crossed this frame.</param>
+    /// <param name="mapName">The map's name.</param>
+    /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
+    /// <param name="source">The moment source, or null.</param>
+    /// <param name="held">The flags the frame before this one computed, or null with none.</param>
+    /// <returns>The events the HUD listens for.</returns>
+    /// <remarks>
+    /// The events of a played frame's packets fire as they are read, before this frame's computation
+    /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
+    /// or the first overlay of a demo opened part-way — is read by a skip from the file's start, each event finding the
+    /// render before its own read loop (review 10, item 3).
+    /// </remarks>
+    public static IReadOnlyList<HudGameEvent> ResolveFrame(
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
+        reset
+            ? Resolve(timeline, events, mapName, tick => source?.VisionHeardInSkip(tick) ?? 0)
+            : Resolve(timeline, events, mapName, held?.Vision ?? 0);
+
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
     private static float Interval(DemoTimeline timeline) =>
         timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;

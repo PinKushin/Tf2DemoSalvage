@@ -24,13 +24,6 @@ public sealed class HudProbe : IProbe
     /// <inheritdoc/>
     public string Summary => "the HUD viewport from the install — its panels and one frame's quads (no text), stock unless asked: hud [playing] [custom]";
 
-    /// <summary>
-    /// The flags a tick's events find: the frame before's, a frame a tick, with the watcher's cvars at their defaults (B873
-    /// review 8, item 4) — the one expression both HUD probes resolve with.
-    /// </summary>
-    internal static int FlagsBefore(Tf2DemoSalvage.Core.Scene.DemoTimeline timeline, int tick) =>
-        timeline.LocalVision.At(tick - 1, tick - 1).With(false).Vision;
-
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
     {
@@ -66,8 +59,10 @@ public sealed class HudProbe : IProbe
                     ObserverTarget = int.Parse(arguments[spectate + 1], CultureInfo.InvariantCulture),
                 };
             }
-            (_, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = new HudEventFeed().Advance(timeline, tick);
-            events = HudEventFeed.Resolve(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), FlagsBefore(timeline, tick));
+            // The flags production resolves with, by production's route (B873 review 10, item 9): a seek's first overlay is a
+            // reset, each event its own read loop's.
+            (bool reset, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = new HudEventFeed().Advance(timeline, tick);
+            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), reset, new TimelineMoments(timeline), null);
             output.WriteLine($"events replayed: {events.Count}; chat messages replayed: {messages.Count}");
         }
 
