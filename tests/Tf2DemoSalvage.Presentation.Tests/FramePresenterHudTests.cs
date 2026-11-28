@@ -730,7 +730,7 @@ public sealed class FramePresenterHudTests
         MomentPresenterTests.StubSource source = new() { Recorder = null, HeardInSkip = _ => heard };
         SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
-        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, 150, source, new VisionFrame(2, 2, new ConVarPlayback()));
+        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, 150, null, source, new VisionFrame(2, 2, new ConVarPlayback()));
 
         (source.HeardFrom.Single(), events.Single().LocalVisionFlags).ShouldBe(((int?)150, expected));
     }

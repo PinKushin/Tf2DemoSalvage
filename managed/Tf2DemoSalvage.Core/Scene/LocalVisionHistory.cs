@@ -185,10 +185,11 @@ public sealed class LocalVisionHistory
     /// </summary>
     /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>).</param>
     /// <param name="from">The tick the skip started from — a forward jump's position — or null for one from the file's start.</param>
+    /// <param name="reloadedFrom">For a skip from the file's start, the tick drawn before the reload; null for a first open.</param>
     /// <returns>
-    /// That render's computation; null in the first loop, whose render before is not the recording's: the one the viewer
-    /// drew before a forward jump, or for a skip from the file's start the loading plaque's (below) — the caller's held
-    /// flags, all zero with none.
+    /// That render's computation. In the first loop: for a reload, the loading plaque's renders (below) — the after record at
+    /// the tick drawn before it, or 0 for a first open; for a forward skip null, the frame the viewer drew before the jump,
+    /// which the caller holds.
     /// </returns>
     /// <remarks>
     /// An event fires as its packet is read; `UpdateLocalPlayerVisionFlags` runs at the render after the loop
@@ -202,14 +203,22 @@ public sealed class LocalVisionHistory
     /// until `CL_FullyConnected` (`0x18008d120`) ends the plaque at signon, inside the first loop, so its events find those
     /// flags. A first open has no player then: `cdll_util.cpp:95-97` zeroes them.
     /// </remarks>
-    public LocalVisionFlags? HeardInSkip(int eventRead, int? from)
+    public LocalVisionFlags? HeardInSkip(int eventRead, int? from, int? reloadedFrom)
     {
         int origin = from is { } position ? ReadsThrough(position) : 0;
         int start = LoopStart(eventRead, origin);
 
         if (start <= origin)
         {
-            return null;
+            // A reload's first loop: the plaque's renders computed after the last frame's `OnDataChanged`s (`:2194`), so the
+            // tick drawn before the reload's after record; a first open's had no player, 0 (B873 review 12, item 8). A
+            // forward skip's: the frame drawn before it, the caller's.
+            if (from is not null)
+            {
+                return null;
+            }
+
+            return reloadedFrom is { } left ? At(left, left) : default(LocalVisionFlags);
         }
 
         int before = start - SkipBatchCommands;

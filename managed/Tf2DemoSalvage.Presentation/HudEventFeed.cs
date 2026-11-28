@@ -75,6 +75,9 @@ public sealed class HudEventFeed
         // A far jump forward skips on from where it was, without a reload; anything else from the file's start (review 11, item 5).
         ResetFrom = reset && _lastTick is { } position && tick >= position ? position : null;
 
+        // A reload renders the tick it left before going dark; a first open has none (review 12, item 8).
+        ReloadedFrom = reset && _lastTick is { } left && tick < left ? left : null;
+
         _lastTick = tick;
 
         List<SceneGameEvent> crossed = Crossed(events, static fired => fired.Tick, ref _eventsOrderOf, ref _eventsInOrder, from, tick, out int eventsExamined);
@@ -90,6 +93,13 @@ public sealed class HudEventFeed
     /// for a jump back, the first frame, or no reset — a skip from the file's start (`SkipToTick`, engine.dll `0x180074e10`).
     /// </summary>
     public int? ResetFrom { get; private set; }
+
+    /// <summary>
+    /// For a reset that reloads (a jump back), the tick the feed had reached: the loading plaque renders it before going dark
+    /// (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`). Null for a first frame — a first open's plaque has no local
+    /// player — a forward reset, or no reset.
+    /// </summary>
+    public int? ReloadedFrom { get; private set; }
 
     /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
     public int Examined { get; private set; }
@@ -182,6 +192,7 @@ public sealed class HudEventFeed
     /// <param name="mapName">The map's name.</param>
     /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
     /// <param name="from">Where that skip started (<see cref="ResetFrom"/>): null from the file's start.</param>
+    /// <param name="reloadedFrom">For a skip from the file's start, the tick drawn before it (<see cref="ReloadedFrom"/>); null for a first open.</param>
     /// <param name="source">The moment source, or null.</param>
     /// <param name="held">The flags the frame before this one computed, or null with none.</param>
     /// <returns>The events the HUD listens for.</returns>
@@ -193,9 +204,9 @@ public sealed class HudEventFeed
     /// item 5).
     /// </remarks>
     public static IReadOnlyList<HudGameEvent> ResolveFrame(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, int? from, IMomentSource? source, VisionFrame? held) =>
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, int? from, int? reloadedFrom, IMomentSource? source, VisionFrame? held) =>
         reset
-            ? Resolve(timeline, events, mapName, fired => source?.VisionHeardInSkip(fired, from) ?? held?.Vision ?? 0)
+            ? Resolve(timeline, events, mapName, fired => source?.VisionHeardInSkip(fired, from, reloadedFrom) ?? held?.Vision ?? 0)
             : Resolve(timeline, events, mapName, held?.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>

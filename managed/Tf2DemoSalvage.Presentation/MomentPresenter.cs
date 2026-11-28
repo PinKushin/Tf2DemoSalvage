@@ -364,9 +364,11 @@ public sealed class MomentPresenter
             {
                 _hostFrameRead = frameRead;
             }
-        }
 
-        source.FrameStart(frameRead, tick);
+            // A players-only show is no frame, so it announces no `FRAME_START` either: the frame's own start, which the
+            // timeline scopes to the frame's tick, stands for the frame's samples after it (B873 review 12, item 9).
+            source.FrameStart(frameRead, tick);
+        }
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 

@@ -127,11 +127,12 @@ public interface IMomentSource
     /// </summary>
     /// <param name="fired">The event.</param>
     /// <param name="from">The tick a forward skip started from, or null for one from the demo's start.</param>
+    /// <param name="reloadedFrom">For a skip from the demo's start, the tick drawn before the reload; null for a first open.</param>
     /// <returns>
     /// `g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it; null when that render is the one
     /// drawn before the skip (its first loop forward), or for a source with no recording.
     /// </returns>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from) => null;
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom) => null;
 
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -325,11 +326,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     /// <remarks>The cvar as read now: the skip's renders ran with the watcher's console as it stands.</remarks>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from)
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from) is { } heard
+        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from, reloadedFrom) is { } heard
             ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
             : null;
     }

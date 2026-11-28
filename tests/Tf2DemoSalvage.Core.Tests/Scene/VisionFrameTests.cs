@@ -203,19 +203,41 @@ public sealed class VisionFrameTests
     /// review 10, item 3; `cdll_client_int.cpp:2151`). Loops end at 10 and 11; packet 10 registers goggles (receiving 0,
     /// after Pyro), 11 is settled Pyro. A jump drawing 12 read through 11: 11's after record, Pyro — where reading every
     /// record from the first answered 10's receiving 0. An event at 10 is in the first loop, whose render before is the
-    /// loading plaque's (review 11, item 9): null, the caller's held flags. One at 11 found the render of 10, which read from
+    /// loading plaque's (review 11, item 9), which on a first open has no player: 0 (review 12, item 8). One at 11 found the render of 10, which read from
     /// the start: 10's receiving, 0. One at 12 found the render of 11, which read through 10: 11's receiving, Pyro.
     /// </summary>
     /// <param name="eventTick">The event's tick.</param>
     /// <param name="expected">The flags it found.</param>
-    [TestCase(10d, null)]
+    [TestCase(10d, 0)]
     [TestCase(11d, 0)]
     [TestCase(12d, VisionModels.PyroFlag)]
     public void HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop(double eventTick, int? expected)
     {
         LocalVisionHistory history = WithLoopsEndingAt10And11();
 
-        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(history.ReadsThrough(eventTick), null)?.Vision).ShouldBe((VisionModels.PyroFlag, expected));
+        (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(history.ReadsThrough(eventTick), null, null)?.Vision).ShouldBe((VisionModels.PyroFlag, expected));
+    }
+
+    /// <summary>
+    /// **A skip's first loop hears the render before the skip** (B873 review 12, item 8): a reload's loading plaque renders
+    /// twice before going dark (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`), after the last frame's `OnDataChanged`s
+    /// (`cdll_client_int.cpp:2194`), so it computes the tick it left with that tick's AFTER record; a first open's plaque has
+    /// no local player, so 0 (`cdll_util.cpp:95-97`); a forward skip's is the frame drawn before it, the caller's (null).
+    /// Packet 10 registers goggles: receiving 0, after Pyro. An event at 10 is in the first loop.
+    /// </summary>
+    /// <param name="from">A forward skip's position, or null for one from the file's start.</param>
+    /// <param name="reloadedFrom">The tick drawn before a reload; null for a first open.</param>
+    /// <param name="expected">The flags the event found; null for the caller's.</param>
+    [TestCase(null, null, 0)]
+    [TestCase(null, 10, VisionModels.PyroFlag)]
+    [TestCase(5, null, null)]
+    public void HeardInSkip_AnEventInTheFirstLoop_HearsTheRenderBeforeTheSkip(int? from, int? reloadedFrom, int? expected)
+    {
+        LocalVisionHistory history = WithLoopsEndingAt10And11();
+
+        int? heard = history.HeardInSkip(history.ReadsThrough(10), from, reloadedFrom)?.Vision;
+
+        heard.ShouldBe(expected);
     }
 
     /// <summary>
@@ -237,7 +259,7 @@ public sealed class VisionFrameTests
         history.Note(60, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
         // One command a tick from 1: the command at tick t is the t-th.
-        (history.HeardInSkip(100, 50)?.Vision, history.HeardInSkip(100, null)?.Vision, history.HeardInSkip(150, 50)?.Vision)
+        (history.HeardInSkip(100, 50, null)?.Vision, history.HeardInSkip(100, null, null)?.Vision, history.HeardInSkip(150, 50, null)?.Vision)
             .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag));
     }
 
@@ -262,8 +284,9 @@ public sealed class VisionFrameTests
         history.NoteRead(11);
         history.Note(10, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
 
-        (history.HeardInSkip(99, null)?.Vision, history.HeardInSkip(100, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
-            .ShouldBe(((int?)null, (int?)VisionModels.PyroFlag, 10d, 10d));
+        // The first loop of a first open hears the plaque's 0 (review 12, item 8).
+        (history.HeardInSkip(99, null, null)?.Vision, history.HeardInSkip(100, null, null)?.Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
+            .ShouldBe(((int?)0, (int?)VisionModels.PyroFlag, 10d, 10d));
     }
 
     /// <summary>
@@ -285,8 +308,9 @@ public sealed class VisionFrameTests
 
         history.Note(7, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
 
-        (history.HeardInSkip(50, null)?.Vision, history.HeardInSkip(150, null)?.Vision, history.HeardInSkip(220, null)?.Vision, history.SkipReadBefore(7))
-            .ShouldBe(((int?)null, (int?)0, (int?)VisionModels.PyroFlag, 7d));
+        // The first loop of a first open hears the plaque's 0 (review 12, item 8).
+        (history.HeardInSkip(50, null, null)?.Vision, history.HeardInSkip(150, null, null)?.Vision, history.HeardInSkip(220, null, null)?.Vision, history.SkipReadBefore(7))
+            .ShouldBe(((int?)0, (int?)0, (int?)VisionModels.PyroFlag, 7d));
     }
 
     private static LocalVisionHistory WithLoopsEndingAt10And11()

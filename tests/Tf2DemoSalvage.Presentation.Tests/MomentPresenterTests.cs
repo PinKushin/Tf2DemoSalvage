@@ -472,6 +472,28 @@ public sealed class MomentPresenterTests
         source.VisionReads.ShouldBe([double.NegativeInfinity, 10d, 20d]);
     }
 
+    /// <summary>
+    /// **A players-only replay announces no `FRAME_START`** (B873 review 12, item 9): it is no frame the engine renders, so
+    /// the frame shown before it keeps its start for the samples after it. Playing: the frame at 10, a decal replay at 9,
+    /// then the frame at 11 — two announcements, 10's and 11's; the replay announcing its own replaced the frame's start.
+    /// </summary>
+    [Test]
+    public void Show_APlayersOnlyReplayAfterTheFramesShow_AnnouncesNoFrameStart()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        MomentView view = View() with { Playing = true };
+
+        presenter.Show(10, view);
+        presenter.PlayersOnly = true;
+        presenter.Show(9, view);
+        presenter.PlayersOnly = false;
+        presenter.Show(11, view);
+
+        source.FrameTicks.ShouldBe([10d, 11d]);
+    }
+
     /// <remarks>
     /// **A jump after a players-only replay still reads as a jump** (B873 review 11, item 1; `FramePresenter.Seek`'s plain
     /// seek): playing at 100, the replay at 40 and the frame at 50. The frame is behind the last drawn (100), so it reads on
@@ -899,9 +921,13 @@ public sealed class MomentPresenterTests
         /// <summary>Where each skip that asked started (<c>from</c>), in order (B873 review 11, item 5).</summary>
         public List<int?> HeardFrom { get; } = [];
 
-        public int? VisionHeardInSkip(SceneGameEvent fired, int? from)
+        /// <summary>The tick drawn before each reload that asked (<c>reloadedFrom</c>), in order (B873 review 12, item 8).</summary>
+        public List<int?> HeardReloadedFrom { get; } = [];
+
+        public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
         {
             HeardFrom.Add(from);
+            HeardReloadedFrom.Add(reloadedFrom);
 
             return HeardInSkip?.Invoke(fired.Tick);
         }

@@ -183,7 +183,7 @@ public sealed class HudModelLoadsProbe : IProbe
             host.BeginFrame(1920, 1080);
             MomentView view = new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
             presenter.Show(tick, view);
-            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, presenter.Source, presenter.VisionHeld);
+            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, feed.ReloadedFrom, presenter.Source, presenter.VisionHeld);
             hud.Frame(state, heard, reset, messages);
 
             // Each event's flags as production resolved them — the value the HUD was handed (B243).
@@ -195,7 +195,7 @@ public sealed class HudModelLoadsProbe : IProbe
             (bool controlReset, IReadOnlyList<SceneGameEvent> controlCrossed, _) = controlFeed.Advance(timeline, tick);
             control.Show(tick, view);
 
-            foreach (int flags in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, control.Source, control.VisionHeld)
+            foreach (int flags in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, control.VisionHeld)
                          .Select(fired => fired.LocalVisionFlags))
             {
                 controlCounts[flags] = controlCounts.GetValueOrDefault(flags) + 1;

@@ -147,7 +147,7 @@ public sealed partial class FramePresenter
         // Production's one route (`ResolveFrame`; review 11, item 7): a back skip's first batch resets the feed, and its window's
         // events each find the render before their own read loop.
         HudEventsHeard = HudEventFeed.ResolveFrame(
-            timeline, crossed, _window?.MapName() ?? string.Empty, reset, _hudEvents.ResetFrom, _moments.Source, _skipFrameVision.Running ? _skipFrameVision.Held : _moments.VisionDrawn);
+            timeline, crossed, _window?.MapName() ?? string.Empty, reset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _skipFrameVision.Running ? _skipFrameVision.Held : _moments.VisionDrawn);
 
         hud.Frame(
 
@@ -258,7 +258,7 @@ public sealed partial class FramePresenter
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
             // The moment was shown first this frame, so the events find the frame before's flags; a reset window, each its own
             // read loop's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; review 10, item 3).
-            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _hudEvents.ResetFrom, _moments.Source, _moments.VisionHeld);
+            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _moments.VisionHeld);
             HudEventsHeard = hudEvents;
         }
 

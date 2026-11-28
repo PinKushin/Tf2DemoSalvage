@@ -185,6 +185,26 @@ public sealed class HudEventFeedTests
         }
     }
 
+    /// <summary>
+    /// **A reload names the tick it left; nothing else does** (B873 review 12, item 8): the loading plaque renders that tick
+    /// before going dark. The first frame (a first open's plaque has no player), a far jump forward (no reload) and a step
+    /// name none.
+    /// </summary>
+    [Test]
+    public void Advance_EachKindOfFrame_NamesTheTickAReloadLeft()
+    {
+        HudEventFeed feed = new();
+        List<int?> left = [];
+
+        foreach (int tick in new[] { 100, 150, 2000, 1000 })
+        {
+            feed.Advance(Events, Interval, tick);
+            left.Add(feed.ReloadedFrom);
+        }
+
+        left.ShouldBe([null, null, null, 2000]);
+    }
+
     private static SceneGameEvent Event(int tick, int id) =>
         new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
