@@ -79,3 +79,9 @@ releases are immediate). **A reload renders twice before going dark**: `StartPla
 (engine.dll `0x1800e9ba0`, build `0x6AC41507`) runs `SCR_UpdateScreen` (`0x1800e9d40`) with the old player, so a
 rewind's first skip loop hears the pre-rewind flags, not 0. A probe built without `models:` has no vision flags at all
 — give a flag count a control that must be non-zero.
+
+**Review 12 (2026-11-28):** the grid's origin is where the reading began — any non-skipping `ReadPacket` call resets the
+counter, so a playing frame or forward landing counts from its `lastRead`, only a reload from the file's start
+(`SkipReadBefore(tick, from)`). A host frame reads up to ⌊0.1 / interval⌋ + 1 loops (`Host_FilterTime` cap plus the
+remainder), so a frame start lives until the NEXT start is more than `HostFrameCommands` (693 at 0.015 s) back. A reload's
+first loop hears the AFTER record of the tick it left (the plaque renders after that frame's `:2194`); a first open's 0.

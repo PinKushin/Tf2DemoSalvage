@@ -48590,7 +48590,8 @@ unless marked.** Fable, Gemini, Sonnet, GLM and the lead. Not ready; the items d
    (B243). *Measured* on `z1800.dem` (gcor; run 2026-11-28 under the lock): 14,386 frames, 1,744 HUD frames at stride
    33, every one with a local player and none with a class (SourceTV), 796-model preload, 0 paths asked; its controls
    pass (unlisted path missing, both lists agree). **The probe prints no vision flags**, so the brief's control (an event
-   that must resolve non-zero) was not taken, and `hud` was not run. Open.
+   that must resolve non-zero) was not taken, and `hud` was not run. Open. *Superseded by item 9 below* (`00e4bb0e8`: the
+   flags counted beside a control; `hud` run once, with no demo) — review 12, item 14.
 8. **Records (item 11)**: `ReadPacket` is `0x1800741e0` (`LocalVisionHistory`, `VisionFrameTests`, `DemoSkip`,
    `TfWeaponModels`' remark, review 10 item 2 above; older entries that name `0x180072ee0` describe earlier builds and
    were left). **`CNetChan::ProcessPlayback` is `0x1801d2870`** — *disassembly*: a 196-byte loop on the demo player's
@@ -48636,6 +48637,45 @@ unless marked.** Fable, Gemini, Sonnet, GLM and the lead. Not ready; the items d
 *Measured* (2026-11-28, at `e9530e044`): Core 3705, Scene 5477, Presentation 2375, Content 2155, Rendering 1813, gcor
 Corpus 250. At `47a3f2de6`: Core 3709 (+4), Scene 5477, Presentation 2375, Content 2155, Rendering 1813, gcor Corpus
 250 (155 run, 95 skipped). At `9afc2c6b2`: Core 3710, Scene 5477, Presentation 2375. Builds 0 warnings.
+
+**Review 12 (2026-11-28, `fix/b873-r12` from `c30725dd6`; `fix/b873-r11b` was checked out in another worktree), *read*
+unless marked.** Fable, Gemini, Sonnet, GLM and the lead: not ready. Done, each sabotaged (exact inverse edit, the right
+test red, restored):
+
+1. **`FrameStart` counts its loop from where it read** (item 1, `523dcfee1`): any non-skipping `ReadPacket` call resets
+   the counter (`0x1800741e0`), so `SkipReadBefore(tick, from)` takes the frame's `lastRead` as the grid's origin —
+   negative infinity (a reload) is the file's start. A playing frame across a file-grid boundary, a boundary inside the
+   frame's tick and a forward landing two loops from its position are tested.
+2. **A frame start lives until the NEXT is out of reach, and the reach is a host frame's** (items 2-3, `192f08bf0`):
+   `_Host_RunFrame` (FUN_1801a4570) runs one client tick per whole tick of (frame time capped at 0.1 s by `Host_FilterTime`,
+   FUN_18019ffe0) plus a remainder under one tick: at most ⌊0.1 / interval⌋ + 1 loops, seven at 0.015 s, so
+   `LocalVisionHistory.HostFrameCommands` is 693 commands (interval from `svc_ServerInfo`). The "last loop" ponytail is
+   deleted; `DemoSkip`'s 0.1 s reads the same constant.
+3. **Item 11** (`bccec756b`): `ComputingFrameStartVariant` deleted; `RecordingWeaponFacts` tells a variant's hook by its
+   caller (a stack walk, test-only). The variant's state swap restores in `finally`. Without any filter ten tests read a
+   variant's hook as the frame's (the variant recomputes where the frame reads `m_CachedResults`).
+4. **Item 13** (`cf89d0157`): `SceneGameEvent.Read` is required; `HeardInSkip` takes the ordinal alone. Client-made
+   events say 0.
+5. **Item 14 records** (`4993c09ab`, this commit): earlier-build addresses (`0x180072ee0`, `0x1800e8b40`) marked beside
+   this build's; `docs/WIRE-COVERAGE.md` restored to its state before `e9530e044`; review 11's item 7 marked superseded.
+   *Not taken*, with reasons: `SkipWalk._cursor` is not a copy of `_read` — it holds a forward skip's position when no
+   command sits at that tick, and deriving it moves the reload boundary; copying only the local player's and the killer's
+   provider lists per start cannot work, because the killer a later frame's freeze cam reads is unknown when the start is
+   noted.
+6. **Items 8-9** (`e4546818b`): a reload's first loop hears the AFTER record of the tick drawn before it (the plaque's two
+   renders run after that frame's `:2194`), a first open's 0 (`cdll_util.cpp:95-97`), a forward skip's the caller's;
+   `HudEventFeed.ReloadedFrom` carries the tick, so a `RewindsAtOnce` pre-roll no longer moves what the first loop hears.
+   A players-only show announces no `FrameStart`.
+
+**NOT done (D261, open on this branch):** item 4 (`OnDataChanged` grouped per read loop while skipping and per host frame
+while playing, and the `NoteRead`/`EndFrame` order); item 5 (a weapon update carries the frame's flags); item 6 (the
+opt-in cache refill, which builds on 4); item 7 (the rewind pre-roll's landing on its own count); item 10 (records keyed
+by command where a boundary splits a tick); item 12 (the instrument at production cadence with a control after the
+first render; `hud` on a demo); item 15 (sparse fixtures). Context ran out.
+
+*Measured* at `e4546818b`: Core 3719 (3679 passed, 40 skipped), Scene 5477, Presentation 2377, Content 2155 (29
+skipped), Rendering 1813 (58 skipped), gcor Corpus 250 (155 run, 95 skipped); build 0 warnings. The corpus run's
+`docs/WIRE-COVERAGE.md` rewrite is not committed.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
