@@ -4367,6 +4367,7 @@ public sealed class DemoTimeline
                     // rather than like a defect.
                     case ServerInfoMessage server when server.IntervalPerTick > 0f:
                         interval = server.IntervalPerTick;
+                        weaponModels.Vision.IntervalPerTick = interval;
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
                         // a map — `cp_badlands` in 2017 is not `cp_badlands` in 2026 — and the CRC

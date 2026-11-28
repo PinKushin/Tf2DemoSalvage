@@ -1184,6 +1184,63 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A frame start stays reachable until the NEXT one is out of a host frame's reach** (B873 review 12, items 2-3): an
+    /// item registers Pyrovision for the recorder at packet 1, takes it away (parity 2, no owner) at packet 705, and the
+    /// recorder turns spectator at 707. A frame that had read through packet 700 and draws 707 read 705 and 707 in one
+    /// computation (`cdll_client_int.cpp:2151`, `:2194`): 707's state over the providers before 705 — Pyrovision. Keyed on
+    /// the start's own command (1, further back than a host frame's 693), the start was pruned and the frame drew 0. The
+    /// control: a frame that had read through 705 draws 0. **And a host frame reads up to seven loops** (`Host_FilterTime`'s 0.1 s at 0.015 s a
+    /// tick, `_Host_RunFrame`'s remainder): the item taken away at 5 and the recorder spectator at 300, a frame that had
+    /// read through 20 and draws 3000 read 298 packets at once — Pyrovision; a 99-command window pruned the start before
+    /// 5 and drew 0.
+    /// </summary>
+    /// <param name="offFrame">The packet whose update takes the provision away.</param>
+    /// <param name="spectatorFrame">The packet that makes the recorder a spectator, the one drawn.</param>
+    /// <param name="frameRead">The tick the frame drawing it had read through.</param>
+    /// <param name="vision">The vision flags drawn.</param>
+    [TestCase(705, 707, 7000d, VisionModels.PyroFlag)]
+    [TestCase(705, 707, 7050d, 0)]
+    [TestCase(5, 300, 20d, VisionModels.PyroFlag)]
+    public void Build_AFrameStartFarBehindTheNextOne_IsKeptWhileTheNextIsInReach(int offFrame, int spectatorFrame, double frameRead, int vision)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2 },
+                        _ when frame == spectatorFrame => new Dictionary<string, int> { ["m_iTeamNum"] = 1 },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, VisionItem, 1, frame => frame switch
+                        {
+                            1 => new ExtraItemFrame(recorder, 1),
+                            _ when frame == offFrame => new ExtraItemFrame(null, 2),
+                            _ => null,
+                        }),
+                    ],
+                },
+                Frames(spectatorFrame + 3)),
+            models: facts);
+
+        LocalVisionFlags drawn = timeline.LocalVision.At(spectatorFrame * 10d, frameRead);
+
+        (drawn.Vision, drawn.Spectator).ShouldBe((vision, true));
+    }
+
+    /// <summary>
     /// **A `provide_on_active` weapon reapplies on the client's own state change, whatever its parity** (review 6, item 9):
     /// `C_TFPlayer::OnDataChanged` runs `UpdateClientData()` when `m_hActiveWeapon` changes (`c_tf_player.cpp:4842-4866`),
     /// which gives each of `m_hMyWeapons` its client state and calls `OnActiveStateChanged` on a change

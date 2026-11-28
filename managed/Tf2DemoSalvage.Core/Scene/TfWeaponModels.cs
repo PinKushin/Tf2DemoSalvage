@@ -536,15 +536,26 @@ internal sealed class TfWeaponModels
     /// **One frame reading N packets** (`cdll_client_int.cpp:2151`, `:2194`): every packet's `PostDataUpdate`, then
     /// `UpdateLocalPlayerVisionFlags` once, then the `OnDataChanged`s of the whole frame — `ProcessOnDataChangedEvents` runs
     /// once per render. So the frame's flags are the LAST packet's state with the provider lists and `m_CachedResults` as
-    /// they stood before the frame's first `OnDataChanged`. A frame reads at most one skip loop's 99 commands
-    /// (`CDemoPlayer::ReadPacket`, engine.dll `0x1800741e0`); a start further back is dropped. *ponytail*: a playing frame
-    /// that reads more than 99 commands at once (a hitch) answers as if it started within the last loop.
+    /// they stood before the frame's first `OnDataChanged`. **A host frame reads at most its loops' commands**
+    /// (<see cref="LocalVisionHistory.HostFrameCommands"/>: 99 a loop, `CDemoPlayer::ReadPacket`, engine.dll `0x1800741e0`,
+    /// and at most ⌊0.1 / interval⌋ + 1 loops, `Host_FilterTime`; B873 review 12, item 3). **A start is reachable until the
+    /// next one is out of reach** (review 12, item 2): a frame whose first packet comes after start i and at or before start
+    /// i+1 computes over start i, so start i goes only once start i+1 lies further back than a host frame reads.
     /// </remarks>
     public IReadOnlyList<(int Registered, LocalVisionFlags Flags)> VisionUnderFrameStarts(in WeaponContext context)
     {
         int registered = Vision.Registered;
         int read = Vision.Reads;
-        _frameStarts.RemoveAll(start => start.Registered < registered && read - start.Read > LocalVisionHistory.SkipBatchCommands);
+        int window = Vision.HostFrameCommands;
+
+        for (int next = _frameStarts.Count - 1; next > 0; next--)
+        {
+            if (read - _frameStarts[next].Read > window)
+            {
+                _frameStarts.RemoveRange(0, next);
+                break;
+            }
+        }
 
         EntityState? local = LocalPlayer(context);
 

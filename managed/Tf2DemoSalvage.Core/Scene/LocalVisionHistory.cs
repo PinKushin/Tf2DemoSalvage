@@ -70,6 +70,29 @@ public sealed class LocalVisionHistory
     /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
     public const int SkipBatchCommands = 99;
 
+    /// <summary>The most demo seconds a host frame carries: `Host_FilterTime` (engine.dll FUN_18019ffe0) caps it at 0.1 s.</summary>
+    public const double LongestFrameSeconds = 0.1;
+
+    /// <summary>The most read loops one host frame can run (B873 review 12, item 3).</summary>
+    /// <param name="intervalPerTick">Seconds per tick; zero before the recording says.</param>
+    /// <returns>At least one.</returns>
+    /// <remarks>
+    /// `_Host_RunFrame` (FUN_1801a4570) adds the frame's time, capped by `Host_FilterTime`, to its remainder of less than one
+    /// tick and runs one client tick — one read loop while skipping, one batch of packets while playing — per whole tick in
+    /// the sum: at most ⌊0.1 / interval⌋ + 1, seven at TF2's 0.015 s.
+    /// </remarks>
+    public static int MostLoopsPerHostFrame(float intervalPerTick) =>
+        intervalPerTick > 0f ? (int)(LongestFrameSeconds / intervalPerTick) + 1 : 1;
+
+    /// <summary>The recording's tick interval, which bounds how many loops one host frame reads; set at `svc_ServerInfo`.</summary>
+    internal float IntervalPerTick { get; set; }
+
+    /// <summary>
+    /// How many commands one host frame can read, all its loops together: the furthest back a frame computing now can have
+    /// started (B873 review 12, item 3).
+    /// </summary>
+    public int HostFrameCommands => MostLoopsPerHostFrame(IntervalPerTick) * SkipBatchCommands;
+
     /// <summary>One `ReadPacket` a skip makes: a `Packet` or `Signon` command, in file order.</summary>
     /// <param name="tick">The command's tick.</param>
     /// <remarks>
