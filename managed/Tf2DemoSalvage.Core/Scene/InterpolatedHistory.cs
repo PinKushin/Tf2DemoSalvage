@@ -2176,6 +2176,25 @@ public sealed class InterpolatedHistory
         return available + 1 < _received.Count ? _received[available + 1] : null;
     }
 
+    /// <summary>The arrival of the first latch received from one tick through another, or null (B891 review 14).</summary>
+    /// <param name="from">The first tick that counts.</param>
+    /// <param name="arrivedBy">The last.</param>
+    /// <returns>Its arrival; a <see cref="Reset"/>'s entries are not a latch.</returns>
+    internal int? LatchArrivedBetween(int from, int arrivedBy)
+    {
+        int last = LastReceivedAtOrBefore(arrivedBy);
+
+        for (int index = LastReceivedAtOrBefore(from - 1) + 1; index <= last; index++)
+        {
+            if (!IsResetEntry(index))
+            {
+                return _received[index];
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The newest entry the client would have received by a tick, or −1 when none had.</summary>
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>Its index, and everything above it is an entry from the future.</returns>

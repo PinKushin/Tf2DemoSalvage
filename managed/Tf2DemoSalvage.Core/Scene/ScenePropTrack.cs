@@ -1464,9 +1464,11 @@ public sealed class ScenePropTrack
         // The cycle's membership, which the kept targets read, may change here (review 13).
         _frameTargets = null;
 
+        // **At the tick `_facts.Set` keeps** (B548; B891 review 14): a regressing arrival is clamped to the last stamp, so the
+        // flips stay ascending and agree with `FactsAt`, which `Excluded` reads.
         if (_facts.Count > 0 && _facts.Values[_facts.Count - 1].ClientSideAnimated != ClientSideAnimated)
         {
-            _clientSideFlips.Add(tick);
+            _clientSideFlips.Add(Math.Max(tick, _facts.Ticks[_facts.Count - 1]));
         }
 
         _facts.Set(tick, Current());
@@ -1478,6 +1480,9 @@ public sealed class ScenePropTrack
     /// <c>c_baseanimating.cpp:4689-4697</c>, <c>:6326</c>, <c>:6362</c>).
     /// </summary>
     private readonly List<int> _clientSideFlips = [];
+
+    /// <summary>The flips as recorded, for a test that a regressing arrival is clamped (B891 review 14).</summary>
+    internal IReadOnlyList<int> ClientSideFlips => _clientSideFlips;
 
     /// <summary>The latest update at or before a frame that changed `m_bClientSideAnimation`, or null.</summary>
     /// <param name="frame">The frame.</param>
@@ -1498,6 +1503,47 @@ public sealed class ScenePropTrack
 
             return found;
         }
+    }
+
+    /// <summary>The arrivals of the updates that called <see cref="OnNewModel"/>, in call order (B891 review 14).</summary>
+    private readonly List<int> _modelsSet = [];
+
+    /// <summary>
+    /// The first frame from a flip through <paramref name="frame"/> whose `Interpolate` reached the cycle the flip armed, or
+    /// null while the entity stayed off the interpolation list (B891 review 14, Fable).
+    /// </summary>
+    /// <param name="flip">The flip's arrival.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="schedule">The delay schedule.</param>
+    /// <returns>The flip itself when the entity was listed then; else the first list-adding arrival after it.</returns>
+    /// <remarks>
+    /// **A flip arms but does not list**: `AddVar` sets only `m_bNeedsToInterpolate` (<c>c_baseentity.cpp:6404</c>), and
+    /// `ProcessInterpolatedList` interpolates listed entities only (<c>:3129-3134</c>), whose `Interp_Interpolate` reads
+    /// every armed variable (<c>:875-890</c>). So the cycle is interpolated at the flip's frame when another variable kept
+    /// the entity listed then — as `Interp_Interpolate` leaves the list only when every armed variable settled, an entity is
+    /// listed exactly while one is — and otherwise from the first arrival that adds it: a latch in either history
+    /// (`OnLatchInterpolatedVariables` ends with `AddToInterpolationList`, <c>:2834-2836</c>, whatever `NoteChanged`
+    /// returned; a `Reset()`'s entries are no latch) or a model set (`OnNewModel`, <c>c_baseanimating.cpp:1157-1158</c>).
+    /// The flip's own update latches first (<c>c_baseanimating.cpp:4686</c>), so a latch on it lists the cycle at once.
+    /// `cl_interp_all` (<c>c_baseentity.cpp:61-77</c>) is 0 by default and not modelled.
+    /// </remarks>
+    private int? ListedFrom(int flip, int frame, InterpolationSchedule schedule)
+    {
+        int? latched = Earlier(_simulation.LatchArrivedBetween(flip, frame), _animation.LatchArrivedBetween(flip, frame));
+
+        if (latched == flip ||
+            Listed(_simulation, flip, schedule, OriginVariable) ||
+            Listed(_simulation, flip, schedule, AnglesVariable) ||
+            Listed(_poseParameters, flip, schedule, WholeVariable))
+        {
+            return flip;
+        }
+
+        int set = _modelsSet.FindIndex(at => at >= flip);
+
+        return Earlier(latched, set >= 0 && _modelsSet[set] <= frame ? _modelsSet[set] : null);
+
+        static int? Earlier(int? left, int? right) => left is { } at && (right is not { } other || at <= other) ? left : right;
     }
 
     /// <summary>How many stamps arrived with a tick before the last one (B548) — surfaced by <c>model-changes</c>.</summary>
@@ -2844,9 +2890,24 @@ public sealed class ScenePropTrack
 
         int now = (int)Math.Floor(tick);
 
-        if (ArmedAt(history, now, variable, cycleOf) is not { } changed)
+        if (ArmedAt(history, now, variable, schedule, cycleOf) is not { } changed)
         {
             return target;
+        }
+
+        // **A client-side cycle is never held** (B891 review 14, Gemini): `Interp_Interpolate` never reaches an
+        // `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`; `c_baseanimating.cpp:892-896`), so
+        // it neither settles nor holds; only its latches prune it (below, through `Listed`).
+        bool excluded = Excluded(now, cycleOf);
+
+        // **A cycle a flip armed off the list holds its networked value** (B891 review 14, Fable): nothing interpolated it
+        // since the flip (<see cref="ListedFrom"/>), so it shows what the last update wrote — the latest change's value.
+        if (!excluded && changed == Unlisted)
+        {
+            int? networked = history.LatestChangeTime(now, variable.First, variable.Count);
+            held = networked is not null;
+
+            return networked ?? target;
         }
 
         // **Held when no latch has re-armed it since it settled, on or before the frame that read the rise** — that frame
@@ -2857,7 +2918,7 @@ public sealed class ScenePropTrack
         // changetime, a fraction of zero, so no later latch that left it alone can bend a spline through it (review 3).
         // A latch read on the rise's own frame counts too (B860 review 12, Fable): that frame still runs under the old delay,
         // and if its target passed the latch it settled there.
-        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable, cycleOf) is not null &&
+        if (!excluded && changed <= rise && SettleFrame(history, changed, rise, schedule, variable, cycleOf) is not null &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
             held = true;
@@ -3045,15 +3106,17 @@ public sealed class ScenePropTrack
             // the later of the two rather than stepping back over every frame of a long rest. A client-side cycle is listed
             // on no frame since its last flip (B891 review 13), which need not be an arrival: the walk jumps to the frame
             // before it, the last that may have been listed.
+            // A flip back that listed nothing yet is the same (review 14): nothing interpolated it since the flip.
             int? settled = null;
+            int? armed = Excluded(frame, cycleOf) ? Unlisted : ArmedAt(history, frame, variable, schedule, cycleOf);
 
-            if (Excluded(frame, cycleOf))
+            if (armed == Unlisted)
             {
                 settled = cycleOf!.ClientSideFlipAtOrBefore(frame) - 1;
             }
-            else if (ArmedAt(history, frame, variable, cycleOf) is { } armed)
+            else if (armed is { } latched)
             {
-                settled = SettleFrame(history, armed, frame - 1, schedule, variable, cycleOf);
+                settled = SettleFrame(history, latched, frame - 1, schedule, variable, cycleOf);
             }
 
             frame = Math.Max(arrived, settled ?? arrived);
@@ -3075,8 +3138,8 @@ public sealed class ScenePropTrack
         InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable,
         ScenePropTrack? cycleOf = null)
     {
-        return !Excluded(frame, cycleOf) && ArmedAt(history, frame, variable, cycleOf) is { } armed &&
-            SettleFrame(history, armed, frame - 1, schedule, variable, cycleOf) is null;
+        return !Excluded(frame, cycleOf) && ArmedAt(history, frame, variable, schedule, cycleOf) is { } armed &&
+            armed != Unlisted && SettleFrame(history, armed, frame - 1, schedule, variable, cycleOf) is null;
     }
 
     /// <summary>
@@ -3092,14 +3155,29 @@ public sealed class ScenePropTrack
     /// parameters and controllers are already there with the same type and are not re-added. It runs after the update's
     /// latch (`BaseClass::PostDataUpdate`, <c>c_baseanimating.cpp:4686</c>), so the flip is the later of the two.
     /// </remarks>
-    private static int? ArmedAt(InterpolatedHistory history, int frame, HistoryVariable variable, ScenePropTrack? cycleOf)
+    /// <remarks>
+    /// **And a flip lists nothing** (B891 review 14, Fable): the flip's arming counts from the frame
+    /// <see cref="ListedFrom"/> names, and until then the answer is <see cref="Unlisted"/>. A client-side frame answers its
+    /// latch, which its callers do not interpolate (<see cref="Excluded"/>).
+    /// </remarks>
+    private static int? ArmedAt(
+        InterpolatedHistory history, int frame, HistoryVariable variable, InterpolationSchedule schedule, ScenePropTrack? cycleOf)
     {
         int? changed = history.LatestChange(frame, variable.First, variable.Count);
 
-        return cycleOf?.ClientSideFlipAtOrBefore(frame) is { } flip && (changed is not { } latched || flip >= latched)
-            ? flip
-            : changed;
+        if (cycleOf?.ClientSideFlipAtOrBefore(frame) is not { } flip || changed >= flip || Excluded(frame, cycleOf))
+        {
+            return changed;
+        }
+
+        return cycleOf.ListedFrom(flip, frame, schedule) ?? Unlisted;
     }
+
+    /// <summary>
+    /// <see cref="ArmedAt"/>'s answer for a cycle a flip armed while the entity stayed off the interpolation list through
+    /// the frame: no frame since the flip interpolated or pruned it, and it holds its networked value (B891 review 14).
+    /// </summary>
+    private const int Unlisted = int.MaxValue;
 
     /// <summary>
     /// Whether a frame never interpolates the variable because it is a client-side-animated cycle: `AddVar` puts it past
@@ -4188,6 +4266,10 @@ public sealed class ScenePropTrack
         ArgumentNullException.ThrowIfNull(looping);
 
         Describe(looping, staticPropModel, sequenceLoops);
+
+        // `OnNewModel` ends with `if ( ShouldInterpolate() ) AddToInterpolationList()` (`c_baseanimating.cpp:1157-1158`),
+        // which lists a cycle a flip armed (B891 review 14, <see cref="ListedFrom"/>).
+        _modelsSet.Add(at);
 
         IReadOnlyList<float> arrived = _keyframes.Count > 0 ? _keyframes[^1].Pose.PoseParameters : [];
 

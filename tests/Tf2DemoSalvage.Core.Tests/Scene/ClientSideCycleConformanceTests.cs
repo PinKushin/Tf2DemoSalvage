@@ -41,23 +41,26 @@ public sealed class ClientSideCycleConformanceTests
     private static InterpolationSchedule ScheduleAt(ScenePropTrack track, double tick) =>
         track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
 
-    /// <summary>One update: the flag as given, stamped, the simulation time held at 0 so only the cycle's history moves.</summary>
-    private static void Update(ScenePropTrack track, int tick, float cycle, int animationTime, bool clientSide)
+    /// <summary>One update: the flag as given, stamped; only a changed time latches its history.</summary>
+    private static void Update(
+        ScenePropTrack track, int tick, float cycle, int animationTime, bool clientSide, int simulationTime = 0)
     {
-        track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: 0, animationAppliedAt: animationTime);
+        track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: simulationTime, animationAppliedAt: animationTime);
         track.ClientSideAnimated = clientSide;
         track.Stamp(tick);
     }
 
     /// <summary>
-    /// **A client-side flip back re-arms the cycle** (Fable F1): delay 8, rising to 20 at 30; the cycle 0.20 at
-    /// animation time 10 and 0.50 at 20, server-side; client-side at 31 and server-side again at 33, the animation time
-    /// unchanged (no latch). Frame 28 aimed at 20, the head, and settled the cycle before the rise. The flip at 33 re-adds
-    /// it armed, so frame 33 interpolates at 33 − 20 = 13, between 10 and 20 (no third entry: linear): 0.20 + 0.3 × 0.30 =
-    /// 0.29, still listed. The control, no flip, holds 0.50 and is settled.
+    /// **A client-side flip back arms the cycle, and a latch lists it** (Fable F1, review 14): delay 8, rising to 20 at
+    /// 30; the cycle 0.20 at animation time 10 and 0.50 at 20, server-side; client-side at 31 and server-side again at 33.
+    /// Frame 28 aimed at 20, the head, and settled the cycle before the rise. `AddVar` re-adds it armed at 33
+    /// (`c_baseentity.cpp:6404`) but lists nothing; the update at 33 carries a new simulation time, whose latch ends
+    /// with `AddToInterpolationList` (`:2834-2836`) whatever its origin did. So frame 33 interpolates at 33 − 20 = 13,
+    /// between 10 and 20 (no third entry: linear): 0.20 + 0.3 × 0.30 = 0.29, still listed. The control, no flip, holds
+    /// 0.50 and is settled.
     /// </summary>
     [Test]
-    public void At_AClientSideFlipBackAfterARise_ReArmsTheCycle()
+    public void At_AClientSideFlipBackWithALatchAfterARise_ListsTheCycle()
     {
         ScenePropTrack flipped = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(30) };
         ScenePropTrack control = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(30) };
@@ -67,46 +70,125 @@ public sealed class ClientSideCycleConformanceTests
             Update(track, 0, 0.20f, 10, clientSide: false);
             Update(track, 20, 0.50f, 20, clientSide: false);
             Update(track, 31, 0.50f, 20, clientSide: track == flipped);
-            Update(track, 33, 0.50f, 20, clientSide: false);
+            Update(track, 33, 0.50f, 20, clientSide: false, simulationTime: 33);
         }
 
         InterpolationSchedule schedule = ScheduleAt(flipped, 33);
         schedule.TicksAt(33).ShouldBe(20, "the fixture's delay");
 
         flipped.At(33, schedule, null)!.Value.Cycle.ShouldBe(0.29f, 1e-5f);
-        flipped.Motion(33, blend: true, schedule, null).Changing.ShouldBeTrue("re-armed and short of the head");
+        flipped.Motion(33, blend: true, schedule, null).Changing.ShouldBeTrue("listed and short of the head");
         control.At(33, ScheduleAt(control, 33), null)!.Value.Cycle.ShouldBe(0.50f, "the control: held since frame 28");
+    }
+
+    /// <summary>
+    /// **A flip back with no latch lists nothing** (Fable, review 14): the previous fixture with no latch at 33 (neither
+    /// time changes) and the entity off the list since frame 28 (every variable settled). The armed cycle waits for a
+    /// latch (`ProcessInterpolatedList` interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so it shows the
+    /// networked 0.50 and the entity stays off the list; a latch at 34 (animation time 21, the cycle unchanged) lists it,
+    /// and frame 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
+    /// </summary>
+    [Test]
+    public void At_AClientSideFlipBackWithNoLatchAfterARise_HoldsTheNetworkedCycle()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(30) };
+
+        Update(track, 0, 0.20f, 10, clientSide: false);
+        Update(track, 20, 0.50f, 20, clientSide: false);
+        Update(track, 31, 0.50f, 20, clientSide: true);
+        Update(track, 33, 0.50f, 20, clientSide: false);
+
+        InterpolationSchedule schedule = ScheduleAt(track, 33);
+
+        track.At(33, schedule, null)!.Value.Cycle.ShouldBe(0.50f, "armed, but off the list");
+        track.Motion(33, blend: true, schedule, null).Changing.ShouldBeFalse("off the list");
+
+        Update(track, 34, 0.50f, 21, clientSide: false);
+
+        track.At(34, ScheduleAt(track, 34), null)!.Value.Cycle.ShouldBe(0.32f, 1e-5f);
     }
 
     /// <summary>
     /// **A client-side cycle is pruned by its latches only** (the cavecrew reviewer): delay 8 rising to 34 at 50; the cycle
     /// t/100 at every tick 0-30 (animation time t), server-side, then client-side from the update at 30 (which latches
-    /// 0.30), no update 31-50, server-side again at 51 with no latch. Frame 29 pruned at 29 − 8 − 3.33 = 17.67, keeping 17,
-    /// 16, 15 and newer; the latch at 30 at 18.67, keeping 18, 17, 16 and newer; frames 30-50 never interpolate it, so
-    /// nothing else prunes. The flip at 51 re-arms it, past the rise; frame 51 aims at 51 − 34 = 17, inside the list
-    /// (16 … 30): 0.17, listed. Counting the client-side frames as listed made frame 38 (target 30) the furthest pruning
-    /// frame, cut 26.67, keeping 26, 25, 24: 0.24.
+    /// 0.30), no update 31-50, server-side again at 51 with a latch that leaves the cycle alone (animation time 31), which
+    /// lists the armed cycle (review 14). Frame 29 pruned at 29 − 8 − 3.33 = 17.67, keeping 17, 16, 15 and newer; the
+    /// latch at 30 at 18.67, keeping 18, 17, 16 and newer; frames 30-50 never interpolate it, so nothing else prunes.
+    /// Frame 51 aims at 51 − 34 = 17, inside the list (16 … 31): 0.17, listed. Counting the client-side frames as listed
+    /// made frame 38 (target 30) the furthest pruning frame, cut 26.67, keeping 26, 25, 24: 0.24. With no latch at 51 the
+    /// entity stays off the list and the cycle shows the networked 0.30.
     /// </summary>
     [Test]
     public void At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly()
     {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        ScenePropTrack latched = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+        ScenePropTrack unlatched = new(entityIndex: 3, "models/props_gameplay/door.mdl")
         {
             Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
         };
 
-        for (int tick = 0; tick <= 30; tick++)
+        foreach (ScenePropTrack track in (ScenePropTrack[])[latched, unlatched])
         {
-            Update(track, tick, tick / 100f, tick, clientSide: tick >= 30);
+            for (int tick = 0; tick <= 30; tick++)
+            {
+                Update(track, tick, tick / 100f, tick, clientSide: tick >= 30);
+            }
+
+            Update(track, 51, 0.30f, track == latched ? 31 : 30, clientSide: false);
         }
 
-        Update(track, 51, 0.30f, 30, clientSide: false);
-
-        InterpolationSchedule schedule = ScheduleAt(track, 51);
+        InterpolationSchedule schedule = ScheduleAt(latched, 51);
         schedule.TicksAt(51).ShouldBe(34, "the fixture's delay");
 
-        track.At(51, schedule, null)!.Value.Cycle.ShouldBe(0.17f, 1e-5f);
-        track.Motion(51, blend: true, schedule, null).Changing.ShouldBeTrue();
+        latched.At(51, schedule, null)!.Value.Cycle.ShouldBe(0.17f, 1e-5f);
+        latched.Motion(51, blend: true, schedule, null).Changing.ShouldBeTrue();
+        unlatched.At(51, ScheduleAt(unlatched, 51), null)!.Value.Cycle.ShouldBe(0.30f, "armed, off the list");
+        unlatched.Motion(51, blend: true, ScheduleAt(unlatched, 51), null).Changing.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **A client-side cycle is never held** (Gemini, review 14): delay 8 rising to 20 at 20; client-side throughout; the
+    /// cycle 0.05 at animation time 0 and 0.10 at 10. Frame 18 aimed at the head, 10, but never interpolated the cycle
+    /// (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`; `c_baseentity.cpp:875-890`), so nothing settled it and
+    /// nothing holds it at 10. At 25 the target is 5, and only the latches pruned (the one at 10 cut at 2 − 3.33): `At`
+    /// draws a client-side cycle at the older entry its target brackets (B276), 0, so 0.05. Held, it read 0.10.
+    /// </summary>
+    [Test]
+    public void At_AClientSideCycleAfterARise_IsNotHeld()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(20) };
+
+        Update(track, 0, 0.05f, 0, clientSide: true);
+        Update(track, 10, 0.10f, 10, clientSide: true);
+
+        InterpolationSchedule schedule = ScheduleAt(track, 25);
+        schedule.TicksAt(25).ShouldBe(20, "the fixture's delay");
+
+        track.At(25, schedule, null)!.Value.Cycle.ShouldBe(0.05f);
+    }
+
+    /// <summary>
+    /// **A flip at a regressing arrival is recorded where `_facts` keeps it** (B548; Gemini, Sonnet, the cavecrew reviewer,
+    /// review 14): server-side at 10, client-side at 40, server-side again in an update received 35, which `_facts.Set`
+    /// clamps to 40 (and, reverting, removes the stamp at 40), then client-side at 45. Both flips of the pair are at 40,
+    /// where `FactsAt` has them; recorded at 35, the list read 40, 35, 45 — not ascending, which the binary search in
+    /// `ClientSideFlipAtOrBefore` needs — and named frames 35-39 as after a flip `FactsAt` never saw.
+    /// </summary>
+    [Test]
+    public void Stamp_AFlipAtARegressingArrival_IsRecordedAtTheClampedTick()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(1) };
+
+        Update(track, 10, 0.10f, 10, clientSide: false);
+        Update(track, 40, 0.40f, 40, clientSide: true);
+        Update(track, 35, 0.40f, 40, clientSide: false);
+        Update(track, 45, 0.40f, 41, clientSide: true);
+
+        track.FactsAt(44).ClientSideAnimated.ShouldBeFalse("the clamped flip back");
+        track.ClientSideFlips.ShouldBe([40, 40, 45]);
     }
 
     /// <summary>
