@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -72,6 +73,31 @@ public static class ModelFramesFixture
         return OneTriangle(path) with
         {
             Skinned = model with { Models = [AnimatedStudioBytes.OneSecondLoop(animations: 3)], Groups = flagged },
+        };
+    }
+
+    /// <summary>
+    /// <see cref="OneSecondLoop"/> with a second looping sequence, 1, whose animation plays at 60 frames a second over the
+    /// same 31 frames: 2 cycles a second, so a sequence change is observable in the cycle (B876 session 5f, item 5(f)).
+    /// </summary>
+    /// <param name="path">Ignored; the parameter exists so this matches the loader delegate.</param>
+    /// <returns>Frames whose sequence 0 runs at 1 cycle a second and sequence 1 at 2.</returns>
+    public static PropModels.ModelFrames TwoRateLoop(string path)
+    {
+        PropModels.ModelFrames frames = OneSecondLoop(path);
+        PropModels.SkinnedModel skinned = frames.Skinned ?? throw new InvalidOperationException("the loop is skinned");
+        byte[] bytes = AnimatedStudioBytes.OneSecondLoop(animations: 3);
+
+        // Animation 1's `fps`: the descriptors start at 256, 100 bytes each, `fps` at 8 (`AnimatedStudioBytes`).
+        BitConverter.TryWriteBytes(bytes.AsSpan(256 + 100 + 8), 2f * AnimatedStudioBytes.Rate);
+
+        (int group, IReadOnlyList<StudioSequence> sequences) = skinned.Groups[0];
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
+            [(group, [.. sequences, sequences[0] with { Animation = 1, Label = "run" }])];
+
+        return frames with
+        {
+            Skinned = skinned with { Models = [bytes], Groups = groups, Sequences = StudioSequenceTable.Merge(groups) },
         };
     }
 

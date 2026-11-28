@@ -194,6 +194,29 @@ public sealed class AnimationReview4ConformanceTests
     }
 
     /// <summary>
+    /// **A toggled `m_bClientSideFrameReset` starts the clock as a frame reset** (B876 session 5f; `ResetClientsideFrame`,
+    /// `c_baseanimating.cpp:5021-5028`, answers a CHANGE of the bit). A client-side prop created at 100, the bit 0 at 100
+    /// and 105 and 1 at 110: a frame reset at 110. The control states 0 throughout: the creation at 100 stands.
+    /// </summary>
+    [TestCase(true, ClientClockStart.FrameReset, 110)]
+    [TestCase(false, ClientClockStart.Creation, 100)]
+    public void PropsAt_AClientSidePropWhoseFrameResetToggles_NamesAFrameReset(bool toggled, ClientClockStart start, int tick)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.ServerFaithfulDemo(
+            Models,
+            [true, true, true],
+            [null, null, null],
+            [false, false, toggled],
+            (100, 1, [], 0.3f, null),
+            (105, 1, [], 0.3f, null),
+            (110, 1, [], 0.3f, null)));
+
+        ScenePose drawn = Drawn(timeline, 115);
+
+        (drawn.ClockStart, drawn.ClockStartSeconds).ShouldBe((start, tick * DemoInterval));
+    }
+
+    /// <summary>
     /// **A client-side clock read at its own tick has played nothing** (B876 session 5c, the float-product class): the
     /// engine's cycle starts at construction (`c_baseanimating.cpp:746-747`) and the first `FrameAdvance` spans nothing
     /// (`:5487-5490`). The stamp was `tick * interval` in float while the clock reads `now × interval` in double; at 103 the

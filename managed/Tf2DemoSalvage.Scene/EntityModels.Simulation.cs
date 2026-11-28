@@ -302,8 +302,17 @@ public sealed partial class EntityModelSet
             double played = where.PlayedSeconds is { } integral
                 ? integral + ((seconds - where.PlayedAtSeconds) * where.PlaybackRate)
                 : elapsed * where.PlaybackRate;
+            // **A client-side prop's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (B876 session 5f,
+            // `c_baseanimating.cpp:5492`): the networked sequence unmapped, so one the model lacks plays at 10 cycles a
+            // second (`SequenceDuration`'s 0.1 s, `:5604-5608`) — not the played sequence's `Studio_CPS`.
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, where.Cycle + (played * cyclesPerSecond), seconds, cyclesPerSecond * where.PlaybackRate, skinned.Loops(sequence))
+                ? Advance(
+                    prop,
+                    where.Cycle + (played * cyclesPerSecond),
+                    seconds,
+                    cyclesPerSecond * where.PlaybackRate,
+                    skinned.SequenceCycleRate(where.Sequence, poseValues) * where.PlaybackRate,
+                    skinned.Loops(sequence))
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that

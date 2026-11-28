@@ -152,6 +152,25 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Demo(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true);
 
+    /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each update also stating `m_bClientSideFrameReset` (B876 session 5f): a change of the stated bit is the toggle
+    /// `ResetClientsideFrame` answers (<c>c_baseanimating.cpp:5021-5028</c>).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets);
+
     private static byte[] Demo(
         IReadOnlyList<string> models,
         int? animationLag,
@@ -160,7 +179,8 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<bool?>? clientSide,
         IReadOnlyList<float?>? rates,
         (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames,
-        bool timeOnlyServerSide = false)
+        bool timeOnlyServerSide = false,
+        IReadOnlyList<bool?>? frameResets = null)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -231,6 +251,11 @@ internal static class SyntheticAnimatingProp
             if (clientSide?[index] is { } flag)
             {
                 properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(flag ? 1 : 0)));
+            }
+
+            if (frameResets?[index] is { } toggle)
+            {
+                properties.Add(Property(flat, "m_bClientSideFrameReset", PropertyValue.FromInt(toggle ? 1 : 0)));
             }
 
             if (rates?[index] is { } rate)
@@ -310,6 +335,7 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
                 new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
+                new SendProperty(SendPropType.Int, "m_bClientSideFrameReset", 1, string.Empty, 0f, 0f, 1, 0),
 
                 // Sent at 32 bits over a synthetic range, so a stated rate decodes within the quantization the tests allow.
                 new SendProperty(SendPropType.Float, "m_flPlaybackRate", 1, string.Empty, -4f, 12f, 32, 0),

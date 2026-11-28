@@ -48119,6 +48119,23 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   the z1800 corpus assertion through `PropsAt`, which is also the first output-level check of `AdvanceProp` on a real
   demo. Also still: 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
+**Session 5f (2026-11-28, `fix/b876-r5f` from `b22133237`; `fix/b876-r5e` was checked out in another worktree).**
+- **Divergence §14, fixed: a client-side prop's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`.**
+  `AdvanceProp` takes `StudioMergedModel.SequenceCycleRate` (the one implementation `ModelFacts.SequenceCycleRate` answers
+  from) of the networked sequence, unmapped, times `m_flPlaybackRate` (`c_baseanimating.cpp:5492-5493`). *Tested*
+  (`ClientCycleConformanceTests`): sequence 0 at 1 cycle a second, 0.01 after 0.01 s; a sequence the model lacks, 0.1
+  (`SequenceDuration`'s 0.1 s, `:5604-5608`). Sabotaged (the played sequence's `Studio_CPS` reddens the second).
+  *Not modelled, from the citation in `SkinnedModel.Played`*: `StandardBlendingRules` sets `SetSequence( 0 )` for an
+  out-of-range sequence when the entity is set up (`:1967-1970`), so in the engine only the frames before its first `SetupBones` play at 10; this viewer keeps the
+  networked number on the pose and plays 10 until the wire changes it. Players' integrated advance (`Advance` with a
+  speed) still takes the played sequence's `Studio_CPS`: the same function in the engine, open.
+- **Fixtures from 5e, done.** `SyntheticAnimatingProp.ServerFaithfulDemo(…, frameResets, …)` writes
+  `m_bClientSideFrameReset`; Core names a toggle at 110 as a frame reset (control: no toggle, the creation at 100)
+  (`AnimationReview4ConformanceTests`; sabotaged, the toggle test read as `==` reddens both). `ModelFramesFixture.TwoRateLoop`
+  has sequence 1 at 2 cycles a second; the scene's sequence change at 0.5 on 0.1 s frames gives 0.6 then 0.8 (control
+  0.5, 0.6), 5(f) (`ClientCycleConformanceTests`; sabotaged, `AdvanceProp` bypassed reddens it with four others).
+- **Open, in order**: item 4's per-frame latch; the seek grid, its conformance test and the z1800 `PropsAt` assertion.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

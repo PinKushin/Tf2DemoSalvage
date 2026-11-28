@@ -41,11 +41,11 @@ public sealed partial class EntityModelSet
     /// A seek, or the first frame, starts from the closed form. **A client-side prop with a track clock integrates too**
     /// (B876 session 5e): <see cref="AdvanceProp"/>. A viewmodel keeps `C_BaseViewModel::Interpolate`'s closed form.
     /// </remarks>
-    private double Advance(SceneProp prop, double closed, double seconds, double rate, bool loops)
+    private double Advance(SceneProp prop, double closed, double seconds, double rate, double propRate, bool loops)
     {
         if (prop.Pose.Speed is null)
         {
-            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, rate, loops);
+            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, propRate, loops);
         }
 
         if (_restartCycles.Remove(prop.EntityIndex))

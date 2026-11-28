@@ -179,6 +179,49 @@ public sealed class ClientCycleConformanceTests
         Step(models, flipped, 0.3d).ShouldBe(0.85f, tolerance: 1e-5f);
     }
 
+    /// <remarks>
+    /// **The per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (`c_baseanimating.cpp:5492`) of the networked
+    /// sequence, unmapped: the fixture's one sequence plays at 1 cycle a second, and a sequence the model lacks lasts
+    /// `SequenceDuration`'s 0.1 s (`:5604-5608`), so 10. Frames at 0 and 0.01: 0.01 and 0.1. Mapping the sequence to 0 first,
+    /// or taking `Studio_CPS` of the played one (0 for none), gives 0.01 for both.
+    /// </remarks>
+    [TestCase(0, 0.01f)]
+    [TestCase(1, 0.1f)]
+    public void Simulate_APropsFrameAdvance_TakesTheNetworkedSequencesCycleRate(int sequence, float expected)
+    {
+        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
+        prop = prop with { Pose = prop.Pose with { Sequence = sequence } };
+        EntityModelSet models = Stepped(prop);
+
+        Step(models, prop, 0d).ShouldBe(0f, "the control: the first frame is the track's cold value");
+        Step(models, prop, 0.01d).ShouldBe(expected, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **Item 5(f): a sequence change applies to the whole interval of the first frame that reads it, and continues the
+    /// cycle** (`FrameAdvance`, `c_baseanimating.cpp:5492-5493`, `GetSequenceCycleRate( hdr, GetSequence() )` each frame).
+    /// Seed 0, sequence 0 at 1 cycle a second on 0.1 s frames to 0.4; sequence 1, at 2, from the 0.5 frame: 0.4 + 0.2 = 0.6,
+    /// then 0.8. The control keeps sequence 0: 0.5, then 0.6.
+    /// </remarks>
+    [TestCase(1, 0.6f, 0.8f)]
+    [TestCase(0, 0.5f, 0.6f)]
+    public void Simulate_ASequenceChangeOnTenthSecondFrames_AdvancesTheReadingFramesWholeIntervalAtTheNewRate(
+        int changedTo, float atHalf, float atSixTenths)
+    {
+        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
+        EntityModelSet models = new();
+        models.Add([prop], path => ModelFramesFixture.TwoRateLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
+
+        for (int frame = 0; frame <= 4; frame++)
+        {
+            Step(models, prop, frame * 0.1d);
+        }
+
+        SceneProp changed = prop with { Pose = prop.Pose with { Sequence = changedTo } };
+        Step(models, changed, 0.5d).ShouldBe(atHalf, tolerance: 1e-5f);
+        Step(models, changed, 0.6d).ShouldBe(atSixTenths, tolerance: 1e-5f);
+    }
+
     private static SceneProp Clocked(
         float rate, double played, double playedAt, ClientClockStart start, double startSeconds, float seed = 0f) =>
         Prop() with
