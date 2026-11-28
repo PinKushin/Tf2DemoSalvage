@@ -108,6 +108,15 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
                 $"gc paused {gcPaused.TotalMilliseconds:0} ms over the build, {gen2} gen2");
 
             Report(timeline, demo);
+
+            // **A demo with no full snapshot plays nothing, and says so** (B880 review 14, item 7; D224 fail soft): the
+            // engine drops every delta while `m_nDeltaTick` is −1 and never reaches signon state 6.
+            if (!timeline.ReadAFullSnapshot)
+            {
+                demo.LogWarning(
+                    "{Message}",
+                    "no full entity snapshot in the demo: the engine drops every delta before one, so no entity is drawn");
+            }
         }
         catch (Exception failure) when (
             failure is ArgumentException or InvalidDataException or IOException)

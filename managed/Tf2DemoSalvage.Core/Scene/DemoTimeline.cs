@@ -2677,6 +2677,13 @@ public sealed class DemoTimeline
     /// <summary>The client clock the recording's packets ran, which every prop track draws on (B880 review 11).</summary>
     public ClientClock Clock { get; private init; } = ClientClock.None;
 
+    /// <summary>
+    /// Whether the recording held a full <c>PacketEntities</c>: the engine's signon state 6 (B880 review 14, item 7). False,
+    /// the engine plays it reading every command on frame 0 and applying no entity (each delta is dropped while
+    /// `m_nDeltaTick` is −1), so the viewer opens it empty and says so (D224, fail soft).
+    /// </summary>
+    public bool ReadAFullSnapshot { get; private init; }
+
     /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
@@ -4694,6 +4701,12 @@ public sealed class DemoTimeline
                     continue;
                 }
 
+                // A delta before any full snapshot is dropped unread (B880 review 14, item 7; `EntityStateTable.Drops`).
+                if (entities.Drops(snapshot))
+                {
+                    continue;
+                }
+
                 long entityFrom = Stopwatch.GetTimestamp();
 
                 // The one snapshot route (B880 review 13, item 3): a full packet releases every entity it omits first, as
@@ -6165,6 +6178,7 @@ public sealed class DemoTimeline
             MaxClients = maxClients,
             Interpolation = interpolation,
             Clock = entities.Clock,
+            ReadAFullSnapshot = entities.SignonFull,
             FogControllersSeen = fogControllersSeen,
             FogControllerProperties = fogProperties,
             IntervalPerTick = interval,

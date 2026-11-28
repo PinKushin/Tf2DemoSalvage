@@ -40,6 +40,58 @@ public sealed class EntityStateTableTests
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
     }
 
+    /// <summary>
+    /// **A delta before any full snapshot is dropped unread** (B880 review 14, item 7): `CClientState::ProcessPacketEntities`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1801faf60</c>) returns before `CL_ProcessPacketEntities` for a
+    /// delta while `m_nDeltaTick` is −1, which only a full packet sets (<c>0x18006ac80</c>). The delta before the full one
+    /// is dropped; the full one and the delta after it are not — the control.
+    /// </summary>
+    [Test]
+    public void Drops_ADeltaBeforeTheFirstFullSnapshot_IsTrueAndAfterItFalse()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(DeltaSnapshot, Packet, 0);
+        bool before = table.Drops(DeltaSnapshot);
+        table.NoteClock(FullSnapshot, Packet, 1);
+        bool full = table.Drops(FullSnapshot);
+        table.NoteClock(DeltaSnapshot, Packet, 2);
+
+        (before, full, table.Drops(DeltaSnapshot), table.SignonFull).ShouldBe((true, false, false, true));
+    }
+
+    /// <summary>
+    /// A walker that hands only its clock messages to <see cref="EntityStateTable.NoteClock"/> still reaches signon state
+    /// 6 when it asks about the full snapshot (B880 review 14, item 7): the delta after it is kept, as the engine's one call
+    /// both drops and sets the state. Before the fix every such walker dropped every delta.
+    /// </summary>
+    [Test]
+    public void Drops_AFullSnapshotNeverNotedAsAClockMessage_StillKeepsTheDeltasAfterIt()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        (table.Drops(DeltaSnapshot), table.Drops(FullSnapshot), table.Drops(DeltaSnapshot)).ShouldBe((true, false, false));
+    }
+
+    /// <summary>
+    /// The timeline drops the same deltas (B880 review 14, item 7): a prop at X = tick, entering in a delta at tick 1, the
+    /// first full snapshot at frame index 4 (tick 5), so the first state the timeline holds is X 5; with no full snapshot
+    /// there is no prop and <see cref="DemoTimeline.ReadAFullSnapshot"/> is false. The control: full from the first packet,
+    /// X 1.
+    /// </summary>
+    [TestCase(4, 5f, true)]
+    [TestCase(99, null, false)]
+    [TestCase(0, 1f, true)]
+    public void Build_ADeltaBeforeTheFirstFullSnapshot_IsDropped(int firstFull, float? firstX, bool full)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithFullAt(
+            firstFull, [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
+
+        timeline.ReadAFullSnapshot.ShouldBe(full);
+        timeline.Props.Select(track => (float?)track.Keyframes[0].Pose.X).DefaultIfEmpty(null).Min().ShouldBe(firstX);
+    }
+
     /// <summary>An empty full <c>PacketEntities</c>: signon state 6 (<see cref="EntityStateTable.ReadAt"/>).</summary>
     private static readonly Core.Net.PacketEntitiesMessage FullSnapshot = new(64, false, null, false, 0, 0, false, default);
 

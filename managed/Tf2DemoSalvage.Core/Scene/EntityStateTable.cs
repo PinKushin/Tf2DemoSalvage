@@ -148,6 +148,33 @@ public sealed class EntityStateTable
     /// </summary>
     private bool _signonFull;
 
+    /// <summary>Whether a full <c>PacketEntities</c> has been read: signon state 6, and `m_nDeltaTick` set.</summary>
+    public bool SignonFull => _signonFull;
+
+    /// <summary>
+    /// Whether the engine drops a snapshot unread: a delta while no full one has been read (B880 review 14, item 7).
+    /// </summary>
+    /// <param name="snapshot">The snapshot, before it is decoded.</param>
+    /// <returns>True for a delta before signon state 6.</returns>
+    /// <remarks>
+    /// `CClientState::ProcessPacketEntities` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1801faf60</c>) returns true
+    /// for a delta while `m_nDeltaTick` (+0x1a8) is −1, before `CL_ProcessPacketEntities` (<c>0x180089550</c>) parses it;
+    /// `CBaseClientState::ProcessPacketEntities` (<c>0x18006ac80</c>) sets `m_nDeltaTick` to the server tick only after a
+    /// full packet (or a delta once it is set), and moves signon state 5 to 6 on that full packet. So until the first full
+    /// snapshot nothing is applied and nothing is decoded.
+    ///
+    /// **A full snapshot asked about is signon state 6**, as the same engine call sets it: a walker that hands only its clock
+    /// messages to <see cref="NoteClock"/> still reaches FULL here, rather than dropping every delta after it.
+    /// </remarks>
+    public bool Drops(Net.PacketEntitiesMessage snapshot)
+    {
+        System.ArgumentNullException.ThrowIfNull(snapshot);
+
+        _signonFull |= snapshot.IsFullSnapshot;
+
+        return snapshot.IsDelta && !_signonFull;
+    }
+
     /// <summary>Whether the packet being read was read before signon state 6, so on playback frame 0 (<see cref="ReadAt"/>).</summary>
     private bool _packetOnFirstFrame = true;
 

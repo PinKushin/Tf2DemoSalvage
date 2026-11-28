@@ -505,11 +505,24 @@ internal static class SyntheticProp
         params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
         Motion(null, frames, pauses, frameResets);
 
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> whose first full <c>PacketEntities</c> is frame <paramref name="firstFull"/>: every
+    /// earlier packet is a delta, the first entering the prop (B880 review 14, item 7). Past the last frame, none is full.
+    /// </summary>
+    /// <param name="firstFull">The index of the frame carrying the first full snapshot.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithFullAt(
+        int firstFull, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, firstFull: firstFull, asRecorded: true);
+
     private static byte[] Motion(
         DemoCommand[]? signons,
         (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames,
         (int Tick, bool Paused)[]? pauses = null,
-        IReadOnlyDictionary<int, int>? frameResets = null)
+        IReadOnlyDictionary<int, int>? frameResets = null,
+        int firstFull = 0,
+        bool asRecorded = false)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -532,17 +545,20 @@ internal static class SyntheticProp
         for (int index = 0; index < frames.Length; index++)
         {
             (int tick, int serverTick, int? simulated, float? x, bool listed) = frames[index];
-            bool full = index == 0;
+            bool full = index == firstFull;
+
+            // The prop enters in the first packet whatever it is, and again in the full one, which recreates it.
+            bool enters = full || index == 0;
 
             List<DecodedProperty> properties = [Property(flat, "m_fEffects", PropertyValue.FromInt(Effects))];
 
-            if (full)
+            if (enters)
             {
                 properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)));
                 properties.Add(Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)));
             }
 
-            if (full || x is not null)
+            if (enters || x is not null)
             {
                 properties.Add(Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(x ?? 64f, 0f)));
             }
@@ -556,7 +572,7 @@ internal static class SyntheticProp
 
             if (frameResets is not null)
             {
-                if (full)
+                if (enters)
                 {
                     properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
                 }
@@ -566,9 +582,9 @@ internal static class SyntheticProp
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            EntityUpdateType update = full ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+            EntityUpdateType update = enters ? EntityUpdateType.Enter : EntityUpdateType.Delta;
             byte[] body = decoder.EncodeEntities(
-                listed || full ? [new DecodedEntity(PropEntityIndex, PropClassId, SerialNumber: 3, update, properties)] : [],
+                listed || enters ? [new DecodedEntity(PropEntityIndex, PropClassId, SerialNumber: 3, update, properties)] : [],
                 [],
                 isDelta: !full,
                 0,
@@ -581,9 +597,9 @@ internal static class SyntheticProp
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: !full,
-                    DeltaFromTick: full ? null : frames[index - 1].Tick,
+                    DeltaFromTick: full ? null : DeltaFrom(frames, index),
                     BaselineIndex: false,
-                    UpdatedEntries: listed || full ? 1 : 0,
+                    UpdatedEntries: listed || enters ? 1 : 0,
                     LengthBits: bits,
                     UpdateBaseline: false,
                     Body: body)));
@@ -594,8 +610,15 @@ internal static class SyntheticProp
             }
         }
 
-        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+        // As recorded, with no empty full snapshot ahead of the frames, when the test is about which packet is the first full.
+        return asRecorded
+            ? SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, [.. commands])
+            : SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
+
+    /// <summary>The tick a delta frame names as its base: the frame before, or the tick before a delta first frame.</summary>
+    private static int DeltaFrom((int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames, int index) =>
+        index == 0 ? frames[0].Tick - 1 : frames[index - 1].Tick;
 
     /// <summary>The prop class's <c>instancebaseline</c> entry data, stating one integer property.</summary>
     /// <param name="name">The property's networked name.</param>

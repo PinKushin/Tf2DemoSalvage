@@ -89,6 +89,12 @@ public static class EntityWalk
         ArgumentNullException.ThrowIfNull(decoder);
         ArgumentNullException.ThrowIfNull(table);
 
+        // A delta before any full snapshot is dropped unread, as the timeline drops it (B880 review 14, item 7).
+        if (table.Drops(snapshot))
+        {
+            return [];
+        }
+
         return [.. table.ApplySnapshot(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)];
     }
 }
