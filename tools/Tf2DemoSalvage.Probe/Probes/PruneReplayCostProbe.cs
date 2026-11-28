@@ -106,12 +106,33 @@ public sealed class PruneReplayCostProbe : IProbe
             string counts = risen
                 ? string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{first.Replaying} samples asking a floor ({first.Missed} missed the memo, {first.FramesReplayed} frames replayed, {first.CopiesBuilt} copies built); per asking sample")
+                    $"{first.Replaying} samples asking a floor ({first.Missed} missed the memo, {first.FramesReplayed} frames replayed, {first.CopiesBuilt} copies built, {first.SettleFloorChecks} settle floor checks); per asking sample")
                 : string.Create(CultureInfo.InvariantCulture, $"{first.Quiet} samples;");
 
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{path,-6} {(view ? "view" : "no view"),-7} {(risen ? "rise" : "constant"),-8}: {counts} median of {rounds} rounds' medians {medians[medians.Length / 2]:0.000} us, range {medians[0]:0.000}-{medians[^1]:0.000}; max sample {runs.Max(run => run.Max):0.000} us"));
+        }
+
+        // **The settle floor check, on tracks that reach it** (B891 review 14, item 8): `Motion` alone, no view, the rise,
+        // every sample of six rounds after a warm-up, per shape; the floor checks are carried (`SettleFloorChecks`).
+        foreach (Shape shape in (Shape[])[Shape.Moving, Shape.Holding, Shape.Armed])
+        {
+            Run(ticks, rise, rising, Route.Motion, view: false, shape);
+            List<double> all = [];
+            long checks = 0;
+
+            for (int round = 0; round < rounds; round++)
+            {
+                Result result = Run(ticks, rise, rising, Route.Motion, view: false, shape);
+                all.AddRange(result.Samples);
+                checks += result.SettleFloorChecks;
+            }
+
+            all.Sort();
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Motion {shape,-7} rise: {checks / rounds} settle floor checks a run; {all.Count} samples, median {all[all.Count / 2]:0.000} us, p90 {all[all.Count * 9 / 10]:0.000} us, p99 {all[all.Count * 99 / 100]:0.000} us, max {all[^1]:0.000} us"));
         }
     }
 
@@ -124,7 +145,7 @@ public sealed class PruneReplayCostProbe : IProbe
 
     private readonly record struct Result(
         int Replaying, double ReplayingMedian, int Quiet, double QuietMedian, double Max, long Missed, long FramesReplayed,
-        long CopiesBuilt);
+        long CopiesBuilt, long SettleFloorChecks, double[] Samples);
 
     private static ServerConVars Ratio(int value)
     {
@@ -138,17 +159,26 @@ public sealed class PruneReplayCostProbe : IProbe
         return vars;
     }
 
-    private static Result Run(int ticks, int rise, InterpolationSchedule schedule, Route path, bool view)
+    private static Result Run(int ticks, int rise, InterpolationSchedule schedule, Route path, bool view, Shape shape = Shape.Moving)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = schedule };
 
         for (int tick = 0; tick <= ticks; tick++)
         {
-            float wave = tick % 100 / 100f;
+            // The values move every tick (Moving); stop 40 ticks before the rise, so frames settle and `Settles` asks their
+            // floor (Holding); or change once at 100 and then latch unchanged, armed thousands of ticks before the rise and
+            // never settled (Armed — B864's unchanged latches keep `newer` short of the head).
+            int moved = shape switch
+            {
+                Shape.Holding => Math.Min(tick, rise - 40),
+                Shape.Armed => Math.Min(tick, 100),
+                _ => tick,
+            };
+            float wave = moved % 100 / 100f;
             ScenePose pose = new()
             {
-                X = tick,
-                Yaw = tick % 360,
+                X = moved,
+                Yaw = moved % 360,
                 Cycle = wave,
                 PoseParameters = [wave],
                 NewSequenceParity = view && tick >= rise ? 1 : 0,
@@ -162,6 +192,7 @@ public sealed class PruneReplayCostProbe : IProbe
         long frames = InterpolatedHistory.FramesReplayed;
         long copies = InterpolatedHistory.CopiesBuilt;
         long missed = InterpolatedHistory.FloorsReplayed;
+        long checks = ScenePropTrack.SettleFloorChecks;
         List<long> replayingSamples = [];
         List<long> quietSamples = [];
 
@@ -205,6 +236,15 @@ public sealed class PruneReplayCostProbe : IProbe
             Math.Max(replayingSamples.Count > 0 ? replayingSamples[^1] : 0, quietSamples.Count > 0 ? quietSamples[^1] : 0) * micros,
             InterpolatedHistory.FloorsReplayed - missed,
             InterpolatedHistory.FramesReplayed - frames,
-            InterpolatedHistory.CopiesBuilt - copies);
+            InterpolatedHistory.CopiesBuilt - copies,
+            ScenePropTrack.SettleFloorChecks - checks,
+            [.. replayingSamples.Concat(quietSamples).Select(sample => sample * micros)]);
+    }
+
+    private enum Shape
+    {
+        Moving,
+        Holding,
+        Armed,
     }
 }

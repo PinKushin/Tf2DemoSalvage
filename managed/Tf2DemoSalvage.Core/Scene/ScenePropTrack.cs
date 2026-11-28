@@ -3246,10 +3246,16 @@ public sealed class ScenePropTrack
             return false;
         }
 
+        System.Threading.Interlocked.Increment(ref s_settleFloorChecks);
         TargetFor(list, frame, schedule.AsOf(frame - 1), variable, out int? floor, out _, cycleOf);
 
         return !BelowEveryEntry(target, floor) && (pair.NoMoreChanges || !Unpruned(list, pair, floor));
     }
+
+    /// <summary>How many times <see cref="Settles"/> asked a frame's pruned floor, across every track: carried for the cost probe (B891 review 14).</summary>
+    internal static long SettleFloorChecks => System.Threading.Interlocked.Read(ref s_settleFloorChecks);
+
+    private static long s_settleFloorChecks;
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>
     internal static double FrameTarget(int frame, InterpolationSchedule schedule) =>

@@ -806,28 +806,39 @@ public sealed class InterpolatedHistory
             return null;
         }
 
-        // **Built once per reset and kept** (B891 review 12): every entry of the seed's generation, not only those received by
-        // the tick asked. Every question asked of the copy is bounded by the tick (`arrivedBy`, a frame no later than it), and
-        // an entry received after that tick changes nothing at or before it — its flush is stamped at its own arrival — so the
-        // whole generation answers each tick as a copy built through it does (`PrunedFloorMemoTests`). Any tick that needs a
-        // copy lies in that generation: an entry after the seed arrived after the reset, so a later generation began after it
-        // and is refused above. Kept, the copy's own replay memo carries from one sample to the next.
+        // **Built through the tick asked, and extended by doubling** (B891 review 14, item 8): every question asked of the
+        // copy is bounded by the tick (`arrivedBy`, a frame no later than it), and an entry received after that tick changes
+        // nothing at or before it — its flush is stamped at its own arrival — so a copy built through any later entry answers
+        // each tick as one built through it does (`PrunedFloorMemoTests`). Review 12 built the seed's whole generation at
+        // once: 13.7 ms for a first sample over 60,000 entries (the `anchored-copy-cost` probe), past a 1 ms frame. A tick past
+        // what the kept copy holds builds a NEW copy over at least twice as many entries, published by reference, so no copy
+        // another thread reads is ever mutated, and a generation of n entries costs at most 2n appends over all its
+        // extensions. Any tick that needs a copy lies in that generation: an entry after the seed arrived after the reset,
+        // so a later generation began after it and is refused above.
         Memos read;
+        int needed = available;
+        int previous = anchor.Seed;
 
         lock (_memoLock)
         {
             read = _memos ??= new Memos();
 
-            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) known) &&
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out CopyKept? known) &&
                 anchor.Values.Span.SequenceEqual(known.Values))
             {
-                return known.Copy;
+                if (known.Through >= needed)
+                {
+                    return known.Copy;
+                }
+
+                previous = known.Through;
             }
         }
 
-        // **Built outside the lock** (B891 review 13): the build walks the seed's whole generation (a 0.3-0.7 ms sample in
-        // the cost probe), and every other memo of this history waited on it. Two threads may both build; the first kept
-        // wins and the other's is dropped, equal by construction. Kept in the memo read above; one a trim replaced is not read.
+        int bound = Math.Max(needed, anchor.Seed + Math.Max(64, 2 * (previous - anchor.Seed)));
+
+        // **Built outside the lock** (B891 review 13): every other memo of this history would wait on it. Two threads may
+        // both build; the copy reaching further is kept, and either answers the ticks it covers alike.
         InterpolatedHistory copy = new(_width, _storesPrefix)
         {
             _source = this,
@@ -838,27 +849,31 @@ public sealed class InterpolatedHistory
         copy.Reset(anchor.Time, anchor.Values.Span);
 
         int generation = _generationStarts[anchor.Seed];
+        int index = anchor.Seed + 1;
 
-        for (int index = anchor.Seed + 1; index < _changeTimes.Count && _generationStarts[index] == generation; index++)
+        for (; index <= bound && index < _changeTimes.Count && _generationStarts[index] == generation; index++)
         {
             copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
         }
 
+        // The generation's end reached: no later tick needs more.
+        int through = index <= bound ? int.MaxValue : bound;
         BeforeMemoMerge?.Invoke();
 
         lock (_memoLock)
         {
-            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out (float[] Values, InterpolatedHistory Copy) first) &&
-                anchor.Values.Span.SequenceEqual(first.Values))
+            if (read.Copies.TryGetValue((anchor.Time, anchor.Seed), out CopyKept? first) &&
+                anchor.Values.Span.SequenceEqual(first.Values) && first.Through >= Math.Max(needed, through))
             {
                 return first.Copy;
             }
 
-            read.Copies[(anchor.Time, anchor.Seed)] = (anchor.Values.ToArray(), copy);
+            read.Copies[(anchor.Time, anchor.Seed)] = new CopyKept(anchor.Values.ToArray(), copy, through);
 
             // Counted where kept (B891 review 14): a copy a second builder lost to the first is dropped, not used.
             Interlocked.Increment(ref s_copiesBuilt);
             Interlocked.Add(ref s_copyEntries, copy.Count);
+            CopiesKept++;
 
             return copy;
         }
@@ -868,6 +883,9 @@ public sealed class InterpolatedHistory
     internal static long CopyEntries => Interlocked.Read(ref s_copyEntries);
 
     private static long s_copyEntries;
+
+    /// <summary>How many anchored copies this history kept, under the memo lock: the per-history twin of <see cref="CopiesBuilt"/>, which parallel tests share.</summary>
+    internal int CopiesKept { get; private set; }
 
     /// <summary>How many anchored copies were built, across every history: carried for the cost probe (B243).</summary>
     internal static long CopiesBuilt => Interlocked.Read(ref s_copiesBuilt);
@@ -1459,7 +1477,15 @@ public sealed class InterpolatedHistory
         public Dictionary<(object Schedule, int First, int Count, int Cleared), FurthestPruning> Furthest { get; } = [];
 
         /// <summary>The engine's list after each unseen reset, by the reset's tick and seed, with the value it seeded.</summary>
-        public Dictionary<(int Time, int Seed), (float[] Values, InterpolatedHistory Copy)> Copies { get; } = [];
+        public Dictionary<(int Time, int Seed), CopyKept> Copies { get; } = [];
+    }
+
+    /// <summary>An anchored copy kept: the seed it was built from, and the last source entry it holds (B891 review 14).</summary>
+    /// <param name="Values">The anchor's seed values the copy was built from.</param>
+    /// <param name="Copy">The copy; never extended once published.</param>
+    /// <param name="Through">The last source index it holds, or <see cref="int.MaxValue"/> for the whole generation.</param>
+    private sealed record CopyKept(float[] Values, InterpolatedHistory Copy, int Through)
+    {
     }
 
     /// <summary>The latest pruning frame aiming furthest among those through <see cref="Through"/>, or none (B891 review 12).</summary>

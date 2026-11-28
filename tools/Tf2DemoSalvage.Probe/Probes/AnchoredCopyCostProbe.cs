@@ -45,17 +45,37 @@ public sealed class AnchoredCopyCostProbe : IProbe
             return;
         }
 
+        // **The control first** (B891 review 14): a synthetic track whose view missed one parity change must build exactly one
+        // copy, so a 0 below is the demo's and not a broken instrument's. The same shape with a long generation after the
+        // reset times the worst first sample: the copy is built whole, every entry of the seed's generation.
+        // Warmed once first: the first call through these paths pays the JIT (a cold control's first sample read 50.9 ms).
+        Synthetic(generation: 200);
+        (long controlCopies, double controlFirst) = Synthetic(generation: 200);
+        (long longCopies, double longFirst) = Synthetic(generation: 60_000);
+        // And the outliers review 13 left unattributed: a rise long after a track's last arrival replays every frame since.
+        Idle(1_000);
+        (double idleFirst, long idleFrames) = Idle(100_000);
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"control: {controlCopies} copies (expect 1), first sample {controlFirst:0.0} us; a 60,000-entry generation: " +
+            $"{longCopies} copies, first sample {longFirst:0.0} us; a rise 100,000 ticks after the last arrival: first sample " +
+            $"{idleFirst:0.0} us, {idleFrames} frames replayed"));
+
         DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path));
         int sampled = 0;
         int building = 0;
+        int anchored = 0;
         long copies = InterpolatedHistory.CopiesBuilt;
         long entries = InterpolatedHistory.CopyEntries;
         List<long> samples = [];
+        List<(long Ticks, int Track, int Tick, int Collections, long Copies, long Frames)> outliers = [];
 
         foreach (ScenePropTrack track in timeline.Props)
         {
             int first = track.FirstTick;
-            int last = Math.Min(track.EndTick, track.FirstTick + 1_000_000) - 1;
+            // Within the recording (review 14): a track alive to the end carries an `EndTick` past it, which put the imposed
+            // rise near tick 500,000 and timed a floor replay over every frame since the last arrival.
+            int last = Math.Min(track.EndTick, timeline.LastTick) - 1;
 
             if (last - first < 400)
             {
@@ -68,33 +88,107 @@ public sealed class AnchoredCopyCostProbe : IProbe
                 new ClientInterp(), new ServerConVars(), [(rise, Ratio(10))], timeline.IntervalPerTick);
             BoneSetup view = new(setUp, track.Held(setUp) is { } seen ? seen.NewSequenceParity : 0, null);
             long built = InterpolatedHistory.CopiesBuilt;
+            bool found = false;
             sampled++;
 
             for (int tick = rise + 1; tick <= Math.Min(rise + 100, last); tick++)
             {
                 InterpolationSchedule frame = track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(tick));
+                int collections = GC.CollectionCount(0);
+                long copiesBefore = InterpolatedHistory.CopiesBuilt;
+                long framesBefore = InterpolatedHistory.FramesReplayed;
                 long started = Stopwatch.GetTimestamp();
                 track.Motion(tick, blend: true, frame, view);
                 track.At(tick, frame, view);
-                samples.Add(Stopwatch.GetTimestamp() - started);
+                long took = Stopwatch.GetTimestamp() - started;
+                samples.Add(took);
+                outliers.Add((took, track.EntityIndex, tick,
+                    GC.CollectionCount(0) - collections, InterpolatedHistory.CopiesBuilt - copiesBefore,
+                    InterpolatedHistory.FramesReplayed - framesBefore));
+                found |= track.CycleAnchor(tick, view) is not null;
             }
 
             building += InterpolatedHistory.CopiesBuilt != built ? 1 : 0;
+            anchored += found ? 1 : 0;
+            outliers.Sort((left, right) => right.Ticks.CompareTo(left.Ticks));
+            outliers.RemoveRange(Math.Min(3, outliers.Count), outliers.Count - Math.Min(3, outliers.Count));
         }
 
         samples.Sort();
         double micros = 1e6d / Stopwatch.Frequency;
         long kept = InterpolatedHistory.CopyEntries - entries;
         const int bytesPerEntry = (4 * sizeof(int)) + sizeof(byte) + (2 * sizeof(float));
+        string slowest = string.Join(", ", outliers.ConvertAll(slow => string.Create(
+            CultureInfo.InvariantCulture,
+            $"entity {slow.Track} tick {slow.Tick} {slow.Ticks * micros:0.0} us ({slow.Collections} GCs, {slow.Copies} copies built, {slow.Frames} frames replayed)")));
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"{Path.GetFileName(path)}: {timeline.Props.Count} props, {sampled} sampled (alive 400+ ticks), {building} built a copy; " +
+            $"{Path.GetFileName(path)}: {timeline.Props.Count} props, {sampled} sampled (alive 400+ ticks), {anchored} with a " +
+            $"view's unseen reset, {building} built a copy (the rest held by the stored reset); " +
             $"{InterpolatedHistory.CopiesBuilt - copies} copies, {kept} entries, ~{kept * bytesPerEntry / 1024d:0.0} KiB of entries " +
             $"({bytesPerEntry} B each, list slack not counted); {samples.Count} samples, median " +
             $"{(samples.Count > 0 ? samples[samples.Count / 2] * micros : 0d):0.0} us, p99 " +
             $"{(samples.Count > 0 ? samples[samples.Count * 99 / 100] * micros : 0d):0.0} us, max " +
-            $"{(samples.Count > 0 ? samples[^1] * micros : 0d):0.0} us"));
+            $"{(samples.Count > 0 ? samples[^1] * micros : 0d):0.0} us; slowest: {slowest}"));
+    }
+
+    /// <summary>A door that moved for 300 ticks and then received nothing, sampled just after a rise <paramref name="after"/> ticks later.</summary>
+    /// <param name="after">The ticks from the last arrival to the rise.</param>
+    /// <returns>The first sample's time in microseconds, and the frames the floor replayed.</returns>
+    private static (double FirstMicros, long Frames) Idle(int after)
+    {
+        ScenePropTrack track = new(entityIndex: 1, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(300 + after, Ratio(10))], 0.015d),
+        };
+
+        for (int tick = 0; tick <= 300; tick++)
+        {
+            track.Add(tick, new ScenePose { X = tick, Cycle = (tick % 100) / 100f }, appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        int sample = 301 + after;
+        InterpolationSchedule frame = track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(sample));
+        long frames = InterpolatedHistory.FramesReplayed;
+        long started = Stopwatch.GetTimestamp();
+        track.Motion(sample, blend: true, frame, null);
+        track.At(sample, frame, null);
+        long took = Stopwatch.GetTimestamp() - started;
+
+        return (took * 1e6d / Stopwatch.Frequency, InterpolatedHistory.FramesReplayed - frames);
+    }
+
+    /// <summary>
+    /// A synthetic door whose cycle latches every tick, with one parity change the view never saw and the stored history
+    /// never reset (only `Add`), a rise just after it, and the time of the first sample after the rise.
+    /// </summary>
+    /// <param name="generation">How many updates follow the parity change, all of the copy's generation.</param>
+    /// <returns>The copies built and the first sample's time in microseconds.</returns>
+    private static (long Copies, double FirstMicros) Synthetic(int generation)
+    {
+        const int Change = 300;
+        ScenePropTrack track = new(entityIndex: 1, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [(Change + 50, Ratio(10))], 0.015d),
+        };
+
+        for (int tick = 0; tick <= Change + generation; tick++)
+        {
+            ScenePose pose = new() { Cycle = (tick % 100) / 100f, NewSequenceParity = tick >= Change ? 1 : 0 };
+            track.Add(tick, pose, appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        BoneSetup view = new(Change - 100, 0, null);
+        int sample = Change + 51;
+        InterpolationSchedule frame = track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(sample));
+        long copies = InterpolatedHistory.CopiesBuilt;
+        long started = Stopwatch.GetTimestamp();
+        track.Motion(sample, blend: true, frame, view);
+        track.At(sample, frame, view);
+        long took = Stopwatch.GetTimestamp() - started;
+
+        return (InterpolatedHistory.CopiesBuilt - copies, took * 1e6d / Stopwatch.Frequency);
     }
 
     private static ServerConVars Ratio(int value)

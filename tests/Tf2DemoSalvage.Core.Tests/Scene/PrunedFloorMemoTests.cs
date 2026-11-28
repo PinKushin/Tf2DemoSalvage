@@ -168,6 +168,27 @@ public sealed class PrunedFloorMemoTests
     }
 
     /// <summary>
+    /// **A copy is built through the tick asked and extended by a new copy** (B891 review 14, item 8): asked at 21, the copy
+    /// holds at most 64 entries past its seed, not the generation's ~150; asked at the end, a second copy holds them all,
+    /// and the first, which another reader may hold, is unchanged.
+    /// </summary>
+    [Test]
+    public void AnchoredCopy_AskedEarlyThenLate_ExtendsByANewCopy()
+    {
+        InterpolatedHistory history = Build(3, resets: false).History;
+        HistoryAnchor anchor = history.AnchorAt(20, new float[] { 0.5f }) ?? throw new InvalidOperationException("nothing by 20");
+        InterpolatedHistory early = history.AnchoredCopy(anchor, 21) ?? throw new InvalidOperationException("no copy");
+        int held = early.Count;
+        InterpolatedHistory late = history.AnchoredCopy(anchor, Ticks) ?? throw new InvalidOperationException("no copy");
+
+        held.ShouldBeLessThanOrEqualTo(3 + 64, "the reset's three and the first extension");
+        late.ShouldNotBeSameAs(early);
+        late.Count.ShouldBeGreaterThan(held);
+        early.Count.ShouldBe(held, "a published copy is never extended");
+        history.AnchoredCopy(anchor, 30).ShouldBeSameAs(late, "an earlier tick reads the copy reaching furthest");
+    }
+
+    /// <summary>
     /// **Two builds of one anchored copy keep the first** (B891 review 13): the copy is built outside the memo lock, so a
     /// second caller may build it meanwhile. The hook runs a second request between the outer build and its keep; the outer
     /// call then returns the copy the inner one kept, and a later request returns that same copy.
@@ -179,7 +200,6 @@ public sealed class PrunedFloorMemoTests
         float[] seed = [0.5f];
         HistoryAnchor anchor = history.AnchorAt(80, seed) ?? throw new InvalidOperationException("nothing arrived by 80");
         InterpolatedHistory? inner = null;
-        long built = InterpolatedHistory.CopiesBuilt;
 
         history.BeforeMemoMerge = () =>
         {
@@ -192,7 +212,7 @@ public sealed class PrunedFloorMemoTests
         inner.ShouldNotBeNull();
         outer.ShouldBeSameAs(inner);
         history.AnchoredCopy(anchor, 120).ShouldBeSameAs(inner);
-        (InterpolatedHistory.CopiesBuilt - built).ShouldBe(1L, "the copy kept, not the one dropped (review 14)");
+        history.CopiesKept.ShouldBe(1, "the copy kept, not the one dropped (review 14)");
     }
 
     /// <summary>
