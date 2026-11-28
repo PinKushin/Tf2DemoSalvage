@@ -48154,6 +48154,51 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   a stepped walk on the grid) and the z1800 `PropsAt` assertion; players' `Studio_CPS` advance (above). Also still:
   5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
+**Session 5g (2026-11-28, `fix/b876-r5g` from `dae226eb2`; `fix/b876-r5f` was checked out in another worktree).**
+- **Step 0**: the whole Scene suite after 5f's snapshot update: 5450 of 5450 (*measured*).
+- **Item 4, the time axis, done (`94823234a`): `InterpolatedHistory`'s changetimes are floats at frame resolution** —
+  the engine's own type, the size the ints were (a checkpoint copies no more), exact for whole ticks below 2^24. The engine settles
+  it: the per-frame latch stamps `GetLastChangeTime( LATCH_ANIMATION_VAR )` = `GetAnimTime()` (`c_baseentity.cpp:5970-5972`),
+  which the previous `FrameAdvance` set to that frame's `curtime` (`c_baseanimating.cpp:5525`) — a frame time (*read*). One
+  history, no second implementation: a wire latch keeps whole ticks, the per-frame latch stores frame seconds, and the
+  engine's `0.0001f` epsilon now sits where the engine has it — `AddToHead`'s flush (`interpolatedvar.h:701`), the
+  spline's `dt2` gate, `TimeFixup2_Hermite`'s `fabs( dt1 − dt2 )` (`:1393`), the layer guard's `fabs( t0 − t1 ) > 0.001f`
+  — each identical to the old integer test on whole ticks. `RemoveEntriesPreviousTo` (`:782-795`, `Truncate( i + 3 )`) is
+  public, deleting, for a history appended live (the per-frame latch's, which `NoteChanged` prunes every latch, `:667`).
+  *Tested* (`FrameTimeHistoryConformanceTests`): frame-second bracketing; a latch 0.00005 s after the head flushes it,
+  0.0002 s keeps it; intervals 0.125/0.12505 do not respace, 0.25/0.125 respace to 1.5; a cut at 0.45 over 0.1…0.6 keeps
+  0.4, 0.3, 0.2. Sabotaged (each epsilon removed, the keep count 2): the three matching tests redden.
+- **Item 4, the latch itself: NOT built (context).** What remains, in order: a Scene-side latch per client-side entity
+  that, each frame, first interpolates every armed pose-parameter and layer variable at `curtime − lerp` over its
+  frame-second history (`InterpolateServerEntities`, `cdll_client_int.cpp:2156`), then — only for `m_bClientSideAnimation`
+  with a sequence (`c_baseanimating.cpp:5137-5140`) — `NoteChanged( m_flAnimTime, live )`: append with the flush, arm on a
+  value differing from the head (`interpolatedvar.h:633-649`), prune at `curtime − lerp − EXTRA_INTERPOLATION_HISTORY_STORED`
+  (`:667`), and list the entity when `ShouldInterpolate()` (`c_baseentity.cpp:2832-2835`), before `FrameAdvance` stamps
+  `m_flAnimTime = curtime`. A seek rebuilds it (the cold value). **Engine values for the pose fixture, by hand**
+  (*arithmetic*; assumes `m_iv_flPoseParameter` splines, not checked against `INTERPOLATE_LINEAR_ONLY`): settled at 0.2,
+  frames every 0.04 s, lerp 0.1, the wire writes 0.8 before the 1.00 frame. 1.00 draws 0.8 (not armed) and latches
+  (0.96, 0.8); 1.04 interpolates at 0.94 between (0.92, 0.2) and (0.96, 0.8) with third sample 0.2, frac 0.5:
+  `Hermite_Spline` 0.425, latched at 1.00; 1.08 at 0.98 over 0.2, 0.8, 0.425: 0.734375; 1.12 at 1.02 over 0.8, 0.425,
+  0.734375: 0.494140625 — the echo session 5b read. The layer fixture (0.8 → 0.4) goes through `CheckForLayerChanges`'
+  guard and was not computed. **B879 overlap**: B879 fix-16 item 1 needs this listing and pruning; the prune is reachable
+  now (`InterpolatedHistory.RemoveEntriesPreviousTo`), the listing arrives with the latch. B879 keeps its minimal copy and
+  switches after B876 merges.
+- **Players' advance rate, fixed (`643f72175`).** `Advance` takes `GetSequenceCycleRate( hdr, GetSequence() )` for a player too
+  (`c_baseanimating.cpp:5492`), one rate argument for both paths.
+- **The out-of-range sequence reset, fixed (`643f72175`).** `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model
+  lacks (`c_baseanimating.cpp:1967-1970`), inside `SetupBones`; `BuildBlend` (the scene's bone setup) records it, and
+  `FrameAdvance`'s `GetSequence()` reads 0 after that frame until the wire sends another number. So only the frame whose
+  interval first reads the new number advances at 10. *Tested* (`ClientCycleConformanceTests`, prop and player): sequence
+  0 to 0.01, the wire's sequence 1 at 0.02 gives 0.11, then 0.12 (without the reset 0.21; control, sequence 0: 0.02,
+  0.03); a prop created on a missing sequence advances at sequence 0's rate from its first frame (the 5f test's 0.1 there
+  was the divergence). Sabotaged (no reset recorded): those three cases redden.
+- **The seek grid is B873's, not built here.** B873 (merging before B876) builds the engine's skip grid
+  (`LocalVisionHistory`, keyed by packet ordinal; `DemoSkip` reads it; B873 fix-11 item 5). After merging main with B873,
+  this branch: uses that grid for the client-side cold path, adds the conformance test (a cold seek to T equals a stepped
+  walk on the grid), the z1800 `PropsAt` output-level assertion, and folds B860's `SkipBatchPackets = 100` onto it.
+- **Open, in order, for 5h**: item 4's latch (above) with the pose fixture's values and a layer fixture; then, after
+  merging main with B873, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
