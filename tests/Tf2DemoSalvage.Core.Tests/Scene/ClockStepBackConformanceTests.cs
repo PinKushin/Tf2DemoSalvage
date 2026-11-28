@@ -66,6 +66,35 @@ public sealed class ClockStepBackConformanceTests
     }
 
     /// <summary>
+    /// **A re-armed variable that settled again is held through a later step back the entity is off the list for** (B880
+    /// review 13, item 5, Gemini). The crate of <see cref="At_ALatchWhileTheClockIsBehindItsLastFrame_ReArmsASettledOrigin"/>:
+    /// settled at 38, the clock 26 back at 50, the yaw latch at 55 re-arms the origin. It settles again at 64 (target
+    /// 64 − 8 − 26 = 30, the newest), the yaw at 89 (89 − 34 = 55). A packet at 100 (server 37) slams the clock to lag 63,
+    /// with nothing listed: no re-arm (`c_baseentity.cpp:861-873` runs only for a listed entity). Frame 100 aims at
+    /// 100 − 8 − 63 = 29, mid-slide, but the origin is settled: 300. Counting the first re-arm as still in force drew it
+    /// again.
+    /// </summary>
+    [Test]
+    public void At_AStepBackAfterAReArmSettledAgain_HoldsWhereItRested()
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(50, 24);
+        clock.Note(100, 37);
+        ScenePropTrack crate = Crate(clock);
+
+        for (int tick = 0; tick <= 30; tick += 3)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        crate.Add(55, new ScenePose { X = 300f, Yaw = 90f });
+
+        (clock.LagAt(99), clock.LagAt(100)).ShouldBe((26, 63));
+        crate.At(100)!.Value.X.ShouldBe(300f, 0.001f);
+    }
+
+    /// <summary>
     /// **An entity on the list at a step back re-arms a variable that settled before it** (B897, B880 review 12 item 2,
     /// Fable's scenario A). An update every ten ticks, the origin moving ten units a tick, the yaw following the tick to 20
     /// and still from then. The frame at 38 aims at 30, past every entry (30 the newest): both settle, curtime 38. The latch

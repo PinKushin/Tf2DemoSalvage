@@ -2074,7 +2074,7 @@ public sealed class ScenePropTrack
                 // settled is not re-sampled every frame, and its answer does not move — forward, the target stays past the
                 // head (settled is `bNoMoreChanges` for every later target); back, `TargetFor` holds it as a rise (B897), the
                 // engine's entity off `g_InterpolationList` until a latch (an arrival, a wake above) lists it again and, with
-                // curtime still below its last frame's, re-arms it (`ReArmedAfter`). Every clock-carried moment above is behind a settled track.
+                // curtime still below its last frame's, re-arms it (`ReArmFrameAfter`). Every clock-carried moment above is behind a settled track.
             ])
         {
             if (moment is { } at && at > tick && at < next)
@@ -2742,7 +2742,7 @@ public sealed class ScenePropTrack
         // **Unless a back-step re-armed it since** (B897, B880 review 12 item 2): `Interp_Interpolate` sets every entry's
         // `m_bNeedsToInterpolate` on a listed frame whose curtime fell below the entity's last (`c_baseentity.cpp:861-873`).
         if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is { } settle &&
-            !ReArmedAfter(settle, now, schedule) &&
+            HeldThrough(history, settle, now, schedule, variable) &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
             return heldAt;
@@ -2945,27 +2945,64 @@ public sealed class ScenePropTrack
     /// A frame's curtime is <c>f − lag(f)</c> in ticks (<see cref="ClientClock"/>), which falls only where the clock
     /// changes, so only frames from each change on are asked: the first listed one, against the last listed before it.
     /// </remarks>
+    /// <returns>The first frame that re-armed it, or null.</returns>
     // ponytail: `Listed` does not see a re-arm itself, so frames a re-armed variable stays listed for are not counted as
-    // the entity's; exact only while a back-step's re-arm settles before the next one.
-    private bool ReArmedAfter(int settled, int now, InterpolationSchedule schedule)
+    // the entity's last listed frame; exact only while a back-step's re-arm settles before the entity's next listed frame.
+    private int? ReArmFrameAfter(int settled, int now, InterpolationSchedule schedule)
     {
         for (int? change = Clock.NextChangeAfter(settled); change is { } at && at <= now;)
         {
             if (NextEntityListedFrame(at, schedule) is not { } frame || frame > now)
             {
-                return false;
+                return null;
             }
 
             if (LastEntityListedFrameBefore(frame, schedule) is { } previous &&
                 frame - Clock.LagAt(frame) < previous - Clock.LagAt(previous))
             {
-                return true;
+                return frame;
             }
 
             change = Clock.NextChangeAfter(frame);
         }
 
-        return false;
+        return null;
+    }
+
+    /// <summary>
+    /// The frame a variable settles at, from a re-arm through <paramref name="now"/>: the first whose target passes its
+    /// newest entry (`bNoMoreChanges`), or null while it is still interpolated (B880 review 13, item 5).
+    /// </summary>
+    private int? SettlesFrom(
+        InterpolatedHistory history, int rearmed, int now, InterpolationSchedule schedule, HistoryVariable variable)
+    {
+        for (int frame = rearmed; frame <= now; frame++)
+        {
+            if (Settles(history, frame, schedule, variable))
+            {
+                return frame;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a variable that settled is held at a frame: every re-arm since settled again before it, and the last
+    /// settle saw no re-arm after it (B880 review 13, item 5, Gemini: a re-arm, a re-settle, then a back-step with the
+    /// entity off the list holds it).
+    /// </summary>
+    private bool HeldThrough(
+        InterpolatedHistory history, int settled, int now, InterpolationSchedule schedule, HistoryVariable variable)
+    {
+        int? held = settled;
+
+        while (held is { } at && ReArmFrameAfter(at, now, schedule) is { } rearmed)
+        {
+            held = SettlesFrom(history, rearmed, now, schedule, variable);
+        }
+
+        return held is not null;
     }
 
     /// <summary>Every engine variable of the track's var map, with the history holding it; built once.</summary>
@@ -3002,6 +3039,13 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>The last frame before a tick the entity was on the list: its last latch or a variable's settle frame.</summary>
+    /// <remarks>
+    /// **No stop at a recreation is needed** (B880 review 13, item 5, Sonnet; <em>arithmetic</em>). A full packet's new
+    /// object starts `m_lastInterpolationTime` at 0, so an earlier generation's frames cannot re-arm it. But the creating
+    /// frame is a latch, so for any later frame the last listed one is in the new generation; only the creating frame
+    /// itself could be judged against the old one, and there every history was just reset (`ResetLatched`) with its
+    /// change at that frame, after any rise, so `TargetFor`'s held branch, the only reader of a re-arm, is not taken.
+    /// </remarks>
     private int? LastEntityListedFrameBefore(int frame, InterpolationSchedule schedule)
     {
         int? last = null;
