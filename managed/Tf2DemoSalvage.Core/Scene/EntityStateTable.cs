@@ -214,6 +214,30 @@ public sealed class EntityStateTable
     /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
     public void NotePause(bool paused, DemoCommandType type, int demoTick) => Clock.Pause(ReadAt(type, demoTick), paused);
 
+    /// <summary>
+    /// The clock's messages in one route (B880 review 12c, item 1): a <c>net_Tick</c> (<see cref="NoteNetTick"/>) or a
+    /// <c>svc_SetPause</c> (<see cref="NotePause"/>), so no walker advances the client clock while ignoring a pause.
+    /// </summary>
+    /// <param name="message">Any message read.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick.</param>
+    /// <returns>Whether the message was one of the two, and so consumed.</returns>
+    public bool NoteClock(Net.INetMessage message, DemoCommandType type, int demoTick)
+    {
+        switch (message)
+        {
+            case Net.NetTickMessage netTick:
+                NoteNetTick(netTick.Tick, type, demoTick);
+                return true;
+
+            case Net.SetPauseMessage pause:
+                NotePause(pause.Paused, type, demoTick);
+                return true;
+
+            default:
+                return false;
+        }
+    }
 
     /// <summary>
     /// A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits; on

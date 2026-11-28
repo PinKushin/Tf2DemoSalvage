@@ -94,8 +94,8 @@ public sealed class PropAnimationProbe
 
                 switch (message)
                 {
-                    case NetTickMessage netTick:
-                        table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
+                    case NetTickMessage or SetPauseMessage:
+                        table.NoteClock(message, command.Type, command.Tick);
                         continue;
 
                     // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.

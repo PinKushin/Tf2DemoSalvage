@@ -127,9 +127,8 @@ public sealed class LockerParentProbe
                     continue;
                 }
 
-                if (message is NetTickMessage netTick)
+                if (table.NoteClock(message, command.Type, command.Tick))
                 {
-                    table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                     continue;
                 }
 

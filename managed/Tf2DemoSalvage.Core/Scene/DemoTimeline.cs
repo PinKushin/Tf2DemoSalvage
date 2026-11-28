@@ -4542,13 +4542,10 @@ public sealed class DemoTimeline
                     // **A signon's is read where the convars' is** (B880 review 11, item 9; `EntityStateTable.ReadAt`):
                     // filed at its block tick (`tf2-2008-build3420-spec-pov-cp_granary`: 3,822 against a first packet at
                     // 0) the first packet's slam held only from 3,822, so every tick before it drew on the wrong clock.
-                    case NetTickMessage netTick:
-                        entities.NoteNetTick(netTick.Tick, command.Type, command.Tick);
-                        continue;
-
-                    // A server pause holds the client tick (`CL_ReadPackets`, B880 review 12b item 3).
-                    case SetPauseMessage pause:
-                        entities.NotePause(pause.Paused, command.Type, command.Tick);
+                    // A server pause holds the client tick (`CL_ReadPackets`, B880 review 12b item 3); both through the
+                    // route every walker shares (review 12c item 1).
+                    case NetTickMessage or SetPauseMessage:
+                        entities.NoteClock(message, command.Type, command.Tick);
                         continue;
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes

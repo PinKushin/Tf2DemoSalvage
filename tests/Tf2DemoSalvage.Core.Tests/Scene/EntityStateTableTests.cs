@@ -61,6 +61,30 @@ public sealed class EntityStateTableTests
         table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7, "the control: a later packet at its own tick");
     }
 
+    /// <summary>
+    /// **Every walker reads the clock's messages through one route** (B880 review 12c, item 1): `NoteClock` takes a
+    /// <c>net_Tick</c> and a <c>svc_SetPause</c>, so a walker that routes its messages there cannot drop the pause.
+    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while
+    /// not paused. Hand-computed: the signon (server 100) sets offset −100; paused at demo 10, the frozen server's packet
+    /// at demo 40 says 110 and the server unpauses there. Frames 11–40 held: lag 15 at demo 25 and 30 at 40, the packet's
+    /// offset −70 matching the held −100 + 30 (no slam). Without the pause the lag is 0 at 25 and the packet slams to 30.
+    /// </summary>
+    [Test]
+    public void NoteClock_ASetPauseThroughTheSharedRoute_HoldsTheClientTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Core.Container.DemoCommandType.Signon, 5000).ShouldBeTrue();
+        table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0).ShouldBeTrue();
+        table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10).ShouldBeTrue();
+        table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
+        table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();
+
+        (table.Clock.LagAt(25), table.Clock.LagAt(40), table.Clock.LagAt(60)).ShouldBe((15, 30, 30));
+        table.NoteClock(new Core.Net.SetConVarMessage([]), Packet, 41).ShouldBeFalse("the control: not a clock message");
+    }
+
     [Test]
     public void EntityState_ADelta_KeepsPropertiesEarlierSnapshotsSet()
     {

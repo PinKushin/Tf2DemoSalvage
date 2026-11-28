@@ -612,8 +612,8 @@ public sealed class CorpusPlayerGestureTests
                         interval = info.IntervalPerTick;
                         break;
 
-                    case NetTickMessage netTick:
-                        entities.NoteNetTick(netTick.Tick, command.Type, command.Tick);
+                    case NetTickMessage or SetPauseMessage:
+                        entities.NoteClock(message, command.Type, command.Tick);
                         break;
 
                     case SetConVarMessage convars:

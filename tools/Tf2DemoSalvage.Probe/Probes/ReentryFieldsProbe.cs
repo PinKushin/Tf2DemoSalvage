@@ -117,8 +117,8 @@ public sealed class ReentryFieldsProbe : IProbe
 
                 switch (message)
                 {
-                    case NetTickMessage netTick:
-                        table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
+                    case NetTickMessage or SetPauseMessage:
+                        table.NoteClock(message, command.Type, command.Tick);
                         break;
 
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:

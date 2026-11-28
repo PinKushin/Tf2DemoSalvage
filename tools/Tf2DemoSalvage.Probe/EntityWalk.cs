@@ -51,15 +51,8 @@ public static class EntityWalk
                     continue;
                 }
 
-                if (message is NetTickMessage netTick)
+                if (table.NoteClock(message, command.Type, command.Tick))
                 {
-                    table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
-                    continue;
-                }
-
-                if (message is SetPauseMessage pause)
-                {
-                    table.NotePause(pause.Paused, command.Type, command.Tick);
                     continue;
                 }
 
