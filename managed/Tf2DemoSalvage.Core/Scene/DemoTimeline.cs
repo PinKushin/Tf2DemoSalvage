@@ -4295,6 +4295,7 @@ public sealed class DemoTimeline
                     // rather than like a defect.
                     case ServerInfoMessage server when server.IntervalPerTick > 0f:
                         interval = server.IntervalPerTick;
+                        entities.Clock.IntervalPerTick = interval;
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
                         // a map — `cp_badlands` in 2017 is not `cp_badlands` in 2026 — and the CRC
@@ -4547,7 +4548,7 @@ public sealed class DemoTimeline
                     // never mixed: what leaves this decode is a LAG, the difference between two
                     // server-axis numbers, which is then applied to a demo tick (B273).
                     case NetTickMessage netTick:
-                        entities.PacketTick = netTick.Tick;
+                        entities.NoteNetTick(netTick.Tick, command.Tick);
                         continue;
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes
@@ -4654,9 +4655,6 @@ public sealed class DemoTimeline
                 }
 
                 long entityFrom = Stopwatch.GetTimestamp();
-
-                // The demo's tick beside the server's: the first fixes the stamp axis, every one the clock (B880 review 10).
-                entities.DemoTick = command.Tick;
 
                 // A full packet releases every entity it omits first, as the engine destroys all (B880 review 9, B877).
                 foreach (DecodedEntity entity in entities.WithFullPacketReleases(

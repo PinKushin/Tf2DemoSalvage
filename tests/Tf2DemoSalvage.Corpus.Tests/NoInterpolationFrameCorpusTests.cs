@@ -256,12 +256,11 @@ public sealed class NoInterpolationFrameCorpusTests
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        releases.PacketTick = netTick.Tick;
+                        releases.NoteNetTick(netTick.Tick, command.Tick);
                         break;
 
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         ticks.Add(command.Tick);
-                        releases.DemoTick = command.Tick;
 
                         // **A full packet's omissions are destroys, as production applies them** (B880 review 10, Fable):
                         // `EntityStateTable.WithFullPacketReleases` precedes the list with a delete for each, so the next

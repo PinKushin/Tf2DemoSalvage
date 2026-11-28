@@ -115,34 +115,32 @@ public sealed class EntityStateTable
     /// Zero is a legitimate starting value and means the base is zero, which is right for a caller
     /// that has not started reading a demo.
     /// </remarks>
-    public int PacketTick
-    {
-        get => _packetTick;
-        set
-        {
-            _packetTick = value;
-            _serverTickKnown = true;
-        }
-    }
-
-    private int _packetTick;
-
-    /// <summary>Whether a server tick has been given: a recording with no <c>net_Tick</c> has no server clock to follow.</summary>
-    private bool _serverTickKnown;
-
-    /// <summary>The demo's tick for the packet being applied, or null to place times on the server's axis.</summary>
-    /// <remarks>The first one applied fixes <see cref="StampOffset"/>; null is for a reader with no demo clock.</remarks>
-    public int? DemoTick { get; set; }
+    public int PacketTick { get; set; }
 
     /// <summary>
-    /// The demo-minus-server offset of the first packet applied with a <see cref="DemoTick"/>: the ONE offset every
-    /// tick-encoded time is carried by (B880 review 10, <see cref="ClientClock"/>), or null before then (stamps on the
-    /// server's axis).
+    /// The first <c>net_Tick</c>'s demo-minus-server offset: the ONE offset every tick-encoded time is carried by (B880
+    /// review 10, <see cref="ClientClock"/>), or null before one (stamps on the server's axis).
     /// </summary>
-    public int? StampOffset { get; private set; }
+    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): the engine's client tick is 0
+    /// until then, so that packet is the one that sets it.</remarks>
+    public int? StampOffset => Clock.FirstOffset;
 
-    /// <summary>The engine's playback clock against the demo's, noted at every packet applied with a <see cref="DemoTick"/>.</summary>
+    /// <summary>The engine's playback clock against the demo's, run at every <c>net_Tick</c> (<see cref="NoteNetTick"/>).</summary>
     public ClientClock Clock { get; } = new();
+
+    /// <summary>A <c>net_Tick</c> read: the server tick for what follows, and the clock it sets.</summary>
+    /// <param name="serverTick">The tick the message carries.</param>
+    /// <param name="demoTick">The demo tick of the packet carrying it.</param>
+    /// <remarks>
+    /// **Once per message, where it is read** (B880 review 11): <c>CClientState::ProcessTick</c> runs
+    /// <c>SetServerTick</c> for every <c>net_Tick</c>, so a packet with no entities, or an empty entity list, moves the
+    /// clock as surely as one that updates a thousand.
+    /// </remarks>
+    public void NoteNetTick(int serverTick, int demoTick)
+    {
+        PacketTick = serverTick;
+        Clock.Note(demoTick, serverTick);
+    }
 
 
     /// <summary>
@@ -222,13 +220,6 @@ public sealed class EntityStateTable
     public bool Apply(DecodedEntity entity, bool inFullPacket)
     {
         System.ArgumentNullException.ThrowIfNull(entity);
-
-        // **The clock this packet set** (B880 review 10): its `net_Tick` is the client's tick from here (`ClientClock`).
-        if (DemoTick is { } demoTick && _serverTickKnown)
-        {
-            StampOffset ??= demoTick - PacketTick;
-            Clock.Note(demoTick, demoTick - PacketTick - StampOffset.Value);
-        }
 
         // **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
         // ends in a fatal `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` (engine.dll x64 PE stamp

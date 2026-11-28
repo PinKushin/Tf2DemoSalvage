@@ -53,7 +53,7 @@ public static class EntityWalk
 
                 if (message is NetTickMessage netTick)
                 {
-                    table.PacketTick = netTick.Tick;
+                    table.NoteNetTick(netTick.Tick, command.Tick);
                     continue;
                 }
 
@@ -62,7 +62,7 @@ public static class EntityWalk
                     continue;
                 }
 
-                ApplySnapshot(snapshot, command.Tick, decoder, table);
+                ApplySnapshot(snapshot, decoder, table);
 
                 if (++snapshots >= packetLimit)
                 {
@@ -75,22 +75,20 @@ public static class EntityWalk
     }
 
     /// <summary>
-    /// One snapshot as the timeline applies it — the demo tick beside the server's, a full packet's releases, a refused
-    /// <c>Enter</c>'s release (B880 review 10) — for a harness that reads the other messages itself.
+    /// One snapshot as the timeline applies it — a full packet's releases, a refused <c>Enter</c>'s release (B880 review
+    /// 10) — for a harness that reads the other messages itself.
     /// </summary>
-    /// <param name="snapshot">The snapshot, its server tick already set on <paramref name="table"/> from <c>net_Tick</c>.</param>
-    /// <param name="demoTick">The command's tick.</param>
+    /// <param name="snapshot">The snapshot, its <c>net_Tick</c> already noted on <paramref name="table"/>
+    /// (<see cref="EntityStateTable.NoteNetTick"/>).</param>
     /// <param name="decoder">The decoder.</param>
     /// <param name="table">The table.</param>
     /// <returns>The entities applied, refused ones left out, with any releases.</returns>
     public static IReadOnlyList<DecodedEntity> ApplySnapshot(
-        PacketEntitiesMessage snapshot, int demoTick, EntityDecoder decoder, EntityStateTable table)
+        PacketEntitiesMessage snapshot, EntityDecoder decoder, EntityStateTable table)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(decoder);
         ArgumentNullException.ThrowIfNull(table);
-
-        table.DemoTick = demoTick;
 
         // Applied in order as the list is built: `Apply` is the filter, true for what it applied.
         return [.. table.WithFullPacketReleases(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)

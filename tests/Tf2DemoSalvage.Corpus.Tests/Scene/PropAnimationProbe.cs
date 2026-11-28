@@ -95,12 +95,12 @@ public sealed class PropAnimationProbe
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        table.PacketTick = netTick.Tick;
+                        table.NoteNetTick(netTick.Tick, command.Tick);
                         continue;
 
                     // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
                     case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
-                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, command.Tick, decoder, table))
+                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, table))
                         {
 
                             // **A GLOBAL census of every property name any entity sends**, not

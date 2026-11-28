@@ -384,12 +384,12 @@ public sealed class MedigunPlacementProbe
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        table.PacketTick = netTick.Tick;
+                        table.NoteNetTick(netTick.Tick, command.Tick);
                         continue;
 
                     // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
                     case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
-                        EntityWalk.ApplySnapshot(snapshot, command.Tick, decoder, table);
+                        EntityWalk.ApplySnapshot(snapshot, decoder, table);
                         continue;
 
                     default:

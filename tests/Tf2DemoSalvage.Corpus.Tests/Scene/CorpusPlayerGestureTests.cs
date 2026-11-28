@@ -613,7 +613,7 @@ public sealed class CorpusPlayerGestureTests
                         break;
 
                     case NetTickMessage netTick:
-                        entities.PacketTick = netTick.Tick;
+                        entities.NoteNetTick(netTick.Tick, command.Tick);
                         break;
 
                     case SetConVarMessage convars:
@@ -622,7 +622,7 @@ public sealed class CorpusPlayerGestureTests
 
                     case PacketEntitiesMessage { LengthBits: > 0 } entityMessage:
                         // The timeline's snapshot route: the demo tick, a full packet's releases (B880 review 10).
-                        EntityWalk.ApplySnapshot(entityMessage, command.Tick, decoder, entities);
+                        EntityWalk.ApplySnapshot(entityMessage, decoder, entities);
                         snapshot = true;
                         break;
 

@@ -129,7 +129,7 @@ public sealed class LockerParentProbe
 
                 if (message is NetTickMessage netTick)
                 {
-                    table.PacketTick = netTick.Tick;
+                    table.NoteNetTick(netTick.Tick, command.Tick);
                     continue;
                 }
 
@@ -139,7 +139,7 @@ public sealed class LockerParentProbe
                 }
 
                 // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
-                foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, command.Tick, decoder, table))
+                foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, table))
                 {
                     if (!IsProp(classNames, entity.ClassId))
                     {

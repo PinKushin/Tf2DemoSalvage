@@ -183,11 +183,11 @@ public sealed class EntityCensusProbe : IProbe
                     // The SERVER tick, from `net_Tick` (B880 review 10): this set the demo tick, which decodes every
                     // tick-encoded time against the wrong base on a recording whose two clocks differ.
                     case NetTickMessage netTick:
-                        entities.PacketTick = netTick.Tick;
+                        entities.NoteNetTick(netTick.Tick, command.Tick);
                         break;
 
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
-                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, command.Tick, decoder, entities))
+                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, entities))
                         {
                             if (!entities.TryGet(entity.EntityIndex, out EntityState? live) ||
                                 live.ClassName is null)

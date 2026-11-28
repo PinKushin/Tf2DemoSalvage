@@ -6,6 +6,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -62,13 +63,21 @@ public sealed class TickOffsetProbe : IProbe
             int? serverTick = null;
             int snapshots = 0;
 
+            // Production's clock, run at every `net_Tick` (B880 review 11): the value the viewer uses, not a recomputation.
+            ClientClock clock = new();
+
             foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
             {
                 foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
                 {
-                    if (message is NetTickMessage tick)
+                    if (message is ServerInfoMessage { IntervalPerTick: > 0f } info)
+                    {
+                        clock.IntervalPerTick = info.IntervalPerTick;
+                    }
+                    else if (message is NetTickMessage tick)
                     {
                         serverTick = tick.Tick;
+                        clock.Note(command.Tick, tick.Tick);
                     }
                     else if (message is PacketEntitiesMessage { LengthBits: > 0 } && serverTick is { } server)
                     {
@@ -93,7 +102,32 @@ public sealed class TickOffsetProbe : IProbe
                 }
             }
 
-            string byCommand = string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
+            // The clock's slams: a back-step sets the client behind where it was (the lag rises, the target falls), B897.
+            int slams = 0;
+            int backSteps = 0;
+            int previousLag = 0;
+            double at = double.NegativeInfinity;
+
+            while (clock.NextChangeAfter(at) is { } change)
+            {
+                int lag = clock.LagAt(change);
+
+                slams++;
+                backSteps += lag > previousLag ? 1 : 0;
+
+                if (range is { } shown && change >= shown.From && change <= shown.To)
+                {
+                    output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  clock at demo {change}: lag {previousLag} -> {lag}"));
+                }
+
+                previousLag = lag;
+                at = change;
+            }
+
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  production clock: first offset {clock.FirstOffset}, {slams} lag changes, {backSteps} back-steps (lag rises)"));
+
+            string byCommand =string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{name}: {snapshots} snapshots, {offsets.Count} offsets, {steps.Values.Sum()} changes; by command {byCommand}"));

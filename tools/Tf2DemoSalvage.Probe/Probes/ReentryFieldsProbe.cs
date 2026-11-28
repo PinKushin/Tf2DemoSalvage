@@ -118,7 +118,7 @@ public sealed class ReentryFieldsProbe : IProbe
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        table.PacketTick = netTick.Tick;
+                        table.NoteNetTick(netTick.Tick, command.Tick);
                         break;
 
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
@@ -127,7 +127,6 @@ public sealed class ReentryFieldsProbe : IProbe
                         // **Production's table and its releases** (B880 review 10): a full packet's omissions and a refused
                         // `Enter`'s held object come from `EntityStateTable.WithFullPacketReleases`, and "same serial" is
                         // what the table holds — this probe kept its own serial map until then, a second route.
-                        table.DemoTick = command.Tick;
                         int listedDeletes = decoded.Count(entity => entity.UpdateType == EntityUpdateType.Delete);
                         IReadOnlyList<DecodedEntity> applied = table.WithFullPacketReleases(decoded, snapshot.IsDelta);
                         releasedByFullPackets += snapshot.IsDelta ? 0 : applied.Count(entity => entity.UpdateType == EntityUpdateType.Delete) - listedDeletes;

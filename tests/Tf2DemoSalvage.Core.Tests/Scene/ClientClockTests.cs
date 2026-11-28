@@ -9,44 +9,108 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 public sealed class ClientClockTests
 {
+    /// <summary>
+    /// **Steps within the drift limit move nothing; a jump past it slams** (B880 review 11). Hand-computed from
+    /// <c>SetServerTick</c> (<c>0x180165fa0</c>) at 66.67 Hz, limit <c>(int)(0.15 / 0.015 + 0.5)</c> = 10: the first
+    /// <c>net_Tick</c> slams (client tick 0) and fixes the offset −900; offsets −901 and −902 differ by 1 and 2; −875
+    /// differs by 25 and slams (lag 25); in the burst at 130 the offsets −876…−885 stay within 10 of −875, −886 differs by
+    /// 11 and slams (lag 14); −877 at 140 is 9 from −886 and moves nothing.
+    /// </summary>
     [Test]
-    public void LagAt_PacketsThatMoveTheOffset_AnswerTheNewestPacketAtOrBeforeTheFrame()
+    public void LagAt_OffsetSteps_MoveTheClockOnlyPastTheDriftLimit()
     {
         ClientClock clock = new();
 
-        clock.Note(100, 0);
-        clock.Note(110, 1);
-        clock.Note(110, 2);
-        clock.Note(120, 2);
-        clock.Note(130, -1);
+        clock.Note(100, 1000);
+        clock.Note(101, 1002);
+        clock.Note(102, 1004);
+        clock.Note(130, 1005);
 
-        clock.LagAt(99).ShouldBe(0, "before any change");
-        clock.LagAt(109.9).ShouldBe(0, "the frame at 109 read no packet of 110");
-        clock.LagAt(110).ShouldBe(2, "the last net_Tick read at a tick sets the clock");
-        clock.LagAt(125).ShouldBe(2, "an unchanged lag holds");
-        clock.LagAt(130.5).ShouldBe(-1);
+        for (int server = 1006; server <= 1016; server++)
+        {
+            clock.Note(130, server);
+        }
+
+        clock.Note(140, 1017);
+
+        clock.FirstOffset.ShouldBe(-900);
+        clock.LagAt(102).ShouldBe(0, "steps of 1 and 2 are within the drift limit");
+        clock.LagAt(129.9).ShouldBe(0, "the frame at 129 read no packet of 130");
+        clock.LagAt(130).ShouldBe(14, "the burst's last slam, at 1016, is what the frame keeps");
+        clock.LagAt(140).ShouldBe(14, "a difference of 9 moves nothing");
+        clock.NextChangeAfter(99).ShouldBe(130);
+        clock.NextChangeAfter(130).ShouldBeNull();
     }
 
     /// <summary>
-    /// **A lag of five ticks draws what the frame five ticks earlier drew on an unlagged clock** — the engine's frame at
-    /// demo tick d draws at server time <c>d − lag</c> — once both keyframes have arrived. The control is the same track
-    /// with no lag, which must draw a different place.
+    /// **The engine's own numbers, read live** (B880 review 11): <c>tf2-2026-pub-pov-clean</c>'s 4,506 burst from its
+    /// slam at server 10297 to 10330, then 4,553's packet at 10331 (server ticks from the <c>tick-offset</c> probe).
+    /// TF2's <c>cl_clock_showdebuginfo</c> printed the client 9 ticks behind 10330 after the burst (<c>ex: -9</c>), and
+    /// the 4,553 packet's sample 37 ahead (<c>hi: 37</c>) — the slam back. The rule must put the client at 10321 after the
+    /// burst (lag −24 against the 10297 offset −5791) and at 10331 after 4,553 (lag 13).
     /// </summary>
     [Test]
-    public void At_AClockFiveTicksBehind_DrawsTheTargetFiveTicksEarlier()
+    public void LagAt_PubPovHitchBurst_EndsWhereTheEnginePrintedIt()
     {
         ClientClock clock = new();
-        clock.Note(110, 5);
+
+        clock.Note(4506, 10297);
+
+        for (int server = 10299; server <= 10327; server += 2)
+        {
+            clock.Note(4506, server);
+        }
+
+        clock.Note(4506, 10328);
+        clock.Note(4506, 10329);
+        clock.Note(4506, 10330);
+
+        int afterBurst = clock.LagAt(4506);
+        int clientAfterBurst = 4506 - (clock.FirstOffset!.Value + afterBurst);
+
+        clientAfterBurst.ShouldBe(10330 - 9, "ex: -9");
+
+        clock.Note(4553, 10331);
+
+        (4553 - (clock.FirstOffset.Value + afterBurst) - 10331).ShouldBe(37, "hi: 37, the sample before the slam");
+        clock.LagAt(4553).ShouldBe(13);
+    }
+
+    [Test]
+    public void LagAt_ThirtyThreeTickInterval_LimitsDriftToFiveTicks()
+    {
+        ClientClock clock = new() { IntervalPerTick = 0.03f };
+
+        clock.Note(100, 1000);
+        clock.Note(105, 1000);
+        clock.LagAt(105).ShouldBe(0, "5 ticks is (int)(0.15 / 0.03 + 0.5), within the limit");
+
+        clock.Note(106, 1000);
+        clock.LagAt(106).ShouldBe(6);
+    }
+
+    /// <summary>
+    /// **A lag of twelve ticks draws what the frame twelve ticks earlier drew on an unlagged clock** — the engine's frame
+    /// at demo tick d draws at server time <c>d − lag</c> — once both keyframes have arrived. Twelve, past the drift
+    /// limit of 10, so the packet at 110 slams the clock (B880 review 11). The control is the same track with no lag,
+    /// which must draw a different place.
+    /// </summary>
+    [Test]
+    public void At_AClockTwelveTicksBehind_DrawsTheTargetTwelveTicksEarlier()
+    {
+        ClientClock clock = new();
+        clock.Note(90, 90);
+        clock.Note(110, 98);
 
         ScenePropTrack lagged = Moving();
         lagged.Clock = clock;
 
         ScenePropTrack control = Moving();
 
-        float laggedX = lagged.At(116d)!.Value.X;
+        float laggedX = lagged.At(122d)!.Value.X;
 
-        laggedX.ShouldBe(control.At(111d)!.Value.X);
-        laggedX.ShouldNotBe(control.At(116d)!.Value.X, "the control: the unlagged clock draws further along");
+        laggedX.ShouldBe(control.At(110d)!.Value.X);
+        laggedX.ShouldNotBe(control.At(122d)!.Value.X, "the control: the unlagged clock draws further along");
     }
 
     private static ScenePropTrack Moving()
