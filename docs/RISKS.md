@@ -48367,8 +48367,16 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   after 30 settled ticks. **Control**: the pose-parameter change test fires on `rd_asteroid_bots` (4),
   `pl_upward` (32) and the clean pub (5). Thirteen demos across 5j and 5k now: no client-side-animated non-player entity
   with overlays exists in any of them. No assertion is kept.
-- **Open, in order, for 5l**: 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after
-  B880; the two real-demo assertions above wait on a recording that holds the case.
+- **Item 11's second half, started; a gap found, not built.** Before turning `PlayerOriginCorpusTests` into an
+  `[Explicit]` diagnostic (D38), the gate-level control it must keep was looked for by sabotage: `InterpolatingThrough`'s
+  origin and angles term (`ScenePropTrack.cs`, "armed only by a latch that changed them, which lists") made never to
+  report a variable still interpolating leaves **all of Core green (3596)** (*measured*, restored). So nothing in the
+  gate holds the term that keeps an entity listed through its origin's interpolation; the corpus hash was the only
+  check, and its own sabotage (B876's latch gate latching every update) showed it does not read B876's work. For 5l:
+  a Core fixture where the origin's latch keeps the entity listed while the animation has settled, asserting the
+  listing (or the drawn animation value it changes) — that is the control; then the hash becomes a `*Diagnostic`.
+- **Open, in order, for 5l**: item 11 as above; 5(c), item 3's Trim fixture, items 7, 8, 10, 12; the grid after B873;
+  5(e) after B880; the two real-demo assertions above wait on a recording that holds the case.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
