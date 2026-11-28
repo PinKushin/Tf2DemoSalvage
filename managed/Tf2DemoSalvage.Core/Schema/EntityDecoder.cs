@@ -803,13 +803,13 @@ public sealed class EntityDecoder : IEntityBaselines
             // `RecvTable_Decode` (`FUN_18018b740`) ends only past index 0xfff and indexes its tables unchecked below it, so the
             // engine has no defined answer for such an index and `CL_CopyNewEntity` ignores the result; the viewer stops
             // there, as it does at the end of a cut entry, rather than throw out of `DemoTimeline.Build`.
-            if (reader.ZeroPastEnd && (index < 0 || index >= flat.Count))
-            {
-                break;
-            }
-
             if (index < 0 || index >= flat.Count)
             {
+                if (reader.ZeroPastEnd)
+                {
+                    break;
+                }
+
                 // Stryker disable all : the String mutator wraps the interpolated literal in a
                 // ternary that cannot bind to string.Create's interpolated-string handler
                 // (CS1620), and Safe Mode then drops every mutation in this method — B410.
@@ -917,25 +917,20 @@ public sealed class EntityDecoder : IEntityBaselines
         int countBits = ClassIdBits(flat.Property.ElementCount);
         int count = (int)reader.ReadUInt32(countBits);
 
-        // **A count over the maximum decodes no element** (B880 review 10, Gemini), as `Array_Decode` (engine.dll x64 PE
-        // stamp `0x6AC41507`, `FUN_180186120`) does: its loop runs only for `count <= m_nElements`, no error. Followed in
-        // the baseline mode, whose result the engine ignores; a live packet's still throws, the desync guard it has always been.
-        if (count > flat.Property.ElementCount && reader.ZeroPastEnd)
-        {
-            count = 0;
-        }
-
+        // **A count over the maximum decodes no element, in every packet** (B880 reviews 10 and 11), as `Array_Decode`
+        // (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180186120`, decompiled) does: it reads the count, hands the RAW count
+        // to the RecvProp's array-length proxy (`+0x28`) if it has one, then runs the element loop only when there is no
+        // RecvProp or `count <= m_nElements` (`+0x50`) — no error, and the next property is read from the bits after the
+        // count. Where ours differs, and why it cannot matter (D259): (1) the bound is the SendProp's element count, the
+        // only table a demo carries — the client's RecvProp is compiled into whichever client plays it, and TF2's match
+        // its SendProps; (2) with no RecvProp (a prop the client does not receive) the engine's loop is unbounded but
+        // limited by the count's own width, while ours stops at the maximum — a client that lacks the prop discards it,
+        // and the bits it consumes are the server's, which never writes past the maximum (`Array_Encode`); (3) we store an
+        // empty array where the engine writes nothing to a fixed array and its length proxy resizes a `CUtlVector` to the
+        // count. All three need a count the server never sends, so only a corrupt stream reaches them.
         if (count > flat.Property.ElementCount)
         {
-            // Stryker disable all : the String mutator wraps the interpolated literal in a ternary
-            // that cannot bind to string.Create's interpolated-string handler (CS1620), and Safe
-            // Mode then drops every mutation in this method — B410.
-            throw new InvalidDataException(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Array property '{flat.Property.Name}' declares {count} elements, more than " +
-                $"the {flat.Property.ElementCount} its definition allows."));
-
-            // Stryker restore all
+            count = 0;
         }
 
         List<PropertyValue> values = new(count);

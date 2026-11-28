@@ -133,47 +133,29 @@ public sealed class EntityCodecGuardTests
     }
 
     [Test]
-    public void Decode_AnArrayLongerThanItsDefinitionAllows_SaysBothNumbers()
+    public void Decode_ALivePacketsArrayLongerThanItsDefinitionAllows_DecodesNoElement()
     {
-        // **An array's count is sized from its declared maximum, not sent at a fixed width**, so a
-        // count larger than the maximum still fits in the field — 5 in a 3-bit count for a
-        // four-element array. Nothing about the bits says it is wrong; only the definition does.
+        // **An array's count is sized from its declared maximum, not sent at a fixed width**, so a count larger than the
+        // maximum still fits in the field — 5 in a 3-bit count for a four-element array.
         //
-        // Reading it anyway would consume five elements' worth of bits from a body holding four,
-        // which desynchronises everything after it in the same entity. The guard names both
-        // numbers because "an array is too long" leaves a reader nothing to check against.
-        // A live packet's decode, read through a plain reader (a baseline's is the test above).
+        // **In a live packet too the engine decodes no element and raises nothing** (B880 review 11, item 10):
+        // `Array_Decode` (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180186120`) runs its loop only for a count within
+        // `m_nElements`, then reads the next property from the bits after the count. The elements written here are zeros,
+        // so the first is a clear continuation flag and the list ends where the engine's would. Encoded through the writer,
+        // which takes the caller's word for the count — a body a buggy sender could genuinely produce.
         EntityDecoder decoder = ArrayDecoder();
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
 
-        // Encoded through the writer, which takes the caller's word for the count — so this is a
-        // body a buggy sender could genuinely produce rather than bytes typed out by hand.
-        byte[] body = EntityDecoder.EncodeProperties(
-        [
-            new DecodedProperty(
-                0,
-                flat[0],
-                PropertyValue.FromArray(
-                [
-                    PropertyValue.FromInt(1), PropertyValue.FromInt(2),
-                    PropertyValue.FromInt(3), PropertyValue.FromInt(4),
-                    PropertyValue.FromInt(5),
-                ])),
-        ]);
-
         DecodedEntity entering = new(
             1, ArrayClassId, 1, EntityUpdateType.Enter,
-            [new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Range(1, 5).Select(value => PropertyValue.FromInt(value))]))]);
+            [new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Repeat(PropertyValue.FromInt(0), 5)]))]);
         byte[] packet = decoder.EncodeEntities([entering], [], isDelta: true, 0, out int bits);
         PacketEntitiesMessage header = new(
             MaxEntries: 64, IsDelta: true, DeltaFromTick: 0, BaselineIndex: false, UpdatedEntries: 1, LengthBits: bits,
             UpdateBaseline: false, Body: packet);
 
-        body.ShouldNotBeEmpty();
-        InvalidDataException failure = Should.Throw<InvalidDataException>(() => decoder.Decode(packet, header, bits));
-
-        failure.Message.ShouldContain("5 elements");
-        failure.Message.ShouldContain("4");
+        decoder.Decode(packet, header, bits).ShouldHaveSingleItem().Properties.ShouldHaveSingleItem()
+            .Value.AsArray.Count.ShouldBe(0);
     }
 
     [Test]
