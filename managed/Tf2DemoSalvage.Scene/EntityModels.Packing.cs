@@ -133,6 +133,7 @@ public sealed partial class EntityModelSet
         _inView.Clear();
         _eventStates.Clear();
         _clientCycles.Clear();
+        _propClocks.Clear();
         _mainSequences.Clear();
         _restartCycles.Clear();
         _fired.Clear();

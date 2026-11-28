@@ -303,7 +303,7 @@ public sealed partial class EntityModelSet
                 ? integral + ((seconds - where.PlayedAtSeconds) * where.PlaybackRate)
                 : elapsed * where.PlaybackRate;
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, where.Cycle + (played * cyclesPerSecond), seconds, cyclesPerSecond * where.PlaybackRate)
+                ? Advance(prop, where.Cycle + (played * cyclesPerSecond), seconds, cyclesPerSecond * where.PlaybackRate, skinned.Loops(sequence))
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that

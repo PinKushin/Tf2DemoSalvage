@@ -94,6 +94,116 @@ public sealed class ClientCycleConformanceTests
         models.ShadowAnimation(prop).Item2.ShouldBe(key, tolerance: 1e-5f);
     }
 
+    /// <remarks>
+    /// **Items 5(d), 5(f): a change applies to the whole interval of the first frame that reads it** (`FrameAdvance`,
+    /// `c_baseanimating.cpp:5476-5546`). Seed 0, one cycle a second, rate 1 until 0.5 s then 2, frames every 0.1 s: four
+    /// frames at 1, the 0.5 frame's whole 0.1 s at 2, four more at 2 — 1.4, stored truncated to 0.4. The track's closed
+    /// form (0.5 + 0.4 × 2 = 1.3) is the fine-frame limit and would store 0.3.
+    /// </remarks>
+    [Test]
+    public void Simulate_ARateChangeOnTenthSecondFrames_AdvancesTheReadingFramesWholeIntervalAtTheNewRate()
+    {
+        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
+        EntityModelSet models = Stepped(prop);
+
+        for (int frame = 0; frame <= 9; frame++)
+        {
+            bool doubled = frame >= 5;
+            Step(models, Clocked(doubled ? 2f : 1f, doubled ? 0.5d : 0d, doubled ? 0.5d : 0d, ClientClockStart.Creation, 0d), frame * 0.1d);
+        }
+
+        models.ShadowAnimation(prop).Item2.ShouldBe(0.4f, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **Creation: the first frame at or after the creating update advances nothing and stamps** — `m_flAnimTime` is never
+    /// sent for a client-side entity (`baseentity.cpp:148-157`), so it is 0 and the interval is zeroed
+    /// (`c_baseanimating.cpp:5487-5490`). Created at 0.05 with a frame at 0 before it: 0 at 0.1 and 0.1 at 0.2. The control
+    /// has no frame before the creation, which is a first frame or a seek, so the track's cold value stands: 0.05, then
+    /// 0.15 (*the cold value moves to the grid with step 3*).
+    /// </remarks>
+    [TestCase(true, 0f, 0.1f)]
+    [TestCase(false, 0.05f, 0.15f)]
+    public void Simulate_APropCreatedBetweenTwoFrames_StartsItsClockAtTheFirstFrameAfter(bool framed, float first, float second)
+    {
+        SceneProp prop = Clocked(1f, 0d, 0.05d, ClientClockStart.Creation, 0.05d);
+        EntityModelSet models = Stepped(prop);
+
+        if (framed)
+        {
+            models.Instances([], [], seconds: 0d);
+        }
+
+        Step(models, prop, 0.1d).ShouldBe(first, tolerance: 1e-5f);
+        Step(models, prop, 0.2d).ShouldBe(second, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **A frame reset is `SetCycle( 0 )` alone** (`c_baseanimating.h:348`, `ResetClientsideFrame`, `:5021-5028`):
+    /// `m_flAnimTime` keeps the last frame's stamp, so the next frame integrates from it. Running from 0, frames at 0, 0.1,
+    /// 0.2; a reset at 0.25; the frame at 0.3 is 0 + 0.1 = 0.1 and 0.4 is 0.2. The track's closed form from the reset gives
+    /// 0.05 and 0.15.
+    /// </remarks>
+    [Test]
+    public void Simulate_AFrameResetBetweenTwoFrames_IntegratesFromTheFrameBefore()
+    {
+        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
+        EntityModelSet models = Stepped(prop);
+
+        Step(models, prop, 0d);
+        Step(models, prop, 0.1d);
+        Step(models, prop, 0.2d).ShouldBe(0.2f, tolerance: 1e-5f, "the control: running before the reset");
+
+        SceneProp reset = Clocked(1f, 0d, 0.25d, ClientClockStart.FrameReset, 0.25d);
+        Step(models, reset, 0.3d).ShouldBe(0.1f, tolerance: 1e-5f);
+        Step(models, reset, 0.4d).ShouldBe(0.2f, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **A flip's first frame is the track's cold value** (item 5(a): it spans back to the server's last `m_flAnimTime`,
+    /// which the track measures), and the frames after it integrate. Server-animated at 0 and 0.1 with a wire cycle of 0.9,
+    /// which is not advanced; flipped at 0.15 with seed 0.6 and 0.1 s carried from before the flip: 0.6 + 0.1 + 0.05 = 0.75
+    /// at 0.2, then 0.85 at 0.3.
+    /// </remarks>
+    [Test]
+    public void Simulate_AFlipToClientSideAnimation_StartsFromTheTracksValueThenIntegrates()
+    {
+        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.9f } };
+        EntityModelSet models = Stepped(server);
+
+        Step(models, server, 0d).ShouldBe(0.9f, "the control: a server-animated cycle is the wire's");
+        Step(models, server, 0.1d);
+
+        SceneProp flipped = Clocked(1f, 0.1d, 0.15d, ClientClockStart.Flip, 0.15d, seed: 0.6f);
+        Step(models, flipped, 0.2d).ShouldBe(0.75f, tolerance: 1e-5f);
+        Step(models, flipped, 0.3d).ShouldBe(0.85f, tolerance: 1e-5f);
+    }
+
+    private static SceneProp Clocked(
+        float rate, double played, double playedAt, ClientClockStart start, double startSeconds, float seed = 0f) =>
+        Prop() with
+        {
+            Pose = new ScenePose
+            {
+                X = 100f, Cycle = seed, PlaybackRate = rate, PlayedSeconds = played, PlayedAtSeconds = playedAt,
+                ClockStart = start, ClockStartSeconds = startSeconds,
+            },
+            ClientSideAnimated = true,
+        };
+
+    private static EntityModelSet Stepped(SceneProp prop)
+    {
+        EntityModelSet models = new();
+        models.Add([prop], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
+        return models;
+    }
+
+    private static float Step(EntityModelSet models, SceneProp prop, double seconds)
+    {
+        models.Instances([prop], [], seconds: seconds);
+        return models.ShadowAnimation(prop).Item2;
+    }
+
     private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models)
     {
         models = new EntityModelSet();

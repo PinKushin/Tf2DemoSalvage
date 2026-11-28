@@ -852,6 +852,7 @@ public sealed partial class EntityModelSet
         _currentSequence.Remove(entity);
         _eventStates.Remove(entity);
         _clientCycles.Remove(entity);
+        _propClocks.Remove(entity);
         _restartCycles.Remove(entity);
         _mainSequences.Remove(entity);
         _duckJumps.Remove(entity);

@@ -48099,6 +48099,25 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   `StudioMergedModelTests`). *Divergence found, not fixed*: the scene's `FrameAdvance` multiplies by `Studio_CPS` of
   the PLAYED sequence (an out-of-range one mapped to 0), where the engine takes `GetSequenceCycleRate( hdr,
   GetSequence() )` — the reciprocal pair, and 10 cycles a second for a sequence the model lacks. Open.
+- **Step 2, cycle half done: client-side props advance frame by frame.** `EntityModelSet.Advance` runs `FrameAdvance`'s
+  rule (`c_baseanimating.cpp:5476-5546`) for a client-side prop with a track clock (`AdvanceProp`): the interval since
+  the last frame at THIS frame's rate and cps, nothing at or below 0.001 s, then the loop or clamp. The pose names its
+  clock's start (`ScenePose.ClockStart`, stamped by `WithClientClock`): **creation** — the first frame after the
+  creating update stamps only (`:5487-5490`; `m_flAnimTime` never sent, `baseentity.cpp:148-157`); **frame reset** —
+  `SetCycle( 0 )` alone, so the next frame integrates from the frame before (`c_baseanimating.h:348`); **flip**, seek
+  (over 1 s, or backwards) or first frame — the track's cold value. *Tested*: 5(d)/5(f)'s fixture on 0.1 s frames reaches
+  1.4 (closed form 1.3); creation between frames 0 then 0.1; reset 0.1 then 0.2; flip from the track's value
+  (`ClientCycleConformanceTests`); the pose's start (`AnimationReview4ConformanceTests`). Sabotaged.
+- **Not done this session (open, for 5f, in order)**: item 4's per-frame `LATCH_ANIMATION_VAR` latch
+  (`c_baseanimating.cpp:5141-5142`, after `InterpolateServerEntities` `cdll_client_int.cpp:2156`, before `:2189`) for
+  pose parameters and layers on client-side props — it needs the scene to keep per-frame histories for those variables,
+  since the interpolation is Core's, and the engine's values for cavecrew's pose 0.2 → 0.8 and Haiku's layer 0.8 → 0.4
+  fixtures; a frame-reset fixture through `SyntheticAnimatingProp` (it writes no `m_bClientSideFrameReset`, so Core's
+  `FrameReset` stamp is tested only from the scene side); a sequence-change fixture in the scene (`ModelFramesFixture`
+  has one rate); then step 3 — the seek grid (count `Packet` and `Signon` commands, keep each 99th's tick; B860's
+  `SkipBatchPackets = 100` onto the real count), its conformance test (cold seek to T = a stepped walk on the grid) and
+  the z1800 corpus assertion through `PropsAt`, which is also the first output-level check of `AdvanceProp` on a real
+  demo. Also still: 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

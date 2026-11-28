@@ -145,3 +145,10 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     first `FrameAdvance` finds it zero, advances nothing (`c_baseanimating.cpp:5487-5490`) and stamps that frame's time
     (`:5525`). During a skip that frame can be up to 99 packets later. A frame reset, the other way, does not restamp: the
     next frame integrates from the frame before the reset. *Reasoned from the read*; not observed in TF2, not built.
+14. **The cycle rate is not `Studio_CPS`, by a unit in the last place** (session 5e, *read*, *tested* on a hand-built
+    model). `GetSequenceCycleRate` is `1.0f / SequenceDuration` (`c_baseanimating.cpp:5258-5267`) and `Studio_Duration`
+    is `1.0f / cps` (`bone_setup.cpp:5555-5564`): two float divisions where one value was expected. For 24 fps over 26
+    frames the cps is 0.96 and the rate 0.9599999. A sequence the model lacks lasts 0.1 s (`:5604-5608`), so it plays at
+    10 cycles a second — not at sequence 0's rate, which is what drawing it as sequence 0 suggests. The scene's
+    per-frame advance for client-side props (stepped on the viewer's frames since this session, creation, frame reset and
+    flip each started as above) still multiplies by the played sequence's `Studio_CPS`; filed in RISKS B876.

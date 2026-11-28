@@ -177,6 +177,23 @@ public sealed class AnimationReview4ConformanceTests
     }
 
     /// <summary>
+    /// **The pose says what started its clock** (B876 session 5e): the scene's `FrameAdvance` starts differently from a
+    /// creation (`c_baseanimating.cpp:5487-5490`) and a flip (item 5(a)). Client-side from its creation at 100: a creation
+    /// at 100. Server-animated at 100 and flipped at 110: a flip at 110.
+    /// </summary>
+    [TestCase(true, ClientClockStart.Creation, 100)]
+    [TestCase(false, ClientClockStart.Flip, 110)]
+    public void PropsAt_AClientSideProp_NamesWhatStartedItsClock(bool fromCreation, ClientClockStart start, int tick)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            Models, [fromCreation, true], [null, null], (100, 1, [], 0.3f, null), (110, 1, [], 0.3f, null)));
+
+        ScenePose drawn = Drawn(timeline, 115);
+
+        (drawn.ClockStart, drawn.ClockStartSeconds).ShouldBe((start, tick * DemoInterval));
+    }
+
+    /// <summary>
     /// **A client-side clock read at its own tick has played nothing** (B876 session 5c, the float-product class): the
     /// engine's cycle starts at construction (`c_baseanimating.cpp:746-747`) and the first `FrameAdvance` spans nothing
     /// (`:5487-5490`). The stamp was `tick * interval` in float while the clock reads `now × interval` in double; at 103 the

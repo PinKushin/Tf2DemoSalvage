@@ -280,6 +280,8 @@ public sealed class PoseCompletenessTests
         // Null is the default and the answer for every server-animated prop (B876 review 3, item 8(b)).
         PlayedSeconds = 0.6875d,
         PlayedAtSeconds = 2.5d,
+        ClockStart = ClientClockStart.FrameReset,
+        ClockStartSeconds = 1.75d,
         Hidden = true,
 
         // A reload in the slot it belongs to. Null is the default, and a pose that lost its

@@ -38,13 +38,14 @@ public sealed partial class EntityModelSet
     /// `start + elapsed × rate now` jumps the phase whenever the rate changes, which crossed footstep cycles that the
     /// engine's feet never reach. Everything else keeps the closed form: a viewmodel restarts from its own
     /// <c>AnimationStartSeconds</c>, and a prop's closed form takes its track's integrated rate (B876 review 3, item 8(b)).
-    /// A seek, or the first frame, starts from the closed form.
+    /// A seek, or the first frame, starts from the closed form. **A client-side prop with a track clock integrates too**
+    /// (B876 session 5e): <see cref="AdvanceProp"/>. A viewmodel keeps `C_BaseViewModel::Interpolate`'s closed form.
     /// </remarks>
-    private double Advance(SceneProp prop, double closed, double seconds, double rate)
+    private double Advance(SceneProp prop, double closed, double seconds, double rate, bool loops)
     {
         if (prop.Pose.Speed is null)
         {
-            return closed;
+            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, rate, loops);
         }
 
         if (_restartCycles.Remove(prop.EntityIndex))
@@ -71,6 +72,68 @@ public sealed partial class EntityModelSet
 
         _clientCycles[prop.EntityIndex] = (seconds, cycle);
         return cycle;
+    }
+
+    /// <summary>Each client-side prop's `m_flCycle` and `m_flAnimTime` as `FrameAdvance` left them, and its clock's start.</summary>
+    private readonly Dictionary<int, (double Seconds, float Cycle, double Start)> _propClocks = [];
+
+    /// <summary>`FrameAdvance`'s floor: an interval at or below it advances nothing and stamps nothing (`:5480-5484`).</summary>
+    private const double ShortestFrameAdvance = 0.001d;
+
+    /// <summary>`C_BaseAnimating::FrameAdvance( 0.0f )` on the viewer's own frames, for a client-side-animated prop.</summary>
+    /// <remarks>
+    /// **The engine's per-frame rule** (`c_baseanimating.cpp:5476-5546`, run each frame from `UpdateClientSideAnimation`,
+    /// `:5134-5146`): `flInterval = curtime − m_flAnimTime`, nothing at or below 0.001 s; zero while `m_flAnimTime` is 0;
+    /// `addcycle = flInterval × cyclerate × m_flPlaybackRate` at THIS frame's sequence, pose and rate, so a change applies
+    /// to the whole interval of the first frame that reads it (items 5(d), 5(f)); then `m_flAnimTime = curtime` and the
+    /// loop or clamp (`:5533-5544`). Its starts:
+    /// - **creation**: the server never sends `m_flAnimTime` for a client-side entity (`baseentity.cpp:148-157`), so the
+    ///   first frame at or after the creating update advances nothing and stamps (`:5487-5490`);
+    /// - **frame reset**: `SetCycle( 0 )` alone (`c_baseanimating.h:348`), so the next frame integrates from the frame
+    ///   before the reset;
+    /// - **flip**, a seek or a first frame: the track's cold value, <paramref name="closed"/> — the flip's first frame
+    ///   spans back to the server's last `m_flAnimTime` (item 5(a)).
+    /// A sequence change continues the cycle. A frame further than <see cref="LongestCycleStep"/> from the last, or
+    /// behind it, is a seek.
+    /// </remarks>
+    private double AdvanceProp(SceneProp prop, double closed, double seconds, double rate, bool loops)
+    {
+        // `_previousFrameSeconds` is the frame before this one: `SimulatePass` takes it at the frame's first pass.
+        ScenePose pose = prop.Pose;
+        double start = pose.ClockStartSeconds;
+
+        if (_propClocks.TryGetValue(prop.EntityIndex, out (double Seconds, float Cycle, double Start) last) &&
+            seconds - last.Seconds is >= 0d and <= LongestCycleStep)
+        {
+            double interval = seconds - last.Seconds;
+
+            if (BitConverter.DoubleToInt64Bits(last.Start) == BitConverter.DoubleToInt64Bits(start))
+            {
+                return interval <= ShortestFrameAdvance
+                    ? last.Cycle
+                    : Stamp(prop.EntityIndex, seconds, last.Cycle + (interval * rate), start, loops);
+            }
+
+            if (pose.ClockStart == ClientClockStart.FrameReset && start > last.Seconds)
+            {
+                return interval <= ShortestFrameAdvance
+                    ? Stamp(prop.EntityIndex, last.Seconds, 0d, start, loops)
+                    : Stamp(prop.EntityIndex, seconds, interval * rate, start, loops);
+            }
+        }
+
+        bool createdSinceLastFrame = pose.ClockStart == ClientClockStart.Creation &&
+            _previousFrameSeconds < start && start <= seconds && seconds - _previousFrameSeconds <= LongestCycleStep;
+
+        return Stamp(prop.EntityIndex, seconds, createdSinceLastFrame ? pose.Cycle : closed, start, loops);
+    }
+
+    /// <summary>Stores a prop's advanced cycle with `FrameAdvance`'s loop or clamp, and returns it.</summary>
+    private float Stamp(int entity, double seconds, double cycle, double start, bool loops)
+    {
+        float stored = StudioSequences.FrameAdvanceCycle((float)cycle, loops);
+        _propClocks[entity] = (seconds, stored, start);
+        return stored;
     }
 
     /// <summary>The bits of the demo time <see cref="_fired"/> belongs to; NaN's before the first frame.</summary>

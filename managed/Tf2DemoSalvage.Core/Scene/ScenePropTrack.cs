@@ -398,6 +398,18 @@ public readonly record struct ScenePose
     /// </remarks>
     public double PlayedAtSeconds { get; init; }
 
+    /// <summary>What started the client-side clock now running: its creation, a frame reset, or a flip (B876 session 5e).</summary>
+    /// <remarks>
+    /// **Each starts the per-frame `FrameAdvance` differently**, so a stepped viewer must know which it crossed: the first
+    /// frame after creation advances nothing and stamps, `m_flAnimTime` never having been sent (`c_baseanimating.cpp:5487-5490`,
+    /// `baseentity.cpp:148-157`); a frame reset is `SetCycle( 0 )` alone (`c_baseanimating.h:348`), so the next frame
+    /// integrates from the frame before it; a flip's first frame spans back to the last time the server sent.
+    /// </remarks>
+    public ClientClockStart ClockStart { get; init; }
+
+    /// <summary>When <see cref="ClockStart"/> happened: the update's tick, in seconds.</summary>
+    public double ClockStartSeconds { get; init; }
+
     /// <summary>When this entity last JUMPED, so a sequence change there cuts rather than fades.</summary>
     /// <remarks>
     /// **The second half of the guard that clears a sequence transition** (B346).
@@ -2064,10 +2076,17 @@ public sealed class ScenePropTrack
         double clock = stated.AnimationStartSeconds;
         double lead = 0d;
 
+        // The timeline stamps the start at the creating update (the track's first) and at each frame reset (session 5e).
+        ClientClockStart start = _keyframes.Count > 0 &&
+            BitConverter.DoubleToInt64Bits(clock) == BitConverter.DoubleToInt64Bits(_keyframes.FirstTick * interval)
+            ? ClientClockStart.Creation
+            : ClientClockStart.FrameReset;
+
         if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
         {
             cycle = FlipSeed(flip);
             clock = flip.Seconds;
+            start = ClientClockStart.Flip;
 
             // The flip frame's one advance spans back to `m_flAnimTime` at the rate then in force (item 5(a), `:5492-5493`).
             lead = (flip.Seconds - flip.ClockFrom) * RateAt(flip.Seconds);
@@ -2082,7 +2101,14 @@ public sealed class ScenePropTrack
             since = Math.Max(clock, changed);
         }
 
-        return stated with { Cycle = cycle, PlayedSeconds = lead + PlayedTo(since) - PlayedTo(clock), PlayedAtSeconds = since };
+        return stated with
+        {
+            Cycle = cycle,
+            PlayedSeconds = lead + PlayedTo(since) - PlayedTo(clock),
+            PlayedAtSeconds = since,
+            ClockStart = start,
+            ClockStartSeconds = clock,
+        };
     }
 
     /// <summary>The received playback rate in force at <paramref name="seconds"/>; 1 before any.</summary>
@@ -3816,6 +3842,8 @@ public sealed class ScenePropTrack
         float cycle;
         double? played = from.PlayedSeconds;
         double playedAt = from.PlayedAtSeconds;
+        ClientClockStart clockStart = from.ClockStart;
+        double clockStartSeconds = from.ClockStartSeconds;
 
         if (FactsAt(tick).ClientSideAnimated)
         {
@@ -3824,6 +3852,8 @@ public sealed class ScenePropTrack
             cycle = clocked.Cycle;
             played = clocked.PlayedSeconds;
             playedAt = clocked.PlayedAtSeconds;
+            clockStart = clocked.ClockStart;
+            clockStartSeconds = clocked.ClockStartSeconds;
         }
         else
         {
@@ -3874,6 +3904,8 @@ public sealed class ScenePropTrack
             AnimationStartSeconds = from.AnimationStartSeconds,
             PlayedSeconds = played,
             PlayedAtSeconds = playedAt,
+            ClockStart = clockStart,
+            ClockStartSeconds = clockStartSeconds,
 
             // A stamp, so it takes the earlier keyframe's like the one above rather than being
             // blended toward the later one — a discontinuity happened at a moment, and half of one
