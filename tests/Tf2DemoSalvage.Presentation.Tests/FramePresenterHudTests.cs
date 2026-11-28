@@ -678,19 +678,24 @@ public sealed class FramePresenterHudTests
         int kill = Timeline.FirstTick + 50;
         DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
         Window window = new(timeline);
-        window.Moments.Source = new MomentPresenterTests.StubSource
+        MomentPresenterTests.StubSource source = new()
         {
             Recorder = null,
             VisionFlags = drawn,
             HeardInSkip = tick => (int)tick == kill ? heard : drawn,
         };
+        window.Moments.Source = source;
         List<(string, int)> events = [];
 
         window.Moments.Show(timeline.FirstTick + 400, Playing(timeline.FirstTick + 400));
         window.Overlay(timeline.FirstTick + 400);
+        int opened = source.HeardReloadedFrom.Count;
         window.Seek(timeline.FirstTick + 300, showsMoments: true, afterEachShow: () => events.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
 
-        events.Distinct().ShouldBe([("object_destroyed", heard)]);
+        // The first open's window asked with none; the reload is asked with the tick drawn before it, which the plaque renders over (B873 review 13, item 8, Fable).
+        window.ShouldSatisfyAllConditions(
+            () => events.Distinct().ShouldBe([("object_destroyed", heard)]),
+            () => source.HeardReloadedFrom.Skip(opened).Distinct().ShouldBe([(int?)(timeline.FirstTick + 400)]));
     }
 
     /// <summary>

@@ -714,7 +714,9 @@ public sealed partial class FramePresenter
         ReplayModelDecals(rebuild.Target);
 
         // The landing is the last read loop of a skip from the file's start (`SkipToTick` `0x180074e10`): a jump,
-        // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7).
+        // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7). It renders
+        // as a jump only while `ShowsSkipFrames` is still set at `ShowOnly` below (the presenter takes −∞ only for a skip's
+        // or a playing frame), so the flag is cleared after the show, not before (review 13, item 10).
         _moments.Jump();
 
         try

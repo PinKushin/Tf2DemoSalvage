@@ -224,6 +224,30 @@ recorder's worn grants ORed — which answered 0 for every SourceTV recording an
 `tf_spectate_pyrovision`, the freeze cam, the providers' order and Rome. It is deleted: every reader takes the frame's one
 value, as every engine reader takes the one global.
 
+## The flags belong to the playback, one render at a time (B873 reviews 12d-13)
+
+*Read from published source:* `OnRenderStart` computes `UpdateLocalPlayerVisionFlags` (`cdll_client_int.cpp:2151`) and
+runs `ProcessOnDataChangedEvents` (`:2194`, its only caller) once per RENDER, after every packet that render read. *Read
+from the binary* (engine.dll PE `0x6AC41507`): while skipping, `ReadPacket` (`0x1800741e0`) ends a read loop at its 100th
+call, counted in commands; `SkipToTick` (`0x180074e10`) reloads backwards and skips from the file's first command, and
+`StartPlayback`'s `SCR_BeginLoadingPlaque` (`0x1800e9ba0`) renders over the old state first. So which packets one render
+reads — one loop while skipping, one host frame while playing — is the viewer's, not the file's.
+
+**What was believed first, and what killed it.** Reviews 7-12 stored two flag records per packet ("receiving" and
+"after") and then per-frame-start variants, computed in the build. Every grouping of packets into renders the build did
+not foresee was a divergence: an owner A→B→C inside one render moves the provision once (`m_hOldProvidee`), a parity
+3→0→3 inside one render is one compare. 12d moved the computation to the playback: the build records each packet's
+inputs by command ordinal, and one `VisionStep` renders once per drawn frame. Review 13 then found the playback still
+counting by TICK in two places — a skip frame read every command at its drawn tick, and a weapon update found its render
+by tick — where a loop boundary can split a tick (two commands a tick: commands 99 and 100 share tick 50).
+
+**The signon's tick is the writer's stamp, not a time** (*measured*, 12e): z1800's signon commands carry 70718 against
+a last packet at 57549; granary STV's carry 13923 against 17659. Noted at their own tick they clamped every later read to
+it, so no frame read past the signon, where SourceTV's own spectator is sent — and a measurement that granary's spectator
+arrives "only at its last packet" was this bug read as a fact. A signon is read before every packet (`StartPlayback`
+reads the signon section first), or just after the last for a late one: `DemoTimeline.ReadStamp`, shared with the ConVar
+history (B843).
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system

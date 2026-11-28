@@ -28,14 +28,11 @@ reads packet N translates its `OnDataChanged`s with flags from N's state and the
 **Every frame after it re-runs the computation** with the providers N's `OnDataChanged`s registered (review 6), and those
 are the flags the draws until N+1, and N+1's `PostDataUpdate`s, read. **Both are KEPT** (review 7): review 6 noted both
 at one tick and the second overwrote the first, so a weapon's update read back the post-`OnDataChanged` flags and no frame
-could draw the receiving one. Now `LocalVisionHistory.Note(tick, receiving, after)`; the view picks by the tick its frame
-had READ through (a packet above it is this frame's → receiving); a TF weapon carries the flags its `OnDataChanged` USED
-(`VisionModels.Updated`) and never looks them up. Two packets at one tick are one frame; a backwards packet is noted at
-the last tick (review 9). **A frame reading several packets computes ONCE** (review 8; corrected review 11b): the LAST
-packet's state over the providers and caches before the FIRST — its own receiving record when no earlier packet in the
-frame registered, else its variant for that frame start; a registering packet is never dropped as settled. The after record is computed only when a provider list changed OR the local player's
-attribute cache was cleared (`OptInCacheClears`, review 9): `vision_opt_in_flags` is answered from `m_CachedResults`
-until a parity change / Add/RemoveProvider clears it, so the receiving frame reads the OLD value. **Game events read the flags the frame BEFORE computed** (they fire
+could draw the receiving one. A TF weapon carries the update that chose its model (`VisionModels.Updated`) and takes the
+flags of the render that read it (`PlayedBy`). **A frame reading several packets computes ONCE** (review 8; 11b): the
+LAST packet's state over the providers and caches before the FIRST. `vision_opt_in_flags` is answered from
+`m_CachedResults` until a parity change / Add/RemoveProvider clears it, so the receiving frame reads the OLD value.
+**Game events read the flags the frame BEFORE computed** (they fire
 as the packet is read; `OnRenderStart` computes after): the HUD takes `MomentPresenter.VisionHeld`, never a hook of its
 own; Held moves only on a NEW frame (read or drawn tick changed — a reprojection is the same frame); a skip batch's events
 read the render before their host frame (review 9). One frame pick: `LocalVisionHistory.FrameAt`.
@@ -96,14 +93,17 @@ rewind's first skip loop hears the pre-rewind flags, not 0. A probe built withou
 
 **Review 12 (2026-11-28):** the grid's origin is where the reading began — any non-skipping `ReadPacket` call resets the
 counter, so a playing frame or forward landing counts from its `lastRead`, only a reload from the file's start
-(`SkipReadBefore(tick, from)`). A host frame reads up to ⌊0.1 / interval⌋ + 1 loops (`Host_FilterTime` cap plus the
-remainder), so a frame start lives until the NEXT start is more than `HostFrameCommands` (693 at 0.015 s) back. A reload's
-first loop hears the AFTER record of the tick it left (the plaque renders after that frame's `:2194`); a first open's 0.
+(`SkipReadBefore(tick, from)`). A reload's first loop hears the plaque's render, over the state the viewer left (after
+that frame's `:2194`); a first open's 0. **Review 13:** the plaque is taken once per reload — at the reload, or when a
+first-loop event asks first (the HUD resolves a batch before its show). A skip frame renders at its loop's last COMMAND
+(`SkipReads`), and `PlayedBy` is keyed by command count; every skip question reads the playback's renders (`HeardAt`: the
+last render not past the loop's start), the file-start grid copy is gone.
 
 **Review 12e (2026-11-28):** a SIGNON command's tick is the writer's stamp, not a time — z1800's is 70718 (last packet
 57549), granary STV's 13923 (last 17659). Noted at that tick, the read grid clamped every packet to it and no frame read
 past the signon, where SourceTV's own spectator is sent: 0 under `tf_spectate_pyrovision` on every frame, and a
 "spectator only at the last packet" measurement that was the bug. Stamp a signon before every packet (as the ConVar
-history does, B843). A rewind at once renders vision ONCE, at its landing, as a jump (`At(target, −∞)`); its pre-roll
-computes nothing. **How to apply:** a flag count of 0 on SourceTV with the cvar on is the instrument or the grid, never
+history does, B843; one formula, `DemoTimeline.ReadStamp`). A rewind at once should render vision once, at its landing,
+as a jump (`At(target, −∞)`), its pre-roll computing nothing — **not yet true with `SkipsAcrossFrames`**: `StepSkip`
+shows between pre-roll batches with `PreRolls` false (review 13, item 4, open). **How to apply:** a flag count of 0 on SourceTV with the cvar on is the instrument or the grid, never
 the recording — ask `ReadsThrough` of a mid-demo tick before believing it.

@@ -41,6 +41,21 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
+    /// **A signon is read before every packet, or just after the last for a late one** (B843; B873 review 13, items 8 and
+    /// 11): z1800's signon carries 70718 against a last packet at 57549. Before any packet it reads at
+    /// <see cref="int.MinValue"/>; after packet 57549, at 57550; a packet keeps its own tick. Sonnet: the late branch
+    /// mutated to <see cref="int.MinValue"/> survived every test.
+    /// </summary>
+    /// <param name="type">The command.</param>
+    /// <param name="lastPacketTick">The last packet read before it.</param>
+    /// <param name="expected">The tick it is read at.</param>
+    [TestCase(DemoCommandType.Signon, int.MinValue, int.MinValue)]
+    [TestCase(DemoCommandType.Signon, 57549, 57550)]
+    [TestCase(DemoCommandType.Packet, 57549, 70718)]
+    public void ReadStamp_ASignonAgainstTheLastPacket_IsReadAfterIt(DemoCommandType type, int lastPacketTick, int expected) =>
+        DemoTimeline.ReadStamp(new DemoCommand(type, 70718, default), lastPacketTick).ShouldBe(expected);
+
+    /// <summary>
     /// **An update keeps the value it was played with** (`c_tf_player.cpp:153-160`, `:8112-8131`): a console change runs
     /// `CalculateVisionUsingCurrentFlags`, which re-validates wearables only, so a weapon translated at an update before the
     /// change keeps that translation and one after takes the new. Frames drawing 10, 20 (the change) and 30, observed with

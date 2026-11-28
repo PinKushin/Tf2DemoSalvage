@@ -48789,6 +48789,9 @@ worktree).**
    watcher's cvar on and 0 off. *Measured* on the way: that SourceTV recording sends its own spectator `CTFPlayer` only at
    tick 13923, its last packet, so every frame before draws with no local player (0, whatever the cvar); the point-of-view
    recording of the session has its recorder on team 2. The test draws the last two frames.
+   **WITHDRAWN (12e, review 13 item 12):** 13923 is the signon's writer stamp, not a packet — the recording's last packet
+   is 17659. The "spectator only at its last packet" reading was the signon-stamp bug fixed in 12e item 3; the test now
+   draws granary's first two frames.
 
 *Sabotaged*, each restored by the exact inverse: the step's spectator test negated reddens exactly the output-level
 case with the cvar on; closing the open render before a same-host-frame show reddens exactly the
@@ -48841,11 +48844,49 @@ worktree).** Done, each sabotaged (exact inverse edit, the right test red, resto
    z1800's 57,544 frames and granary STV's 17,656 draws Pyro under the cvar. `hud z1800.dem 30000` (built with the install's
    facts now): 3 events replayed, all 0 (cvar off), 3 death notices.
 
-**Item list closed**: review 12's items 1-15 are all done on this branch line (`fix/b873-r12` through `fix/b873-r12e`).
+**Item list closed** — *corrected by review 13*: review 12's items were done as asked, but review 13 found item 7's
+landing still reloads twice on the `SkipsAcrossFrames` path, item 6's two readers still disagreed, and the plaque could be
+read before its reload; see review 13 below.
 
 *Measured* at `6bf5ad974`: Core 3735 (3695 passed, 40 skipped; +1), Scene 5477, Presentation 2379 (+2), Content 2155 (29
 skipped), Rendering 1813 (58 skipped), gcor Corpus 252 (157 run, 95 skipped); solution build 0 warnings. The corpus run's
 `docs/WIRE-COVERAGE.md` rewrite is not committed.
+
+**Review 13 (2026-11-28, `fix/b873-r13` from `aa2bbfd29`; `fix/b873-r12e` was checked out in another worktree).** Four
+seats. Done, each sabotaged (exact inverse, the right test red, restored):
+
+1. **Item 1, a skip frame renders at its loop's last command** (`018848d2c`). `SkipWalk.Read` rides to the show
+   (`MomentPresenter.SkipReads`) and through `VisionFrameAt`/`FrameAt` to `VisionRenders.Frame`; a frame reads on from the
+   render before when that render drew its read tick; `VisionUpdate.Read` (the weapon packet's command count) keys
+   `PlayedBy`. Two-commands-a-tick fixture: renders at 99/198/297, `PlayedBy(99)` ≠ `PlayedBy(100)`.
+2. **Items 2 (part), 3, 5, 6** (`d9d8d4e81`). A jump shown twice in one host frame reloads once and goes on along the
+   file-start grid; the plaque is taken once per reload, at the reload or when a first-loop event asks first (production
+   resolves a batch's HUD before its show); the render log adds only a render that read on; `HeardInSkip` reads the
+   playback's renders for both a reload and a forward skip (`HeardAt`, the last render not past the loop's start — the
+   render before a host frame for its second loop), and `GridFlags`/`_grid` are deleted. Three Core `HeardInSkip` tests
+   now replay the jump before asking, as production does.
+3. **Items 8, 10, 11** (this commit). `DemoTimeline.ReadStamp` is the one signon-stamp formula (vision reads and the ConVar
+   history); its late branch is tested (`ReadStamp_ASignonAgainstTheLastPacket_IsReadAfterIt`; `lastPacketTick - 1`
+   reddens it and three ConVar-history tests). `HeardReloadedFrom` is asserted (the back skip's asks carry the tick drawn
+   before; passing null reddens both cases). `_log` order: `PlayedBy` is keyed by command count, which only rises, so the
+   drawn ticks' order no longer matters (item 1). Comment at the landing's `Jump()` (item 10).
+   `LongestFrameSeconds` lives in `DemoSkip` only. `SkipWalk._cursor` (a tick) and `_read` (a count) are two values, kept.
+
+**Still open (D261 — this branch is not ready for the gate):**
+- **Item 2, reverse play and a capture's back skip**: a backward jump on every frame still replays from the file's start
+  (quadratic in position). Checkpoints of `VisionStep` every N loops, and the `--measure` before/after under a negative
+  timescale, are not done.
+- **Item 4**: with `SkipsAcrossFrames` and `RewindsAtOnce`, `StepSkip`'s rebuild branch shows `ShowOnly(rebuilding.Next - 1)`
+  with `PreRolls` false between pre-roll batches; not fixed, no test yet.
+- **Item 7**: whether the player gets an update at T+1 when its active weapon's entity arrives (`c_tf_player.cpp:4843-4866`)
+  — not read.
+- **Item 9**: no first-loop HUD-event demo searched for; `hud-model-loads` not run this round.
+- Item 12's findings entry (per-render `OnDataChanged`, signon writer stamp) and the memory corrections are in this
+  commit; the item 4 correction to the memory is pending its fix.
+
+**At the merge (after B880 merges first):** B880's `1458d3a0e` rebinds commands through the first full snapshot to frame 0
+via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp take `ReadAt` as the one source and B873's
+`ReadStamp` copy goes.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

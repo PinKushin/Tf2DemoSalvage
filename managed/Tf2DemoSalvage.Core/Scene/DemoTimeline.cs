@@ -2786,6 +2786,23 @@ public sealed class DemoTimeline
     public LocalVisionHistory LocalVision { get; private init; } = new();
 
     /// <summary>
+    /// The tick a command is read at: its own, except a signon's, which is the writer's stamp rather than a time and is read
+    /// before every packet — or just after the last for a late signon (B843; B873 review 12, item 12; review 13, item 11).
+    /// </summary>
+    /// <param name="command">The command.</param>
+    /// <param name="lastPacketTick">The last packet's tick read before it; <see cref="int.MinValue"/> for none.</param>
+    /// <returns>The tick.</returns>
+    internal static int ReadStamp(DemoCommand command, int lastPacketTick)
+    {
+        if (command.Type != DemoCommandType.Signon)
+        {
+            return command.Tick;
+        }
+
+        return lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
+    }
+
+    /// <summary>
     /// The demo's `svc_ServerInfo` map name as written — the level the client loads, which `engine->GetLevelName()` answers
     /// as `maps/NAME.bsp` (B733); null with no ServerInfo.
     /// </summary>
@@ -4315,12 +4332,7 @@ public sealed class DemoTimeline
             // carry 70718, past its last packet (57549), so noted at their own tick they clamped every later command to it and
             // no drawn frame ever read past the signon. Stamped as the ConVar history stamps one (B843): before every packet,
             // or just after the last for a late signon.
-            int readTick = command.Tick;
-
-            if (command.Type == DemoCommandType.Signon)
-            {
-                readTick = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
-            }
+            int readTick = ReadStamp(command, lastPacketTick);
 
             if (!block)
             {
@@ -4424,12 +4436,7 @@ public sealed class DemoTimeline
                         // whatever the stream does (review 8, Fable, Gemini, Sonnet; a POV demo's packets can repeat a tick,
                         // finding 106): a packet repeating a tick after a late signon
                         // takes the signon's stamp, a recorded bound beside the same-tick one.
-                        int stamp = command.Tick;
-
-                        if (command.Type == DemoCommandType.Signon)
-                        {
-                            stamp = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
-                        }
+                        int stamp = ReadStamp(command, lastPacketTick);
 
                         if (conVarHistory.Count > 0)
                         {

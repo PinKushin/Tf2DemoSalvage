@@ -60,9 +60,6 @@ public sealed class LocalVisionHistory
     /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
     public const int SkipBatchCommands = 99;
 
-    /// <summary>The most demo seconds a host frame carries: `Host_FilterTime` (engine.dll FUN_18019ffe0) caps it at 0.1 s.</summary>
-    public const double LongestFrameSeconds = 0.1;
-
     /// <summary>The install's facts the hooks are asked of; null for a recording built without them, which computes nothing.</summary>
     internal IModelFacts? Facts { get; set; }
 

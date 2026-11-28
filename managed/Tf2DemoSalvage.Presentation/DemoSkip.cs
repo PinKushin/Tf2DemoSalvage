@@ -26,8 +26,8 @@ public static class DemoSkip
     /// <summary>The packets one read loop takes while skipping.</summary>
     public const int PacketsPerFrame = LocalVisionHistory.SkipBatchCommands;
 
-    /// <summary>The most demo seconds a frame can carry: <see cref="LocalVisionHistory.LongestFrameSeconds"/>.</summary>
-    private const double LongestFrameSeconds = LocalVisionHistory.LongestFrameSeconds;
+    /// <summary>The most demo seconds a host frame carries: `Host_FilterTime` (engine.dll FUN_18019ffe0) caps it at 0.1 s.</summary>
+    private const double LongestFrameSeconds = 0.1;
 
     /// <summary>How many read loops a frame runs: one per tick the frame built up, and one with none.</summary>
     /// <param name="frameSeconds">The frame's length.</param>
