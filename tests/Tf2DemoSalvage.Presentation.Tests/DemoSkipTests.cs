@@ -45,7 +45,9 @@ public sealed class DemoSkipTests
         int[] ends = [.. loopEnds.Select(read => (int)history.TickOfRead(read))];
         ConVarPlayback replay = new();
         history.FrameAt(double.NegativeInfinity, history.TickOfRead(Commands), false, replay);
-        ConVarPlayback heard = new();
+
+        // The skip's events are heard from the replay's own renders (B873 review 13, item 6), as production asks after them.
+        ConVarPlayback heard = replay;
 
         int[] heardPerLoop =
         [
@@ -89,6 +91,89 @@ public sealed class DemoSkipTests
         playback.ShouldSatisfyAllConditions(
             () => loopEnds.Select(end => playback.Renders.RenderedAt(end)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, 0]),
             () => new[] { 99, 100 }.Select(read => playback.PlayedBy(read)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag], "an update in the 99th and one in the 100th, both at tick 50, were read by two renders"));
+    }
+
+    /// <summary>
+    /// **A jump's host frame shown again is one skip, not a second reload** (B873 review 13, item 2, Gemini, Fable): played to
+    /// 200 (the holiday on since 150), a rewind shows 120 and then 130 in one host frame, both from negative infinity. One
+    /// reload, its plaque over the pre-rewind state (Halloween); before, the second show reloaded again and its plaque was
+    /// the first show's state (0). A third show at 250 goes on along the file-start grid: the loop ending at 198 renders,
+    /// 130's render, which no loop ended at, is dropped, and nothing reloads.
+    /// </summary>
+    [Test]
+    public void FrameAt_TwoJumpShowsInOneHostFrame_ReloadOnceAndGoOnAlongTheGrid()
+    {
+        LocalVisionHistory history = Recording(1, 1);
+        ConVarPlayback playback = new();
+        history.FrameAt(double.NegativeInfinity, 200d, false, playback);
+
+        history.FrameAt(double.NegativeInfinity, 120d, false, playback);
+        history.FrameAt(double.NegativeInfinity, 130d, false, playback);
+        LocalVisionFlags? plaque = playback.Renders.Plaque;
+        history.FrameAt(double.NegativeInfinity, 250d, false, playback);
+
+        playback.ShouldSatisfyAllConditions(
+            () => (plaque?.Vision).ShouldBe(VisionModels.HalloweenFlag),
+            () => (playback.Renders.Plaque?.Vision).ShouldBe(VisionModels.HalloweenFlag),
+            () => playback.Renders.Reloads.ShouldBe(2, "the first open and the rewind"),
+            () => (playback.Renders.RenderedAt(198)?.Vision).ShouldBe(VisionModels.HalloweenFlag),
+            () => playback.Renders.RenderedAt(130).ShouldBeNull());
+    }
+
+    /// <summary>
+    /// **The plaque exists when the first loop's events ask, before the batch's show reloads** (B873 review 13, item 3,
+    /// Fable): production resolves a batch's HUD (`FramePresenter.Seek.cs`, `_skipHudFrame`) before its show. Played to
+    /// 200 (Halloween), a back skip's first-loop event asks first and hears the pre-rewind state; the show that reloads keeps
+    /// that plaque. Before, the event read the plaque the first open left (none, so 0).
+    /// </summary>
+    [Test]
+    public void HeardInSkip_AFirstLoopEventAskedBeforeTheReloadingShow_HearsThePlaque()
+    {
+        LocalVisionHistory history = Recording(1, 1);
+        ConVarPlayback playback = new();
+        history.FrameAt(double.NegativeInfinity, 200d, false, playback);
+
+        LocalVisionFlags? heard = history.HeardInSkip(50, null, 200, playback);
+        history.FrameAt(double.NegativeInfinity, 99d, false, playback, 99);
+
+        (heard?.Vision, playback.Renders.Plaque?.Vision).ShouldBe((VisionModels.HalloweenFlag, VisionModels.HalloweenFlag));
+    }
+
+    /// <summary>
+    /// **A frame that reads nothing new adds no render to the log** (B873 review 13, item 5, Sonnet, Fable): twenty paused
+    /// frames at tick 10 after a jump there keep one entry; every question asks for the first render at a count.
+    /// </summary>
+    [Test]
+    public void FrameAt_PausedFramesReadingNothingNew_LogNothing()
+    {
+        LocalVisionHistory history = Recording(1, 1);
+        ConVarPlayback playback = new();
+        history.FrameAt(double.NegativeInfinity, 10d, false, playback);
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            history.FrameAt(10d, 10d, false, playback);
+        }
+
+        playback.Renders.Logged.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **An event in a host frame's second loop hears the render before that frame** (B873 review 13, item 6, Fable): the
+    /// frame reads loops 3 and 4 (198-396; the holiday on at 150, off at 260) and renders once after both (`_Host_RunFrame`,
+    /// findings/31), so an event at command 350 finds the render at 198 — Halloween. The deleted grid rendered after every
+    /// loop and answered the render at 297, 0.
+    /// </summary>
+    [Test]
+    public void HeardInSkip_AnEventInAHostFramesSecondLoop_HearsTheRenderBeforeTheFrame()
+    {
+        LocalVisionHistory history = Recording(1, 1);
+        ConVarPlayback playback = new();
+        history.FrameAt(double.NegativeInfinity, 198d, false, playback, 198);
+        history.FrameAt(198d, 297d, false, playback, 297);
+        history.FrameAt(198d, 396d, false, playback, 396);
+
+        (history.HeardInSkip(350, null, 0, playback)?.Vision).ShouldBe(VisionModels.HalloweenFlag);
     }
 
     private static LocalVisionHistory Recording(int ticksApart, int perTick)

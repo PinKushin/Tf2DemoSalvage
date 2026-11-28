@@ -291,7 +291,11 @@ public sealed class VisionFrameTests
         history.FrameAt(49d, 50d, false, playback);
         history.FrameAt(50d, 149d, false, playback);
 
-        (history.HeardInSkip(100, 50, null, playback)?.Vision, history.HeardInSkip(100, null, null, playback)?.Vision, history.HeardInSkip(150, 50, null, playback)?.Vision)
+        // A skip from the file's start is heard from its own replay, which production renders before asking (review 13, item 6).
+        ConVarPlayback reloaded = new();
+        history.FrameAt(double.NegativeInfinity, 150d, false, reloaded);
+
+        (history.HeardInSkip(100, 50, null, playback)?.Vision, history.HeardInSkip(100, null, null, reloaded)?.Vision, history.HeardInSkip(150, 50, null, playback)?.Vision)
             .ShouldBe(((int?)null, (int?)VisionModels.HalloweenFlag, (int?)VisionModels.HalloweenFlag));
     }
 
@@ -314,8 +318,11 @@ public sealed class VisionFrameTests
         LocalVisionHistory history = script.History;
         ConVarPlayback playback = new();
 
+        // The jump's replay first: a skip's events are heard from its renders (review 13, item 6).
+        int drawn = history.FrameAt(double.NegativeInfinity, 10d, false, playback).Vision;
+
         (history.HeardInSkip(99, null, null, playback)?.Vision, history.HeardInSkip(100, null, null, playback)?.Vision,
-                history.FrameAt(double.NegativeInfinity, 10d, false, playback).Vision, history.SkipReadBefore(10), history.SkipReadBefore(11))
+                drawn, history.SkipReadBefore(10), history.SkipReadBefore(11))
             .ShouldBe(((int?)0, (int?)heard, VisionModels.HalloweenFlag, 10d, 10d));
     }
 
@@ -329,6 +336,9 @@ public sealed class VisionFrameTests
     {
         LocalVisionHistory history = new VisionScript().Read(7, Player(Local), Item(5, Goggles, 1, Local)).Repeat(249, 7).History;
         ConVarPlayback playback = new();
+
+        // The jump's replay first: a skip's events are heard from its renders (review 13, item 6).
+        history.FrameAt(double.NegativeInfinity, 7d, false, playback);
 
         (history.HeardInSkip(50, null, null, playback)?.Vision, history.HeardInSkip(150, null, null, playback)?.Vision, history.HeardInSkip(220, null, null, playback)?.Vision, history.SkipReadBefore(7))
             .ShouldBe(((int?)0, (int?)0, (int?)VisionModels.PyroFlag, 7d));

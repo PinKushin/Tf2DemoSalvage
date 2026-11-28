@@ -219,43 +219,15 @@ public sealed class LocalVisionHistory
                 return null;
             }
 
-            return reloadedFrom is null ? default(LocalVisionFlags) : playback.Renders.Plaque ?? default;
+            // Taken now if the reload's show has not run yet: the HUD resolves a batch before its show (B873 review 13, item 3).
+            return reloadedFrom is null ? default(LocalVisionFlags) : playback.Renders.TakePlaque(this);
         }
 
-        // A reload's loops are the file's own, from its start; a forward skip's start from the viewer's state at the
-        // position, so they are the renders the playback made.
-        return from is null ? GridFlags(start) : playback.Renders.RenderedAt(start);
-    }
+        // The renders the playback made — a reload's replayed loops, a forward skip's batches — one answer for both (review
+        // 13, item 6): the last render before the loop, which for a loop late in a host frame is the render before that frame.
+        LocalVisionFlags? heard = playback.Renders.HeardAt(start);
 
-    /// <summary>The flags of the render after each read loop of a skip from the file's start; filled once, on first use.</summary>
-    private List<LocalVisionFlags>? _grid;
-
-    /// <summary>The render after the loop that ends having read <paramref name="reads"/> commands from the file's start.</summary>
-    private LocalVisionFlags GridFlags(int reads)
-    {
-        if (_grid is null)
-        {
-            List<LocalVisionFlags> grid = [];
-            VisionStep step = NewStep();
-
-            for (int end = SkipBatchCommands; end <= _readTicks.Count; end += SkipBatchCommands)
-            {
-                for (int read = end - SkipBatchCommands; read < end; read++)
-                {
-                    Apply(step, read);
-                }
-
-                grid.Add(step.Render());
-                step.CommitRender();
-                step.DataChangedAll();
-            }
-
-            _grid = grid;
-        }
-
-        int loop = reads / SkipBatchCommands - 1;
-
-        return loop >= 0 && loop < _grid.Count ? _grid[loop] : default;
+        return from is null ? heard ?? default : heard;
     }
 
     /// <summary>One command's inputs, then its local player's `PostDataUpdate`.</summary>

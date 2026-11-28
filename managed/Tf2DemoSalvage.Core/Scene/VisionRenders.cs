@@ -28,6 +28,21 @@ internal sealed class VisionRenders
     /// <summary>Every render since the last reload: the commands it had read, the tick it drew, its flags.</summary>
     private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _log = [];
 
+    /// <summary>Whether the open render is <see cref="_log"/>'s last entry: a render that read nothing new is not logged.</summary>
+    private bool _openLogged;
+
+    /// <summary>The tick the last render drew; a frame whose read tick it is reads on from <see cref="_read"/>.</summary>
+    private double _lastTick = double.NaN;
+
+    /// <summary>Whether <see cref="Plaque"/> is already this coming reload's (<see cref="TakePlaque"/>).</summary>
+    private bool _plaqueTaken;
+
+    /// <summary>How many reloads replayed from the file's start: a test's count (B873 review 13, item 2).</summary>
+    public int Reloads { get; private set; }
+
+    /// <summary>How many renders the log keeps: a test's count (B873 review 13, item 5).</summary>
+    public int Logged => _log.Count;
+
     /// <summary>
     /// What the last reload's loading plaque computed: its two `SCR_UpdateScreen` renders run before the reload, over the
     /// state the viewer left (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`; B873 review 11, item 9); null before any.
@@ -48,10 +63,19 @@ internal sealed class VisionRenders
         int target = reads ?? history.ReadsThrough(tick);
         bool jump = double.IsNegativeInfinity(frameRead);
 
-        // The read tick is carried unchanged through a host frame's shows, so it is compared bit for bit.
-        if (!jump && _open is { } open && BitConverter.DoubleToInt64Bits(open) == BitConverter.DoubleToInt64Bits(frameRead)
+        // The read tick is carried unchanged through a host frame's shows, so it is compared bit for bit — negative infinity
+        // too: a jump's host frame shown twice (a reprojection, a second batch) is one skip, not two reloads (B873 review 13,
+        // item 2).
+        if (_open is { } open && BitConverter.DoubleToInt64Bits(open) == BitConverter.DoubleToInt64Bits(frameRead)
             && target >= _read && ReferenceEquals(history, _history))
         {
+            if (jump && GoesOnAlongTheGrid(target))
+            {
+                Advance(target);
+
+                return Render(tick, replace: false, frameRead);
+            }
+
             // The same host frame: its one render comes after every loop it reads.
             Advance(target);
 
@@ -66,8 +90,7 @@ internal sealed class VisionRenders
         {
             from = LocalVisionHistory.LoopStart(target, 0);
         }
-        else if (ReferenceEquals(history, _history) && _log.Count > 0
-            && BitConverter.DoubleToInt64Bits(_log[^1].Tick) == BitConverter.DoubleToInt64Bits(frameRead))
+        else if (ReferenceEquals(history, _history) && BitConverter.DoubleToInt64Bits(_lastTick) == BitConverter.DoubleToInt64Bits(frameRead))
         {
             from = _read;
         }
@@ -78,6 +101,8 @@ internal sealed class VisionRenders
         }
         else
         {
+            // A frame that does not reload ends whatever plaque an event asked for ahead of a reload that did not come.
+            _plaqueTaken = false;
             Close();
 
             // Commands a frame this playback never saw read: that frame's render.
@@ -121,6 +146,99 @@ internal sealed class VisionRenders
         return low < _log.Count ? _log[low].Flags : null;
     }
 
+    /// <summary>
+    /// What a game event read in the loop after <paramref name="start"/> commands found: the last render whose commands do
+    /// not pass it (B873 review 13, item 6). Several loops in one host frame render once after all of them
+    /// (`_Host_RunFrame`, findings/31), so an event in the frame's second loop finds the render before the frame, not one
+    /// between its loops.
+    /// </summary>
+    /// <param name="start">The commands read before the event's loop.</param>
+    /// <returns>The flags, or null with no such render.</returns>
+    public LocalVisionFlags? HeardAt(int start)
+    {
+        int low = 0;
+        int high = _log.Count;
+
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+
+            if (_log[middle].Reads <= start)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low > 0 ? _log[low - 1].Flags : null;
+    }
+
+    /// <summary>
+    /// The loading plaque's render (B873 review 13, item 3): taken once per reload, at its start or when a game event of
+    /// the reload's first loop asks first — `HeardInSkip` runs before the batch's show that reloads.
+    /// </summary>
+    /// <param name="history">The recording the reload reads.</param>
+    /// <returns>The plaque's flags; 0 with no player before it.</returns>
+    public LocalVisionFlags TakePlaque(LocalVisionHistory history)
+    {
+        if (!_plaqueTaken)
+        {
+            if (_step is not null && ReferenceEquals(history, _history))
+            {
+                Close();
+                Plaque = _step.Render();
+            }
+            else
+            {
+                Plaque = null;
+            }
+
+            _plaqueTaken = true;
+        }
+
+        return Plaque ?? default;
+    }
+
+    /// <summary>
+    /// A later show of a jump's host frame past the loop its open render ended in: the skip goes on along the file-start
+    /// grid (B873 review 13, item 2). The open render stands as its loop's when it ended on the grid; else no loop ended
+    /// there and it is dropped. False when the show stays inside the open render's loop.
+    /// </summary>
+    private bool GoesOnAlongTheGrid(int target)
+    {
+        int last = LocalVisionHistory.LoopStart(target, 0);
+        bool onGrid = _read % LocalVisionHistory.SkipBatchCommands == 0;
+
+        if (onGrid ? target <= _read : last <= _read)
+        {
+            return false;
+        }
+
+        if (onGrid)
+        {
+            Close();
+        }
+        else
+        {
+            if (_openLogged)
+            {
+                _log.RemoveAt(_log.Count - 1);
+            }
+
+            _open = null;
+        }
+
+        for (int end = (_read / LocalVisionHistory.SkipBatchCommands + 1) * LocalVisionHistory.SkipBatchCommands; end <= last; end += LocalVisionHistory.SkipBatchCommands)
+        {
+            Loop(end);
+        }
+
+        return true;
+    }
+
     /// <summary>The flags of the render after the loop that ended having read <paramref name="reads"/> commands; null when none did.</summary>
     /// <param name="reads">The commands read through the loop.</param>
     /// <returns>The flags, or null.</returns>
@@ -143,20 +261,15 @@ internal sealed class VisionRenders
     /// </summary>
     private void Reload(LocalVisionHistory history, int through)
     {
-        if (_step is not null && ReferenceEquals(history, _history))
-        {
-            Close();
-            Plaque = _step.Render();
-        }
-        else
-        {
-            Plaque = null;
-        }
-
+        TakePlaque(history);
+        _plaqueTaken = false;
+        Reloads++;
         _history = history;
         _step = history.NewStep();
         _read = 0;
         _open = null;
+        _openLogged = false;
+        _lastTick = double.NaN;
         _log.Clear();
 
         for (int end = LocalVisionHistory.SkipBatchCommands; end <= through; end += LocalVisionHistory.SkipBatchCommands)
@@ -194,16 +307,24 @@ internal sealed class VisionRenders
     {
         LocalVisionFlags flags = _step!.Render();
 
-        if (replace && _log.Count > 0)
+        // Only a render that read on is kept (B873 review 13, item 5): every question asks for the FIRST render at a count,
+        // so a paused or repeated frame adds nothing, and the log grows with the commands read, not the frames drawn.
+        if (replace && _openLogged)
         {
             _log[^1] = (_read, tick, flags);
         }
-        else
+        else if (_log.Count == 0 || _log[^1].Reads < _read)
         {
             _log.Add((_read, tick, flags));
+            _openLogged = true;
+        }
+        else
+        {
+            _openLogged = false;
         }
 
         _open = frameRead;
+        _lastTick = tick;
 
         return flags;
     }
