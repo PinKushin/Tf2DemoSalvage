@@ -190,3 +190,12 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     history. A model change re-runs the same `AddVar` with the flag still set (`c_baseanimating.cpp:1186`); the flag turned
     off re-adds it interpolated (`:6362`). *Consequence*: nothing to build — a history no reader uses is not kept here.
     *Wrong first suspicion* (5h): that the constructor's registration might stand and interpolate the cycle per frame.
+19. **An overlay is a struct, so it blends field by field and never extrapolates** (session 5i, *read*, *tested*). A
+    `C_AnimationLayer`'s interpolation takes the newer entry's sequence, order and prev cycle, always lerps the weight, and
+    lerps or splines only the cycle (`animationlayer.h:111-170`); its extrapolation falls to the template default and copies
+    the newer entry whole (`interpolatedvar.h:126-130`), where a float extrapolates. On the per-frame history the guard
+    `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`) still runs after each latch, so a sequence change echoes
+    through rewritten older entries: in the fixture the guard draws 0.075 where the bare spline would draw 0.35. **A
+    player's latch runs too**, but its anim state writes the pose parameters between the interpolation and the latch
+    (`c_tf_player.cpp:4275-4303`), so only the parameters a frame's branch does not write — a stunned player's move yaw, a
+    dead one's all — show the echo (*read*, not built).

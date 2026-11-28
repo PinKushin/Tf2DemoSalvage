@@ -48263,6 +48263,33 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   the first. *Tested* (`PoseLatchConformanceTests`): the 5h echo 0.8, 0.2, 0.716796875, 0.29140625 on a controller, the
   pose parameters untouched. Sabotaged (controllers not latched): that test reddens. **No output-level check is possible on
   `z1800`** (*measured*, every tick): client-side-animated entities there carry controllers but not one value ever changes.
+- **A player's pose parameters, read, not built (context).** The latch DOES run for a TF2 player: `C_TFPlayer::
+  UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`) runs `m_PlayerAnimState->Update` and then
+  `BaseClass::UpdateClientSideAnimation`, which is `C_BaseAnimating`'s latch and `FrameAdvance`. So each frame: the frame-start
+  interpolation writes the pose parameters from the per-frame history, the anim state overwrites the ones it computes, and
+  the latch records the result. What is drawn is the anim state's value **where it writes** and the interpolated echo where
+  it does not. `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325-515`) skips writes in three places: a custom model
+  without class animations, and `!ShouldUpdateAnimState()` (dead), both via `ClearAnimationState(); return;`; an
+  immobilized player (`TF_COND_TAUNTING` or `IsControlStunned()`) skips `ComputePoseParam_MoveYaw`; a stunned, non-taunting
+  player also skips `AimPitch`/`AimYaw`; a taunt writes `move_x`/`move_y` through `Taunt_ComputePoseParam_*` instead; the
+  weapon's `m_PlayerPoseParams` are written every update. **To build in 5j**: the scene's player pose parameters (Core's anim
+  state) through the same `EntityModelSet.Latch`, with the anim state's write after the interpolation and only for the
+  parameters that frame's branch writes; a stun is the test (move_yaw echoes back an interpolation amount and holds).
+- **`C_DynamicProp`'s exemption, read, not built (context).** `ComputeClientSideAnimationFlags` (`c_props.cpp:104-117`) is
+  recomputed only in `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`), which runs at
+  `AddToClientSideAnimationList` (`:6324`), at `PostDataUpdate` when the wire changed the controllers, the pose parameters or
+  the sequence (`:4721-4734`; the cycle cannot count, `:4691` restores it first), and at `SetSequence` to a different number
+  (`:5306-5311`, which includes `StandardBlendingRules`' reset to 0). It reads the LIVE pose parameters then. The classes
+  that take the override on the wire are `CDynamicProp`, `CBasePropDoor` (`c_props.cpp:121`) and
+  `CPropVehicleChoreoGeneric` (`c_vehicle_choreo_generic.cpp`); the scene tests `CDynamicProp` alone, per frame, with the
+  stated pose. **To build in 5j**: the three names; a stored flag recomputed only at those three events, from the latched
+  pose values; tests for both branches need a fixture sequence whose `GetSequenceCycleRate` is 0 (none of
+  `ModelFramesFixture`'s has one; the rate is `1 / SequenceDuration`, `:5258-5267`, so the fixture needs a duration the
+  read has not yet pinned down).
+- **Open, in order, for 5j**: the player latch and the `C_DynamicProp` exemption (above); then, after B873 merges, the grid
+  step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880. An output-level check for the overlay and
+  controller latches needs a demo with a client-side-animated entity whose overlays or controllers change (none in
+  `z1800`).
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
