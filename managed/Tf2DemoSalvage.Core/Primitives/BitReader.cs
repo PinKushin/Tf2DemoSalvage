@@ -52,7 +52,8 @@ public ref struct BitReader
     /// <param name="data">The buffer.</param>
     /// <param name="zeroPastEnd">
     /// True for <c>bf_read::ReadUBitLong</c>'s overrun (<c>public/tier1/bitbuf.h:766-773</c>): a read wider than what
-    /// remains returns 0, moves the cursor to the end and sets <see cref="Overflowed"/>, and every read after it returns 0.
+    /// remains returns 0 and moves the cursor to the end, and every read after it returns 0. `bf_read`'s overflow flag is
+    /// not kept: its one reader, `RecvTable_Decode`'s return, is ignored by `CL_CopyNewEntity` (B880 review 10, D180).
     /// </param>
     /// <exception cref="ArgumentException"><paramref name="data"/> exceeds <see cref="MaxByteLength"/>.</exception>
     /// <remarks>For the one buffer the engine decodes without checking the result — a baseline (B880 review 9).</remarks>
@@ -66,9 +67,6 @@ public ref struct BitReader
 
     /// <summary>Whether this reader reads zeros past its end, as <c>bf_read</c> does.</summary>
     public readonly bool ZeroPastEnd => _zeroPastEnd;
-
-    /// <summary>Whether a read ran past the end, in the <c>zeroPastEnd</c> mode — <c>bf_read::IsOverflowed</c>.</summary>
-    public bool Overflowed { get; private set; }
 
     /// <summary>Number of bits consumed so far.</summary>
     public readonly int BitsRead => _bitPosition;
@@ -109,7 +107,6 @@ public ref struct BitReader
         if (bitCount > BitsRemaining && _zeroPastEnd)
         {
             _bitPosition = _data.Length * BitsPerByte;
-            Overflowed = true;
             return 0;
         }
 

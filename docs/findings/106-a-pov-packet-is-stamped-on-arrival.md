@@ -89,3 +89,15 @@ server would not show it at all. Both were wrong.
   moves within one at host hitches. What sets it is unread.
 - The banner and convars match TF2's shipped `server_casual.cfg` (*measured*). That it was a Valve server reached
   through the relay is *inferred*, and the FakeIP range is recalled.
+
+**What the drift does to playback: the engine plays on the server's clock, not the demo's** (B880 review 10, 2026-11-27).
+Three rounds of B880 placed interpolation stamps on the demo's axis at some packet's offset — review 8 at the latch's,
+review 9 at the write's — and argued which packet was right. Neither: each `net_Tick` sets the client tick
+(`CClockDriftMgr::SetServerTick`, engine.dll `0x180165fa0`, *decompile*, B876 session 5d), so a frame draws at its newest
+packet's server tick plus the ticks since, and every stamp is a server time. Spans are server spans; only the frame's
+position moves with the offset. *Measured* with the `tick-offset` probe: a SourceTV recording keeps one offset
+(`z1800`, 14,386 snapshots) until the server's clock stops (`cp_gullywash_f9`, one jump of +1,416); the 2026 pub POV
+recording has 171 offsets over 27,478 snapshots, and after a client hitch a burst of packets read at one demo tick sets
+the client 46 ticks BACK at the next packet — the engine redraws an entity where it stood 46 ticks before, a prop just
+teleported included. Moving the stamps to one offset and the target by the clock's lag changed 0 drawn places on the two
+steady SourceTV recordings (the control) and 1,547 and 10,912 on the two POV ones.

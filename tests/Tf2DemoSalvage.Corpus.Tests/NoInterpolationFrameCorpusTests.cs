@@ -235,6 +235,7 @@ public sealed class NoInterpolationFrameCorpusTests
         Dictionary<int, List<Update>> updates = [];
         Dictionary<int, (int Serial, int Parity)> known = [];
         List<int> ticks = [];
+        EntityStateTable releases = new(decoder);
 
         // The timeline's own route (B880 review 8): the `dem_stringtables` block too, where a recording begun mid-match
         // carries baselines it carries nowhere else (B452).
@@ -254,13 +255,23 @@ public sealed class NoInterpolationFrameCorpusTests
 
                 switch (message)
                 {
+                    case NetTickMessage netTick:
+                        releases.PacketTick = netTick.Tick;
+                        break;
+
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         ticks.Add(command.Tick);
+                        releases.DemoTick = command.Tick;
 
-                        foreach (DecodedEntity entity in decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
+                        // **A full packet's omissions are destroys, as production applies them** (B880 review 10, Fable):
+                        // `EntityStateTable.WithFullPacketReleases` precedes the list with a delete for each, so the next
+                        // same-serial `Enter` is `New` here as it is in the timeline, not a `ReEntry`.
+                        foreach (DecodedEntity entity in releases.WithFullPacketReleases(
+                            decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
                         {
                             Record(
                                 entity, decoder.EffectiveProperties(entity), snapshot.IsDelta, command.Tick, known, updates);
+                            releases.Apply(entity, inFullPacket: !snapshot.IsDelta);
                         }
 
                         break;

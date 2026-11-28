@@ -90,7 +90,7 @@ public sealed class ReentryFieldsProbe : IProbe
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         NetDecodeState state = new() { NetworkProtocol = protocol };
 
-        Dictionary<int, int> serials = [];
+        EntityStateTable table = new(decoder);
         Dictionary<string, (int Enters, int NoBaseline, int Incomplete)> kinds = [];
         Dictionary<string, (int Declared, int Omitted, int OmittedByABaseline)> named = [];
         Dictionary<string, (int Held, int Lacked)> omittedByField = new(StringComparer.Ordinal);
@@ -117,39 +117,34 @@ public sealed class ReentryFieldsProbe : IProbe
 
                 switch (message)
                 {
+                    case NetTickMessage netTick:
+                        table.PacketTick = netTick.Tick;
+                        break;
+
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
-                        // A full packet releases every entity it omits, as production does (B880 review 9, B877): its
-                        // next same-serial `Enter` is a new object, not a re-entry.
-                        if (!snapshot.IsDelta)
-                        {
-                            HashSet<int> listed = [.. decoded.Select(entity => entity.EntityIndex)];
+                        // **Production's table and its releases** (B880 review 10): a full packet's omissions and a refused
+                        // `Enter`'s held object come from `EntityStateTable.WithFullPacketReleases`, and "same serial" is
+                        // what the table holds — this probe kept its own serial map until then, a second route.
+                        table.DemoTick = command.Tick;
+                        int listedDeletes = decoded.Count(entity => entity.UpdateType == EntityUpdateType.Delete);
+                        IReadOnlyList<DecodedEntity> applied = table.WithFullPacketReleases(decoded, snapshot.IsDelta);
+                        releasedByFullPackets += snapshot.IsDelta ? 0 : applied.Count(entity => entity.UpdateType == EntityUpdateType.Delete) - listedDeletes;
 
-                            foreach (int released in serials.Keys.Where(index => !listed.Contains(index)).ToList())
-                            {
-                                serials.Remove(released);
-                                releasedByFullPackets++;
-                            }
-                        }
-
-                        foreach (DecodedEntity entity in decoded)
+                        foreach (DecodedEntity entity in applied)
                         {
-                            if (entity.UpdateType == EntityUpdateType.Delete)
-                            {
-                                serials.Remove(entity.EntityIndex);
-                                continue;
-                            }
+                            bool same = entity.UpdateType == EntityUpdateType.Enter &&
+                                table.TryGet(entity.EntityIndex, out EntityState? holding) &&
+                                holding.SerialNumber == entity.SerialNumber;
+
+                            table.Apply(entity, inFullPacket: !snapshot.IsDelta);
 
                             if (entity.UpdateType != EntityUpdateType.Enter)
                             {
-                                serials.TryAdd(entity.EntityIndex, -1);
                                 continue;
                             }
 
-                            bool same = serials.TryGetValue(entity.EntityIndex, out int serial)
-                                && serial == entity.SerialNumber;
-                            serials[entity.EntityIndex] = entity.SerialNumber;
                             string kind = "new";
 
                             if (same)

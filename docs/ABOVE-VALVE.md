@@ -26,6 +26,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | Decals rebuild after going back | D246 | `StepOver_AStepBackward_ClearsTheModelsDecals` |
 | Particles a seek meets | D221 | `AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward` |
 | A demo opens with no map | D224 | `LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing` |
+| An entity entering with no baseline to decode from is refused and logged, and the recording plays on (the engine's `CL_CopyNewEntity` stops with a fatal `Error`, engine.dll `FUN_180088f40`) | B880, D224's reasoning | `Apply_AnEnterWithNoBuffer_IsRefused` |
 | `mat_wireframe` draws without an install, from built-in copies of the five wireframe VMTs (TF2 cannot run without its archives) | B833 | `Wireframes_AfterALoadWithoutTheGame_AreTheEnginesMaterialsAsTheirVmtsSay` |
 | Skeletons posed on the cores ahead of the draw, on by default (Valve ships `cl_threaded_bone_setup 0`) | D248 | `Parse_ThreadedBoneSetup_IsReadAsTheEnginesGetBool` |
 | The threaded pre-pass draws the same bones as the serial pose | D248 | `Instances_RootsPrePosedAheadOfTheDraw_DrawTheSameBonesAsSerial` |

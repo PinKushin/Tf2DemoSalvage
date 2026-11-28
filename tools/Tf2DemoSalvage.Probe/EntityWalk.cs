@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -61,13 +62,7 @@ public static class EntityWalk
                     continue;
                 }
 
-                table.DemoTick = command.Tick;
-
-                foreach (DecodedEntity entity in table.WithFullPacketReleases(
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
-                {
-                    table.Apply(entity, inFullPacket: !snapshot.IsDelta);
-                }
+                ApplySnapshot(snapshot, command.Tick, decoder, table);
 
                 if (++snapshots >= packetLimit)
                 {
@@ -77,5 +72,28 @@ public static class EntityWalk
         }
 
         return snapshots;
+    }
+
+    /// <summary>
+    /// One snapshot as the timeline applies it — the demo tick beside the server's, a full packet's releases, a refused
+    /// <c>Enter</c>'s release (B880 review 10) — for a harness that reads the other messages itself.
+    /// </summary>
+    /// <param name="snapshot">The snapshot, its server tick already set on <paramref name="table"/> from <c>net_Tick</c>.</param>
+    /// <param name="demoTick">The command's tick.</param>
+    /// <param name="decoder">The decoder.</param>
+    /// <param name="table">The table.</param>
+    /// <returns>The entities applied, refused ones left out, with any releases.</returns>
+    public static IReadOnlyList<DecodedEntity> ApplySnapshot(
+        PacketEntitiesMessage snapshot, int demoTick, EntityDecoder decoder, EntityStateTable table)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(decoder);
+        ArgumentNullException.ThrowIfNull(table);
+
+        table.DemoTick = demoTick;
+
+        // Applied in order as the list is built: `Apply` is the filter, true for what it applied.
+        return [.. table.WithFullPacketReleases(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)
+            .Where(entity => table.Apply(entity, inFullPacket: !snapshot.IsDelta))];
     }
 }

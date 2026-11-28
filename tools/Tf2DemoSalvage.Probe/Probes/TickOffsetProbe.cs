@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Probe.Probes;
+
+/// <summary>
+/// The demo tick minus the server tick (<c>net_Tick</c>) of every command carrying an entity snapshot, and how often it
+/// changes (B880 review 10, item 1).
+/// </summary>
+/// <remarks>
+/// **Why**: the engine's playback clock is the server's — each packet's <c>net_Tick</c> sets the client tick
+/// (<c>CClockDriftMgr::SetServerTick</c>, engine.dll <c>0x180165fa0</c>, B876 session 5d) — while this project's is the
+/// demo's. Where the two differ by a constant, any placement agrees; where the difference moves, a stamp placed at one
+/// packet's offset and read at another's is off by the change. **Control**: a SourceTV recording, whose offset the
+/// SourceTV writer keeps constant (finding 106), must report one value. The ticks are the decoded ones the timeline reads
+/// (<c>DemoCommand.Tick</c>, <see cref="NetTickMessage.Tick"/>), through the timeline's message route.
+///
+/// <code>
+///   tick-offset &lt;demo...&gt;
+/// </code>
+/// </remarks>
+public sealed class TickOffsetProbe : IProbe
+{
+    /// <inheritdoc/>
+    public string Name => "tick-offset";
+
+    /// <inheritdoc/>
+    public string Summary => "demo tick minus net_Tick per snapshot, and its changes (B880 review 10): tick-offset <demo...>";
+
+    /// <inheritdoc/>
+    public void Run(TextWriter output, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        // `--range from to` lists every snapshot's demo tick, server tick and offset in that demo-tick range.
+        int rangeAt = arguments.ToList().IndexOf("--range");
+        (int From, int To)? range = rangeAt >= 0
+            ? (int.Parse(arguments[rangeAt + 1], CultureInfo.InvariantCulture), int.Parse(arguments[rangeAt + 2], CultureInfo.InvariantCulture))
+            : null;
+
+        foreach (string name in rangeAt >= 0 ? arguments.Take(rangeAt) : arguments)
+        {
+            if (DemoCorpus.Find(name, output) is not { } path)
+            {
+                output.WriteLine($"No demo named '{name}'.");
+                continue;
+            }
+
+            byte[] bytes = File.ReadAllBytes(path);
+            NetDecodeState state = new() { NetworkProtocol = (ushort)DemoHeader.Parse(bytes).NetworkProtocol };
+            Dictionary<int, int> offsets = [];
+            Dictionary<int, int> steps = [];
+            Dictionary<DemoCommandType, int> kinds = [];
+            int? previous = null;
+            int? serverTick = null;
+            int snapshots = 0;
+
+            foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
+            {
+                foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
+                {
+                    if (message is NetTickMessage tick)
+                    {
+                        serverTick = tick.Tick;
+                    }
+                    else if (message is PacketEntitiesMessage { LengthBits: > 0 } && serverTick is { } server)
+                    {
+                        int offset = command.Tick - server;
+
+                        if (range is { } listed && command.Tick >= listed.From && command.Tick <= listed.To)
+                        {
+                            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  demo {command.Tick} server {server} offset {offset}"));
+                        }
+
+                        snapshots++;
+                        offsets[offset] = offsets.GetValueOrDefault(offset) + 1;
+                        kinds[command.Type] = kinds.GetValueOrDefault(command.Type) + 1;
+
+                        if (previous is { } last && last != offset)
+                        {
+                            steps[offset - last] = steps.GetValueOrDefault(offset - last) + 1;
+                        }
+
+                        previous = offset;
+                    }
+                }
+            }
+
+            string byCommand = string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
+
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{name}: {snapshots} snapshots, {offsets.Count} offsets, {steps.Values.Sum()} changes; by command {byCommand}"));
+            output.WriteLine("  offset (demo - server): " + string.Join(' ',
+                offsets.OrderByDescending(pair => pair.Value).Take(12).Select(pair => $"{pair.Key}x{pair.Value}")));
+            output.WriteLine("  step: " + string.Join(' ',
+                steps.OrderByDescending(pair => pair.Value).Take(12).Select(pair => $"{pair.Key:+0;-0}x{pair.Value}")));
+        }
+    }
+}

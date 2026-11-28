@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
@@ -267,22 +268,77 @@ public sealed class ReentryPreservesStateTests
     /// viewer refuses the entity and counts it; the control is the same `Enter` once its class baseline exists.
     /// </summary>
     [Test]
-    public void Apply_AnEnterWithNoBuffer_IsRefusedAndCounted()
+    public void Apply_AnEnterWithNoBuffer_IsRefused()
     {
         LackingBaselines source = new();
         EntityStateTable states = new(source);
 
-        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3)));
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3))).ShouldBeFalse("refused, and the caller told");
 
         states.TryGet(1, out _).ShouldBeFalse("refused: nothing created from the wire alone");
-        states.EntersRefused.ShouldBe(1);
 
         source.Holds = true;
-        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3)));
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3))).ShouldBeTrue();
 
         states.TryGet(1, out EntityState? state).ShouldBeTrue("the control: with a buffer it enters");
         state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(3);
-        states.EntersRefused.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **A refusal holds until an `Enter` lands** (B880 review 10, Fable, Sonnet): the engine's
+    /// `CL_CopyExistingEntity: missing client entity %d.` creates nothing from a delta, so a delta or a leave for a refused
+    /// index is refused too, and the caller is told (false) so its observers skip it. The control is the `Enter` that
+    /// lands once the buffer exists.
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaAfterARefusedEnter_IsRefusedUntilAnEnterLands()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91)).ShouldBeFalse();
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta for a refused index");
+        states.Apply(Leave(serial: 0)).ShouldBeFalse("a leave likewise");
+        states.TryGet(1, out _).ShouldBeFalse("nothing built from the wire alone");
+
+        source.Holds = true;
+        states.Apply(Enter(serial: 91)).ShouldBeTrue("the control: an Enter with a buffer lands");
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeTrue();
+        states.TryGet(1, out EntityState? state).ShouldBeTrue();
+        state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(3);
+    }
+
+    /// <summary>
+    /// **A refused new serial over a held entity releases the old occupant** (B880 review 10): the slot's object is gone
+    /// in the engine's last frame either way, so the table drops it and the snapshot's list carries a delete for it just
+    /// before the refused `Enter`, which the timeline's observers end as any delete. Control: the same `Enter` with a
+    /// buffer, which replaces it without a release.
+    /// </summary>
+    [Test]
+    public void Apply_ARefusedNewSerialOverAHeldEntity_ReleasesTheOldOccupant()
+    {
+        LackingBaselines source = new() { Holds = true };
+        EntityStateTable states = new(source);
+        states.Apply(Enter(serial: 91)).ShouldBeTrue();
+
+        IReadOnlyList<DecodedEntity> listed = [Enter(serial: 92)];
+        states.WithFullPacketReleases(listed, isDelta: true).ShouldBeSameAs(listed, "the control: a buffer, no release");
+
+        source.Holds = false;
+        IReadOnlyList<DecodedEntity> applied = states.WithFullPacketReleases(listed, isDelta: true);
+
+        applied.Select(entity => (entity.UpdateType, entity.SerialNumber))
+            .ShouldBe([(EntityUpdateType.Delete, 91), (EntityUpdateType.Enter, 92)]);
+        states.Apply(applied[0]).ShouldBeTrue();
+        states.Apply(applied[1]).ShouldBeFalse();
+        states.TryGet(1, out _).ShouldBeFalse("neither the old occupant nor the refused one");
+
+        // Without the list's release, `Apply` drops the held entity itself.
+        source.Holds = true;
+        states.Apply(Enter(serial: 93)).ShouldBeTrue();
+        source.Holds = false;
+        states.Apply(Enter(serial: 94)).ShouldBeFalse();
+        states.TryGet(1, out _).ShouldBeFalse("the held 93 is dropped by the refusal");
     }
 
     private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>

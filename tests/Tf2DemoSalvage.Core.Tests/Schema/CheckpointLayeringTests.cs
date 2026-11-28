@@ -159,6 +159,28 @@ public sealed class CheckpointLayeringTests
         cut[0].Value.AsInt.ShouldBe(0, "the read that ran past the end is bf_read's 0, not the 10 the whole entry held");
     }
 
+    /// <summary>
+    /// **A baseline whose index runs past its class ends there, keeping what it held** (B880 review 10, Gemini):
+    /// `RecvTable_Decode` (`FUN_18018b740`) ends a list only past index 0xfff and indexes its tables unchecked below that,
+    /// and `CL_CopyNewEntity` ignores its result — so the engine has no defined answer, and the viewer stops the list
+    /// rather than throw out of `DemoTimeline.Build`. Control: the same entry without the stray index decodes both.
+    /// </summary>
+    [Test]
+    public void Baseline_AnIndexPastItsClass_EndsTheListKeepingWhatCameBefore()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+        DecodedProperty first = new(0, flat[0], PropertyValue.FromInt(10));
+
+        decoder.SetBaseline(ClassId, EntityDecoder.EncodeProperties([first, new DecodedProperty(1, flat[1], PropertyValue.FromInt(7))]));
+        decoder.Baseline(ClassId).ShouldNotBeNull().Count.ShouldBe(2, "the control");
+
+        decoder.SetBaseline(ClassId, EntityDecoder.EncodeProperties([first, new DecodedProperty(flat.Count + 3, flat[1], PropertyValue.FromInt(7))]));
+        IReadOnlyList<DecodedProperty> stopped = decoder.Baseline(ClassId).ShouldNotBeNull();
+
+        stopped.ShouldHaveSingleItem().Value.AsInt.ShouldBe(10);
+    }
+
     /// <summary>An <c>instancebaseline</c> entry for <see cref="ClassId"/>, its text the class id.</summary>
     private static StringTableEntry Entry(byte[] data) => new(0, "0", data);
 

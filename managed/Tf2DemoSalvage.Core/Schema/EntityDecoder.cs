@@ -799,6 +799,15 @@ public sealed class EntityDecoder : IEntityBaselines
 
             // Stryker restore all
 
+            // **A baseline past its class's properties ends the list, decoding what it held** (B880 review 10, Gemini):
+            // `RecvTable_Decode` (`FUN_18018b740`) ends only past index 0xfff and indexes its tables unchecked below it, so the
+            // engine has no defined answer for such an index and `CL_CopyNewEntity` ignores the result; the viewer stops
+            // there, as it does at the end of a cut entry, rather than throw out of `DemoTimeline.Build`.
+            if (reader.ZeroPastEnd && (index < 0 || index >= flat.Count))
+            {
+                break;
+            }
+
             if (index < 0 || index >= flat.Count)
             {
                 // Stryker disable all : the String mutator wraps the interpolated literal in a
@@ -907,6 +916,14 @@ public sealed class EntityDecoder : IEntityBaselines
         // The count is sized from the declared maximum, not transmitted at a fixed width.
         int countBits = ClassIdBits(flat.Property.ElementCount);
         int count = (int)reader.ReadUInt32(countBits);
+
+        // **A count over the maximum decodes no element** (B880 review 10, Gemini), as `Array_Decode` (engine.dll x64 PE
+        // stamp `0x6AC41507`, `FUN_180186120`) does: its loop runs only for `count <= m_nElements`, no error. Followed in
+        // the baseline mode, whose result the engine ignores; a live packet's still throws, the desync guard it has always been.
+        if (count > flat.Property.ElementCount && reader.ZeroPastEnd)
+        {
+            count = 0;
+        }
 
         if (count > flat.Property.ElementCount)
         {

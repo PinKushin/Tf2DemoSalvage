@@ -46,4 +46,31 @@ public sealed class KeptSimulationTimeCorpusTests
         pose.Y.ShouldBe(-1288.277f, 0.01f);
         System.Math.Abs(pose.X - 669.263f).ShouldBeGreaterThan(1f, "the re-decoded stamp drew it 9 units back along the path");
     }
+
+    /// <summary>
+    /// **On the engine's clock, a POV recording** (B880 review 10, item 2): entity 534 at 13596 on
+    /// `tf2-2026-pub-pov-clean`, the largest of review 9's differences (100.3 units from review 8). Stamps on the server's
+    /// axis at the recording's one offset, the frame's target moved back by the client clock's lag (`ClientClock`): drawn
+    /// at z 533.75. Review 9, stamping each time at its write packet's offset and sampling on the demo's clock, drew it at
+    /// z 442.97 — the control, which this must not meet. *Measured* with `latch-drawn` (11-tick steps, both builds).
+    /// </summary>
+    [Test]
+    public void PropsAt_APovPropUnderAMovingClock_IsDrawnOnTheServersClock()
+    {
+        if (Corpus.Demo("tf2-2026-pub-pov-clean") is not { } path)
+        {
+            Assert.Ignore("tf2-2026-pub-pov-clean.dem is not available");
+            return;
+        }
+
+        List<SceneProp> drawn = [];
+
+        TimelineCache.For(path).PropsAt(13596, drawn);
+
+        ScenePose pose = drawn.SingleOrDefault(prop => prop.EntityIndex == 534).ShouldNotBeNull("entity 534 drawn at 13596").Pose;
+
+        pose.X.ShouldBe(2995.5f, 0.01f);
+        pose.Z.ShouldBe(533.75f, 0.01f, "the server's clock");
+        System.Math.Abs(pose.Z - 442.97052f).ShouldBeGreaterThan(1f, "review 9's write-offset stamps drew it 91 units lower");
+    }
 }

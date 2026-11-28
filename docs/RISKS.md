@@ -47981,6 +47981,89 @@ executed, 0 failed (Core 3,458 passed, 40 skipped; Corpus 156 passed, 96 skipped
 specimens (`ReentryWeaponStateCorpusTests`, `KeptSimulationTimeCorpusTests`) 4 of 4. Build 0 warnings. *Not verified by
 looking.*
 
+**Review 10** (Fable, Gemini, Sonnet + the lead; branch `fix/b880-r10` from `5bde5a121`, `fix/b880-r9` being checked
+out elsewhere). Engine: `engine.dll` x64, PE stamp `0x6AC41507`, project `tf2enginex64-1007`.
+
+- **Which clock the stamps live on (item 1, blocking), settled from the engine.** Each packet's `net_Tick` sets the
+  client tick (`CClockDriftMgr::SetServerTick`, `0x180165fa0`, B876 session 5d: with clock correction off, the
+  packet's tick), so the frame at demo tick `d` draws at server time `s_P + (d − d_P)`, P its newest packet, and every
+  history stamp is a server time (`GetLastChangeTime`, `c_baseentity.cpp:5964-5991`). **Both earlier sides were wrong
+  wherever the two clocks part**: review 8 placed a stamp at its latch packet's offset, review 9 at its write packet's —
+  either puts `(B − A) + (o_B − o_A)` between two entries whose engine span is `B − A`, and draws on the demo's clock,
+  not the client's. Now every tick-encoded time is stamped at ONE offset, the recording's first snapshot's
+  (`EntityStateTable.StampOffset`, `EntityState.NoteTickEncodedTimes(tick, stampOffset)`), and a prop track moves each
+  target back by the client clock's lag behind the demo's at the frame's newest packet (`ClientClock`, noted by
+  `EntityStateTable.Apply` from `net_Tick`; `ScenePropTrack.TargetFor`, `FrameTarget`, `FirstPoseAnswers`, the wakes,
+  and every `Reset()`'s `curtime`). A recording with no `net_Tick` has no lag. *Measured* with the new `tick-offset`
+  probe (demo − server per snapshot): `z1800` one offset over 14,386 snapshots; `cp_gullywash_f9` two (one jump of
+  +1,416, the server's clock stopping while the demo's ran); `tf2-2026-pub-pov-clean` 171 offsets, 12,162 changes over
+  27,478 snapshots (steps of ±1 mostly, +2 85 times, and a hitch at 4,439-4,506 whose burst of packets at one demo tick
+  then a packet at 4,553 sets the client 46 ticks back); `rgl-pug-2026-08-10-pov` 34 offsets, 53,674 changes.
+  **Drawn places, this branch against review 9** (`latch-drawn` every 11 ticks, production's `PropsAt`, `compare.py`
+  over the D lines): `z1800` 0 of 1,512,067 and `serveme-627619` 0 of 3,072,018 differ — the control, two recordings
+  whose clocks never part; `gullywash_f9` 12 of 3,418,460 (2 over a unit, max 99.96, all after its jump);
+  `pub-pov-clean` 1,547 of 1,514,538 (781 over a unit, max 461.2: entity 1148 at 4554, drawn at its place before a
+  teleport for the one sample after the 4,553 back-step, as the engine's clock draws it); `rgl-pug` 10,912 of 1,982,650
+  (7,757 over a unit, max 117.6). Latch counts identical on all five. **Record corrected**: "differences are where a still
+  prop starts to move" (review 9) was shown only for review 8 against before it, never for review 9's own differences.
+  Item 2's specimen: entity 534 at 13596 on `pub-pov-clean` draws at z 533.75 (review 9: 442.97) —
+  `KeptSimulationTimeCorpusTests.PropsAt_APovPropUnderAMovingClock_IsDrawnOnTheServersClock`.
+  **Not done here, filed as B897**: B860's pruning floor still counts only DELAY rises; a clock back-step is a rise too.
+- **Same stamp for two times (item 12)**: gone with item 1 — 5008 and 5009 written a tick of drift apart are stamped
+  108 and 109 (`SimulationTimeConformanceTests.Build_TwoTimesATickApartUnderDrift_KeepsBothEntries`).
+- **The creation's history (item 11)**: `CInterpolatedVar::Reset` is `ClearHistory()` then three `AddToHead( curtime )`
+  (`interpolatedvar.h:740-746`), after `PostDataUpdate`'s latch. The pin `[98, 100, 100, 100, 130]` was the STORE — this
+  history keeps the pre-reset 98 behind a generation boundary no bracket crosses — and it now reads
+  `[98, 100, 100, 100, 129]` (129: 5029 on the one offset), documented as such.
+- **A new track compares against the zeroed object (item 10, Fable L8)**: the first update's old origin, angles and both
+  times are 0 (`operator new`, `c_baseentity.cpp:3835-3842`); a null anim time never latches, a place off the origin
+  does. `_timesSeen` deleted. `AppliedTimeTests.Add_AStampThatMovesWithoutItsTime_TakesNoLatch` (four cases; moved below
+  its neighbour's remarks, item 14).
+- **The refusal holds (item 3)**: a refused `Enter` drops what the slot held (a delete in the snapshot's list, so the
+  timeline's observers end it), and every later update of the index is refused until an `Enter` lands
+  (`CL_CopyExistingEntity: missing client entity` creates nothing); `Apply` returns false and the timeline skips its
+  observers. `Apply_ADeltaAfterARefusedEnter_IsRefusedUntilAnEnterLands`,
+  `Apply_ARefusedNewSerialOverAHeldEntity_ReleasesTheOldOccupant`. **Above Valve (item 4)**: row in
+  `docs/ABOVE-VALVE.md`; `EntersRefused`, read by nothing in production (D180), deleted — each refusal is logged.
+- **A cut baseline is total (item 5)**: an index past the class ends a baseline's list (`RecvTable_Decode`,
+  `FUN_18018b740`, ends only past 0xfff and indexes unchecked below it); an array count over the maximum decodes no
+  element (`Array_Decode`, `FUN_180186120`: its loop needs `count <= m_nElements`, no error). Live packets keep their
+  throws. `BitReader.Overflowed` deleted (no reader; `CL_CopyNewEntity` ignores `RecvTable_Decode`'s return).
+  `_baselineTableCreated` travels with checkpoints: `StateCopy` copies every field by reflection.
+  `Baseline_AnIndexPastItsClass_EndsTheListKeepingWhatCameBefore`, `Baseline_AnArrayLongerThanItsDefinitionAllows_DecodesNoElement`.
+- **Every walk through the production route (item 6)**: `EntityWalk.ApplySnapshot` (demo tick, full-packet and refusal
+  releases, the refusal skip) for harnesses that read their other messages; `CorpusViewmodelTests` (was raw, no
+  baselines), `CorpusPlayerGestureTests`, `LockerParentProbe`, `EntityCensusProbe` (now `net_Tick`, not the demo tick),
+  `MedigunPlacementProbe`, `PropAnimationProbe`, `NoInterpolationFrameCorpusTests`' oracle (full-packet omissions now
+  `New`), `ReentryFieldsProbe` (production's table instead of its own serial map).
+- **`CL_ProcessPacketEntities` disassembled (item 7)**: B877 half 1 — every entity destroyed and released before the
+  packet is parsed; production matches.
+- **B273's histogram (item 8)**: kept, read by `AppliedTimeCorpusTests` and `SimulationLagProbe`. A kept time is no
+  reading and not Unknown (Unknown is the control "this entity holds no time"):
+  `Build_AStillPropWhoseTimeIsKept_CountsOnlyWrittenTimesInTheLag`.
+- **The pose-less restatement (item 9)**: `SyntheticProp` now states only the parity — the engine's shape, which keeps
+  the held model index and place and so records the held pose. Six tests converted (their premise control now asserts
+  the held pose is recorded); `At_APropToggledOnAnUpdateWithNoPose_IsNotFlaggedAtItsNextUpdate` deleted — its subject,
+  `RecordProp`'s early return for a model-less update, was reachable only through `m_nModelIndex 0`.
+- **`latch-drawn` (item 13)**: "moved or turned" and "held" are counted inside `ScenePropTrack.Add` where the latch is
+  decided (`UpdatesMovedOrTurned`, `UpdatesHeld`), no longer recomputed from stored keyframes; review 9's "dropped
+  latches are entities whose time and pose both held" is now counted: `gullywash_f9` 390,524 held updates.
+  `ScenePropTrack.Animation` stays public for the probe.
+- **`ClientSideAnimated` flipping (item 14)**: a client-side-animated update's compared anim time is the server tick, the
+  axis of a networked one, so a flip compares like with like.
+
+## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — OPEN
+
+Found in B880 review 10, *read* and *measured*. The frame's target follows the client clock (`ClientClock`), which a
+packet's `net_Tick` can set back — `tf2-2026-pub-pov-clean` sets it 46 ticks back at demo 4,553 after a hitch, and steps
+of 2 or more occur 85 times there and ~2,900 times on `rgl-pug-2026-08-10-pov`. The engine's history was pruned by the
+frames before at their further target (`RemoveEntriesPreviousTo`, `interpolatedvar.h:1057`, `:667`), and a target older
+than every kept entry answers the oldest (`:877-882`) — B860's machinery, which `ScenePropTrack.TargetFor` applies only
+after a DELAY rise (`InterpolationSchedule.LastRiseAtOrBefore`) and reads `MaxTargetBefore` at the current frame's lag.
+So after a clock back-step past `EXTRA_INTERPOLATION_HISTORY_STORED` (0.05 s) the viewer can bracket an entry the engine
+pruned. Fix shape: the clock's steps as rises in the same walk — a per-frame maximum of `f − lag(f) − delay(f)` the
+schedule and the clock answer together. *Not fixed.*
+
 ## B896 — this reader lacks class baselines the engine must hold, so some re-entries decode from a partial buffer (2026-11-27) — CLOSED, NOT A DEFECT (B880 review 8)
 
 **Closed 2026-11-27 on `fix/b880-r8`: the premise was an instrument bug, and the fallback it justified is deleted.**
@@ -48124,8 +48207,13 @@ read*). Two halves survive where the engine's recreation would not:
    packet's list with a `Delete` for every held entity it omits, applied through the ordinary path (table, dormancy,
    tracks), so its next same-serial `Enter` is a new object;
    `ReentryPreservesStateTests.WithFullPacketReleases_AnEntityTheFullPacketOmits_ReEntersAsANewObject`. The order —
-   all destroyed before any recreated — is the header's, *read*; `CL_ProcessPacketEntities` itself is *not
-   disassembled*.
+   all destroyed before any recreated — is the header's, *read*, and the engine's, *disassembled* in B880 review 10:
+   `CL_ProcessPacketEntities` (engine.dll x64, PE stamp `0x6AC41507`, `FUN_180089550`, named by its "frame window too
+   big" string) on an uncompressed update walks every client entity from 0 to the highest index BEFORE it parses the
+   packet (`FUN_18006b420`), and on each one calls `SetDestroyedOnRecreateEntities` (vtable `+0x60`) and `Release`
+   (`+0x8`), recording it as deleted for `cl_entityreport` (`FUN_180088150`, state 4). Every entity, whatever the
+   packet lists or its serial: an omitted one is gone, a listed one is created new — what `WithFullPacketReleases`
+   and a full packet's `JustCreated` `Enter` do together.
 2. **A restated entity keeps its TRACK's memory.** Its property bag is rebuilt as a recreation's: a full packet's
    `Enter` is `JustCreated` and runs `EntityState.Forget()` (clears the properties, econ, both tick-encoded times and
    their stamps — B880 reviews 7-9; a delta packet's same-serial `Enter` runs none) and applies the baseline first

@@ -4655,14 +4655,20 @@ public sealed class DemoTimeline
 
                 long entityFrom = Stopwatch.GetTimestamp();
 
-                // The demo clock a changed tick-encoded time is placed on, once, at its write (B880 review 9).
+                // The demo's tick beside the server's: the first fixes the stamp axis, every one the clock (B880 review 10).
                 entities.DemoTick = command.Tick;
 
                 // A full packet releases every entity it omits first, as the engine destroys all (B880 review 9, B877).
                 foreach (DecodedEntity entity in entities.WithFullPacketReleases(
                     decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
                 {
-                    entities.Apply(entity, inFullPacket: !snapshot.IsDelta);
+                    // A refused update created nothing, so nothing observes it (B880 review 10); what the slot held was
+                    // released just before it, through the ordinary delete.
+                    if (!entities.Apply(entity, inFullPacket: !snapshot.IsDelta))
+                    {
+                        continue;
+                    }
+
                     dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
                     pointCameras.Observe(
                         entity.EntityIndex,
@@ -7732,6 +7738,9 @@ public sealed class DemoTimeline
         // **Only a time THIS update wrote is a reading** (B880 review 9, Haiku). Since review 8 a time the update omits is
         // kept as decoded (the engine's), and its distance from a later packet's tick is how long ago it was written —
         // growing without bound, it piled into the ±8 clamp's end buckets and the histogram stopped measuring a lag.
+        // **And an unwritten held time is not Unknown either** (B880 review 10, Gemini): Unknown is the histogram's control,
+        // "this entity holds no simulation time at all"; an update that kept one is simply not a reading, so it lands in
+        // neither (`SimulationTimeConformanceTests.Build_AStillPropWhoseTimeIsKept_CountsOnlyWrittenTimesInTheLag`).
         if (state.SimulationTimeWritten && state.SimulatedAtTick is { } simulated)
         {
             int lag = Math.Clamp(state.SimulationBaseTick - simulated, -LagZero, LagZero);
@@ -7791,6 +7800,11 @@ public sealed class DemoTimeline
         // which are the fastest things on screen, were being sampled with 60 ms of jitter that no
         // other entity shared.
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
+
+        // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
+        // client's (`ClientClock`), carried by the recording's one offset.
+        int curtime = entities.StampOffset is { } stampOffset ? entities.PacketTick + stampOffset : tick;
+        track.Clock = entities.Clock;
 
         track.Add(
             tick,
@@ -7990,10 +8004,11 @@ public sealed class DemoTimeline
                 // than deleted because it respawns, so this is a property of the moment.
                 Hidden = !state.IsDrawn,
             },
-            // **The time's stamp, placed once at the write that changed it** (B880 review 9): a kept time keeps its place
-            // on the playback clock, as the engine's `GetLastChangeTime` returns the kept `m_flSimulationTime`
-            // (`c_baseentity.cpp:5964-5987`). Null — a new object's zeroed time — is `curtime`, the packet's tick (`:5983`).
-            appliedAt: state.SimulationStampTick ?? tick,
+            // **The time itself, on the stamp axis** (B880 review 10): `GetLastChangeTime` returns the kept
+            // `m_flSimulationTime` (`c_baseentity.cpp:5964-5987`), a SERVER time, carried by the recording's one offset
+            // (`ClientClock`). Null — a new object's zeroed time — is `curtime` (`:5983`): this packet's server tick on the
+            // same axis, which the track's clock lag makes the frame's.
+            appliedAt: state.SimulationStampTick ?? curtime,
 
             // **The engine's other latch clock** (B274). `GetLastChangeTime` returns
             // `GetAnimTime()` for the cycle and the pose parameters where it returns
@@ -8008,15 +8023,18 @@ public sealed class DemoTimeline
             // **A client-side-animated entity's anim time is the CLIENT's** (B880 review 9, the cavecrew reviewer):
             // `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame at `GetAnimTime()` and `FrameAdvance`
             // then sets `m_flAnimTime = curtime` (`c_baseanimating.cpp:5134-5146`, `:5525`), so its clock is the frame's,
-            // not a networked one this entity may still hold — the packet tick here, as before; its per-frame latch is
-            // B876's. A server-animated entity's is the networked time: its stamp, and the zeroed 0 of a new object that
-            // was never sent one, which `GetLastChangeTime` returns as it is and never latches unchanged (`:2570`).
-            animationAppliedAt: track.ClientSideAnimated ? tick : state.AnimationStampTick ?? tick,
+            // not a networked one this entity may still hold — the packet's `curtime` here; its per-frame latch is B876's.
+            // A server-animated entity's is the networked time's stamp. **A null anim time is the zeroed 0 and is never
+            // stamped** (B880 review 10, Fable L8): it equals the new object's zeroed `m_flOldAnimTime`, so the track takes
+            // no animation latch for it (`:2570`) and the value below is not read — `curtime` only fills the argument.
+            animationAppliedAt: track.ClientSideAnimated ? curtime : state.AnimationStampTick ?? curtime,
 
             // **The latch compares the TIME, not its stamp** (B880 review 9): `m_flSimulationTime != m_flOldSimulationTime`
-            // (`c_baseentity.cpp:2573`), null standing for the zeroed 0.
+            // (`c_baseentity.cpp:2573`), null standing for the zeroed 0. A client-side-animated entity's anim time is
+            // `curtime` as `FrameAdvance` wrote it — the SERVER tick here, the axis a networked anim time is on, so a track
+            // whose `m_bClientSideAnimation` flips compares like with like (B880 review 10, Sonnet).
             simulationTime: state.SimulatedAtTick,
-            animationTime: track.ClientSideAnimated ? tick : state.AnimatedAtTick);
+            animationTime: track.ClientSideAnimated ? curtime - (entities.StampOffset ?? 0) : state.AnimatedAtTick);
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the

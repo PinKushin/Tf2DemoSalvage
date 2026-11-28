@@ -95,25 +95,9 @@ public sealed class NoInterpolationFrameConformanceTests
         Subject(timeline, 200).NoInterpolationFrame.ShouldBeFalse("200's update copied 100's parity as the old value");
     }
 
-    /// <summary>
-    /// **The same for a prop: a toggle on an update `RecordProp` returns early for** (B880 review 4): at 660 a kept
-    /// re-entry (`SyntheticProp`'s restatement, review 8) states parity 1 and model index 0, no model, so no pose is
-    /// recorded; at 1320 a delta places it with
-    /// parity 1. The engine's `PreDataUpdate` ran at 660, so 1320's pose is not flagged. A parity kept on the track, past
-    /// those returns, compared 1320's 1 against 0's 0.
-    /// </summary>
-    [Test]
-    public void At_APropToggledOnAnUpdateWithNoPose_IsNotFlaggedAtItsNextUpdate()
-    {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
-            new HashSet<int> { 660 }, (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 1), (Tick: 1320, NoInterp: 1)));
-
-        ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
-
-        track.Keyframes.ShouldNotContain(
-            frame => frame.Tick == 660, "the control on the early return: 660 recorded no pose");
-        track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("1320's update copied 660's parity");
-    }
+    // `At_APropToggledOnAnUpdateWithNoPose_IsNotFlaggedAtItsNextUpdate` (B880 review 4) was deleted in review 10: its
+    // subject, `RecordProp`'s early return for an update naming no model, was reached only by `SyntheticProp` stating
+    // `m_nModelIndex 0`, which no TF2 server networks for a tracked prop; the engine's shape records the held pose.
 
     /// <summary>
     /// **A `Leave` copies nothing** (B880 review 5): entered with parity 0, toggled to 1 by a delta, then left. A `Leave`
@@ -155,36 +139,39 @@ public sealed class NoInterpolationFrameConformanceTests
     }
 
     /// <summary>
-    /// **A flag ends at an update that records no pose** (B880 review 5): toggled at 660 (a pose), restated at 1320 by a
-    /// re-entry naming no model (no pose, asserted; `SyntheticProp`'s restatement) and the same parity. 1320's `PreDataUpdate` (`c_baseentity.cpp:2198`)
-    /// ended the flag; the keyframe drawn at 1320 is still 660's, which carried it.
+    /// **A flag ends at a restatement that states no pose** (B880 reviews 5 and 10): toggled at 660, restated at 1320 by a
+    /// same-serial `Enter` in a delta packet stating only the parity — the engine's shape (`SyntheticProp`'s restatement):
+    /// the kept object's model index and place stand, so the update records the held pose. 1320's `PreDataUpdate`
+    /// (`c_baseentity.cpp:2198`) ended the flag. Until review 10 the restatement stated `m_nModelIndex 0`, which no TF2
+    /// server networks for a tracked prop, and recorded no pose.
     /// </summary>
     [Test]
-    public void At_AnUpdateThatRecordsNoPoseAfterAToggle_EndsTheFlag()
+    public void At_ARestatementWithNoPoseAfterAToggle_EndsTheFlag()
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
             new HashSet<int> { 1320 }, (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 1), (Tick: 1320, NoInterp: 1)));
 
         ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
 
-        track.Keyframes.ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+        track.Keyframes.ShouldContain(frame => frame.Tick == 1320, "the control: the restatement records the held pose");
         track.At(1000d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("the control: 660 toggled");
         track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("1320's update restated the parity");
     }
 
     /// <summary>
-    /// **And a toggle on an update that records no pose is flagged from it** (B880 review 5): placed at 660 with parity 0,
-    /// restated at 1320 by a re-entry naming no model and parity 1 (`SyntheticProp`'s restatement). The engine's test is 1320's update's: true.
+    /// **And a toggle on a restatement that states no pose is flagged from it** (B880 reviews 5 and 10): placed at 660 with
+    /// parity 0, restated at 1320 stating only parity 1 (`SyntheticProp`'s restatement). The engine's test is 1320's
+    /// update's: true.
     /// </summary>
     [Test]
-    public void At_AToggleOnAnUpdateThatRecordsNoPose_IsFlaggedFromIt()
+    public void At_AToggleOnARestatementWithNoPose_IsFlaggedFromIt()
     {
         DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.Demo(
             new HashSet<int> { 1320 }, (Tick: 0, NoInterp: 0), (Tick: 660, NoInterp: 0), (Tick: 1320, NoInterp: 1)));
 
         ScenePropTrack track = timeline.Props.Single(one => one.EntityIndex == Prop);
 
-        track.Keyframes.ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+        track.Keyframes.ShouldContain(frame => frame.Tick == 1320, "the control: the restatement records the held pose");
         track.At(1000d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("the control: no toggle before 1320");
         track.At(1320d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("1320's update toggled 0 to 1");
     }
@@ -192,9 +179,10 @@ public sealed class NoInterpolationFrameConformanceTests
     /// <summary>
     /// **What the renderer reads, stepped and cold, both no-pose directions** (B880 review 6): `PropsAt` stepped forward
     /// a tick at a time, playing and paused, against a fresh timeline asked cold at each tick, reading
-    /// `SceneProp.Pose.NoInterpolationFrame` (what `EntityModels.Autoplay` hands the transitioner). The update at 1320
-    /// records no pose: after a toggle at 660 it ends the flag; on its own it starts one. A stationary prop's blended track
-    /// settles, so only a wake re-samples it at 1320, and a paused frame draws it from `Held`, not `At`.
+    /// `SceneProp.Pose.NoInterpolationFrame` (what `EntityModels.Autoplay` hands the transitioner). The update at 1320 is
+    /// a restatement stating no pose (B880 review 10: the engine's shape, which records the held pose): after a toggle at
+    /// 660 it ends the flag; on its own it starts one. A stationary prop's blended track settles, so only a wake
+    /// re-samples it at 1320, and a paused frame draws it from `Held`, not `At`.
     /// </summary>
     /// <param name="togglesAt660">Whether 660's update toggles (then 1320's restates) rather than 1320's toggling.</param>
     /// <param name="interpolating">False for a paused client, which samples every track through `Held`.</param>
@@ -202,7 +190,7 @@ public sealed class NoInterpolationFrameConformanceTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(false, false)]
-    public void PropsAt_SteppedAcrossAnUpdateThatRecordsNoPose_MatchesColdAndTheNewestUpdatesFlag(
+    public void PropsAt_SteppedAcrossARestatementWithNoPose_MatchesColdAndTheNewestUpdatesFlag(
         bool togglesAt660, bool interpolating)
     {
         byte[] demo = SyntheticProp.Demo(
@@ -213,7 +201,7 @@ public sealed class NoInterpolationFrameConformanceTests
 
         DemoTimeline stepped = DemoTimeline.Build(demo);
         stepped.Props.Single(one => one.EntityIndex == Prop).Keyframes
-            .ShouldNotContain(frame => frame.Tick == 1320, "the control: 1320 recorded no pose");
+            .ShouldContain(frame => frame.Tick == 1320, "the control: the restatement records the held pose");
 
         List<SceneProp> props = [];
         List<SceneProp> cold = [];

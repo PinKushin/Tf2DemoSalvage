@@ -45,27 +45,6 @@ public sealed class AppliedTimeTests
     /// because the value then applied at 20 rather than 10. Without this the test above passes
     /// against code that ignores the applied time and simply clamps early.
     /// </remarks>
-    /// <summary>
-    /// **The latch compares the TIME, not its stamp** (B880 review 9, Fable L2, Sonnet M1):
-    /// <c>simTimeChanged = m_flSimulationTime != m_flOldSimulationTime</c> (<c>c_baseentity.cpp:2573</c>). A still prop
-    /// whose stamp moves while its time does not takes no simulation entry; the controls are a changed time (one entry)
-    /// and the time null on both updates, the zeroed 0 a new object holds (none). Animation alike (<c>:2570</c>).
-    /// </summary>
-    [Test]
-    public void Add_AStampThatMovesWithoutItsTime_TakesNoLatch()
-    {
-        foreach ((int? first, int? second, int expected) in new[] { ((int?)1230, (int?)1230, 1), (1230, 1231, 2), (null, null, 1) })
-        {
-            ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");
-
-            track.Add(10, new ScenePose { X = 5f }, appliedAt: 6, animationAppliedAt: 6, simulationTime: first, animationTime: first);
-            track.Add(20, new ScenePose { X = 5f }, appliedAt: 17, animationAppliedAt: 17, simulationTime: second, animationTime: second);
-
-            track.Simulation.Count.ShouldBe(expected, $"times {first} then {second}");
-            track.Animation.Count.ShouldBe(expected, $"times {first} then {second}");
-        }
-    }
-
     [Test]
     public void At_TheSameKeyframesWithNoLag_AreStillPartWayThrough()
     {
@@ -78,6 +57,32 @@ public sealed class AppliedTimeTests
 
         at.X.ShouldBeGreaterThan(0f, "the same sample must be PART WAY when nothing lagged");
         at.X.ShouldBeLessThan(100f);
+    }
+
+    /// <summary>
+    /// **The latch compares the TIME, not its stamp, and a new track compares against the zeroed object** (B880 reviews
+    /// 9 and 10): <c>simTimeChanged = m_flSimulationTime != m_flOldSimulationTime</c>, <c>originChanged</c> against
+    /// <c>m_vecOldOrigin</c> and <c>animTimeChanged</c> likewise (<c>c_baseentity.cpp:2570-2573</c>), every old value 0 on
+    /// an object <c>operator new</c> zeroed (<c>:3835-3842</c>). A still prop whose stamp moves while its time does not
+    /// takes no latch; a changed time takes one; a null time — the zeroed 0 — latches the simulation only through a place
+    /// away from the origin, and the animation never (Fable L8).
+    /// </summary>
+    [Test]
+    public void Add_AStampThatMovesWithoutItsTime_TakesNoLatch()
+    {
+        foreach ((int? first, int? second, float x, int simulation, int animation) in new[]
+        {
+            ((int?)1230, (int?)1230, 5f, 1, 1), (1230, 1231, 5f, 2, 2), (null, null, 5f, 1, 0), (null, null, 0f, 0, 0),
+        })
+        {
+            ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");
+
+            track.Add(10, new ScenePose { X = x }, appliedAt: 6, animationAppliedAt: 6, simulationTime: first, animationTime: first);
+            track.Add(20, new ScenePose { X = x }, appliedAt: 17, animationAppliedAt: 17, simulationTime: second, animationTime: second);
+
+            track.Simulation.Count.ShouldBe(simulation, $"times {first} then {second} at x {x}");
+            track.Animation.Count.ShouldBe(animation, $"times {first} then {second} at x {x}");
+        }
     }
 
     /// <remarks>

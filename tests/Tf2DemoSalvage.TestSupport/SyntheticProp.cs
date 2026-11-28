@@ -316,9 +316,12 @@ internal static class SyntheticProp
 
             if (unplaced)
             {
+                // **The engine's shape of a pose-less restatement** (B880 review 10, item 9): a same-serial `Enter` in a
+                // delta packet that omits the model index and the pose, so the held object's non-zero index and place stand
+                // (`CL_CopyNewEntity` decodes into the kept object, B880 review 7). It stated `m_nModelIndex 0` until then,
+                // which no TF2 server networks for a tracked prop (`baseentity.cpp:404` is the constructor).
                 properties =
                 [
-                    Property(flat, "m_nModelIndex", PropertyValue.FromInt(0)),
                     Property(flat, "m_ubInterpolationFrame", PropertyValue.FromInt(noInterp)),
                 ];
             }

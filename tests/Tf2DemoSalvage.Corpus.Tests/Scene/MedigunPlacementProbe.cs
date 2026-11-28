@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Probe;
 
 // Namespaced away from `Tf2DemoSalvage.Corpus.Tests.*`, where `Corpus` binds to the namespace
 // rather than to the helper class — the same reason `CorpusPlayerOriginTests` beside it does.
@@ -382,13 +383,13 @@ public sealed class MedigunPlacementProbe
 
                 switch (message)
                 {
-                    case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
-                        foreach (DecodedEntity entity in
-                            decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
-                        {
-                            table.Apply(entity, inFullPacket: !snapshot.IsDelta);
-                        }
+                    case NetTickMessage netTick:
+                        table.PacketTick = netTick.Tick;
+                        continue;
 
+                    // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
+                    case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
+                        EntityWalk.ApplySnapshot(snapshot, command.Tick, decoder, table);
                         continue;
 
                     default:

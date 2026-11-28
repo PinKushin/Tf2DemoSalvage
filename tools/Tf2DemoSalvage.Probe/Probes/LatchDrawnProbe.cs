@@ -15,17 +15,20 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// </summary>
 /// <remarks>
 /// **Production's values, carried** (B243): the stamps are `ScenePropTrack.AppliedAt`/`AnimationAppliedAt`, the latch
-/// count is `ScenePropTrack.Simulation.Count` (one entry per latch the track took), and the drawn places come from
-/// `DemoTimeline.PropsAt` playing forward — what the viewer draws. Lines:
+/// count is `ScenePropTrack.Simulation.Count` (one entry per latch the track took), the moved and held counts are the
+/// track's own (`UpdatesMovedOrTurned`, `UpdatesHeld`: counted inside `ScenePropTrack.Add` where the latch is decided,
+/// B880 review 10 — review 9 recomputed "moved" here from stored keyframes, a second route), and the drawn places come
+/// from `DemoTimeline.PropsAt` playing forward — what the viewer draws. Lines:
 ///
 /// <code>
-///   K entity firstTick index tick appliedAt animationAppliedAt movedOrTurned
-///   L entity firstTick simulationEntries keyframes
+///   K entity firstTick index tick appliedAt animationAppliedAt
+///   L entity firstTick simulationEntries keyframes movedOrTurned held
 ///   D tick entity x y z pitch yaw roll
 /// </code>
 ///
-/// The last line totals them. Its control is the moved count: a recording whose props move must show nonzero, or the
-/// comparison reads nothing.
+/// The last line totals them. Its controls: the moved count, which a recording whose props move must show nonzero, and
+/// for a diff of D lines between two builds, a recording whose clocks never part (`z1800`) against one whose do — the
+/// first must read 0 and the second not, or the diff reads nothing. `ScenePropTrack.Animation` is public for this probe.
 /// </remarks>
 public sealed class LatchDrawnProbe : IProbe
 {
@@ -50,32 +53,26 @@ public sealed class LatchDrawnProbe : IProbe
         int step = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 11;
         DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path));
         int keyframes = 0;
-        int moved = 0;
+        long moved = 0;
+        long held = 0;
         long latches = 0;
 
         foreach (ScenePropTrack track in timeline.Props.OrderBy(track => track.EntityIndex).ThenBy(track => track.FirstTick))
         {
-            ScenePose? previous = null;
-
             for (int index = 0; index < track.Keyframes.Count; index++)
             {
-                ScenePose pose = track.Keyframes[index].Pose;
-                bool movedOrTurned = previous is not { } before ||
-                    Differs(before.X, pose.X) || Differs(before.Y, pose.Y) || Differs(before.Z, pose.Z) ||
-                    Differs(before.Pitch, pose.Pitch) || Differs(before.Yaw, pose.Yaw) || Differs(before.Roll, pose.Roll);
-
                 keyframes++;
-                moved += movedOrTurned && previous is not null ? 1 : 0;
-                previous = pose;
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"K {track.EntityIndex} {track.FirstTick} {index} {track.Keyframes[index].Tick} {track.AppliedAt(index)} {track.AnimationAppliedAt(index)} {(movedOrTurned ? 1 : 0)}"));
+                    $"K {track.EntityIndex} {track.FirstTick} {index} {track.Keyframes[index].Tick} {track.AppliedAt(index)} {track.AnimationAppliedAt(index)}"));
             }
 
             latches += track.Simulation.Count;
+            moved += track.UpdatesMovedOrTurned;
+            held += track.UpdatesHeld;
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"L {track.EntityIndex} {track.FirstTick} {track.Simulation.Count} {track.Keyframes.Count}"));
+                $"L {track.EntityIndex} {track.FirstTick} {track.Simulation.Count} {track.Keyframes.Count} {track.UpdatesMovedOrTurned} {track.UpdatesHeld}"));
         }
 
         List<SceneProp> drawn = [];
@@ -99,9 +96,6 @@ public sealed class LatchDrawnProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"TOTAL keyframes {keyframes}, moved or turned {moved}, simulation latches {latches}, drawn places {places}"));
+            $"TOTAL keyframes {keyframes}, updates moved or turned {moved}, updates held (no latch) {held}, simulation latches {latches}, drawn places {places}"));
     }
-
-    /// <summary>The engine's exact float <c>!=</c> (<c>Vector::operator!=</c>), spelled so S1244 accepts it.</summary>
-    private static bool Differs(float a, float b) => a.CompareTo(b) != 0;
 }

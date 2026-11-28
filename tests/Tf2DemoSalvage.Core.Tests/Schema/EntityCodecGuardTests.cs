@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
@@ -111,6 +112,26 @@ public sealed class EntityCodecGuardTests
             .ShouldHaveSingleItem().ClassId.ShouldBe(SyntheticPlayer.PropClassId);
     }
 
+    /// <remarks>
+    /// **In a BASELINE the engine's answer stands instead** (B880 review 10, Gemini): `Array_Decode` (engine.dll x64 PE
+    /// stamp `0x6AC41507`, `FUN_180186120`) runs its element loop only for a count within `m_nElements` and raises nothing,
+    /// and `CL_CopyNewEntity` ignores the baseline decode's result — so the array decodes empty and the build goes on.
+    /// The guard below is the live packet's.
+    /// </remarks>
+    [Test]
+    public void Baseline_AnArrayLongerThanItsDefinitionAllows_DecodesNoElement()
+    {
+        EntityDecoder decoder = ArrayDecoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
+
+        decoder.SetBaseline(ArrayClassId, EntityDecoder.EncodeProperties(
+        [
+            new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Range(1, 5).Select(value => PropertyValue.FromInt(value))])),
+        ]));
+
+        decoder.Baseline(ArrayClassId).ShouldNotBeNull().ShouldHaveSingleItem().Value.AsArray.Count.ShouldBe(0);
+    }
+
     [Test]
     public void Decode_AnArrayLongerThanItsDefinitionAllows_SaysBothNumbers()
     {
@@ -121,6 +142,7 @@ public sealed class EntityCodecGuardTests
         // Reading it anyway would consume five elements' worth of bits from a body holding four,
         // which desynchronises everything after it in the same entity. The guard names both
         // numbers because "an array is too long" leaves a reader nothing to check against.
+        // A live packet's decode, read through a plain reader (a baseline's is the test above).
         EntityDecoder decoder = ArrayDecoder();
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
 
@@ -139,10 +161,16 @@ public sealed class EntityCodecGuardTests
                 ])),
         ]);
 
-        decoder.SetBaseline(ArrayClassId, body);
+        DecodedEntity entering = new(
+            1, ArrayClassId, 1, EntityUpdateType.Enter,
+            [new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Range(1, 5).Select(value => PropertyValue.FromInt(value))]))]);
+        byte[] packet = decoder.EncodeEntities([entering], [], isDelta: true, 0, out int bits);
+        PacketEntitiesMessage header = new(
+            MaxEntries: 64, IsDelta: true, DeltaFromTick: 0, BaselineIndex: false, UpdatedEntries: 1, LengthBits: bits,
+            UpdateBaseline: false, Body: packet);
 
-        InvalidDataException failure = Should.Throw<InvalidDataException>(
-            () => decoder.Baseline(ArrayClassId));
+        body.ShouldNotBeEmpty();
+        InvalidDataException failure = Should.Throw<InvalidDataException>(() => decoder.Decode(packet, header, bits));
 
         failure.Message.ShouldContain("5 elements");
         failure.Message.ShouldContain("4");

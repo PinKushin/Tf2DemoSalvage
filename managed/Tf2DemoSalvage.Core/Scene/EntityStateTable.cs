@@ -115,21 +115,44 @@ public sealed class EntityStateTable
     /// Zero is a legitimate starting value and means the base is zero, which is right for a caller
     /// that has not started reading a demo.
     /// </remarks>
-    public int PacketTick { get; set; }
+    public int PacketTick
+    {
+        get => _packetTick;
+        set
+        {
+            _packetTick = value;
+            _serverTickKnown = true;
+        }
+    }
+
+    private int _packetTick;
+
+    /// <summary>Whether a server tick has been given: a recording with no <c>net_Tick</c> has no server clock to follow.</summary>
+    private bool _serverTickKnown;
 
     /// <summary>The demo's tick for the packet being applied, or null to place times on the server's axis.</summary>
-    /// <remarks>Where a CHANGED tick-encoded time is placed on the playback clock, once, at its write
-    /// (<see cref="EntityState.NoteTickEncodedTimes(int, int)"/>, B880 review 9). Null is for a reader with no demo
-    /// clock, whose stamps are then server ticks.</remarks>
+    /// <remarks>The first one applied fixes <see cref="StampOffset"/>; null is for a reader with no demo clock.</remarks>
     public int? DemoTick { get; set; }
 
-    /// <summary><c>Enter</c>s refused for finding no buffer to decode from (<see cref="IEntityBaselines.LacksBuffer"/>).</summary>
-    public int EntersRefused { get; private set; }
+    /// <summary>
+    /// The demo-minus-server offset of the first packet applied with a <see cref="DemoTick"/>: the ONE offset every
+    /// tick-encoded time is carried by (B880 review 10, <see cref="ClientClock"/>), or null before then (stamps on the
+    /// server's axis).
+    /// </summary>
+    public int? StampOffset { get; private set; }
 
-    /// <summary>A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits.</summary>
+    /// <summary>The engine's playback clock against the demo's, noted at every packet applied with a <see cref="DemoTick"/>.</summary>
+    public ClientClock Clock { get; } = new();
+
+
+    /// <summary>
+    /// A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits; on
+    /// any packet, a delete just before an <c>Enter</c> that <see cref="Apply(DecodedEntity, bool)"/> will refuse over a
+    /// held entity (B880 review 10).
+    /// </summary>
     /// <param name="decoded">What the snapshot listed, in wire order.</param>
     /// <param name="isDelta">Whether the snapshot was a delta.</param>
-    /// <returns><paramref name="decoded"/> itself for a delta; otherwise a <see cref="EntityUpdateType.Delete"/> per held
+    /// <returns><paramref name="decoded"/> itself for a delta refusing nothing held; for a full packet a <see cref="EntityUpdateType.Delete"/> per held
     /// entity the packet does not list, ascending, then <paramref name="decoded"/>.</returns>
     /// <remarks>
     /// **A full packet destroys every client entity and recreates what it lists** (B880 review 9, B877 half 1):
@@ -145,25 +168,44 @@ public sealed class EntityStateTable
     {
         System.ArgumentNullException.ThrowIfNull(decoded);
 
-        if (isDelta)
+        // **A refused `Enter` releases what the slot held** (B880 review 10): `Apply` drops it, so its observers end it as a
+        // delete, just before the refused `Enter` (which they skip).
+        bool refusesAny = decoded.Any(entity =>
+            entity.UpdateType == EntityUpdateType.Enter && _entities.ContainsKey(entity.EntityIndex) && _baselines.LacksBuffer(entity));
+
+        if (isDelta && !refusesAny)
         {
             return decoded;
         }
 
-        HashSet<int> listed = [.. decoded.Select(entity => entity.EntityIndex)];
-        List<DecodedEntity> applied = [.. _entities.Values
+        HashSet<int> listed = isDelta ? [] : [.. decoded.Select(entity => entity.EntityIndex)];
+        List<DecodedEntity> applied = isDelta ? [] : [.. _entities.Values
             .Where(held => !listed.Contains(held.EntityIndex))
             .OrderBy(held => held.EntityIndex)
-            .Select(held => new DecodedEntity(held.EntityIndex, held.ClassId, held.SerialNumber, EntityUpdateType.Delete, []))];
+            .Select(Release)];
 
-        applied.AddRange(decoded);
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (entity.UpdateType == EntityUpdateType.Enter && _entities.TryGetValue(entity.EntityIndex, out EntityState? held) &&
+                _baselines.LacksBuffer(entity))
+            {
+                applied.Add(Release(held));
+            }
+
+            applied.Add(entity);
+        }
+
         return applied;
     }
+
+    private static DecodedEntity Release(EntityState held) =>
+        new(held.EntityIndex, held.ClassId, held.SerialNumber, EntityUpdateType.Delete, []);
 
     /// <summary>Applies one snapshot's view of an entity.</summary>
     /// <param name="entity">The entity as a snapshot described it.</param>
     /// <exception cref="System.ArgumentNullException"><paramref name="entity"/> is null.</exception>
-    public void Apply(DecodedEntity entity) => Apply(entity, inFullPacket: false);
+    /// <returns>Whether the update was applied; false for one refused (<see cref="Apply(DecodedEntity, bool)"/>).</returns>
+    public bool Apply(DecodedEntity entity) => Apply(entity, inFullPacket: false);
 
     /// <summary>Applies one snapshot's view of an entity, saying whether the snapshot was a full (non-delta) packet.</summary>
     /// <param name="entity">The entity as a snapshot described it.</param>
@@ -172,36 +214,65 @@ public sealed class EntityStateTable
     /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`), so each `Enter` in it is
     /// `DATA_UPDATE_CREATED` (B871 review 3).
     /// </param>
+    /// <returns>
+    /// Whether the update was applied: false for an <c>Enter</c> refused for want of a buffer, and for any later update of
+    /// that index until an <c>Enter</c> lands — the caller's observers skip it, as nothing of it exists.
+    /// </returns>
     /// <exception cref="System.ArgumentNullException"><paramref name="entity"/> is null.</exception>
-    public void Apply(DecodedEntity entity, bool inFullPacket)
+    public bool Apply(DecodedEntity entity, bool inFullPacket)
     {
         System.ArgumentNullException.ThrowIfNull(entity);
+
+        // **The clock this packet set** (B880 review 10): its `net_Tick` is the client's tick from here (`ClientClock`).
+        if (DemoTick is { } demoTick && _serverTickKnown)
+        {
+            StampOffset ??= demoTick - PacketTick;
+            Clock.Note(demoTick, demoTick - PacketTick - StampOffset.Value);
+        }
 
         // **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
         // ends in a fatal `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` (engine.dll x64 PE stamp
         // `0x6AC41507`, `FUN_180088f40`) and plays nothing more. Decode must be total here (decode-must-be-total), so the
-        // viewer refuses the ENTITY, not the recording: nothing is created or kept from it, it is counted, and the loss is
-        // logged — never decoded from the wire alone, which no engine ever drew. Measured 0 on every recording read
-        // (review 8: 0 of 29,440 on `tf2-2026-pub-pov-clean`, 0 of 9,723 on `z1800`).
+        // viewer refuses the ENTITY, not the recording: nothing is created or kept from it, and each loss is logged through
+        // `DecodeLog.Lost` (B880 review 10 deleted a counter nothing in production read, D180) — never decoded from the wire
+        // alone, which no engine ever drew. Above Valve, listed in `docs/ABOVE-VALVE.md`. Measured 0 on every recording
+        // read (review 8: 0 of 29,440 on `tf2-2026-pub-pov-clean`, 0 of 9,723 on `z1800`).
+        //
+        // **Refused WHOLE** (B880 review 10, Fable, Sonnet): an object held in the slot is dropped — the engine would never
+        // reach a later frame with it — and every later update of the index is refused until an `Enter` lands, as
+        // `CL_CopyExistingEntity: missing client entity %d.` creates nothing from a delta. Kept, a refused new serial
+        // left the old occupant drawn, and the next delta rebuilt an entity from the wire alone.
         if (_baselines.LacksBuffer(entity))
         {
-            EntersRefused++;
+            Remove(entity.EntityIndex);
+            _refused.Add(entity.EntityIndex);
             Tf2DemoSalvage.Core.Diagnostics.DecodeLog.Lost(
                 "entities",
                 string.Create(
                     System.Globalization.CultureInfo.InvariantCulture,
                     $"CL_CopyNewEntity: GetClassBaseline({entity.ClassId}) failed; entity {entity.EntityIndex} refused at server tick {PacketTick}."));
-            return;
+            return false;
+        }
+
+        if (entity.UpdateType == EntityUpdateType.Enter)
+        {
+            _refused.Remove(entity.EntityIndex);
+        }
+        else if (_refused.Contains(entity.EntityIndex))
+        {
+            // A delete ends the refusal too: the slot is empty either way.
+            if (entity.UpdateType == EntityUpdateType.Delete)
+            {
+                _refused.Remove(entity.EntityIndex);
+            }
+
+            return false;
         }
 
         if (entity.UpdateType == EntityUpdateType.Delete)
         {
-            if (_entities.Remove(entity.EntityIndex, out EntityState? deleted))
-            {
-                _byClass[deleted.ClassId].Remove(deleted.EntityIndex);
-            }
-
-            return;
+            Remove(entity.EntityIndex);
+            return true;
         }
 
         // **Only an Enter states a serial number.** It travels with an entity's creation and
@@ -381,7 +452,19 @@ public sealed class EntityStateTable
         // **After the loop and before anything can read it**, which is where the engine's receive
         // proxy sits. A tick-encoded offset that survives into the next packet is a number about
         // the wrong base, and this is the only moment the right one is in hand.
-        state.NoteTickEncodedTimes(PacketTick, DemoTick ?? PacketTick);
+        state.NoteTickEncodedTimes(PacketTick, StampOffset ?? 0);
+        return true;
+    }
+
+    /// <summary>Indices whose <c>Enter</c> was refused and which no <c>Enter</c> has landed in since.</summary>
+    private readonly HashSet<int> _refused = [];
+
+    private void Remove(int entityIndex)
+    {
+        if (_entities.Remove(entityIndex, out EntityState? deleted))
+        {
+            _byClass[deleted.ClassId].Remove(deleted.EntityIndex);
+        }
     }
 
     /// <summary>Looks up an entity's accumulated state.</summary>

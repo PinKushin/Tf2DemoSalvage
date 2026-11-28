@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Probe;
 
 // Namespaced away from `Tf2DemoSalvage.Corpus.Tests.*`, where `Corpus` binds to the namespace.
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -620,12 +621,8 @@ public sealed class CorpusPlayerGestureTests
                         break;
 
                     case PacketEntitiesMessage { LengthBits: > 0 } entityMessage:
-                        foreach (DecodedEntity entity in decoder.Decode(
-                            entityMessage.Body.Span, entityMessage, entityMessage.LengthBits))
-                        {
-                            entities.Apply(entity);
-                        }
-
+                        // The timeline's snapshot route: the demo tick, a full packet's releases (B880 review 10).
+                        EntityWalk.ApplySnapshot(entityMessage, command.Tick, decoder, entities);
                         snapshot = true;
                         break;
 
