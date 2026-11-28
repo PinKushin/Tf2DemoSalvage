@@ -435,6 +435,92 @@ public sealed class MomentPresenterTests
         source.VisionReads.Count.ShouldBe(calls);
     }
 
+    /// <remarks>
+    /// **A players-only replay moves no frame's read tick** (B873 review 11, item 1): a seek's decal replay shows the
+    /// struck player at the decal's tick before the frame's own show. The engine renders no such frame, so a skip's batch
+    /// drawn at 20 in the host frame after the one drawn at 10 reads on from 10 (`At(20, 10)`), and the next host frame,
+    /// drawn at 30 after a replay at 25, from 20. Paused while skipping and playing both read on. The replay at 15 read
+    /// as a frame would have made the batch read on from 15, and the next from 25.
+    /// </remarks>
+    /// <param name="playing">Whether the transport plays; paused, the frames are a skip's.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_APlayersOnlyReplayInsideHostFrames_LeavesEachFramesReadTick(bool playing)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        presenter.ShowsSkipFrames = !playing;
+        MomentView view = View() with { Playing = playing };
+
+        void HostFrame(double replay, double tick)
+        {
+            presenter.HostFrame(true);
+            presenter.PlayersOnly = true;
+            presenter.Show(replay, view);
+            presenter.PlayersOnly = false;
+            presenter.Show(tick, view);
+            presenter.HostFrame(false);
+        }
+
+        presenter.HostFrame(true);
+        presenter.Show(10, view);
+        presenter.HostFrame(false);
+        HostFrame(replay: 15, tick: 20);
+        HostFrame(replay: 25, tick: 30);
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, 10d, 20d]);
+    }
+
+    /// <remarks>
+    /// **A jump after a players-only replay still reads as a jump** (B873 review 11, item 1; `FramePresenter.Seek`'s plain
+    /// seek): playing at 100, the replay at 40 and the frame at 50. The frame is behind the last drawn (100), so it reads on
+    /// from the skip grid — negative infinity to the source — not from the replay's 40.
+    /// </remarks>
+    [Test]
+    public void Show_AJumpBehindAfterAPlayersOnlyReplay_ReadsAsAJump()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(100, View());
+        presenter.PlayersOnly = true;
+        presenter.Show(40, View());
+        presenter.PlayersOnly = false;
+        presenter.Show(50, View());
+
+        source.VisionReads[^1].ShouldBe(double.NegativeInfinity);
+    }
+
+    /// <remarks>
+    /// **A frame first shown outside a host frame is the same frame when the next host frame reprojects it** (B873 review
+    /// 11, item 2): a paused step arrives through the window thread's scrub (`PlaybackPresenter.OnScrubbed`), outside
+    /// `FrameSequence.Run`, and draws 11 (Pyro) over 10 (none); the next host frame reprojects 11 at the same read tick, so
+    /// the held flags stay the frame drawing 10's (0). The control: a host frame drawing 12 moves them on.
+    /// </remarks>
+    [Test]
+    public void Show_AStepOutsideAHostFrameThenReprojected_KeepsTheHeldFlags()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        MomentView paused = View() with { Playing = false };
+
+        presenter.Show(10, paused);
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(11, paused);
+        presenter.HostFrame(true);
+        presenter.Show(11, paused);
+        presenter.HostFrame(false);
+        int? reprojected = presenter.VisionHeld?.Vision;
+        presenter.HostFrame(true);
+        presenter.Show(12, paused);
+        presenter.HostFrame(false);
+
+        (reprojected, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
+    }
+
     private const string Pickup = "models/items/ammopack_large.mdl";
 
     private const string PyroPickup = "models/items/ammopack_large_bday.mdl";

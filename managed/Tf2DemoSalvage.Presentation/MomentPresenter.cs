@@ -338,28 +338,35 @@ public sealed class MomentPresenter
         // A skip's frames are not paused whatever the transport says (`CDemoPlayer::IsPlaybackPaused` answers false while
         // skipping, engine.dll FUN_1800729f0): each reads its batch on from the frame before (B873 review 9, item 1).
         // Every later show of one host frame keeps its first show's read tick (B873 review 10, items 1-2; `HostFrame`).
+        // A players-only show — a seek's decal replay — is no frame the engine renders: it reads this frame's start from the
+        // same rule but moves nothing a drawn frame reads after it (B873 review 11, item 1).
+        double frameRead = _frameRead;
+
         if (_hostFrameRead is { } hostRead)
         {
-            _frameRead = hostRead;
-            _framedAt = tick;
+            frameRead = hostRead;
         }
         else if (!view.Playing && !ShowsSkipFrames)
         {
-            _frameRead = tick;
-            _framedAt = tick;
+            frameRead = tick;
         }
         else if (_framedAt is not { } shown || shown < tick || shown > tick)
         {
-            _frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
-            _framedAt = tick;
+            frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
         }
 
-        if (_inHostFrame && !PlayersOnly)
+        if (!PlayersOnly)
         {
-            _hostFrameRead = _frameRead;
+            _frameRead = frameRead;
+            _framedAt = tick;
+
+            if (_inHostFrame)
+            {
+                _hostFrameRead = frameRead;
+            }
         }
 
-        source.FrameStart(_frameRead, tick);
+        source.FrameStart(frameRead, tick);
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 
@@ -486,8 +493,11 @@ public sealed class MomentPresenter
         // after the camera moved, a skip's batch redrawn at its own tick, a landing on the last batch's tick — is the same
         // `OnRenderStart`, so the events of its packets still find the frame before's (`cdll_client_int.cpp:2151`). A frame
         // is new when the tick it had read through or the tick it draws moved. Inside a host frame, only its first
-        // computation is a new frame (review 10, items 1-2): its later batches and a reprojection are the same frame.
-        if (_inHostFrame ? !_hostFrameDrawn : _visionAt != (_frameRead, tick))
+        // computation is a new frame (review 10, items 1-2): its later batches and a reprojection are the same frame. And
+        // that first computation is the frame a show outside any host frame already drew when their ticks agree — a paused
+        // step from the window thread's scrub (`PlaybackPresenter.OnScrubbed`), reprojected in the next host frame
+        // (review 11, item 2).
+        if ((!_inHostFrame || !_hostFrameDrawn) && _visionAt != (_frameRead, tick))
         {
             VisionHeld = VisionDrawn;
         }
