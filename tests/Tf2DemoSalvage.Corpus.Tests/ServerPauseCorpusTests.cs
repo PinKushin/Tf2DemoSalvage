@@ -32,6 +32,54 @@ public sealed class ServerPauseCorpusTests
     public void PausedTicksAt_TheGranaryPause_CountsEachPausedFrame(double tick, int paused) =>
         new TimelineMoments(Timeline()).PausedTicksAt(tick).ShouldBe(paused);
 
+    /// <summary>
+    /// **The recorder's drawn place across the back-step at demo 3,231, by the engine's arithmetic** (B880 review 13d, item 7):
+    /// the packet there carries a server tick 11 ahead of the client's (lag −1,422 → −1,411, `tick-offset`), more than
+    /// `SetServerTick`'s ten, so the client tick is set to it. A frame at whole tick <c>f</c> draws at target
+    /// <c>f − 8 + 1,411</c> (the 8-tick interpolation delay; `ScenePropTrack.TargetFor`). The recorder's origin entries change
+    /// at 4,630, 4,633 and 4,636, the values that arrived at demo 3,214, 3,217 and 3,220.
+    /// <list type="bullet">
+    /// <item>Frame 3,233: target 4,636, an entry's own change time, so fraction 0 and the entry itself
+    /// (`Lerp_Hermite` at <c>t = 0</c> is <c>p1</c>; <c>interpolatedvar.h:845</c>).</item>
+    /// <item>Frame 3,231, the back-step itself: target 4,634, a third of the way from 4,633 to 4,636, Hermite through the three
+    /// entries (`_Interpolate_Hermite`, <c>interpolatedvar.h:1421-1457</c>; equal spacing, so `TimeFixup2_Hermite` changes
+    /// nothing, <c>:1382</c>).</item>
+    /// </list>
+    /// On the old clock (lag −1,422) both targets are past the newest entry and draw it held — the keyframe at 3,227.
+    /// </summary>
+    [Test]
+    public void At_TheGranaryRecorderAcrossABackStep_DrawsTheEnginesHermitePlace()
+    {
+        ScenePropTrack recorder = System.Linq.Enumerable.Single(Timeline().PlayerTracks, track => track.EntityIndex == 2);
+
+        ScenePose oldest = Keyframe(recorder, 3214);
+        ScenePose older = Keyframe(recorder, 3217);
+        ScenePose newer = Keyframe(recorder, 3220);
+
+        // Fraction 0 two frames after the back-step: the entry that changed at 4,636 exactly.
+        ScenePose after = recorder.At(3233d).ShouldNotBeNull();
+        (after.X, after.Y, after.Z).ShouldBe((newer.X, newer.Y, newer.Z));
+
+        // At the back-step: `Lerp_Hermite(1/3, p0, p1, p2)` by hand, per axis.
+        const float t = 1f / 3f;
+        float Hermite(float p0, float p1, float p2) =>
+            (p1 * ((2f * t * t * t) - (3f * t * t) + 1f)) + (p2 * ((-2f * t * t * t) + (3f * t * t))) +
+            ((p1 - p0) * ((t * t * t) - (2f * t * t) + t)) + ((p2 - p1) * ((t * t * t) - (t * t)));
+
+        ScenePose at = recorder.At(3231d).ShouldNotBeNull();
+        at.X.ShouldBe(Hermite(oldest.X, older.X, newer.X), 1e-3f);
+        at.Y.ShouldBe(Hermite(oldest.Y, older.Y, newer.Y), 1e-3f);
+        at.Z.ShouldBe(Hermite(oldest.Z, older.Z, newer.Z), 1e-3f);
+
+        // The control: the two places differ from each other and from the newest held before the back-step.
+        ScenePose held = Keyframe(recorder, 3227);
+        at.X.ShouldNotBe(after.X);
+        after.X.ShouldNotBe(held.X);
+    }
+
+    private static ScenePose Keyframe(ScenePropTrack track, int tick) =>
+        System.Linq.Enumerable.Single(track.Keyframes, frame => frame.Tick == tick).Pose;
+
     private static DemoTimeline Timeline()
     {
         if (Corpus.Demo(Demo) is { } path)
