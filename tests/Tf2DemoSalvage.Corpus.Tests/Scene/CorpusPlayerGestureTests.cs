@@ -613,7 +613,7 @@ public sealed class CorpusPlayerGestureTests
                         break;
 
                     case NetTickMessage netTick:
-                        entities.NoteNetTick(netTick.Tick, command.Tick);
+                        entities.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                         break;
 
                     case SetConVarMessage convars:

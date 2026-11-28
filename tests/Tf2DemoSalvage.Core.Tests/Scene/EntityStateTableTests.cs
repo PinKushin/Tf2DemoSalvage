@@ -18,6 +18,26 @@ public sealed class EntityStateTableTests
 {
     private const string PlayerClass = "CTFPlayer";
 
+    /// <summary>
+    /// **A signon's <c>net_Tick</c> is read before every packet, not at its block tick** (B880 review 12, item 1): the one
+    /// rule every walker shares. Hand-computed: the signon (block 5,000, server 100) is taken as read at demo 0, offset
+    /// −100; the packet at demo 0, server 130, is 30 off and slams, lag −30 from demo 0. Filed at block 5,000 the first
+    /// offset would be 4,900 and the lag at demo 0 −5,030. A signon after the packet applies from the tick after it.
+    /// </summary>
+    [Test]
+    public void NoteNetTick_ASignonBeforeEveryPacket_IsReadAtDemoZero()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+
+        table.NoteNetTick(100, Core.Container.DemoCommandType.Signon, 5000);
+        table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
+
+        table.StampOffset.ShouldBe(-100);
+        table.Clock.LagAt(0).ShouldBe(-30);
+        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
+        table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
+    }
+
     [Test]
     public void EntityState_ADelta_KeepsPropertiesEarlierSnapshotsSet()
     {

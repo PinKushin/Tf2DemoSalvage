@@ -53,7 +53,7 @@ public static class EntityWalk
 
                 if (message is NetTickMessage netTick)
                 {
-                    table.NoteNetTick(netTick.Tick, command.Tick);
+                    table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                     continue;
                 }
 

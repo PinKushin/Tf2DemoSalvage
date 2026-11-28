@@ -7,6 +7,7 @@ using System.Linq;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
@@ -63,8 +64,15 @@ public sealed class TickOffsetProbe : IProbe
             int? serverTick = null;
             int snapshots = 0;
 
-            // Production's clock, run at every `net_Tick` (B880 review 11): the value the viewer uses, not a recomputation.
-            ClientClock clock = new();
+            // Production's clock, run at every `net_Tick` through the table's own placement of a signon (B880 reviews 11,
+            // 12): the value the viewer uses, not a recomputation.
+            EntityStateTable table = new(EntityBaselines.None);
+            ClientClock clock = table.Clock;
+
+            // The last signon's `net_Tick` and the first packet's (B880 review 12, item 4): the server ticks the client
+            // clock runs between, one per host frame, while the watcher's client loads.
+            int? signonServer = null;
+            int? firstPacketServer = null;
 
             foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
             {
@@ -77,7 +85,16 @@ public sealed class TickOffsetProbe : IProbe
                     else if (message is NetTickMessage tick)
                     {
                         serverTick = tick.Tick;
-                        clock.Note(command.Tick, tick.Tick);
+                        table.NoteNetTick(tick.Tick, command.Type, command.Tick);
+
+                        if (command.Type == DemoCommandType.Signon)
+                        {
+                            signonServer = tick.Tick;
+                        }
+                        else
+                        {
+                            firstPacketServer ??= tick.Tick;
+                        }
                     }
                     else if (message is PacketEntitiesMessage { LengthBits: > 0 } && serverTick is { } server)
                     {
@@ -105,7 +122,7 @@ public sealed class TickOffsetProbe : IProbe
             // The clock's slams: a back-step sets the client behind where it was (the lag rises, the target falls), B897.
             int slams = 0;
             int backSteps = 0;
-            int previousLag = 0;
+            int previousLag = clock.LagAt(int.MinValue);
             double at = int.MinValue;
 
             while (clock.NextChangeAfter(at) is { } change)
@@ -126,8 +143,10 @@ public sealed class TickOffsetProbe : IProbe
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"  production clock: first offset {clock.FirstOffset}, {slams} lag changes, {backSteps} back-steps (lag rises)"));
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  signon net_Tick {signonServer?.ToString(CultureInfo.InvariantCulture) ?? "none"}, first packet net_Tick {firstPacketServer}, gap {firstPacketServer - signonServer}"));
 
-            string byCommand =string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
+            string byCommand = string.Join(' ', kinds.Select(kind => $"{kind.Key}={kind.Value}"));
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{name}: {snapshots} snapshots, {offsets.Count} offsets, {steps.Values.Sum()} changes; by command {byCommand}"));

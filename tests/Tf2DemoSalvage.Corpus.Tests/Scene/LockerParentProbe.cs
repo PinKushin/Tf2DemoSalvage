@@ -129,7 +129,7 @@ public sealed class LockerParentProbe
 
                 if (message is NetTickMessage netTick)
                 {
-                    table.NoteNetTick(netTick.Tick, command.Tick);
+                    table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                     continue;
                 }
 

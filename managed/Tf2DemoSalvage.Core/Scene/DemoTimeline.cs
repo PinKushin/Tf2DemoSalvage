@@ -3796,9 +3796,6 @@ public sealed class DemoTimeline
         /// <summary>The bounds that delayed interpolation the most so far, Valve's defaults before any set (B849).</summary>
         private ServerConVars widestBounds = new();
         private readonly TailList<(int Tick, ServerConVars ConVars)> conVarHistory;
-
-        /// <summary>The tick of the last packet read, from which a signon read after it holds (B843 review 6, Fable).</summary>
-        private int lastPacketTick = int.MinValue;
         private readonly TailList<(int Tick, SceneViewmodel Weapon)> viewmodels;
         private readonly TailList<(int Tick, ViewFog Fog)> fogSamples;
         private int fogControllersSeen;
@@ -4244,7 +4241,7 @@ public sealed class DemoTimeline
             // The events due on frames between the last packet and this one, against the last packet (B437).
             if (command.Type == DemoCommandType.Packet)
             {
-                lastPacketTick = command.Tick;
+                entities.NotePacket(command.Tick);
                 FireGestures(
                     queuedGestures, command.Tick - 1, interval, entities, AlwaysLoser(serverConVars), classes, gestures);
             }
@@ -4328,21 +4325,13 @@ public sealed class DemoTimeline
                     case SetConVarMessage convars:
                         serverConVars.Apply(convars);
 
-                        // A signon's tick is the server's when recording began, not a playback tick (`z1800`: 70,718
-                        // against a first packet at 6), and the set applies before any packet, so it holds from the start
-                        // (B843 review 4, Fable), as the light styles' does below. A signon after a packet (none is known)
-                        // is taken to apply when read, after that packet's events (*interpolated*: the demo player's command
-                        // loop is closed), so it holds from the tick after the last packet read (reviews 5 to 7, Fable,
-                        // Sonnet). Every stamp is at least the one before it, so `ServerConVarsAt`'s binary search holds
-                        // whatever the stream does (review 8, Fable, Gemini, Sonnet; a POV demo's packets can repeat a tick,
-                        // finding 106): a packet repeating a tick after a late signon
-                        // takes the signon's stamp, a recorded bound beside the same-tick one.
-                        int stamp = command.Tick;
-
-                        if (command.Type == DemoCommandType.Signon)
-                        {
-                            stamp = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
-                        }
+                        // A signon's set holds from where `EntityStateTable.ReadAt` places it (B843 reviews 4 to 7, one
+                        // rule with the clock since B880 review 12), as the light styles' does below. Every stamp is at
+                        // least the one before it, so `ServerConVarsAt`'s binary search holds whatever the stream does
+                        // (review 8, Fable, Gemini, Sonnet; a POV demo's packets can repeat a tick, finding 106): a
+                        // packet repeating a tick after a late signon takes the signon's stamp, a recorded bound beside
+                        // the same-tick one.
+                        int stamp = entities.ReadAt(command.Type, command.Tick);
 
                         if (conVarHistory.Count > 0)
                         {
@@ -4550,18 +4539,11 @@ public sealed class DemoTimeline
                     // own commands are numbered from the start of the recording. The two axes are
                     // never mixed: what leaves this decode is a LAG, the difference between two
                     // server-axis numbers, which is then applied to a demo tick (B273).
-                    // **A signon's is read where the convars' is** (B880 review 11, item 9): its block tick is the server's when
-                    // recording began (`tf2-2008-build3420-spec-pov-cp_granary`: 3,822 against a first packet at 0), and
-                    // filed there the first packet's slam held only from 3,822, so every tick before it drew on the wrong clock.
+                    // **A signon's is read where the convars' is** (B880 review 11, item 9; `EntityStateTable.ReadAt`):
+                    // filed at its block tick (`tf2-2008-build3420-spec-pov-cp_granary`: 3,822 against a first packet at
+                    // 0) the first packet's slam held only from 3,822, so every tick before it drew on the wrong clock.
                     case NetTickMessage netTick:
-                        int readAt = command.Tick;
-
-                        if (command.Type == DemoCommandType.Signon)
-                        {
-                            readAt = lastPacketTick == int.MinValue ? int.MinValue : lastPacketTick + 1;
-                        }
-
-                        entities.NoteNetTick(netTick.Tick, readAt);
+                        entities.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                         continue;
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes

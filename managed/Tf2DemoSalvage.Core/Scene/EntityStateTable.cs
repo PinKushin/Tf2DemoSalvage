@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics.CodeAnalysis;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -121,25 +122,64 @@ public sealed class EntityStateTable
     /// The first <c>net_Tick</c>'s demo-minus-server offset: the ONE offset every tick-encoded time is carried by (B880
     /// review 10, <see cref="ClientClock"/>), or null before one (stamps on the server's axis).
     /// </summary>
-    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): the engine's client tick is 0
-    /// until then, so that packet is the one that sets it.</remarks>
+    /// <remarks>The first <c>net_Tick</c>, not the first entity packet (B880 review 11): until then the engine's
+    /// <c>clientTick + simTicksThisFrame − 1</c> is 0, which <c>SetServerTick</c> slams on, so that packet sets it.</remarks>
     public int? StampOffset => Clock.FirstOffset;
 
     /// <summary>The engine's playback clock against the demo's, run at every <c>net_Tick</c> (<see cref="NoteNetTick"/>).</summary>
     public ClientClock Clock { get; } = new();
 
+    /// <summary>The demo tick of the last packet read, <see cref="int.MinValue"/> before one (B843 review 6, Fable).</summary>
+    private int _lastPacketTick = int.MinValue;
+
+    /// <summary>A packet read, whatever it carries: where a later signon applies from (<see cref="ReadAt"/>).</summary>
+    /// <param name="demoTick">Its tick.</param>
+    /// <remarks>A packet's <c>net_Tick</c> notes it too, so a walker reading only <c>net_Tick</c>s agrees on every
+    /// recording a server wrote, each of whose packets carries one.</remarks>
+    public void NotePacket(int demoTick) => _lastPacketTick = demoTick;
+
+    /// <summary>
+    /// The demo tick a command's messages apply at: a packet's own; a signon's before every packet
+    /// (<see cref="int.MinValue"/>), or the tick after the last packet read.
+    /// </summary>
+    /// <param name="type">The command carrying the messages.</param>
+    /// <param name="demoTick">Its block tick.</param>
+    /// <returns>The tick.</returns>
+    /// <remarks>
+    /// A signon's block tick is the server's when recording began, not a playback tick (<c>z1800</c>: 70,718 against a
+    /// first packet at 6; <c>tf2-2008-build3420-spec-pov-cp_granary</c>: 3,822 against packets from 0), and the signon
+    /// applies before any packet (B843 review 4). A signon after a packet (none is known) is taken to apply when read,
+    /// after that packet (<em>interpolated</em>: the demo player's command loop is closed). One rule for the clock and
+    /// the convar history (B880 review 12, item 1).
+    /// </remarks>
+    public int ReadAt(DemoCommandType type, int demoTick)
+    {
+        if (type != DemoCommandType.Signon)
+        {
+            return demoTick;
+        }
+
+        return _lastPacketTick == int.MinValue ? int.MinValue : _lastPacketTick + 1;
+    }
+
     /// <summary>A <c>net_Tick</c> read: the server tick for what follows, and the clock it sets.</summary>
     /// <param name="serverTick">The tick the message carries.</param>
-    /// <param name="demoTick">The demo tick of the packet carrying it.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
     /// <remarks>
     /// **Once per message, where it is read** (B880 review 11): <c>CClientState::ProcessTick</c> runs
     /// <c>SetServerTick</c> for every <c>net_Tick</c>, so a packet with no entities, or an empty entity list, moves the
     /// clock as surely as one that updates a thousand.
     /// </remarks>
-    public void NoteNetTick(int serverTick, int demoTick)
+    public void NoteNetTick(int serverTick, DemoCommandType type, int demoTick)
     {
+        if (type == DemoCommandType.Packet)
+        {
+            NotePacket(demoTick);
+        }
+
         PacketTick = serverTick;
-        Clock.Note(demoTick, serverTick);
+        Clock.Note(ReadAt(type, demoTick), serverTick);
     }
 
 

@@ -257,7 +257,7 @@ public sealed class NoInterpolationFrameCorpusTests
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        releases.NoteNetTick(netTick.Tick, command.Tick);
+                        releases.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                         break;
 
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:

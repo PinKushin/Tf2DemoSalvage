@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <c>0x6AC41507</c>, <c>0x180165fa0</c>, <em>disassembly</em>). With <c>cl_clock_correction_force_server_tick</c> at its
 /// default 999 it compares the packet's tick <c>n</c> with the client's tick at the end of this frame,
 /// <c>clientTick + simTicksThisFrame − 1</c>, and slams the client to <c>n − simTicksThisFrame + 1</c> — so the frame
-/// ends at <c>n</c> — only when correction is off, the client tick is 0, or the two differ by more than
+/// ends at <c>n</c> — only when correction is off, <c>clientTick + simTicksThisFrame − 1</c> is 0 (the engine's test is
+/// that sum, not the client tick alone), or the two differ by more than
 /// <c>(int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)</c> ticks (150 ms: 10 at 66.67 Hz;
 /// <c>cl_clockdrift_max_ms_threadmode</c> instead under the threaded-host flag). Correction is on when
 /// <c>cl_clock_correction</c> is set and the threaded-host flag or <c>NET_IsMultiplayer</c> holds (less a listen server
@@ -30,8 +31,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (<c>ex: -9</c>, samples <c>lo -12</c>, mean −3.000), and the packet at 4,553 finds it 37 ahead and slams it back
 /// (<c>hi 37</c>, mean 2.312).
 ///
-/// A stamp is carried onto the demo's clock at ONE offset, the first <c>net_Tick</c>'s, <c>d₀ − n₀</c> (the client tick
-/// is 0 then, so that packet always slams). Spans between entries are the engine's, and a frame's target is moved back
+/// A stamp is carried onto the demo's clock at ONE offset, the first <c>net_Tick</c>'s, <c>d₀ − n₀</c> (the sum above is
+/// 0 then, so that packet always slams). Spans between entries are the engine's, and a frame's target is moved back
 /// by this lag, <c>c − (d₀ − n₀)</c>.
 /// </remarks>
 public sealed class ClientClock

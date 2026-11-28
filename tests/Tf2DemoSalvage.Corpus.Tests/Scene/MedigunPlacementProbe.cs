@@ -384,7 +384,7 @@ public sealed class MedigunPlacementProbe
                 switch (message)
                 {
                     case NetTickMessage netTick:
-                        table.NoteNetTick(netTick.Tick, command.Tick);
+                        table.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                         continue;
 
                     // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
