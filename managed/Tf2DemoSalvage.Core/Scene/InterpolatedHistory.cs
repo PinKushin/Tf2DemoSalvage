@@ -36,7 +36,12 @@ public readonly record struct Bracketing(int Older, int Newer, int Oldest, bool 
 /// animation time changed (`c_baseentity.cpp:2583`), and `Reset()` seeds whatever was just unpacked
 /// (`interpolatedvar.h:745`).
 /// </param>
-public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<float> Values);
+/// <param name="FirstLatched">
+/// Whether the first update received at <paramref name="Time"/> latched (B891 review 14). Every update there resets (the
+/// parity still differs from the setup's), so a later one's latch compared with the reset before it, not with the stored
+/// head: the anchored copy's flag reads the stored history through that first latch only.
+/// </param>
+public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<float> Values, bool FirstLatched = true);
 
 /// <summary>
 /// One registered variable's interpolation history, appended and searched as the engine's is (B382).
@@ -640,8 +645,9 @@ public sealed class InterpolatedHistory
     /// <param name="time">The arrival the reset ran at — `Reset()`'s `curtime`.</param>
     /// <param name="values">The networked value the reset seeded, the history's width.</param>
     /// <returns>The anchor, or null when nothing had arrived by then.</returns>
-    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values) =>
-        LastReceivedAtOrBefore(time) is var seed && seed >= 0 ? new HistoryAnchor(time, seed, values) : null;
+    /// <param name="firstLatched">Whether the first update at <paramref name="time"/> latched (<see cref="HistoryAnchor.FirstLatched"/>).</param>
+    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values, bool firstLatched = true) =>
+        LastReceivedAtOrBefore(time) is var seed && seed >= 0 ? new HistoryAnchor(time, seed, values, firstLatched) : null;
 
     /// <summary>
     /// <see cref="BracketVariable"/> over the history the engine holds after a `Reset()` this history did not store (B878) —
@@ -822,7 +828,12 @@ public sealed class InterpolatedHistory
         // **Built outside the lock** (B891 review 13): the build walks the seed's whole generation (a 0.3-0.7 ms sample in
         // the cost probe), and every other memo of this history waited on it. Two threads may both build; the first kept
         // wins and the other's is dropped, equal by construction. Kept in the memo read above; one a trim replaced is not read.
-        InterpolatedHistory copy = new(_width, _storesPrefix) { _source = this, _sourceAt = anchor.Time };
+        InterpolatedHistory copy = new(_width, _storesPrefix)
+        {
+            _source = this,
+            _sourceAt = anchor.Time,
+            _sourceFlagBy = anchor.FirstLatched ? anchor.Time : anchor.Time - 1,
+        };
         _looping.AsSpan(0, Math.Min(_looping.Length, copy._looping.Length)).CopyTo(copy._looping);
         copy.Reset(anchor.Time, anchor.Values.Span);
 
@@ -1049,8 +1060,17 @@ public sealed class InterpolatedHistory
             }
         }
 
-        return _source is { } source ? source.LatestChange(Math.Min(arrivedBy, _sourceAt), first, count) : null;
+        return _source is { } source ? source.LatestChange(Math.Min(arrivedBy, _sourceFlagBy), first, count) : null;
     }
+
+    /// <summary>
+    /// For an <see cref="AnchoredCopy"/>, the last arrival of the source whose latches compared with the source's own head
+    /// (B891 review 14; Fable, the cavecrew reviewer): the reset's tick when the first update there latched — its latch came
+    /// before its reset (`c_baseanimating.cpp:4686`, `:4747`) — else the tick before. A later update at the reset's tick
+    /// latched after a reset and compared with its seed (`interpolatedvar.h:633-649`), which the stored history does not
+    /// hold; such a latch is taken to restate the seed, exactly so when the tick's updates carry one networked value.
+    /// </summary>
+    private int _sourceFlagBy;
 
     /// <summary>
     /// For an <see cref="AnchoredCopy"/>, the history it was copied from: what the variable's flag was before the copy's
@@ -1100,7 +1120,7 @@ public sealed class InterpolatedHistory
 
         // No latch re-armed the copy's variable since its reset: the value is the source's last change, which the reset's
         // seed repeats (the update's latch met it as the head and armed nothing), so sampling the copy there answers the seed.
-        return _source.LatestChangeTime(Math.Min(arrivedBy, _sourceAt), first, count);
+        return _source.LatestChangeTime(Math.Min(arrivedBy, _sourceFlagBy), first, count);
     }
 
     /// <summary>The newest entry received by a tick that changed the components, or −1.</summary>

@@ -425,6 +425,48 @@ public sealed class AnchoredRiseConformanceTests
     }
 
     /// <summary>
+    /// **A latch after the reset at its own tick compares with the reset's seed** (B891 review 14; Fable, the cavecrew
+    /// reviewer): the cycle 0.20 latched at 0-20 and settled; at 55, update A restates (no new animation time) with a parity
+    /// change and the cycle 0.50, so `Reset()` seeds 0.50 (`interpolatedvar.h:740-752`); update B, also at 55, latches 0.50
+    /// with a new animation time, and `NoteChanged` compares it with the head, the seed (`:633-649`): equal, nothing armed.
+    /// (B resets again — the parity still differs from the setup's — leaving three 0.50s.) The view set up at 10 kept
+    /// neither reset. So at 56 the cycle is off the list; the source history's latch at 55, compared with 0.20, read armed.
+    /// </summary>
+    [Test]
+    public void Motion_ALatchAfterAnUnseenResetAtItsTick_ArmsNothing()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        // The control: the same two updates the other way round. A's latch comes before its reset and compares with the
+        // stored head, 0.20, so it arms at 55, and frame 56's target 22 lies below the reset's three entries: listed.
+        ScenePropTrack control = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        foreach (ScenePropTrack each in (ScenePropTrack[])[track, control])
+        {
+            for (int tick = 0; tick <= 20; tick++)
+            {
+                each.Add(tick, new ScenePose { Cycle = 0.20f }, appliedAt: 20, animationAppliedAt: tick);
+            }
+        }
+
+        track.Add(55, new ScenePose { Cycle = 0.50f, NewSequenceParity = 1 }, appliedAt: 20, animationAppliedAt: 20);
+        track.Add(55, new ScenePose { Cycle = 0.50f, NewSequenceParity = 1 }, appliedAt: 20, animationAppliedAt: 55);
+        control.Add(55, new ScenePose { Cycle = 0.50f, NewSequenceParity = 1 }, appliedAt: 20, animationAppliedAt: 55);
+        control.Add(55, new ScenePose { Cycle = 0.50f, NewSequenceParity = 1 }, appliedAt: 20, animationAppliedAt: 55);
+
+        InterpolationSchedule schedule = track.Interpolation.AsOf(ScenePropTrack.UnannouncedRead(56));
+
+        track.Motion(56, blend: true, schedule, SeenAtTen).Changing.ShouldBeFalse("the copy: B's latch met the seed");
+        control.Motion(56, blend: true, schedule, SeenAtTen).Changing.ShouldBeTrue("the control: A's latch armed it");
+    }
+
+    /// <summary>
     /// **A track's first update is a generation start, not a reset** (B879 review 3, Fable): updates from 35 only, the
     /// animation time 2 ahead, the view keeping the reset at 35. The engine's list is the reset's three at 35 (0.35), then
     /// latches from changetime 38; the frame at 50 cut at 38.67 and kept 38 and the reset, so the target 21 holds 0.35.

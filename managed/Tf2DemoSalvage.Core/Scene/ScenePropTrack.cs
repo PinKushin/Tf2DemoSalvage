@@ -1503,6 +1503,15 @@ public sealed class ScenePropTrack
         }
     }
 
+    /// <summary>
+    /// The arrivals where a later update, not the first, made the tick's first cycle latch (B891 review 14): an unseen reset
+    /// at such a tick ran before any latch of it (<see cref="HistoryAnchor.FirstLatched"/>). Rare, so a list scanned whole.
+    /// </summary>
+    private readonly List<int> _laterUpdateLatchedFirst = [];
+
+    /// <summary>The arrival of the last update that latched the cycle, or <see cref="int.MinValue"/>.</summary>
+    private int _lastLatchedAt = int.MinValue;
+
     /// <summary>The arrivals of the updates that called <see cref="OnNewModel"/>, in call order (B891 review 14).</summary>
     private readonly List<int> _modelsSet = [];
 
@@ -2504,6 +2513,7 @@ public sealed class ScenePropTrack
         // with the server's tick where it arrived before every packet — both for every store of the track at once: B881.
         UpdateRun? previous = _updates.Count > 0 ? _updates[^1] : null;
         int arrived = previous is { } newest ? Math.Max(tick, newest.Last) : tick;
+        bool firstAtItsTick = previous is not { } earlier || arrived > earlier.Last;
 
         if (previous is { } same && same.Parity == pose.NewSequenceParity && arrived == same.Last)
         {
@@ -2576,6 +2586,13 @@ public sealed class ScenePropTrack
             Span<float> cycle = [pose.Cycle, pose.Sequence];
 
             _animation.Add(animationAppliedAt, tick, cycle);
+
+            if (!firstAtItsTick && _lastLatchedAt != arrived)
+            {
+                _laterUpdateLatchedFirst.Add(arrived);
+            }
+
+            _lastLatchedAt = arrived;
 
             // **What the wire stated, up to the history's width** — the engine copies `m_flPoseParameter` into an
             // entry of `m_nMaxCount` floats; the slots past what was stated are zero there and read as zero here
@@ -4095,7 +4112,7 @@ public sealed class ScenePropTrack
         seeded[0] = stated.Cycle;
         seeded[CycleSequence] = stated.Sequence;
 
-        return _animation.AnchorAt(at, seeded);
+        return _animation.AnchorAt(at, seeded, firstLatched: !_laterUpdateLatchedFirst.Contains(at));
     }
 
     /// <summary>
