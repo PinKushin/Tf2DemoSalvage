@@ -120,16 +120,16 @@ public sealed class ClientFrameTimeTests
         (presenter.BuiltFor.ShouldNotBeNull().Seconds - stamp).ShouldBe(restarted.IntervalPerTick, 1e-9);
     }
 
-    /// <summary>
-    /// The viewer's own pause (B399): no frame time, and the whole tick — `IsPaused` (<c>0x1800a47c0</c>) is true under
-    /// `demo_pause` too, so `insimulation` is set and `GetTime` drops the remainder (B880 review 14, item 8).
-    /// </summary>
     /// <summary>The HUD's `gpGlobals->curtime` is the client's clock (B880 review 14, item 1): 9 → 5 past the pause, 2 → 2 before it.</summary>
     [TestCase(9, 5d)]
     [TestCase(2, 2d)]
     public void For_AroundAServerPause_TheHudsCurTimeIsTheClientsClock(int tick, double client) =>
         HudStates.For(Paused, tick).CurTime.ShouldBe((float)(client * Paused.IntervalPerTick));
 
+    /// <summary>
+    /// The viewer's own pause (B399): no frame time, and the whole tick — `IsPaused` (<c>0x1800a47c0</c>) is true under
+    /// `demo_pause` too, so `insimulation` is set and `GetTime` drops the remainder (B880 review 14, item 8).
+    /// </summary>
     [Test]
     public void Of_TheViewersOwnPause_StopsTheFrameTimeAndDrawsTheWholeTick() =>
         ClientFrameTime.Of(Paused, playing: false, 8.5, 0.015).ShouldBe(new ClientFrameTime(false, 8d, 0d, 4d));

@@ -583,6 +583,9 @@ internal static class SyntheticPlayer
         /// <summary>The events the player raises in this snapshot's packet, after its entities, in order.</summary>
         public IReadOnlyList<PlayerAnimEvent> Events { get; init; } = [];
 
+        /// <summary>A <c>svc_SetPause</c> in this snapshot's packet, after its entities, or null for none (B880 review 14).</summary>
+        public bool? SetPause { get; init; }
+
         /// <summary>
         /// `svc_ServerInfo`'s player slot, read from the FIRST snapshot only, since the signon is sent once: 0 makes this
         /// player (entity 1) the recorder, any other slot someone else.
@@ -766,6 +769,11 @@ internal static class SyntheticPlayer
                     [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))], reliable: false, lengthBits: 0);
 
                 messages.Add(new TempEntitiesMessage(Count: snapshot.Events.Count, BodyBits: effects.Length * 8, Body: effects));
+            }
+
+            if (snapshot.SetPause is { } paused)
+            {
+                messages.Add(new SetPauseMessage(paused));
             }
 
             // After the signon's server info, as the reader reads it: the temp entities' length field is a VarInt at this
