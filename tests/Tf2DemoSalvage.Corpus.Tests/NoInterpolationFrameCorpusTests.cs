@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Probe;
 
 namespace Tf2DemoSalvage.Core.Tests;
 
@@ -262,15 +263,13 @@ public sealed class NoInterpolationFrameCorpusTests
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
                         ticks.Add(command.Tick);
 
-                        // **A full packet's omissions are destroys, as production applies them** (B880 review 10, Fable):
-                        // `EntityStateTable.WithFullPacketReleases` precedes the list with a delete for each, so the next
-                        // same-serial `Enter` is `New` here as it is in the timeline, not a `ReEntry`.
-                        foreach (DecodedEntity entity in releases.WithFullPacketReleases(
-                            decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
+                        // **Production's route, `EntityWalk.ApplySnapshot`** (B880 review 11, item 7c): a full packet's
+                        // omissions are destroys (review 10, Fable), and an `Enter` the table refuses is not an update at
+                        // all, so only what was applied is recorded.
+                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, releases))
                         {
                             Record(
                                 entity, decoder.EffectiveProperties(entity), snapshot.IsDelta, command.Tick, known, updates);
-                            releases.Apply(entity, inFullPacket: !snapshot.IsDelta);
                         }
 
                         break;

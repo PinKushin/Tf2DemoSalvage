@@ -137,9 +137,8 @@ public sealed class ReentryFieldsProbe : IProbe
                                 table.TryGet(entity.EntityIndex, out EntityState? holding) &&
                                 holding.SerialNumber == entity.SerialNumber;
 
-                            table.Apply(entity, inFullPacket: !snapshot.IsDelta);
-
-                            if (entity.UpdateType != EntityUpdateType.Enter)
+                            // A refused `Enter` is not a re-entry: the engine keeps the held object (B880 review 11, item 7d).
+                            if (!table.Apply(entity, inFullPacket: !snapshot.IsDelta) || entity.UpdateType != EntityUpdateType.Enter)
                             {
                                 continue;
                             }
