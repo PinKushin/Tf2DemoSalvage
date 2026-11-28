@@ -67,9 +67,32 @@ public sealed class ClientCycleConformanceTests
         AssertFrame(models, prop, loops, frame, fraction);
     }
 
-    private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models)
+    /// <remarks>
+    /// **`FrameAdvance` advances on the restamped clock, a viewmodel on curtime** (B880 review 14, item 5): with curtime at
+    /// 0.25 s after a back-step and the highest curtime drawn at 0.5 s, a client-animated loop is 0.5 in (frame 15) —
+    /// `m_flAnimTime` was never set back (`c_baseanimating.cpp:5480-5485`) — while a viewmodel, whose `Interpolate` keeps no
+    /// stamp (`c_baseviewmodel.cpp:175-195`), is 0.25 in (frame 7.5): the control.
+    /// </remarks>
+    [TestCase(false, 15, 0f)]
+    [TestCase(true, 7, 0.5f)]
+    public void Simulate_AClientCycleAfterABackStep_RunsOnTheHighestCurtimeAndAViewmodelOnCurtime(
+        bool firstPerson, int frame, float fraction)
     {
-        models = new EntityModelSet();
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = firstPerson ? null : 1f },
+            ClientSideAnimated = true,
+            FirstPerson = firstPerson,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: 0.5d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models, double? cycleSeconds = null)
+    {
+        models = new EntityModelSet { CycleSeconds = cycleSeconds };
         SceneProp[] props = [prop];
         List<ModelInstance> into = [];
         Func<string, PropModels.ModelFrames> frames = loops ? ModelFramesFixture.OneSecondLoop : ModelFramesFixture.OneSecondOneShot;

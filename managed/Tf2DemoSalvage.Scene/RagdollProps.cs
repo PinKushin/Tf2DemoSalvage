@@ -76,8 +76,9 @@ public static class RagdollProps
     /// <param name="clock">
     /// The client's clock every corpse's age is counted on (B880 review 14, item 1): the cloak, dissolve and alpha fades
     /// step `gpGlobals->frametime` and the death delay, gib and fade timers read `gpGlobals->curtime` (c_tf_player.cpp:1394,
-    /// 1429-1481, 1518, 1538, 1549; c_gib.cpp:85-120; c_baseanimating.cpp:540), which a server pause holds. Null for one
-    /// that never pauses.
+    /// 1429-1481, 1518, 1538, 1549; c_gib.cpp:85-120; c_baseanimating.cpp:540), which a server pause holds. The frametime
+    /// steps run on <see cref="ClientClock.ClientTickAt"/>; the curtime timers on <see cref="ClientClock.CurTickAt"/>, which a
+    /// slam also moves (item 5). Null for one that never pauses.
     /// </param>
     /// <returns>How many were appended.</returns>
     /// <remarks>
@@ -218,7 +219,17 @@ public static class RagdollProps
             age++;
         }
 
-        return (int)clock.DemoTickAt(clock.ClientTickAt(corpse.FirstTick) + age + 1) - 1;
+        // Released the first frame curtime reaches its death time (`physpropclientside.cpp:412-415`) and never back: a slam's
+        // back-step after the death holds the piece longer, a fall ends it sooner (B880 review 14, item 5).
+        double born = clock.CurTickAt(corpse.FirstTick);
+        int last = corpse.FirstTick;
+
+        while (clock.CurTickAt(last + 1) - born < age + 1)
+        {
+            last++;
+        }
+
+        return last;
     }
 
     /// <summary>One corpse's props at a tick — its body and wearables, or its gibs — appended to <paramref name="into"/>.</summary>
@@ -245,8 +256,10 @@ public static class RagdollProps
             return 0;
         }
 
-        // Its age in ticks on the client's clock, which a server pause holds (B880 review 14, item 1; `Fill`'s clock).
+        // Its age in ticks on the client's clocks, which a server pause holds (B880 review 14, item 1; `Fill`'s clock): the
+        // frametime steps' (the cloak) and curtime's (the pieces' fades), which a slam also moves (item 5).
         double age = clock.ClientTickAt(tick) - clock.ClientTickAt(corpse.FirstTick);
+        double curAge = clock.CurTickAt(tick) - clock.CurTickAt(corpse.FirstTick);
 
         // **One index per CORPSE, not per slot** (B318). Keying on the corpse's own entity index
         // would give the second occupant of a reused slot the first one's per-entity caches, and
@@ -274,7 +287,7 @@ public static class RagdollProps
         // **The pieces on every exit, because they outlive the body** (B746): each is its own `C_PhysPropClientside`, released
         // by its own `fadetime` (`physpropclientside.cpp:412-433`), whatever becomes of the ragdoll entity or its fade. After
         // the body and what it wears, so a corpse's props keep their order.
-        int Pieces() => Thrown(corpses, at, model, tick, age, modelForClass, gibsOf, intervalPerTick, recorder, into);
+        int Pieces() => Thrown(corpses, at, model, tick, curAge, modelForClass, gibsOf, intervalPerTick, recorder, into);
 
         // **A gibbed death draws PIECES and no body** (B371). `CreateTFGibs` spawns the gibs
         // and then removes the ragdoll outright — `EndFadeOut()`, or
@@ -295,8 +308,8 @@ public static class RagdollProps
         // the set — asking under the corpse's own slot would report every corpse unseen and
         // expire each one on the long timer, a fade that looks plausible and is never right.
         if (fade is not null &&
-            fade.Gone(corpse, clock.ClientTickAt(tick) * fade.IntervalPerTick,
-                visible?.Contains(drawnAs) ?? false, clock.ClientTickAt(corpse.FirstTick) * fade.IntervalPerTick))
+            fade.Gone(corpse, clock.CurTickAt(tick) * fade.IntervalPerTick,
+                visible?.Contains(drawnAs) ?? false, clock.CurTickAt(corpse.FirstTick) * fade.IntervalPerTick))
         {
             return Pieces();
         }

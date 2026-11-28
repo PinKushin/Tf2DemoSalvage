@@ -238,9 +238,10 @@ public sealed class EffectEntities
         double interval = _frame.Timeline?.IntervalPerTick ?? (1d / 66d);
         double tick = _frame.Tick;
 
-        // `gpGlobals->curtime` and `frametime` on the client's clock, which a server pause holds (B880 review 14, item 1).
+        // `gpGlobals->curtime` and `frametime` on the client's clocks, which a server pause holds (B880 review 14, item 1):
+        // curtime is moved by a slam too, the frame time — the run time's step — is not (item 5).
         double clientTick = _frame.Timeline?.ClientTickAt(tick) ?? tick;
-        float seconds = (float)(clientTick * interval);
+        float seconds = (float)((_frame.Timeline?.CurTickAt(tick) ?? tick) * interval);
         float elapsed = (float)Math.Max(0d, (clientTick - _effectEntitiesClientTick) * interval);
         int previousTick = (int)_effectEntitiesTick;
 

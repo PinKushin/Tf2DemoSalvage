@@ -152,13 +152,13 @@ public static class BoltImpacts
         ArgumentNullException.ThrowIfNull(arrows);
         ArgumentNullException.ThrowIfNull(into);
 
-        // `die` against `gpGlobals->curtime`, the client's clock a server pause holds (B880 review 14, item 1).
+        // `die` against `gpGlobals->curtime`, the client's curtime a server pause holds and a slam moves (B880 review 14,
+        // items 1 and 5).
         clock ??= ClientClock.None;
-        double now = clock.ClientTickAt(tick);
-
+        // Freed the first frame curtime reaches `die`, and never back: the highest curtime since it stuck (item 5).
         foreach (StuckArrow arrow in arrows)
         {
-            double age = (now - clock.ClientTickAt(arrow.Tick)) * intervalPerTick;
+            double age = (clock.HighestCurTickBetween(arrow.Tick, tick) - clock.CurTickAt(arrow.Tick)) * intervalPerTick;
 
             if (tick < arrow.Tick || age >= arrow.Life)
             {

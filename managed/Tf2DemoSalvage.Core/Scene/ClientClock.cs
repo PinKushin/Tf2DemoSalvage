@@ -218,8 +218,9 @@ public sealed class ClientClock
     public int PausedTicksAt(double tick) => PausedThrough((int)Math.Floor(tick));
 
     /// <summary>
-    /// **The client's clock**: `gpGlobals->curtime` in ticks for the frame drawing a moment, the ONE value every client-side
-    /// consumer and every client-side stamp reads (B880 review 14, item 1).
+    /// **The client's running time**: the frames the client ran, in ticks, through the frame drawing a moment — the sum of
+    /// `gpGlobals->frametime` that a consumer stepping by it reads (B880 review 14, item 1). A slam does not move it;
+    /// `gpGlobals->curtime`, which a slam does move, is <see cref="CurTickAt"/> (item 5).
     /// </summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>The demo tick less the frames a server pause held the client tick, a whole tick on a paused frame.</returns>
@@ -231,6 +232,72 @@ public sealed class ClientClock
     /// reading the pause through the one reading the unpause, which adds its remainder again: monotone, no step back.
     /// </remarks>
     public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
+
+    /// <summary>
+    /// **`gpGlobals->curtime` in ticks**: <see cref="ClientTickAt"/> moved by every slam since the first <c>net_Tick</c>
+    /// (B880 review 14, item 5).
+    /// </summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>The client tick the frame drawing it reads, which a slam steps back or forward.</returns>
+    /// <remarks>
+    /// `CClockDriftMgr::SetServerTick` (<c>0x180165fa0</c>) sets the client tick itself, and `GetTime` (<c>0x1800a4320</c>)
+    /// is that tick plus the remainder — so curtime steps where the clock is slammed. `gpGlobals->frametime` does not: it is
+    /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
+    /// This is the clock a frame's interpolation target already lags by (<see cref="LagAt"/>): <c>tick − LagAt(tick)</c>.
+    /// </remarks>
+    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
+
+    /// <summary>
+    /// The highest <see cref="CurTickAt"/> any frame up to a moment drew: the `m_flAnimTime` a client-animated entity's
+    /// `FrameAdvance` has restamped to (B880 review 14, item 5).
+    /// </summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>Curtime now, or the peak an earlier back-step left above it.</returns>
+    /// <remarks>
+    /// `C_BaseAnimating::FrameAdvance` (<c>c_baseanimating.cpp:5480-5485</c>) returns on <c>curtime − m_flAnimTime &lt;=
+    /// 0.001</c> WITHOUT restamping, and otherwise adds the whole interval and stamps <c>m_flAnimTime = curtime</c>
+    /// (<c>:5525</c>). So across a back-step the cycle stands until curtime passes the old stamp, and across a fall it adds the
+    /// fall: the cycle's clock is the running maximum. The peak before a slam at <c>k</c> is taken as the frames before
+    /// <c>k</c> approach it — the frame at <c>k − 1</c> plus its whole tick, or that frame's whole tick if paused.
+    /// </remarks>
+    public double HighestCurTickAt(double tick) => HighestCurTickBetween(int.MinValue, tick);
+
+    /// <summary>The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew.</summary>
+    /// <param name="from">The first frame, a whole demo tick.</param>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>Curtime now, or the peak a back-step since <paramref name="from"/> left above it.</returns>
+    /// <remarks>
+    /// For a timer that, once curtime reaches it, acts for good — a temp entity's `die`, a client prop's death time: a
+    /// back-step after does not bring the entity back.
+    /// </remarks>
+    // ponytail: walks every slam up to the moment; a running peak per slam if a demo with many slams ever profiles.
+    public double HighestCurTickBetween(int from, double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+        double highest = CurTickAt(tick);
+
+        for (int index = 0; index < _ticks.Count && _ticks[index] <= whole; index++)
+        {
+            if (_ticks[index] <= from)
+            {
+                continue;
+            }
+
+            int before = _ticks[index] - 1;
+            double approached = ServerPausedAt(before) ? ClientTickAt(before) : ClientTickAt(before) + 1d;
+            highest = Math.Max(highest, approached - (index == 0 ? 0 : _lags[index - 1]));
+        }
+
+        return highest;
+    }
+
+    /// <summary>The slams' share of <see cref="LagAt"/>: the client tick's offset since the first <c>net_Tick</c>, without the pauses.</summary>
+    private int SlamLagAt(double tick)
+    {
+        int index = LastAtOrBefore((int)Math.Floor(tick));
+
+        return index < 0 ? 0 : _lags[index];
+    }
 
     /// <summary>The first demo tick whose frame the client's clock reads a given time on: <see cref="ClientTickAt"/>'s inverse.</summary>
     /// <param name="clientTick">A time on the client's clock, in ticks.</param>

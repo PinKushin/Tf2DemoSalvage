@@ -2682,10 +2682,15 @@ public sealed class DemoTimeline
     /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
     public bool ServerPausedAt(double tick) => Clock.ServerPausedAt(tick);
 
-    /// <summary>The client's clock at a moment, in ticks (<see cref="ClientClock.ClientTickAt"/>).</summary>
+    /// <summary>The client's running time at a moment, in ticks (<see cref="ClientClock.ClientTickAt"/>): what a `frametime` sum reads.</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>`gpGlobals->curtime` in ticks; every client-side stamp is taken on the same, so a stamp and a frame agree.</returns>
+    /// <returns>The frames the client ran, which a server pause holds and a slam does not move.</returns>
     public double ClientTickAt(double tick) => Clock.ClientTickAt(tick);
+
+    /// <summary>`gpGlobals->curtime` at a moment, in ticks (<see cref="ClientClock.CurTickAt"/>).</summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>Curtime in ticks; a curtime stamp is taken on the same, so a stamp and a frame agree.</returns>
+    public double CurTickAt(double tick) => Clock.CurTickAt(tick);
 
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
@@ -3699,10 +3704,19 @@ public sealed class DemoTimeline
         private float interval;
 
         /// <summary>
-        /// `gpGlobals->curtime` at a demo tick, in seconds: the client's clock (<see cref="ClientClock.ClientTickAt"/>), which
-        /// a client-side stamp the frames measure against is taken on (B880 review 14, item 1).
+        /// The client's run time at a demo tick, in seconds (<see cref="ClientClock.ClientTickAt"/>): the clock a stamp is
+        /// taken on when what it times steps by `gpGlobals->frametime` — a scene's `m_flCurrentTime`
+        /// (c_sceneentity.cpp:992), a gesture's cycle (multiplayer_animstate.cpp:1289) — held by a server pause (B880 review
+        /// 14, item 1), not moved by a slam (item 5).
         /// </summary>
         private float ClientSeconds(int tick) => (float)(entities.Clock.ClientTickAt(tick) * interval);
+
+        /// <summary>
+        /// `gpGlobals->curtime` at a demo tick, in seconds (<see cref="ClientClock.CurTickAt"/>): the clock a stamp compared
+        /// with curtime is taken on — the jump timer, the deployed-pose hold (tf_playeranimstate.cpp:1028, 1323, 1354) — which
+        /// a slam moves too (B880 review 14, item 5).
+        /// </summary>
+        private float CurSeconds(int tick) => (float)(entities.Clock.CurTickAt(tick) * interval);
 
         private readonly Dictionary<int, int> lastHeld;
         private readonly Dictionary<int, int> burningSince;
@@ -5188,9 +5202,10 @@ public sealed class DemoTimeline
                         waistDeep: player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel,
                         grappling: entities.Resolve(player.GrapplingHookTarget()) is not null,
                         firingHeavy: firingHeavy,
-                        seconds: ClientSeconds(command.Tick),
+                        seconds: CurSeconds(command.Tick),
                         classes?.ScriptOf(player.PlayerClass()) ?? default,
-                        ModelCrouchWalks(player, entities, classes, activityTable));
+                        ModelCrouchWalks(player, entities, classes, activityTable),
+                        gestureSeconds: ClientSeconds(command.Tick));
 
                     jumpActivity = interval > 0f ? answered : null;
 
@@ -5212,7 +5227,7 @@ public sealed class DemoTimeline
 
                     posture = posture with
                     {
-                        HoldsDeployedPose = gestures.HoldsDeployedPose(player.EntityIndex, ClientSeconds(command.Tick)),
+                        HoldsDeployedPose = gestures.HoldsDeployedPose(player.EntityIndex, CurSeconds(command.Tick)),
                     };
                 }
 
@@ -6386,7 +6401,8 @@ public sealed class DemoTimeline
                 PlayerGestureFeed.EventClassName,
                 effect,
                 entities.Clock.ClientTickAt(fires) * interval,
-                PostureOf(effect, entities, alwaysLoser, classes));
+                PostureOf(effect, entities, alwaysLoser, classes),
+                curSeconds: entities.Clock.CurTickAt(fires) * interval);
         }
 
         queued.RemoveRange(kept, queued.Count - kept);
@@ -7623,12 +7639,15 @@ public sealed class DemoTimeline
         }
 
         // `gpGlobals->curtime` for the client's stamps below: the client's clock, which every frame drawing them reads
-        // (`ClientClock.ClientTickAt`, B880 review 14 item 1).
-        double clientSeconds = entities.Clock.ClientTickAt(tick) * interval;
+        // (`ClientClock.CurTickAt`, B880 review 14 items 1 and 5).
+        double clientSeconds = entities.Clock.CurTickAt(tick) * interval;
 
+        // **A restart's cycle counts from `m_flAnimTime`, which `FrameAdvance` never sets back** (B880 review 14, item 5): the
+        // restart zeroes the cycle and leaves the stamp at the highest curtime drawn (`c_baseanimating.cpp:5480-5485,
+        // 5525`), the clock `EntityModels.CycleSeconds` advances it on.
         if (restarted)
         {
-            track.AnimationStartSeconds = clientSeconds;
+            track.AnimationStartSeconds = entities.Clock.HighestCurTickAt(tick) * interval;
         }
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into

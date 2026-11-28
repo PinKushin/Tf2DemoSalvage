@@ -259,7 +259,9 @@ public sealed partial class EntityModelSet
             // `SetCycle( 0 )` and `m_flAnimTime = curtime` on a parity change, so a restarted
             // animation begins at frame zero rather than wherever a free-running clock happens to
             // be. Everything else leaves `AnimationStartSeconds` at zero and is unaffected.
-            double elapsed = seconds - where.AnimationStartSeconds;
+            // On the restamped clock for `FrameAdvance`, on curtime for a viewmodel (B880 review 14, item 5; `CycleSeconds`).
+            double cycleClock = prop.FirstPerson ? seconds : CycleSeconds ?? seconds;
+            double elapsed = cycleClock - where.AnimationStartSeconds;
 
             // **A viewmodel's negative elapsed time is zero** (B726): `if ( elapsed_time < 0 ) elapsed_time = 0;`, Valve's
             // "Prediction errors?" guard (`C_BaseViewModel::Interpolate`, `c_baseviewmodel.cpp:191-195`). `FirstPerson` is
@@ -294,7 +296,7 @@ public sealed partial class EntityModelSet
             // skinned entity played at rate 1 whatever the demo said.
             float[] poseValues = PoseValues(skinned, where, sequence);
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, elapsed, seconds, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
+                ? Advance(prop, elapsed, cycleClock, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that
@@ -718,7 +720,7 @@ public sealed partial class EntityModelSet
             ResolvedModel model = ResolvedFor(prop);
 
             if (IsDrawable(prop.Kind) && model.Batches is { Count: > 0 } baked &&
-                baked[Math.Clamp(SelectWith(model.Frames, prop, seconds).Frame, 0, baked.Count - 1)].Count > 0)
+                baked[Math.Clamp(SelectWith(model.Frames, prop, CycleSeconds ?? seconds).Frame, 0, baked.Count - 1)].Count > 0)
             {
                 _drawnPlacements[prop.EntityIndex] = placed;
             }
@@ -826,7 +828,8 @@ public sealed partial class EntityModelSet
                 skinned, fading.Sequence, fading.Cycle, fading.Weight, poseValues, LayerDepth, seconds, composed);
         }
 
-        LayersFor(prop, skinned, seconds, poseValues, composed);
+        // Gesture and scene layers step `frametime`: the run clock (B880 review 14, item 5; `RunSeconds`).
+        LayersFor(prop, skinned, RunSeconds ?? seconds, poseValues, composed);
 
         // **`CalcAutoplaySequences` LAST of the three** (`c_baseanimating.cpp:1996`), B291.
         AutoplayFor(skinned, seconds, poseValues, composed);

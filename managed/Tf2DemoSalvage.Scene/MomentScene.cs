@@ -581,7 +581,12 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `gpGlobals->realtime` for the jiggle bones (B615), first: the placement below poses a parent on demand. Demo time
         // stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        _models.CycleSeconds = info.CycleSeconds;
+        _models.RunSeconds = info.RunSeconds;
 
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
@@ -1156,7 +1161,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         // `gpGlobals->realtime` for the jiggle bones (B615); demo time stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        _models.CycleSeconds = info.CycleSeconds;
+        _models.RunSeconds = info.RunSeconds;
 
         // `r_framecount` for the light cache: its miss budget is per frame (`LightcacheGet`, `0x1801b9cd0`).
         Lighting.Frame++;
@@ -1356,20 +1366,25 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>`CL_DecayLights` with the demo time since the last one; a jump backwards is a seek, which clears the list.</summary>
-    /// <remarks>The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it.</remarks>
+    /// <summary>`CL_DecayLights` with the client's run time since the last one; a jump backwards is a seek, which clears the list.</summary>
+    /// <remarks>
+    /// The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it. Decayed by
+    /// the frame's time, which a slam does not move (<see cref="MomentInfo.RunSeconds"/>, B880 review 14 item 5), so a
+    /// back-step of curtime is not mistaken for a seek. *Interpolated*: `CL_DecayLights` is in the closed engine and was not
+    /// read for this; a per-frame decay is a frame-time decay.
+    /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
-        if (_decayedAt is { } last && info.Seconds < last)
+        if (_decayedAt is { } last && info.RunSeconds < last)
         {
             _dynamic.Clear();
         }
         else if (_decayedAt is { } previous)
         {
-            _dynamic.Decay((float)(info.Seconds - previous));
+            _dynamic.Decay((float)(info.RunSeconds - previous));
         }
 
-        _decayedAt = info.Seconds;
+        _decayedAt = info.RunSeconds;
     }
 
     /// <summary>When the last <see cref="Pack"/> began, in stopwatch ticks — the first writer of the models' frames a HUD paint fork must finish before (finding 105 B7).</summary>

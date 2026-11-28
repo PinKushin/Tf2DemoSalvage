@@ -49,7 +49,11 @@ public interface IViewmodelSource
     /// </remarks>
     public SceneViewmodel? OffHandAt(int tick, int player);
 
-    /// <summary>The client's clock at a demo tick (<see cref="ClientClock.ClientTickAt"/>); the demo's own for a source that never pauses.</summary>
+    /// <summary>
+    /// The client's curtime at a demo tick (<see cref="ClientClock.CurTickAt"/>: a server pause holds it, a slam moves it,
+    /// B880 review 14 items 1 and 5); the demo's own for a source that never pauses. `C_BaseViewModel::Interpolate` reads
+    /// curtime with no restamped peak (<c>c_baseviewmodel.cpp:175-195</c>).
+    /// </summary>
     /// <param name="tick">The demo tick.</param>
     /// <returns>`gpGlobals->curtime` in ticks.</returns>
     public double ClientTickAt(int tick) => tick;
@@ -72,7 +76,7 @@ public sealed class TimelineViewmodels(DemoTimeline timeline) : IViewmodelSource
         timeline.OffHandViewmodelAt(tick, player);
 
     /// <inheritdoc/>
-    public double ClientTickAt(int tick) => timeline.ClientTickAt(tick);
+    public double ClientTickAt(int tick) => timeline.CurTickAt(tick);
 }
 
 /// <summary>

@@ -202,14 +202,15 @@ public sealed class FrameParticles
     internal Func<SceneProp, SpritePlace?>? SpritePlaces { get; set; }
 
     /// <summary>
-    /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing: the client's clock at the moment
-    /// the frame shows, which the ramps' stamps (`ThinkSprite`) are taken on too (B880 review 14, item 1).
+    /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing (`CSprite::GetRenderScale`,
+    /// sprite.cpp:647-651): curtime at the moment the frame shows, which the ramps' stamps (`ThinkSprite`, sprite.cpp:734)
+    /// are taken on too — held by a server pause, moved by a slam (B880 review 14, items 1 and 5).
     /// </summary>
     internal static double SpriteClock(in ParticleFrame frame)
     {
         double shown = frame.ShownTick ?? frame.Tick;
 
-        return (frame.Timeline?.ClientTickAt(shown) ?? shown) * (frame.Timeline?.IntervalPerTick ?? (1d / 66d));
+        return (frame.Timeline?.CurTickAt(shown) ?? shown) * (frame.Timeline?.IntervalPerTick ?? (1d / 66d));
     }
 
     /// <summary>

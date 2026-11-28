@@ -194,6 +194,32 @@ public sealed class ClientClockTests
         track.At(132d, track.Interpolation, new BoneSetup(112, 1, 110))!.Value.Cycle.ShouldBe(0.6f, 0.0001f);
     }
 
+    /// <summary>
+    /// **`gpGlobals->curtime` is the client tick, which a slam moves** (B880 review 14, item 5). Hand-computed at 66.67 Hz
+    /// (limit 10): the first <c>net_Tick</c> fixes offset −900; at 120 the packet's offset −875 differs by 25 and slams
+    /// (lag 25), so the frame at 119 drew 119 and the one at 120 draws 95 — a back-step; at 160 offset −890 differs by 15
+    /// and slams (lag 10), so 159 drew 134 and 160 draws 150 — a fall. <c>ClientTickAt</c>, the frames the client ran,
+    /// sees neither: the control.
+    /// </summary>
+    [TestCase(119d, 119d, 119d)]
+    [TestCase(120d, 95d, 120d)]
+    [TestCase(120.5d, 95.5d, 120d)]
+    [TestCase(145d, 120d, 120d)]
+    [TestCase(150d, 125d, 125d)]
+    [TestCase(159.5d, 134.5d, 134.5d)]
+    [TestCase(160d, 150d, 150d)]
+    public void CurTickAt_ABackStepThenAFall_IsTheSlammedClientTickAndItsHighestHoldsThroughTheStep(
+        double tick, double curtime, double highest)
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1000);
+        clock.Note(120, 995);
+        clock.Note(160, 1050);
+
+        (clock.CurTickAt(tick), clock.HighestCurTickAt(tick)).ShouldBe((curtime, highest));
+        clock.ClientTickAt(tick).ShouldBe(tick, "the control: the frames the client ran see no slam");
+    }
+
     private static ScenePropTrack Moving()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");

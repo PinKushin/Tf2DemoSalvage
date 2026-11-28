@@ -127,7 +127,8 @@ public sealed class CorpsePhysics
     /// which `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 while `cl.IsPaused()` — the
     /// frames <see cref="ClientClock.ServerPausedAt"/> names, the same rule as every client-side frame time
     /// (`ClientFrameTime`). So the world stays on the demo's ticks — births, the record and the sounds keyed by them — and a
-    /// paused one is passed over whole; the settle check, the ragdoll's clock and the seed read <see cref="ClientClock.ClientTickAt"/>.
+    /// paused one is passed over whole; the settle check, the ragdoll's clock and the seed read curtime,
+    /// <see cref="ClientClock.CurTickAt"/>, which a slam also moves (B880 review 14, item 5).
     /// </remarks>
     public ClientClock Clock { get; set; } = ClientClock.None;
 
@@ -379,8 +380,9 @@ public sealed class CorpsePhysics
                         (_updates.TryGetValue(entity, out CorpseUpdate? last) ? last.Count : 0) + 1,
                         ragdoll.AllAsleep ? ragdoll.ExactBounds() : null);
 
-                    // `CheckSettleStationaryRagdoll` measures on `gpGlobals->curtime`, the client tick a pause held.
-                    ragdoll.CheckSettle(Clock.ClientTickAt(_worldTick) * (double)interval);
+                    // `CheckSettleStationaryRagdoll` measures on `gpGlobals->curtime`, the client tick a pause held and a slam
+                    // moves (B880 review 14, item 5).
+                    ragdoll.CheckSettle(Clock.CurTickAt(_worldTick) * (double)interval);
                 }
 
                 WatchForAFall(entity, ragdoll);
@@ -661,7 +663,7 @@ public sealed class CorpsePhysics
             // Stryker disable once : a mutant that empties the guard body leaves 'start'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
             // Seeded at the birth's `curtime`: the span back to it is on the client's clock, as `seconds` is (B880 review 14).
-            double seedSeconds = seconds - ((Clock.ClientTickAt(tick) - Clock.ClientTickAt(birth)) * interval);
+            double seedSeconds = seconds - ((Clock.CurTickAt(tick) - Clock.CurTickAt(birth)) * interval);
 
             if (Seed(corpse, seedSeconds) is not { } start)
             {
@@ -703,7 +705,7 @@ public sealed class CorpsePhysics
             }
 
             // `CRagdoll::Init`: "It's moving now..." — the clock at creation (`ragdoll.cpp:124-125`).
-            ragdoll.LastOriginChange = Clock.ClientTickAt(at) * (double)interval;
+            ragdoll.LastOriginChange = Clock.CurTickAt(at) * (double)interval;
             _running[corpse.EntityIndex] = (ragdoll, birth);
             _born[corpse.EntityIndex] = birth;
             _seeded[corpse.EntityIndex] = start.Length > 0 ? start[0].Position : Vector3.Zero;

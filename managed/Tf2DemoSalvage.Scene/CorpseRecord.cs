@@ -217,7 +217,7 @@ public sealed class CorpseRecord
 
             // An offline recording has no wall clock: its jiggle bones step on demo time, as a moment with none does (B615).
             models.RealTime = tick * (double)intervalPerTick;
-            models.AdvanceCorpsesAlone(alive, models.Corpses.Clock.ClientTickAt(tick) * (double)intervalPerTick);
+            models.AdvanceCorpsesAlone(alive, models.Corpses.Clock.CurTickAt(tick) * (double)intervalPerTick);
 
             for (int at = 0; at < alive.Count; at++)
             {

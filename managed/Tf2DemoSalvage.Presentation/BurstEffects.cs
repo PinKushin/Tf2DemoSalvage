@@ -217,7 +217,7 @@ public sealed class BurstEffects
     /// <summary>`g_BulletWhiz.m_nextWhizTime`, in demo seconds.</summary>
     private double _nextWhizSeconds;
 
-    /// <summary>The demo time a whiz was last asked about, so a seek back can reset the wait.</summary>
+    /// <summary>The client's run time, in ticks, a whiz was last asked about, so a seek back can reset the wait.</summary>
     private double _lastWhizAsked;
 
     /// <summary>The whizzes this frame's tracers made, handed back by <see cref="Step"/>; reused.</summary>
@@ -643,16 +643,21 @@ public sealed class BurstEffects
         }
 
         // `gpGlobals->curtime` for the check and the set (`FX_TracerSound`, clientsideeffects_test.cpp:262,288): the
-        // client's clock, which a server pause holds (B880 review 14, item 1).
-        double now = (_frame.Timeline?.ClientTickAt(tick) ?? tick) * (_frame.Timeline?.IntervalPerTick ?? (1f / 66f));
+        // client's curtime, which a server pause holds and a slam moves (B880 review 14, items 1 and 5).
+        double interval = _frame.Timeline?.IntervalPerTick ?? (1f / 66f);
+        double now = (_frame.Timeline?.CurTickAt(tick) ?? tick) * interval;
 
-        if (now < _lastWhizAsked)
+        // A seek back is the client's RUN time going back, not curtime: a slam's back-step leaves the timer set, as the
+        // engine's static does, so no whiz plays until curtime passes it again.
+        double ran = _frame.Timeline?.ClientTickAt(tick) ?? tick;
+
+        if (ran < _lastWhizAsked)
         {
             // A seek back: the timer belongs to a future this playback has not reached.
             _nextWhizSeconds = 0d;
         }
 
-        _lastWhizAsked = now;
+        _lastWhizAsked = ran;
 
         Vector3 start = new(from.X, from.Y, from.Z);
 

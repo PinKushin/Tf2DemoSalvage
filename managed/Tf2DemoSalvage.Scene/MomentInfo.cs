@@ -154,25 +154,30 @@ public readonly record struct MomentInfo(
     /// </summary>
     public Func<int, int?>? DormantSince { get; init; }
 
-    /// <summary>How far into the demo this moment is, in seconds.</summary>
+    /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
-    /// **Demo time, from the demo's own tick interval rather than an assumed 66.67.** The cycle of
-    /// an animation is advanced by elapsed time, the way the client advances it in
-    /// <c>C_BaseAnimating::FrameAdvance</c> — the server never sends one, so a viewer replaying only
-    /// what was networked leaves every health pack frozen on its first frame.
-    ///
-    /// **On the client's clock** (B880 reviews 13c and 14): `FrameAdvance` reads `gpGlobals->curtime`, which a server pause
-    /// holds (<c>ClientClock.ClientTickAt</c>), so a client-animated cycle stands through a pause. The stamps it is measured
-    /// from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) are taken on the same clock.
+    /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
+    /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
+    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s restamped
+    /// clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
     /// </remarks>
-    public double Seconds => ClientSecondsAt(Tick);
+    public double Seconds => SecondsOn(CurTickAt, Tick);
 
-    /// <summary>The client's clock (<c>ClientClock.ClientTickAt</c>): demo tick to `gpGlobals->curtime` in ticks; null for a caller with no recorded clock, which runs on the demo's.</summary>
+    /// <summary>The time the client has run, in seconds: the sum of `gpGlobals->frametime`, which no slam moves (<c>ClientClock.ClientTickAt</c>).</summary>
+    public double RunSeconds => SecondsOn(ClientTickAt, Tick);
+
+    /// <summary>The highest curtime any frame so far drew, in seconds: `FrameAdvance`'s restamped clock (<c>ClientClock.HighestCurTickAt</c>).</summary>
+    public double CycleSeconds => SecondsOn(HighestCurTickAt, Tick);
+
+    /// <summary>The client's running time (<c>ClientClock.ClientTickAt</c>), in ticks; null for a caller with no recorded clock, which runs on the demo's.</summary>
     public Func<double, double>? ClientTickAt { get; init; }
 
-    /// <summary>`gpGlobals->curtime` at a demo tick, in seconds: what a client-side stamp taken at that tick holds (B880 review 14, item 1).</summary>
-    /// <param name="tick">The demo tick.</param>
-    /// <returns>The client's seconds.</returns>
-    public double ClientSecondsAt(double tick) =>
-        (ClientTickAt?.Invoke(tick) ?? tick) * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
+    /// <summary>`gpGlobals->curtime` in ticks (<c>ClientClock.CurTickAt</c>); null for a caller with no recorded clock.</summary>
+    public Func<double, double>? CurTickAt { get; init; }
+
+    /// <summary>The highest curtime so far in ticks (<c>ClientClock.HighestCurTickAt</c>); null for a caller with no recorded clock.</summary>
+    public Func<double, double>? HighestCurTickAt { get; init; }
+
+    private double SecondsOn(Func<double, double>? clock, double tick) =>
+        (clock?.Invoke(tick) ?? tick) * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
 }

@@ -9,8 +9,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Tick">The moment drawn: <c>gpGlobals->curtime</c> on the demo's clock.</param>
 /// <param name="DemoSeconds"><c>gpGlobals->frametime</c>: zero while the client's time stands.</param>
 /// <param name="ClientTick">
-/// <c>gpGlobals->curtime</c> in ticks on the client's own clock (<see cref="DemoTimeline.ClientTickAt"/>): what every
-/// client-side consumer measures elapsed time on (B880 review 14, item 1).
+/// <c>gpGlobals->curtime</c> in ticks on the client's own clock (<see cref="DemoTimeline.CurTickAt"/>): held by a server
+/// pause (B880 review 14, item 1), moved by a slam (item 5).
 /// </param>
 /// <remarks>
 /// **A server pause is the viewer's pause to every client-side consumer** (B880 review 13b, item 2), so it is fed through
@@ -38,6 +38,6 @@ public readonly record struct ClientFrameTime(bool Running, double Tick, double 
         bool running = playing && timeline?.ServerPausedAt(tick) != true;
         double drawn = running ? tick : Math.Floor(tick);
 
-        return new ClientFrameTime(running, drawn, running ? seconds : 0d, timeline?.ClientTickAt(drawn) ?? drawn);
+        return new ClientFrameTime(running, drawn, running ? seconds : 0d, timeline?.CurTickAt(drawn) ?? drawn);
     }
 }

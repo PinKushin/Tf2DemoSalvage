@@ -135,6 +135,16 @@ public interface IMomentSource
     /// <returns>The moment itself for a source with no recorded clock.</returns>
     public double ClientTickAt(double tick) => tick;
 
+    /// <summary>`gpGlobals->curtime` at a moment, in ticks (<see cref="MomentInfo.CurTickAt"/>).</summary>
+    /// <param name="tick">The moment being shown.</param>
+    /// <returns>The moment itself for a source with no recorded clock.</returns>
+    public double CurTickAt(double tick) => tick;
+
+    /// <summary>The highest curtime any frame up to a moment drew, in ticks (<see cref="MomentInfo.HighestCurTickAt"/>).</summary>
+    /// <param name="tick">The moment being shown.</param>
+    /// <returns>The moment itself for a source with no recorded clock.</returns>
+    public double HighestCurTickAt(double tick) => tick;
+
     /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>Each one's index, last origin and life; empty for a source that keeps none.</returns>
@@ -491,6 +501,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public double ClientTickAt(double tick) => timeline.ClientTickAt(tick);
+
+    /// <inheritdoc />
+    public double CurTickAt(double tick) => timeline.CurTickAt(tick);
+
+    /// <inheritdoc />
+    public double HighestCurTickAt(double tick) => timeline.Clock.HighestCurTickAt(tick);
 
     /// <inheritdoc/>
     /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>

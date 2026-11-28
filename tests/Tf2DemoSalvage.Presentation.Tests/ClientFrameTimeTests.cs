@@ -120,6 +120,73 @@ public sealed class ClientFrameTimeTests
         (presenter.BuiltFor.ShouldNotBeNull().Seconds - stamp).ShouldBe(restarted.IntervalPerTick, 1e-9);
     }
 
+    /// <summary>
+    /// **A client-animated cycle across a slam's back-step and fall** (B880 review 14, item 5): `FrameAdvance` returns on
+    /// <c>curtime − m_flAnimTime &lt;= 0.001</c> without restamping (<c>c_baseanimating.cpp:5480-5485</c>) and otherwise adds
+    /// the whole interval (<c>:5525</c>), so the cycle runs on the highest curtime drawn. The demo: frames 1 to 40, offset
+    /// −1000, the animation restarted at 10 (stamped at curtime 10); at 20 the offset −975 slams the client back 25 (curtime
+    /// −5, the peak approached before it 20), at 35 −990 slams it forward (lag 10: curtime 25). Elapsed ticks at 19, 20,
+    /// 30, 34, 35: 9, 10, 10, 10, 15 — held across the back-step, the fall added. The control is curtime itself, which
+    /// steps back: 9, −15, −5, −1, 15.
+    /// </summary>
+    [TestCase(19, 9d, 9d)]
+    [TestCase(20, 10d, -15d)]
+    [TestCase(30, 10d, -5d)]
+    [TestCase(34, 10d, -1d)]
+    [TestCase(35, 15d, 15d)]
+    public void Show_ARestartedCycleAcrossASlamsBackStepAndFall_RunsOnTheHighestCurtime(int tick, double cycle, double curtime)
+    {
+        DemoTimeline slammed = Slammed;
+
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(slammed),
+        };
+
+        presenter.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        double interval = slammed.IntervalPerTick;
+        double stamp = slammed.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;
+        MomentInfo built = presenter.BuiltFor.ShouldNotBeNull();
+
+        stamp.ShouldBe(10 * interval, 1e-9, "stamped at the restart's highest curtime");
+        ((built.CycleSeconds - stamp) / interval).ShouldBe(cycle, 1e-6);
+        ((built.Seconds - stamp) / interval).ShouldBe(curtime, 1e-6, "the control: curtime steps back");
+    }
+
+    /// <summary>
+    /// The HUD's `gpGlobals->curtime` is curtime, which a slam moves (B880 review 14, item 5): on <see cref="Slammed"/>, 19
+    /// → 19, 20 → −5 (back 25), 35 → 25 (lag 10). The client's run time, the control, never steps: 20 → 20.
+    /// </summary>
+    [TestCase(19, 19d)]
+    [TestCase(20, -5d)]
+    [TestCase(35, 25d)]
+    public void For_AcrossASlam_TheHudsCurTimeSteps(int tick, double client)
+    {
+        HudStates.For(Slammed, tick).CurTime.ShouldBe((float)(client * Slammed.IntervalPerTick));
+        Slammed.ClientTickAt(20).ShouldBe(20d, "the control: the run time does not step");
+    }
+
+    /// <summary>
+    /// Frames 1 to 40 of a client-animated prop, restarted at 10, whose `net_Tick`s slam the client back 25 at 20 (offset
+    /// −1000 to −975) and forward 15 at 35 (−990).
+    /// </summary>
+    private static readonly DemoTimeline Slammed = DemoTimeline.Build(SyntheticProp.DemoWithFrameResetsAndPauses(
+        [],
+        Enumerable.Range(1, 40).ToDictionary(frame => frame, frame => frame >= 10 ? 1 : 0),
+        [.. Enumerable.Range(1, 40).Select(frame => (frame, frame + ServerOffset(frame), (int?)null, (float?)frame, true))]));
+
+    /// <summary>Server minus demo tick: 1000, then 975 from the back-step at 20, then 990 from the fall at 35.</summary>
+    private static int ServerOffset(int frame)
+    {
+        if (frame < 20)
+        {
+            return 1000;
+        }
+
+        return frame < 35 ? 975 : 990;
+    }
+
     /// <summary>The HUD's `gpGlobals->curtime` is the client's clock (B880 review 14, item 1): 9 → 5 past the pause, 2 → 2 before it.</summary>
     [TestCase(9, 5d)]
     [TestCase(2, 2d)]

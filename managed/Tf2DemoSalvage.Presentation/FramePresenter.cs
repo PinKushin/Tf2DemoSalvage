@@ -63,10 +63,10 @@ public readonly record struct ViewFrame(
     IReadOnlySet<int>? Speaking = null)
 {
     /// <summary>
-    /// `gpGlobals->curtime` in ticks: the client's ONE clock (<see cref="DemoTimeline.ClientTickAt"/>) at the moment shown,
-    /// which every client-side consumer measures elapsed time on and a server pause holds (B880 review 14, item 1).
+    /// `gpGlobals->curtime` in ticks (<see cref="DemoTimeline.CurTickAt"/>) at the moment shown: held by a server pause
+    /// (B880 review 14, item 1) and moved by a slam (item 5).
     /// </summary>
-    public double CurTick => Timeline?.ClientTickAt(ShownTick) ?? ShownTick;
+    public double CurTick => Timeline?.CurTickAt(ShownTick) ?? ShownTick;
 }
 
 /// <summary>
