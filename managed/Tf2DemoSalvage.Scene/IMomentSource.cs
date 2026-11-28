@@ -307,6 +307,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>`tf_spectate_pyrovision` as each update was played, for a TF weapon's translation (B873 review 6, item 3).</summary>
     private readonly ConVarPlayback _spectatePyrovision = new();
 
+    /// <summary>The renders this source's playback made, for a test of the whole frame path (B873 review 13c).</summary>
+    internal ConVarPlayback Played => _spectatePyrovision;
+
     /// <inheritdoc />
     /// <remarks>
     /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes

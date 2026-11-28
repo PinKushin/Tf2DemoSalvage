@@ -800,6 +800,51 @@ public sealed class FramePresenterHudTests
         source.VisionCommands.ShouldBe([.. Enumerable.Range(1, frames).Select(loop => (int?)(loop * DemoSkip.PacketsPerFrame)), null]);
     }
 
+    /// <summary>
+    /// **End to end through the production source: a skip renders at its loops' last commands, and a second loop's event
+    /// hears the first loop's render** (B873 review 13 item 1, 13b item 5; `CDemoPlayer::ReadPacket` `0x1800741e0` answers
+    /// NULL at its 100th call, so a loop ends at a command; `_Host_RunFrame` renders after its loops, findings/31). A POV
+    /// demo writes two packets a tick, so commands 99 and 100 share a tick; the game rules turn Halloween on in command
+    /// 100 (`m_nMapHolidayType`, `c_tf_player.cpp:8092-8095`), and an `object_destroyed` in the second loop
+    /// (`tf_hud_deathnotice.cpp:790`) resolves with the render at 99. `FramePresenter` over `TimelineMoments`, no stub.
+    /// Keyed by tick, the first loop read the 100th command too: Halloween at 99 and in the event.
+    /// </summary>
+    [Test]
+    public void ShowMoment_ASkipOverTwoPacketsATick_RendersAtLoopEndsAndTheSecondLoopsEventHearsTheFirst()
+    {
+        const int holidayFrame = 98;
+        const int eventFrame = 150;
+        (int, int, float[], float?, int?)[] frames = [.. Enumerable.Range(0, 320).Select(frame => (10 + ((frame + 1) / 2), 1, Array.Empty<float>(), (float?)null, (int?)null))];
+        WeaponModels weapons = new(static _ => null, NullLogger.Instance) { Clock = static () => new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Local) };
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                ["", "models/weapons/w_models/w_medigun.mdl"],
+                new TfWeaponSpec
+                {
+                    OwnerClass = 5,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    MapHolidayType = frame => frame == holidayFrame ? TfHolidays.Halloween : null,
+                    GameEventAt = (eventFrame, "object_destroyed"),
+                },
+                frames),
+            models: new StudioModelFacts(static _ => null, weapons));
+        TimelineMoments source = new(timeline);
+        Window window = new(timeline);
+        window.Moments.Source = source;
+        List<(string, int)> heard = [];
+        int[] loopEnds = [99, 198, 297];
+
+        window.Overlay(timeline.FirstTick);
+        window.Seek(timeline.LastTick, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+
+        window.ShouldSatisfyAllConditions(
+            () => timeline.LocalVision.TickOfRead(99).ShouldBe(timeline.LocalVision.TickOfRead(100), "commands 99 and 100 share a tick"),
+            () => loopEnds.Select(end => source.Played.Renders.RenderedAt(end)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, VisionModels.HalloweenFlag]),
+            () => heard.ShouldBe([("object_destroyed", 0)]));
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>

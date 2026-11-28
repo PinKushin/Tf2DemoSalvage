@@ -243,10 +243,19 @@ internal static class SyntheticAnimatingProp
                     1,
                     EntityUpdateType.Enter,
                     [
-                        Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(0)),
+                        Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(weapon.MapHolidayType?.Invoke(index) ?? 0)),
                         Property(
                             decoder.FlattenedFor(GameRulesClassId), "m_bPlayingMannVsMachine", PropertyValue.FromInt(weapon.MannVsMachine ? 1 : 0)),
                     ]));
+            }
+            else if (weapon?.GameRules == true && weapon.MapHolidayType?.Invoke(index) is { } holidayType)
+            {
+                updated.Add(new DecodedEntity(
+                    GameRulesIndex,
+                    GameRulesClassId,
+                    0,
+                    EntityUpdateType.Delta,
+                    [Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(holidayType))]));
             }
 
             if (weapon is not null && Watching(decoder, weapon, index, isDelta) is { } watcher)
@@ -382,6 +391,13 @@ internal static class SyntheticAnimatingProp
             {
                 messages.Insert(0, SyntheticDemo.UpdateTable(
                     0, [.. models.Append(added.Name).Select(name => (name, (IReadOnlyList<byte>)[]))], maxEntries: 32));
+            }
+
+            if (weapon?.GameEventAt is { } fired && fired.Frame == index)
+            {
+                // Declared in its own packet: a packet's writer knows only the events its own messages declared.
+                messages.Add(new GameEventListMessage([new GameEventDefinition(GameEventId, fired.Name, [])]));
+                messages.Add(new GameEventMessage(GameEventId, fired.Name, new Dictionary<string, object?>()));
             }
 
             commands.Add(serverInfo is not null
@@ -848,6 +864,9 @@ internal static class SyntheticAnimatingProp
     /// <summary>The game rules proxy's slot, below every player.</summary>
     private const int GameRulesIndex = 1;
 
+    /// <summary>The one game event's id in <see cref="TfWeaponSpec.GameEventAt"/>'s declaration.</summary>
+    private const int GameEventId = 1;
+
     /// <summary>The disguise weapon's slot, between the owner and the weapon.</summary>
     public const int DisguiseWeaponIndex = 5;
 
@@ -1026,6 +1045,17 @@ internal sealed record TfWeaponSpec
     /// `PostDataUpdate` (B873 review 12, item 4).
     /// </summary>
     public IReadOnlySet<int>? EmptyPacketAfter { get; init; }
+
+    /// <summary>
+    /// The game rules' `m_nMapHolidayType` a frame states, or null for none (B873 review 13c): a later frame's change is a
+    /// delta of the game rules alone. Needs <see cref="GameRules"/>.
+    /// </summary>
+    public Func<int, int?>? MapHolidayType { get; init; }
+
+    /// <summary>
+    /// A game event fired in a frame's packet, after its entities, with no fields, declared just before it (B873 review 13c).
+    /// </summary>
+    public (int Frame, string Name)? GameEventAt { get; init; }
 }
 
 /// <summary>An item at <paramref name="Index"/>, entering at <paramref name="FromFrame"/> (B873 review 5, item 3).</summary>
