@@ -48358,6 +48358,17 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   instrument reads stuns in six of them (flags 1, 5, 193, 257), so it sees `TF_COND_STUNNED` and the flags; the branch
   itself is held by the Core tests. No assertion is kept. Needed: a recording with a Sandman moonshot at max range, a
   `trigger_stun`, or a stun-on-hit weapon (a pub or a Halloween map with `trigger_stun`, recorded with the TF2 MCP).
+- **The client-side overlay/controller latch's real-demo assertion: six more demos, still none** (*measured*,
+  `client-side-latch-search`, same control). Chosen for client-side animated props: `demostf-koth_harvest_event-1491260`
+  (Halloween map props), `rd_asteroid_bots` (robot destruction's robots and cores), `demostf-pass_coastal_rc8-1491292`
+  (PASS Time's goals and ball), `demostf-pl_upward_f12-1491354` (a payload cart and its props), and the 2026 pubs
+  `tf2-2026-pub-pov-clean` and `-cheater` (pub taunts, unusual props). Client-side-animated entities (players excluded):
+  137, 33, 157, 447, 334, 259 — every one carries controllers, **none an overlay element**, and no controller changes
+  after 30 settled ticks. **Control**: the pose-parameter change test fires on `rd_asteroid_bots` (4),
+  `pl_upward` (32) and the clean pub (5). Thirteen demos across 5j and 5k now: no client-side-animated non-player entity
+  with overlays exists in any of them. No assertion is kept.
+- **Open, in order, for 5l**: 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after
+  B880; the two real-demo assertions above wait on a recording that holds the case.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
