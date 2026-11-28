@@ -113,37 +113,32 @@ public sealed class PrunedFloorMemoTests
     }
 
     /// <summary>
-    /// **A trim between the replay and its merge leaves the new memo empty** (B891 review 13, Sonnet F2): the first ask of a
-    /// key replays with `known == 0`; a trim landed by the test hook between the two locks shifts every index and replaces
-    /// the memo, so what was computed must not seed it. Afterwards every tick asked on the trimmed history equals a fresh
-    /// replay under a new key. 100 histories, the trim keeping the last 30 ticks' entries before a cut at the furthest frame.
-    /// **With no resets**: the memo's key carries the generation's first index, which the trim shifts unless it is 0, so
-    /// only a history whose generation starts at its first entry reads the poisoned list back (a sabotage merging the
-    /// stale replay passed every seed of the resetting generator).
+    /// **A second reader extending one key between a replay and its merge** (B891 review 14): readers of one timeline overlap
+    /// (a trim never does: <see cref="Trim_AfterTheOutputIsHandedOut_IsRefused"/>), so the merge appends only past what the
+    /// list holds by then. The hook runs a shorter ask of the same key inside a longer one's window, so the longer merges
+    /// onto a list the shorter already began; every tick asked after equals a fresh replay under a new key. 100 histories.
     /// </summary>
     /// <param name="seed">The history's seed.</param>
     [Test]
-    public void PrunedFloor_ATrimBetweenReplayAndMerge_SeedsNothing([Range(0, 99)] int seed)
+    public void PrunedFloor_ASecondReaderBetweenReplayAndMerge_AnswersAsAFreshReplay([Range(0, 99)] int seed)
     {
-        Scenario scenario = Build(seed, resets: false);
+        Scenario scenario = Build(seed, resets: seed % 2 == 0);
         InterpolatedHistory history = scenario.History;
         int cutAt = scenario.Random.Next(40, Ticks - 20);
         double threshold = scenario.CutOf(cutAt);
         (object, int, int) key = (new object(), 0, 1);
-        bool trimmed = false;
+        int middle = (cutAt + Ticks) / 2;
 
         history.BeforeMemoMerge = () =>
         {
-            if (!trimmed)
-            {
-                trimmed = true;
-                history.DropReceivedBefore(cutAt - 30, 3);
-            }
+            history.BeforeMemoMerge = null;
+            history.PrunedFloor(key, threshold, cutAt, middle - 1, middle, scenario.CutOf, scenario.PrunesAt);
         };
 
-        history.PrunedFloor(key, threshold, cutAt, Ticks - 1, Ticks, scenario.CutOf, scenario.PrunesAt);
-        history.BeforeMemoMerge = null;
-        trimmed.ShouldBeTrue();
+        int? interrupted = history.PrunedFloor(key, threshold, cutAt, Ticks - 1, Ticks, scenario.CutOf, scenario.PrunesAt);
+
+        interrupted.ShouldBe(history.PrunedFloor(
+            (new object(), 0, 1), threshold, cutAt, Ticks - 1, Ticks, scenario.CutOf, scenario.PrunesAt));
 
         for (int tick = cutAt; tick <= Ticks; tick++)
         {
@@ -151,6 +146,25 @@ public sealed class PrunedFloorMemoTests
                 history.PrunedFloor((new object(), 0, 1), threshold, cutAt, tick - 1, tick, scenario.CutOf, scenario.PrunesAt),
                 $"seed {seed}, tick {tick}");
         }
+    }
+
+    /// <summary>
+    /// **A handed-out timeline refuses a trim** (B891 review 14): `Builder.Trim` begins `lease.Refuse("trim")`, and `Finish`
+    /// hands the lease out, so no trim reaches a history any reader holds. Through reflection, the builder being private.
+    /// </summary>
+    [Test]
+    public void Trim_AfterTheOutputIsHandedOut_IsRefused()
+    {
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic;
+        Type lease = typeof(DemoTimeline).GetNestedType("Builder", Hidden)!.GetNestedType("OutputLease", Hidden)!;
+        object handed = Activator.CreateInstance(lease, nonPublic: true)!;
+        object fresh = Activator.CreateInstance(lease, nonPublic: true)!;
+
+        lease.GetMethod("Refuse")!.Invoke(fresh, ["trim"]);
+        lease.GetMethod("HandOut")!.Invoke(handed, null);
+
+        Should.Throw<System.Reflection.TargetInvocationException>(() => lease.GetMethod("Refuse")!.Invoke(handed, ["trim"]))
+            .InnerException.ShouldBeOfType<InvalidOperationException>();
     }
 
     /// <summary>

@@ -1922,40 +1922,33 @@ public sealed class InterpolatedHistory
 
         BeforeMemoMerge?.Invoke();
 
-        bool trimmed;
-
+        // **No trim lands between the two locks** (B891 review 14, which deleted review 13's retry for one, D180): a trim
+        // never overlaps a read. `TrimBefore`'s one production caller is the checkpoint pass's `Builder.Trim`
+        // (`DemoTimeline.cs`, the checkpoint loop), on that pass's own builder, read by no other thread; windows resume from
+        // copies and never trim; and a handed-out timeline refuses a trim (`OutputLease.Refuse`, held by
+        // `Trim_AfterTheOutputIsHandedOut_IsRefused`). Readers of one timeline do overlap each other, hence the lock.
         lock (_memoLock)
         {
-            // **Only into the memo the replay started from** (B891 review 13, Sonnet F2): a trim between the two locks
-            // replaces `_memos` and shifts every index, so what was computed is the old indices' and must not seed the new
-            // memo — a fresh one read `known == 0` against an empty list and took all of it. Nor may it be answered: the
-            // call starts over on the trimmed lists, outside the lock.
-            trimmed = !ReferenceEquals(_memos, read);
-
-            if (!trimmed)
+            if (!read.Floors.TryGetValue(key, out List<int>? starts))
             {
-                if (!read.Floors.TryGetValue(key, out List<int>? starts))
-                {
-                    starts = [];
-                    read.Floors[key] = starts;
-                }
+                starts = [];
+                read.Floors[key] = starts;
+            }
 
-                // Append only what is past what the list holds now: equal values, whoever computed them first.
-                for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
-                {
-                    starts.Add(added[index]);
-                }
+            // Append only what is past what the list holds now: equal values, whoever computed them first.
+            for (int index = starts.Count - known; index >= 0 && index < added.Count; index++)
+            {
+                starts.Add(added[index]);
             }
         }
 
-        return trimmed
-            ? PrunedFloor(variable, threshold, cutAt, lastFrame, arrivedBy, cutOf, prunes)
-            : OldestLive(from, last, arrivedBy);
+        return OldestLive(from, last, arrivedBy);
     }
 
     /// <summary>
-    /// Run between work done outside the memo lock and its merge back — the floor's replay, the anchored copy's build — for a
-    /// test to land a trim or a second build there deterministically (B891 review 13); null in production.
+    /// **Test-only**: run between work done outside the memo lock and its merge back — the floor's replay and the anchored
+    /// copy's build, not `SettleFrame`'s scan — for a test to land a second reader's work there deterministically (B891
+    /// reviews 13-14); never set in production, where it is null.
     /// </summary>
     internal Action? BeforeMemoMerge { get; set; }
 
