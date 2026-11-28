@@ -1091,14 +1091,10 @@ public sealed partial class EntityState
     /// this packet's tick instead moved it by up to 127 ticks whenever the packet crossed a network base. A forgotten
     /// entity (a new object) holds no time.
     /// </remarks>
-    public void NoteTickEncodedTimes(int tick) => NoteTickEncodedTimes(tick, stampOffset: 0);
-
-    /// <summary>Converts this packet's tick-encoded times, and carries each onto the stamp axis.</summary>
-    /// <param name="tick">The server tick of the packet carrying the values (<c>net_Tick</c>).</param>
-    /// <param name="stampOffset">The recording's one demo-minus-server offset, its first snapshot's (<see cref="ClientClock"/>).</param>
     /// <remarks>
-    /// <see cref="NoteTickEncodedTimes(int)"/>'s decode, plus **the stamp: the time itself, on the server's axis, carried by
-    /// one offset for the whole recording** (B880 review 10). The engine stamps a history with the time
+    /// **The stamp is the time itself, on the server's axis, carried by one offset for the whole recording** (B880 review
+    /// 10), so the caller derives it — <see cref="SimulatedAtTick"/> plus <see cref="EntityStateTable.StampOffset"/> — rather
+    /// than this storing a second copy (B880 review 12). The engine stamps a history with the time
     /// (<c>GetLastChangeTime</c>, <c>c_baseentity.cpp:5964-5991</c>) and plays on the server's clock (each <c>net_Tick</c>
     /// sets the client tick, <c>CClockDriftMgr::SetServerTick</c>, engine.dll <c>0x180165fa0</c>), so two entries are their
     /// times' difference apart whatever packets carried them. Review 9 placed each at its WRITE packet's offset and review 8
@@ -1107,7 +1103,7 @@ public sealed partial class EntityState
     /// written one tick of drift apart shared a stamp (Fable L9). The frame's own position on the server clock is the
     /// track's (<see cref="ClientClock.LagAt"/>).
     /// </remarks>
-    public void NoteTickEncodedTimes(int tick, int stampOffset)
+    public void NoteTickEncodedTimes(int tick)
     {
         SimulationTimeWritten = _simulationTimeWritten;
         AnimationTimeWritten = _animTimeWritten;
@@ -1115,7 +1111,6 @@ public sealed partial class EntityState
         if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey), tick) is { } simulated)
         {
             SimulatedAtTick = simulated;
-            SimulationStampTick = simulated + stampOffset;
         }
 
         // Every update's server tick, written or not, as `gpGlobals->tickcount` is every packet's: the base a written time
@@ -1125,7 +1120,6 @@ public sealed partial class EntityState
         if (_animTimeWritten && TickFromOffset(Integer(AnimTimeKey), tick) is { } animated)
         {
             AnimatedAtTick = animated;
-            AnimationStampTick = animated + stampOffset;
         }
 
         _simulationTimeWritten = _animTimeWritten = false;
@@ -1138,17 +1132,6 @@ public sealed partial class EntityState
 
     /// <summary>Whether the update just applied wrote <c>m_flAnimTime</c>.</summary>
     public bool AnimationTimeWritten { get; private set; }
-
-    /// <summary><see cref="SimulatedAtTick"/> on the stamp axis — the server's, carried by the recording's one offset — or null.</summary>
-    /// <remarks>Null exactly when <see cref="SimulatedAtTick"/> is: a new object's <c>m_flSimulationTime</c> is the
-    /// zeroed 0 (<c>c_baseentity.cpp:3835-3842</c>), for which <c>GetLastChangeTime</c> answers <c>curtime</c>
-    /// (<c>:5980-5983</c>) — the caller's packet tick.</remarks>
-    public int? SimulationStampTick { get; private set; }
-
-    /// <summary><see cref="AnimatedAtTick"/> on the stamp axis, or null.</summary>
-    /// <remarks>Null exactly when <see cref="AnimatedAtTick"/> is: the zeroed 0, which <c>GetLastChangeTime</c> returns as
-    /// it is (<c>:5974-5977</c>, no fallback) — and an unchanged 0 never latches (<c>:2570</c>).</remarks>
-    public int? AnimationStampTick { get; private set; }
 
     /// <summary>The flat key the simulation time arrives under.</summary>
     private const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
@@ -1207,7 +1190,7 @@ public sealed partial class EntityState
     /// <summary>The server tick of the newest data update, which a decoded time's distance is measured from.</summary>
     /// <remarks>
     /// **Every update's, not only one that wrote a time** (B880 review 8). Since review 9 nothing places a kept time on
-    /// the playback clock against it — the stamps (<see cref="SimulationStampTick"/>) are placed at the write — so it
+    /// the playback clock against it — the stamps (the time plus the recording's one offset) are placed at the write — so it
     /// serves the decode and the B273 lag of a time written by this update
     /// (<see cref="SimulationTimeWritten"/>).
     ///
@@ -3264,7 +3247,6 @@ public sealed partial class EntityState
         _properties.Clear();
         _econ[0] = _econ[1] = null;
         SimulatedAtTick = AnimatedAtTick = null;
-        SimulationStampTick = AnimationStampTick = null;
     }
 
     /// <summary>When a key was last written, as a monotonic counter.</summary>

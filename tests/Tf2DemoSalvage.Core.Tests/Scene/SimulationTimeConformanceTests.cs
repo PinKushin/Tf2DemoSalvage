@@ -283,56 +283,51 @@ public sealed class SimulationTimeConformanceTests
 
             table.TryGet(7, out EntityState? state).ShouldBeTrue();
             state.SimulatedAtTick.ShouldBe(expected, $"serial {serial}, full packet {full}");
-            state.SimulationStampTick.ShouldBe(expected, $"serial {serial}, full packet {full}: the stamp goes with the time");
         }
     }
 
-    /// <summary><see cref="EntityState.Forget"/> clears both times and both stamps (B880 review 9, Fable M1).</summary>
+    /// <summary><see cref="EntityState.Forget"/> clears both times (B880 review 9, Fable M1).</summary>
     [Test]
-    public void Forget_AnEntityHoldingBothTimes_ClearsTimesAndStamps()
+    public void Forget_AnEntityHoldingBothTimes_ClearsBothTimes()
     {
         EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
         int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
 
         state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
         state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1230 - tickbase) & 0xff));
-        state.NoteTickEncodedTimes(1234, stampOffset: -1200);
+        state.NoteTickEncodedTimes(1234);
 
         state.SimulatedAtTick.ShouldBe(1234, "the control: held before the forget");
-        state.AnimationStampTick.ShouldBe(30, "the control: stamped before the forget");
+        state.AnimatedAtTick.ShouldBe(1230, "the control: held before the forget");
 
         state.Forget();
 
         state.SimulatedAtTick.ShouldBeNull();
         state.AnimatedAtTick.ShouldBeNull();
-        state.SimulationStampTick.ShouldBeNull();
-        state.AnimationStampTick.ShouldBeNull();
     }
 
     /// <summary>
-    /// **Every stamp is its time at the recording's ONE offset** (B880 review 10). The engine stamps a history with the
-    /// server-axis time (<c>GetLastChangeTime</c>, <c>c_baseentity.cpp:5964-5991</c>) and plays on the server's clock
-    /// (<c>CClockDriftMgr::SetServerTick</c>), so two entries are their times' difference apart whatever packets carried
-    /// them. Review 9 placed a stamp at its write packet's offset: 1230 written at (server 1234, demo 34) and 1231 written
-    /// at (1236, 35), a tick of drift apart, both landed on 30 and the second flushed the first (Fable L9).
+    /// **A kept time stands while later packets pass, and a new one is its own tick** (B880 review 10): 1230 written at
+    /// server 1234 stands through an update at 1240 that wrote none, and 1231 written at 1236 is one tick after it. The
+    /// stamp is the time plus the recording's one offset, derived by the caller (review 12), so two entries are their times'
+    /// difference apart whatever packets carried them — review 9's write-offset stamps put these two on one tick (Fable L9).
     /// </summary>
     [Test]
-    public void NoteTickEncodedTimes_UnderADriftingDemoClock_StampsEveryTimeAtOneOffset()
+    public void NoteTickEncodedTimes_UnderADriftingDemoClock_KeepsEachTimeOnTheServersAxis()
     {
         EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
 
         state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1230 - EntityState.NetworkBase(1234, 7)) & 0xff));
-        state.NoteTickEncodedTimes(1234, stampOffset: -1200);
-        state.SimulationStampTick.ShouldBe(30);
+        state.NoteTickEncodedTimes(1234);
+        state.SimulatedAtTick.ShouldBe(1230);
 
-        state.NoteTickEncodedTimes(1240, stampOffset: -1200);
-        state.SimulationStampTick.ShouldBe(30, "unwritten: the time and its stamp stand");
+        state.NoteTickEncodedTimes(1240);
+        state.SimulatedAtTick.ShouldBe(1230, "unwritten: the time stands");
         state.SimulationTimeWritten.ShouldBeFalse();
 
         state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1231 - EntityState.NetworkBase(1236, 7)) & 0xff));
-        state.NoteTickEncodedTimes(1236, stampOffset: -1200);
+        state.NoteTickEncodedTimes(1236);
         state.SimulatedAtTick.ShouldBe(1231);
-        state.SimulationStampTick.ShouldBe(31, "one tick after 1230 on the server's axis — review 9's write-offset gave 35 - 5 = 30");
     }
 
     /// <summary>
@@ -346,22 +341,20 @@ public sealed class SimulationTimeConformanceTests
         int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
 
         state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
-        state.NoteTickEncodedTimes(1234, stampOffset: -1200);
+        state.NoteTickEncodedTimes(1234);
 
         state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1236 - tickbase) & 0xff));
-        state.NoteTickEncodedTimes(1237, stampOffset: -1200);
+        state.NoteTickEncodedTimes(1237);
 
         state.SimulatedAtTick.ShouldBe(1234);
-        state.SimulationStampTick.ShouldBe(34);
         state.SimulationTimeWritten.ShouldBeFalse();
         state.AnimatedAtTick.ShouldBe(1236);
-        state.AnimationStampTick.ShouldBe(36);
         state.AnimationTimeWritten.ShouldBeTrue();
 
-        state.NoteTickEncodedTimes(1239, stampOffset: -1200);
+        state.NoteTickEncodedTimes(1239);
 
-        state.SimulationStampTick.ShouldBe(34);
-        state.AnimationStampTick.ShouldBe(36);
+        state.SimulatedAtTick.ShouldBe(1234);
+        state.AnimatedAtTick.ShouldBe(1236);
         state.AnimationTimeWritten.ShouldBeFalse();
         state.SimulationBaseTick.ShouldBe(1239, "every update's server tick, written or not");
     }

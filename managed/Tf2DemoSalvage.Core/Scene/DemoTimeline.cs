@@ -7798,7 +7798,11 @@ public sealed class DemoTimeline
 
         // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
         // client's (`ClientClock`), carried by the recording's one offset.
-        int curtime = entities.StampOffset is { } stampOffset ? entities.PacketTick + stampOffset : tick;
+        int curtime = entities.StampOffset is { } offset ? entities.PacketTick + offset : tick;
+
+        // A decoded time's stamp is the time on the same axis (B880 review 12, item 12: derived, not stored); before any
+        // `net_Tick` the offset is 0 and `curtime` the demo tick, so `curtime − stampOffset` is not `PacketTick` there.
+        int stampOffset = entities.StampOffset ?? 0;
 
         track.Add(
             tick,
@@ -8002,7 +8006,7 @@ public sealed class DemoTimeline
             // `m_flSimulationTime` (`c_baseentity.cpp:5964-5987`), a SERVER time, carried by the recording's one offset
             // (`ClientClock`). Null — a new object's zeroed time — is `curtime` (`:5983`): this packet's server tick on the
             // same axis, which the track's clock lag makes the frame's.
-            appliedAt: state.SimulationStampTick ?? curtime,
+            appliedAt: (state.SimulatedAtTick + stampOffset) ?? curtime,
 
             // **The engine's other latch clock** (B274). `GetLastChangeTime` returns
             // `GetAnimTime()` for the cycle and the pose parameters where it returns
@@ -8021,14 +8025,14 @@ public sealed class DemoTimeline
             // A server-animated entity's is the networked time's stamp. **A null anim time is the zeroed 0 and is never
             // stamped** (B880 review 10, Fable L8): it equals the new object's zeroed `m_flOldAnimTime`, so the track takes
             // no animation latch for it (`:2570`) and the value below is not read — `curtime` only fills the argument.
-            animationAppliedAt: track.ClientSideAnimated ? curtime : state.AnimationStampTick ?? curtime,
+            animationAppliedAt: track.ClientSideAnimated ? curtime : (state.AnimatedAtTick + stampOffset) ?? curtime,
 
             // **The latch compares the TIME, not its stamp** (B880 review 9): `m_flSimulationTime != m_flOldSimulationTime`
             // (`c_baseentity.cpp:2573`), null standing for the zeroed 0. A client-side-animated entity's anim time is
             // `curtime` as `FrameAdvance` wrote it — the SERVER tick here, the axis a networked anim time is on, so a track
             // whose `m_bClientSideAnimation` flips compares like with like (B880 review 10, Sonnet).
             simulationTime: state.SimulatedAtTick,
-            animationTime: track.ClientSideAnimated ? curtime - (entities.StampOffset ?? 0) : state.AnimatedAtTick,
+            animationTime: track.ClientSideAnimated ? curtime - stampOffset : state.AnimatedAtTick,
 
             // What a reset in this update seeds with, and the birth stamp: the packet's server tick (B880 review 11, item 9).
             curtime: curtime);
