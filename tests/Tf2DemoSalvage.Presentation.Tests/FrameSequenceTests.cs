@@ -68,6 +68,11 @@ public sealed class FrameSequenceTests
         /// <summary>The tick and camera of the pose the draw was handed.</summary>
         public (int Tick, int Camera) Drawn { get; private set; } = (-1, -1);
 
+        public void HostFrame(bool open)
+        {
+            // No moment is shown: no frame identity to keep.
+        }
+
         public void TakeShot() => _state = (soughtTick, soughtCamera);
 
         public void Simulate()
@@ -230,6 +235,11 @@ public sealed class FrameSequenceTests
 
         /// <summary>The thread the last draw ran on.</summary>
         public int DrewOn { get; private set; } = -1;
+
+        public void HostFrame(bool open)
+        {
+            // No moment is shown: no frame identity to keep.
+        }
 
         public void TakeShot() => Note("TakeShot");
 

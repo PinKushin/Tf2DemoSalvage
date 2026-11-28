@@ -141,9 +141,9 @@ public sealed class HudEventFeed
     public static IReadOnlyList<HudGameEvent> Resolve(
         DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, Func<int, int> localVisionFlags)
     {
-        ArgumentNullException.ThrowIfNull(localVisionFlags);
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(localVisionFlags);
 
         List<HudGameEvent> resolved = [];
         int local = timeline.RecorderEntityIndex ?? 0;

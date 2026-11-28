@@ -215,15 +215,6 @@ public sealed class VisionFrameTests
         (history.At(12d, double.NegativeInfinity).Vision, history.HeardInSkip(eventTick).Vision).ShouldBe((VisionModels.PyroFlag, expected));
     }
 
-    /// <summary>The jump half of <see cref="HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop"/>, alone.</summary>
-    [Test]
-    public void At_AJumpWithAGrid_ReadsOnFromTheLoopBefore()
-    {
-        LocalVisionHistory history = WithLoopsEndingAt10And11();
-
-        (history.SkipReadBefore(12d), history.At(12d, double.NegativeInfinity).Vision).ShouldBe((11d, VisionModels.PyroFlag));
-    }
-
     private static LocalVisionHistory WithLoopsEndingAt10And11()
     {
         LocalVisionHistory history = new();

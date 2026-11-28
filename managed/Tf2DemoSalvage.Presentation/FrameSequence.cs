@@ -78,11 +78,8 @@ public interface IFrameSteps
 
     /// <summary>Opens or closes the host frame every other step runs in (B873 review 10, items 1-2).</summary>
     /// <param name="open">True before the first step, false after the last.</param>
-    /// <remarks>Valve: `_Host_RunFrame`, which renders once after all its read loops. Nothing to do where no moment is shown.</remarks>
-    public void HostFrame(bool open)
-    {
-        // A step set with no moment presenter has no frame identity to keep.
-    }
+    /// <remarks>Valve: `_Host_RunFrame`, which renders once after all its read loops.</remarks>
+    public void HostFrame(bool open);
 }
 
 /// <summary>Runs one frame's stages in the engine's order, and times each of them.</summary>
