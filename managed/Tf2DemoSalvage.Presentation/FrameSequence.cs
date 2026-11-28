@@ -75,6 +75,14 @@ public interface IFrameSteps
     /// <summary>Draw the frame.</summary>
     /// <param name="overlay">What <see cref="BuildOverlay"/> returned.</param>
     public void Draw(FrameOverlay overlay);
+
+    /// <summary>Opens or closes the host frame every other step runs in (B873 review 10, items 1-2).</summary>
+    /// <param name="open">True before the first step, false after the last.</param>
+    /// <remarks>Valve: `_Host_RunFrame`, which renders once after all its read loops. Nothing to do where no moment is shown.</remarks>
+    public void HostFrame(bool open)
+    {
+        // A step set with no moment presenter has no frame identity to keep.
+    }
 }
 
 /// <summary>Runs one frame's stages in the engine's order, and times each of them.</summary>
@@ -121,6 +129,20 @@ public static class FrameSequence
 
         long start = Stopwatch.GetTimestamp();
 
+        steps.HostFrame(open: true);
+
+        try
+        {
+            return RunSteps(steps, start);
+        }
+        finally
+        {
+            steps.HostFrame(open: false);
+        }
+    }
+
+    private static FramePhases RunSteps(IFrameSteps steps, long start)
+    {
         // **The shot stage FIRST, because it can seek** (B431). It applies the opening state, and
         // run after the camera and the projection it left this frame drawing a pose made before
         // the seek — three cobwebs at the wrong camera on z1800 at tick 20000. The engine takes new

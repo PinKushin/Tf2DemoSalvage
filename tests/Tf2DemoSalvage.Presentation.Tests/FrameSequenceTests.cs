@@ -28,8 +28,11 @@ public sealed class FrameSequenceTests
 
         FrameSequence.Run(steps);
 
+        // Every stage inside one host frame (B873 review 10, items 1-2): a reprojection in `ProjectWorld` is the frame its
+        // skip landed in.
         steps.Ran.ShouldBe(
         [
+            "HostFrame open",
             "TakeShot",
             "Simulate",
             "PlaceCamera",
@@ -37,6 +40,7 @@ public sealed class FrameSequenceTests
             "ProjectWorld",
             "BuildOverlay",
             "Draw",
+            "HostFrame close",
         ]);
     }
 
@@ -326,6 +330,8 @@ public sealed class FrameSequenceTests
         public void ProjectWorld() => Mark("ProjectWorld");
 
         public void TakeShot() => Mark("TakeShot");
+
+        public void HostFrame(bool open) => Ran.Add(open ? "HostFrame open" : "HostFrame close");
 
         public FrameOverlay BuildOverlay()
         {

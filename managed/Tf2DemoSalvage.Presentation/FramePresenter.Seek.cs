@@ -75,6 +75,10 @@ public sealed partial class FramePresenter
     /// tick being posed, not the transport's, as a skip's frames do.</remarks>
     public bool Skipping => _skipWalk is not null || _rebuild is not null;
 
+    /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    public void HostFrame(bool open) => _moments.HostFrame(open);
+
     /// <summary>The skip under way, or null.</summary>
     private SkipWalk? _skipWalk;
 
@@ -283,7 +287,7 @@ public sealed partial class FramePresenter
         }
 
         _skipWalk = null;
-        _moments.Skipping = false;
+        _moments.ShowsSkipFrames = false;
         _decals.AbandonReplay();
         _sound.DropSkip();
         ReleaseSkip();
@@ -342,8 +346,17 @@ public sealed partial class FramePresenter
 
         _skipWalk = null;
         ReleaseSkip();
-        ShowOnly(walk.Tick);
-        _moments.Skipping = false;
+
+        // The landing reads on from the last batch; a reprojection later in this host frame keeps its read tick through
+        // `MomentPresenter.HostFrame`, not through this flag (B873 review 10, item 1). Reset whatever the show throws (Sonnet).
+        try
+        {
+            ShowOnly(walk.Tick);
+        }
+        finally
+        {
+            _moments.ShowsSkipFrames = false;
+        }
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _renderLog.LogInformation(
@@ -529,7 +542,7 @@ public sealed partial class FramePresenter
         HoldSkip();
 
         // Its frames, and the one it lands on, read on from the last however the transport stands (B873 review 9, item 1).
-        _moments.Skipping = true;
+        _moments.ShowsSkipFrames = true;
         BeginDecalWalk(_skipWalk);
 
         if (!SkipsAcrossFrames)

@@ -141,9 +141,23 @@ public sealed class FramePresenterHudTests
             },
             ++_jumps);
 
-        /// <summary>One host frame of a skip under way, <paramref name="seconds"/> long.</summary>
-        public void Step(float seconds) =>
-            Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true, 2048, 50));
+        /// <summary>One host frame of a skip under way, <paramref name="seconds"/> long, paused.</summary>
+        /// <param name="seconds">The frame's real length.</param>
+        /// <param name="later">What else the frame does after the skip's step: a reprojection, say.</param>
+        public void Step(float seconds, Action? later = null)
+        {
+            Frames.HostFrame(open: true);
+
+            try
+            {
+                Frames.StepSkip(new ViewFrame(_timeline, null, null, 0, 0d, false, false, null, 1280, 720, seconds, 0d, true, true, true, 2048, 50));
+                later?.Invoke();
+            }
+            finally
+            {
+                Frames.HostFrame(open: false);
+            }
+        }
 
         private int _jumps;
 
@@ -582,6 +596,63 @@ public sealed class FramePresenterHudTests
         window.Step(seconds);
 
         heard.Distinct().ShouldBe([("object_destroyed", expected)]);
+    }
+
+    /// <summary>
+    /// **A host frame that reads two batches draws with the read tick it started from** (B873 review 10, item 2, Fable;
+    /// `cdll_client_int.cpp:2194` is the only `ProcessOnDataChangedEvents`, after every read loop of the frame). Frame 1 reads
+    /// one batch (through <c>b1</c>); frame 2 reads two, and its drawn computation is <c>At(b3, b1)</c>, never
+    /// <c>At(b3, b2)</c>. Red with each batch's show advancing the read tick.
+    /// </summary>
+    [Test]
+    public void StepSkip_TwoBatchesInOneHostFrame_DrawsWithTheReadTickTheFrameStartedFrom()
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.SkipsAcrossFrames = true;
+
+        window.Overlay(timeline.FirstTick);
+        window.Seek(timeline.FirstTick + 400, showsMoments: true);
+        window.Step(0.016f);
+        int readsBefore = source.VisionReads.Count;
+        window.Step(0.031f);
+
+        source.VisionReads.Skip(readsBefore).Distinct().ShouldBe([(double)firstThrough]);
+    }
+
+    /// <summary>
+    /// **A reprojection in the host frame a paused seek landed on is the landing's frame** (B873 review 10, item 1, Fable):
+    /// `Land` shows the target reading on from the last batch, and the camera's `ReprojectScene` shows it again in the same
+    /// frame, paused. The engine ran one `OnRenderStart` for that frame, so the drawn flags stay the receiving computation
+    /// (the last batch registered a provider: Pyro before it, 0 after) and the held ones stay the frame before's. Red with
+    /// the reprojection reading its own tick: (0, Pyro).
+    /// </summary>
+    [Test]
+    public void StepSkip_APausedLandingReprojected_KeepsTheLandingFramesReadAndHeldFlags()
+    {
+        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        Window window = new(timeline);
+        int firstThrough = DemoSkip.Frames(timeline.FirstTick, 500)[0];
+        int target = timeline.FirstTick + 400;
+
+        // The receiving computation of anything past the first batch is Pyro; the computation after it, 0.
+        window.Moments.Source = new MomentPresenterTests.StubSource
+        {
+            Recorder = null,
+            VisionAtRead = (read, tick) => read < tick && tick > firstThrough ? VisionModels.PyroFlag : 0,
+        };
+        window.Frames.SkipsAcrossFrames = true;
+        MomentView paused = Playing(target) with { Playing = false };
+
+        window.Overlay(timeline.FirstTick);
+        window.Seek(target, showsMoments: true);
+        window.Step(0.016f);
+        window.Step(1f, later: () => window.Moments.Show(target, paused));
+
+        (window.Frames.Skipping, window.Moments.VisionDrawn?.Vision, window.Moments.VisionHeld?.Vision).ShouldBe((false, VisionModels.PyroFlag, 0));
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);

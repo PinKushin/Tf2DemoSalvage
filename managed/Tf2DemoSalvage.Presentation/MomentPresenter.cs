@@ -214,6 +214,8 @@ public sealed class MomentPresenter
             VisionDrawn = null;
             VisionHeld = null;
             _visionAt = null;
+            _hostFrameRead = null;
+            _hostFrameDrawn = false;
         }
     }
 
@@ -258,7 +260,37 @@ public sealed class MomentPresenter
     public bool PlayersOnly { get; set; }
 
     /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
-    public bool Skipping { get; set; }
+    /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>
+    public bool ShowsSkipFrames { get; set; }
+
+    /// <summary>
+    /// Opens or closes one host frame (`_Host_RunFrame`): every show between the two is that frame's — its skip batches, its
+    /// landing, a reprojection after the camera moved — with one <c>FRAME_START</c> and one `OnRenderStart` (B873 review 10,
+    /// items 1-2).
+    /// </summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    /// <remarks>
+    /// **The engine renders once per host frame, after all its read loops** (`cdll_client_int.cpp:2151` runs at
+    /// FRAME_RENDER_START, `:2194` is the only `ProcessOnDataChangedEvents`): a frame that read two batches draws the second's
+    /// tick with the read tick it started from, and a reprojection in the frame a paused seek landed on is the landing's
+    /// frame, not a paused frame of its own. A show outside a host frame — a test, a scrub on the window thread — keeps the
+    /// rule by ticks (<see cref="DrawnVision"/>).
+    /// </remarks>
+    public void HostFrame(bool open)
+    {
+        _inHostFrame = open;
+        _hostFrameRead = null;
+        _hostFrameDrawn = false;
+    }
+
+    /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
+    private bool _inHostFrame;
+
+    /// <summary>The read tick of this host frame's first show; null before it.</summary>
+    private double? _hostFrameRead;
+
+    /// <summary>Whether this host frame has computed its flags once.</summary>
+    private bool _hostFrameDrawn;
 
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
@@ -305,7 +337,13 @@ public sealed class MomentPresenter
         // negative infinity hands that to the source (review 2, Sonnet).
         // A skip's frames are not paused whatever the transport says (`CDemoPlayer::IsPlaybackPaused` answers false while
         // skipping, engine.dll FUN_1800729f0): each reads its batch on from the frame before (B873 review 9, item 1).
-        if (!view.Playing && !Skipping)
+        // Every later show of one host frame keeps its first show's read tick (B873 review 10, items 1-2; `HostFrame`).
+        if (_hostFrameRead is { } hostRead)
+        {
+            _frameRead = hostRead;
+            _framedAt = tick;
+        }
+        else if (!view.Playing && !ShowsSkipFrames)
         {
             _frameRead = tick;
             _framedAt = tick;
@@ -314,6 +352,11 @@ public sealed class MomentPresenter
         {
             _frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
             _framedAt = tick;
+        }
+
+        if (_inHostFrame && !PlayersOnly)
+        {
+            _hostFrameRead = _frameRead;
         }
 
         source.FrameStart(_frameRead, tick);
@@ -442,12 +485,15 @@ public sealed class MomentPresenter
         // Only a NEW frame moves the held flags on (B873 review 9, item 1): a second build of the same frame — a reprojection
         // after the camera moved, a skip's batch redrawn at its own tick, a landing on the last batch's tick — is the same
         // `OnRenderStart`, so the events of its packets still find the frame before's (`cdll_client_int.cpp:2151`). A frame
-        // is new when the tick it had read through or the tick it draws moved.
-        if (_visionAt != (_frameRead, tick))
+        // is new when the tick it had read through or the tick it draws moved. Inside a host frame, only its first
+        // computation is a new frame (review 10, items 1-2): its later batches and a reprojection are the same frame.
+        if (_inHostFrame ? !_hostFrameDrawn : _visionAt != (_frameRead, tick))
         {
             VisionHeld = VisionDrawn;
-            _visionAt = (_frameRead, tick);
         }
+
+        _visionAt = (_frameRead, tick);
+        _hostFrameDrawn = _inHostFrame;
 
         VisionDrawn = source.VisionFrameAt(_frameRead, tick);
 

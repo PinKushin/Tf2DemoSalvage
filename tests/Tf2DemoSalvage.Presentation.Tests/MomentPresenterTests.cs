@@ -329,7 +329,7 @@ public sealed class MomentPresenterTests
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
         StubSource source = new() { Recorder = null, VisionFlags = 0 };
         presenter.Source = source;
-        presenter.Skipping = skipping;
+        presenter.ShowsSkipFrames = skipping;
         MomentView paused = View() with { Playing = false };
 
         presenter.Show(tick: 10, paused);
@@ -804,6 +804,9 @@ public sealed class MomentPresenterTests
         /// <summary>The flags by drawn tick, over <see cref="VisionFlags"/> when set.</summary>
         public System.Func<double, int?>? VisionAt { get; init; }
 
+        /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
+        public System.Func<double, double, int?>? VisionAtRead { get; init; }
+
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 
@@ -811,7 +814,9 @@ public sealed class MomentPresenterTests
         {
             VisionReads.Add(frameRead);
 
-            return (VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags ? new VisionFrame(flags, flags, new ConVarPlayback()) : null;
+            return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags
+                ? new VisionFrame(flags, flags, new ConVarPlayback())
+                : null;
         }
 
         /// <summary>The one entity the source calls dormant, at tick 12 only (B69).</summary>

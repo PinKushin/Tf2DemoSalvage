@@ -952,6 +952,9 @@ public sealed partial class ViewerSession
     /// </remarks>
     public void TakeShot() => TakeAutomaticShot();
 
+    /// <inheritdoc/>
+    public void HostFrame(bool open) => _presenter.HostFrame(open);
+
     /// <summary>Draw the frame.</summary>
     /// <param name="overlay">The VGUI built for this frame.</param>
     public void Draw(FrameOverlay overlay)

@@ -179,6 +179,10 @@ public sealed partial class ViewerPresenter
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
     public bool StepSkip() => _effects.Skipping && _effects.StepSkip(ViewFrameNow);
 
+    /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    public void HostFrame(bool open) => _effects.HostFrame(open);
+
     /// <summary>Forgets a skip under way: the demo or the map it was on is going.</summary>
     public void DropSkip() => _effects.DropSkip();
 
