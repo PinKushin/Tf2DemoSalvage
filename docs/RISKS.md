@@ -48803,6 +48803,50 @@ not committed.
 
 **Still open (D261)**: items 7, 12, 15 (a later session, per the brief).
 
+**Review 12, continued (12e, 2026-11-28, `fix/b873-r12e` from `4dfc47046`; `fix/b873-r12d` was checked out in another
+worktree).** Done, each sabotaged (exact inverse edit, the right test red, restored):
+
+1. **Item 7, a rewind renders once, at its landing, as a jump** (`049a2a34e`; `SkipToTick` `0x180074e10` reloads and
+   skips from the file's first command, so the landing is the last read loop on the file-start grid, `At(target, −∞)`).
+   The pre-roll is this viewer's own posing (D246) and draws nothing, so it computes no vision flags
+   (`MomentPresenter.PreRolls`); `LandRebuild` calls `MomentPresenter.Jump` before the landing's show, so `VisionRenders`
+   reloads once — its plaque over the pre-rewind state, not over the pre-roll's — and replays 99-command loops.
+   `ShowMoment_APausedRewind_RendersOnceAtItsLandingAsAJump` (was `…_ReadsItsPreRollAndLandingOnFromTheLast`, which
+   asserted the divergence): one vision ask, negative infinity. Dropping `PreRolls = true` or the `Jump()` call each
+   reddens exactly it.
+2. **Item 15, sparse fixtures** (`a32255ad7`; no divergence found). `DemoSkipTests`: a packet every fourth tick
+   (SourceTV density) and two commands a tick (the 99th/100th boundary splits tick 50). `DemoSkip.Frames`,
+   `SkipReadBefore`, `HeardInSkip` (the grid) and the playback's replay of a jump agree on both: frames at the ticks of
+   commands 99/198/297/396; a holiday on at command 150 and off at 260 is heard per loop as 0, 0, Halloween, 0, 0 and
+   rendered at the loop ends as 0, Halloween, 0, 0. `Frames` stepping by `ReadsThrough(loop end)` instead of 99 commands
+   reddens exactly the two-a-tick case with every other Presentation test green — the gap the packet-every-tick
+   fixtures left; `LoopEndAfter` off by one reddens both.
+3. **Item 12, the instrument at production cadence, and the defect its control caught** (`6bf5ad974`).
+   `hud-model-loads` shows one frame a tick by default, each in its own host frame, through `ResolveFrame`; its control
+   (`tf_spectate_pyrovision 1`, SourceTV) now fails on ANY event after a first open's first loop without Pyro, on any
+   event inside that loop that is not 0, and on an empty run. **First run, red**: 439 events after the first loop, all 0.
+   *Measured* cause: z1800's signon commands are stamped 70718, past its last packet (57549); `NoteRead` never lets a
+   later command sit below the one before, so all 14,386 packets were noted at 70718 and no drawn frame read past the
+   signon — where the local spectator is sent. z1800 drew 0 under the cvar on all 57,544 frames. **12d's measurement
+   above was the same bug**: cp_granary's live SourceTV signon is stamped 13923, so "sends its own spectator only at tick
+   13923" was the signon's stamp read as a packet's. Fix: a signon's read is stamped as the ConVar history stamps one
+   (B843) — before every packet, or just after the last for a late signon; the frame-end checks use the same tick
+   (`StartPlayback` reads the signon section before playback's first tick). Tests: Core
+   `ReadsThrough_ASignonStampedPastTheLastPacket_IsReadBeforeTheFirstFrame` (synthetic); Corpus
+   `Show_ARealSpectatorRecordingUnderSpectatePyrovision_DrawsTheRendersFlags` now draws granary's FIRST two frames.
+   Reverting to `NoteRead(command.Tick)` reddens exactly those two (the corpus one in its cvar-on case).
+   *Measured* after the fix (gcor, under the lock, Release): **z1800** — 57,544 HUD frames at one a tick; 439 events, all
+   0 with the cvar off; control 439, all Pyro; **z1800 has no HUD event in its first loop** (its first 99 commands), so the
+   first-loop half of the control is empty there; the control's first Pyro frame is tick 6, the demo's first. Every one of
+   z1800's 57,544 frames and granary STV's 17,656 draws Pyro under the cvar. `hud z1800.dem 30000` (built with the install's
+   facts now): 3 events replayed, all 0 (cvar off), 3 death notices.
+
+**Item list closed**: review 12's items 1-15 are all done on this branch line (`fix/b873-r12` through `fix/b873-r12e`).
+
+*Measured* at `6bf5ad974`: Core 3735 (3695 passed, 40 skipped; +1), Scene 5477, Presentation 2379 (+2), Content 2155 (29
+skipped), Rendering 1813 (58 skipped), gcor Corpus 252 (157 run, 95 skipped); solution build 0 warnings. The corpus run's
+`docs/WIRE-COVERAGE.md` rewrite is not committed.
+
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
 Found writing B870, *read*. `DemoTimeline.Checkpoints.Walk` starts its builder with `classes` and `models` both null

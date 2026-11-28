@@ -99,3 +99,11 @@ counter, so a playing frame or forward landing counts from its `lastRead`, only 
 (`SkipReadBefore(tick, from)`). A host frame reads up to ⌊0.1 / interval⌋ + 1 loops (`Host_FilterTime` cap plus the
 remainder), so a frame start lives until the NEXT start is more than `HostFrameCommands` (693 at 0.015 s) back. A reload's
 first loop hears the AFTER record of the tick it left (the plaque renders after that frame's `:2194`); a first open's 0.
+
+**Review 12e (2026-11-28):** a SIGNON command's tick is the writer's stamp, not a time — z1800's is 70718 (last packet
+57549), granary STV's 13923 (last 17659). Noted at that tick, the read grid clamped every packet to it and no frame read
+past the signon, where SourceTV's own spectator is sent: 0 under `tf_spectate_pyrovision` on every frame, and a
+"spectator only at the last packet" measurement that was the bug. Stamp a signon before every packet (as the ConVar
+history does, B843). A rewind at once renders vision ONCE, at its landing, as a jump (`At(target, −∞)`); its pre-roll
+computes nothing. **How to apply:** a flag count of 0 on SourceTV with the cvar on is the instrument or the grid, never
+the recording — ask `ReadsThrough` of a mid-demo tick before believing it.
