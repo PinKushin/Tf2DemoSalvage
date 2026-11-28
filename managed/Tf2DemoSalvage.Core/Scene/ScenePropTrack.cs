@@ -3252,7 +3252,7 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>The target of the frame at a whole tick, which started knowing the schedule through the tick before.</summary>
-    private static double FrameTarget(int frame, InterpolationSchedule schedule) =>
+    internal static double FrameTarget(int frame, InterpolationSchedule schedule) =>
         frame - schedule.AsOf(frame - 1).TicksAt(frame);
 
     /// <summary>The pose to draw at a moment, interpolated between keyframes.</summary>

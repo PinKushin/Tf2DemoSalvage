@@ -179,6 +179,7 @@ public sealed class PrunedFloorMemoTests
         float[] seed = [0.5f];
         HistoryAnchor anchor = history.AnchorAt(80, seed) ?? throw new InvalidOperationException("nothing arrived by 80");
         InterpolatedHistory? inner = null;
+        long built = InterpolatedHistory.CopiesBuilt;
 
         history.BeforeMemoMerge = () =>
         {
@@ -191,6 +192,7 @@ public sealed class PrunedFloorMemoTests
         inner.ShouldNotBeNull();
         outer.ShouldBeSameAs(inner);
         history.AnchoredCopy(anchor, 120).ShouldBeSameAs(inner);
+        (InterpolatedHistory.CopiesBuilt - built).ShouldBe(1L, "the copy kept, not the one dropped (review 14)");
     }
 
     /// <summary>

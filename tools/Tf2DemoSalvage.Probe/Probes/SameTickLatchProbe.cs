@@ -139,6 +139,9 @@ public sealed class SameTickLatchProbe : IProbe
         private long _equal;
         private long _late;
         private long _latePruning;
+        private long _walked;
+        private long _toWalk;
+        private long _regressing;
         private readonly HashSet<(InterpolatedHistory, int)> _lateTicks = [];
 
         public void Count(
@@ -147,7 +150,17 @@ public sealed class SameTickLatchProbe : IProbe
         {
             _entries += history.Count;
             _storedResets += history.ResetCount;
-            bool[] pruned = Pruned(history, schedule, variables);
+            bool[] pruned = Pruned(history, schedule, variables, out long walked);
+            _walked += walked;
+            _toWalk += (long)history.Count * variables.Length;
+            int newest = int.MinValue;
+
+            for (int index = 0; index < history.Count; index++)
+            {
+                int received = history.ArrivalAt(index).Received;
+                _regressing += received < newest ? 1 : 0;
+                newest = Math.Max(newest, received);
+            }
 
             for (int index = 0; index < history.Count; index++)
             {
@@ -246,9 +259,10 @@ public sealed class SameTickLatchProbe : IProbe
         /// </remarks>
         private static bool[] Pruned(
             InterpolatedHistory history, InterpolationSchedule schedule,
-            (ScenePropTrack.HistoryVariable Variable, ScenePropTrack? CycleOf)[] variables)
+            (ScenePropTrack.HistoryVariable Variable, ScenePropTrack? CycleOf)[] variables, out long walked)
         {
             bool[] pruned = new bool[history.Count];
+            walked = 0;
 
             if (history.Count == 0)
             {
@@ -257,60 +271,62 @@ public sealed class SameTickLatchProbe : IProbe
 
             double interval = schedule.IntervalPerTick > 0d ? schedule.IntervalPerTick : ScenePropTrack.Tf2TickInterval;
             double extra = 0.05d / interval;
-            int lastFrame = history.ArrivalAt(history.Count - 1).Received;
 
             foreach ((ScenePropTrack.HistoryVariable variable, ScenePropTrack? cycleOf) in variables)
             {
                 int start = 0;
                 int index = 0;
+                int frame = history.ArrivalAt(0).Received;
 
-                for (int frame = history.ArrivalAt(0).Received; frame <= lastFrame; frame++)
+                while (index < history.Count)
                 {
-                    double cut = frame - schedule.AsOf(frame - 1).TicksAt(frame) - extra;
+                    // **An entry received below the newest arrives with it** (B891 review 14): the player delivers a packet
+                    // at the running maximum of the ticks (B878), so a regressing tick joins the batch before it. Review 13's
+                    // walk waited for the frame equal to its tick, which had passed, and stopped walking for good.
+                    int arrival = Math.Max(history.ArrivalAt(index).Received, frame);
 
-                    if (history.ArrivalAt(index).Received != frame)
+                    for (; frame < arrival; frame++)
                     {
-                        if (index > 0 && history.PruneOnce(start, index - 1, frame, cut) is { } kept &&
+                        if (index > 0 && history.PruneOnce(start, index - 1, frame, CutAt(frame)) is { } kept &&
                             ScenePropTrack.Listed(history, frame, schedule, variable, cycleOf))
                         {
                             start = kept;
                         }
-
-                        continue;
                     }
 
-                    for (; index < history.Count && history.ArrivalAt(index).Received == frame; index++)
-                    {
-                        if (IsReset(history, index))
-                        {
-                            start = Math.Max(start, history.GenerationStartAt(index));
-                            continue;
-                        }
+                    double cut = CutAt(arrival);
 
+                    for (; index < history.Count && history.ArrivalAt(index).Received <= arrival; index++)
+                    {
                         start = Math.Max(start, history.GenerationStartAt(index));
 
-                        if (history.PruneOnce(start, index, frame, cut) is { } kept)
+                        if (!IsReset(history, index) && history.PruneOnce(start, index, arrival, cut) is { } kept)
                         {
                             start = kept;
                             pruned[index] = true;
                         }
                     }
 
-                    if (index >= history.Count)
-                    {
-                        break;
-                    }
+                    frame = arrival + 1;
                 }
+
+                // The control (B243): the walk reached every entry, counted where it stopped.
+                walked += index;
             }
 
             return pruned;
+
+            // The production frame target, carried (B243), as `TargetFor`'s `cutOf` takes it.
+            double CutAt(int frame) => ScenePropTrack.FrameTarget(frame, schedule) - extra;
         }
 
         public override string ToString() => string.Create(
             CultureInfo.InvariantCulture,
             $"{_entries} entries; control: {_resets} resets read off the entries against {_storedResets} Reset() calls the " +
             $"histories counted, {_resetPairs} reset pairs (expect {2 * _resets}), " +
-            $"{_resetAfterReset} a reset beside the next; same-tick latch pairs: {_afterReset} after a reset, {_rising} rising, {_equal} equal, {_late} late on {_lateTicks.Count} " +
+            $"{_resetAfterReset} a reset beside the next; the prune walk reached {_walked} of {_toWalk} entry-variables " +
+            $"({_regressing} entries received below an earlier one); " +
+            $"same-tick latch pairs: {_afterReset} after a reset, {_rising} rising, {_equal} equal, {_late} late on {_lateTicks.Count} " +
             $"ticks, {_latePruning} of them pruning");
     }
 }

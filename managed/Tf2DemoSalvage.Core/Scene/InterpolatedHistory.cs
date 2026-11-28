@@ -844,8 +844,6 @@ public sealed class InterpolatedHistory
             copy.Add(_changeTimes[index], _received[index], ValuesAt(index));
         }
 
-        Interlocked.Increment(ref s_copiesBuilt);
-        Interlocked.Add(ref s_copyEntries, copy.Count);
         BeforeMemoMerge?.Invoke();
 
         lock (_memoLock)
@@ -857,6 +855,10 @@ public sealed class InterpolatedHistory
             }
 
             read.Copies[(anchor.Time, anchor.Seed)] = (anchor.Values.ToArray(), copy);
+
+            // Counted where kept (B891 review 14): a copy a second builder lost to the first is dropped, not used.
+            Interlocked.Increment(ref s_copiesBuilt);
+            Interlocked.Add(ref s_copyEntries, copy.Count);
 
             return copy;
         }
