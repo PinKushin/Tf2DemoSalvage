@@ -48199,6 +48199,43 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
 - **Open, in order, for 5h**: item 4's latch (above) with the pose fixture's values and a layer fixture; then, after
   merging main with B873, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
 
+**Session 5h (2026-11-28, `fix/b876-r5h` from `4caf8d288`; `fix/b876-r5g` was checked out in another worktree).**
+- **The interpolation type, read.** `m_iv_flPoseParameter` and `m_iv_flEncodedController` register `LATCH_ANIMATION_VAR`
+  with no `INTERPOLATE_LINEAR_ONLY` (`c_baseanimating.cpp:889-890`), and so does each overlay
+  (`c_baseanimatingoverlay.cpp:107`): a third sample more than `0.0001f` older splines (`interpolatedvar.h:851-859`). An
+  overlay's cycle splines and its weight is always linear (`animationlayer.h:157-165`). 5g's assumption holds.
+- **Item 4, the pose-parameter latch, done.** `FrameLatchedArray` (Scene) is the engine's short per-frame list for one
+  `LATCH_ANIMATION_VAR` array: interpolate if armed (`Interp_Interpolate` re-arms on a step back), `NoteChanged` at the
+  animation time (flush, arm on a differing head, prune at `curtime − amount − 0.05`), then `FrameAdvance`'s stamp past
+  0.001 s. **One implementation**: `ActorFace` already ran this latch for flex weights with its own copy of the
+  interpolator; both use `FrameLatchedArray` now, over Core's `Curve`, `LoopingCurve`, `LoopingLerp` and
+  `InterpolatedHistory.Respace` (made public). `EntityModelSet.LatchAnimationVariables` runs it each frame for every
+  client-side-animated entity with a sequence other than −1, no player speed and not first person, except a
+  `CDynamicProp` whose sequence has no cycle rate (`c_props.cpp:104-117`); `MomentScene` calls it after
+  `UpdateClientSideAnimations`, before `Instances` (`cdll_client_int.cpp:2156`, `:2189`). A wire change reaches the
+  variable only on the frame it lands; a seek (back, or over 1 s) reseeds from the wire. *Tested*
+  (`PoseLatchConformanceTests`): the 5g fixture at an explicit 0.1 s amount gives 0.8, 0.425, 0.734375, 0.494140625;
+  through the scene at a 1/40 s tick the amount is 0.125 s (`GetInterpolationAmount` rounds to ticks and adds one, so
+  0.1 s is unreachable) and the echo is 0.8, 0.2, 0.716796875, 0.29140625 (*arithmetic* in the test); a server-animated
+  control draws the wire; the listing; the seek. *Observed* (`PoseLatchCorpusTests`, z1800, chosen because the era
+  specimens are solo and carry no buildings): entity 558, a `CObjectTeleporter`, settled at 0 for 30 ticks, the wire's
+  0.5019608 at tick 1970 is drawn that frame and the next frame draws 0 — the armed interpolation overwrites the wire.
+  Sabotaged: no spline (three echo tests redden), no seek reset (the seek test), the wire write dropped (three scene
+  tests), no interpolation (the corpus test). Not verified by looking.
+- **B879 overlap**: the listing is `EntityModelSet.PoseParametersListed(entity)` (`m_bNeedsToInterpolate` after the
+  frame's latch) and the prune is `FrameLatchedArray`'s; B879 fix-16 item 1 switches to them after B876 merges.
+- **The layer fixture, by hand** (*arithmetic*; no sequence change, so `CheckForLayerChanges` leaves it alone): weight
+  settled at 0.8, the wire's 0.4 before the 1.00 frame, 0.04 s frames, 0.1 s amount — linear (`animationlayer.h:164`):
+  0.4, then 0.6 (target 0.94 between (0.92, 0.8) and (0.96, 0.4)), 0.5, 0.55.
+- **Open, in order, for 5i**: the per-frame latch for the overlays (the weights above; the cycle through the guard), the
+  encoded controllers (`m_iv_flEncodedController`, the same latch), and a player's pose parameters (its anim state writes
+  them inside `UpdateClientSideAnimation`; the order against the latch is unread). **A question to read first**:
+  `AddBaseAnimatingInterpolatedVars` runs in the constructor (`c_baseanimating.cpp:694`) before
+  `m_bClientSideAnimation` is received, so `m_iv_flCycle` may lack `EXCLUDE_AUTO_INTERPOLATE` and interpolate per frame
+  too — find whether anything re-adds it. `CDynamicProp`'s exemption is checked by class name only (a subclass networked
+  under another name would be missed) and per frame rather than at `ClientSideAnimationChanged` (`:5110-5127`). Then,
+  after B873 merges, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

@@ -1714,7 +1714,7 @@ public sealed class InterpolatedHistory
     /// **Shared with the layers' guard** (B876), whose third sample may be one `CheckForLayerChanges` rewrote and so is not
     /// a stored entry.
     /// </remarks>
-    internal static float Respace(float before, float after, double longer, double older, bool looping)
+    public static float Respace(float before, float after, double longer, double older, bool looping)
     {
         // `fabs( dt1 - dt2 ) > 0.0001f`: on whole ticks the same test as equality; on frame seconds the engine's own.
         // Already evenly spaced, the stored entry is the one the spline wants.

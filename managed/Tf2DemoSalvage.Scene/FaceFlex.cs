@@ -419,22 +419,13 @@ public sealed class ActorFace
     private readonly Dictionary<string, float> _global = new(StringComparer.OrdinalIgnoreCase);
     private readonly FlexSettings?[] _phonemeClasses = new FlexSettings?[3];
 
-    /// <summary><c>EXTRA_INTERPOLATION_HISTORY_STORED</c>, <c>interpolatedvar.h:41</c>.</summary>
-    private const double ExtraHistory = 0.05d;
-
-    /// <summary><c>cl_extrapolate_amount</c>'s default, 0.25.</summary>
-    private const double ExtrapolateAmount = 0.25d;
-
-    /// <summary><c>m_iv_flexWeight</c>'s entries, newest first; null when the face keeps no history.</summary>
-    private readonly List<(double ChangeTime, float[] Values)>? _history;
+    /// <summary><c>m_iv_flexWeight</c>, latched every frame; null when the face keeps no history.</summary>
+    private readonly FrameLatchedArray? _history;
 
     private readonly Core.Scene.InterpolationSchedule? _interpolation;
-    private bool _needsToInterpolate;
-    private double _lastInterpolationTime = double.NegativeInfinity;
 
     /// <summary>The demo seconds this frame's <c>FRAME_START</c> had read through (B860).</summary>
     private double _frameRead;
-    private double _animTime;
 
     /// <summary>A player's face, reset as <c>OnNewModel</c> leaves it.</summary>
     /// <param name="data">The player model's flex tables.</param>
@@ -466,14 +457,7 @@ public sealed class ActorFace
             // (interpolatedvar.h:740). **Interpolated:** the face is created when it is first drawn, with an animation
             // time of that moment, as a player already running would have.
             _interpolation = amount;
-            _history = [];
-
-            for (int copy = 0; copy < 3; copy++)
-            {
-                _history.Insert(0, (created, (float[])_flexWeight.Clone()));
-            }
-
-            _animTime = created;
+            _history = new FrameLatchedArray(_flexWeight, created);
         }
 
         if (sources is not null)
@@ -653,204 +637,14 @@ public sealed class ActorFace
     /// interpolation and the draw. A scene's write lasts the frame it is made in, unless an interpolation that frame
     /// was skipped because the history had settled.
     /// </remarks>
-    private void InterpolateAndLatch(double curtime)
-    {
-        List<(double ChangeTime, float[] Values)> history = _history!;
-
-        // Interp_Interpolate (c_baseentity.cpp:861): a step backwards re-arms every variable.
-        if (curtime < _lastInterpolationTime)
-        {
-            _needsToInterpolate = true;
-        }
-
-        _lastInterpolationTime = curtime;
-
-        if (_needsToInterpolate && Interpolate(history, curtime))
-        {
-            _needsToInterpolate = false;
-        }
-
-        // NoteChanged (interpolatedvar.h:627): "differs" against the head, then AddToHead with bFlushNewer.
-        bool differs = history.Count == 0 || !history[0].Values.AsSpan().SequenceEqual(_flexWeight);
-
-        while (history.Count > 0 && history[0].ChangeTime + 0.0001d > _animTime)
-        {
-            history.RemoveAt(0);
-        }
-
-        history.Insert(0, (_animTime, (float[])_flexWeight.Clone()));
-        RemoveEntriesPreviousTo(history, curtime - Interpolation() - ExtraHistory);
-
-        if (differs)
-        {
-            _needsToInterpolate = true;
-        }
-
-        // FrameAdvance moves the anim time only past a millisecond (c_baseanimating.cpp:5481).
-        if (curtime - _animTime > 0.001d)
-        {
-            _animTime = curtime;
-        }
-    }
+    private void InterpolateAndLatch(double curtime) =>
+        _history!.InterpolateAndLatch(curtime, Interpolation(), _flexWeight, []);
 
     /// <summary>
     /// The delay <c>m_iv_flexWeight</c> is read behind this frame: the server's bounds as they stood when the frame
     /// started (B849, B860).
     /// </summary>
     private double Interpolation() => _interpolation?.SecondsAtTime(_frameRead) ?? 0d;
-
-    /// <summary><c>CInterpolatedVarArrayBase::Interpolate</c> (<c>interpolatedvar.h:967</c>), without extrapolation.</summary>
-    /// <returns><c>noMoreChanges</c>.</returns>
-    private bool Interpolate(List<(double ChangeTime, float[] Values)> history, double currentTime)
-    {
-        double interpolation = Interpolation();
-        double target = currentTime - interpolation;
-        int older = -1, newer = -1, oldest = -1;
-        bool hermite = false, noMoreChanges = false, found = false;
-        float frac = 0f;
-
-        // GetInterpolationInfo (interpolatedvar.h:799).
-        for (int index = 0; index < history.Count; index++)
-        {
-            older = index;
-            double olderTime = history[index].ChangeTime;
-
-            if (olderTime <= 0d)
-            {
-                break;
-            }
-
-            if (target < olderTime)
-            {
-                newer = older;
-                continue;
-            }
-
-            found = true;
-
-            if (newer < 0)
-            {
-                newer = older;
-                noMoreChanges = true;
-                break;
-            }
-
-            double dt = history[newer].ChangeTime - olderTime;
-
-            if (dt > 0.0001d)
-            {
-                frac = (float)Math.Min((target - olderTime) / dt, 2d);
-
-                if (older + 1 < history.Count && olderTime - history[older + 1].ChangeTime > 0.0001d)
-                {
-                    oldest = older + 1;
-                    hermite = true;
-                }
-
-                if (newer == 0 && history[newer].Values.AsSpan().SequenceEqual(history[older].Values) &&
-                    (!hermite || history[newer].Values.AsSpan().SequenceEqual(history[oldest].Values)))
-                {
-                    noMoreChanges = true;
-                }
-            }
-
-            break;
-        }
-
-        if (!found)
-        {
-            if (newer >= 0)
-            {
-                older = newer;
-            }
-            else if (older < 0)
-            {
-                return false;
-            }
-            else
-            {
-                newer = older;
-            }
-        }
-
-        float[] start = history[older].Values;
-        float[] end = history[newer].Values;
-
-        if (hermite)
-        {
-            // _Interpolate_Hermite with TimeFixup2_Hermite (interpolatedvar.h:1371-1458).
-            float[] previous = history[oldest].Values;
-            double dt1 = history[newer].ChangeTime - history[older].ChangeTime;
-            double dt2 = history[older].ChangeTime - history[oldest].ChangeTime;
-            float[]? fixup = null;
-
-            if (Math.Abs(dt1 - dt2) > 0.0001d && dt2 > 0.0001d)
-            {
-                float f = (float)(dt1 / dt2);
-                fixup = new float[start.Length];
-
-                for (int i = 0; i < fixup.Length; i++)
-                {
-                    fixup[i] = previous[i] + ((start[i] - previous[i]) * (1f - f));
-                }
-            }
-
-            float[] p0 = fixup ?? previous;
-            float t2 = frac * frac;
-            float t3 = frac * t2;
-
-            for (int i = 0; i < _flexWeight.Length && i < start.Length; i++)
-            {
-                float d1 = start[i] - p0[i];
-                float d2 = end[i] - start[i];
-                _flexWeight[i] = (start[i] * ((2 * t3) - (3 * t2) + 1)) + (end[i] * ((-2 * t3) + (3 * t2))) +
-                    (d1 * (t3 - (2 * t2) + frac)) + (d2 * (t3 - t2));
-            }
-        }
-        else if (older == newer && newer + 1 < history.Count && history[newer + 1].ChangeTime > 0d && interpolation > 0.000001d)
-        {
-            // _Extrapolate (interpolatedvar.h:1345), cl_extrapolate_amount 0.25. Allowed: cl_extrapolate is on, and the
-            // per-frame latch keeps m_LastNetworkedTime at the last packet's stamp. Reached only when a frame is longer
-            // than the interpolation amount — the history's head is always the previous frame.
-            (double oldTime, float[] oldValues) = history[newer + 1];
-            double newTime = history[newer].ChangeTime;
-
-            for (int i = 0; i < _flexWeight.Length && i < end.Length; i++)
-            {
-                _flexWeight[i] = Math.Abs(oldTime - newTime) < 0.001d || target <= newTime
-                    ? end[i]
-                    : oldValues[i] + ((end[i] - oldValues[i]) *
-                        (float)(1d + (Math.Min(target - newTime, ExtrapolateAmount) / (newTime - oldTime))));
-            }
-        }
-        else
-        {
-            for (int i = 0; i < _flexWeight.Length && i < start.Length; i++)
-            {
-                _flexWeight[i] = ReferenceEquals(start, end) ? end[i] : start[i] + ((end[i] - start[i]) * frac);
-            }
-        }
-
-        RemoveEntriesPreviousTo(history, target - ExtraHistory);
-        return noMoreChanges;
-    }
-
-    /// <summary><c>RemoveEntriesPreviousTo</c> (<c>interpolatedvar.h:782</c>): keep the first older entry and two more.</summary>
-    private static void RemoveEntriesPreviousTo(List<(double ChangeTime, float[] Values)> history, double time)
-    {
-        for (int index = 0; index < history.Count; index++)
-        {
-            if (history[index].ChangeTime < time)
-            {
-                if (index + 3 < history.Count)
-                {
-                    history.RemoveRange(index + 3, history.Count - (index + 3));
-                }
-
-                return;
-            }
-        }
-    }
 
     /// <summary>The scene's own ramp at its clock, <c>GetSceneRampIntensity</c>.</summary>
     private static float SceneRamp(SceneTaunt plan, float now) =>

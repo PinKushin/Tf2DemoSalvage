@@ -947,7 +947,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         PackedAt = rolesAt;
-        Pack();
+        Pack(info.Seconds);
 
         long uploadedAt = Stopwatch.GetTimestamp();
 
@@ -1512,7 +1512,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// both in one frame, and both outside the pose and draw counters. A frame that spent a second
     /// here reported no time anywhere and only ever showed as "everything freezes for half a second".
     /// </remarks>
-    private void Pack()
+    private void Pack(double seconds)
     {
         long addedAt = Stopwatch.GetTimestamp();
 
@@ -1548,6 +1548,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // he is posed in whatever sequence he last had: standing while the server crouched him, 29 units off his hitboxes.
         _models.UpdateClientSideAnimations(_undrawn);
         _models.UpdateClientSideAnimations(_hidden);
+
+        // `InterpolateServerEntities`, then each client-side entity's per-frame `LATCH_ANIMATION_VAR` latch (B876 session 5h):
+        // both before `SimulateEntities` reads the pose parameters (`cdll_client_int.cpp:2156`, `:2189`).
+        _models.LatchAnimationVariables(_drawn, seconds);
+        _models.LatchAnimationVariables(_undrawn, seconds);
+        _models.LatchAnimationVariables(_hidden, seconds);
 
         // **An old demo's sequence numbers, into today's models** (B380, D160) — after `Add`, which
         // loads the tables they translate into, and before `Instances`, whose `Simulate` advances each

@@ -151,6 +151,149 @@ public sealed partial class EntityModelSet
         return stored;
     }
 
+    /// <summary>Each client-side-animated entity's `m_iv_flPoseParameter`, latched every frame, with the wire value last seen.</summary>
+    private readonly Dictionary<int, PoseLatch> _poseLatches = [];
+
+    /// <summary>One entity's per-frame pose-parameter latch: the history, `m_flPoseParameter`, the wire's last value, the frame.</summary>
+    private sealed record PoseLatch(FrameLatchedArray History, float[] Live, bool[] Looping, IReadOnlyList<float> Stated, double Seconds);
+
+    /// <summary>The entities latched this frame, the engine's interpolation list for `LATCH_ANIMATION_VAR` (B879 reads it).</summary>
+    private readonly HashSet<int> _latchListed = [];
+
+    /// <summary>Whether a client-side-animated entity's pose parameters are on the interpolation list after this frame's latch.</summary>
+    /// <param name="entity">The entity index.</param>
+    /// <returns>`m_bNeedsToInterpolate` for `m_iv_flPoseParameter`; false for an entity that does not latch per frame.</returns>
+    /// <remarks>
+    /// `OnLatchInterpolatedVariables` arms a variable whose latched value differs from the head, and `AddToInterpolationList`
+    /// when `ShouldInterpolate()` (`c_baseentity.cpp:2828-2835`); an interpolation answering `noMoreChanges` disarms it.
+    /// </remarks>
+    public bool PoseParametersListed(int entity) => _latchListed.Contains(entity);
+
+    /// <summary>
+    /// `InterpolateServerEntities` then `UpdateClientSideAnimation`'s `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`, for the
+    /// pose parameters of each client-side-animated prop (B876 session 5h, item 4).
+    /// </summary>
+    /// <param name="props">The entities, updated in place where the drawn pose parameters differ from the wire's.</param>
+    /// <param name="seconds">The frame's `curtime`.</param>
+    /// <remarks>
+    /// **Who latches** (`c_baseanimating.cpp:5134-5146`): an entity with `m_bClientSideAnimation` and a sequence other than −1,
+    /// except a `C_DynamicProp` whose sequence has no cycle rate (`c_props.cpp:104-117`: its list flags are 0, so
+    /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and are not
+    /// latched here. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
+    /// and an armed variable's interpolation then overwrites it before the latch reads it (<see cref="FrameLatchedArray"/>).
+    /// A seek (backwards, or more than <see cref="LongestCycleStep"/>) or a first frame starts from the wire's value.
+    /// </remarks>
+    public void LatchAnimationVariables(IList<SceneProp> props, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        InterpolationSchedule schedule = Faces?.Interpolation ?? InterpolationSchedule.Constant(IntervalPerTick);
+
+        for (int index = 0; index < props.Count; index++)
+        {
+            SceneProp prop = props[index];
+            IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+
+            if (!LatchesEveryFrame(prop, seconds) || stated.Count == 0)
+            {
+                _poseLatches.Remove(prop.EntityIndex);
+                _latchListed.Remove(prop.EntityIndex);
+                continue;
+            }
+
+            if (!_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latch) || latch.Live.Length != stated.Count ||
+                seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+            {
+                float[] seed = [.. stated];
+                latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, PoseLoops(prop, stated.Count), stated, seconds);
+            }
+            else if (!SameValues(stated, latch.Stated))
+            {
+                // A packet wrote `m_flPoseParameter` since the last frame.
+                for (int i = 0; i < stated.Count; i++)
+                {
+                    latch.Live[i] = stated[i];
+                }
+            }
+
+            // `FRAME_START` hands the variable its amount before the frame's packets are read (B860).
+            double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+            latch.History.InterpolateAndLatch(seconds, schedule.SecondsAtTime(frameRead), latch.Live, latch.Looping);
+            _poseLatches[prop.EntityIndex] = latch with { Stated = stated, Seconds = seconds };
+
+            if (latch.History.NeedsToInterpolate)
+            {
+                _latchListed.Add(prop.EntityIndex);
+            }
+            else
+            {
+                _latchListed.Remove(prop.EntityIndex);
+            }
+
+            if (!SameValues(stated, latch.Live))
+            {
+                ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = [.. latch.Live] } });
+            }
+        }
+    }
+
+    /// <summary>Whether `UpdateClientSideAnimation` latches this entity this frame.</summary>
+    private bool LatchesEveryFrame(SceneProp prop, double seconds)
+    {
+        if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Speed is not null || prop.Pose.Sequence == -1)
+        {
+            return false;
+        }
+
+        // ponytail: only the class `CDynamicProp` takes C_DynamicProp's override; a TF2 subclass networked under another name
+        // would need adding here.
+        return !string.Equals(prop.ClassName, "CDynamicProp", StringComparison.Ordinal) ||
+            !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned ||
+            skinned.SequenceCycleRate(NetworkedSequence(prop, seconds), PoseValues(skinned, prop.Pose, prop.Pose.Sequence)) != 0f;
+    }
+
+    /// <summary>Which of the model's pose parameters wrap (`m_iv_flPoseParameter.SetLooping`, `c_baseanimating.cpp:1124-1130`).</summary>
+    private bool[] PoseLoops(SceneProp prop, int count)
+    {
+        bool[] loops = new bool[count];
+
+        if (_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames))
+        {
+            IReadOnlyList<bool> known = frames.PoseParameterLoops;
+
+            for (int i = 0; i < count && i < known.Count; i++)
+            {
+                loops[i] = known[i];
+            }
+        }
+
+        return loops;
+    }
+
+    /// <summary>Bit-for-bit equality of two pose-parameter lists.</summary>
+    private static bool SameValues(IReadOnlyList<float> first, IReadOnlyList<float> second)
+    {
+        if (ReferenceEquals(first, second))
+        {
+            return true;
+        }
+
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (BitConverter.SingleToInt32Bits(first[i]) != BitConverter.SingleToInt32Bits(second[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The bits of the demo time <see cref="_fired"/> belongs to; NaN's before the first frame.</summary>
     private long _firedFrame = BitConverter.DoubleToInt64Bits(double.NaN);
 

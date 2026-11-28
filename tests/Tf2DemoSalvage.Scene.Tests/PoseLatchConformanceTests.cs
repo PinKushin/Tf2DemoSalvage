@@ -1,0 +1,145 @@
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>
+/// B876 session 5h, item 4: a client-side-animated entity's pose parameters are latched every frame
+/// (`UpdateClientSideAnimation`, `c_baseanimating.cpp:5134-5146`) and interpolated over that history
+/// (`InterpolateServerEntities`, `cdll_client_int.cpp:2156`), so a wire change echoes through the spline.
+/// </summary>
+/// <remarks>
+/// **The fixture, by hand** (*arithmetic*): settled at 0.2, frames every 0.04 s, interpolation 0.1 s, the wire writes 0.8
+/// before the 1.00 frame. `m_iv_flPoseParameter` splines — `AddVar( m_flPoseParameter, &amp;m_iv_flPoseParameter,
+/// LATCH_ANIMATION_VAR, true )` (`c_baseanimating.cpp:890`) carries no `INTERPOLATE_LINEAR_ONLY`, so a third sample more than
+/// `0.0001f` older sets `m_bHermite` (`interpolatedvar.h:851-859`). 1.00: not armed, draws 0.8 and latches (0.96, 0.8).
+/// 1.04: target 0.94 between (0.92, 0.2) and (0.96, 0.8), third sample 0.2, frac 0.5: `Hermite_Spline` 0.425, latched at
+/// 1.00. 1.08: target 0.98 over 0.2, 0.8, 0.425: 0.734375. 1.12: target 1.02 over 0.8, 0.425, 0.734375: 0.494140625.
+/// </remarks>
+public sealed class PoseLatchConformanceTests
+{
+    private const double Lerp = 0.1d;
+
+    [Test]
+    public void InterpolateAndLatch_AWireChangeAfterASettledValue_EchoesThroughTheSpline()
+    {
+        float[] live = [0.2f];
+        FrameLatchedArray latch = new(live, Frame(15));
+        List<float> drawn = [];
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            if (frame == 25)
+            {
+                live[0] = 0.8f;
+            }
+
+            latch.InterpolateAndLatch(Frame(frame), Lerp, live, []);
+
+            if (frame >= 25)
+            {
+                drawn.Add(live[0]);
+            }
+        }
+
+        drawn[0].ShouldBe(0.8f);
+        drawn[1].ShouldBe(0.425f, 1e-6f);
+        drawn[2].ShouldBe(0.734375f, 1e-6f);
+        drawn[3].ShouldBe(0.494140625f, 1e-6f);
+    }
+
+    /// <remarks>
+    /// Through the scene, at the engine's amount: `GetInterpolationAmount` is `TICK_INTERVAL * ( TIME_TO_TICKS(
+    /// GetClientInterpAmount() ) + 1 )` (<see cref="ScenePropTrack.DelayTicksFor"/>), so at a 1/40 s tick 0.1 s is 0.125 s.
+    /// 1.00 draws 0.8, latched at 0.96. 1.04: target 0.915, between (0.88, 0.2) and (0.92, 0.2): 0.2 — armed, so the
+    /// interpolation overwrites the wire's 0.8 — latched at 1.00. 1.08: target 0.955 between (0.92, 0.2) and (0.96, 0.8),
+    /// frac 0.875, third sample 0.2: 0.716796875. 1.12: target 0.995 between (0.96, 0.8) and (1.00, 0.2), frac 0.875, third
+    /// sample 0.2: 0.29140625 (*arithmetic*).
+    /// </remarks>
+    [Test]
+    public void LatchAnimationVariables_AClientSideProp_DrawsTheEcho()
+    {
+        List<float> drawn = Run(clientSide: true);
+
+        drawn.ShouldBe([0.8f, 0.2f, 0.716796875f, 0.29140625f], tolerance: 1e-6f);
+    }
+
+    [Test]
+    public void LatchAnimationVariables_AServerAnimatedProp_DrawsTheWire()
+    {
+        // The control: `m_bClientSideAnimation` false, so `UpdateClientSideAnimation` latches nothing (`:5137`).
+        Run(clientSide: false).ShouldBe([0.8f, 0.8f, 0.8f, 0.8f]);
+    }
+
+    [Test]
+    public void LatchAnimationVariables_ASettledThenChangedProp_IsListedOnlyWhileTheHistoryMoves()
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [Prop(0.2f)];
+
+        for (int frame = 15; frame <= 24; frame++)
+        {
+            models.LatchAnimationVariables(props, Frame(frame));
+        }
+
+        models.PoseParametersListed(7).ShouldBeFalse("settled: the interpolation answered noMoreChanges");
+
+        props[0] = Prop(0.8f);
+        models.LatchAnimationVariables(props, Frame(25));
+        models.PoseParametersListed(7).ShouldBeTrue("the latched value differs from the head (interpolatedvar.h:636-638)");
+    }
+
+    [Test]
+    public void LatchAnimationVariables_ASeekBack_StartsFromTheWire()
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [Prop(0.2f)];
+
+        for (int frame = 15; frame <= 27; frame++)
+        {
+            props[0] = Prop(frame >= 25 ? 0.8f : 0.2f);
+            models.LatchAnimationVariables(props, Frame(frame));
+        }
+
+        props[0].Pose.PoseParameters[0].ShouldBe(0.716796875f, 1e-6f, "the control: mid-echo");
+
+        props[0] = Prop(0.8f);
+        models.LatchAnimationVariables(props, Frame(20));
+        props[0].Pose.PoseParameters[0].ShouldBe(0.8f);
+    }
+
+    /// <summary>A model set at a 1/40 s tick: an interpolation amount of 0.125 s.</summary>
+    private static EntityModelSet Models() => new() { IntervalPerTick = 0.025f };
+
+    private static List<float> Run(bool clientSide)
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        List<float> drawn = [];
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            SceneProp prop = Prop(frame >= 25 ? 0.8f : 0.2f) with { ClientSideAnimated = clientSide };
+            props.Clear();
+            props.Add(prop);
+            models.LatchAnimationVariables(props, Frame(frame));
+
+            if (frame >= 25)
+            {
+                drawn.Add(props[0].Pose.PoseParameters[0]);
+            }
+        }
+
+        return drawn;
+    }
+
+    /// <summary>Frame <paramref name="index"/> of 0.04 s frames.</summary>
+    private static double Frame(int index) => index / 25d;
+
+    private static SceneProp Prop(float pose) =>
+        new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, PoseParameters = [pose] }, null)
+        {
+            ClientSideAnimated = true,
+        };
+}

@@ -4174,7 +4174,7 @@ public sealed class ScenePropTrack
     /// The tangents come from the differences either side, so a curving path bends through its
     /// updates rather than turning a corner at each one.
     /// </remarks>
-    private static float Curve(float? p0, float p1, float p2, float t)
+    public static float Curve(float? p0, float p1, float p2, float t)
     {
         if (p0 is not { } previous)
         {
@@ -4224,7 +4224,7 @@ public sealed class ScenePropTrack
     /// oversight — <c>docs/memory/the-denominator-decides-what-can-be-lost.md#an-uncoverable-gap-is-usually-your-reader</c> is the warning
     /// this is answering, and the answer survived it.
     /// </remarks>
-    private static float LoopingCurve(float p0, float p1, float p2, float t)
+    public static float LoopingCurve(float p0, float p1, float p2, float t)
     {
         if (Math.Abs(p1 - p0) > 0.5f)
         {
@@ -6233,7 +6233,7 @@ public sealed class ScenePropTrack
     /// distance there and the engine picks this one, which makes it arbitrary and worth pinning
     /// rather than tidying.
     /// </remarks>
-    internal static float LoopingLerp(float from, float to, float fraction)
+    public static float LoopingLerp(float from, float to, float fraction)
     {
         if (Math.Abs(to - from) >= 0.5f)
         {
