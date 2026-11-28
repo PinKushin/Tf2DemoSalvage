@@ -47341,6 +47341,29 @@ items that ARE on the wire, and one the viewer can answer:
 - **The view-time `UpdateModelIndex`** of `FlushAllPlayerVisibilityState` / `ForceTempForceDraw` (`viewrender.cpp:3282`,
   `:3298`) stays here, out of B873's scope (Sonnet, review 7).
 
+**Changed by B873 review 8 (2026-11-27, `fix/b873-r8`).**
+
+- **A frame that reads several packets is no longer "cannot reproduce" for its flags** (item 2, *read*:
+  `cdll_client_int.cpp:2151` computes once, after every packet's `PostDataUpdate` and before any `OnDataChanged`, `:2194`).
+  `LocalVisionHistory.At` takes the LAST packet's receiving record when no earlier packet in the frame changed a provider
+  list — exact: the last packet's state, the providers from before the first — and the FIRST packet's receiving record when
+  one did, whose providers are exact and whose state is the first packet's. **What stays here**: that second case's state
+  side, and which packets share a frame at all, which is the watcher's frame timing; and a TF weapon updated in a later
+  packet of such a frame still carries that packet's own receiving flags, not the frame's single computation.
+- **`ThirdPersonSwitch` is driven by the recorder's taunt in a point-of-view demo** (review 8, item 10, *read*):
+  `TurnOnTauntCam` (`c_tf_player.cpp:5575`) and `TurnOffTauntCam_Finish` (`:5641`) call it, and
+  `C_BasePlayer::PostDataUpdate` flushes visibility when `m_bForceLocalPlayerDraw` changes (`c_baseplayer.cpp:945-952`), so
+  the recorder's active weapon re-runs `UpdateModelIndex` with that frame's flags. **Decided from the engine: not built on
+  B873's branch** — whether the switch happens at all is `g_ThirdPersonManager.WantToUseGameThirdPerson()` and the camera
+  (`:5636-5642`), the watcher's own view state, which is this heading's local first-person exemption and not B873's
+  weapon-model path. Stays here. **A paused demo single-stepped never shows the receiving frame** (*read*, interpolated
+  for the viewer): the step reads its packet in one frame and every frame after redraws the paused tick, recomputing the
+  flags over the providers that packet registered; the viewer redraws a paused tick with the tick already read
+  (`_frameRead`, B860), so it draws the frames-after record.
+- **The holiday bit is fixed at build** by `TfHolidays.WatcherClock` (the watcher's calendar when the timeline is built),
+  where the engine reads the clock every frame: the two differ only for a viewing that crosses midnight into or out of a
+  holiday window. Recorded, not changed.
+
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -48290,7 +48313,8 @@ after two async starts); the run before passed it, and it passed alone three tim
 which this review's change to the load (the deleted cvar snapshot) does not obviously touch. *Not verified by looking.*
 
 **Review 7 (2026-11-27, `fix/b873-r7` from `ee539b8b0`; `fix/b873-r6` was checked out in another worktree), *read* unless
-marked.** Five reviewers (Fable, Sonnet, the cavecrew reviewer, Haiku; Sonnet's own list as S1-S7). SDK searches for
+marked.** Four reviewers (Fable, Sonnet, the cavecrew reviewer, Haiku; Sonnet's own list as S1-S7; "five" corrected by
+review 8). SDK searches for
 callers or overrides are PowerShell `Select-String` over `src/game` (clangd indexes the tree only in part).
 
 1. **A weapon's update-time flags were read back from the wrong record** (Fable, cavecrew; with 9c, Haiku). Review 6
@@ -48318,8 +48342,10 @@ callers or overrides are PowerShell `Select-String` over `src/game` (clangd inde
 5. **The Presentation flake** (Fable, cavecrew). Cause, *read*: the older 111-tick decode could marshal and count itself
    down in `LoadDemoAsync`'s `finally` before the second call counted itself up — writing the newer demo between the two
    calls widened the window — so `LoadsInFlight` read 1. The test writes both demos first and holds every marshal behind a
-   gate it opens after the count. Sabotaged: the hold dropped and the older awaited before the newer starts — the race
-   reproduced deterministically, the count 1; restored, five runs green.
+   gate it opens after the count. Sabotaged: the hold dropped and the older awaited before the newer starts — the count
+   1, five runs green restored. (Review 8: two sequential loads is not the race, which needs the older's count-down
+   BETWEEN the two calls; that sabotage shows only that the assertion can fail. The race is the test's own — production
+   counts up on the UI thread, `ViewerPresenter.cs:1023`, and down through `OnUi`, `:1160-1164`, on the same thread.)
 6. **Pose histories and the cvar** (Fable, cavecrew). The `vision-poses` probe lists the target set (the server's
    `SetModelIndexOverride` models, the five translation rows, the two packs) beside each source through the install's
    `FactsOf`: see the measurement line below.
@@ -48338,7 +48364,8 @@ callers or overrides are PowerShell `Select-String` over `src/game` (clangd inde
 9. **Decode cost**: see the measurement line below.
 9b. **The fallback is the wire's `m_nModelIndex`** (Haiku, blocking): `VisionModels.Wire`, set from the update's wire model
    (null for a TF weapon, whose `m_nModelIndex` is the model the scene holds). The 48/24/245/107 figures of review 6 are
-   replaced (item 4).
+   replaced (item 4). (Review 8: the counts came out unchanged, so this item has no real-demo evidence — on both
+   recordings every stamp's wire model was its validated model; the synthetic test is its only evidence.)
 9d. **A row-less wearable draws its creation model** (`tf_item_wearable.cpp:508`); "this build follows" is corrected.
 S1. **A re-entry keeps the client's `m_iState`** unless it receives the field (its baseline overlaid by its wire, as
    `RecordProp` reads it); a creation or a full packet's `Enter` replaces it. S2. **`m_hOldActiveWeapon` is a handle**
@@ -48374,6 +48401,64 @@ scene's validation and the one value; the players-only guard; the `ValidatedProp
 now asked) and the freeze-cam reset (the fixture's full packet dropped the observer mode). **An instrument fault caught by
 its count**: the fingerprint's reflection walk recursed into `VisionModels.AtCreation` (a property returning a new record)
 until the test host died, reporting "Passed!" with 16-19 tests unrun; `AtCreation` is a method now.
+
+**Review 8 (2026-11-27, `fix/b873-r8` from `4545730d4`; `fix/b873-r7` was checked out in another worktree), *read* unless
+marked.** Four reviewers and the lead. Rejected: "the Presentation load race is a production race" — production counts up
+on the UI thread and down through `OnUi` on the same thread; only the record's wording changed (above).
+
+1. **Decode cost.** (a) `CreationModel` runs only for the classes whose `GetWorldModelIndex` reads `m_nWorldModelIndex`
+   (wearables, ammo packs), and a creating update's `ModelFor` runs once. (b) The after computation runs only when the
+   packet's `OnDataChanged`s changed a provider list (`TfWeaponModels.ProviderListChanges`): nothing else
+   `GetVisionFilterFlags` reads moves between the two. **Proved by test**, not argument: z1800 built with the skip and with
+   every packet recomputed notes the same history (`CorpusProvisionTests.Build_SkippingTheUnchangedAfterComputation_*`,
+   *measured*: 327 kept records, all registering, 0 whose after flags differ — so on z1800 the equivalence is never
+   stressed by a flag change; the synthetic suite is: 8 tests redden when the after record is never recomputed). (c) The
+   `m_iState` receive loop runs only for classes declaring `m_iState` (`DT_BaseCombatWeapon`). (d) *Measured*
+   (`decode-cost`, 2026-11-27, Release, under `run-exclusive.ps1` exclusive; base `e1f645d07`, head `382bbddcb`; three reps
+   each; allocated bytes are the building thread's, minimum over reps; counts are the code's own):
+
+   | | z1800 base | z1800 head | gullywash base | gullywash head |
+   |---|---|---|---|---|
+   | allocated (min) | 2,702,083,496 B | 2,708,724,128 B (+0.25%) | 9,428,198,544 B | 9,441,498,528 B (+0.14%) |
+   | `vision_opt_in_flags` hooks | 14,386 | 14,713 | 90,032 | 90,179 |
+   | `UpdateVisionFlags` / `Sources` / `VisionOf` | (no counters) | 14,713 / 14,736 / 481,547 | (no counters) | 90,179 / 90,183 / 1,696,128 |
+   | wall, s | 33.16, 41.52, 48.84 | 33.96, 28.48, 28.63 | 164.51, 135.13, 141.83 | 119.36, 133.50, 133.66 |
+
+   The head computes the flags once a packet plus once for each packet that changed a provider list: 327 more hooks on
+   z1800, the 327 registering records the equivalence test counted. Other agents' processes outside the lock ran on the
+   machine throughout, so the wall clock is noise; the allocation difference is 0.25% and 0.14%. `VisionOf` still runs
+   once per prop update (481,547 on z1800) — it allocates only for a prop that has a choice. **Review 7's "z1800 rep 1
+   48.23 s base and head"** cannot be checked: the run's output was not kept, and identical times to the hundredth on two
+   builds read as a transcription duplicate; this table replaces it.
+2. **A frame reading several packets** computes once (`cdll_client_int.cpp:2151`, `:2194`): `LocalVisionHistory.At` takes
+   the last packet's receiving record when no earlier packet in the frame registered a provider (exact), else the first's
+   (providers exact; the state side stays B882). A registering packet is never dropped as settled. The `(−∞, 12)` test case
+   now has the settling record at 11.
+3. **`Wire: ""` is the NULL model** for a non-weapon whose wire `m_nModelIndex` names nothing precached
+   (`SetModelByIndex`), apart from a TF weapon's null. *Measured*: 0 such tracks on z1800 and the 2026 gullywash
+   (`vision-choices`); the synthetic test is the evidence.
+4. **The HUD's events read the frame's one value** (`tf_hud_deathnotice.cpp:790`): the flags the frame BEFORE computed,
+   since events fire as the packet is read and `OnRenderStart` computes after (`MomentPresenter.VisionHeld`; a skip frame's
+   events take the last drawn frame's, `VisionDrawn` — *interpolated*). Review 7's hook over the recorder's own list is
+   gone. `HolidayVisionFlagsAt` stays: read only when the timeline computed no flags, and the holiday needs no facts.
+5. **One frame pick**: `LocalVisionHistory.FrameAt`, which the moment source and the conformance helper both call; the
+   test drives two frames around a registering packet with a cvar flip, and reddens with `At`'s ticks swapped or the cvar
+   noted at the drawn tick.
+6. **`m_hOldActiveWeapon` compares pointers** (`c_tf_player.cpp:4843-4846`): a gone old weapon reads NULL; gone then no
+   active weapon runs no `UpdateClientData`.
+7. **The fingerprint walk throws at depth 64** naming the type, instead of dying of a stack overflow.
+8. **`vision-poses`** compares names, ranges and loops, asserts its control and cross-checks the pairs the recordings'
+   choices hold. *Measured*: control `heavy.mdl` 6 parameters; 23 pairs identical by name, range and loop; z1800's choices
+   hold 5 pairs and gullywash's 6, none unlisted. (Review 7's "same pose parameters" compared counts and loop flags only.)
+9. **`ValidatedProps`** ends every frame, flags or not. *Measured* (`validated-props`, 600 frames under forced Pyro through
+   the production presenter): z1800 16 copies made, 9,072 reused (99.8%); gullywash 50 made, 28,749 reused (99.8%). No TF
+   weapon is translated on either recording, so no weapon copy can miss there.
+10. Records: B882 (frame flags, `ThirdPersonSwitch` decided from the engine — the watcher's view state, stays B882; a paused
+   step draws the frames-after record; the holiday clock fixed at build), the reviewer count, the race sabotage's wording,
+   9b's evidence, the stale `MomentPresenter` comment; `VisionVisibility.OptInAttribute` deleted (no reader, D180).
+11. The race test holds only the older load's marshals (an `AsyncLocal` marker in its flow).
+
+**Not this round**: the full-packet omitted-entity hook waits on B880's merge (item 8 of review 7).
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

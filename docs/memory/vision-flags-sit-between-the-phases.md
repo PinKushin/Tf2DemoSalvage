@@ -17,7 +17,12 @@ at one tick and the second overwrote the first, so a weapon's update read back t
 could draw the receiving one. Now `LocalVisionHistory.Note(tick, receiving, after)`; the view picks by the tick its frame
 had READ through (a packet above it is this frame's → receiving); a TF weapon carries the flags its `OnDataChanged` USED
 (`VisionModels.Updated`) and never looks them up. Two packets at one tick: first receiving, last after; a backwards
-packet is noted at the last tick.
+packet is noted at the last tick. **A frame reading several packets computes ONCE** (review 8): the last packet's
+receiving record when no earlier packet in the frame registered a provider, else the first's; a registering packet is
+never dropped as settled. The after record is computed only when a provider list changed (`ProviderListChanges`) —
+proved equal to recomputing every packet on z1800. **Game events read the flags the frame BEFORE computed** (they fire
+as the packet is read; `OnRenderStart` computes after): the HUD takes `MomentPresenter.VisionHeld`, never a hook of its
+own. One frame pick: `LocalVisionHistory.FrameAt`.
 
 **`ValidateModelIndex` runs at every draw** (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3194-3196`;
 `UpdateWearables`, `c_baseplayer.cpp:2906`): an override or a wearable's/ammo pack's translation follows the drawn
