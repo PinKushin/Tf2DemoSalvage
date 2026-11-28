@@ -30,6 +30,14 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
     /// layers' guard (`c_baseanimatingoverlay.cpp:258`, `:277`); null is the engine's no-model answer, nothing loops (B876).
     /// </summary>
     public Func<int, bool>? SequenceLooping { get; init; }
+
+    /// <summary>
+    /// `GetSequenceCycleRate( hdr, sequence )` with the pose parameters given (`c_baseanimating.cpp:5258-5267`): the
+    /// reciprocal of `Studio_Duration`, which `Studio_CPS` blends by the pose parameters (`bone_setup.cpp:5532-5564`), so it
+    /// depends on the pose drawn that frame (B876 session 5e). Arguments: the sequence as the entity holds it, and its
+    /// normalised pose parameters. Null when the model cannot say.
+    /// </summary>
+    public Func<int, IReadOnlyList<float>, float>? SequenceCycleRate { get; init; }
 }
 
 /// <summary>One bone controller of a model, as `OnNewModel` and `Studio_SetController` read it (B876).</summary>

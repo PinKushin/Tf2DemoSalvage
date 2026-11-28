@@ -48087,6 +48087,19 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   `PropsAt` (z1800 and a modern match). Still for session 5e: 5(c)'s 1.0, item 3's Trim fixture, items 7, 8, 10, 11, 12;
   5(e) waits on B880.
 
+**Session 5e (2026-11-27, `fix/b876-r5e` from `8d5bb4ce1`; `fix/b876-r5d` was checked out in another worktree).**
+- **Step 1, done: the sequence cycle rate in `ModelFacts`.** `GetSequenceCycleRate` is `1.0f / SequenceDuration`
+  (`c_baseanimating.cpp:5258-5267`); `SequenceDuration` is 0.1 for a sequence out of range (`:5592-5612`), else
+  `Studio_Duration`, `1.0f / Studio_CPS` or 0 (`bone_setup.cpp:5555-5564`); `Studio_CPS` sums `fps / (numframes − 1) ×
+  weight` over `Studio_SeqAnims`' corners, skipping zero weights and one-frame animations (`:5532-5549`) (*read*). One
+  implementation in Content, `StudioMergedModel` (`Studio_SeqAnims`, `Studio_CPS`, `SequenceCycleRate`); Scene's
+  `SkinnedModel` derives from it, and `StudioModelFacts` builds one that keeps a float per animation instead of the
+  model's bytes. `ModelFacts.SequenceCycleRate(sequence, pose values)`. The two float divisions are observable: 24 fps
+  over 26 frames is 0.96 by `Studio_CPS` and 0.9599999 by `GetSequenceCycleRate` (*tested*,
+  `StudioMergedModelTests`). *Divergence found, not fixed*: the scene's `FrameAdvance` multiplies by `Studio_CPS` of
+  the PLAYED sequence (an out-of-range one mapped to 0), where the engine takes `GetSequenceCycleRate( hdr,
+  GetSequence() )` — the reciprocal pair, and 10 cycles a second for a sequence the model lacks. Open.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

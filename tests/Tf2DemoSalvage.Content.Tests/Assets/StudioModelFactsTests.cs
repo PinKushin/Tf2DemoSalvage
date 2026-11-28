@@ -145,7 +145,7 @@ public sealed class StudioModelFactsTests
     /// A 512-byte studio header: `IDST`, version 48, the flags word, and `numlocalposeparameters` /
     /// `localposeparamindex` at 300 and 304 pointing at `mstudioposeparamdesc_t` entries (name, flags, start, end, loop).
     /// </summary>
-    private static byte[] Header(int flags, params (string Name, float Loop)[] parameters)
+    internal static byte[] Header(int flags, params (string Name, float Loop)[] parameters)
     {
         const int entries = 320;
         const int stride = 20;

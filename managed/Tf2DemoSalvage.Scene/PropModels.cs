@@ -1829,6 +1829,7 @@ public static class PropModels
         IReadOnlyList<(int Group, IReadOnlyList<StudioSequence> Sequences)> Groups,
         IReadOnlyList<StudioPoseParameter> PoseParameters,
         IReadOnlyList<IReadOnlyList<int>> MasterPose)
+        : StudioMergedModel(Models, Sequences, Groups, PoseParameters, MasterPose)
     {
         /// <summary><c>StudioRenderBounds.Of</c> on this model's root bytes — the box
         /// <c>CBaseModelPanel::LookAtBounds</c> fits a camera against.</summary>
@@ -1928,7 +1929,7 @@ public static class PropModels
         /// <param name="sequence">The merged sequence number, as a demo would network it.</param>
         /// <param name="frame">Which frame of the animation it names.</param>
         /// <param name="poseValues">
-        /// A value for each of the model's pose parameters, in <see cref="PoseParameters"/> order.
+        /// A value for each of the model's pose parameters, in <see cref="StudioMergedModel.PoseParameters"/> order.
         /// </param>
         /// <returns>The posed skeleton.</returns>
         /// <remarks>
@@ -2082,37 +2083,6 @@ public static class PropModels
                 workspace.Scratch);
         }
 
-        /// <summary>`Studio_CPS`: a sequence's cycles a second, blended by the pose parameters.</summary>
-        /// <param name="sequence">The merged sequence number.</param>
-        /// <param name="poseValues">Every pose parameter, normalised.</param>
-        /// <returns>The weighted sum of each blended animation's cycles a second; zero when none animates.</returns>
-        /// <remarks>
-        /// `bone_setup.cpp`: <c>t += (panim[i]->fps / (panim[i]->numframes - 1)) * weight[i]</c> over the animations
-        /// `Studio_SeqAnims` picks, skipping a zero weight. A player's run is a nine-way blend whose corners run at
-        /// different rates, so the one-animation <see cref="CyclesPerSecond(int)"/> stepped the feet at the wrong pace
-        /// (B172).
-        /// </remarks>
-        public float BlendedCyclesPerSecond(int sequence, IReadOnlyList<float> poseValues)
-        {
-            Span<int> animations = stackalloc int[BlendCorners];
-            Span<float> weights = stackalloc float[BlendCorners];
-            (int group, int count) = BlendedAnimationsInto(sequence, poseValues, animations, weights);
-            float rate = 0f;
-
-            for (int corner = 0; corner < count; corner++)
-            {
-                if (weights[corner] > 0f)
-                {
-                    rate += StudioAnimation.CyclesPerSecond(Models[group], animations[corner]) * weights[corner];
-                }
-            }
-
-            return rate;
-        }
-
-        /// <summary>The most animations one sequence blends: <c>Calc3WayBlendIndices</c>' three corners.</summary>
-        internal const int BlendCorners = 3;
-
         /// <summary>Which animations a sequence blends, and how much each counts.</summary>
         /// <param name="sequence">The merged sequence number.</param>
         /// <param name="poseValues">Every pose parameter, normalised.</param>
@@ -2145,74 +2115,10 @@ public static class PropModels
             return (group, blended);
         }
 
-        /// <summary><see cref="BlendedAnimations"/> into storage the caller owns, which may be on the stack.</summary>
-        /// <param name="sequence">The merged sequence number.</param>
-        /// <param name="poseValues">Every pose parameter, normalised.</param>
-        /// <param name="animations">Receives each blended animation, in corner order; at least <see cref="BlendCorners"/> long.</param>
-        /// <param name="weights">Receives each one's weight, beside it.</param>
-        /// <returns>The group, and how many of the slots were written; zero when the sequence has none.</returns>
-        /// <exception cref="ArgumentNullException"><paramref name="poseValues"/> is null.</exception>
-        /// <remarks>
-        /// `Studio_SeqAnims` fills the caller's `panim[4]` and `weight[4]` (B589): the per-player simulate and every IK'd
-        /// layer of the build asked this per frame, and each answer was a new list and two arrays.
-        /// </remarks>
-        internal (int Group, int Count) BlendedAnimationsInto(
-            int sequence, IReadOnlyList<float> poseValues, Span<int> animations, Span<float> weights)
-        {
-            ArgumentNullException.ThrowIfNull(poseValues);
-
-            // Stryker disable all : a mutant that empties the guard body leaves 'where'
-            // unassigned below (CS0170 on its 'Group'/'Local' fields), and Safe Mode then drops
-            // every mutation in this method — B410.
-            if (Sequences.At(sequence) is not { } where ||
-                where.Group >= Models.Count ||
-                where.Local >= Groups[where.Group].Sequences.Count)
-            {
-                return (0, 0);
-            }
-
-            // Stryker restore all
-            StudioSequence chosen = Groups[where.Group].Sequences[where.Local];
-
-            if (chosen.Blend is not { Blends: true } grid || poseValues.Count == 0)
-            {
-                animations[0] = chosen.Animation;
-                weights[0] = 1f;
-
-                return (where.Group, 1);
-            }
-
-            IReadOnlyList<int> map = where.Group >= 0 && where.Group < MasterPose.Count
-                ? MasterPose[where.Group]
-                : [];
-
-            (int x, float settingX) = grid.Locate(0, PoseParameters, poseValues, map);
-            (int y, float settingY) = grid.Locate(1, PoseParameters, poseValues, map);
-
-            Span<int> corners = stackalloc int[BlendCorners];
-            Span<float> cornerWeights = stackalloc float[BlendCorners];
-            grid.ThreeWayInto(x, y, settingX, settingY, corners, cornerWeights);
-
-            int count = 0;
-
-            for (int corner = 0; corner < BlendCorners; corner++)
-            {
-                if (cornerWeights[corner] > 0f)
-                {
-                    animations[count] = corners[corner];
-                    weights[count] = cornerWeights[corner];
-                    count++;
-                }
-            }
-
-            return (where.Group, count);
-        }
-
-
         /// <summary>How fast a sequence was authored to travel, in units a second.</summary>
         /// <param name="sequence">The merged sequence number.</param>
         /// <param name="poseValues">
-        /// A value for each pose parameter, in <see cref="PoseParameters"/> order and normalised,
+        /// A value for each pose parameter, in <see cref="StudioMergedModel.PoseParameters"/> order and normalised,
         /// because they choose which cells of the grid are blended and therefore which animations'
         /// travel is being asked about.
         /// </param>
@@ -3672,7 +3578,7 @@ public static class PropModels
             frames is { Geometry.Count: > 0 } && (frames.Geometry[0].Count > 0 || frames.DeclaresNoMeshes);
 
         /// <summary>Which of the model's pose parameters wrap, one per parameter, for a model drawn baked (B726).</summary>
-        /// <remarks>A skinned model's come from <see cref="SkinnedModel.PoseParameters"/>, the same merged list.</remarks>
+        /// <remarks>A skinned model's come from <see cref="StudioMergedModel.PoseParameters"/>, the same merged list.</remarks>
         public IReadOnlyList<bool> PoseParameterLoops { get; init; } = [];
 
         /// <summary>Whether the sequence a baked model PLAYS for a networked one loops (B726).</summary>
