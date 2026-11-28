@@ -41,11 +41,11 @@ public sealed partial class EntityModelSet
     /// A seek, or the first frame, starts from the closed form. **A client-side prop with a track clock integrates too**
     /// (B876 session 5e): <see cref="AdvanceProp"/>. A viewmodel keeps `C_BaseViewModel::Interpolate`'s closed form.
     /// </remarks>
-    private double Advance(SceneProp prop, double closed, double seconds, double rate, double propRate, bool loops)
+    private double Advance(SceneProp prop, double closed, double seconds, double rate, bool loops)
     {
         if (prop.Pose.Speed is null)
         {
-            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, propRate, loops);
+            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, rate, loops);
         }
 
         if (_restartCycles.Remove(prop.EntityIndex))
@@ -73,6 +73,21 @@ public sealed partial class EntityModelSet
         _clientCycles[prop.EntityIndex] = (seconds, cycle);
         return cycle;
     }
+
+    /// <summary>Each entity whose out-of-range networked sequence a bone setup reset to 0, and the frame it did (B876 session 5g).</summary>
+    private readonly Dictionary<int, (int Networked, double Seconds)> _sequenceResets = [];
+
+    /// <summary>`GetSequence()` as `FrameAdvance` reads it: the networked number, or 0 once a bone setup reset it.</summary>
+    /// <remarks>
+    /// `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), so
+    /// only the frames up to the first `SetupBones` advance at `SequenceDuration`'s 10 cycles a second (`:5604-5608`); the
+    /// client keeps 0 until the wire sends a different number. A frame at or before the reset (a seek back) reads the wire.
+    /// </remarks>
+    private int NetworkedSequence(SceneProp prop, double seconds) =>
+        _sequenceResets.TryGetValue(prop.EntityIndex, out (int Networked, double Seconds) reset) &&
+        reset.Networked == prop.Pose.Sequence && seconds > reset.Seconds
+            ? 0
+            : prop.Pose.Sequence;
 
     /// <summary>Each client-side prop's `m_flCycle` and `m_flAnimTime` as `FrameAdvance` left them, and its clock's start.</summary>
     private readonly Dictionary<int, (double Seconds, float Cycle, double Start)> _propClocks = [];

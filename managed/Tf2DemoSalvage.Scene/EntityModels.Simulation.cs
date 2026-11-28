@@ -302,16 +302,16 @@ public sealed partial class EntityModelSet
             double played = where.PlayedSeconds is { } integral
                 ? integral + ((seconds - where.PlayedAtSeconds) * where.PlaybackRate)
                 : elapsed * where.PlaybackRate;
-            // **A client-side prop's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (B876 session 5f,
-            // `c_baseanimating.cpp:5492`): the networked sequence unmapped, so one the model lacks plays at 10 cycles a
-            // second (`SequenceDuration`'s 0.1 s, `:5604-5608`) — not the played sequence's `Studio_CPS`.
+            // **A client-side entity's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (B876 sessions 5f and
+            // 5g, `c_baseanimating.cpp:5492`) — a prop's and a player's alike, since both run `FrameAdvance`: the networked
+            // sequence unmapped, so one the model lacks plays at 10 cycles a second (`SequenceDuration`'s 0.1 s,
+            // `:5604-5608`) — not the played sequence's `Studio_CPS`.
             double advanced = prop.ClientSideAnimated && !still
                 ? Advance(
                     prop,
                     where.Cycle + (played * cyclesPerSecond),
                     seconds,
-                    cyclesPerSecond * where.PlaybackRate,
-                    skinned.SequenceCycleRate(where.Sequence, poseValues) * where.PlaybackRate,
+                    skinned.SequenceCycleRate(NetworkedSequence(prop, seconds), poseValues) * where.PlaybackRate,
                     skinned.Loops(sequence))
                 : where.Cycle;
 
@@ -819,6 +819,13 @@ public sealed partial class EntityModelSet
             none.Clear();
             posed.IkErrors = none;
             return;
+        }
+
+        // **`StandardBlendingRules` has run `SetSequence( 0 )` on a sequence the model lacks** (`c_baseanimating.cpp:1967-1970`),
+        // here inside `SetupBones`: the client's `m_nSequence` is 0 from now until the wire sends another (B876 session 5g).
+        if (sequence != prop.Pose.Sequence)
+        {
+            _sequenceResets[prop.EntityIndex] = (prop.Pose.Sequence, seconds);
         }
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 

@@ -181,20 +181,46 @@ public sealed class ClientCycleConformanceTests
 
     /// <remarks>
     /// **The per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (`c_baseanimating.cpp:5492`) of the networked
-    /// sequence, unmapped: the fixture's one sequence plays at 1 cycle a second, and a sequence the model lacks lasts
-    /// `SequenceDuration`'s 0.1 s (`:5604-5608`), so 10. Frames at 0 and 0.01: 0.01 and 0.1. Mapping the sequence to 0 first,
-    /// or taking `Studio_CPS` of the played one (0 for none), gives 0.01 for both.
+    /// sequence, unmapped — a prop's and a player's alike (B876 sessions 5f, 5g) — **until a bone setup resets a sequence the
+    /// model lacks to 0** (`StandardBlendingRules`, `:1967-1970`). The fixture's one sequence plays at 1 cycle a second; a
+    /// sequence the model lacks lasts `SequenceDuration`'s 0.1 s (`:5604-5608`), so 10. Frames at 0 and 0.01 on sequence 0
+    /// (0, 0.01); the wire sends sequence 1 for the 0.02 frame, whose interval runs at 10 (0.01 + 0.1 = 0.11); that frame's
+    /// bones reset it, so 0.03 runs at 1 (0.12). Without the reset, 0.21; on `Studio_CPS` of the played sequence, 0.02 then
+    /// 0.03 — the control, a wire that keeps sequence 0.
     /// </remarks>
-    [TestCase(0, 0.01f)]
-    [TestCase(1, 0.1f)]
-    public void Simulate_APropsFrameAdvance_TakesTheNetworkedSequencesCycleRate(int sequence, float expected)
+    [TestCase(false, 1, 0.11f, 0.12f)]
+    [TestCase(true, 1, 0.11f, 0.12f)]
+    [TestCase(false, 0, 0.02f, 0.03f)]
+    [TestCase(true, 0, 0.02f, 0.03f)]
+    public void Simulate_AWireSequenceTheModelLacks_AdvancesAtTenUntilItsBonesResetIt(
+        bool player, int sentAt2, float atTwo, float atThree)
     {
-        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
-        prop = prop with { Pose = prop.Pose with { Sequence = sequence } };
+        SceneProp prop = player
+            ? Prop() with { Pose = new ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f }, ClientSideAnimated = true }
+            : Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
         EntityModelSet models = Stepped(prop);
 
-        Step(models, prop, 0d).ShouldBe(0f, "the control: the first frame is the track's cold value");
-        Step(models, prop, 0.01d).ShouldBe(expected, tolerance: 1e-5f);
+        Step(models, prop, 0d).ShouldBe(0f, "the control: the first frame is the cold value");
+        Step(models, prop, 0.01d).ShouldBe(0.01f, tolerance: 1e-5f);
+
+        SceneProp sent = prop with { Pose = prop.Pose with { Sequence = sentAt2 } };
+        Step(models, sent, 0.02d).ShouldBe(atTwo, tolerance: 1e-5f);
+        Step(models, sent, 0.03d).ShouldBe(atThree, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// An entity created on a sequence its model lacks is reset by its first bone setup, at the creating frame, so its
+    /// first advance already runs at sequence 0's rate: 0 then 0.01 (`c_baseanimating.cpp:1967-1970`).
+    /// </remarks>
+    [Test]
+    public void Simulate_APropCreatedOnASequenceItsModelLacks_AdvancesAtSequenceZerosRate()
+    {
+        SceneProp prop = Clocked(1f, 0d, 0d, ClientClockStart.Creation, 0d);
+        prop = prop with { Pose = prop.Pose with { Sequence = 1 } };
+        EntityModelSet models = Stepped(prop);
+
+        Step(models, prop, 0d).ShouldBe(0f);
+        Step(models, prop, 0.01d).ShouldBe(0.01f, tolerance: 1e-5f);
     }
 
     /// <remarks>
