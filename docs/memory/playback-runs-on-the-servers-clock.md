@@ -40,5 +40,11 @@ full entities (signon state 6) — measured on six demos, not assumed.
 `InterpolateServerEntities` clears `s_bInterpolate` from the frame reading `svc_SetPause` true up to the frame reading
 the unpause (`ClientClock.ServerPausedAt`, folded into `PropsAt`/`PlayersAt`'s `interpolating`, B399's path). Paused
 frames prune and settle nothing, so a rise inside a pause falls after the frame before it
-(`ClientClock.LastUnpausedAtOrBefore`). Still open: paused frames' frametime is 0 and `curtime` drops the remainder
-(`GetFrameTime`/`GetTime`), and no client-side animation, particle or sound is held through a server pause yet.
+(`ClientClock.LastUnpausedAtOrBefore`). Paused frames' frametime is 0 and `curtime` drops the remainder
+(`GetFrameTime`/`GetTime`): `ClientFrameTime.Of` feeds that into the viewer pause's own values (review 13b); particles
+and a held-cycle test are still open.
+
+**Every command through the first FULL snapshot reads at frame 0** (review 13b): signon state 6 comes from a full
+`PacketEntities`, latched in `EntityStateTable` via `NoteClock`; `DemoTimeline` rebinds each command's tick before any
+reader. A synthetic fixture with no full snapshot therefore reads everything at 0 — `SyntheticDemo.From` opens with
+`SignonFull` for that reason; `AsRecorded` writes exactly what a test gave.

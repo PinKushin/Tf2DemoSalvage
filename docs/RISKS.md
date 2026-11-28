@@ -48300,6 +48300,36 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
 - Counts at `7b5c65758`: Core 3,531 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 252 (156 passed, 96 skipped)
   under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
 
+**Review 13b** (continuation). Branch `fix/b880-r13b` from `d31444161` (`fix/b880-r13` checked out elsewhere).
+
+- **Item 4, every reader at the engine's read frame**, *read*: `CDemoPlayer::ReadPacket` (`0x1800741e0`) holds a command
+  only once the signon state is 6, which the first FULL `PacketEntities` sets (`0x18006ac80`). `EntityStateTable`
+  latches that state from a full snapshot through `NoteClock` (every walker's route); `ReadAt` answers 0 for every
+  command read before it, and `DemoTimeline` rebinds each non-signon command to that tick before any reader (keyframes,
+  births, events, views, frames). (a) a later packet at the first full packet's demo tick is held to its tick; (b) a
+  packet with no entities or a delta leaves the state at 5 and reads on at 0. The 113 Core reds classified: 98 were
+  fixtures with no full snapshot (every packet then reads at 0), none about the first packet — fixed once:
+  `SyntheticDemo.From` and `SyntheticViews.Demo` open with `SignonFull`, an empty full snapshot at tick 0 after the
+  schema; 11 container/assembly tests count or round-trip bytes and build with `SyntheticDemo.AsRecorded`; 4 about the
+  first packet corrected to the engine. Corpus: `ProbeTrackSelection`'s uncovered-tick test now picks a slot first
+  occupied after tick 0. Output-level: `FirstSnapshotFrameCorpusTests` — `z1800` draws props at frame 0, `FirstTick` 0.
+  Three sabotages (no frame-0 read; the old first-tick rule; a delta reaching state 6) each reddened their tests.
+  `1458d3a0e`.
+- **Item 2, client-side time through a server pause**: `ClientFrameTime.Of` folds `DemoTimeline.ServerPausedAt` into
+  what the viewer's own pause (B399) sets in `ViewerSession`: `Playing`, the demo frame time (0, so
+  `FrameModels.Paused` — no cycle advance or animation event — client sounds, exposure, chase easing), and the moment
+  drawn, whole-tick inside a pause (`GetTime` without the remainder). `ClientFrameTimeTests` (4.5 → 4, 0 s; two
+  controls), two sabotages reddened. **Not done**: no new test that one cycle holds (the route's `Paused` is held by
+  `FramePresenterSeekTests`); particles step on the real frame seconds and are gated by `Playing` only where
+  `BurstEffects` reads it — not audited branch by branch; `pause-hold` not extended to cycles, granary POV pause
+  (15,513–15,547) not measured. `64a08a835`.
+- **Item 8**: no birth clamp exists in code — `MaxFrameTargetBefore` counts pre-birth frames (review 12 item 9), and its
+  remark carries the *arithmetic* that this changes no drawn value. Nothing to delete.
+- **Item 7** (granary moving-clock corpus assertion): not started.
+- Counts at `64a08a835`: Core 3,535 (40 skipped), Scene 5,449, Presentation 2,341, Content 2,150, Rendering 1,813, Corpus
+  253 (157 passed, 96 skipped; at `1458d3a0e`) under `TF2DEMOSALVAGE_GCOR_ONLY=1`; build 0 warnings. *Not verified by
+  looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable
