@@ -35,3 +35,10 @@ counts were wrong that way (finding 106). Related: [[a-float-tick-time-misses-a-
 `net_Tick` and `svc_SetPause` (a pause holds the client tick, `CL_ReadPackets`). Handling `net_Tick` alone is how seven
 walkers ran a clock production does not on a paused demo. The first packet is read on frame 0 because it carries the
 full entities (signon state 6) — measured on six demos, not assumed.
+
+**A server pause also stops interpolation** (review 13): `engine->IsPaused()` is `cl.IsPaused()`, so
+`InterpolateServerEntities` clears `s_bInterpolate` from the frame reading `svc_SetPause` true up to the frame reading
+the unpause (`ClientClock.ServerPausedAt`, folded into `PropsAt`/`PlayersAt`'s `interpolating`, B399's path). Paused
+frames prune and settle nothing, so a rise inside a pause falls after the frame before it
+(`ClientClock.LastUnpausedAtOrBefore`). Still open: paused frames' frametime is 0 and `curtime` drops the remainder
+(`GetFrameTime`/`GetTime`), and no client-side animation, particle or sound is held through a server pause yet.

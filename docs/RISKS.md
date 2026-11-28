@@ -48142,10 +48142,13 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   closed. `782dde74c`.
 - **Item 5, lazy `Curtime`**: every update's packet `curtime` held by arrival; `SeedAt` and the unseen cycle reset
   (`CycleAnchor`) read it; the 6-argument `Add` and `Born`'s fallback gone. Test: an unseen reset while the client runs 9
-  behind seeds at 119, cycle 0.6 (0.6931 sabotaged). `8f569ddcb`.
+  behind seeds at 119, cycle 0.6 (0.6931 sabotaged). `8f569ddcb`. **Corrected in review 13** (item 9, Sonnet): one
+  client-clock fallback remains — `PacketCurtime` answers the clock's `curtime` for a tick no update stamped, which a
+  hand-built track reaches (the 4-argument `Add`, a reset before any update). Whether a production track reaches it
+  was not established in review 13.
 - **Item 3, server pause**: *read* — `CL_ReadPackets` (`0x18008e4f0`) advances the client tick only while
   `!IsPaused()` (`0x1800a47c0`, `m_bPaused` +0x1bc), before reading packets; the demo player's tick runs on
-  `host_tickcount`. Modelled: `ClientClock.Pause` (one lag tick a paused frame, drift tested against the held tick), fed
+  `host_tickcount`. Modelled (the clock half; review 13 item 1 adds the engine's no interpolation while paused): `ClientClock.Pause` (one lag tick a paused frame, drift tested against the held tick), fed
   from `svc_SetPause` in `DemoTimeline`, `EntityWalk` and `tick-offset`. *Measured* on
   `demostf-cp_gullywash_f9-2026-08-09-0326` (the only probed demo with a pause; rgl-pug, pub POV, three demos.tf STVs and
   `z1800` hold none but `z1800`'s lone unpause): pause at demo 5,325 (server 31,858), unpause at 6,742 (31,859), SourceTV
@@ -48240,7 +48243,10 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
   16,367–16,377), and the history keeps only the demo tick, so an entry's write offset inside a burst is a range; the
   last packet's (−5,942) is the client's offset, which made those places look as though review 9 and head aimed at one
   stamp (B243: a value recomputed by a second route). The probe now prints `first..last` at a burst tick. Re-run on the
-  136 at this head (recording offsets −1,692 and −10,315 reproduce 12c's 33/2 and 499/134): every one has `same True`,
+  136 at this head (recording offsets −1,692 and −10,315 reproduce 12c's 33/2 and 499/134 — **review 13 correction**:
+  −10,315 is measured, `rgl-pug`'s signon offset in finding 106; −1,692 was FITTED to reproduce pub POV's split, not
+  measured, and the classifier that used both is not committed, so the 33/2 and 499/134 split rests on a fitted number;
+  and the classification is *consistent with* one mechanism, not proved place by place): every one has `same True`,
   target = tick − lag − delay, and a bracketed entry from a burst whose packets' offsets straddle the client's — review
   9 aimed it at its own packet's offset, the same mechanism as the other 3,662 and 22,925. Against the pair: 128 at
   fraction 0 draw the older entry exactly, 1 held draws its entry, 7 fractional. Nothing unexplained remains. `3227e1902`.
@@ -48253,6 +48259,46 @@ checked out elsewhere). Engine `engine.dll` x64, PE stamp `0x6AC41507`.
 - Counts at the item-3 commit: Core 3,528 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 252 (156 passed, 96
   skipped; one fewer) under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. No engine rule
   changed, so `playback-runs-on-the-servers-clock` is unchanged. *Not verified by looking.*
+
+**Review 13** (Fable, Gemini, Sonnet, GLM + the lead: not ready). Branch `fix/b880-r13` from `f15144040`
+(`fix/b880-r12d` checked out elsewhere).
+
+- **Item 1, a server pause draws without interpolation**, *read*: `InterpolateServerEntities` clears `s_bInterpolate`
+  while `engine->IsPaused()` (`c_baseentity.cpp:3226`), which is `cl.IsPaused()` (thunk `0x180071ba0`, `0x1800a47c0`).
+  `ClientClock.ServerPausedAt` (true from the frame reading the pause up to the frame reading the unpause) is folded into
+  `PropsAt`'s and `PlayersAt`'s `interpolating`, the viewer's own pause path (B399); the clock hold stays. The 12c test is
+  corrected and renamed `PlayersAt_EveryFrameOfAServerPause_DrawsTheLastReceivedValue` (19, 20, 21, 40, 60, 70 draw
+  19 − d, 20, 20, 20, 20 − d, 30 − d); a prop twin through `PropsAt`. Each sabotage reddened its own test. `f7a623165`.
+- **Item 3, one snapshot route**: the timeline iterates `EntityStateTable.ApplySnapshot`, now lazy so observers still
+  see the table per entity; the inline loop is gone. `Build_AnEnterWithNoBuffer_MakesNoTrack` drives a refusal through
+  the timeline (sabotage: `Apply` ignoring the missing buffer reddened it). Dropping the refusal filter alone reddens only
+  the table-level test: every timeline observer reads the table, which holds nothing of a refused entity. `ee9321da3`.
+- **Item 5, re-arm**: Gemini's case fixed — `HeldThrough` walks re-arm → re-settle → re-arm, so a variable that settled
+  again is held through a later back-step its entity is off the list for (`At_AStepBackAfterAReArmSettledAgain_
+  HoldsWhereItRested`, 300; sabotaged 290). Sonnet's recreation stop needs no code, *arithmetic*: the creating frame is
+  a latch, so later frames' last listed frame is in the new generation, and on the creating frame every history was just
+  reset after any rise; a stop written for it reddened nothing when removed. The `ponytail:` ceiling on `Listed` not
+  seeing a re-arm stays for the entity's last listed frame. `7b5c65758`.
+- **Item 6**: `NextChangeAfter` lists slams only (doc fixed). `LagAt`'s pause term cannot turn a slam's sign (a slam
+  moves past the 10-tick limit), but the rise was placed at the frame before the slam even when that frame was paused,
+  which prunes and settles nothing (`c_baseentity.cpp:2845`); now the frame before the pause
+  (`ClientClock.LastUnpausedAtOrBefore`). `At_ASlamInsideAServerPause_FallsAfterTheFrameBeforeThePause` draws the kept
+  floor 0 (sabotaged 120). **Item 8**: the pre-birth test could not fail by any fixture (*arithmetic*, at
+  `MaxFrameTargetBefore`'s remark); deleted. `e412ccce1`.
+- **Item 9**: 12b item 5's "fallbacks gone" corrected (above); 12b item 3 says it modelled the clock half; 12d's
+  −1,692 is marked fitted and the classification "consistent with". `docs/ABOVE-VALVE.md` names no pause behaviour:
+  nothing to change. Memory updated in both copies. **Item 10**: `SeedAt` inlined, the false `ponytail:` clauses
+  deleted, `VarMap` built once. `17715814a`.
+- **Not done**: **item 2** (frame time 0 and `curtime` without the remainder while paused — *read*: `GetFrameTime`
+  `0x1800a4040` returns 0 when `IsPaused`, `GetTime` `0x1800a4320` adds the remainder only when `+0x8c64`
+  (`insimulation`) is clear — but no client-side consumer — cycles, gestures, particles, sounds, ragdolls, heal beams — is
+  held through a server pause yet, and no gullywash measurement). The 2008 granary POV (gcor) carries a pause (demo
+  15,513 → 15,547, `tick-offset`), a gcor specimen for that measurement. **Item 4** (every reader at the engine's read
+  frame): implemented as "every command through the first full snapshot reads at playback tick 0", it reddened 114 Core
+  tests, each written with the first packet at its own tick; reverted, not committed. **Item 7** (the granary corpus
+  assertion): not started.
+- Counts at `7b5c65758`: Core 3,531 (40 skipped), Scene 5,449, Presentation 2,338, Corpus 252 (156 passed, 96 skipped)
+  under `TF2DEMOSALVAGE_GCOR_ONLY=1` against the floor of 212; build 0 warnings. *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
