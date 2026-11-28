@@ -31,41 +31,31 @@ public readonly record struct LocalVisionFlags(int Vision, bool Spectator, int F
 }
 
 /// <summary>
-/// The local player's vision flags as each frame of the recording computed them, two per packet (B873 review 7, items 1
-/// and 9c), with the watcher's `tf_spectate_pyrovision` left to the moment it is read.
+/// What the local player's vision flags are computed from, packet by packet, keyed by command ordinal (B873 review 12d),
+/// with the watcher's `tf_spectate_pyrovision` left to the moment it is read.
 /// </summary>
 /// <remarks>
 /// **The cvar is the only input of `GetVisionFilterFlags` that is the watcher's, not the recording's**: the opt-in
-/// attribute, the holiday and the freeze cam's forced flags are all the demo's, so the build keeps them per frame and
-/// the view ORs `TF_VISION_FILTER_PYRO` in (<see cref="LocalVisionFlags.With"/>).
+/// attribute, the holiday and the freeze cam's forced flags are all the demo's, and the view ORs `TF_VISION_FILTER_PYRO` in
+/// (<see cref="LocalVisionFlags.With"/>).
 ///
-/// **Two records a packet** (`cdll_client_int.cpp:2151`, `:2194`): the frame that READS packet T computes its flags after
-/// T's `PostDataUpdate`s and before T's `OnDataChanged`s — over the providers registered through T-1 — and draws with
-/// them; every later frame recomputes over the providers T's `OnDataChanged`s registered. Review 6 noted both at T and the
-/// second overwrote the first, so no frame could ever be answered with the receiving frame's flags.
-///
-/// **Which frame reads a packet** is the view's to say: <see cref="At"/> takes the tick the frame had read through before
-/// its packets (`FRAME_START`, B860). A packet above it was read by this frame; one at or below it, by an earlier one.
-///
-/// **Two packets at one tick** (B881: 19,196 on `etf2l-12025`) cannot be told apart by any drawn tick, so one frame reads them all:
-/// the receiving record is the LAST packet's state over the providers and caches before the tick's first packet (review 11,
-/// item 3), and the later record the LAST packet's.
-/// **A packet behind the last** (`DemoPlayer` plays them in file order) is noted at the last tick: its frame draws no
-/// earlier tick than the frame before it (S3).
+/// **The flags are the playback's, not the build's** (review 12d; D259): `UpdateLocalPlayerVisionFlags` (`:2151`) and
+/// `ProcessOnDataChangedEvents` (`:2194`) run once per RENDER, after all the packets that render read, so what a frame draws
+/// depends on which packets each earlier render read — one read loop while skipping, one host frame while playing, which
+/// the file does not hold. The build keeps every packet's inputs (<see cref="VisionInput"/>) and the playback runs one
+/// <see cref="VisionStep"/> over them, rendering once per drawn frame (<see cref="FrameAt"/>). Reviews 7-12 noted two
+/// records a packet and per-start variants instead; every grouping they could not foresee was a divergence.
 /// </remarks>
 public sealed class LocalVisionHistory
 {
-    private readonly List<int> _ticks = [];
-
-    private readonly List<(LocalVisionFlags Receiving, LocalVisionFlags After)> _values = [];
-
-    /// <summary>How many kept records through each one changed a provider list in their `OnDataChanged`s: a running count.</summary>
-    private readonly List<int> _registered = [];
-
-    private int _lastTick = int.MinValue;
-
     /// <summary>The tick of every `Packet` and `Signon` command in file order, each no lower than the one before.</summary>
     private readonly List<int> _readTicks = [];
+
+    /// <summary>Every recorded input, in command order.</summary>
+    private readonly List<VisionInput> _inputs = [];
+
+    /// <summary>The index in <see cref="_inputs"/> of each command's first input.</summary>
+    private readonly List<int> _commandInputs = [];
 
     /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
     public const int SkipBatchCommands = 99;
@@ -73,25 +63,29 @@ public sealed class LocalVisionHistory
     /// <summary>The most demo seconds a host frame carries: `Host_FilterTime` (engine.dll FUN_18019ffe0) caps it at 0.1 s.</summary>
     public const double LongestFrameSeconds = 0.1;
 
-    /// <summary>The most read loops one host frame can run (B873 review 12, item 3).</summary>
-    /// <param name="intervalPerTick">Seconds per tick; zero before the recording says.</param>
-    /// <returns>At least one.</returns>
-    /// <remarks>
-    /// `_Host_RunFrame` (FUN_1801a4570) adds the frame's time, capped by `Host_FilterTime`, to its remainder of less than one
-    /// tick and runs one client tick — one read loop while skipping, one batch of packets while playing — per whole tick in
-    /// the sum: at most ⌊0.1 / interval⌋ + 1, seven at TF2's 0.015 s.
-    /// </remarks>
-    public static int MostLoopsPerHostFrame(float intervalPerTick) =>
-        intervalPerTick > 0f ? (int)(LongestFrameSeconds / intervalPerTick) + 1 : 1;
+    /// <summary>The install's facts the hooks are asked of; null for a recording built without them, which computes nothing.</summary>
+    internal IModelFacts? Facts { get; set; }
 
-    /// <summary>The recording's tick interval, which bounds how many loops one host frame reads; set at `svc_ServerInfo`.</summary>
-    internal float IntervalPerTick { get; set; }
+    /// <summary>Every recorded input, in command order: for <see cref="TimelineFingerprint"/>.</summary>
+    public IReadOnlyList<VisionInput> Inputs => _inputs;
 
-    /// <summary>
-    /// How many commands one host frame can read, all its loops together: the furthest back a frame computing now can have
-    /// started (B873 review 12, item 3).
-    /// </summary>
-    public int HostFrameCommands => MostLoopsPerHostFrame(IntervalPerTick) * SkipBatchCommands;
+    /// <summary>One input of the packet being read.</summary>
+    /// <param name="input">The input.</param>
+    internal void Record(in VisionInput input) => _inputs.Add(input);
+
+    /// <summary>Command <paramref name="read"/>'s inputs (0-based); inputs recorded before the first command go with it.</summary>
+    /// <param name="read">The command's ordinal, from 0.</param>
+    /// <returns>Its span of inputs.</returns>
+    internal ReadOnlySpan<VisionInput> InputsOf(int read)
+    {
+        int start = read == 0 ? 0 : _commandInputs[read];
+        int end = read + 1 < _commandInputs.Count ? _commandInputs[read + 1] : _inputs.Count;
+
+        return System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_inputs)[start..end];
+    }
+
+    /// <summary>A step over these inputs, from the file's start.</summary>
+    internal VisionStep NewStep() => new(Facts!);
 
     /// <summary>One `ReadPacket` a skip makes: a `Packet` or `Signon` command, in file order.</summary>
     /// <param name="tick">The command's tick.</param>
@@ -103,10 +97,14 @@ public sealed class LocalVisionHistory
     /// return; synctick, usercmd, consolecmd, datatables and stringtables are handled inside the call. A backwards
     /// `demo_gototick` reloads and skips from the file's first command (`SkipToTick`, `0x180074e10`: a reload only when the
     /// target is behind, and the signon is read while skipping), as does a demo opened part-way; a forward one does not
-    /// reload, and its counter starts at 0 at the position. A command behind the last is counted at the last tick, as
-    /// <see cref="Note"/> places it.
+    /// reload, and its counter starts at 0 at the position. A command behind the last is counted at the last tick: no
+    /// frame draws earlier than the frame before it.
     /// </remarks>
-    internal void NoteRead(int tick) => _readTicks.Add(_readTicks.Count > 0 ? Math.Max(tick, _readTicks[^1]) : tick);
+    internal void NoteRead(int tick)
+    {
+        _readTicks.Add(_readTicks.Count > 0 ? Math.Max(tick, _readTicks[^1]) : tick);
+        _commandInputs.Add(_inputs.Count);
+    }
 
     /// <summary>How many `Packet` and `Signon` commands were noted: the ordinal of the last.</summary>
     public int Reads => _readTicks.Count;
@@ -154,10 +152,10 @@ public sealed class LocalVisionHistory
         read >= 0 && read + SkipBatchCommands <= _readTicks.Count ? _readTicks[read + SkipBatchCommands - 1] : null;
 
     /// <summary>How many commands were read before the loop that reads command <paramref name="read"/>, in a skip from <paramref name="origin"/>.</summary>
-    private static int LoopStart(int read, int origin) => origin + (Math.Max(read - origin, 1) - 1) / SkipBatchCommands * SkipBatchCommands;
+    internal static int LoopStart(int read, int origin) => origin + (Math.Max(read - origin, 1) - 1) / SkipBatchCommands * SkipBatchCommands;
 
     /// <summary>The tick of the last command among the first <paramref name="read"/>; negative infinity for none.</summary>
-    private double TickOfRead(int read) => read > 0 ? _readTicks[Math.Min(read, _readTicks.Count) - 1] : double.NegativeInfinity;
+    internal double TickOfRead(int read) => read > 0 ? _readTicks[Math.Min(read, _readTicks.Count) - 1] : double.NegativeInfinity;
 
     /// <summary>
     /// The tick the read loop before the one that reads a tick ended at, in a skip from <paramref name="from"/>; negative
@@ -186,6 +184,7 @@ public sealed class LocalVisionHistory
     /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>).</param>
     /// <param name="from">The tick the skip started from — a forward jump's position — or null for one from the file's start.</param>
     /// <param name="reloadedFrom">For a skip from the file's start, the tick drawn before the reload; null for a first open.</param>
+    /// <param name="playback">The viewer's renders: the plaque's, and a forward skip's loops.</param>
     /// <returns>
     /// That render's computation. In the first loop: for a reload, the loading plaque's renders (below) — the after record at
     /// the tick drawn before it, or 0 for a first open; for a forward skip null, the frame the viewer drew before the jump,
@@ -203,207 +202,102 @@ public sealed class LocalVisionHistory
     /// until `CL_FullyConnected` (`0x18008d120`) ends the plaque at signon, inside the first loop, so its events find those
     /// flags. A first open has no player then: `cdll_util.cpp:95-97` zeroes them.
     /// </remarks>
-    public LocalVisionFlags? HeardInSkip(int eventRead, int? from, int? reloadedFrom)
+    public LocalVisionFlags? HeardInSkip(int eventRead, int? from, int? reloadedFrom, ConVarPlayback playback)
     {
+        ArgumentNullException.ThrowIfNull(playback);
+
         int origin = from is { } position ? ReadsThrough(position) : 0;
         int start = LoopStart(eventRead, origin);
 
         if (start <= origin)
         {
-            // A reload's first loop: the plaque's renders computed after the last frame's `OnDataChanged`s (`:2194`), so the
-            // tick drawn before the reload's after record; a first open's had no player, 0 (B873 review 12, item 8). A
+            // A reload's first loop: the plaque's renders, after the last frame's `OnDataChanged`s (`:2194`), over the state
+            // the viewer left — which only the playback holds; a first open's had no player, 0 (B873 review 12, item 8). A
             // forward skip's: the frame drawn before it, the caller's.
             if (from is not null)
             {
                 return null;
             }
 
-            return reloadedFrom is { } left ? At(left, left) : default(LocalVisionFlags);
+            return reloadedFrom is null ? default(LocalVisionFlags) : playback.Renders.Plaque ?? default;
         }
 
-        int before = start - SkipBatchCommands;
-
-        return AtFirst(TickOfRead(start), before > 0 ? FirstAbove(TickOfRead(before)) : 0);
+        // A reload's loops are the file's own, from its start; a forward skip's start from the viewer's state at the
+        // position, so they are the renders the playback made.
+        return from is null ? GridFlags(start) : playback.Renders.RenderedAt(start);
     }
 
-    /// <summary>Whether any packet was noted: false for a recording built without the install's facts.</summary>
-    public bool Computed => _ticks.Count > 0;
+    /// <summary>The flags of the render after each read loop of a skip from the file's start; filled once, on first use.</summary>
+    private List<LocalVisionFlags>? _grid;
 
-    /// <summary>Every kept record, in tick order: for <see cref="TimelineFingerprint"/> (B873 review 7, S4).</summary>
-    /// <remarks>
-    /// `Registers` is whether the record's `OnDataChanged`s changed anything the next computation reads that its own did
-    /// not: a provider list, or the local player's cached opt-in hook (B873 review 10, item 8). Both are the engine's rule
-    /// for a frame reading several packets — it computes once before any of their `OnDataChanged`s (`cdll_client_int.cpp:2151`,
-    /// `:2194`), so it sees the providers AND the cache as they stood before the first. Counting a cache clear changed the
-    /// fingerprint of every timeline whose local player's cache was cleared, which re-keys any cached walk of it.
-    /// </remarks>
-    public IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After, bool Registers, IReadOnlyList<(int Registered, LocalVisionFlags Flags)> Variants)> Records =>
-        [.. _ticks.Select((tick, at) => (tick, _values[at].Receiving, _values[at].After, _registered[at] > RegisteredBefore(at), _variants[at]))];
-
-    /// <summary>
-    /// Each record's receiving computation under the provider lists and caches of an earlier frame start, by that start's
-    /// registered count (B873 review 11, item 3); a start absent here computes the record's own receiving flags.
-    /// </summary>
-    private readonly List<IReadOnlyList<(int Registered, LocalVisionFlags Flags)>> _variants = [];
-
-    /// <summary>How many kept records changed a provider list or the local player's cache: the latest frame start's key.</summary>
-    public int Registered => _registered.Count > 0 ? _registered[^1] : 0;
-
-    /// <summary>One packet's two computations.</summary>
-    /// <param name="tick">The packet's tick.</param>
-    /// <param name="receiving">The frame that reads it: before its `OnDataChanged`s.</param>
-    /// <param name="after">Every frame after: over the providers its `OnDataChanged`s registered.</param>
-    /// <param name="registers">
-    /// Whether its `OnDataChanged`s changed any provider list (`AddProvider`, `RemoveProvider`) or cleared the local player's
-    /// opt-in cache (review 9, item 6; review 10, item 8): when false, <paramref name="after"/> is
-    /// <paramref name="receiving"/> by construction (B873 review 8, item 1b).
-    /// </param>
-    /// <param name="variants">
-    /// Its receiving computation as a frame that started at an earlier registering record computes it
-    /// (<c>TfWeaponModels.VisionUnderFrameStarts</c>, review 11, item 3); empty when none differs.
-    /// </param>
-    internal void Note(
-        int tick,
-        LocalVisionFlags receiving,
-        LocalVisionFlags after,
-        bool registers = false,
-        IReadOnlyList<(int Registered, LocalVisionFlags Flags)>? variants = null)
+    /// <summary>The render after the loop that ends having read <paramref name="reads"/> commands from the file's start.</summary>
+    private LocalVisionFlags GridFlags(int reads)
     {
-        tick = Math.Max(tick, _lastTick);
-        _lastTick = tick;
-        variants ??= [];
-
-        if (_ticks.Count > 0 && _ticks[^1] == tick)
+        if (_grid is null)
         {
-            // A repeated tick: one frame reads both packets (no drawn tick tells them apart) and computes once, after both
-            // `PostDataUpdate`s and before either's `OnDataChanged`s (`cdll_client_int.cpp:2151`, `:2194`) — the later
-            // packet's state over the providers and caches before the first (B873 review 11, item 3): its variant under the
-            // frame start before the tick when an earlier packet at it registered. The last packet's after record replaces.
-            bool earlierRegistered = _registered[^1] > RegisteredBefore(_registered.Count - 1);
+            List<LocalVisionFlags> grid = [];
+            VisionStep step = NewStep();
 
-            _values[^1] = (earlierRegistered ? Variant(variants, RegisteredBefore(_registered.Count - 1), receiving) : receiving, after);
-            _variants[^1] = variants;
-
-            // The merged record registers when either packet did; counted once.
-            if (registers && !earlierRegistered)
+            for (int end = SkipBatchCommands; end <= _readTicks.Count; end += SkipBatchCommands)
             {
-                _registered[^1]++;
+                for (int read = end - SkipBatchCommands; read < end; read++)
+                {
+                    Apply(step, read);
+                }
+
+                grid.Add(step.Render());
+                step.CommitRender();
+                step.DataChangedAll();
             }
 
-            return;
+            _grid = grid;
         }
 
-        // Only a change is kept: a packet whose two records equal a settled previous one, and which registered nothing,
-        // answers every frame the same.
-        if (!registers && variants.Count == 0 && _values.Count > 0 && _values[^1] is var (lastReceiving, lastAfter)
-            && lastReceiving == lastAfter && receiving == lastAfter && after == lastAfter)
-        {
-            return;
-        }
+        int loop = reads / SkipBatchCommands - 1;
 
-        _ticks.Add(tick);
-        _values.Add((receiving, after));
-        _variants.Add(variants);
-        _registered.Add((_registered.Count > 0 ? _registered[^1] : 0) + (registers ? 1 : 0));
+        return loop >= 0 && loop < _grid.Count ? _grid[loop] : default;
     }
 
-    /// <summary>The flags of the frame drawing a tick.</summary>
-    /// <param name="tick">The tick the frame draws.</param>
-    /// <param name="frameRead">
-    /// The tick the frame had read through before its own packets; negative infinity for a jump, which reads on from the
-    /// read loop before its tick's (<see cref="SkipReadBefore"/>).
-    /// </param>
-    /// <returns>The computation that frame drew with; all zero before the first packet.</returns>
-    /// <remarks>
-    /// **A frame that reads several packets computes once** (`cdll_client_int.cpp:2151`), after all their
-    /// `PostDataUpdate`s and before any of their `OnDataChanged`s (`:2194`, B873 review 8, item 2): the local player's
-    /// state is the LAST packet's, his providers and caches those before the FIRST's `OnDataChanged`s. The last packet's
-    /// receiving record is exactly that when no packet before it in the frame changed a provider list or a cache; otherwise
-    /// its variant under the frame start before the first (B873 review 11, item 3), which the build computed for every start
-    /// within one read loop.
-    /// </remarks>
-    public LocalVisionFlags At(double tick, double frameRead) =>
-        // The first record this frame read: the first above the tick it had read through. A jump is the last read loop of a
-        // skip from the file's start, which read on from the loop before it (B873 review 10, item 3).
-        AtFirst(tick, FirstAbove(double.IsNegativeInfinity(frameRead) ? SkipReadBefore(tick) : frameRead));
-
-    /// <summary><see cref="At"/> for a frame whose first record read is known by index.</summary>
-    private LocalVisionFlags AtFirst(double tick, int first)
+    /// <summary>One command's inputs, then its local player's `PostDataUpdate`.</summary>
+    internal void Apply(VisionStep step, int read)
     {
-        int at = _ticks.BinarySearch((int)Math.Floor(tick));
-        int index = at >= 0 ? at : ~at - 1;
-
-        if (index < 0)
+        foreach (VisionInput input in InputsOf(read))
         {
-            return default;
+            step.Apply(input);
         }
 
-        if (first > index)
-        {
-            return _values[index].After;
-        }
-
-        // Any record in [first, index) that changed a provider list: the last record's state over the frame start before
-        // `first` (B873 review 11, item 3).
-        int start = RegisteredBefore(first);
-
-        return RegisteredBefore(index) > start ? Variant(_variants[index], start, _values[index].Receiving) : _values[index].Receiving;
+        step.EndPacket();
     }
 
-    /// <summary>The variant computed under a frame start; <paramref name="own"/> when none was kept, which computes the same.</summary>
-    private static LocalVisionFlags Variant(IReadOnlyList<(int Registered, LocalVisionFlags Flags)> variants, int start, LocalVisionFlags own)
-    {
-        foreach ((int registered, LocalVisionFlags flags) in variants)
-        {
-            if (registered == start)
-            {
-                return flags;
-            }
-        }
-
-        return own;
-    }
-
-    /// <summary>How many of the records before an index changed a provider list.</summary>
-    private int RegisteredBefore(int index) => index > 0 ? _registered[index - 1] : 0;
+    /// <summary>Whether the recording was built with the install's facts: false computes nothing.</summary>
+    public bool Computed => Facts is not null;
 
     /// <summary>
     /// One drawn frame's flags, the cvar as this frame read it noted for the updates it plays: the one composition the moment
-    /// source and every test read (B873 review 8, item 5).
+    /// source and every test read (B873 review 8, item 5; review 12d).
     /// </summary>
-    /// <param name="frameRead">The tick the frame had read through before its own packets.</param>
+    /// <param name="frameRead">
+    /// The tick the frame had read through before its own packets; negative infinity for a jump, a skip from the file's start.
+    /// </param>
     /// <param name="tick">The tick it draws.</param>
     /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as this frame reads it.</param>
-    /// <param name="playback">The record of the cvar as each update was played; one call per drawn frame.</param>
+    /// <param name="playback">The playback's renders and the cvar as each update was played; one call per drawn frame.</param>
     /// <returns>The frame's flags.</returns>
+    /// <remarks>
+    /// **One render per host frame** (`cdll_client_int.cpp:2151`, `:2194`): every show inside one host frame keeps the first
+    /// show's read tick (<c>MomentPresenter</c>), so a call with the read tick of the render still open replaces it — the
+    /// render happens once, after all the frame's packets. A new read tick closes the render before (its `OnDataChanged`s)
+    /// and opens one. A jump or a read tick behind the playback reloads: the engine replays from the file's start in read
+    /// loops of 99 commands (`CDemoPlayer::ReadPacket`, `0x1800741e0`), each one render.
+    /// </remarks>
     public VisionFrame FrameAt(double frameRead, double tick, bool spectatePyrovision, ConVarPlayback playback)
     {
         ArgumentNullException.ThrowIfNull(playback);
 
         playback.Observe(frameRead, spectatePyrovision);
-        playback.Played(double.IsNegativeInfinity(frameRead) ? SkipReadBefore(tick) : frameRead, tick);
-        (int vision, int weaponVision) = At(tick, frameRead).With(spectatePyrovision);
+        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick).With(spectatePyrovision);
 
-        return new VisionFrame(vision, weaponVision, playback, this);
-    }
-
-    /// <summary>The index of the first record above a tick; the count when none is.</summary>
-    private int FirstAbove(double frameRead)
-    {
-        if (double.IsNegativeInfinity(frameRead) || double.IsNaN(frameRead))
-        {
-            return 0;
-        }
-
-        if (frameRead >= int.MaxValue)
-        {
-            return _ticks.Count;
-        }
-
-        int above = (int)Math.Floor(frameRead) + 1;
-        int at = _ticks.BinarySearch(above);
-
-        return at >= 0 ? at : ~at;
+        return new VisionFrame(vision, weaponVision, playback);
     }
 
     /// <summary>
@@ -477,7 +371,6 @@ public sealed class ConVarPlayback
         {
             _baseline = value;
             _changes.Clear();
-            _frames.Clear();
         }
         else if (value != _current)
         {
@@ -489,41 +382,17 @@ public sealed class ConVarPlayback
         _last = frameRead;
     }
 
-    /// <summary>Every frame since the last restart that read more than one tick: the tick read before it and the tick it drew.</summary>
-    private readonly List<(double Read, double Tick)> _frames = [];
+    /// <summary>The renders this playback made: the vision step over the recording's inputs (B873 review 12d).</summary>
+    internal VisionRenders Renders { get; } = new();
 
-    /// <summary>One frame's span, after <see cref="Observe"/>; kept only when it read more than one tick.</summary>
-    /// <param name="read">The tick read before its packets; for a jump, the read loop before its tick's.</param>
-    /// <param name="tick">The tick it drew.</param>
-    /// <remarks>
-    /// **A weapon's update translates with its frame's computation** (B873 review 12, item 5): `OnRenderStart` computes once
-    /// (`cdll_client_int.cpp:2151`) and every `OnDataChanged` of the frame runs after it (`:2194`), so an update read with
-    /// later packets takes the LAST packet's state over the providers before the first. A frame reading one tick computes
-    /// exactly the update's own record, which the build keeps; only a wider frame needs remembering.
-    /// </remarks>
-    internal void Played(double read, double tick)
-    {
-        if (Math.Floor(tick) - Math.Floor(read) > 1)
-        {
-            _frames.Add((read, tick));
-        }
-    }
-
-    /// <summary>The frame that read an update, when it read more than one tick; null when the update's own record is its frame's.</summary>
+    /// <summary>
+    /// The computation the render that read an update made — what its `OnDataChanged` translated with (B873 review 12, item
+    /// 5): `OnRenderStart` computes once (`cdll_client_int.cpp:2151`) and every `OnDataChanged` of the render runs after it
+    /// (`:2194`).
+    /// </summary>
     /// <param name="updateTick">The update's tick.</param>
-    /// <returns>The tick read before that frame and the tick it drew.</returns>
-    public (double Read, double Tick)? PlayedBy(int updateTick)
-    {
-        foreach ((double read, double tick) frame in _frames)
-        {
-            if (frame.read < updateTick && updateTick <= frame.tick)
-            {
-                return frame;
-            }
-        }
-
-        return null;
-    }
+    /// <returns>The render's flags; null when this playback has made no render reading it.</returns>
+    public LocalVisionFlags? PlayedBy(int updateTick) => Renders.PlayedBy(updateTick);
 
     /// <summary>The value the update at a tick was played with.</summary>
     /// <param name="updateTick">The update's tick.</param>

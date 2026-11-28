@@ -1,12 +1,26 @@
 ---
 name: vision-flags-sit-between-the-phases
-description: "Vision flags per FRAME, two records a packet (receiving, after), a weapon carries the flags its update used; ValidateModelIndex at every DRAW, falling back to the WIRE model; parity key DT_AttributeContainer (B873 reviews 5-7)."
+description: "Vision flags per RENDER on the playback side (B873 12d: recorded inputs, one VisionStep, OnDataChanged once per render); a weapon takes its update's render's flags; ValidateModelIndex at every DRAW, falling back to the WIRE model; parity key DT_AttributeContainer (B873 reviews 5-12d)."
 metadata:
   node_type: memory
   type: project
   originSessionId: 72a3533c-af52-4085-bc81-72fe52ff1ed3
   modified: 2026-11-27T22:00:00.000Z
 ---
+
+**Superseded in part by review 12d — read this first**: the flags a frame DRAWS are computed on the PLAYBACK side,
+not the build. `OnDataChanged` runs once per render (`:2194`, its only caller; `OnPreDataChanged` snapshot once per
+render, `c_baseentity.cpp:2153-2157`), and which packets a render reads is one read loop while skipping, one host frame
+while playing — the file does not hold it. So the build records each packet's inputs (`VisionInput`: entity facts on
+change, releases, full packets, received `m_iState`, holiday, local slot) by COMMAND ordinal into `LocalVisionHistory`,
+and `VisionRenders` (inside `ConVarPlayback`) runs one `VisionStep` over them, rendering once per drawn frame: a show
+with the open render's read tick re-renders in place (one host frame), a new read tick closes the open render (its
+`OnDataChanged`s, its cache fills) first, a jump or backward read reloads (plaque render over the old state, then
+99-command loops). The per-tick records, variants and frame starts described below are DELETED; the receiving/after
+distinction survives only as "the render that reads a packet computes before its `OnDataChanged`s". `TfWeaponModels`
+keeps its own `VisionStep` for the build's model stamps (render, `OnDataChanged`s, render again). The freeze cam starts
+per packet in the local `PostDataUpdate`. A cache fill commits at the render's close, so the cache keeps the LAST show's
+value of a host frame until the next clear.
 
 `OnRenderStart` (`cdll_client_int.cpp:2135-2194`) runs `UpdateLocalPlayerVisionFlags()` at `:2151` and
 `ProcessOnDataChangedEvents()` at `:2194`, both after the frame's packets ran their `PostDataUpdate`s. So the frame that

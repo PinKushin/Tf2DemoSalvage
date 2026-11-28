@@ -4374,7 +4374,6 @@ public sealed class DemoTimeline
                     // rather than like a defect.
                     case ServerInfoMessage server when server.IntervalPerTick > 0f:
                         interval = server.IntervalPerTick;
-                        weaponModels.Vision.IntervalPerTick = interval;
 
                         // **Which map, and WHICH VERSION of it.** The name alone does not identify
                         // a map — `cp_badlands` in 2017 is not `cp_badlands` in 2026 — and the CRC
@@ -4767,6 +4766,18 @@ public sealed class DemoTimeline
                 {
                     weaponCalls.Clear();
                 }
+                else
+                {
+                    // The packet's inputs to the vision step, as it is applied (B873 review 12d): a received `m_iState` is
+                    // written at the receive (review 6, item 9), then each entity's facts, then the local `PostDataUpdate`.
+                    weaponModels.UseFacts(modelFacts);
+                    WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
+                    weaponModels.Packet(
+                        decoded,
+                        new WeaponContext(entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels),
+                        predictsForOwner,
+                        combatWeapons);
+                }
 
                 foreach (DecodedEntity entity in decoded)
                 {
@@ -4864,9 +4875,6 @@ public sealed class DemoTimeline
 
                 if (modelFacts is not null)
                 {
-                    // A received `m_iState` is written at the receive (B873 review 6, item 9), whatever frame renders it.
-                    WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
-
                     foreach (DecodedEntity entity in decoded)
                     {
                         // A `Leave` or a `Delete` queues no event; an entity already queued this frame keeps its place.
@@ -8375,31 +8383,18 @@ public sealed class DemoTimeline
         WeaponContext frameContext = new(
             entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
 
-        // A frame that started at an earlier registering record computes over that start's providers and caches, this
-        // frame's state (review 11, item 3): before the frame's own computation, which moves the freeze cam's state.
-        IReadOnlyList<(int Registered, LocalVisionFlags Flags)> variants = weaponModels.VisionUnderFrameStarts(frameContext);
-        LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(frameContext);
-        int providerChanges = weaponModels.ProviderListChanges;
-        int cacheClears = weaponModels.OptInCacheClears;
-        DataChanged(frameChanged, entities, frameContext, weaponCalls, predictsForOwner, tick, modelFacts, weaponModels);
+        // The build's own frame, for the model choices it makes; the drawn frames' flags are the playback side's, which
+        // replays the inputs `TfWeaponModels.Packet` recorded once per render (B873 review 12d).
+        weaponModels.UpdateVisionFlags();
+        DataChanged(frameChanged, entities, frameContext, weaponCalls, tick, modelFacts, weaponModels);
         frameChanged.Clear();
         frameQueued.Clear();
         frameTick = null;
 
-        // **The frames after compute the flags again** (B873 review 6, item 2): a frame that reads no packet still runs
-        // `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this frame's `OnDataChanged`s registered
-        // — the flags the draws until the next packet, and that packet's `PostDataUpdate`s, read. **Both are kept** (review 7,
-        // items 1 and 9c). **Computed again only when a provider list changed or the local player's attribute cache was
-        // cleared** (review 8, item 1b; review 9, item 6): nothing else the computation reads moves between the two
-        // (`attribute_manager.cpp:148-157`, `:358-385`).
-        bool registers = weaponModels.ProviderListChanges != providerChanges || weaponModels.OptInCacheClears != cacheClears;
-        LocalVisionFlags after = registers ? weaponModels.UpdateVisionFlags(frameContext) : receiving;
-        weaponModels.Vision.Note(tick, receiving, after, registers, variants);
-
-        if (registers)
-        {
-            weaponModels.NoteFrameStart();
-        }
+        // **The frame after computes again** (B873 review 6, item 2), over the providers these `OnDataChanged`s registered:
+        // the flags the next packet's `PostDataUpdate`s read when frames ran between (the watcher's frame timing, which the
+        // build cannot know — the drawn frames' own are the playback's).
+        weaponModels.UpdateVisionFlags();
     }
 
     /// <summary>
@@ -8447,7 +8442,6 @@ public sealed class DemoTimeline
     /// <param name="entities">The table as the frame's last packet left it.</param>
     /// <param name="context">The recording.</param>
     /// <param name="weaponCalls">The frame's TF weapon updates, by entity index; emptied.</param>
-    /// <param name="tfWeapons">The classes that are a `CTFWeaponBase` (`DT_TFWeaponBase`).</param>
     /// <param name="tick">The frame's tick.</param>
     /// <param name="modelFacts">The install's facts.</param>
     /// <param name="weaponModels">The weapons' client state.</param>
@@ -8460,7 +8454,6 @@ public sealed class DemoTimeline
         EntityStateTable entities,
         in WeaponContext context,
         Dictionary<int, WeaponCall> weaponCalls,
-        HashSet<int> tfWeapons,
         int tick,
         IModelFacts modelFacts,
         TfWeaponModels weaponModels)
@@ -8476,10 +8469,9 @@ public sealed class DemoTimeline
             if (string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
             {
                 weaponModels.PlayerChanged(state);
-                weaponModels.ActiveWeaponChanged(state, tfWeapons, context);
             }
 
-            weaponModels.ItemChanged(state, tfWeapons.Contains(state.ClassId), context);
+            weaponModels.DataChanged(state.EntityIndex);
 
             if (!weaponCalls.Remove(entity.EntityIndex, out WeaponCall weapon))
             {
@@ -8503,12 +8495,13 @@ public sealed class DemoTimeline
                     StringComparison.Ordinal))
             {
                 weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
-                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick, weaponModels.Flags) };
+                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick) };
                 weapon.Track.Stamp(tick);
             }
         }
 
         weaponCalls.Clear();
+        weaponModels.DataChangedDone();
     }
 
     /// <summary>

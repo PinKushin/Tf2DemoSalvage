@@ -48735,6 +48735,73 @@ worktree).**
   half-built step that production does not read is dead code (D180). Items 6 and 10 build on it (the records become
   command-keyed inputs, which is item 10's keying), so they wait with it.
 - **Still open (D261)**: items 4, 6, 7, 10, 12, 15 and the 12c records (memory `vision-flags-sit-between-the-phases`).
+- **12d's cut** (planned from the readers, `fix/b873-r12d` from `ff6064388`; `fix/b873-r12c` was checked out in another
+  worktree). Production reaches the per-tick records through three doors only: `LocalVisionHistory.FrameAt` (one call per
+  drawn frame, from `TimelineMomentSource.VisionFrameAt`), `HeardInSkip` (`VisionHeardInSkip`) and `VisionFrame.FlagsOf`
+  (`History.At`). So: (1) a facts-based `VisionStep` — the provision lists, parity snapshots, client weapon states, opt-in
+  caches, freeze cam and `UpdateLocalPlayerVisionFlags` moved out of `TfWeaponModels`, which keeps one instance for the
+  build's own per-tick model choices, so the code is one; (2) the build records each packet's inputs to it (`VisionInput`:
+  an entity's facts when they change, releases, a full packet, a received `m_iState`, the holiday, the local slot) keyed
+  by command ordinal; (3) the playback side (`ConVarPlayback`'s render state) applies them command by command and renders
+  once per drawn frame — `:2151` then `:2194` — a show of the same host frame (same read tick) re-rendering in place, a
+  backward or jump frame reloading and replaying 99-command loops from the file's start; (4) `FrameAt`, `HeardInSkip` and
+  `FlagsOf` read it; (5) delete `_frameStarts`, `VisionUnderFrameStarts`, `NoteFrameStart`, `Note`, the variants, the
+  registered counts, `At`, `HostFrameCommands`, `VisionUpdate.Flags`, `VisionFrame.History`.
+
+**Review 12, continued (12d, 2026-11-28, `fix/b873-r12d`).** Done, the cut above as planned:
+
+1. **Item 4, `OnDataChanged` once per render, playback side** (D259; `cdll_client_int.cpp:2151`, `:2194`;
+   `c_baseentity.cpp:2153-2157`; `attribute_manager.cpp:138-161`). `VisionStep` (new) holds the provision lists, parity
+   snapshots, `m_hOldProvidee`, `m_hOldActiveWeapon`, client weapon states, opt-in caches and freeze cam over recorded
+   facts (`VisionEntity`); `TfWeaponModels` keeps one for the build's own per-tick model choices, and records each packet's
+   inputs (`VisionInput`) into `LocalVisionHistory` by command ordinal. `VisionRenders` (in `ConVarPlayback`) applies them
+   command by command — releases, a received `m_iState` and the local `PostDataUpdate` freeze cam immediately — and renders
+   once per drawn frame: a show keeping the open render's read tick (one host frame) re-renders it in place; a new read tick
+   closes it (its `OnDataChanged`s) first; a jump or a backward read tick reloads, the plaque rendering over the old state,
+   and replays 99-command loops. `FrameAt`, `HeardInSkip` (a reload's loops: a lazily computed grid from the file's start;
+   a forward skip's: the playback's own renders) and `VisionFrame.Resolve` (`PlayedBy`, the render that read the update)
+   read it. Deleted: `Note`, `At`, the variants and registered counts, `HostFrameCommands`/`MostLoopsPerHostFrame`/
+   `IntervalPerTick`, `_frameStarts`/`VisionUnderFrameStarts`/`NoteFrameStart`, `ProviderListChanges`/`OptInCacheClears`,
+   `VisionUpdate.Flags`, `VisionFrame.History`, `ConVarPlayback.Played`, and `RecordingWeaponFacts`' stack-walk filter.
+   Tests: Sonnet's owner A→B→C (one move: the local B never draws Pyro) and A→B→A (the provider list keeps its order;
+   tick by tick `FindAndFastRemove` reorders it), GLM's parity 3→0→3 (one compare, no `ClearCache`, no new hook), each in
+   one playing host frame (two shows, one read tick) and in one read loop of a jump, with a render-per-tick control.
+2. **Item 10, keyed by command**: the inputs are per command ordinal, so a loop boundary between two packets at one tick
+   renders the first packet's state. Tested (`HeardInSkip_TheNinetyNinthAndHundredthAtOneTick_FallInTwoLoops`, the holiday
+   in the 100th: the first loop's render does not see it; a jump drawing the tick does).
+3. **Item 6, the opt-in cache refill**: a render's cache fill is held until its `OnDataChanged`s run, so a host frame's
+   later show replaces it, and the cache then keeps that value until a clear. Tested: an opt-in change with no parity
+   bump after the refill frame is not seen by the frames after; one inside the refill's render is.
+4. **The build's frames**: `EndFrame` renders, runs the `OnDataChanged`s, then computes again (the frame after, which the
+   next packet's `PostDataUpdate`s read) — the build's own approximation of the watcher's frames, for its model stamps only.
+   The local freeze cam now starts in the local player's `PostDataUpdate` per packet (`c_baseplayer.cpp:885-905`), not per
+   frame.
+5. **Re-targeted, not deleted**: every `VisionFrameTests` case that asserted `Note`'s per-tick records now builds the
+   inputs (`VisionScript`) and asks the playback; `WeaponWorldModelBranchConformanceTests`' flag and hook reads play a frame
+   a tick (`PlayedThrough`, `Settled`) — its hook-order assertions had read the build's after-record computation, which
+   the playback's next frame now makes. Two answers changed to the engine's: two packets at one tick with the first
+   registering see the second's freeze cam (the old variant fixture said 0); a jump whose one loop reads a registering
+   packet renders before its `OnDataChanged`s. **Deleted with its code**: `Note_ASettledPacketThatRegistered_IsKept` (the
+   record list it asserted is gone).
+
+6. **Output-level, real bytes, through the presenter** (`CorpusProvisionTests.Show_ARealSpectatorRecordingUnderSpectatePyrovision_DrawsTheRendersFlags`):
+   `MomentPresenter.Show` over `TimelineMoments` on gcor `tf2-live-build11138802-spec-stv-cp_granary` draws Pyro with the
+   watcher's cvar on and 0 off. *Measured* on the way: that SourceTV recording sends its own spectator `CTFPlayer` only at
+   tick 13923, its last packet, so every frame before draws with no local player (0, whatever the cvar); the point-of-view
+   recording of the session has its recorder on team 2. The test draws the last two frames.
+
+*Sabotaged*, each restored by the exact inverse: the step's spectator test negated reddens exactly the output-level
+case with the cvar on; closing the open render before a same-host-frame show reddens exactly the
+four host-frame cases (A→B→A, A→B→C, parity twice, refill at 12); filling the cache at the render instead of its close
+reddens exactly the refill case at 12; a grid loop reading through its last tick instead of its 99th command reddens
+exactly the item-10 case.
+
+*Measured* at the 12d commit: Core 3734 (3694 passed, 40 skipped; +10: the new step tests, less the one deleted with
+`Note`), Scene 5477, Presentation 2377, Content 2155 (29 skipped), Rendering 1813 (58 skipped), gcor Corpus 252 (157 run,
+95 skipped; +2, the output-level test); solution build 0 warnings. The corpus run's `docs/WIRE-COVERAGE.md` rewrite is
+not committed.
+
+**Still open (D261)**: items 7, 12, 15 (a later session, per the brief).
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

@@ -65,8 +65,8 @@ public sealed record TimelineFingerprint(string Frames, string Soundscapes, stri
             }
         }
 
-        // The local player's flags per packet, which is not a collection the walk below finds (review 7, S4).
-        Append(props, timeline.LocalVision.Records, ref values);
+        // The local player's vision inputs per packet, which is not a collection the walk below finds (review 7, S4; 12d).
+        Append(props, timeline.LocalVision.Inputs, ref values);
 
         // Every other public collection the timeline answers with — sounds, events, director shots, scenes, ConVar
         // history, fog, viewmodels, corpses, effects and the rest — by name, so a list added later is covered too.

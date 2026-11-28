@@ -3,12 +3,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>One drawn frame's local vision flags (B873 review 6, items 2-3): what <see cref="VisionModels.Resolve"/> reads.</summary>
 /// <param name="Vision">`g_nLocalPlayerVisionFlags` of the frame.</param>
 /// <param name="WeaponVision">`g_nLocalPlayerVisionFlagsWeaponsCheck` of the frame.</param>
-/// <param name="Playback">The watcher's `tf_spectate_pyrovision` as each update was played.</param>
-/// <param name="History">
-/// The recording's computations, for a weapon update a frame read with other ticks (B873 review 12, item 5); null where
-/// the update's own record stands.
-/// </param>
-public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Playback, LocalVisionHistory? History = null)
+/// <param name="Playback">The playback's renders, and the watcher's `tf_spectate_pyrovision` as each update was played.</param>
+public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Playback)
 {
     /// <summary>The model drawn for a prop's choices this frame.</summary>
     /// <param name="model">The prop's `m_nModelIndex` model.</param>
@@ -23,25 +19,19 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
     {
         System.ArgumentNullException.ThrowIfNull(vision);
 
+        // The computation of the render that read the update, which its `OnDataChanged` translated with (B873 review 12,
+        // item 5; review 12d); none before this playback rendered it, which no drawn frame can be.
         int weaponVision = vision.Updated is { } update
-            ? FlagsOf(update).With(Playback.PlayedWith(update.Tick)).WeaponVision
+            ? (Playback.PlayedBy(update.Tick) ?? default).With(Playback.PlayedWith(update.Tick)).WeaponVision
             : WeaponVision;
 
         return vision.Resolve(model, Vision, weaponVision, parachuteActive);
     }
-
-    /// <summary>
-    /// The computation the update's `OnDataChanged` translated with: its frame's, when that frame read other ticks too
-    /// (B873 review 12, item 5); else the update's own record.
-    /// </summary>
-    private LocalVisionFlags FlagsOf(VisionUpdate update) =>
-        History is not null && Playback.PlayedBy(update.Tick) is { } frame ? History.At(frame.Tick, frame.Read) : update.Flags;
 }
 
-/// <summary>A TF weapon's update: its tick, and the local flags its `OnDataChanged` translated with (B873 review 7, item 1).</summary>
-/// <param name="Tick">The update's tick, which says what `tf_spectate_pyrovision` it was played with.</param>
-/// <param name="Flags">The receiving frame's computation, without the cvar.</param>
-public readonly record struct VisionUpdate(int Tick, LocalVisionFlags Flags);
+/// <summary>A TF weapon's update: its tick, whose render's flags its `OnDataChanged` translated with (B873 review 7, item 1).</summary>
+/// <param name="Tick">The update's tick, which says which render read it and what `tf_spectate_pyrovision` it was played with.</param>
+public readonly record struct VisionUpdate(int Tick);
 
 /// <summary>
 /// What `ValidateModelIndex` chooses among at every draw (B873 review 6, items 2, 4, 5): the entity's

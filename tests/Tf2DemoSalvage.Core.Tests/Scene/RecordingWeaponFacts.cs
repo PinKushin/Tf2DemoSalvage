@@ -103,9 +103,7 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
     {
-        // A frame start's variant is a grouping the recording may never have had, not the frame's own hook (B873 review 11,
-        // item 3); told apart by its caller, so production keeps no state for this instrument (review 12, item 11).
-        if (attributeClass == "vision_opt_in_flags" && !InFrameStartVariant())
+        if (attributeClass == "vision_opt_in_flags")
         {
             VisionSources.Add([.. sources.Skip(1).Select(source => source.Item)]);
         }
@@ -149,9 +147,4 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
             Answer = Answer, Built = Built, Props = Props, Rainbow = Rainbow, Pyrovision = Pyrovision, HalloweenBit = HalloweenBit,
             Holiday = Holiday, ProvidesOnActive = ProvidesOnActive,
         };
-
-    /// <summary>Whether the hook was called while the build computed a frame start's variant (Debug: not inlined).</summary>
-    private static bool InFrameStartVariant() =>
-        new System.Diagnostics.StackTrace().GetFrames().Any(frame =>
-            frame.GetMethod() is { Name: nameof(TfWeaponModels.VisionUnderFrameStarts) } method && method.DeclaringType == typeof(TfWeaponModels));
 }

@@ -93,7 +93,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Rainbow = rainbow ? new HashSet<int> { Item } : new HashSet<int>() };
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -121,7 +121,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts();
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -157,7 +157,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -317,7 +317,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts();
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec { Item = Item, FullPackets = fullPacket ? new HashSet<int> { 1 } : null },
@@ -341,7 +341,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts().Naming(Unprecached);
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 precachedLate ? Models : [.. Models, Unprecached],
                 new TfWeaponSpec { Item = Item, PrecachedAt = precachedLate ? (1, Unprecached) : null },
@@ -373,7 +373,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts().Building(built);
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -437,7 +437,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts().Answering(_ => new WeaponModelAnswer(string.Empty, FromScript: false));
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(Models, new TfWeaponSpec { Item = Item }, Frames(3)),
             models: facts);
 
@@ -456,7 +456,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts();
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(Models, new TfWeaponSpec { Item = Item, ItemInitialized = initialized }, Frames(1)),
             models: facts);
 
@@ -554,7 +554,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts().Building(DisguiseModel);
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -587,7 +587,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts().Building(DisguiseModel);
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -664,7 +664,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -996,7 +996,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
             Frames(4));
 
         RecordingWeaponFacts straight = facts.Copy();
-        _ = DemoTimeline.Build(demo, models: straight);
+        _lastBuilt = DemoTimeline.Build(demo, models: straight);
 
         // Each packet's frame sees the providers its PREDECESSOR's `OnDataChanged`s registered (review 5, item 1); the frames
         // after it, the packet's own (review 6, item 2). **The hook runs only when the local player's cache is empty**
@@ -1034,7 +1034,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
         int recorder = SyntheticAnimatingProp.WatcherSlot;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1059,7 +1059,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(4)),
             models: facts);
 
-        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>
@@ -1075,7 +1075,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
         int recorder = SyntheticAnimatingProp.WatcherSlot;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1091,7 +1091,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(2)),
             models: facts);
 
-        facts.VisionSources[^1].ShouldBe([item]);
+        Settled(facts)[^1].ShouldBe([item]);
     }
 
     /// <summary>
@@ -1178,7 +1178,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(5)),
             models: facts);
 
-        LocalVisionFlags drawn = timeline.LocalVision.At(40d, frameRead);
+        LocalVisionFlags drawn = Rendered(timeline, frameRead, 40d);
 
         (drawn.Vision, drawn.Spectator).ShouldBe((vision, true));
     }
@@ -1235,7 +1235,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(spectatorFrame + 3)),
             models: facts);
 
-        LocalVisionFlags drawn = timeline.LocalVision.At(spectatorFrame * 10d, frameRead);
+        LocalVisionFlags drawn = Rendered(timeline, frameRead, spectatorFrame * 10d);
 
         (drawn.Vision, drawn.Spectator).ShouldBe((vision, true));
     }
@@ -1293,7 +1293,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(SpectatorFrame + 3)),
             models: facts);
 
-        LocalVisionFlags drawn = timeline.LocalVision.At(SpectatorFrame * 10d, frameRead);
+        LocalVisionFlags drawn = Rendered(timeline, frameRead, SpectatorFrame * 10d);
 
         (drawn.Vision, drawn.Spectator).ShouldBe((vision, true));
     }
@@ -1322,7 +1322,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         int recorder = SyntheticAnimatingProp.WatcherSlot;
         const int Holstered = 1;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1353,7 +1353,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>
@@ -1373,7 +1373,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         int recorder = SyntheticAnimatingProp.WatcherSlot;
         const int Holstered = 1;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1409,7 +1409,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>
@@ -1429,7 +1429,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         int recorder = SyntheticAnimatingProp.WatcherSlot;
         const int Holstered = 1;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1468,7 +1468,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>
@@ -1489,7 +1489,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         int recorder = SyntheticAnimatingProp.WatcherSlot;
         const int Active = 2;
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1528,7 +1528,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(3)),
             models: facts);
 
-        facts.VisionSources[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
     }
 
     /// <summary>`INVALID_NETWORKED_EHANDLE_VALUE`: every bit of the 21 networked (`NUM_NETWORKED_EHANDLE_BITS`).</summary>
@@ -1577,7 +1577,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
             _ => frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null,
         };
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -1593,7 +1593,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(4)),
             models: facts);
 
-        facts.VisionSources[^1].Contains(Goggles).ShouldBe(listed);
+        Settled(facts)[^1].Contains(Goggles).ShouldBe(listed);
     }
 
     /// <summary>
@@ -2018,7 +2018,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
     {
         RecordingWeaponFacts facts = Facts();
 
-        _ = DemoTimeline.Build(
+        _lastBuilt = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
                 Models,
                 new TfWeaponSpec
@@ -2093,8 +2093,10 @@ public sealed class WeaponWorldModelBranchConformanceTests
     private static string? Drawn(
         DemoTimeline timeline, ScenePropTrack track, double tick, bool spectatePyrovision, double? frameRead = null)
     {
-        // Production's own pick (review 8, item 5): the moment source makes the frame with this one call.
-        VisionFrame frame = timeline.LocalVision.FrameAt(frameRead ?? tick, tick, spectatePyrovision, new ConVarPlayback());
+        // Played a frame a tick through the read tick, then this frame (B873 review 12d). Production's own pick (review 8,
+        // item 5): the moment source makes the frame with this one call.
+        double read = frameRead ?? tick;
+        VisionFrame frame = timeline.LocalVision.FrameAt(read, tick, spectatePyrovision, PlayedThrough(timeline, read, spectatePyrovision));
 
         return track.FactsAt(tick).Vision is { } choices
             ? frame.Resolve(track.HeldModel ?? string.Empty, choices, false)
@@ -2195,7 +2197,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(4)),
             models: facts);
 
-        int[] drawn = [timeline.LocalVision.At(20d, 10d).Vision & VisionModels.PyroFlag, timeline.LocalVision.At(20d, 20d).Vision & VisionModels.PyroFlag];
+        int[] drawn = [Rendered(timeline, 10d, 20d).Vision & VisionModels.PyroFlag, Rendered(timeline, 20d, 20d).Vision & VisionModels.PyroFlag];
 
         drawn.ShouldBe(expected);
     }
@@ -2233,7 +2235,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(4)),
             models: facts);
 
-        int[] drawn = [timeline.LocalVision.At(20d, 10d).Vision & VisionModels.PyroFlag, timeline.LocalVision.At(20d, 20d).Vision & VisionModels.PyroFlag];
+        int[] drawn = [Rendered(timeline, 10d, 20d).Vision & VisionModels.PyroFlag, Rendered(timeline, 20d, 20d).Vision & VisionModels.PyroFlag];
 
         drawn.ShouldBe(expected);
     }
@@ -2298,7 +2300,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(5)),
             models: facts);
 
-        (timeline.LocalVision.At(10d, 10d).Forced & VisionModels.PyroFlag, timeline.LocalVision.At(30d, 30d).Forced & VisionModels.PyroFlag)
+        (Rendered(timeline, 10d, 10d).Forced & VisionModels.PyroFlag, Rendered(timeline, 30d, 30d).Forced & VisionModels.PyroFlag)
             .ShouldBe((VisionModels.PyroFlag, expected));
     }
 
@@ -2336,9 +2338,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 },
                 Frames(4)),
             models: facts);
-        LocalVisionHistory history = timeline.LocalVision;
-
-        (history.At(10d, 0d).Forced & VisionModels.PyroFlag, history.At(10d, 10d).Forced & VisionModels.PyroFlag, history.At(20d, 10d).Spectator, history.At(20d, 20d).Spectator)
+        (Rendered(timeline, 0d, 10d).Forced & VisionModels.PyroFlag, Rendered(timeline, 10d, 10d).Forced & VisionModels.PyroFlag, Rendered(timeline, 10d, 20d).Spectator, Rendered(timeline, 20d, 20d).Spectator)
             .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag, true, true));
     }
 
@@ -2408,7 +2408,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         }
 
         DemoTimeline whole = DemoTimeline.BuildThrough(demo, commands, facts);
-        whole.LocalVision.Records.Select(record => record.After.Forced).ShouldContain(VisionModels.PyroFlag, "the control: the fingerprint has flags to lose");
+        whole.LocalVision.Inputs.Select(input => input.Entity.FreezeCam).ShouldContain(true, "the control: the fingerprint has vision inputs to lose");
 
         seen.ShouldSatisfyAllConditions(
             () => seen.ShouldContain(Flamethrower),
@@ -2449,4 +2449,47 @@ public sealed class WeaponWorldModelBranchConformanceTests
             model => model,
             model => new ModelFacts([false, false], StaticProp: propStatic && model == TauntProp, SequenceLoops: null),
             StringComparer.Ordinal);
+
+    /// <summary>
+    /// The flags a frame draws with (B873 review 12d): played a frame a tick through the tick it had read — a jump, the skip
+    /// from the file's start — then the frame reading the rest through the tick it draws.
+    /// </summary>
+    private static LocalVisionFlags Rendered(DemoTimeline timeline, double frameRead, double tick) =>
+        PlayedThrough(timeline, frameRead, false).Renders.Frame(timeline.LocalVision, frameRead, tick);
+
+    /// <summary>A playback that drew one frame at every tick a command carries, through <paramref name="read"/>.</summary>
+    private static ConVarPlayback PlayedThrough(DemoTimeline timeline, double read, bool spectatePyrovision)
+    {
+        ConVarPlayback playback = new();
+        LocalVisionHistory history = timeline.LocalVision;
+        double last = -1d;
+
+        for (int reads = 1; reads <= history.Reads && history.TickOfRead(reads) <= read; reads++)
+        {
+            if (history.TickOfRead(reads) > last)
+            {
+                history.FrameAt(last, history.TickOfRead(reads), spectatePyrovision, playback);
+                last = history.TickOfRead(reads);
+            }
+        }
+
+        return playback;
+    }
+
+    /// <summary>The recording the test built last.</summary>
+    private DemoTimeline? _lastBuilt;
+
+    /// <summary>
+    /// Every `vision_opt_in_flags` hook asked, once the recording built last was played a frame a tick and one frame more:
+    /// the last is what every frame after the last packet asks (B873 review 12d — the build's own frames no longer compute
+    /// a frame after a packet's `OnDataChanged`s; the playback does).
+    /// </summary>
+    private List<int?[]> Settled(RecordingWeaponFacts facts)
+    {
+        DemoTimeline timeline = _lastBuilt!;
+        ConVarPlayback playback = PlayedThrough(timeline, timeline.LastTick, false);
+        timeline.LocalVision.FrameAt(timeline.LastTick, timeline.LastTick, false, playback);
+
+        return facts.VisionSources;
+    }
 }

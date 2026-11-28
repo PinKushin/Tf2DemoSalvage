@@ -3,6 +3,8 @@ using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Presentation;
+
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 using Tf2DemoSalvage.SdkReference;
@@ -66,6 +68,40 @@ public sealed class CorpusProvisionTests
             facts.Vision!.Resolve(facts.ModelPath, VisionModels.PyroFlag, VisionModels.PyroFlag) == facts.Vision.Pyro
             && facts.Vision.Resolve(facts.ModelPath, 0, 0) == (facts.Vision.None ?? facts.Vision.Wire)
             && facts.Vision.Pyro != (facts.Vision.None ?? facts.Vision.Wire));
+    }
+
+    /// <summary>
+    /// **A real recording's drawn frame carries the playback's render, through the presenter** (B873 review 12d): the
+    /// recorded inputs name the local player and his team, the moment source's playback renders them once per drawn frame,
+    /// and the spectator's `GetVisionFilterFlags` takes the watcher's `tf_spectate_pyrovision` (`c_tf_player.cpp:8080-8087`).
+    /// The last two frames, as the presenter shows them. The control: the cvar off draws 0, and the inputs hold the
+    /// local spectator.
+    /// </summary>
+    /// <param name="cvar">The watcher's `tf_spectate_pyrovision`.</param>
+    /// <param name="expected">`g_nLocalPlayerVisionFlags` of the second frame.</param>
+    [TestCase("1", VisionModels.PyroFlag)]
+    [TestCase("0", 0)]
+    public void Show_ARealSpectatorRecordingUnderSpectatePyrovision_DrawsTheRendersFlags(string cvar, int expected)
+    {
+        // SourceTV: its local player is its own spectator `CTFPlayer`. Measured 2026-11-28: this recording sends that player
+        // only at tick 13923, its last packet, so the frames drawn are the last two; every frame before has no local player
+        // and draws 0 whatever the cvar. (The point-of-view recording of the session is on team 2, where the cvar never joins.)
+        DemoTimeline timeline = Built("tf2-live-build11138802-spec-stv-cp_granary");
+        MomentPresenter presenter = new(
+            new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null },
+        };
+        int tick = (int)timeline.LocalVision.TickOfRead(timeline.LocalVision.Reads);
+        MomentView view = new(CurrentTick: 0, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
+
+        presenter.Show(tick - 1, view);
+        presenter.Show(tick, view);
+
+        timeline.LocalVision.Inputs.ShouldContain(
+            input => input.Kind == VisionInputKind.Entity && input.Entity.Player && input.Entity.Team == 1,
+            "the control: the recording names its local spectator");
+        presenter.VisionDrawn.ShouldNotBeNull().Vision.ShouldBe(expected);
     }
 
     private static DemoTimeline Built(string demo)
