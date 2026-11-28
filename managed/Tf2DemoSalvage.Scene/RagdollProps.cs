@@ -226,6 +226,12 @@ public static class RagdollProps
 
         while (clock.CurTickAt(last + 1) - born < age + 1)
         {
+            // A pause the recording never lifts holds curtime for good (B880 review 15, item 1): the piece outlives it.
+            if (clock.UnendedPauseFrom is { } held && last + 1 > held)
+            {
+                return int.MaxValue;
+            }
+
             last++;
         }
 
@@ -261,6 +267,10 @@ public static class RagdollProps
         double age = clock.ClientTickAt(tick) - clock.ClientTickAt(corpse.FirstTick);
         double curAge = clock.CurTickAt(tick) - clock.CurTickAt(corpse.FirstTick);
 
+        // A piece is released the first frame curtime reaches its death time and never comes back (`physpropclientside.cpp:
+        // 412-415`): its release reads the highest curtime since the death, its alpha curtime now (B880 review 15, item 2).
+        double peakAge = clock.HighestCurTickBetween(corpse.FirstTick, tick) - clock.CurTickAt(corpse.FirstTick);
+
         // **One index per CORPSE, not per slot** (B318). Keying on the corpse's own entity index
         // would give the second occupant of a reused slot the first one's per-entity caches, and
         // two class models do not have the same bone count — which is the crash this fixes,
@@ -287,7 +297,7 @@ public static class RagdollProps
         // **The pieces on every exit, because they outlive the body** (B746): each is its own `C_PhysPropClientside`, released
         // by its own `fadetime` (`physpropclientside.cpp:412-433`), whatever becomes of the ragdoll entity or its fade. After
         // the body and what it wears, so a corpse's props keep their order.
-        int Pieces() => Thrown(corpses, at, model, tick, curAge, modelForClass, gibsOf, intervalPerTick, recorder, into);
+        int Pieces() => Thrown(corpses, at, model, tick, (curAge, peakAge), modelForClass, gibsOf, intervalPerTick, recorder, into);
 
         // **A gibbed death draws PIECES and no body** (B371). `CreateTFGibs` spawns the gibs
         // and then removes the ragdoll outright — `EndFadeOut()`, or
@@ -443,7 +453,7 @@ public static class RagdollProps
         int at,
         string model,
         double tick,
-        double age,
+        (double Now, double Peak) age,
         Func<int, string?> modelForClass,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
         float intervalPerTick,
@@ -931,7 +941,9 @@ public static class RagdollProps
     /// <summary>The pieces one gibbed corpse is drawn as, in place of its body (B371).</summary>
     /// <param name="corpse">The corpse that gibbed.</param>
     /// <param name="model">Its class model, whose <c>.phy</c> declares the pieces.</param>
-    /// <param name="age">Ticks since the corpse was made, on the client's clock.</param>
+    /// <param name="age">
+    /// Ticks since the corpse was made on curtime: now, for the alpha, and the highest yet, for the release, which is for good.
+    /// </param>
     /// <param name="intervalPerTick">Seconds per tick, for the fade.</param>
     /// <param name="gibsOf">Resolves a model's break list, or null when models are not open.</param>
     /// <param name="into">Where the props are appended.</param>
@@ -949,7 +961,7 @@ public static class RagdollProps
     private static int Gibs(
         SceneRagdoll corpse,
         string model,
-        double age,
+        (double Now, double Peak) age,
         float intervalPerTick,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
         ICollection<SceneProp> into)
@@ -961,7 +973,8 @@ public static class RagdollProps
             return 0;
         }
 
-        double since = intervalPerTick > 0f ? age * intervalPerTick : 0d;
+        double since = intervalPerTick > 0f ? age.Now * intervalPerTick : 0d;
+        double released = intervalPerTick > 0f ? age.Peak * intervalPerTick : 0d;
 
         int drawn = 0;
         int count = Math.Min(pieces.Count, MaximumGibsPerCorpse);
@@ -971,12 +984,13 @@ public static class RagdollProps
             // **Alive until `fadetime` plus a second, fading through that second** (B409): `StartFadeOut` sets
             // `m_fDeathTime = curtime + fadeTime + FADEOUT_TIME` and `ClientThink` releases the prop there
             // (`physpropclientside.cpp:412-433`).
-            float fading = Fading(pieces[piece].FadeTime, since);
-
-            if (fading <= 0f)
+            // Released for good once curtime reached the end (B880 review 15, item 2); drawn at curtime's alpha until then.
+            if (Fading(pieces[piece].FadeTime, released) <= 0f)
             {
                 continue;
             }
+
+            float fading = Fading(pieces[piece].FadeTime, since);
 
             into.Add(GibProp(corpse, piece, pieces[piece], fading, GibClassName));
 
@@ -1065,17 +1079,24 @@ public static class RagdollProps
     /// `UTIL_IsLowViolence`, false for an ordinary client.
     /// </remarks>
     private static SceneProp? HeadGib(
-        SceneRagdoll corpse, string model, double age, float intervalPerTick, Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf)
+        SceneRagdoll corpse,
+        string model,
+        (double Now, double Peak) age,
+        float intervalPerTick,
+        Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf)
     {
         if (gibsOf?.Invoke(model) is not { Count: > 0 } pieces || HeadPiece(corpse, pieces) is not { } piece)
         {
             return null;
         }
 
-        double since = intervalPerTick > 0f ? age * intervalPerTick : 0d;
-        float fading = Fading(pieces[piece].FadeTime, since);
+        // Released for good on the highest curtime, alpha on curtime now (B880 review 15, item 2; `Gibs`).
+        double since = intervalPerTick > 0f ? age.Now * intervalPerTick : 0d;
+        double released = intervalPerTick > 0f ? age.Peak * intervalPerTick : 0d;
 
-        return fading > 0f ? GibProp(corpse, piece, pieces[piece], fading, HeadGibClassName) : null;
+        return Fading(pieces[piece].FadeTime, released) > 0f
+            ? GibProp(corpse, piece, pieces[piece], Fading(pieces[piece].FadeTime, since), HeadGibClassName)
+            : null;
     }
 
     /// <summary>Where a corpse's class's head sits in a break list, or null where it has none.</summary>

@@ -174,6 +174,9 @@ public sealed class ClientClock
         return false;
     }
 
+    /// <summary>The tick of a pause the recording never lifts, from which the client's clocks hold for good; null if none.</summary>
+    public int? UnendedPauseFrom => _pauseEnds.Count > 0 && _pauseEnds[^1] == int.MaxValue ? _pauseStarts[^1] : null;
+
     /// <summary>The frame that read the last unpause at or before a frame, or null when no pause has ended by then.</summary>
     /// <param name="frame">The frame.</param>
     /// <returns>The first unpaused frame after the latest pause ended at or before it.</returns>

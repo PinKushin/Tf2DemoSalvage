@@ -402,6 +402,47 @@ public sealed class RagdollPropsTests
         RagdollProps.Fill([gibbed], last + 1, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(0);
     }
 
+    /// <remarks>
+    /// **A pause the recording never lifts holds curtime for good** (B880 review 15, item 1): the walk to a piece's last
+    /// tick ran to the end of the integers and wrapped, so a demo ending paused with a gib still fading never opened. The
+    /// piece outlives the recording. The control: the same pause lifted at 600 ends the piece at 933.
+    /// </remarks>
+    [TestCase(false, int.MaxValue)]
+    [TestCase(true, 933)]
+    public void Recorded_AGibStillFadingWhenAPauseNeverEnds_OutlivesTheRecording(bool lifted, int last)
+    {
+        SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
+        ClientClock clock = new();
+        clock.Pause(500, true);
+
+        if (lifted)
+        {
+            clock.Pause(600, false);
+        }
+
+        RagdollProps.Recorded([gibbed], Classes, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock)
+            .ShouldAllBe(piece => piece.LastTick == last);
+    }
+
+    /// <remarks>
+    /// **A released piece never comes back** (B880 review 15, item 2): `C_PhysPropClientside::ClientThink` releases it the
+    /// first frame curtime reaches its death time (`physpropclientside.cpp:412-415`). Born at 100, last drawn at 833; a
+    /// slam steps the client back 25 at 840 (offset −1000 to −975), so curtime's age at 841 is 716, under the 733 the piece
+    /// lives — and the piece stays gone. The control, at 833 before the release: all three drawn.
+    /// </remarks>
+    [TestCase(833d, 3)]
+    [TestCase(841d, 0)]
+    public void Fill_AGibAfterItsReleaseAndASlamsBackStep_StaysGone(double tick, int drawn)
+    {
+        SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
+        ClientClock clock = new();
+        clock.Note(100, 1100);
+        clock.Note(840, 1815);
+        List<SceneProp> scene = [];
+
+        RagdollProps.Fill([gibbed], tick, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(drawn);
+    }
+
     /// <remarks>Created at 100, a pause from 110 to 200: at 210 the cloak has ramped 20 client ticks, 0.3; the control 110 ticks, 1.</remarks>
     [TestCase(true, 0.3f)]
     [TestCase(false, 1f)]
