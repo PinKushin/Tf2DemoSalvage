@@ -2876,9 +2876,13 @@ public sealed class ScenePropTrack
     /// A frame's target is <c>f − delay(f) − lag(f)</c> (<see cref="FrameTarget"/>), which rises with the frame while
     /// neither changes, so the furthest is the last frame of some stretch: the frame before a delay step takes effect
     /// (step from s, first used by s + 1), the frame before a clock change (read at c, used by c), or the last frame.
-    /// **It counts frames before the track's birth** (B880 review 12, item 9), which pruned nothing. Harmless: a pre-birth
-    /// frame aiming further only opens `TargetFor`'s rise branch, whose walks find no arrival before birth and return the
-    /// plain target (<c>At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther</c>).
+    /// **It counts frames before the track's birth** (B880 review 12, item 9), which pruned nothing, and that can change no
+    /// drawn value — <em>arithmetic</em>, B880 review 13 item 8, which deleted the test that asserted it because no
+    /// fixture can make it fail. A pre-birth frame aiming further only opens `TargetFor`'s rise branch. There the held
+    /// answer needs a change at or before the rise and a frame that settled it; and the pruned floor comes from listed
+    /// frames from birth on, whose targets fall only at a rise after birth. Without one, every such frame aimed no further
+    /// than this one, so the floor is at most the cut, below the target, and the plain target is drawn. With one, the
+    /// branch would open anyway.
     /// </remarks>
     // ponytail: walks every delay step and clock change on each call. A running maximum per change index, built once in ClientClock, if a profile ever shows it.
     private double MaxFrameTargetBefore(double tick, InterpolationSchedule schedule)
@@ -2916,10 +2920,14 @@ public sealed class ScenePropTrack
         for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
         {
             // Against the frame before, which carries the lag a signon left (`ClientClock.Note`) and any pause's frames
-            // since (`ClientClock.Pause`, B880 review 12b item 3).
-            if (Clock.LagAt(at) > Clock.LagAt(at - 1) && (rise is not { } so || at - 1 > so))
+            // since (`ClientClock.Pause`, B880 review 12b item 3). A slam moves the lag past the drift limit, so the pause's
+            // one tick a frame never turns its sign. **The frame drawn before the fall is the last interpolated one**
+            // (B880 review 13, item 6): a slam inside a server pause falls after the frame before the pause, as paused
+            // frames prune and settle nothing.
+            if (Clock.LagAt(at) > Clock.LagAt(at - 1) && Clock.LastUnpausedAtOrBefore(at - 1) is var before &&
+                (rise is not { } so || before > so))
             {
-                rise = at - 1;
+                rise = before;
             }
         }
 

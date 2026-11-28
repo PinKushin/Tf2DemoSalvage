@@ -135,30 +135,32 @@ public sealed class ClockStepBackConformanceTests
     }
 
     /// <summary>
-    /// **A frame before birth that aimed further changes nothing drawn** (B880 review 12, item 9): `MaxFrameTargetBefore`
-    /// counts frames before the track existed, which pruned nothing. Hand-computed: the client runs 100 ahead (lag −100)
-    /// from 1, and a packet at 20 slams it back to lag 0, so the frame at 19 aimed 19 − 8 + 100 = 111, before birth at 30.
-    /// An update every tick at ten units a tick. The frame at 40 aims 32, under 111, so the rise branch opens — and finds
-    /// nothing pruned: the frames 30 to 39 aimed 22 to 31, cut before 27.67, and no entry is older than 30. It draws 320,
-    /// as the same track on a clock that never moved does.
+    /// **A slam inside a server pause falls after the frame before the pause** (B880 review 13, item 6): a paused frame
+    /// returns before `Interpolate` (<c>c_baseentity.cpp:2845</c>, <c>:3226</c>), so it neither prunes nor settles.
+    /// Hand-computed: lag 0, a pause read at 20, a packet at 30 whose offset 35 is 15 off the held 0 + 10 (slams: stored
+    /// 25, lag 35 at 30), unpaused at 40. The crate slides 0 to 120 over 0 to 12 (an entry every 3 ticks) and rests. Frame
+    /// 19 aimed 11, the last interpolated frame: not settled (the newest is 12), cut before 7.67, keeping the first entry
+    /// older, 6, with 3 and 0 (<c>interpolatedvar.h:791</c>). Frames 20 to 29 would aim 12 and settle it, but are paused.
+    /// Frame 30 aims 30 − 35 − 8 = −13, before every entry: the oldest kept, 0, so 0. With the rise placed at the paused
+    /// frame 29, the crate settled at 20 and held 120.
     /// </summary>
     [Test]
-    public void At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther()
+    public void At_ASlamInsideAServerPause_FallsAfterTheFrameBeforeThePause()
     {
         ClientClock clock = new();
         clock.Note(0, 0);
-        clock.Note(1, 101);
-        clock.Note(20, 20);
-        ScenePropTrack stepped = Crate(clock);
-        ScenePropTrack still = Crate(new ClientClock());
+        clock.Pause(20, paused: true);
+        clock.Note(30, -5);
+        clock.Pause(40, paused: false);
+        ScenePropTrack crate = Crate(clock);
 
-        for (int tick = 30; tick <= 99; tick++)
+        for (int tick = 0; tick <= 12; tick += 3)
         {
-            stepped.Add(tick, new ScenePose { X = tick * 10f });
-            still.Add(tick, new ScenePose { X = tick * 10f });
+            crate.Add(tick, new ScenePose { X = tick * 10f });
         }
 
-        (stepped.At(40)!.Value.X, still.At(40)!.Value.X).ShouldBe((320f, 320f));
+        (clock.LagAt(29), clock.LagAt(30), clock.LastUnpausedAtOrBefore(29), clock.LastUnpausedAtOrBefore(40)).ShouldBe((9, 35, 19, 40));
+        crate.At(30)!.Value.X.ShouldBe(0f, 0.001f);
     }
 
     /// <summary>

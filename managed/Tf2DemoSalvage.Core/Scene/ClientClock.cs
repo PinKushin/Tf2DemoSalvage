@@ -174,6 +174,27 @@ public sealed class ClientClock
         return false;
     }
 
+    /// <summary>The last frame at or before a whole tick that ran unpaused, so interpolated (<see cref="ServerPausedAt"/>).</summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>It, or the frame before the pause holding it.</returns>
+    /// <remarks>
+    /// A paused frame calls `MoveToLastReceivedPosition` and returns before `Interpolate` (<c>c_baseentity.cpp:2845</c>),
+    /// so it prunes nothing and settles nothing: the frame drawn before a fall that lands inside a pause is the one before
+    /// the pause (B880 review 13, item 6).
+    /// </remarks>
+    public int LastUnpausedAtOrBefore(int frame)
+    {
+        for (int index = _pauseStarts.Count - 1; index >= 0; index--)
+        {
+            if (_pauseStarts[index] <= frame && frame < _pauseEnds[index])
+            {
+                return _pauseStarts[index] - 1;
+            }
+        }
+
+        return frame;
+    }
+
     /// <summary>Paused frames from the first pause through a tick: how far the client tick fell behind the demo's.</summary>
     // ponytail: walks every pause on each call; a running sum per pause if a demo with many pauses ever profiles.
     private int PausedThrough(int tick)
@@ -191,9 +212,14 @@ public sealed class ClientClock
     private readonly List<int> _pauseStarts = [];
     private readonly List<int> _pauseEnds = [];
 
-    /// <summary>The first demo tick after a moment at which the lag changes, or null if it never does again.</summary>
+    /// <summary>The first demo tick after a moment at which a slam changes the lag, or null if none does again.</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The tick of the next change.</returns>
+    /// <returns>The tick of the next slam that moved it.</returns>
+    /// <remarks>
+    /// **Slams only** (B880 review 13, item 6): <see cref="LagAt"/> also grows by one every frame a server pause holds the
+    /// client tick (<see cref="Pause"/>), and those frames are not changes here. A paused frame's target does not fall — the
+    /// demo tick and the lag rise together — so no reader of rises needs them.
+    /// </remarks>
     public int? NextChangeAfter(double tick)
     {
         int next = LastAtOrBefore((int)Math.Floor(tick)) + 1;
