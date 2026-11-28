@@ -4291,8 +4291,9 @@ public sealed class ScenePropTrack
         Describe(looping, staticPropModel, sequenceLoops);
 
         // `OnNewModel` ends with `if ( ShouldInterpolate() ) AddToInterpolationList()` (`c_baseanimating.cpp:1157-1158`),
-        // which lists a cycle a flip armed (B891 review 14, <see cref="ListedFrom"/>).
+        // which lists a cycle a flip armed (B891 review 14, <see cref="ListedFrom"/>). A kept frame read what this changes.
         _modelsSet.Add(at);
+        _frameTargets = null;
 
         IReadOnlyList<float> arrived = _keyframes.Count > 0 ? _keyframes[^1].Pose.PoseParameters : [];
 
@@ -4378,6 +4379,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     public void ResetLatched(int at)
     {
+        // A kept frame's targets read the histories this resets (B891 review 14, Sonnet).
+        _frameTargets = null;
+
         if (_lastReceived is { } received)
         {
             _simulation.Reset(at, [received.X, received.Y, received.Z, received.Pitch, received.Yaw, received.Roll]);
@@ -4421,6 +4425,9 @@ public sealed class ScenePropTrack
     /// </remarks>
     public void SequenceRestarted(int at)
     {
+        // A kept frame's targets read the cycle history this resets (B891 review 14, Sonnet).
+        _frameTargets = null;
+
         if (StaticPropModel || _noStudioHeader)
         {
             return;

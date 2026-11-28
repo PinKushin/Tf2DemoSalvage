@@ -245,6 +245,18 @@ public sealed class SharedTargetsTests
         Sample();
         track.Stamp(61);
         track.KeepsFrameTargets.ShouldBeFalse("a stamp");
+
+        // **And every other mutator the timeline runs after `Add`** (B891 review 14, Sonnet; `DemoTimeline`'s build).
+        Sample();
+        track.OnNewModel([false, false], 61, staticPropModel: false);
+        track.KeepsFrameTargets.ShouldBeFalse("a model");
+        Sample();
+        track.ResetLatched(61);
+        track.KeepsFrameTargets.ShouldBeFalse("a reset of every history");
+        Sample();
+        track.KeepsFrameTargets.ShouldBeTrue("the control, again");
+        track.SequenceRestarted(61);
+        track.KeepsFrameTargets.ShouldBeFalse("a sequence restart");
     }
 
     /// <summary>

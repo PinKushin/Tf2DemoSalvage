@@ -196,45 +196,23 @@ public sealed class ClientSideCycleConformanceTests
     /// the older entry its target brackets, and late entries move that before the head's changetime is reached. Delay 20
     /// throughout (rising at 1); client-side from the first update; the cycle 0.10 at animation time 10 (update 10), then
     /// late latches received 35 stamped 17 (0.17) and received 36 stamped 19 (0.19); the simulation time held. `At` alone
-    /// draws 0.10 at 36 (target 16) and 0.17 at 37. A timeline that samples `At` only while `Motion` says changing or at its
-    /// wake must draw what `At` alone draws at every tick 10-45; `Motion` at 36 wakes at 37, where the next entry is reached,
-    /// not at 39, the head's. **Only the wake assertion can redden today**: with the wake removed it reads 39, but the
-    /// timeline loop still passes, because the pose-parameter history latches at 35 and 36 with unchanged values and its
-    /// pair's newer is not the head, so `Motion` reports the entity changing and the loop samples every tick — where the
-    /// engine would hold the pose parameters unarmed (`NoteChanged` returning false). That gap is B864's.
+    /// draws 0.10 at 36 (target 16) and 0.17 at 37, so `Motion` at 36 must wake at 37, where the next entry is reached,
+    /// not at 39, the head's. A timeline loop sampling `At` only at `Motion`'s wakes could not redden until B864 (the
+    /// pose parameters' unchanged latches keep `Motion` changing, so such a loop samples every tick) and was removed in
+    /// review 14; the wake is asserted directly.
     /// </summary>
     [Test]
     public void Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves()
     {
-        ScenePropTrack timeline = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(1) };
-        ScenePropTrack alone = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(1) };
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(1) };
 
-        foreach (ScenePropTrack track in (ScenePropTrack[])[timeline, alone])
-        {
-            Update(track, 10, 0.10f, 10, clientSide: true);
-            Update(track, 35, 0.17f, 17, clientSide: true);
-            Update(track, 36, 0.19f, 19, clientSide: true);
-        }
+        Update(track, 10, 0.10f, 10, clientSide: true);
+        Update(track, 35, 0.17f, 17, clientSide: true);
+        Update(track, 36, 0.19f, 19, clientSide: true);
 
-        ScheduleAt(timeline, 37).TicksAt(37).ShouldBe(20, "the fixture's delay");
-
-        float? kept = null;
-        double wake = double.MinValue;
-        bool changing = true;
-
-        for (int tick = 10; tick <= 45; tick++)
-        {
-            InterpolationSchedule schedule = ScheduleAt(timeline, tick);
-
-            if (kept is null || changing || tick >= wake)
-            {
-                kept = timeline.At(tick, schedule, null)!.Value.Cycle;
-                (changing, wake) = timeline.Motion(tick, blend: true, schedule, null);
-            }
-
-            kept.ShouldBe(alone.At(tick, ScheduleAt(alone, tick), null)!.Value.Cycle, $"tick {tick}");
-        }
-
-        alone.Motion(36, blend: true, ScheduleAt(alone, 36), null).NextWake.ShouldBe(37d);
+        ScheduleAt(track, 37).TicksAt(37).ShouldBe(20, "the fixture's delay");
+        track.At(36, ScheduleAt(track, 36), null)!.Value.Cycle.ShouldBe(0.10f);
+        track.At(37, ScheduleAt(track, 37), null)!.Value.Cycle.ShouldBe(0.17f);
+        track.Motion(36, blend: true, ScheduleAt(track, 36), null).NextWake.ShouldBe(37d);
     }
 }
