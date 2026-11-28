@@ -103,7 +103,9 @@ last render not past the loop's start), the file-start grid copy is gone.
 57549), granary STV's 13923 (last 17659). Noted at that tick, the read grid clamped every packet to it and no frame read
 past the signon, where SourceTV's own spectator is sent: 0 under `tf_spectate_pyrovision` on every frame, and a
 "spectator only at the last packet" measurement that was the bug. Stamp a signon before every packet (as the ConVar
-history does, B843; one formula, `DemoTimeline.ReadStamp`). A rewind at once should render vision once, at its landing,
-as a jump (`At(target, −∞)`), its pre-roll computing nothing — **not yet true with `SkipsAcrossFrames`**: `StepSkip`
-shows between pre-roll batches with `PreRolls` false (review 13, item 4, open). **How to apply:** a flag count of 0 on SourceTV with the cvar on is the instrument or the grid, never
+history does, B843; one formula, `DemoTimeline.ReadStamp`). A rewind at once renders vision once, at its landing, as a
+jump (`At(target, −∞)`), its pre-roll computing nothing — `StepSkip`'s between-batch show too, under `PreRolls`
+(review 13b, item 2). A playing player's OnDataChanged runs whenever he is IN the packet, not only when his recorded
+facts change: an unchanged player whose active-weapon slot was released since gets an `Updated` input (13b, item 3).
+A backward jump restores a `VisionStep` checkpoint (every 8 loops) and must equal a full replay. **How to apply:** a flag count of 0 on SourceTV with the cvar on is the instrument or the grid, never
 the recording — ask `ReadsThrough` of a mid-demo tick before believing it.

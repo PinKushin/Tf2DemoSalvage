@@ -48872,17 +48872,39 @@ seats. Done, each sabotaged (exact inverse, the right test red, restored):
    drawn ticks' order no longer matters (item 1). Comment at the landing's `Jump()` (item 10).
    `LongestFrameSeconds` lives in `DemoSkip` only. `SkipWalk._cursor` (a tick) and `_read` (a count) are two values, kept.
 
+**Review 13b (2026-11-28, `fix/b873-r13b` from `f2235aa45`; `fix/b873-r13` was checked out in another worktree).**
+Done, each sabotaged (exact inverse, the right test red, restored):
+
+1. **Item 2, backward jumps replay from a checkpoint** (`d5db53eb8`). `VisionRenders` keeps a `VisionStep.Clone()` after
+   every 8th loop of a replay from the file's start, with that replay's loop renders; a reload restores the last
+   checkpoint at or before its target and replays from there. `Frame_RandomBackwardJumpsFromCheckpoints_EqualAFullReplay`
+   (spacing 1 and 3 against 0, 60 random frames: flags, plaque, log size, every `PlayedBy`/`HeardAt`/`RenderedAt`).
+   *Measured* (raw lines in `d5db53eb8`'s message), `vision-reverse` probe (new), 3 s of reverse at 300 fps, Release, the production `Frame` call: z1800 from
+   40000, spacing 0 (before) **0.116-0.142 ms a frame** (5.6 loops), spacing 8 **0.0070 ms**; granary live POV from its
+   last read, spacing 0 **0.199-0.231 ms** (29.8 loops), spacing 8 **0.0050 ms**; spacings 1-16 all 0.002-0.008 ms, so 8
+   (fewer clones) was chosen; flags equal spacing 0 frame for frame in every run. About 0.1-0.2 ms of a 300 fps frame
+   (3-7%). **`--measure` under a negative timescale was not possible**: `+demo_timescale` refuses a speed at or below 0
+   (`LaunchOptions`) and no console command plays in reverse; the probe times the component instead.
+2. **Item 4** (`c6ad57592`): `StepSkip`'s between-batch show runs under `PreRolls`, so a rewind across frames renders
+   vision once, at its landing, as a jump. Test with `SkipsAcrossFrames`: before, reads `[−∞, 184, 192, …, 296, −∞]`; after,
+   `[−∞]`.
+3. **Item 7** (`537b5ffa1`): **a divergence**. `C_TFPlayer::OnDataChanged` runs for every entity in the packet; the
+   recorder recorded a player only on a fact change, so a weapon arriving after its player's switch was never made active
+   on the playback side. An unchanged player in the packet whose active-weapon slot was released since (a new object is
+   released before the packet's facts are read) now records `VisionInputKind.Updated`. Tested at the arrival packet, the
+   packet after, and never (Pyro, Pyro, 0).
+4. **Item 9, first-loop control on real bytes**: *measured*, `hud-model-loads` on all fifteen gcor demos (the 2007-live
+   granary POV and SourceTV pairs, z1800): **none has a HUD event in its first loop** (every line "first open's first
+   loop (none when empty)"). Events after it: POV 17-40 each, all 0 with the control's cvar on (a POV's local player is
+   not a spectator, so `tf_spectate_pyrovision` does not reach it); SourceTV 17-19 each and z1800 439, all Pyro under the
+   control. lcor is not junctioned into this worktree, so no named lcor demo was searched.
+
 **Still open (D261 — this branch is not ready for the gate):**
-- **Item 2, reverse play and a capture's back skip**: a backward jump on every frame still replays from the file's start
-  (quadratic in position). Checkpoints of `VisionStep` every N loops, and the `--measure` before/after under a negative
-  timescale, are not done.
-- **Item 4**: with `SkipsAcrossFrames` and `RewindsAtOnce`, `StepSkip`'s rebuild branch shows `ShowOnly(rebuilding.Next - 1)`
-  with `PreRolls` false between pre-roll batches; not fixed, no test yet.
-- **Item 7**: whether the player gets an update at T+1 when its active weapon's entity arrives (`c_tf_player.cpp:4843-4866`)
-  — not read.
-- **Item 9**: no first-loop HUD-event demo searched for; `hud-model-loads` not run this round.
-- Item 12's findings entry (per-render `OnDataChanged`, signon writer stamp) and the memory corrections are in this
-  commit; the item 4 correction to the memory is pending its fix.
+- **Item 5 (review 13 item 1 end to end)**: a synthetic demo with two commands a tick through `FramePresenter` over
+  `TimelineMoments`, asserting `RenderedAt` and a HUD event's flags across a 99-command boundary. Not built: no synthetic
+  writer here emits two packets a tick with the vision facts and a game event; the existing coverage is `DemoSkipTests`
+  over a recorded history and `FramePresenterHudTests` over a stub source.
+- **Item 9 on lcor**: a named lcor match whose first 99 commands carry a HUD event, once lcor is junctioned.
 
 **At the merge (after B880 merges first):** B880's `1458d3a0e` rebinds commands through the first full snapshot to frame 0
 via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp take `ReadAt` as the one source and B873's
