@@ -200,6 +200,21 @@ public sealed class ClientClock
     /// <returns>The paused frames at or before its whole tick: what `gpGlobals->curtime` lost against the demo's time.</returns>
     public int PausedTicksAt(double tick) => PausedThrough((int)Math.Floor(tick));
 
+    /// <summary>
+    /// **The client's clock**: `gpGlobals->curtime` in ticks for the frame drawing a moment, the ONE value every client-side
+    /// consumer and every client-side stamp reads (B880 review 14, item 1).
+    /// </summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>The demo tick less the frames a server pause held the client tick, a whole tick on a paused frame.</returns>
+    /// <remarks>
+    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while
+    /// `!cl.IsPaused()` (<see cref="PausedTicksAt"/>), and `_Host_RunFrame` sets `insimulation = IsPaused()`
+    /// (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime` (<c>0x1800a4320</c>), which adds the tick remainder only
+    /// outside simulation — so a paused frame's curtime is the whole tick (<see cref="ServerPausedAt"/>). Held from the frame
+    /// reading the pause through the one reading the unpause, which adds its remainder again: monotone, no step back.
+    /// </remarks>
+    public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
+
     /// <summary>Paused frames from the first pause through a tick: how far the client tick fell behind the demo's.</summary>
     // ponytail: walks every pause on each call; a running sum per pause if a demo with many pauses ever profiles.
     private int PausedThrough(int tick)

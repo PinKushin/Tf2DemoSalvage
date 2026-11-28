@@ -356,17 +356,21 @@ public sealed class CorpsePhysicsWiringTests
     }
 
     /// <remarks>
-    /// **A server pause steps no corpse** (B880 review 13d): `PhysicsSimulate` steps by `gpGlobals->frametime`
-    /// (`physics.cpp:435-446`), 0 while paused, and `CRagdoll::VPhysicsUpdate` returns on the held `curtime`
-    /// (`ragdoll.cpp:191-193`). A gib thrown at 66 with ticks 100-119 paused: drawn at 99 and at 119 it stands exactly where it
-    /// stood, 33 steps each; at 139 it has moved on, 53 steps — the control that the world still runs outside the pause.
+    /// **A server pause steps no corpse** (B880 reviews 13d and 14): `PhysicsSimulate` steps by `gpGlobals->frametime`
+    /// (`physics.cpp:435-446`), 0 on the frames that run paused — from the one reading the pause up to the one reading the
+    /// unpause (`ClientClock.ServerPausedAt`, the rule every client frame time keeps). Pause read at 100, unpause at 120, so
+    /// frames 100-119 are paused: drawn at 99 and at 119 the gib stands exactly where it stood, 33 steps each; at 139 it has
+    /// moved on, 53 steps — the control that the world still runs outside the pause.
     /// </remarks>
     [Test]
     public void Instances_AGibAcrossAServerPause_HoldsItsPlaceExactlyAndStepsOnAfter()
     {
         SceneProp gib = Corpse() with { ClassName = RagdollProps.GibClassName, FirstTick = 66, Force = (400f, 0f, 0f) };
         EntityModelSet models = new() { Geometry = _ => GibFrames() };
-        models.Corpses.PausedTicksAt = tick => Math.Clamp(tick - 99, 0, 20);
+        ClientClock clock = new();
+        clock.Pause(100, paused: true);
+        clock.Pause(120, paused: false);
+        models.Corpses.Clock = clock;
         List<SceneProp> drawn = [gib];
         models.Add(drawn, _ => GibFrames());
 

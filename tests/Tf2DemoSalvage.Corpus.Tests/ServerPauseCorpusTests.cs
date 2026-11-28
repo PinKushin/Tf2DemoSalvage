@@ -30,7 +30,7 @@ public sealed class ServerPauseCorpusTests
     [TestCase(15547d, 34)]
     [TestCase(16000d, 34)]
     public void PausedTicksAt_TheGranaryPause_CountsEachPausedFrame(double tick, int paused) =>
-        new TimelineMoments(Timeline()).PausedTicksAt(tick).ShouldBe(paused);
+        Timeline().Clock.PausedTicksAt(tick).ShouldBe(paused);
 
     /// <summary>
     /// **The recorder's drawn place across the back-step at demo 3,231, by the engine's arithmetic** (B880 review 13d, item 7):

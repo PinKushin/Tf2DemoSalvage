@@ -130,10 +130,10 @@ public interface IMomentSource
     /// <returns>The demo's own clock where it carries no server tick.</returns>
     public float ServerTimeAt(double tick) => (float)(tick * IntervalPerTick);
 
-    /// <summary>Frames a server pause held the client tick through a moment (<see cref="MomentInfo.PausedTicks"/>).</summary>
+    /// <summary>The client's clock at a moment, in ticks (<see cref="MomentInfo.ClientTickAt"/>).</summary>
     /// <param name="tick">The moment being shown.</param>
-    /// <returns>0 for a source with no recorded clock.</returns>
-    public int PausedTicksAt(double tick) => 0;
+    /// <returns>The moment itself for a source with no recorded clock.</returns>
+    public double ClientTickAt(double tick) => tick;
 
     /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -488,7 +488,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public int? Recorder => timeline.RecorderEntityIndex;
 
     /// <inheritdoc />
-    public int PausedTicksAt(double tick) => timeline.PausedTicksAt(tick);
+    public double ClientTickAt(double tick) => timeline.ClientTickAt(tick);
 
     /// <inheritdoc/>
     /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>

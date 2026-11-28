@@ -29,8 +29,8 @@ public sealed partial class ViewerSession
     /// </remarks>
     private Stopwatch? _fullScreenClock;
 
-    /// <summary>Demo time the last drawn frame covered: zero while paused.</summary>
-    private double _demoFrameSeconds;
+    /// <summary>The client's time for the last placed frame (<see cref="ClientFrameTime.Of"/>), taken once a frame in <see cref="FlyCamera"/>.</summary>
+    private ClientFrameTime _client;
 
     /// <summary>Draws the whole world at a moment: players and every model-bearing entity.</summary>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>
@@ -74,11 +74,11 @@ public sealed partial class ViewerSession
         new(
             TickOfThisFrame,
             _shownTick,
-            ClientTimeAt(_shownTick).Running,
+            _client.Running,
             _window.Viewport.Width,
             _window.Viewport.Height,
             (float)_clock.LastFrameSeconds,
-            _demoFrameSeconds);
+            _client.DemoSeconds);
 
     /// <summary>What this window knows that a camera needs: the transport's tick, the tick last shown, its shape.</summary>
     private CameraWindow CameraWindowNow =>
@@ -156,7 +156,7 @@ public sealed partial class ViewerSession
             flyTicks,
             _launch.ShotPath is not null && !_opening.Finished
                 ? CaptureExposureSeconds
-                : (float)_demoFrameSeconds,
+                : (float)_client.DemoSeconds,
             _surfaceColours);
     }
 
@@ -461,7 +461,7 @@ public sealed partial class ViewerSession
         // and frametime stops when the game does. A paused demo therefore keeps flying and stops
         // easing, and both halves of that are the engine's rather than a choice made here.
         // A server pause stops it too, through the same value (`ClientFrameTime`, B880 review 13b item 2).
-        _demoFrameSeconds = ClientTimeAt(_shownTick, seconds).DemoSeconds;
+        _client = ClientTimeAt(_shownTick, seconds);
 
         // Every frame's duration passes through here, so this is where the worst one is noticed —
         // and where the meter takes its reading, rather than starting a second clock (B174).

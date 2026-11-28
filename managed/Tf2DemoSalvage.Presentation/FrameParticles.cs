@@ -202,10 +202,15 @@ public sealed class FrameParticles
     internal Func<SceneProp, SpritePlace?>? SpritePlaces { get; set; }
 
     /// <summary>
-    /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing: the moment the frame shows.
+    /// The client's time a sprite's ramps read, <c>gpGlobals-&gt;curtime</c> while drawing: the client's clock at the moment
+    /// the frame shows, which the ramps' stamps (`ThinkSprite`) are taken on too (B880 review 14, item 1).
     /// </summary>
-    private static double SpriteClock(in ParticleFrame frame) =>
-        (frame.ShownTick ?? frame.Tick) * (frame.Timeline?.IntervalPerTick ?? (1d / 66d));
+    internal static double SpriteClock(in ParticleFrame frame)
+    {
+        double shown = frame.ShownTick ?? frame.Tick;
+
+        return (frame.Timeline?.ClientTickAt(shown) ?? shown) * (frame.Timeline?.IntervalPerTick ?? (1d / 66d));
+    }
 
     /// <summary>
     /// Each water view's entity sprites (B711): the ones it collates, from its own camera, each glow asking that view's

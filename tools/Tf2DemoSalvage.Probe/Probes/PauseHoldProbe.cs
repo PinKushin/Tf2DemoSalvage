@@ -93,6 +93,6 @@ public sealed class PauseHoldProbe : IProbe
             $"corpses alive across {first} -> {second}: {across} of {corpses.Count} in the demo"));
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"cycle clock: tick {from.Tick} paused {from.PausedTicks} curtime {from.Seconds:0.######} -> tick {to.Tick} paused {to.PausedTicks} curtime {to.Seconds:0.######}: {(Math.Abs(from.Seconds - to.Seconds) < 1e-9 ? "held" : "MOVED")}"));
+            $"cycle clock: tick {from.Tick} curtime {from.Seconds:0.######} -> tick {to.Tick} curtime {to.Seconds:0.######}:{(Math.Abs(from.Seconds - to.Seconds) < 1e-9 ? "held" : "MOVED")}"));
     }
 }

@@ -121,7 +121,7 @@ public sealed class CorpseRecord
     /// <param name="surfaces">The game's surfaces, when <paramref name="createWorld"/> is null.</param>
     /// <param name="intervalPerTick">The demo's seconds per tick.</param>
     /// <param name="token">Stops the pass between ticks.</param>
-    /// <param name="pausedTicksAt">The demo's server pauses (<see cref="CorpsePhysics.PausedTicksAt"/>), the live path's own; null for none.</param>
+    /// <param name="clock">The demo's client clock (<see cref="CorpsePhysics.Clock"/>), the live path's own; null for none.</param>
     /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
     public void Run(
         Func<string, PropModels.ModelFrames?> geometry,
@@ -129,7 +129,7 @@ public sealed class CorpseRecord
         VphysicsSurfaceProps surfaces,
         float intervalPerTick,
         CancellationToken token,
-        Func<int, int>? pausedTicksAt = null)
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(surfaces);
@@ -142,7 +142,7 @@ public sealed class CorpseRecord
         EntityModelSet models = new() { Geometry = geometry, IntervalPerTick = intervalPerTick };
         models.Corpses.CreateWorld = createWorld;
         models.Corpses.Surfaces = surfaces;
-        models.Corpses.PausedTicksAt = pausedTicksAt;
+        models.Corpses.Clock = clock ?? ClientClock.None;
 
         // Gathered per tick and published whole, before `Reached` passes it, like the poses.
         Dictionary<int, List<PhysicsImpactSound>> pending = [];
@@ -212,13 +212,12 @@ public sealed class CorpseRecord
                 }
             }
 
-            // **The live path's own clock**: a moment's seconds are its absolute tick, less the frames a server pause held the
-            // client tick, times the interval (`MomentInfo.Seconds`).
+            // **The live path's own clock**: a moment's seconds are the client's clock at its tick (`MomentInfo.Seconds`).
             models.CurrentTick = tick;
 
             // An offline recording has no wall clock: its jiggle bones step on demo time, as a moment with none does (B615).
             models.RealTime = tick * (double)intervalPerTick;
-            models.AdvanceCorpsesAlone(alive, (tick - (pausedTicksAt?.Invoke(tick) ?? 0)) * (double)intervalPerTick);
+            models.AdvanceCorpsesAlone(alive, models.Corpses.Clock.ClientTickAt(tick) * (double)intervalPerTick);
 
             for (int at = 0; at < alive.Count; at++)
             {

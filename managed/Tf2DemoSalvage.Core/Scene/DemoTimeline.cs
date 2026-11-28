@@ -2675,17 +2675,17 @@ public sealed class DemoTimeline
     public InterpolationSchedule Interpolation { get; private init; } = InterpolationSchedule.Tf2Default;
 
     /// <summary>The client clock the recording's packets ran, which every prop track draws on (B880 review 11).</summary>
-    internal ClientClock Clock { get; private init; } = ClientClock.None;
+    public ClientClock Clock { get; private init; } = ClientClock.None;
 
     /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
     public bool ServerPausedAt(double tick) => Clock.ServerPausedAt(tick);
 
-    /// <summary>Frames a server pause held the client tick through a moment (<see cref="ClientClock.PausedTicksAt"/>).</summary>
+    /// <summary>The client's clock at a moment, in ticks (<see cref="ClientClock.ClientTickAt"/>).</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The paused frames; every client-side stamp subtracts the same, so a stamp and the frame drawing it agree.</returns>
-    public int PausedTicksAt(double tick) => Clock.PausedTicksAt(tick);
+    /// <returns>`gpGlobals->curtime` in ticks; every client-side stamp is taken on the same, so a stamp and a frame agree.</returns>
+    public double ClientTickAt(double tick) => Clock.ClientTickAt(tick);
 
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
@@ -3697,6 +3697,13 @@ public sealed class DemoTimeline
         private readonly TailList<TimelineFrame> frames;
         private readonly FirstStatedRoster firstStated;
         private float interval;
+
+        /// <summary>
+        /// `gpGlobals->curtime` at a demo tick, in seconds: the client's clock (<see cref="ClientClock.ClientTickAt"/>), which
+        /// a client-side stamp the frames measure against is taken on (B880 review 14, item 1).
+        /// </summary>
+        private float ClientSeconds(int tick) => (float)(entities.Clock.ClientTickAt(tick) * interval);
+
         private readonly Dictionary<int, int> lastHeld;
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
@@ -4897,7 +4904,7 @@ public sealed class DemoTimeline
                     {
                         foreach (int actor in entity.SceneActors())
                         {
-                            gestures.StopScene(actor, was, command.Tick * interval);
+                            gestures.StopScene(actor, was, ClientSeconds(command.Tick));
                         }
                     }
 
@@ -4940,7 +4947,7 @@ public sealed class DemoTimeline
                 // (`c_sceneentity.cpp:511`).
                 foreach (int actor in actors)
                 {
-                    gestures.RecordScene(actor, scene, command.Tick * interval);
+                    gestures.RecordScene(actor, scene, ClientSeconds(command.Tick));
                 }
             }
 
@@ -5181,7 +5188,7 @@ public sealed class DemoTimeline
                         waistDeep: player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel,
                         grappling: entities.Resolve(player.GrapplingHookTarget()) is not null,
                         firingHeavy: firingHeavy,
-                        seconds: command.Tick * interval,
+                        seconds: ClientSeconds(command.Tick),
                         classes?.ScriptOf(player.PlayerClass()) ?? default,
                         ModelCrouchWalks(player, entities, classes, activityTable));
 
@@ -5205,7 +5212,7 @@ public sealed class DemoTimeline
 
                     posture = posture with
                     {
-                        HoldsDeployedPose = gestures.HoldsDeployedPose(player.EntityIndex, command.Tick * interval),
+                        HoldsDeployedPose = gestures.HoldsDeployedPose(player.EntityIndex, ClientSeconds(command.Tick)),
                     };
                 }
 
@@ -6376,7 +6383,10 @@ public sealed class DemoTimeline
             }
 
             gestures.Record(
-                PlayerGestureFeed.EventClassName, effect, fires * interval, PostureOf(effect, entities, alwaysLoser, classes));
+                PlayerGestureFeed.EventClassName,
+                effect,
+                entities.Clock.ClientTickAt(fires) * interval,
+                PostureOf(effect, entities, alwaysLoser, classes));
         }
 
         queued.RemoveRange(kept, queued.Count - kept);
@@ -7612,9 +7622,9 @@ public sealed class DemoTimeline
             track.LastFrameReset = reset;
         }
 
-        // `gpGlobals->curtime` for the client's stamps below: the demo's time less the frames a server pause held the client
-        // tick, as the frame drawing them subtracts (`MomentInfo.Seconds`, B880 review 13c item 1).
-        double clientSeconds = (tick - entities.Clock.PausedTicksAt(tick)) * interval;
+        // `gpGlobals->curtime` for the client's stamps below: the client's clock, which every frame drawing them reads
+        // (`ClientClock.ClientTickAt`, B880 review 14 item 1).
+        double clientSeconds = entities.Clock.ClientTickAt(tick) * interval;
 
         if (restarted)
         {

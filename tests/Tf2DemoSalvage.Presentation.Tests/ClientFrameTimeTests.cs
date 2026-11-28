@@ -24,12 +24,48 @@ public sealed class ClientFrameTimeTests
     /// viewer's own pause holds (cycles, events, interpolation, client sounds) holds.</summary>
     [Test]
     public void Of_AFractionalTickInsideAServerPause_IsTheWholeTickWithNoFrameTime() =>
-        ClientFrameTime.Of(Paused, playing: true, 4.5, 0.015).ShouldBe(new ClientFrameTime(false, 4d, 0d));
+        ClientFrameTime.Of(Paused, playing: true, 4.5, 0.015).ShouldBe(new ClientFrameTime(false, 4d, 0d, 3d));
 
-    /// <summary>The control: past the unpause the client runs on the transport's moment and frame time.</summary>
+    /// <summary>The control: past the unpause the client runs on the transport's moment and frame time, four paused ticks behind.</summary>
     [Test]
     public void Of_AFractionalTickAfterTheUnpause_RunsOnTheTransportsTime() =>
-        ClientFrameTime.Of(Paused, playing: true, 8.5, 0.015).ShouldBe(new ClientFrameTime(true, 8.5, 0.015));
+        ClientFrameTime.Of(Paused, playing: true, 8.5, 0.015).ShouldBe(new ClientFrameTime(true, 8.5, 0.015, 4.5));
+
+    /// <summary>
+    /// **The one client clock** (B880 review 14, item 1), `ClientClock.ClientTickAt`: held at the pause's tick (3) from the
+    /// frame reading the pause through the one reading the unpause, the remainder only outside it. Controls on both sides.
+    /// </summary>
+    [TestCase(2.5, 2.5)]
+    [TestCase(3d, 3d)]
+    [TestCase(3.5, 3d)]
+    [TestCase(6.5, 3d)]
+    [TestCase(7d, 3d)]
+    [TestCase(7.5, 3.5)]
+    [TestCase(9d, 5d)]
+    public void ClientTickAt_AroundAServerPause_HoldsThePausesTick(double tick, double client) =>
+        Paused.ClientTickAt(tick).ShouldBe(client);
+
+    /// <summary>
+    /// The sprite family on the one clock (B880 review 14, item 1): `SpriteClock`, the curtime a sprite's ramps read, stands
+    /// at client tick 3 inside the pause (`ThinkSprite` stamps on the same clock) and runs four ticks behind after it.
+    /// </summary>
+    [TestCase(2.5, 2.5)]
+    [TestCase(5d, 3d)]
+    [TestCase(8.5, 4.5)]
+    public void SpriteClock_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
+        FrameParticles.SpriteClock(new ParticleFrame(Paused, null, (int)shown, new FreeCamera(), [], 0f, 0, false, shown))
+            .ShouldBe(client * Paused.IntervalPerTick, 1e-9);
+
+    /// <summary>
+    /// The frame's own clock (B880 review 14, item 1): `ViewFrame.CurTick`, what the effect entities' frame time and
+    /// curtime are taken from, holds through the pause.
+    /// </summary>
+    [TestCase(2.5, 2.5)]
+    [TestCase(5d, 3d)]
+    [TestCase(8.5, 4.5)]
+    public void CurTick_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
+        new ViewFrame(Paused, null, null, (int)shown, shown, true, false, null, 0, 0, 0f, 0d, false, false, false, 0, 0)
+            .CurTick.ShouldBe(client);
 
     /// <summary>
     /// A client-animated cycle stands through the pause (B880 review 13c, item 1): the moment each frame shows is built with
@@ -84,8 +120,11 @@ public sealed class ClientFrameTimeTests
         (presenter.BuiltFor.ShouldNotBeNull().Seconds - stamp).ShouldBe(restarted.IntervalPerTick, 1e-9);
     }
 
-    /// <summary>The viewer's own pause (B399): no frame time, the moment as the transport holds it.</summary>
+    /// <summary>
+    /// The viewer's own pause (B399): no frame time, and the whole tick — `IsPaused` (<c>0x1800a47c0</c>) is true under
+    /// `demo_pause` too, so `insimulation` is set and `GetTime` drops the remainder (B880 review 14, item 8).
+    /// </summary>
     [Test]
-    public void Of_TheViewersOwnPause_StopsTheFrameTimeAndKeepsTheMoment() =>
-        ClientFrameTime.Of(Paused, playing: false, 8.5, 0.015).ShouldBe(new ClientFrameTime(false, 8.5, 0d));
+    public void Of_TheViewersOwnPause_StopsTheFrameTimeAndDrawsTheWholeTick() =>
+        ClientFrameTime.Of(Paused, playing: false, 8.5, 0.015).ShouldBe(new ClientFrameTime(false, 8d, 0d, 4d));
 }

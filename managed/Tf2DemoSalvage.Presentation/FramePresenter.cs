@@ -60,7 +60,14 @@ public readonly record struct ViewFrame(
     bool BlobbyShadows = false,
     int ShadowMaxRendered = Scene.ProjectedShadows.ShadowCasters.MaxRendered,
     bool Shadows = true,
-    IReadOnlySet<int>? Speaking = null);
+    IReadOnlySet<int>? Speaking = null)
+{
+    /// <summary>
+    /// `gpGlobals->curtime` in ticks: the client's ONE clock (<see cref="DemoTimeline.ClientTickAt"/>) at the moment shown,
+    /// which every client-side consumer measures elapsed time on and a server pause holds (B880 review 14, item 1).
+    /// </summary>
+    public double CurTick => Timeline?.ClientTickAt(ShownTick) ?? ShownTick;
+}
 
 /// <summary>
 /// Everything a frame of a demo makes around its models — light styles, decals, the client's own sounds, impacts,
@@ -614,7 +621,6 @@ public sealed partial class FramePresenter
             tick,
             viewing,
             _moment.Drawn,
-
             GlowFadeSeconds(_frame),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
