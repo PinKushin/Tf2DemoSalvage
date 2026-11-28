@@ -167,11 +167,11 @@ public sealed class EntityStateTable
         System.ArgumentNullException.ThrowIfNull(decoded);
 
         // **A refused `Enter` releases what the slot held** (B880 review 10): `Apply` drops it, so its observers end it as a
-        // delete, just before the refused `Enter` (which they skip).
-        bool refusesAny = decoded.Any(entity =>
-            entity.UpdateType == EntityUpdateType.Enter && _entities.ContainsKey(entity.EntityIndex) && _baselines.LacksBuffer(entity));
-
-        if (isDelta && !refusesAny)
+        // delete, just before the refused `Enter` (which they skip). "Held" is as the packet leaves it up to that `Enter`
+        // (B880 review 11, GLM): a wire `Delete` or a full packet's release earlier in the list has already ended it, so it is
+        // not released twice.
+        if (isDelta && !decoded.Any(entity =>
+            entity.UpdateType == EntityUpdateType.Enter && _entities.ContainsKey(entity.EntityIndex) && _baselines.LacksBuffer(entity)))
         {
             return decoded;
         }
@@ -181,11 +181,16 @@ public sealed class EntityStateTable
             .Where(held => !listed.Contains(held.EntityIndex))
             .OrderBy(held => held.EntityIndex)
             .Select(Release)];
+        HashSet<int> ended = [];
 
         foreach (DecodedEntity entity in decoded)
         {
-            if (entity.UpdateType == EntityUpdateType.Enter && _entities.TryGetValue(entity.EntityIndex, out EntityState? held) &&
-                _baselines.LacksBuffer(entity))
+            if (entity.UpdateType == EntityUpdateType.Delete)
+            {
+                ended.Add(entity.EntityIndex);
+            }
+            else if (entity.UpdateType == EntityUpdateType.Enter && _entities.TryGetValue(entity.EntityIndex, out EntityState? held) &&
+                _baselines.LacksBuffer(entity) && ended.Add(entity.EntityIndex))
             {
                 applied.Add(Release(held));
             }
@@ -251,12 +256,9 @@ public sealed class EntityStateTable
         }
         else if (_refused.Contains(entity.EntityIndex))
         {
-            // A delete ends the refusal too: the slot is empty either way.
-            if (entity.UpdateType == EntityUpdateType.Delete)
-            {
-                _refused.Remove(entity.EntityIndex);
-            }
-
+            // **A delete does not end the refusal** (B880 review 11, GLM): the engine has no client entity there either way,
+            // and a delta after the delete still finds none (`CL_CopyExistingEntity: missing client entity`). Only an
+            // `Enter` creates one. A full packet that omits the index leaves it as empty, so the refusal survives that too.
             return false;
         }
 

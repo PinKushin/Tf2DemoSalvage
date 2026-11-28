@@ -341,6 +341,48 @@ public sealed class ReentryPreservesStateTests
         states.TryGet(1, out _).ShouldBeFalse("the held 93 is dropped by the refusal");
     }
 
+    /// <summary>
+    /// **A delete does not end a refusal, nor does a full packet that omits the index** (B880 review 11, GLM): the engine has
+    /// no client entity at the index after either, so the next delta is `CL_CopyExistingEntity: missing client entity`.
+    /// Round 10 ended the refusal at a delete and built the delta's entity from the wire alone.
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaAfterARefusedIndexIsDeletedOrOmitted_IsStillRefused()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91)).ShouldBeFalse();
+        states.Apply(new DecodedEntity(1, ClassId, 0, EntityUpdateType.Delete, [])).ShouldBeFalse();
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta after the delete");
+
+        states.WithFullPacketReleases([], isDelta: false).ShouldBeEmpty("nothing held to release");
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta after a full packet omitting it");
+        states.TryGet(1, out _).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **A wire delete and a refused `Enter` for one index release it once** (B880 review 11, GLM): the delete ends the held
+    /// entity, so the refused `Enter` after it in the same list finds nothing held. Round 10 decided "held" before the
+    /// packet applied and listed two deletes.
+    /// </summary>
+    [Test]
+    public void WithFullPacketReleases_AWireDeleteThenARefusedEnter_ReleasesOnce()
+    {
+        LackingBaselines source = new() { Holds = true };
+        EntityStateTable states = new(source);
+        states.Apply(Enter(serial: 91)).ShouldBeTrue();
+        source.Holds = false;
+
+        DecodedEntity delete = new(1, ClassId, 91, EntityUpdateType.Delete, []);
+
+        states.WithFullPacketReleases([delete, Enter(serial: 92)], isDelta: true)
+            .Select(entity => (entity.UpdateType, entity.SerialNumber))
+            .ShouldBe([(EntityUpdateType.Delete, 91), (EntityUpdateType.Enter, 92)]);
+        states.WithFullPacketReleases([Enter(serial: 92)], isDelta: true).Count
+            .ShouldBe(2, "the control: with no wire delete, the refusal releases the held entity");
+    }
+
     private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>
         new(1, ClassId, serial, EntityUpdateType.Enter, properties);
 
