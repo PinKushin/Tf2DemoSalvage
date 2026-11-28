@@ -137,10 +137,15 @@ public sealed class LocalVisionHistory
     private double TickOfRead(int read) => read > 0 ? _readTicks[Math.Min(read, _readTicks.Count) - 1] : double.NegativeInfinity;
 
     /// <summary>
-    /// The tick the read loop before the one that reads a tick ended at, in a skip from the file's start; negative
-    /// infinity in the first loop.
+    /// The tick the read loop before the one that reads a tick ended at, in a skip from <paramref name="from"/>; negative
+    /// infinity in the first loop of a skip from the file's start.
     /// </summary>
     /// <param name="tick">A tick the skip reads.</param>
+    /// <param name="from">
+    /// The tick read through when the reading began: negative infinity for a reload (the file's start), else the position
+    /// — a forward jump's, or the frame before's while playing, since any non-skipping `ReadPacket` call resets the counter
+    /// (B873 review 12, item 1). Its first loop answers the last command at or below it.
+    /// </param>
     /// <returns>The last tick read before the loop that reads <paramref name="tick"/>'s last command.</returns>
     /// <remarks>
     /// A tick is drawn once all its commands are read, so it is drawn by the loop that reads its last; with a loop boundary
@@ -148,7 +153,8 @@ public sealed class LocalVisionHistory
     /// frame — `_Host_RunFrame` runs one per tick the frame built up (FUN_1801a4570), the watcher's frame timing, which the
     /// file does not hold (a named D259 exception) — taken as one, as <c>DemoSkip.Frames</c> takes it.
     /// </remarks>
-    public double SkipReadBefore(double tick) => TickOfRead(LoopStart(ReadsThrough(tick), 0));
+    public double SkipReadBefore(double tick, double from = double.NegativeInfinity) =>
+        TickOfRead(LoopStart(ReadsThrough(tick), ReadsThrough(from)));
 
     /// <summary>
     /// What a game event found in `g_nLocalPlayerVisionFlags` when a skip read it: the flags of the last render before its

@@ -8906,11 +8906,14 @@ public sealed class DemoTimeline
         // 99 `Packet`/`Signon` commands counted from the file's start, and every frame of the skip has its own
         // `FRAME_START`. The frame that reaches the target started having read through the loop before its tick's
         // (<see cref="LocalVisionHistory.SkipReadBefore"/>, the grid the vision flags and the HUD read; one loop a host frame,
-        // a named D259 exception).
+        // a named D259 exception). **The grid starts where the reading began** (B873 review 12, item 1): any `ReadPacket`
+        // call made while not skipping resets the counter, so a frame played on from <paramref name="lastRead"/> — and a
+        // forward jump's landing, which counts from its position — counts its loop from there; only a reload counts from
+        // the file's start. A playing frame inside one loop of its start reads on from it.
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
         // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
         // packets at all there is nothing to place the batch by, and the caller's start stands unless it is a jump's.
-        double batch = LocalVision.SkipReadBefore(frameTick);
+        double batch = LocalVision.SkipReadBefore(frameTick, lastRead);
 
         if (double.IsNegativeInfinity(batch) && _frames.Count > 0)
         {
