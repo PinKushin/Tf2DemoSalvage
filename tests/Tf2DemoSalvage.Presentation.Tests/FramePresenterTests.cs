@@ -216,7 +216,16 @@ public sealed class FramePresenterTests
     [TestCase(0d, 0f)]
     [TestCase(0.025d, 0.025f)]
     public void GlowFadeSeconds_AFrameOfRealSecondsAndDemoSeconds_IsTheDemoSeconds(double demoSeconds, float expected) =>
-        FramePresenter.GlowFadeSeconds(Frame() with { FrameSeconds = 0.05f, DemoFrameSeconds = demoSeconds }).ShouldBe(expected);
+        FramePresenter.GlowFadeSeconds(Frame() with { FrameSeconds = 0.05f, DemoFrameSeconds = demoSeconds }, capture: null).ShouldBe(expected);
+
+    /// <remarks>
+    /// **A pending capture is a paused frame and gets a tick of time anyway** (B880 review 14, item 3; B520 for exposure):
+    /// TF2 reaches a tick by playing to it, so its glows have had time to fade in; with 0 a `--shot` on a lamp waited for
+    /// ever (granary, `--tick 2000`: killed after 180 s). The control is the case above: no capture, 0 stays 0.
+    /// </remarks>
+    [Test]
+    public void GlowFadeSeconds_APausedFrameWhileACaptureWaits_IsTheCapturesTick() =>
+        FramePresenter.GlowFadeSeconds(Frame() with { DemoFrameSeconds = 0d }, capture: 0.015f).ShouldBe(0.015f);
 
     /// <remarks>A new demo's first move is a skip: it does not move from the last demo's tick (D221).</remarks>
     [Test]

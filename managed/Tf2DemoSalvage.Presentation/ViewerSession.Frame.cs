@@ -152,12 +152,11 @@ public sealed partial class ViewerSession
         // The exposure's time is this window's to say: it walks by game frame time (B514), and
         // **a pending capture is a paused frame, and gets a tick of time anyway** (B520): TF2 arrives at a tick by playing
         // to it, so its exposure has had seconds; a still that held the reset value of 1 was 1/0.70 too bright outdoors.
-        _presenter.UploadCamera(
-            flyTicks,
-            _launch.ShotPath is not null && !_opening.Finished
-                ? CaptureExposureSeconds
-                : (float)_client.DemoSeconds,
-            _surfaceColours);
+        bool capturing = _launch.ShotPath is not null && !_opening.Finished;
+
+        // The glows the same (B880 review 14, item 3): a capture's paused frame faded none, and `--shot` on a lamp waited.
+        _effects.CaptureFadeSeconds = capturing ? CaptureExposureSeconds : null;
+        _presenter.UploadCamera(flyTicks, capturing ? CaptureExposureSeconds : (float)_client.DemoSeconds, _surfaceColours);
     }
 
     /// <summary>The moment <see cref="ShowMoment"/> last showed, fraction included — what the players are posed at.</summary>

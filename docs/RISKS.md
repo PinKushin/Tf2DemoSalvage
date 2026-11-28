@@ -48540,10 +48540,15 @@ checked out elsewhere).
     restamping, `c_baseanimating.cpp:5480-5485`) and a fall does not add its span (`:5525`). The fix puts the slam lag
     into the one clock, makes the cycle `rate × (running maximum of curtime − start)`, and needs `ClientClock.DemoTickAt`
     (the particles' inverse) to survive a clock that is no longer monotone.
-  - **Item 3**, `--shot` glow hang: not measured — the desktop lock was held by another run for the whole session.
-    *Read*: a capture frame with `DemoFrameSeconds` 0 moves no glow toward its goal (`PixelVisibility.cs:394`), so
-    `Settled` can only come true if the first query's goal equals the starting brightness.
   - **Item 7**, no full snapshot / delta first: not started.
+- **Item 3**, `--shot` glow hang, *measured and fixed*: `tf2demoview tf2-live-build11138802-spec-pov-cp_granary.dem --tick
+  2000 --shot` (Release, under `run-exclusive.ps1`) was still running after 180 s and was killed, no PNG. A capture's
+  paused frame has `DemoFrameSeconds` 0, so `Approach` moves no glow toward its goal (`PixelVisibility.cs:394`) and
+  `GlowsSettled` never comes true. The glow gate now takes a pending capture's tick, as exposure does (B520):
+  `FramePresenter.CaptureFadeSeconds`, set beside the exposure's in `ViewerSession.UploadCamera`; `GlowFadeSeconds(frame,
+  capture)`. The same command then wrote its PNG and exited 0. `GlowFadeSeconds_APausedFrameWhileACaptureWaits_…`;
+  sabotage (the capture ignored) reddened it alone. The seam stays: it carries the capture now. *The PNG was not looked
+  at*, and the viewer's log was empty on the killed run, so the waiting gate is *read*, not logged.
   *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)

@@ -87,8 +87,15 @@ public sealed partial class FramePresenter
 {
     /// <summary>The seconds the glow gate fades over this frame: `gpGlobals->frametime`, 0 in either pause (B880 review 13d).</summary>
     /// <param name="frame">The frame being drawn.</param>
+    /// <param name="capture">The time a pending capture gives each frame (B880 review 14, item 3; B520), or null for none.</param>
     /// <returns>The demo time the frame covered, never the real seconds (`c_pixel_visibility.cpp:362, 390`).</returns>
-    internal static float GlowFadeSeconds(in ViewFrame frame) => (float)frame.DemoFrameSeconds;
+    internal static float GlowFadeSeconds(in ViewFrame frame, float? capture) => capture ?? (float)frame.DemoFrameSeconds;
+
+    /// <summary>
+    /// The frame time a pending `--shot` gives the glow gate, as it gives the exposure (B520), or null: the capture is a
+    /// paused frame, which fades nothing, and TF2 reached its tick by playing, so its glows had arrived (B880 review 14).
+    /// </summary>
+    public float? CaptureFadeSeconds { get; set; }
 
     private readonly EntityModelSet _models;
 
@@ -621,7 +628,7 @@ public sealed partial class FramePresenter
             tick,
             viewing,
             _moment.Drawn,
-            GlowFadeSeconds(_frame),
+            GlowFadeSeconds(_frame, CaptureFadeSeconds),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
             _frame.ShownTick,
