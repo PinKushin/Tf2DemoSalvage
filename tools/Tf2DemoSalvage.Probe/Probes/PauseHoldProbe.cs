@@ -85,6 +85,13 @@ public sealed class PauseHoldProbe : IProbe
         MomentInfo from = Built(first);
         MomentInfo to = Built(second);
 
+        // The corpses the record would step across the span (B880 review 13d): the timeline's, which `RecordedCorpses` builds
+        // its bodies from once a game install supplies the class models; the demo's whole count is the control.
+        IReadOnlyList<SceneRagdoll> corpses = timeline.Corpses;
+        int across = corpses.Count(c => c.FirstTick <= second && c.LastTick >= first);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"corpses alive across {first} -> {second}: {across} of {corpses.Count} in the demo"));
+
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"cycle clock: tick {from.Tick} paused {from.PausedTicks} curtime {from.Seconds:0.######} -> tick {to.Tick} paused {to.PausedTicks} curtime {to.Seconds:0.######}: {(Math.Abs(from.Seconds - to.Seconds) < 1e-9 ? "held" : "MOVED")}"));
     }

@@ -117,6 +117,19 @@ public sealed class CorpsePhysics
     /// <summary>The game's surfaces, for the friction a corpse collides with, when <see cref="CreateWorld"/> is not set.</summary>
     public VphysicsSurfaceProps Surfaces { get; set; } = new([]);
 
+    /// <summary>
+    /// Frames a server pause held the client tick through a demo tick (<c>ClientClock.PausedTicksAt</c>); null for a demo with none
+    /// (B880 review 13d).
+    /// </summary>
+    /// <remarks>
+    /// **A paused tick steps nothing.** `PhysicsSimulate` hands `physenv->Simulate` `gpGlobals->frametime` (`physics.cpp:435-446`),
+    /// which `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 while `cl.IsPaused()`, and
+    /// `CRagdoll::VPhysicsUpdate` returns at once when `m_lastUpdate == gpGlobals->curtime` (`ragdoll.cpp:191-193`), which the
+    /// held client tick keeps equal. So the world stays on the demo's ticks — births, the record and the sounds keyed by them —
+    /// and a paused one is passed over whole.
+    /// </remarks>
+    public Func<int, int>? PausedTicksAt { get; set; }
+
     /// <summary>Every corpse simulated once in the background (D181), or null for none — read first, and the world runs only past it.</summary>
     public CorpseRecord? Record { get; set; }
 
@@ -312,6 +325,17 @@ public sealed class CorpsePhysics
 
         while (_worldTick < tick)
         {
+            int pausedAfter = PausedTicksAt?.Invoke(_worldTick + 1) ?? 0;
+
+            if (pausedAfter > (PausedTicksAt?.Invoke(_worldTick) ?? 0))
+            {
+                // A paused frame: `Simulate(0)`, and every `VPhysicsUpdate` returns on the held `curtime` (`PausedTicksAt`).
+                _worldTick++;
+                _heardTick = _worldTick;
+                AddBornAt(corpses, births, _worldTick, tick, interval, seconds, seeded);
+                continue;
+            }
+
             _awakeBefore.Clear();
 
             foreach ((int entity, (IvpRagdoll ragdoll, _)) in _running)
@@ -353,7 +377,8 @@ public sealed class CorpsePhysics
                         (_updates.TryGetValue(entity, out CorpseUpdate? last) ? last.Count : 0) + 1,
                         ragdoll.AllAsleep ? ragdoll.ExactBounds() : null);
 
-                    ragdoll.CheckSettle(_worldTick * (double)interval);
+                    // `CheckSettleStationaryRagdoll` measures on `gpGlobals->curtime`, the client tick a pause held.
+                    ragdoll.CheckSettle((_worldTick - pausedAfter) * (double)interval);
                 }
 
                 WatchForAFall(entity, ragdoll);

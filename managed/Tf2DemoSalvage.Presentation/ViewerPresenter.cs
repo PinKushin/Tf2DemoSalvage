@@ -1310,6 +1310,10 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         StopCorpseRecord();
 
+        // The live corpses and the record step on one pause rule (`CorpsePhysics.PausedTicksAt`, B880 review 13d).
+        IMomentSource? moments = _moments.Source;
+        _models.Corpses.PausedTicksAt = moments is null ? null : tick => moments.PausedTicksAt(tick);
+
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_moments.Source is not TimelineMoments source || source.RecordedCorpses() is not { Count: > 0 } corpses)
         {
@@ -1331,13 +1335,14 @@ public sealed partial class ViewerPresenter : IDisposable
         Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = _models.Corpses.Surfaces;
         float interval = source.IntervalPerTick;
         CancellationToken token = _corpseRecording.Token;
+        Func<int, int>? pausedTicksAt = _models.Corpses.PausedTicksAt;
         ILogger log = _renderLog;
 
         CorpseRecording = Task.Run(
             () =>
             {
                 Stopwatch taken = Stopwatch.StartNew();
-                record.Run(geometry, createWorld, surfaces, interval, token);
+                record.Run(geometry, createWorld, surfaces, interval, token, pausedTicksAt);
                 // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
                 log.LogInformation(
                     "{Message}",

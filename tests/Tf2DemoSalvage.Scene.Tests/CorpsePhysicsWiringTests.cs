@@ -356,6 +356,41 @@ public sealed class CorpsePhysicsWiringTests
     }
 
     /// <remarks>
+    /// **A server pause steps no corpse** (B880 review 13d): `PhysicsSimulate` steps by `gpGlobals->frametime`
+    /// (`physics.cpp:435-446`), 0 while paused, and `CRagdoll::VPhysicsUpdate` returns on the held `curtime`
+    /// (`ragdoll.cpp:191-193`). A gib thrown at 66 with ticks 100-119 paused: drawn at 99 and at 119 it stands exactly where it
+    /// stood, 33 steps each; at 139 it has moved on, 53 steps — the control that the world still runs outside the pause.
+    /// </remarks>
+    [Test]
+    public void Instances_AGibAcrossAServerPause_HoldsItsPlaceExactlyAndStepsOnAfter()
+    {
+        SceneProp gib = Corpse() with { ClassName = RagdollProps.GibClassName, FirstTick = 66, Force = (400f, 0f, 0f) };
+        EntityModelSet models = new() { Geometry = _ => GibFrames() };
+        models.Corpses.PausedTicksAt = tick => Math.Clamp(tick - 99, 0, 20);
+        List<SceneProp> drawn = [gib];
+        models.Add(drawn, _ => GibFrames());
+
+        models.CurrentTick = 66d;
+        models.Instances(drawn, [], seconds: 1d);
+        models.CurrentTick = 99d;
+        models.Instances(drawn, [], seconds: 1.5d);
+        Vector3 before = models.Corpses.Roots[gib.EntityIndex];
+        models.Corpses.Steps.ShouldBe(33);
+
+        models.CurrentTick = 119d;
+        models.Instances(drawn, [], seconds: 1.5d);
+
+        models.Corpses.Roots[gib.EntityIndex].ShouldBe(before, "held through the pause, exactly");
+        models.Corpses.Steps.ShouldBe(33, "no step on a paused tick");
+
+        models.CurrentTick = 139d;
+        models.Instances(drawn, [], seconds: 1.8d);
+
+        models.Corpses.Steps.ShouldBe(53, "the twenty ticks after the pause are stepped");
+        models.Corpses.Roots[gib.EntityIndex].X.ShouldBeGreaterThan(before.X, "the control: it moves on after the pause");
+    }
+
+    /// <remarks>
     /// **The shadow reads the simulation, not the death pose** (B702, finding 107): a stepped corpse's shadow origin is its root
     /// body where `Advance` carried it, which a second of falling in an empty world has taken well below the death spot at the
     /// origin, with its model's ragdoll radius. The same model on a player is no ragdoll and gets none.
