@@ -96,8 +96,6 @@ public static class EntityWalk
         ArgumentNullException.ThrowIfNull(decoder);
         ArgumentNullException.ThrowIfNull(table);
 
-        // Applied in order as the list is built: `Apply` is the filter, true for what it applied.
-        return [.. table.WithFullPacketReleases(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta)
-            .Where(entity => table.Apply(entity, inFullPacket: !snapshot.IsDelta))];
+        return table.ApplySnapshot(decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta);
     }
 }

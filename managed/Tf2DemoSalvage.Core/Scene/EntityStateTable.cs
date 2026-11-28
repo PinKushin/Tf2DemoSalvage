@@ -198,6 +198,16 @@ public sealed class EntityStateTable
         Clock.Note(ReadAt(type, demoTick), serverTick);
     }
 
+    /// <summary>
+    /// One snapshot as the timeline applies it: <see cref="WithFullPacketReleases"/>, then <see cref="Apply(DecodedEntity, bool)"/>
+    /// each in order (B880 review 12b, item 7) — the route a walker shares, in one place.
+    /// </summary>
+    /// <param name="decoded">What the snapshot listed, in wire order.</param>
+    /// <param name="isDelta">Whether the snapshot was a delta.</param>
+    /// <returns>The entities applied, refused ones left out, with any releases.</returns>
+    public IReadOnlyList<DecodedEntity> ApplySnapshot(IReadOnlyList<DecodedEntity> decoded, bool isDelta) =>
+        [.. WithFullPacketReleases(decoded, isDelta).Where(entity => Apply(entity, inFullPacket: !isDelta))];
+
     /// <summary>A <c>svc_SetPause</c> read: the client tick holds while the server is paused (<see cref="ClientClock.Pause"/>).</summary>
     /// <param name="paused">The message's <c>m_bPaused</c>.</param>
     /// <param name="type">The command carrying it.</param>

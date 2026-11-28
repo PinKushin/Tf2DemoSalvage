@@ -309,6 +309,29 @@ public sealed class ReentryPreservesStateTests
     }
 
     /// <summary>
+    /// **The route every walker shares drops the refused `Enter` and keeps its release** (B880 review 12b, item 7; the
+    /// control review 12 asked for): `ApplySnapshot`, which `EntityWalk.ApplySnapshot` calls. Entity 1 held at serial 91; a
+    /// delta lists serial 92 with no buffer: what is applied is the delete of 91 alone, and the slot is empty. With a
+    /// buffer, the `Enter` of 92 alone.
+    /// </summary>
+    [Test]
+    public void ApplySnapshot_ARefusedEnterOverAHeldEntity_AppliesTheReleaseAlone()
+    {
+        foreach (bool holds in new[] { false, true })
+        {
+            LackingBaselines source = new() { Holds = true };
+            EntityStateTable states = new(source);
+            states.Apply(Enter(serial: 91)).ShouldBeTrue();
+            source.Holds = holds;
+
+            states.ApplySnapshot([Enter(serial: 92)], isDelta: true)
+                .Select(entity => (entity.UpdateType, entity.SerialNumber))
+                .ShouldBe(holds ? [(EntityUpdateType.Enter, 92)] : [(EntityUpdateType.Delete, 91)], $"buffer {holds}");
+            states.TryGet(1, out _).ShouldBe(holds);
+        }
+    }
+
+    /// <summary>
     /// **A refused new serial over a held entity releases the old occupant** (B880 review 10): the slot's object is gone
     /// in the engine's last frame either way, so the table drops it and the snapshot's list carries a delete for it just
     /// before the refused `Enter`, which the timeline's observers end as any delete. Control: the same `Enter` with a
