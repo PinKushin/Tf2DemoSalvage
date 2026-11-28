@@ -48925,6 +48925,15 @@ Done:
      not HUD events — after it Pyro: 257; production 0: 257.
    - **etf2l-12025 POV, from the first tick**: first loop empty, after it 0: 701 (a player's POV: the cvar does not reach
      him), production 0: 701; class panel Soldier asked and held.
+3. **Records** (this commit). *Read*: reverse play IS a negative time scale — `TimeScale` is mirrored into the negatives
+   (D97) and the transport bar's speed slider sets `PlaybackClock.TimeScale` through `PlaybackPresenter.OnSpeedChanged`.
+   What refuses a speed at or below 0 is only the launch path (`+demo_timescale`, `LaunchOptions`), so `--measure` cannot
+   be started in reverse headlessly; 13b item 1's `vision-reverse` probe numbers (the production `Frame` call) stand in
+   for it. The review-13 brief's premise and 13b item 1's wording ("reverse play (negative timescale)" read as a launch
+   speed) are corrected here; no other RISKS line repeats it.
+
+**Review 13's list is closed** (13a, 13b, 13c): nothing left on this branch for review 13. *Measured* at the end of
+13c: Core 3743, Scene 5477, Presentation 2387 (+1), Content 2155, Rendering 1813, gcor Corpus 252.
 
 **At the merge (after B880 merges first):** B880's `1458d3a0e` rebinds commands through the first full snapshot to frame 0
 via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp take `ReadAt` as the one source and B873's
