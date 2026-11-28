@@ -4202,8 +4202,18 @@ public sealed class DemoTimeline
         /// <param name="batch">The next commands of the demo, in order.</param>
         public void Run(IEnumerable<DemoCommand> batch)
         {
-        foreach (DemoCommand command in batch)
+        foreach (DemoCommand read in batch)
         {
+            // **Every reader at the playback tick the engine reads the command on** (B880 review 13b, item 4;
+            // `EntityStateTable.ReadAt`): through the first full snapshot, frame 0. A signon keeps its block tick, which
+            // the readers that take one place themselves.
+            if (read.Type == DemoCommandType.Packet)
+            {
+                entities.NotePacket(read.Tick);
+            }
+
+            DemoCommand command = read.Type == DemoCommandType.Signon ? read : read with { Tick = entities.ReadAt(read.Type, read.Tick) };
+
             if (progress is not null && walked++ % reportEvery == 0)
             {
                 progress((double)walked / commands.Count);
@@ -4241,7 +4251,6 @@ public sealed class DemoTimeline
             // The events due on frames between the last packet and this one, against the last packet (B437).
             if (command.Type == DemoCommandType.Packet)
             {
-                entities.NotePacket(command.Tick);
                 FireGestures(
                     queuedGestures, command.Tick - 1, interval, entities, AlwaysLoser(serverConVars), classes, gestures);
             }
@@ -4331,7 +4340,7 @@ public sealed class DemoTimeline
                         // (review 8, Fable, Gemini, Sonnet; a POV demo's packets can repeat a tick, finding 106): a
                         // packet repeating a tick after a late signon takes the signon's stamp, a recorded bound beside
                         // the same-tick one.
-                        int stamp = entities.ReadAt(command.Type, command.Tick);
+                        int stamp = entities.ReadAt(read.Type, read.Tick);
 
                         if (conVarHistory.Count > 0)
                         {
@@ -4545,7 +4554,7 @@ public sealed class DemoTimeline
                     // A server pause holds the client tick (`CL_ReadPackets`, B880 review 12b item 3); both through the
                     // route every walker shares (review 12c item 1).
                     case NetTickMessage or SetPauseMessage:
-                        entities.NoteClock(message, command.Type, command.Tick);
+                        entities.NoteClock(message, read.Type, read.Tick);
                         continue;
 
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes
@@ -4643,6 +4652,9 @@ public sealed class DemoTimeline
                     default:
                         break;
                 }
+
+                // A full snapshot sets signon state 6 (`EntityStateTable.ReadAt`), whether or not it lists anything.
+                entities.NoteClock(message, read.Type, read.Tick);
 
                 // Stryker disable once : a mutant that empties the guard body leaves 'snapshot'
                 // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.

@@ -84,8 +84,27 @@ internal static class SyntheticDemo
     /// arrives in <c>dem_datatables</c>, which is a command rather than a message, so anything
     /// touching entities needs at least two commands in a particular order — the tables before the
     /// snapshot that references them.
+    ///
+    /// **Opens with <see cref="SignonFull"/>** (B880 review 13b, item 4): the engine reads every packet before the first
+    /// full snapshot on playback frame 0, so a fixture whose packets carry none would read them all there. The empty
+    /// full snapshot at tick 0 is the recording's first packet; every packet the test wrote is then read at its own
+    /// tick. A test about the first packet itself builds with <see cref="AsRecorded"/>.
     /// </remarks>
     public static byte[] From(ushort protocol, params DemoCommand[] commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+
+        // After the schema when there is one, as a real first packet follows `dem_datatables`.
+        int at = Array.FindIndex(commands, static command => command.Type == DemoCommandType.DataTables) + 1;
+
+        return AsRecorded(protocol, [.. commands[..at], SignonFull(protocol), .. commands[at..]]);
+    }
+
+    /// <summary>A demo of exactly <paramref name="commands"/>, with no <see cref="SignonFull"/> before them.</summary>
+    /// <param name="protocol">Network protocol, recorded in the header.</param>
+    /// <param name="commands">The commands, in stream order, without the terminating stop.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] AsRecorded(ushort protocol, params DemoCommand[] commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
@@ -93,6 +112,17 @@ internal static class SyntheticDemo
             Header(protocol),
             [.. commands, new DemoCommand(DemoCommandType.Stop, 66, ReadOnlyMemory<byte>.Empty)]);
     }
+
+    /// <summary>
+    /// A packet at tick 0 carrying an empty full <c>PacketEntities</c>: the one that takes the engine to signon state 6
+    /// (<c>EntityStateTable.ReadAt</c>), after which a packet is read at its own tick.
+    /// </summary>
+    /// <param name="protocol">Network protocol, which the encoder needs.</param>
+    /// <returns>The command.</returns>
+    public static DemoCommand SignonFull(ushort protocol = DefaultProtocol) => Packet(
+        protocol,
+        0,
+        new PacketEntitiesMessage(64, IsDelta: false, null, false, 0, 0, false, ReadOnlyMemory<byte>.Empty));
 
     /// <summary>A <c>dem_datatables</c> command carrying a schema.</summary>
     /// <param name="schema">The entity schema.</param>

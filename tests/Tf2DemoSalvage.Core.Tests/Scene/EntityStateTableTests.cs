@@ -31,11 +31,70 @@ public sealed class EntityStateTableTests
 
         table.NoteNetTick(100, Core.Container.DemoCommandType.Signon, 5000);
         table.NoteNetTick(130, Core.Container.DemoCommandType.Packet, 0);
+        table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 0);
 
         table.StampOffset.ShouldBe(-100);
         table.Clock.LagAt(0).ShouldBe(-30);
-        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
         table.ReadAt(Core.Container.DemoCommandType.Signon, 9000).ShouldBe(1, "after the last packet read, at 0");
+        table.NotePacket(7);
+        table.ReadAt(Core.Container.DemoCommandType.Packet, 7).ShouldBe(7);
+    }
+
+    /// <summary>An empty full <c>PacketEntities</c>: signon state 6 (<see cref="EntityStateTable.ReadAt"/>).</summary>
+    private static readonly Core.Net.PacketEntitiesMessage FullSnapshot = new(64, false, null, false, 0, 0, false, default);
+
+    /// <summary>An empty delta <c>PacketEntities</c>, which leaves the signon state at 5.</summary>
+    private static readonly Core.Net.PacketEntitiesMessage DeltaSnapshot = new(64, true, 4, false, 0, 0, false, default);
+
+    /// <summary>
+    /// **A later packet at the first full packet's demo tick is held until its tick** (B880 review 13b, item 4a).
+    /// `CDemoPlayer::ReadPacket` (<c>0x1800741e0</c>) holds a packet whose tick is past the playback tick once the signon
+    /// state is 6, which the first full snapshot set (<c>0x18006ac80</c>). Hand-computed: the full packet at demo 6 is
+    /// read at 0; the next, also demo 6, at 6 — not 0, which a rule keyed on the first packet's tick would give.
+    /// </summary>
+    [Test]
+    public void ReadAt_ALaterPacketAtTheFirstFullPacketsTick_IsHeldUntilItsTick()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+
+        table.NotePacket(6);
+        int first = table.ReadAt(Packet, 6);
+        table.NoteClock(FullSnapshot, Packet, 6).ShouldBeFalse("a snapshot is the caller's to apply");
+        table.NotePacket(6);
+
+        (first, table.ReadAt(Packet, 6)).ShouldBe((0, 6));
+    }
+
+    /// <summary>
+    /// **A first packet that is not full leaves the signon state at 5, so reading goes on at frame 0** (B880 review 13b,
+    /// item 4b; <c>0x18006ac80</c> moves 5 → 6 on a full snapshot only). Hand-computed: packets at demo 5 (no entities)
+    /// and 6 (a delta) and the full one at 8 are all read at 0; the packet at 9 at 9. A `ConsoleCmd` at demo 7, before
+    /// the full one, is read at 0 too, and one at 9 after it at 9.
+    /// </summary>
+    [Test]
+    public void ReadAt_AFirstPacketThatIsNotFull_ReadsOnAtFrameZeroThroughTheFirstFullOne()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        const Core.Container.DemoCommandType Packet = Core.Container.DemoCommandType.Packet;
+        const Core.Container.DemoCommandType Console = Core.Container.DemoCommandType.ConsoleCmd;
+        List<int> read = [];
+
+        table.NotePacket(5);
+        read.Add(table.ReadAt(Packet, 5));
+        table.NotePacket(6);
+        table.NoteClock(DeltaSnapshot, Packet, 6);
+        read.Add(table.ReadAt(Packet, 6));
+        read.Add(table.ReadAt(Console, 7));
+        table.NotePacket(8);
+        read.Add(table.ReadAt(Packet, 8));
+        table.NoteClock(FullSnapshot, Packet, 8);
+        read.Add(table.ReadAt(Packet, 8));
+        table.NotePacket(9);
+        read.Add(table.ReadAt(Packet, 9));
+        read.Add(table.ReadAt(Console, 9));
+
+        read.ShouldBe([0, 0, 0, 0, 0, 9, 9]);
     }
 
     /// <summary>
@@ -55,6 +114,7 @@ public sealed class EntityStateTableTests
 
         table.NoteNetTick(1000, Core.Container.DemoCommandType.Signon, 5000);
         table.NoteNetTick(1300, Core.Container.DemoCommandType.Packet, 6);
+        table.NoteClock(FullSnapshot, Core.Container.DemoCommandType.Packet, 6);
         table.NoteNetTick(1301, Core.Container.DemoCommandType.Packet, 7);
 
         (table.Clock.LagAt(0), table.Clock.LagAt(7)).ShouldBe((-300, -300));
@@ -77,6 +137,8 @@ public sealed class EntityStateTableTests
 
         table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Core.Container.DemoCommandType.Signon, 5000).ShouldBeTrue();
         table.NoteClock(new Core.Net.NetTickMessage(100, 0, 0), Packet, 0).ShouldBeTrue();
+        table.NoteClock(FullSnapshot, Packet, 0).ShouldBeFalse();
+        table.NotePacket(10);
         table.NoteClock(new Core.Net.SetPauseMessage(true), Packet, 10).ShouldBeTrue();
         table.NoteClock(new Core.Net.NetTickMessage(110, 0, 0), Packet, 40).ShouldBeTrue();
         table.NoteClock(new Core.Net.SetPauseMessage(false), Packet, 40).ShouldBeTrue();

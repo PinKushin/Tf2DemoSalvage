@@ -78,7 +78,7 @@ public sealed class CutDemoAssemblyTests
     [Test]
     public void ReadWhole_WholeDemo_HasNoTail()
     {
-        byte[] whole = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1));
+        byte[] whole = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1));
 
         DemoCommandReader.ReadWhole(whole.AsMemory(DemoHeader.SizeBytes)).Tail.IsEmpty.ShouldBeTrue();
     }
@@ -88,8 +88,8 @@ public sealed class CutDemoAssemblyTests
     /// </summary>
     private static byte[] Cut(int tailBytes)
     {
-        byte[] one = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1));
-        byte[] two = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+        byte[] one = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1));
+        byte[] two = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
         int wholeEnd = one.Length - StopBytes;
 
         return two[..(wholeEnd + tailBytes)];

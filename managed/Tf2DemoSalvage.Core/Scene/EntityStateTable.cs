@@ -138,12 +138,18 @@ public sealed class EntityStateTable
     /// recording a server wrote, each of whose packets carries one.</remarks>
     public void NotePacket(int demoTick)
     {
-        _firstPacketTick ??= demoTick;
+        _packetOnFirstFrame = !_signonFull;
         _lastPacketTick = demoTick;
     }
 
-    /// <summary>The demo tick of the first packet read: the one read at playback start (<see cref="ReadAt"/>).</summary>
-    private int? _firstPacketTick;
+    /// <summary>
+    /// Whether a full <c>PacketEntities</c> has been read: the engine's signon state 6 (FULL), after which a packet is
+    /// held until its own tick (<see cref="ReadAt"/>).
+    /// </summary>
+    private bool _signonFull;
+
+    /// <summary>Whether the packet being read was read before signon state 6, so on playback frame 0 (<see cref="ReadAt"/>).</summary>
+    private bool _packetOnFirstFrame = true;
 
     /// <summary>
     /// The demo tick a command's messages apply at: a packet's own; a signon's before every packet
@@ -162,10 +168,11 @@ public sealed class EntityStateTable
     /// **The first packet is read at playback start, demo tick 0** (B880 review 12b, item 4). `CDemoPlayer::ReadPacket`
     /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800741e0</c>) holds a command back while its tick is past the
     /// playback tick only once the signon state is 6 (FULL); `dem_synctick` sets the start tick, so the playback tick is 0
-    /// on that frame; and the state reaches FULL only on the first (full) packet entities
-    /// (<c>0x18006ac80</c>: <c>if ( state == 5 ) SetSignonState( 6, … )</c>). So every command through the first packet
-    /// is read on frame 0. Taken as the first packet by tick, because the first packet carries the full entities —
-    /// <em>measured</em> (B880 review 12c, item 3, `tick-offset`'s "first entities" line): on <c>z1800</c> (demo 6, 545
+    /// on that frame; and the state reaches FULL only on the first full packet entities
+    /// (<c>0x18006ac80</c>: <c>if ( state == 5 ) SetSignonState( 6, … )</c>). So every command through the packet carrying
+    /// the first full <c>PacketEntities</c> is read on frame 0 (B880 review 13b, item 4), a packet that carries none or
+    /// only a delta leaving the state at 5; and a later packet at that packet's own demo tick is held until its tick.
+    /// <em>Measured</em> (B880 review 12c, item 3, `tick-offset`'s "first entities" line): on <c>z1800</c> (demo 6, 545
     /// entries), both 2008 granaries (POV demo 0, 227; SourceTV demo 4, 399), the live SourceTV granary (demo 4, 348),
     /// <c>rgl-pug-2026-08-10-pov</c> (demo 0, 214) and <c>tf2-2026-pub-pov-clean</c> (demo 0, 650) the first
     /// <c>PacketEntities</c> read is full (no delta-from) and sits in the first packet, beside its <c>net_Tick</c>.
@@ -174,7 +181,8 @@ public sealed class EntityStateTable
     {
         if (type != DemoCommandType.Signon)
         {
-            return demoTick == _firstPacketTick && demoTick > 0 ? 0 : demoTick;
+            bool onFirstFrame = type == DemoCommandType.Packet ? _packetOnFirstFrame : !_signonFull;
+            return onFirstFrame ? System.Math.Min(demoTick, 0) : demoTick;
         }
 
         return _lastPacketTick == int.MinValue ? int.MinValue : _lastPacketTick + 1;
@@ -240,6 +248,11 @@ public sealed class EntityStateTable
             case Net.SetPauseMessage pause:
                 NotePause(pause.Paused, type, demoTick);
                 return true;
+
+            // Signon state 6 (`ReadAt`); not consumed, the snapshot is still the caller's to apply.
+            case Net.PacketEntitiesMessage { IsFullSnapshot: true }:
+                _signonFull = true;
+                return false;
 
             default:
                 return false;
