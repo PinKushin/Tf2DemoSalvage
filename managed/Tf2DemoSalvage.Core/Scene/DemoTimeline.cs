@@ -3707,6 +3707,20 @@ public sealed class DemoTimeline
 
         /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, by entity index (B873 reviews 4-5).</summary>
         private readonly Dictionary<int, WeaponCall> weaponCalls = [];
+
+        /// <summary>
+        /// The frame's queued `OnDataChanged` events, one per entity in the order first queued (B873 review 11, item 3):
+        /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`) walks `g_DataChangedEvents` once a render, and an
+        /// entity's stored event index (`m_pStoredEvent`, reset to -1 there) keeps it to one event however many packets the
+        /// frame read. Packets at one tick are one frame.
+        /// </summary>
+        private readonly List<DecodedEntity> frameChanged = [];
+
+        /// <summary>The entity indices <see cref="frameChanged"/> holds.</summary>
+        private readonly HashSet<int> frameQueued = [];
+
+        /// <summary>The tick of the frame whose `OnDataChanged`s are queued; null with none.</summary>
+        private int? frameTick;
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
@@ -4732,9 +4746,19 @@ public sealed class DemoTimeline
                 // entity's own state is the same either way.
                 IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
+                // A later tick is a later frame: the frame before renders, and runs its `OnDataChanged`s, first (B873 review
+                // 11, item 3).
+                if (frameTick < command.Tick)
+                {
+                    EndFrame();
+                }
+
                 ApplyPacket(decoded, fullPacket: !snapshot.IsDelta, entities, weaponModels);
 
-                weaponCalls.Clear();
+                if (modelFacts is null)
+                {
+                    weaponCalls.Clear();
+                }
 
                 foreach (DecodedEntity entity in decoded)
                 {
@@ -4832,30 +4856,19 @@ public sealed class DemoTimeline
 
                 if (modelFacts is not null)
                 {
-                    WeaponContext packetContext = new(
-                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+                    // A received `m_iState` is written at the receive (B873 review 6, item 9), whatever frame renders it.
+                    WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
 
-                    // `OnRenderStart`: `UpdateLocalPlayerVisionFlags()` (`cdll_client_int.cpp:2151`), then
-                    // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
-                    LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(packetContext);
-                    int providerChanges = weaponModels.ProviderListChanges;
-                    int cacheClears = weaponModels.OptInCacheClears;
-                    DataChanged(
-                        decoded, entities, packetContext, weaponCalls, predictsForOwner, combatWeapons, command.Tick, modelFacts, weaponModels);
+                    foreach (DecodedEntity entity in decoded)
+                    {
+                        // A `Leave` or a `Delete` queues no event; an entity already queued this frame keeps its place.
+                        if (entity.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta && frameQueued.Add(entity.EntityIndex))
+                        {
+                            frameChanged.Add(entity);
+                        }
+                    }
 
-                    // **The frames after the packet's compute the flags again** (B873 review 6, item 2): a frame that reads no
-                    // packet still runs `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this packet's
-                    // `OnDataChanged`s registered — and those are the flags the draws until the next packet, and that packet's
-                    // `PostDataUpdate`s, read. Computed once a packet here, since every such frame computes the same. **Both are
-                    // kept** (review 7, items 1 and 9c): the frame that reads the packet draws with the first, the frames after
-                    // with the second, and the view says which frame it is drawing. **Computed again only when a provider
-                    // list changed** (review 8, item 1b): nothing else the computation reads moves between the two, so the
-                    // engine's per-frame compute answers the receiving flags again (`ProviderListChanges`). **Or the local
-                    // player's attribute cache was cleared** (review 9, item 6): the receiving frame read the cached opt-in
-                    // value, the frames after hook it again (`attribute_manager.cpp:148-157`, `:358-385`).
-                    bool registers = weaponModels.ProviderListChanges != providerChanges || weaponModels.OptInCacheClears != cacheClears;
-                    LocalVisionFlags after = registers ? weaponModels.UpdateVisionFlags(packetContext) : receiving;
-                    weaponModels.Vision.Note(command.Tick, receiving, after, registers);
+                    frameTick = Math.Max(command.Tick, frameTick ?? int.MinValue);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -6059,6 +6072,9 @@ public sealed class DemoTimeline
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
         public EndFacts End()
         {
+            // The last frame renders (B873 review 11, item 3).
+            EndFrame();
+
             if (frames.Count > 0)
             {
                 firstStated.Observe(frames[^1]);
@@ -6179,6 +6195,7 @@ public sealed class DemoTimeline
         /// </param>
         public DemoTimeline Finish(EndFacts? whole = null)
         {
+        EndFrame();
         lease.HandOut();
         EndFacts end = whole ?? End();
 
@@ -8336,40 +8353,60 @@ public sealed class DemoTimeline
     }
 
     /// <summary>
-    /// A packet's `OnDataChanged`s, in entity order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
-    /// taunt item, an econ entity's attribute provision, and a TF weapon's `C_BaseCombatWeapon::OnDataChanged`.
+    /// A frame's render, as far as the vision flags go: `OnRenderStart`'s `UpdateLocalPlayerVisionFlags()`
+    /// (`cdll_client_int.cpp:2151`), then `ProcessOnDataChangedEvents()` (`:2194`) over every packet the frame read — the
+    /// packets at one tick (B873 review 5, item 1; review 11, item 3). Nothing when no packet is queued.
     /// </summary>
-    /// <param name="decoded">
-    /// The packet's entities in its order: its entering and updated entities by ascending index, then its explicit deletes.
-    /// </param>
-    /// <param name="entities">The table as the packet left it.</param>
-    /// <param name="context">The recording.</param>
-    /// <param name="weaponCalls">The packet's TF weapon updates, by entity index; emptied.</param>
-    /// <param name="tfWeapons">The classes that are a `CTFWeaponBase` (`DT_TFWeaponBase`).</param>
-    /// <param name="combatWeapons">The classes that declare `m_iState` (`DT_BaseCombatWeapon`).</param>
-    /// <param name="tick">The packet's tick.</param>
-    /// <param name="modelFacts">The install's facts.</param>
-    /// <param name="weaponModels">The weapons' client state.</param>
-    /// <remarks>
-    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` released the
-    /// entity, and what it provided, as the packet was applied.
-    /// </remarks>
-    private static void DataChanged(
-        IReadOnlyList<DecodedEntity> decoded,
-        EntityStateTable entities,
-        in WeaponContext context,
-        Dictionary<int, WeaponCall> weaponCalls,
-        HashSet<int> tfWeapons,
-        HashSet<int> combatWeapons,
-        int tick,
-        IModelFacts modelFacts,
-        TfWeaponModels weaponModels)
+    private void EndFrame()
     {
-        // A received `m_iState` was written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
-        // not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
-        // which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
-        // class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c): any other's re-entry
-        // merge was a third baseline overlay for nothing, and its client state is released with it when it is a new object.
+        if (frameTick is not { } tick || modelFacts is null)
+        {
+            return;
+        }
+
+        WeaponContext frameContext = new(
+            entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+
+        // A frame that started at an earlier registering record computes over that start's providers and caches, this
+        // frame's state (review 11, item 3): before the frame's own computation, which moves the freeze cam's state.
+        IReadOnlyList<(int Registered, LocalVisionFlags Flags)> variants = weaponModels.VisionUnderFrameStarts(frameContext);
+        LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(frameContext);
+        int providerChanges = weaponModels.ProviderListChanges;
+        int cacheClears = weaponModels.OptInCacheClears;
+        DataChanged(frameChanged, entities, frameContext, weaponCalls, predictsForOwner, tick, modelFacts, weaponModels);
+        frameChanged.Clear();
+        frameQueued.Clear();
+        frameTick = null;
+
+        // **The frames after compute the flags again** (B873 review 6, item 2): a frame that reads no packet still runs
+        // `UpdateLocalPlayerVisionFlags()` in `OnRenderStart`, now over the providers this frame's `OnDataChanged`s registered
+        // — the flags the draws until the next packet, and that packet's `PostDataUpdate`s, read. **Both are kept** (review 7,
+        // items 1 and 9c). **Computed again only when a provider list changed or the local player's attribute cache was
+        // cleared** (review 8, item 1b; review 9, item 6): nothing else the computation reads moves between the two
+        // (`attribute_manager.cpp:148-157`, `:358-385`).
+        bool registers = weaponModels.ProviderListChanges != providerChanges || weaponModels.OptInCacheClears != cacheClears;
+        LocalVisionFlags after = registers ? weaponModels.UpdateVisionFlags(frameContext) : receiving;
+        weaponModels.Vision.Note(tick, receiving, after, registers, variants);
+
+        if (registers)
+        {
+            weaponModels.NoteFrameStart();
+        }
+    }
+
+    /// <summary>
+    /// A received `m_iState` is written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
+    /// not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
+    /// which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
+    /// class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="entities">The table as the packet left it.</param>
+    /// <param name="combatWeapons">The classes that declare `m_iState`.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    private static void WeaponStatesReceived(
+        IReadOnlyList<DecodedEntity> decoded, EntityStateTable entities, HashSet<int> combatWeapons, TfWeaponModels weaponModels)
+    {
         foreach (DecodedEntity entity in decoded)
         {
             if (!combatWeapons.Contains(entity.ClassId))
@@ -8390,7 +8427,36 @@ public sealed class DemoTimeline
                 weaponModels.WeaponStateReceived(entity.EntityIndex);
             }
         }
+    }
 
+    /// <summary>
+    /// A frame's `OnDataChanged`s, one per entity in queued order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
+    /// taunt item, an econ entity's attribute provision, and a TF weapon's `C_BaseCombatWeapon::OnDataChanged`.
+    /// </summary>
+    /// <param name="decoded">
+    /// The frame's queued entities: each entering or updated entity once, in the order its first packet queued it.
+    /// </param>
+    /// <param name="entities">The table as the frame's last packet left it.</param>
+    /// <param name="context">The recording.</param>
+    /// <param name="weaponCalls">The frame's TF weapon updates, by entity index; emptied.</param>
+    /// <param name="tfWeapons">The classes that are a `CTFWeaponBase` (`DT_TFWeaponBase`).</param>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="modelFacts">The install's facts.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    /// <remarks>
+    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` released the
+    /// entity, and what it provided, as the packet was applied.
+    /// </remarks>
+    private static void DataChanged(
+        IReadOnlyList<DecodedEntity> decoded,
+        EntityStateTable entities,
+        in WeaponContext context,
+        Dictionary<int, WeaponCall> weaponCalls,
+        HashSet<int> tfWeapons,
+        int tick,
+        IModelFacts modelFacts,
+        TfWeaponModels weaponModels)
+    {
         foreach (DecodedEntity entity in decoded)
         {
             if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)

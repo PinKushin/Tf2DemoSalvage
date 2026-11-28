@@ -103,7 +103,8 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
     {
-        if (attributeClass == "vision_opt_in_flags")
+        // A frame start's variant is a counterfactual grouping, not the frame's own hook (B873 review 11, item 3).
+        if (attributeClass == "vision_opt_in_flags" && !TfWeaponModels.ComputingFrameStartVariant)
         {
             VisionSources.Add([.. sources.Skip(1).Select(source => source.Item)]);
         }

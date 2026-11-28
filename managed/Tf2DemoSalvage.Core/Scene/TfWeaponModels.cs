@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -44,7 +45,7 @@ internal sealed class TfWeaponModels
     /// which moves the LAST provider into the removed one's place; a hook walks the list in that order. A dictionary
     /// enumerated after a remove and an add is neither.
     /// </remarks>
-    private readonly Dictionary<int, List<int>> _providers = [];
+    private Dictionary<int, List<int>> _providers = [];
 
     /// <summary>
     /// Each econ entity's `m_iReapplyProvisionParity` and `m_hOldProvidee` as its last `OnDataChanged` left them, by slot.
@@ -456,7 +457,7 @@ internal sealed class TfWeaponModels
     /// Every player's cached hook result, by entity index (B873 review 10, item 4): the local player's, read each frame, and
     /// a killer's, read when the freeze cam starts (`c_baseplayer.cpp:900`) — each manager keeps its own `m_CachedResults`.
     /// </summary>
-    private readonly Dictionary<int, int> _optInCaches = [];
+    private Dictionary<int, int> _optInCaches = [];
 
     /// <summary>The local player's entity index as the last computation found it; null with none.</summary>
     private int? _localSlot;
@@ -492,7 +493,126 @@ internal sealed class TfWeaponModels
 
         // A deleted player's manager goes with its cache (review 9, item 6; review 10, item 4: any player's).
         _optInCaches.Remove(entityIndex);
+
+        // A release is immediate (`UpdateOnRemove` as the packet is applied), so a frame that started before it finds it
+        // gone too (B873 review 11, item 3).
+        foreach (FrameStart start in _frameStarts)
+        {
+            foreach ((int receiver, List<int> list) in start.Providers)
+            {
+                if (list.IndexOf(entityIndex) is var at and >= 0)
+                {
+                    list[at] = list[^1];
+                    list.RemoveAt(list.Count - 1);
+                    start.Caches.Remove(receiver);
+                }
+            }
+
+            start.Providers.Remove(entityIndex);
+            start.Caches.Remove(entityIndex);
+        }
     }
+
+    /// <summary>
+    /// The provider lists and opt-in caches as they stood after a kept record's `OnDataChanged`s — where a frame starting
+    /// after it computes from (B873 review 11, item 3).
+    /// </summary>
+    /// <param name="Registered">The running count of registering records through it (<see cref="LocalVisionHistory.Registered"/>).</param>
+    /// <param name="Read">The ordinal of its command (<see cref="LocalVisionHistory.Reads"/>).</param>
+    /// <param name="Providers">Every player's `m_Providers`, copied.</param>
+    /// <param name="Caches">Every player's cached hook result, copied.</param>
+    private sealed record FrameStart(int Registered, int Read, Dictionary<int, List<int>> Providers, Dictionary<int, int> Caches);
+
+    /// <summary>The frame starts a read loop can still reach, oldest first; the empty one before any registration.</summary>
+    private readonly List<FrameStart> _frameStarts = [new FrameStart(0, 0, [], [])];
+
+    /// <summary>
+    /// The receiving computation of this packet as a frame that started after each earlier registering record computes it:
+    /// this packet's entity state, the providers and caches as that frame start held them (B873 review 11, item 3).
+    /// </summary>
+    /// <param name="context">The recording as of this packet.</param>
+    /// <returns>One flags per frame start that differs from the latest, by its registered count; called before <see cref="UpdateVisionFlags"/>.</returns>
+    /// <remarks>
+    /// **One frame reading N packets** (`cdll_client_int.cpp:2151`, `:2194`): every packet's `PostDataUpdate`, then
+    /// `UpdateLocalPlayerVisionFlags` once, then the `OnDataChanged`s of the whole frame — `ProcessOnDataChangedEvents` runs
+    /// once per render. So the frame's flags are the LAST packet's state with the provider lists and `m_CachedResults` as
+    /// they stood before the frame's first `OnDataChanged`. A frame reads at most one skip loop's 99 commands
+    /// (`CDemoPlayer::ReadPacket`, engine.dll `0x1800741e0`); a start further back is dropped. *ponytail*: a playing frame
+    /// that reads more than 99 commands at once (a hitch) answers as if it started within the last loop.
+    /// </remarks>
+    public IReadOnlyList<(int Registered, LocalVisionFlags Flags)> VisionUnderFrameStarts(in WeaponContext context)
+    {
+        int registered = Vision.Registered;
+        int read = Vision.Reads;
+        _frameStarts.RemoveAll(start => start.Registered < registered && read - start.Read > LocalVisionHistory.SkipBatchCommands);
+
+        EntityState? local = LocalPlayer(context);
+
+        if (local is null)
+        {
+            return [];
+        }
+
+        bool freezeStarts = local.ObserverMode() == ObserverModes.FreezeCam && !_wasFreezeFraming;
+        List<(int, LocalVisionFlags)> variants = [];
+
+        foreach (FrameStart start in _frameStarts)
+        {
+            if (start.Registered >= registered || (!freezeStarts && SameFor(local.EntityIndex, start)))
+            {
+                continue;
+            }
+
+            (Dictionary<int, List<int>> providers, Dictionary<int, int> caches) = (_providers, _optInCaches);
+            (int forced, bool wasFreezing, int vision, int weaponVision, int? localSlot, LocalVisionFlags flags) =
+                (_forcedVision, _wasFreezeFraming, _vision, _weaponVision, _localSlot, Flags);
+
+            _providers = Copy(start.Providers);
+            _optInCaches = new Dictionary<int, int>(start.Caches);
+            MarkFrameStartVariant(true);
+
+            try
+            {
+                variants.Add((start.Registered, UpdateVisionFlags(context)));
+            }
+            finally
+            {
+                MarkFrameStartVariant(false);
+            }
+
+            (_providers, _optInCaches) = (providers, caches);
+            (_forcedVision, _wasFreezeFraming, _vision, _weaponVision, _localSlot, Flags) = (forced, wasFreezing, vision, weaponVision, localSlot, flags);
+        }
+
+        return variants;
+    }
+
+    /// <summary>
+    /// Whether this thread is computing a frame start's variant — a frame grouping the recording may never have had — rather
+    /// than the frame's own computation: for an instrument that records the hooks the build ran (D180, a test seam).
+    /// </summary>
+    internal static bool ComputingFrameStartVariant => _computingFrameStartVariant;
+
+    [ThreadStatic]
+    private static bool _computingFrameStartVariant;
+
+    private static void MarkFrameStartVariant(bool computing) => _computingFrameStartVariant = computing;
+
+    /// <summary>Keeps the state after a registering record's `OnDataChanged`s as a frame start; called after <see cref="LocalVisionHistory.Note"/>.</summary>
+    public void NoteFrameStart()
+    {
+        int registered = Vision.Registered;
+        _frameStarts.RemoveAll(start => start.Registered == registered);
+        _frameStarts.Add(new FrameStart(registered, Vision.Reads, Copy(_providers), new Dictionary<int, int>(_optInCaches)));
+    }
+
+    /// <summary>Whether a frame start holds exactly the local player's provider list and cached hook the current state does.</summary>
+    private bool SameFor(int local, FrameStart start) =>
+        start.Caches.TryGetValue(local, out int held) == _optInCaches.TryGetValue(local, out int current) && held == current
+        && (start.Providers.GetValueOrDefault(local) ?? []).SequenceEqual(_providers.GetValueOrDefault(local) ?? []);
+
+    private static Dictionary<int, List<int>> Copy(Dictionary<int, List<int>> providers) =>
+        providers.ToDictionary(pair => pair.Key, pair => new List<int>(pair.Value));
 
     /// <summary>
     /// A full (non-delta) packet: the engine destroys every client entity and recreates only what the packet lists
@@ -514,8 +634,15 @@ internal sealed class TfWeaponModels
         _wasFreezeFraming = false;
         _forcedVision = 0;
 
-        // And every player's attribute manager with its cache (review 9, item 6; review 10, item 4).
+        // And every player's attribute manager with its cache (review 9, item 6; review 10, item 4) — for a frame that
+        // started before the packet too, since the release is immediate (review 11, item 3).
         _optInCaches.Clear();
+
+        foreach (FrameStart start in _frameStarts)
+        {
+            start.Providers.Clear();
+            start.Caches.Clear();
+        }
     }
 
     /// <summary>

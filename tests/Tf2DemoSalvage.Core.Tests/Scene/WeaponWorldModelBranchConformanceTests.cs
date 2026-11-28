@@ -1095,6 +1095,95 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **Two packets at one tick are one frame, and each entity gets ONE `OnDataChanged`** (B873 review 11, item 3):
+    /// `ProcessOnDataChangedEvents` walks the frame's queue once a render (`cdll_client_int.cpp:2194`, `:2051-2067`), and an
+    /// entity's stored event index keeps it to one event, so `CAttributeManager::OnDataChanged` compares the parity its one
+    /// `OnPreDataChanged` saved (`attribute_manager.cpp:140-160`) with the last packet's. An item providing to the recorder
+    /// goes to parity 2 with no owner in the first packet at 10 and back to parity 1 and the recorder in the second: the
+    /// engine sees parity 1 against 1 and reapplies nothing, so `AddProvider` ran once. The control: the two packets at 10
+    /// and 20, two frames, which take the provision away and add it again.
+    /// </summary>
+    /// <param name="secondTick">The second update's tick.</param>
+    /// <param name="added">How many times `AddProvider` ran.</param>
+    [TestCase(10, 1)]
+    [TestCase(20, 2)]
+    public void Build_TwoPacketsAtOneTick_RunOneOnDataChangedPerEntity(int secondTick, int added)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel());
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        int[] ticks = [0, 10, secondTick];
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, VisionItem, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(recorder, 1),
+                            1 => new ExtraItemFrame(null, 2),
+                            2 => new ExtraItemFrame(recorder, 1),
+                            _ => null,
+                        }),
+                    ],
+                },
+                [.. Frames(3).Select((frame, at) => frame with { Tick = ticks[at] })]),
+            models: facts);
+
+        timeline.ProvisionsRegistered.ShouldBe(added);
+    }
+
+    /// <summary>
+    /// **A skip's read loop computes once, over the providers before the loop and the loop's LAST state** (B873 review 11,
+    /// item 3; `cdll_client_int.cpp:2151`, `:2194`): a respawn's item enters with parity 1 at 20, registering Pyrovision in
+    /// its `OnDataChanged`, and the recorder goes to spectator at 40. A jump to 40 reads the whole loop (every packet is in
+    /// the first) in one frame: spectator, as 40 left him, and no Pyrovision, as before 20. Review 9's rule took the first
+    /// packet's record — not spectator. The control: a playing frame that had read through 30 draws Pyrovision.
+    /// </summary>
+    /// <param name="frameRead">The tick the frame drawing 40 had read through; negative infinity for a jump.</param>
+    /// <param name="vision">The vision flags drawn.</param>
+    [TestCase(double.NegativeInfinity, 0)]
+    [TestCase(30d, VisionModels.PyroFlag)]
+    public void Build_ASkipLoopWithARespawnsProviderInside_TakesTheLastStateOverTheProvidersBefore(double frameRead, int vision)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2 },
+                        4 => new Dictionary<string, int> { ["m_iTeamNum"] = 1 },
+                        _ => null,
+                    },
+                    ExtraItems = [new ExtraItem(8, VisionItem, 2, frame => frame == 2 ? new ExtraItemFrame(recorder, 1) : null)],
+                },
+                Frames(5)),
+            models: facts);
+
+        LocalVisionFlags drawn = timeline.LocalVision.At(40d, frameRead);
+
+        (drawn.Vision, drawn.Spectator).ShouldBe((vision, true));
+    }
+
+    /// <summary>
     /// **A `provide_on_active` weapon reapplies on the client's own state change, whatever its parity** (review 6, item 9):
     /// `C_TFPlayer::OnDataChanged` runs `UpdateClientData()` when `m_hActiveWeapon` changes (`c_tf_player.cpp:4842-4866`),
     /// which gives each of `m_hMyWeapons` its client state and calls `OnActiveStateChanged` on a change

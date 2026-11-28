@@ -149,7 +149,8 @@ public sealed class VisionFrameTests
     /// item 9c; `cdll_client_int.cpp:2151`, `:2194`). A frame that had read through 9 and draws 10 read packet 10; one that
     /// had read through 10 did not. Before the first packet, nothing. **A frame that reads 10 AND 11** (a jump, negative
     /// infinity, or a slow frame) computes once before both `OnDataChanged`s (review 8, item 2), so the goggles 10's
-    /// registered are not yet in it: 0, not 11's settled Pyro — the build always notes the packet after (here 11, settled).
+    /// registered are not yet in it: 0, not 11's settled Pyro — the build notes 11's computation over the providers before
+    /// 10 as its variant for that frame start (review 11, item 3).
     /// **Negative infinity reads on from the read loop before its tick's** (review 10, item 3): with no grid noted, as here,
     /// that is every record from the first — a skip's first loop (<see cref="HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop"/>
     /// has a grid).
@@ -169,7 +170,9 @@ public sealed class VisionFrameTests
     {
         LocalVisionHistory history = new();
         history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0), registers: true);
-        history.Note(11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
+        history.Note(
+            11, new LocalVisionFlags(VisionModels.PyroFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0),
+            variants: [(0, new LocalVisionFlags(0, false, 0))]);
 
         history.At(tick, frameRead).Vision.ShouldBe(expected);
     }
@@ -309,23 +312,26 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
-    /// **A frame reading several packets with no provider change between them draws the LAST one's receiving record**
-    /// (review 8, item 2): its state is the last packet's (`PostDataUpdate`s all ran) and its providers, those before the
-    /// first, are the last's too when no `OnDataChanged` among them changed a list. Here the freeze cam forces Halloween at
-    /// 11 (a state change, in the local player's `PostDataUpdate`); a frame reading 10 and 11 sees it. With a registration
-    /// at 10, the providers are the first packet's — its receiving record.
+    /// **A frame reading several packets draws the LAST one's state over the providers before the first** (review 8, item
+    /// 2; review 11, item 3): its `PostDataUpdate`s all ran, its `OnDataChanged`s run after the one computation. Here the
+    /// freeze cam forces Halloween at 11 (a state change, in the local player's `PostDataUpdate`) and 11's own providers
+    /// give Pyro; a frame reading 10 and 11 sees the forced flags either way. With a registration at 10, the providers are
+    /// those before 10 — 11's variant for frame start 0, Halloween forced without Pyro — not 10's receiving record (0),
+    /// which review 9 took and which loses 11's forced flags.
     /// </summary>
     /// <param name="registersAt10">Whether packet 10's `OnDataChanged`s changed a provider list.</param>
-    /// <param name="expected">The forced flags drawn at 11 by a frame that had read through 9.</param>
-    [TestCase(false, VisionModels.HalloweenFlag)]
-    [TestCase(true, 0)]
-    public void At_AFrameReadingTwoPackets_TakesTheLastReceivingUnlessAnEarlierOneRegistered(bool registersAt10, int expected)
+    /// <param name="vision">The vision flags drawn at 11 by a frame that had read through 9.</param>
+    /// <param name="forced">Its forced flags.</param>
+    [TestCase(false, VisionModels.PyroFlag, VisionModels.HalloweenFlag)]
+    [TestCase(true, 0, VisionModels.HalloweenFlag)]
+    public void At_AFrameReadingTwoPackets_TakesTheLastStateOverTheProvidersBeforeTheFirst(bool registersAt10, int vision, int forced)
     {
         LocalVisionHistory history = new();
         history.Note(10, default, default, registersAt10);
-        history.Note(11, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag));
+        LocalVisionFlags own = new(VisionModels.PyroFlag, false, VisionModels.HalloweenFlag);
+        history.Note(11, own, own, variants: registersAt10 ? [(0, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag))] : null);
 
-        history.At(11d, 9d).Forced.ShouldBe(expected);
+        (history.At(11d, 9d).Vision, history.At(11d, 9d).Forced).ShouldBe((vision, forced));
     }
 
     /// <summary>
@@ -361,7 +367,9 @@ public sealed class VisionFrameTests
         LocalVisionHistory history = new();
         history.Note(9, default, default);
         history.Note(10, default, default, registers: true);
-        history.Note(11, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag));
+        history.Note(
+            11, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag),
+            variants: [(0, default)]);
 
         history.Records.Select(record => (record.Tick, record.Registers)).ShouldBe([(9, false), (10, true), (11, false)]);
         history.At(11d, 9d).Forced.ShouldBe(0);
@@ -385,7 +393,9 @@ public sealed class VisionFrameTests
     {
         LocalVisionHistory history = new();
         history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(0, false, 0), firstRegisters);
-        history.Note(10, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.PyroFlag));
+        history.Note(
+            10, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.PyroFlag),
+            variants: [(0, new LocalVisionFlags(0, false, 0))]);
 
         history.At(10d, frameRead).Forced.ShouldBe(expected);
     }
