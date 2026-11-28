@@ -2780,12 +2780,6 @@ public sealed class DemoTimeline
     internal int ParityReapplications { get; private init; }
 
     /// <summary>
-    /// How many times the build ran the vision work (B873 review 8, item 1d): the build's own counts, for the `decode-cost`
-    /// probe, never recomputed.
-    /// </summary>
-    public VisionCallCounts VisionCalls { get; private init; }
-
-    /// <summary>
     /// The local player's vision flags per frame, the watcher's `tf_spectate_pyrovision` left to the view (B873 review 6):
     /// what `ValidateModelIndex` and a TF weapon's translation read. Empty with no model facts, which compute none.
     /// </summary>
@@ -4839,6 +4833,7 @@ public sealed class DemoTimeline
                     // `ProcessOnDataChangedEvents()` (`:2194`) — B873 review 5, item 1.
                     LocalVisionFlags receiving = weaponModels.UpdateVisionFlags(packetContext);
                     int providerChanges = weaponModels.ProviderListChanges;
+                    int cacheClears = weaponModels.OptInCacheClears;
                     DataChanged(
                         decoded, entities, packetContext, weaponCalls, predictsForOwner, combatWeapons, command.Tick, modelFacts, weaponModels);
 
@@ -4849,11 +4844,11 @@ public sealed class DemoTimeline
                     // kept** (review 7, items 1 and 9c): the frame that reads the packet draws with the first, the frames after
                     // with the second, and the view says which frame it is drawing. **Computed again only when a provider
                     // list changed** (review 8, item 1b): nothing else the computation reads moves between the two, so the
-                    // engine's per-frame compute answers the receiving flags again (`ProviderListChanges`).
-                    bool registers = weaponModels.ProviderListChanges != providerChanges;
-                    LocalVisionFlags after = registers || TfWeaponModels.RecomputeAfterEveryPacket
-                        ? weaponModels.UpdateVisionFlags(packetContext)
-                        : receiving;
+                    // engine's per-frame compute answers the receiving flags again (`ProviderListChanges`). **Or the local
+                    // player's attribute cache was cleared** (review 9, item 6): the receiving frame read the cached opt-in
+                    // value, the frames after hook it again (`attribute_manager.cpp:148-157`, `:358-385`).
+                    bool registers = weaponModels.ProviderListChanges != providerChanges || weaponModels.OptInCacheClears != cacheClears;
+                    LocalVisionFlags after = registers ? weaponModels.UpdateVisionFlags(packetContext) : receiving;
                     weaponModels.Vision.Note(command.Tick, receiving, after, registers);
                 }
 
@@ -6284,7 +6279,6 @@ public sealed class DemoTimeline
             IsSourceTv = isSourceTv,
             ProvisionsRegistered = weaponModels.ProvisionsAdded,
             ParityReapplications = weaponModels.ParityReapplications,
-            VisionCalls = weaponModels.Calls,
             LocalVision = weaponModels.Vision,
             LevelName = levelName,
             MapHash = mapHash,
@@ -7518,7 +7512,6 @@ public sealed class DemoTimeline
         // resolve with that frame's flags. The update's own validation, for the histories, is the same rule with this
         // frame's flags. `m_nWorldModelIndex` is the model the creating update left (the wire's `m_nModelIndex`).
         string? wireModel = model;
-        weaponModels.Calls = weaponModels.Calls with { VisionOf = weaponModels.Calls.VisionOf + 1 };
         VisionModels? vision = TfWeaponModels.VisionOf(
             state,
             creationModel,

@@ -999,15 +999,12 @@ public sealed class WeaponWorldModelBranchConformanceTests
         _ = DemoTimeline.Build(demo, models: straight);
 
         // Each packet's frame sees the providers its PREDECESSOR's `OnDataChanged`s registered (review 5, item 1); the frames
-        // after it, the packet's own (review 6, item 2) — two hooks a packet, the packet's frame then the next frame's.
-        straight.ShouldSatisfyAllConditions(
-            () => straight.VisionSources[0].ShouldBeEmpty("packet 0's frame: nothing registered yet"),
-            () => straight.VisionSources[1].ShouldBe([7001, 7002, 7003], "the frames after packet 0, the control"),
-            () => straight.VisionSources[2].ShouldBe([7001, 7002, 7003], "packet 1's frame: registered by packet 0"),
-            () => straight.VisionSources[3].ShouldBe([7003, 7002], "the frames after packet 1: A fast-removed"),
-            () => straight.VisionSources[4].ShouldBe([7003, 7002], "packet 2's frame"),
-            () => straight.VisionSources[5].ShouldBe([7003, 7002, 7001], "the frames after packet 2: A appended"),
-            () => straight.VisionSources[^1].ShouldBe([7003, 7002, 7001], "after packet 3"));
+        // after it, the packet's own (review 6, item 2). **The hook runs only when the local player's cache is empty**
+        // (review 9, item 6; `attribute_manager.cpp:358-385`): every provider change clears it, so the frames after a
+        // registering packet hook again and the next packet's frame reads the cache.
+        straight.VisionSources.ShouldBe(
+            [[], [7001, 7002, 7003], [7003, 7002], [7003, 7002, 7001]],
+            "packet 0's frame (nothing registered, the control), then the frames after packets 0, 1 (A fast-removed), 2 (A appended)");
 
         int commands = DemoTimeline.CommandCount(demo);
 
@@ -1941,6 +1938,92 @@ public sealed class WeaponWorldModelBranchConformanceTests
             models: facts);
 
         Track(timeline).HeldModel.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The receiving frame reads the local player's CACHED opt-in hook; the frames after, the new value** (B873 review 9,
+    /// item 6): `CALL_ATTRIB_HOOK_INT` answers from `m_CachedResults` (`attribute_manager.cpp:358-385`), and only the item's
+    /// `CAttributeManager::OnDataChanged` clears it on a parity change (`:148-157`, to its receivers `:263-270`) — even when
+    /// `ReapplyProvision` changes nothing, the owner being the same (`econ_entity.cpp:291-292`). Item 8 provides to the
+    /// recorder from packet 0; at packet 2 (tick 20) its definition becomes the Pyrovision one. With a parity bump the
+    /// receiving frame still draws 0 and the frames after Pyro; without one the cache is never cleared and neither does.
+    /// </summary>
+    /// <param name="bumps">Whether packet 2 bumps the item's parity.</param>
+    /// <param name="expected">The Pyro bit drawn by the frame reading packet 2, then by the frames after.</param>
+    [TestCase(true, new[] { 0, 1 })]
+    [TestCase(false, new[] { 0, 0 })]
+    public void Build_AnOptInAttributeChangedOnAProvidingItem_IsCachedUntilItsParityClears(bool bumps, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7001, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(recorder, 1),
+                            2 => new ExtraItemFrame(recorder, bumps ? 2 : 1, Definition: VisionItem),
+                            _ => null,
+                        }),
+                    ],
+                },
+                Frames(4)),
+            models: facts);
+
+        int[] drawn = [timeline.LocalVision.At(20d, 10d).Vision & VisionModels.PyroFlag, timeline.LocalVision.At(20d, 20d).Vision & VisionModels.PyroFlag];
+
+        drawn.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A flag change at a packet that registers nothing reaches the receiving frame and the frames after** (B873 review 9,
+    /// item 8): the freeze cam's forced flags start in the local player's `PostDataUpdate` (`c_baseplayer.cpp:885-934`), and a
+    /// move to spectator is his state — both before `UpdateLocalPlayerVisionFlags` (`cdll_client_int.cpp:2151`), so the
+    /// after record the skip reuses equals what every later frame computes. Packet 1 (tick 10) starts the freeze cam on the
+    /// Pyro owner; packet 2 (tick 20) moves the recorder to spectator. Replaces the corpus comparison, where z1800 had no
+    /// record whose flags changed.
+    /// </summary>
+    [Test]
+    public void Build_AFreezeCamThenSpectatorAtPacketsThatRegisterNothing_DrawOnBothFrames()
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    OwnedItem = (VisionItem, SyntheticAnimatingProp.OwnerSlot),
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2, ["m_iObserverMode"] = ObserverModes.None },
+                        1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.FreezeCam, ["m_hObserverTarget"] = OwnerHandle },
+                        2 => new Dictionary<string, int> { ["m_iTeamNum"] = 1, ["m_iObserverMode"] = ObserverModes.None },
+                        _ => null,
+                    },
+                },
+                Frames(4)),
+            models: facts);
+        LocalVisionHistory history = timeline.LocalVision;
+
+        (history.At(10d, 0d).Forced & VisionModels.PyroFlag, history.At(10d, 10d).Forced & VisionModels.PyroFlag, history.At(20d, 10d).Spectator, history.At(20d, 20d).Spectator)
+            .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag, true, true));
     }
 
     /// <summary>

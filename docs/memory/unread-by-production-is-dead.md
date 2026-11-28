@@ -22,3 +22,10 @@ restart the LSP after deletions since its index goes stale). None means delete i
 probes. Carry across only what production still uses (constants, conversions) to the new owner. Port
 any test whose ENGINE rule still holds onto the new implementation FIRST — don't delete the rule with
 the old code. Related: [[a-test-can-outlive-its-design]], [[valve-parity-is-the-first-principle]].
+
+**Instruments are not dead code (owner, 2026-11-27).** Reviewers split: one called probe-only counters dead under D180,
+others allowed them as instruments (B243). Owner: *"that is correct, the GLM gemini one is correct, that sounds like it is
+testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a
+counter/log on code production RUNS stays while it serves an open question; once its measurement is recorded and
+nothing open needs it, delete it with its probe use and tests. D180 proper = a component production no longer runs.
+Applied in B873 review 9: `VisionCallCounts`, `ValidatedProps.Made`/`Reused`/`Held` and the `validated-props` probe.

@@ -68,41 +68,6 @@ public sealed class CorpusProvisionTests
             && facts.Vision.Pyro != (facts.Vision.None ?? facts.Vision.Wire));
     }
 
-    /// <summary>
-    /// **Skipping the after computation when no provider list changed is the engine's per-frame compute** (B873 review 8,
-    /// item 1b; `cdll_client_int.cpp:2151`): a real recording built with the skip and built computing every packet's after
-    /// record again note the same history, record for record. The control: the recording's `OnDataChanged`s do change
-    /// provider lists, so the skip is not taken everywhere.
-    /// </summary>
-    /// <param name="demo">The recording.</param>
-    [TestCase("z1800")]
-    [TestCase("demostf-cp_gullywash_f9-2026-08-09-0326")]
-    public void Build_SkippingTheUnchangedAfterComputation_NotesTheEveryFrameHistory(string demo)
-    {
-        DemoTimeline skipped = Built(demo);
-        DemoTimeline everyFrame;
-
-        TfWeaponModels.RecomputeAfterEveryPacket = true;
-
-        try
-        {
-            everyFrame = Built(demo);
-        }
-        finally
-        {
-            TfWeaponModels.RecomputeAfterEveryPacket = false;
-        }
-
-        System.Collections.Generic.IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After, bool Registers)> records =
-            skipped.LocalVision.Records;
-
-        TestContext.Out.WriteLine(
-            $"{demo}: {records.Count} records, {records.Count(record => record.Registers)} registering, "
-            + $"{records.Count(record => record.After != record.Receiving)} with the after flags differing");
-        records.Count(record => record.Registers).ShouldBeGreaterThan(0, "the control: provider lists change on the recording");
-        everyFrame.LocalVision.Records.ShouldBe(records);
-    }
-
     private static DemoTimeline Built(string demo)
     {
         string path = Corpus.Demo(demo);

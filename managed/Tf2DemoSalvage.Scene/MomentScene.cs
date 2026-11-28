@@ -1851,9 +1851,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
     private readonly ValidatedProps _validated = new();
 
-    /// <summary>The validated copies, for the presenter's tests and the `validated-props` probe's count (B873 review 8, item 9).</summary>
-    internal ValidatedProps Validated => _validated;
-
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>

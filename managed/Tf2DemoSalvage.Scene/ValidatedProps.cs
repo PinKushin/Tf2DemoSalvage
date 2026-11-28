@@ -28,25 +28,11 @@ internal sealed class ValidatedProps
         if (!_previous.TryGetValue(sample, out SceneProp? copy) || !string.Equals(copy.ModelPath, model, System.StringComparison.Ordinal))
         {
             copy = sample with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
-            Made++;
-        }
-        else
-        {
-            Reused++;
         }
 
         _current[sample] = copy;
         return copy;
     }
-
-    /// <summary>How many copies were reused from the frame before: the instrument for the reuse (B873 review 8, item 9).</summary>
-    public long Reused { get; private set; }
-
-    /// <summary>How many copies were made.</summary>
-    public long Made { get; private set; }
-
-    /// <summary>How many samples the map holds for the next frame: one frame's redrawn props at most.</summary>
-    public int Held => _previous.Count;
 
     /// <summary>Ends a frame: what it used is what the next may reuse.</summary>
     public void EndFrame()

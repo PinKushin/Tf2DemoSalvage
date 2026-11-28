@@ -9028,6 +9028,15 @@ needs** — here `CONTENTS_SOLID`/`MASK_SOLID` (to `IvpRagdollWorld`) and the IV
 onto the component that now implements it (the killing blow, the twist axis and the joint anchors moved to `IvpRagdollTests`), rather
 than deleting the rule with the old code.
 
+**Addition (2026-11-27), an instrument on production code.** B873 review 9 asked whether counters and logs on code production
+runs are dead under this rule. The owner, verbatim: *"'The record's reading is that a test or probe isn't a reader, because
+testing code nothing runs proves nothing about the product.' that is correct, the GLM gemini one is correct, that sounds like it
+is testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a counter
+or log on code production runs is not dead under D180 while it serves an open question; once its measurement is recorded and
+nothing open needs it, it is deleted with its probe use and tests. Applied the same day: `VisionCallCounts` (`TfWeaponModels.Calls`,
+`DemoTimeline.VisionCalls`; B873 review 8 item 1d's measurement is in RISKS) and `ValidatedProps.Made`/`Reused`/`Held` with the
+`validated-props` probe (item 9's reuse measurement is in RISKS).
+
 Related: D172, D179.
 
 ## D181 — every corpse is simulated once, in the background, straight through; a seek is a lookup (2026-09-18)

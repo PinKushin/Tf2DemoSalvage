@@ -318,9 +318,9 @@ internal static class SyntheticAnimatingProp
                 ];
 
                 // Definition 0, the stock Bat, is what a zeroed baseline holds: a delta never states it (B873 review 6).
-                if (extra.Item != 0)
+                if ((said.Definition ?? extra.Item) is var definition and not 0)
                 {
-                    itemProperties.Add(Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(extra.Item)));
+                    itemProperties.Add(Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition)));
                 }
 
                 if (said.State is { } itemState)
@@ -1018,6 +1018,7 @@ internal sealed record ExtraItem(int Index, int Item, int FromFrame, Func<int, E
 /// <param name="Enters">Whether this update is an `Enter`, as after a delete; the first frame's always is.</param>
 /// <param name="Serial">The serial an `Enter` states: 1 unless a test remakes the slot as a new object (B873 review 7, S2).</param>
 /// <param name="WeaponOwner">Whether `m_hOwner` names <paramref name="Owner"/> too, as a weapon's `GetPlayerOwner` reads it.</param>
+/// <param name="Definition">The definition this update states instead of the item's: its attributes changed (review 9).</param>
 internal sealed record ExtraItemFrame(
     int? Owner,
     int Parity,
@@ -1026,4 +1027,5 @@ internal sealed record ExtraItemFrame(
     bool DisguiseWeapon = false,
     bool Enters = false,
     int Serial = 1,
-    bool WeaponOwner = false);
+    bool WeaponOwner = false,
+    int? Definition = null);

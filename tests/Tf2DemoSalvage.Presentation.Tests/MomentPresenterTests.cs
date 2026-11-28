@@ -383,7 +383,8 @@ public sealed class MomentPresenterTests
     /// <remarks>
     /// **The validated copies are reused while their sample stands, and released by a frame with no flags** (B873 review 7,
     /// S5; review 8, item 9): the pickup redrawn under Pyro is copied once and reused the next frame; a frame whose source
-    /// has no flags still ends the frame, so nothing is held after it.
+    /// has no flags still ends the frame, so nothing is held after it: Pyro again makes a new copy. Read from the drawn
+    /// props alone; the reuse counters went with their measurement (review 9, item 9).
     /// </remarks>
     [Test]
     public void Show_APickupRedrawnTwiceThenAFrameWithoutFlags_ReusesItsCopyThenHoldsNothing()
@@ -398,12 +399,19 @@ public sealed class MomentPresenterTests
         presenter.Source = source;
 
         presenter.Show(tick: 10, View());
+        SceneProp first = scene.Drawn.Single(prop => prop.EntityIndex == 30);
         presenter.Show(tick: 11, View());
-        (long Made, long Reused, int Held) twoFrames = (scene.Validated.Made, scene.Validated.Reused, scene.Validated.Held);
+        SceneProp second = scene.Drawn.Single(prop => prop.EntityIndex == 30);
         source.VisionFlags = null;
         presenter.Show(tick: 12, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 13, View());
+        SceneProp after = scene.Drawn.Single(prop => prop.EntityIndex == 30);
 
-        (twoFrames, scene.Validated.Held).ShouldBe(((1L, 1L, 1), 0));
+        first.ShouldSatisfyAllConditions(
+            () => first.ModelPath.ShouldBe(PyroPickup),
+            () => second.ShouldBeSameAs(first),
+            () => after.ShouldNotBeSameAs(first));
     }
 
     /// <remarks>
