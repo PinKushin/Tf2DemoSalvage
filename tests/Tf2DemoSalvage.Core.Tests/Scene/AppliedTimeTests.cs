@@ -77,8 +77,8 @@ public sealed class AppliedTimeTests
         {
             ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");
 
-            track.Add(10, new ScenePose { X = x }, appliedAt: 6, animationAppliedAt: 6, simulationTime: first, animationTime: first);
-            track.Add(20, new ScenePose { X = x }, appliedAt: 17, animationAppliedAt: 17, simulationTime: second, animationTime: second);
+            track.Add(10, new ScenePose { X = x }, appliedAt: 6, animationAppliedAt: 6, simulationTime: first, animationTime: first, curtime: 10);
+            track.Add(20, new ScenePose { X = x }, appliedAt: 17, animationAppliedAt: 17, simulationTime: second, animationTime: second, curtime: 20);
 
             track.Simulation.Count.ShouldBe(simulation, $"times {first} then {second} at x {x}");
             track.Animation.Count.ShouldBe(animation, $"times {first} then {second} at x {x}");

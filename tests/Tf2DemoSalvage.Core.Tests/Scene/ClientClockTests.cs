@@ -1,3 +1,4 @@
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -132,13 +133,39 @@ public sealed class ClientClockTests
         track.Simulation.ChangeTimeAt(track.Simulation.Count - 3).ShouldBe(103, "three seeds, none at the clock's 100");
     }
 
+    /// <summary>
+    /// **An unseen reset, read frames after its update, seeds with that update's packet <c>curtime</c>** (B880 review 12b,
+    /// item 5; the pub POV 4,507-4,552 shape): the client runs 9 ticks behind the packets, under the drift limit, so its
+    /// clock never moves and every packet's <c>curtime</c> is its demo tick + 9. Parity 1 arrives at 110 (cycle 0.5, stamp
+    /// 119); a setup at 112 saw it and anchored the reset there; 130 brings 0.9 stamped 139. At 132 the target is
+    /// 132 − 8 = 124: from the seeds at 119 to 139, a quarter of the way, 0.6. Seeded at the client clock's 110 instead it
+    /// draws 0.5 + 0.4 × 14 / 29 ≈ 0.693.
+    /// </summary>
+    [Test]
+    public void At_AnUnseenResetWhileTheClientRunsBehind_SeedsWithItsPacketsCurtime()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], 0.015d),
+        };
+
+        foreach ((int tick, int parity, float cycle) in new[] { (100, 0, 0.1f), (110, 1, 0.5f), (130, 1, 0.9f) })
+        {
+            int stamp = tick + 9;
+            track.Add(
+                tick, new ScenePose { NewSequenceParity = parity, Cycle = cycle }, stamp, stamp, stamp, stamp, curtime: stamp);
+        }
+
+        track.At(132d, track.Interpolation, new BoneSetup(112, 1, 110))!.Value.Cycle.ShouldBe(0.6f, 0.0001f);
+    }
+
     private static ScenePropTrack Moving()
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props/crate.mdl");
 
-        track.Add(90, new ScenePose { X = 1f }, appliedAt: 90, animationAppliedAt: 90, simulationTime: 90, animationTime: null);
-        track.Add(100, new ScenePose { X = 100f }, appliedAt: 100, animationAppliedAt: 100, simulationTime: 100, animationTime: null);
-        track.Add(110, new ScenePose { X = 200f }, appliedAt: 110, animationAppliedAt: 110, simulationTime: 110, animationTime: null);
+        track.Add(90, new ScenePose { X = 1f }, appliedAt: 90, animationAppliedAt: 90, simulationTime: 90, animationTime: null, curtime: 90);
+        track.Add(100, new ScenePose { X = 100f }, appliedAt: 100, animationAppliedAt: 100, simulationTime: 100, animationTime: null, curtime: 100);
+        track.Add(110, new ScenePose { X = 200f }, appliedAt: 110, animationAppliedAt: 110, simulationTime: 110, animationTime: null, curtime: 110);
 
         return track;
     }

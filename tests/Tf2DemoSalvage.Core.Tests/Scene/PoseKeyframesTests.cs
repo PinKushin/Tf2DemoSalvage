@@ -153,7 +153,8 @@ public sealed class PoseKeyframesTests
         // The ints, by arithmetic: three applied-at lists of 3 (one per kept keyframe) = 9, and three histories of five
         // int lists, each keeping 2 + HistoryTail (8) = 10 entries = 150; 159 in 18 arrays, plus one empty array (an
         // int list holding nothing, not traced to its field). Untrimmed, each would be its 1,024-slot capacity. Plus the
-        // no-interpolation flag's tick list (B880 review 5): one change ever, so a list's first capacity of 4 — 20 and 163.
-        created[typeof(int[])].ShouldBe((20L, 163L));
+        // no-interpolation flag's tick list (B880 review 5): one change ever, so a list's first capacity of 4 — 20 and 163. Plus the packet curtimes (B880 review 12b item 5): one
+        // difference ever, its tick list and its value list at capacity 4 — 22 and 171.
+        created[typeof(int[])].ShouldBe((22L, 171L));
     }
 }

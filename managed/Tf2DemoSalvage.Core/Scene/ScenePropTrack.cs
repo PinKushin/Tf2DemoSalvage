@@ -1271,17 +1271,35 @@ public sealed class ScenePropTrack
     /// <summary>The engine's <c>curtime</c> at a whole demo tick, on the stamp axis: the client clock's, between packets.</summary>
     private int Curtime(int tick) => tick - Clock.LagAt(tick);
 
-    /// <summary>The latest update's arrival and its packet's <c>curtime</c>, which a reset in that update seeds with.</summary>
-    private (int Arrival, int Curtime)? _packetCurtime;
+    /// <summary>
+    /// Each update's packet <c>curtime</c> less its arrival, held by arrival (B880 review 12b, item 5): what a reset at that
+    /// update seeds with, read whenever it is asked — an unseen cycle reset is read frames after its update.
+    /// </summary>
+    /// <remarks>
+    /// Held, so only a change of the difference costs an entry: it moves where the packet's server tick and the demo tick
+    /// drift apart, not with every packet.
+    /// </remarks>
+    private readonly HeldValues<int> _packetCurtimes = new();
 
     /// <summary>The creating packet's <c>curtime</c> on the stamp axis: the creation <c>Reset()</c>'s (B880 review 11, item 9).</summary>
     private int? _bornCurtime;
 
     /// <summary>Birth on the stamp axis: carried from the creating packet, not the clock's lag read later at its demo tick.</summary>
-    private int Born => _bornCurtime ?? Curtime(_keyframes.FirstTick);
+    /// <remarks>The first keyframe's <c>Add</c> sets it, and nothing reads birth before a keyframe exists.</remarks>
+    private int Born => _bornCurtime.GetValueOrDefault();
 
-    /// <summary><c>curtime</c> for a reset at an update's arrival: its packet's, else the client clock's (B880 review 11).</summary>
-    private int SeedAt(int at) => _packetCurtime is { } packet && packet.Arrival == at ? packet.Curtime : Curtime(at);
+    /// <summary><c>curtime</c> for a reset at an update's arrival: its packet's, carried (B880 review 11, review 12b item 5).</summary>
+    private int SeedAt(int at) => PacketCurtime(at);
+
+    /// <summary>
+    /// The packet <c>curtime</c> of the update that arrived at a tick: <c>CClientState::ProcessTick</c> (engine.dll x64 PE stamp
+    /// <c>0x6AC41507</c>, <c>0x1801fb8c0</c>) sets it from the packet's <c>net_Tick</c>, not the client clock.
+    /// </summary>
+    /// <remarks>
+    /// With no update yet — a hand-built track reset before anything was added — there is no packet, and the client clock
+    /// at the tick is the only <c>curtime</c> there is.
+    /// </remarks>
+    private int PacketCurtime(int at) => _packetCurtimes.TryAt(at, out int behind) ? at + behind : Curtime(at);
 
     /// <summary>TF2's tick interval, and the fallback when a demo states none.</summary>
     /// <remarks>
@@ -2332,31 +2350,23 @@ public sealed class ScenePropTrack
     /// pose parameters (<c>c_baseentity.cpp:2806</c>). A server sets them at different moments, so
     /// an entity can move without re-stamping its animation and animate without moving.
     ///
-    /// The stamps stand for the times here, which is right for a caller whose stamp moves exactly when its time does.
+    /// The stamps stand for the times here, which is right for a caller whose stamp moves exactly when its time does. **For a
+    /// hand-built track**: with no packet, its <c>curtime</c> is the client clock's at the tick; production passes the
+    /// packet's (B880 review 12b, item 5).
     /// </remarks>
     public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt) =>
-        Add(tick, pose, appliedAt, animationAppliedAt, appliedAt, animationAppliedAt);
+        Add(tick, pose, appliedAt, animationAppliedAt, appliedAt, animationAppliedAt, Curtime(tick));
 
-    /// <summary>Records a pose with each clock's stamp AND the time the engine's changed-test compares.</summary>
-    /// <param name="tick">When the demo stated it — the packet's own tick.</param>
-    /// <param name="pose">The pose.</param>
-    /// <param name="appliedAt">Where the simulation time sits on the demo's axis: a latch's history stamp.</param>
-    /// <param name="animationAppliedAt">Where the animation time sits on the same axis.</param>
-    /// <param name="simulationTime">The simulation time itself, or null for the zeroed 0 of a new object.</param>
-    /// <param name="animationTime">The animation time itself, or null for the zeroed 0.</param>
+    /// <summary>
+    /// Records a pose with each clock's stamp, the time the engine's changed-test compares, and the packet's <c>curtime</c>
+    /// on the stamp axis: what a reset during this update seeds with (B880 review 11, item 9).
+    /// </summary>
     /// <remarks>
     /// **The changed-test reads the time, the history the stamp** (B880 review 9, Fable L2, Sonnet M1):
     /// <c>simTimeChanged = m_flSimulationTime != m_flOldSimulationTime</c> and
     /// <c>animTimeChanged = m_flAnimTime != m_flOldAnimTime</c> (<c>c_baseentity.cpp:2570-2573</c>) compare the decoded
     /// values; a stamp derived from them can coincide for two different times, or differ for one.
     /// </remarks>
-    public void Add(int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime) =>
-        Add(tick, pose, appliedAt, animationAppliedAt, simulationTime, animationTime, Curtime(tick));
-
-    /// <summary>
-    /// <see cref="Add(int, ScenePose, int, int, int?, int?)"/> with the packet's <c>curtime</c> on the stamp axis: what a
-    /// reset during this update seeds with (B880 review 11, item 9).
-    /// </summary>
     /// <param name="tick">When the demo stated it — the packet's own tick.</param>
     /// <param name="pose">The pose.</param>
     /// <param name="appliedAt">Where the simulation time sits on the demo's axis: a latch's history stamp.</param>
@@ -2372,7 +2382,7 @@ public sealed class ScenePropTrack
     public void Add(
         int tick, ScenePose pose, int appliedAt, int animationAppliedAt, int? simulationTime, int? animationTime, int curtime)
     {
-        _packetCurtime = (Math.Max(tick, _updateArrival), curtime);
+        _packetCurtimes.Set(Math.Max(tick, _updateArrival), curtime - Math.Max(tick, _updateArrival));
 
         // **Every update, before any of it is collapsed** (B878): the parity test runs in each update's `PostDataUpdate`
         // (`c_baseanimating.cpp:4738`), a restatement included.
@@ -2618,6 +2628,7 @@ public sealed class ScenePropTrack
         _collisions.DropBefore(cut);
         _facts.DropBefore(cut);
         _noInterpolationFrames.DropBefore(cut);
+        _packetCurtimes.DropBefore(cut);
     }
 
     /// <summary>History entries kept from before a trim's cut: the spline's older samples and a flushed run's.</summary>
@@ -3877,7 +3888,9 @@ public sealed class ScenePropTrack
         _anchorValues[0] = stated.Cycle;
         _anchorValues[CycleSequence] = stated.Sequence;
 
-        return _animation.AnchorAt(at, _anchorValues, Curtime(at));
+        // Seeded as `Reset()` did, with that update's packet `curtime`, not the client clock's at its demo tick (B880 review
+        // 12b, item 5): the client can run behind the packets it reads.
+        return _animation.AnchorAt(at, _anchorValues, PacketCurtime(at));
     }
 
     /// <summary>
