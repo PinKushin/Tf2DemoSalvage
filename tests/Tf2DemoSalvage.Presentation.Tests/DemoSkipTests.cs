@@ -1,0 +1,97 @@
+using System.Linq;
+
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>
+/// **The skip's three readers agree off a packet-every-tick recording** (B873 review 12, item 15; Sonnet, Fable): the frames a
+/// skip draws (<see cref="DemoSkip.Frames"/>), the loop an event is heard in (<see cref="LocalVisionHistory.HeardInSkip"/>,
+/// the grid from the file's start) and the playback's replay of a jump (`VisionRenders`, 99-command loops) all count
+/// COMMANDS, never ticks (`CDemoPlayer::ReadPacket`, engine.dll `0x1800741e0`, returns null at its 100th call while
+/// skipping). Every earlier fixture read one packet a tick, where a command count and a tick count coincide.
+/// </summary>
+[TestFixture]
+public sealed class DemoSkipTests
+{
+    private const int Local = 1;
+
+    private const int Commands = 400;
+
+    /// <summary>The command whose packet turns the holiday on, inside the second loop (100-198).</summary>
+    private const int HolidayOn = 150;
+
+    /// <summary>The command whose packet turns it off, inside the third loop (199-297).</summary>
+    private const int HolidayOff = 260;
+
+    /// <summary>
+    /// 400 commands, the holiday on at the 150th and off at the 260th. Each loop of a skip from the file's start ends at the
+    /// tick of its 99th command; a frame drawn there is that loop's render, and an event read in the loop after hears it.
+    /// So the frames are the ticks of commands 99, 198, 297 and 396; events in loops one to five hear 0 (the first open's
+    /// plaque), 0, Halloween (the render after the loop that read 150), 0 (after the one that read 260), 0; and the replay
+    /// of a jump renders the same four loops with the same flags. Sparse: SourceTV density, a packet every fourth tick.
+    /// Dense: two commands a tick, so the boundary between the 99th and 100th splits tick 50 and the loop before ends AT it.
+    /// </summary>
+    /// <param name="ticksApart">Ticks between one tick's commands and the next's.</param>
+    /// <param name="perTick">Commands at each tick.</param>
+    [TestCase(4, 1)]
+    [TestCase(1, 2)]
+    public void Frames_OffAPacketEveryTick_AgreeWithHeardInSkipAndTheReplay(int ticksApart, int perTick)
+    {
+        LocalVisionHistory history = Recording(ticksApart, perTick);
+        int[] loopEnds = [99, 198, 297, 396];
+        int[] ends = [.. loopEnds.Select(read => (int)history.TickOfRead(read))];
+        ConVarPlayback replay = new();
+        history.FrameAt(double.NegativeInfinity, history.TickOfRead(Commands), false, replay);
+        ConVarPlayback heard = new();
+
+        int[] heardPerLoop =
+        [
+            .. Enumerable.Range(0, 5).Select(loop =>
+            {
+                int[] flags = [.. Enumerable.Range(1 + (loop * 99), loop < 4 ? 99 : Commands - 396).Select(read => history.HeardInSkip(read, null, null, heard)!.Value.Vision).Distinct()];
+
+                return flags.Length == 1 ? flags[0] : -1;
+            }),
+        ];
+
+        history.ShouldSatisfyAllConditions(
+            () => DemoSkip.Frames(history, null, (int)history.TickOfRead(Commands) + 1).ShouldBe(ends),
+            () => loopEnds.Select(read => history.SkipReadBefore(history.TickOfRead(read + 1))).ShouldBe(ends.Select(end => (double)end)),
+            () => heardPerLoop.ShouldBe([0, 0, VisionModels.HalloweenFlag, 0, 0]),
+            () => loopEnds.Select(read => replay.Renders.RenderedAt(read)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, 0, 0]));
+    }
+
+    private static LocalVisionHistory Recording(int ticksApart, int perTick)
+    {
+        // No install: the holiday is a packet effect, and nothing here asks a model or an item.
+        LocalVisionHistory history = new() { Facts = new StudioModelFacts(_ => null) };
+        history.Record(new VisionInput(VisionInputKind.LocalSlot, Local));
+
+        for (int read = 1; read <= Commands; read++)
+        {
+            history.NoteRead(1 + ((read - 1) / perTick * ticksApart));
+
+            if (read == 1)
+            {
+                history.Record(LocalPlayer());
+            }
+            else if (read is HolidayOn or HolidayOff)
+            {
+                history.Record(new VisionInput(VisionInputKind.Holiday, On: read == HolidayOn));
+            }
+        }
+
+        return history;
+    }
+
+    private static VisionInput LocalPlayer() =>
+        new(
+            VisionInputKind.Entity,
+            Local,
+            new VisionEntity(
+                Local, 1, Player: true, 0, TfWeapon: false, Disguise: false, ProvidesOnActive: false, null, null, null,
+                new AttributeSource(null, null, []), null, OnTarget: false, [], 2, FreezeCam: false, null));
+}
