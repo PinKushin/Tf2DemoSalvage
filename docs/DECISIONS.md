@@ -9031,9 +9031,12 @@ than deleting the rule with the old code.
 **Addition (2026-11-27), an instrument on production code.** B873 review 9 asked whether counters and logs on code production
 runs are dead under this rule. The owner, verbatim: *"'The record's reading is that a test or probe isn't a reader, because
 testing code nothing runs proves nothing about the product.' that is correct, the GLM gemini one is correct, that sounds like it
-is testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a counter
-or log on code production runs is not dead under D180 while it serves an open question; once its measurement is recorded and
-nothing open needs it, it is deleted with its probe use and tests. Applied the same day: `VisionCallCounts` (`TfWeaponModels.Calls`,
+is testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a counter,
+a log, or a test seam on code production runs is not dead under D180 while its reason stands — an open question for an
+instrument; for a seam, a test that cannot observe the behaviour any other way (B873 review 10: `FramePresenter.HudEventsHeard`,
+kept while the CI install has no HUD scheme, so `VguiHud.Think` returns before any listener hears an event). Once the reason is
+gone — the measurement recorded and nothing open needs it, or the behaviour observable without the seam — it is deleted with
+its probe use and tests. Applied the same day: `VisionCallCounts` (`TfWeaponModels.Calls`,
 `DemoTimeline.VisionCalls`; B873 review 8 item 1d's measurement is in RISKS) and `ValidatedProps.Made`/`Reused`/`Held` with the
 `validated-props` probe (item 9's reuse measurement is in RISKS).
 

@@ -47350,15 +47350,8 @@ items that ARE on the wire, and one the viewer can answer:
   one did, whose providers are exact and whose state is the first packet's. **What stays here**: that second case's state
   side, and which packets share a frame at all, which is the watcher's frame timing; and a TF weapon updated in a later
   packet of such a frame still carries that packet's own receiving flags, not the frame's single computation.
-- **A jump's first frame reads every record from the first** (B873 review 9, item 5, Fable; *read*): `LocalVisionHistory.At`
-  with a negative-infinity read tick takes `first` = 0, so whenever any earlier record registered it answers the FIRST
-  record's receiving flags. Right for a skip's first batch from the demo's start (a rewind reloads); wrong for a frame drawn
-  mid-demo — a rewind's first pre-roll show (`FramePresenter.Seek.cs`, `ShowOnly(rebuilding.Next - 1)`), one frame — since
-  the engine's read loop ends at the 100th `ReadPacket` (B876 5d), so that frame read at most 99 packets. **Not bounded on
-  B873's branch, and why**: the history keeps the TICKS of the records that changed, not packets, so it cannot say where
-  99 packets back falls; and the rewind's pre-roll is the viewer's own rebuild over frames (D257), whose frames are not on
-  the engine's 99-packet grid at all. Bounding it needs B876's batch grid — the packet ordinal of each record and the
-  skip's batch boundaries. `VisionFrameTests.At_ThePacketsTwoRecords_*`'s `(−∞, 12)` case pins today's answer.
+- **A jump's first frame** (filed here by B873 review 9, item 5): withdrawn, B873's under D261 and fixed in B873 review 10,
+  item 3 (the engine's skip grid is built in `LocalVisionHistory`).
 - **`ThirdPersonSwitch` is driven by the recorder's taunt AND the watcher's `tf_taunt_first_person`** in a point-of-view
   demo (review 8, item 10; reworded in review 9, GLM, *read*): `TurnOnTauntCam` calls it only in the `else` of
   `if ( tf_taunt_first_person.GetBool() )` (`c_tf_player.cpp:5565-5576`), so a watcher who keeps first person through
@@ -48499,7 +48492,11 @@ marked.** Fable, Gemini, Sonnet, GLM and the lead.
    deleted or recreated local player starts cold. The receiving frame reads the cached value, the frames after hook again
    (`TfWeaponModels.OptInCacheClears` joins the provider count as a reason to recompute). Test: an opt-in definition
    change on an already-provided item with and without a parity bump (0 then Pyro; 0 then 0). **Not modelled**: the
-   global cache version (`GetGlobalCacheVersion`, `:348-353`), and the killer's own cache under the freeze cam.
+   global cache version (`GetGlobalCacheVersion`, `:348-353`), and the killer's own cache under the freeze cam. *(Corrected
+   in review 10: the global version needs no model — `m_iGlobalAttributeCacheVersion` is a `CNetworkVar` with no SendProp
+   or RecvProp (`tf_gamerules.h:1154`, no table names it), bumped only by `FlushAllAttributeCaches` (`:1362-1365`) from a
+   `GAME_DLL` block (`tf_gamerules.cpp:8413`) and a game coordinator job (`:20412`), so it cannot move in playback. The
+   killer's cache is modelled in review 10, item 4.)*
 7. **Skip frames: the citation confirmed and the order is exact.** `_Host_RunFrame_Render` has no skip test (findings/31,
    disassembly 2026-10-05), and FRAME_RENDER_START comes from `SCR_UpdateScreen` (RISKS above, `0x1800e8b40`, disassembly
    2026-09-30). *Measured* today in the current `engine.dll`: `0x1800e8b40` is called by `FUN_1800e7380` and
@@ -48519,6 +48516,49 @@ marked.** Fable, Gemini, Sonnet, GLM and the lead.
     second's tests in the tree (GLM right). **The cost table** compares against `e1f645d07`, which already computed once a
     packet: it shows what review 8 ADDED (+0.25%, +0.14%), not item 1b's saving over recomputing (Sonnet). B882's
     `ThirdPersonSwitch` reworded; `TimelineFingerprint.MaxDepth` private; the two HUD probes share `HudProbe.FlagsBefore`.
+
+**Review 10 (2026-11-27, `fix/b873-r10` from `956980d67`; `fix/b873-r9` was checked out in another worktree), *read* unless
+marked.** Fable, Gemini, Sonnet, GLM and the lead.
+
+1. **One host frame, one read tick, one held move** (Fable 1, 3; `c95924ba0`). `FrameSequence.Run` opens and closes a host
+   frame (`IFrameSteps.HostFrame` → `MomentPresenter.HostFrame`): every show inside it — a skip's batches, the landing, a
+   `ReprojectScene` after the camera moved — keeps the first show's read tick, and only the first computation moves
+   `VisionHeld` (`_Host_RunFrame` renders once after all its read loops; `cdll_client_int.cpp:2194` is the only
+   `ProcessOnDataChangedEvents`). A paused seek's landing reprojected in its own frame keeps the landing's pair; a frame of
+   two batches draws `At(t2, t0)`. `Land` resets the skip flag in a `finally`; `MomentPresenter.Skipping` is renamed
+   `ShowsSkipFrames` (Sonnet). Shows outside a host frame (tests, a scrub on the window thread) keep the by-tick rule.
+2. **The reset window and the jump read on the engine's grid** (item 3, D261; `c70f5dd62`). `LocalVisionHistory.NoteRead`
+   counts every `Packet` and `Signon` command from the file's first and keeps the tick of every 99th (`ReadPacket` NULL at
+   its 100th call, engine.dll `0x180072ee0`; a backwards goto reloads, `0x180074e10`): B876 session 5d's grid, built here,
+   B876 deletes its duplicate when it merges. A jump reads on from the loop before its tick's; each replayed HUD event takes
+   the render before its own loop (`HeardInSkip`), 0 in the first. B882's allowance withdrawn. *Interpolated, one part*:
+   one read loop per host frame, as `DemoSkip.Frames` takes it — `_Host_RunFrame` runs one per tick the watcher's frame
+   built up.
+3. **Every player keeps his own opt-in cache** (items 4, 6; `589c8f4d1`). *Read*: the freeze cam reads the killer in the
+   local player's `PostDataUpdate` (`c_baseplayer.cpp:885-905`), and every clear runs in an `OnDataChanged`
+   (`c_tf_player.cpp:4471` for a player's own `DT_AttributeManager` parity, `econ_entity.cpp:1032` for an item's), after
+   all of the frame's `PostDataUpdate`s — so a same-packet clear on the killer lands after the read. `ClearCache` reaches the
+   item's receivers as `ReapplyProvision` left them (every player whose list holds it) and stops there: a player's own
+   receivers are none this build reads, `m_hOuter`'s manager is the item's own (`m_bPreventLoopback`). `RemoveProvider`'s
+   early return (`:239-240`) clears nothing, so the old providee it returned for is no longer cleared — Fable's double clear
+   is not the engine's. GLM 1 has no subject: a TF player's container is `DT_AttributeManager` (`c_tf_player.cpp:3809`).
+   Tested, each sabotaged: the player's own parity, `Released`, `ReleasedAll`, the killer's cache (four hand-computed cases).
+4. **`Registers`** (item 8): a provider change or a local-player cache clear, both the engine's multi-packet rule (the
+   frame computes before any `OnDataChanged`); documented on `Records`; the fingerprint changes for timelines with a clear.
+5. **One resolve route** (item 9; `90d3065c3`): `HudEventFeed.ResolveFrame` is production's choice and both HUD probes call
+   it; `HudProbe.FlagsBefore` deleted.
+6. **Records** (item 10): review 9 item 6's "global cache version not modelled" corrected above; D180's addition and the
+   memory `unread-by-production-is-dead` (both copies) cover a test seam such as `HudEventsHeard`.
+7. **NOT done this round, open on this branch (D261)**: **item 5** — the record of several packets at one tick still keeps
+   P1's state when P1 registered; exact needs the builder to run every same-tick packet's `PostDataUpdate` before the first's
+   `OnDataChanged` (defer `DataChanged` until the next command is a packet at a later tick), then compute once; the B882
+   note for it stays until then. **Item 7** — the local cache still refills at packet N's after record; the engine refills
+   at the next computation (`cdll_util.cpp:101-102`), so a frame that reads N+1 right after the frame that read N hooks N+1's
+   state. Exact needs a third value per record (the receiving computation with the cache cold) and the frame to say whether
+   the frame before it read a registering record; neither built. Context ran out before either.
+
+*Measured* (2026-11-28, at `90d3065c3`): Core 3703 (3689 + 14), Scene 5477 (+1), Presentation 2365 (+2), Content 2155,
+Rendering 1813, gcor Corpus 250; solution build 0 warnings.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
