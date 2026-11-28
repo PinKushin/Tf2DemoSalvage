@@ -47712,6 +47712,11 @@ interpolate. Each needs its own history (and `ResetLatched`, B871, then resets i
 with `CheckForLayerChanges`' guard for the layers (`c_baseanimatingoverlay.cpp`). Fix shape: conformance tests of a
 sweeping controller and a layer weight blending between two updates, then the histories. *Not fixed*.
 
+**The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
+command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
+merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
+`SkipBatchPackets` (100 frames back, B860, *interpolated*) is a third count of the same loop, not yet moved onto it.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
@@ -48529,7 +48534,8 @@ marked.** Fable, Gemini, Sonnet, GLM and the lead.
    `ShowsSkipFrames` (Sonnet). Shows outside a host frame (tests, a scrub on the window thread) keep the by-tick rule.
 2. **The reset window and the jump read on the engine's grid** (item 3, D261; `c70f5dd62`). `LocalVisionHistory.NoteRead`
    counts every `Packet` and `Signon` command from the file's first and keeps the tick of every 99th (`ReadPacket` NULL at
-   its 100th call, engine.dll `0x180072ee0`; a backwards goto reloads, `0x180074e10`): B876 session 5d's grid, built here,
+   its 100th call, engine.dll `0x1800741e0` — *corrected in review 11*: `0x180072ee0` was written here and in `c70f5dd62`'s
+   body; a backwards goto reloads, `0x180074e10`): B876 session 5d's grid, built here,
    B876 deletes its duplicate when it merges. A jump reads on from the loop before its tick's; each replayed HUD event takes
    the render before its own loop (`HeardInSkip`), 0 in the first. B882's allowance withdrawn. *Interpolated, one part*:
    one read loop per host frame, as `DemoSkip.Frames` takes it — `_Host_RunFrame` runs one per tick the watcher's frame
@@ -48559,6 +48565,49 @@ marked.** Fable, Gemini, Sonnet, GLM and the lead.
 
 *Measured* (2026-11-28, at `90d3065c3`): Core 3703 (3689 + 14), Scene 5477 (+1), Presentation 2365 (+2), Content 2155,
 Rendering 1813, gcor Corpus 250; solution build 0 warnings.
+
+**Review 11 (2026-11-28, `fix/b873-r11` from `4706bf682`; `fix/b873-r10` was checked out in another worktree), *read*
+unless marked.** Fable, Gemini, Sonnet, GLM and the lead. Not ready; the items done:
+
+1. **A players-only show moves no read tick** (item 1, `db3cd1a48`): a seek's decal replay computes its frame start by the
+   same rule and stores nothing, so a skip batch, the landing, the next host frame and a playing jump behind read on from
+   the frame before, not the replay.
+2. **A frame first shown outside a host frame** (item 2, `db3cd1a48`): `PlaybackPresenter.OnScrubbed` raises
+   `MomentChanged` on the window thread, outside `FrameSequence.Run` (the playing advance raises it inside, from
+   `Simulate`) — *read*. A host frame's first computation now moves `VisionHeld` only when its (read, drawn) pair differs.
+3. **Item 7** (`a50dca19e`): `SkipHudFrame` resolves through `HudEventFeed.ResolveFrame`; a back skip through the walk
+   gives its first batch's reset window `HeardInSkip`.
+4. **Item 8** (`b329fa7ae`): a rewind's pre-roll and landing read on as skip frames (`ShowsSkipFrames` from
+   `BeginRebuild` to the landing's show, cleared by `DropRebuild`).
+5. **Item 12** (`e8bc035d4`): `IFrameSteps.HostFrame` abstract; `At_AJumpWithAGrid_ReadsOnFromTheLoopBefore` dropped
+   (it repeated `HeardInSkip_*`'s first element); `Resolve(Func)` null checks in order.
+6. **Items 5-6** (`255a9225a`): one grid keyed by command ordinal (B876 note above); a forward jump counts from its
+   position; `SceneGameEvent.Read` settles a boundary inside a tick (99th/100th at one tick, 250 at one tick, tested).
+   The seek suites' fixtures carry a packet every tick: with a handful of packets the engine reaches any target in one
+   loop, as the new grid does.
+7. **Item 10, half**: `hud-model-loads` shows each frame through a real `MomentPresenter` and carries its `VisionHeld`
+   (B243). *Measured* on `z1800.dem` (gcor; run 2026-11-28 under the lock): 14,386 frames, 1,744 HUD frames at stride
+   33, every one with a local player and none with a class (SourceTV), 796-model preload, 0 paths asked; its controls
+   pass (unlisted path missing, both lists agree). **The probe prints no vision flags**, so the brief's control (an event
+   that must resolve non-zero) was not taken, and `hud` was not run. Open.
+8. **Records (item 11)**: `ReadPacket` is `0x1800741e0` (`LocalVisionHistory`, `VisionFrameTests`, `DemoSkip`,
+   `TfWeaponModels`' remark, review 10 item 2 above; older entries that name `0x180072ee0` describe earlier builds and
+   were left). **`CNetChan::ProcessPlayback` is `0x1801d2870`** — *disassembly*: a 196-byte loop on the demo player's
+   vtable +0x98 (`ReadPacket`) until NULL, processing each packet; `0x1801d0f30` lies inside FUN_1801d0d90
+   (`0x1801d0d90`-`0x1801d1302`), not an entry. "One read loop per host frame" stays a named D259 exception: the watcher's
+   frame time is not in the file. `TfWeaponModels`' clear comment: a receiver that is itself an item has no TF case (the
+   providee is the item's `GetOwnerEntity()`, `econ_entity.cpp:285-308`). Memory `vision-flags-sit-between-the-phases`
+   (both copies) carries host frame, grid, per-player caches, killer read.
+9. **NOT done, open on this branch (D261)**: **item 3** (one frame reading N packets: every `PostDataUpdate`, one
+   `UpdateLocalPlayerVisionFlags`, then the clears — *read*: `ProcessOnDataChangedEvents` runs once per render at
+   `cdll_client_int.cpp:2194`, after `:2151`, so the clears are per FRAME; the record build still keeps the first
+   registering packet's receiving record); **item 4** (the `m_CachedResults` refill frame carried playback-side until the
+   next clear); **item 9** (whether a render runs with no local player during a reload: `0x1800e8b40`, the address
+   findings/31 gives for `SCR_UpdateScreen`, decompiles as FUN_1800e89c0 in this build, so the chain needs re-walking);
+   item 10's flag count with its control. Context ran out before them.
+
+*Measured* (2026-11-28, at `255a9225a` plus this record's comment edit): Core 3705 (3703 - 1 + 3), Scene 5477,
+Presentation 2375 (2365 + 10), Content 2155, Rendering 1813, gcor Corpus 250; solution build 0 warnings.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

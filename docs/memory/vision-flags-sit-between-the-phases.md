@@ -26,6 +26,22 @@ as the packet is read; `OnRenderStart` computes after): the HUD takes `MomentPre
 own; Held moves only on a NEW frame (read or drawn tick changed — a reprojection is the same frame); a skip batch's events
 read the render before their host frame (review 9). One frame pick: `LocalVisionHistory.FrameAt`.
 
+**One host frame, one read tick, one held move** (reviews 10-11): `FrameSequence.Run` opens a host frame
+(`IFrameSteps.HostFrame`, abstract); every show inside it keeps the first show's read tick and only its first computation
+moves `VisionHeld` — and only when its (read, drawn) pair differs from the last computed, since a paused step shown from
+the window thread (`OnScrubbed`, outside `Run`) and reprojected next frame is one frame. A players-only show (a seek's
+decal replay) moves NO read tick. A skip's frames and a rewind's pre-roll are never paused (`IsPlaybackPaused` false
+while skipping). **The skip grid is one list, keyed by command ordinal**: `LocalVisionHistory` keeps every
+`Packet`/`Signon` tick; `ReadPacket` (`0x1800741e0`, PE `0x6ac41507`) returns NULL at its 100th skipping call and any
+non-skipping call resets its counter, so loops are 99 commands from the file's start (signon counted) for a reload or a
+part-way open, and from the POSITION for a forward `demo_gototick` (no reload, `0x180074e10`). `DemoSkip.Frames` and
+`SkipWalk` read it; `SceneGameEvent.Read` puts an event in its own loop even when a boundary falls inside a tick;
+`HudEventFeed.ResetFrom` names a forward reset. `CNetChan::ProcessPlayback` is `0x1801d2870` (`0x1801d0f30` is mid
+FUN_1801d0d90 — wrong). Which loops share a host frame is the watcher's frame time: a named D259 exception, one loop a frame.
+**Every player keeps his own opt-in cache** (review 10): the freeze cam reads the KILLER's `GetVisionFilterFlags` in the
+local player's `PostDataUpdate` (`c_baseplayer.cpp:885-905`), before any `OnDataChanged` clear (`:2194` runs once per
+render, after `:2151`), so a same-packet clear on the killer lands after the read.
+
 **`ValidateModelIndex` runs at every draw** (`C_BaseAnimating::DrawModel`, `c_baseanimating.cpp:3194-3196`;
 `UpdateWearables`, `c_baseplayer.cpp:2906`): an override or a wearable's/ammo pack's translation follows the drawn
 frame's flags, an update or not. The build keeps the choices (`VisionModels`) and the flags per frame

@@ -187,7 +187,10 @@ internal sealed class TfWeaponModels
             // `AddProvider` and `RemoveProvider` keep the two lists together (`:224-249`). An old providee `RemoveProvider`
             // took the item from was cleared there; one it returned early for (`:239-240`) is not a receiver and is not
             // cleared (B873 review 10, item 6). Transitive no further: a player's own receivers are none this build reads,
-            // and `m_hOuter`'s manager is the item's own, which `m_bPreventLoopback` stops (`:258-275`).
+            // and `m_hOuter`'s manager is the item's own, which `m_bPreventLoopback` stops (`:258-275`). A receiver that is
+            // itself an item — whose own receivers the clear would reach next — has no TF case: the providee is the item's
+            // `GetOwnerEntity()` (`C_EconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`), a player for every TF item, so
+            // no item receives (review 11, item 11).
             foreach ((int receiver, List<int> providers) in _providers)
             {
                 if (providers.Contains(item.EntityIndex))
@@ -537,7 +540,8 @@ internal sealed class TfWeaponModels
     /// **A packet is a frame here** (review 4, item 9): the engine's `PostDataUpdate` runs per packet and `OnDataChanged`
     /// and this computation per frame (`iclientnetworkable.h:68-69`), and in demo playback one frame reads every packet whose
     /// tick the playback has reached — `CNetChan::ProcessPlayback` loops `CDemoPlayer::ReadPacket` until it answers NULL
-    /// (`engine.dll` x64 PE stamp `0x6ac41507`, `0x1801d0f30` and `0x180072ee0`, read 2026-11-27, disassembly), up to 100
+    /// (`engine.dll` x64 PE stamp `0x6ac41507`, `0x1801d2870` and `0x1800741e0`, read 2026-11-27, corrected 2026-11-28,
+    /// disassembly), up to 100
     /// while skipping. So it is one packet a frame exactly when the watcher's frame rate is at least the tick rate, the
     /// viewer's target; a slower frame, a timescale above 1 or a skip folds several into one — the watcher's frame timing,
     /// which the build cannot know (B882).
