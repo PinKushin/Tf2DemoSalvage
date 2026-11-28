@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -76,17 +77,20 @@ public sealed class ClientClock
     {
         int offset = (demoTick == int.MinValue ? 0 : demoTick) - serverTick;
         int maxDriftTicks = (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
+        int paused = PausedThrough(demoTick);
 
         FirstOffset ??= offset;
 
-        if (_offset is { } held && Math.Abs(offset - held) <= maxDriftTicks)
+        // The client's offset now: what the last slam left, plus every frame a pause held its tick since.
+        if (_offset is { } held && Math.Abs(offset - (held + paused)) <= maxDriftTicks)
         {
             return;
         }
 
-        _offset = offset;
+        // Stored without the pauses, which `LagAt` adds back by tick.
+        _offset = offset - paused;
 
-        int lag = offset - FirstOffset.Value;
+        int lag = offset - paused - FirstOffset.Value;
 
         // A second slam in one frame replaces the first: the frame draws only what the last left. A packet stamped below
         // the newest change (B881, or a signon tick written out of order) is read after it, so it counts from there.
@@ -109,12 +113,57 @@ public sealed class ClientClock
     /// <summary>The lag in ticks for the frame drawing a moment: the clock as the packets at or before its whole tick left it.</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>The lag, 0 before the first change.</returns>
+    /// <remarks>Each frame a server pause held the client tick adds one (<see cref="Pause"/>).</remarks>
     public int LagAt(double tick)
     {
-        int index = LastAtOrBefore((int)Math.Floor(tick));
+        int whole = (int)Math.Floor(tick);
+        int index = LastAtOrBefore(whole);
 
-        return index < 0 ? 0 : _lags[index];
+        return (index < 0 ? 0 : _lags[index]) + PausedThrough(whole);
     }
+
+    /// <summary>A <c>svc_SetPause</c> read: the client tick stops from the next frame, or runs again from the next.</summary>
+    /// <param name="demoTick">The demo tick it was read at; <see cref="int.MinValue"/> for a signon read before every packet.</param>
+    /// <param name="paused">The message's <c>m_bPaused</c>.</param>
+    /// <remarks>
+    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only
+    /// <c>if ( !cl.IsPaused() )</c> (<c>0x1800a47c0</c>, `m_bPaused` at +0x1bc, set by `SVC_SetPause`), and before it reads
+    /// the frame's packets; the demo player's tick runs on `host_tickcount`, which a pause does not stop. So a pause read at
+    /// <c>s</c> and an unpause at <c>e</c> hold the client tick on frames <c>s + 1</c> through <c>e</c>, one lag tick each,
+    /// while the frozen server's <c>net_Tick</c>s keep matching it: no slam.
+    /// </remarks>
+    internal void Pause(int demoTick, bool paused)
+    {
+        int at = demoTick == int.MinValue ? 0 : demoTick;
+        bool open = _pauseEnds.Count > 0 && _pauseEnds[^1] == int.MaxValue;
+
+        if (paused && !open)
+        {
+            _pauseStarts.Add(at);
+            _pauseEnds.Add(int.MaxValue);
+        }
+        else if (!paused && open)
+        {
+            _pauseEnds[^1] = Math.Max(at, _pauseStarts[^1]);
+        }
+    }
+
+    /// <summary>Paused frames from the first pause through a tick: how far the client tick fell behind the demo's.</summary>
+    // ponytail: walks every pause on each call; a running sum per pause if a demo with many pauses ever profiles.
+    private int PausedThrough(int tick)
+    {
+        int frames = 0;
+
+        for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] < tick; index++)
+        {
+            frames += Math.Min(tick, _pauseEnds[index]) - _pauseStarts[index];
+        }
+
+        return frames;
+    }
+
+    private readonly List<int> _pauseStarts = [];
+    private readonly List<int> _pauseEnds = [];
 
     /// <summary>The first demo tick after a moment at which the lag changes, or null if it never does again.</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>

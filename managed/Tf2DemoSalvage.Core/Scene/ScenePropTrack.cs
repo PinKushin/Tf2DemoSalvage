@@ -2915,19 +2915,15 @@ public sealed class ScenePropTrack
     private int? LastRiseAtOrBefore(double tick, InterpolationSchedule schedule)
     {
         int? rise = schedule.LastRiseAtOrBefore(tick);
-        // From the lag a signon read before every packet left (`ClientClock.Note`), which the walk below starts after.
-        int previous = Clock.LagAt(int.MinValue);
 
         for (int? change = Clock.NextChangeAfter(int.MinValue); change is { } at && at <= tick; change = Clock.NextChangeAfter(at))
         {
-            int lag = Clock.LagAt(at);
-
-            if (lag > previous && (rise is not { } so || at - 1 > so))
+            // Against the frame before, which carries the lag a signon left (`ClientClock.Note`) and any pause's frames
+            // since (`ClientClock.Pause`, B880 review 12b item 3).
+            if (Clock.LagAt(at) > Clock.LagAt(at - 1) && (rise is not { } so || at - 1 > so))
             {
                 rise = at - 1;
             }
-
-            previous = lag;
         }
 
         return rise;

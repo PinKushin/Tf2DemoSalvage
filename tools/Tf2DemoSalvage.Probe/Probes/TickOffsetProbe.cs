@@ -96,6 +96,13 @@ public sealed class TickOffsetProbe : IProbe
                             firstPacketServer ??= tick.Tick;
                         }
                     }
+                    else if (message is SetPauseMessage pause)
+                    {
+                        // Production's route (B880 review 12b item 3): the client tick holds while paused.
+                        table.NotePause(pause.Paused, command.Type, command.Tick);
+                        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"  svc_SetPause {pause.Paused} at demo {command.Tick} ({command.Type}), server {serverTick}, lag then {clock.LagAt(command.Tick)}"));
+                    }
                     else if (message is PacketEntitiesMessage { LengthBits: > 0 } && serverTick is { } server)
                     {
                         int offset = command.Tick - server;

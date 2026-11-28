@@ -57,6 +57,12 @@ public static class EntityWalk
                     continue;
                 }
 
+                if (message is SetPauseMessage pause)
+                {
+                    table.NotePause(pause.Paused, command.Type, command.Tick);
+                    continue;
+                }
+
                 if (message is not PacketEntitiesMessage snapshot || snapshot.LengthBits <= 0)
                 {
                     continue;

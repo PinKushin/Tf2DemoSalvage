@@ -18,6 +18,41 @@ public sealed class ClientClockTests
     /// 11 and slams (lag 14); −877 at 140 is 9 from −886 and moves nothing.
     /// </summary>
     [Test]
+    public void LagAt_AServerPauseOfThirtyTicks_HoldsTheClientTickAndNeverSlams()
+    {
+        // **A server pause stops the client tick, not the demo** (B880 review 12b, item 3). `CL_ReadPackets` (engine.dll
+        // `0x18008e4f0`) advances the client tick only `if ( !cl.IsPaused() )` (`0x1800a47c0`: `m_bPaused` at +0x1bc, which
+        // `svc_SetPause` sets), before the frame's packets are read; the demo player's tick runs on `host_tickcount`. A pause
+        // read at 110 and an unpause at 140, server frozen at 1010 between: frames 111 to 140 hold the client at 1010, so
+        // the lag grows by one a frame to 30 and every frozen net_Tick matches the client — no slam. Frame 141 runs again.
+        ClientClock clock = new();
+        clock.Note(100, 1000);
+
+        for (int demo = 101; demo <= 110; demo++)
+        {
+            clock.Note(demo, 900 + demo);
+        }
+
+        clock.Pause(110, paused: true);
+
+        for (int demo = 111; demo <= 140; demo++)
+        {
+            clock.Note(demo, 1010);
+        }
+
+        clock.Pause(140, paused: false);
+
+        for (int demo = 141; demo <= 150; demo++)
+        {
+            clock.Note(demo, 1011 + (demo - 141));
+        }
+
+        (clock.LagAt(110), clock.LagAt(111), clock.LagAt(125), clock.LagAt(140), clock.LagAt(150))
+            .ShouldBe((0, 1, 15, 30, 30));
+        clock.NextChangeAfter(int.MinValue).ShouldBeNull("the control: no net_Tick slammed the clock");
+    }
+
+    [Test]
     public void LagAt_OffsetSteps_MoveTheClockOnlyPastTheDriftLimit()
     {
         ClientClock clock = new();

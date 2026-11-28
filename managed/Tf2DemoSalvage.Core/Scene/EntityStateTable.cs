@@ -182,6 +182,12 @@ public sealed class EntityStateTable
         Clock.Note(ReadAt(type, demoTick), serverTick);
     }
 
+    /// <summary>A <c>svc_SetPause</c> read: the client tick holds while the server is paused (<see cref="ClientClock.Pause"/>).</summary>
+    /// <param name="paused">The message's <c>m_bPaused</c>.</param>
+    /// <param name="type">The command carrying it.</param>
+    /// <param name="demoTick">That command's block tick; a signon's is placed by <see cref="ReadAt"/>.</param>
+    public void NotePause(bool paused, DemoCommandType type, int demoTick) => Clock.Pause(ReadAt(type, demoTick), paused);
+
 
     /// <summary>
     /// A snapshot's entities as the engine applies them: on a full packet, a delete first for every entity it omits; on

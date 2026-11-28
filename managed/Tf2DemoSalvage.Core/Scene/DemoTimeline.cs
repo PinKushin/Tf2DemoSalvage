@@ -4546,6 +4546,11 @@ public sealed class DemoTimeline
                         entities.NoteNetTick(netTick.Tick, command.Type, command.Tick);
                         continue;
 
+                    // A server pause holds the client tick (`CL_ReadPackets`, B880 review 12b item 3).
+                    case SetPauseMessage pause:
+                        entities.NotePause(pause.Paused, command.Type, command.Tick);
+                        continue;
+
                     // **A player's gestures arrive here and nowhere else** (B282). TF2 excludes
                     // `overlay_vars` from the player's send table (`tf_player.cpp:774`), so the
                     // animation layers a reload or a flinch would occupy are not on the wire at
