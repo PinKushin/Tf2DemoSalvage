@@ -148,6 +148,13 @@ public sealed class LocalVisionHistory
     public bool Computed => _ticks.Count > 0;
 
     /// <summary>Every kept record, in tick order: for <see cref="TimelineFingerprint"/> (B873 review 7, S4).</summary>
+    /// <remarks>
+    /// `Registers` is whether the record's `OnDataChanged`s changed anything the next computation reads that its own did
+    /// not: a provider list, or the local player's cached opt-in hook (B873 review 10, item 8). Both are the engine's rule
+    /// for a frame reading several packets — it computes once before any of their `OnDataChanged`s (`cdll_client_int.cpp:2151`,
+    /// `:2194`), so it sees the providers AND the cache as they stood before the first. Counting a cache clear changed the
+    /// fingerprint of every timeline whose local player's cache was cleared, which re-keys any cached walk of it.
+    /// </remarks>
     public IReadOnlyList<(int Tick, LocalVisionFlags Receiving, LocalVisionFlags After, bool Registers)> Records =>
         [.. _ticks.Select((tick, at) => (tick, _values[at].Receiving, _values[at].After, _registered[at] > RegisteredBefore(at)))];
 
@@ -156,8 +163,9 @@ public sealed class LocalVisionHistory
     /// <param name="receiving">The frame that reads it: before its `OnDataChanged`s.</param>
     /// <param name="after">Every frame after: over the providers its `OnDataChanged`s registered.</param>
     /// <param name="registers">
-    /// Whether its `OnDataChanged`s changed any provider list (`AddProvider`, `RemoveProvider`): when false,
-    /// <paramref name="after"/> is <paramref name="receiving"/> by construction (B873 review 8, item 1b).
+    /// Whether its `OnDataChanged`s changed any provider list (`AddProvider`, `RemoveProvider`) or cleared the local player's
+    /// opt-in cache (review 9, item 6; review 10, item 8): when false, <paramref name="after"/> is
+    /// <paramref name="receiving"/> by construction (B873 review 8, item 1b).
     /// </param>
     internal void Note(int tick, LocalVisionFlags receiving, LocalVisionFlags after, bool registers = false)
     {

@@ -1949,10 +1949,15 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// receiving frame still draws 0 and the frames after Pyro; without one the cache is never cleared and neither does.
     /// </summary>
     /// <param name="bumps">Whether packet 2 bumps the item's parity.</param>
+    /// <param name="playerBumps">
+    /// Whether packet 2 bumps the RECORDER's own `DT_AttributeManager` parity instead: `C_TFPlayer::OnDataChanged` runs his
+    /// manager's `OnDataChanged` too (`c_tf_player.cpp:4471`), which clears his cache (B873 review 10, item 6).
+    /// </param>
     /// <param name="expected">The Pyro bit drawn by the frame reading packet 2, then by the frames after.</param>
-    [TestCase(true, new[] { 0, 1 })]
-    [TestCase(false, new[] { 0, 0 })]
-    public void Build_AnOptInAttributeChangedOnAProvidingItem_IsCachedUntilItsParityClears(bool bumps, int[] expected)
+    [TestCase(true, false, new[] { 0, 1 })]
+    [TestCase(false, false, new[] { 0, 0 })]
+    [TestCase(false, true, new[] { 0, 1 })]
+    public void Build_AnOptInAttributeChangedOnAProvidingItem_IsCachedUntilItsParityClears(bool bumps, bool playerBumps, int[] expected)
     {
         RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
         int recorder = SyntheticAnimatingProp.WatcherSlot;
@@ -1967,7 +1972,12 @@ public sealed class WeaponWorldModelBranchConformanceTests
                     OwnerClass = 7,
                     GameRules = true,
                     RecorderSlot = recorder - 1,
-                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2 },
+                        2 when playerBumps => new Dictionary<string, int> { ["m_iReapplyProvisionParity"] = 1 },
+                        _ => null,
+                    },
                     ExtraItems =
                     [
                         new ExtraItem(8, 7001, 0, frame => frame switch
@@ -1984,6 +1994,108 @@ public sealed class WeaponWorldModelBranchConformanceTests
         int[] drawn = [timeline.LocalVision.At(20d, 10d).Vision & VisionModels.PyroFlag, timeline.LocalVision.At(20d, 20d).Vision & VisionModels.PyroFlag];
 
         drawn.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A full packet recreates the recorder with a new attribute manager and an empty cache** (B873 review 10, item 6;
+    /// `IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`): item 8 provides Pyrovision from
+    /// packet 0 and the recorder's cache holds it; packet 2 is a full packet that omits the item, so nothing provides and the
+    /// receiving frame hooks 0. The control is the delta packet: the cache stands and both frames draw Pyro. Red with the
+    /// cache kept through <c>ReleasedAll</c>.
+    /// </summary>
+    /// <param name="full">Whether packet 2 is a full packet.</param>
+    /// <param name="expected">The Pyro bit drawn by the frame reading packet 2, then by the frames after.</param>
+    [TestCase(true, new[] { 0, 0 })]
+    [TestCase(false, new[] { 1, 1 })]
+    public void Build_AFullPacketOmittingTheProvidingItem_StartsTheRecordersCacheEmpty(bool full, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    FullPackets = full ? new HashSet<int> { 2 } : null,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                    ExtraItems = [new ExtraItem(8, VisionItem, 0, frame => frame == 0 ? new ExtraItemFrame(recorder, 1) : null)],
+                },
+                Frames(4)),
+            models: facts);
+
+        int[] drawn = [timeline.LocalVision.At(20d, 10d).Vision & VisionModels.PyroFlag, timeline.LocalVision.At(20d, 20d).Vision & VisionModels.PyroFlag];
+
+        drawn.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The freeze cam reads its killer through the KILLER's own attribute cache** (B873 review 10, item 4, Sonnet):
+    /// `m_nForceVisionFilterFlags = player->GetVisionFilterFlags()` runs in the local player's `PostDataUpdate`
+    /// (`c_baseplayer.cpp:885-905`), and `CALL_ATTRIB_HOOK_INT` answers from the killer's `m_CachedResults`
+    /// (`attribute_manager.cpp:358-385`), which only a `ClearCache` reaching HIS manager empties — and those run in
+    /// `OnDataChanged` (`c_tf_player.cpp:4471`, `econ_entity.cpp:1032`), after every `PostDataUpdate` of the frame
+    /// (`cdll_client_int.cpp:2194`). Item 8 gives the killer Pyrovision at packet 0; the freeze cam starts at packet 1 (his
+    /// cache fills: Pyro), ends at 2, and starts again at 3. At packet 2 the item's definition becomes a plain one.
+    /// Hand-computed forced flags at packet 3:
+    /// none — no parity bump, his cache stands: Pyro (a fresh hook answers 0);
+    /// bump at 3 — the clear runs after this packet's read: Pyro;
+    /// bump at 2 — the item's `ClearCache` reaches its receiver, the killer, before 3: a fresh hook, 0;
+    /// remade at 2 — a new killer object with a new manager (`Released`): a fresh hook over no providers, 0.
+    /// </summary>
+    /// <param name="change">What happens to the killer's cache.</param>
+    /// <param name="expected">The Pyro bit of the forced flags at packet 3.</param>
+    [TestCase("none", VisionModels.PyroFlag)]
+    [TestCase("bump at 3", VisionModels.PyroFlag)]
+    [TestCase("bump at 2", 0)]
+    [TestCase("remade at 2", 0)]
+    public void Build_ASecondFreezeCamOnOneKiller_ReadsHisCachedOptIn(string change, int expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
+        int owner = SyntheticAnimatingProp.OwnerSlot;
+        bool remade = change == "remade at 2";
+        int killerAt3 = remade ? ((SyntheticAnimatingProp.OwnerSerialNumber + 1) << 11) | owner : OwnerHandle;
+
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    OwnerRemadeAt = remade ? 2 : null,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_iTeamNum"] = 2, ["m_iObserverMode"] = ObserverModes.None },
+                        1 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.FreezeCam, ["m_hObserverTarget"] = OwnerHandle },
+                        2 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.None },
+                        3 => new Dictionary<string, int> { ["m_iObserverMode"] = ObserverModes.FreezeCam, ["m_hObserverTarget"] = killerAt3 },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, VisionItem, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(owner, 1),
+                            2 => new ExtraItemFrame(owner, change == "bump at 2" ? 2 : 1, Definition: Item),
+                            3 when change == "bump at 3" => new ExtraItemFrame(owner, 2, Definition: Item),
+                            _ => null,
+                        }),
+                    ],
+                },
+                Frames(5)),
+            models: facts);
+
+        (timeline.LocalVision.At(10d, 10d).Forced & VisionModels.PyroFlag, timeline.LocalVision.At(30d, 30d).Forced & VisionModels.PyroFlag)
+            .ShouldBe((VisionModels.PyroFlag, expected));
     }
 
     /// <summary>

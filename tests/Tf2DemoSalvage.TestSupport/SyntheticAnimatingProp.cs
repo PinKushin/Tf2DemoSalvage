@@ -256,9 +256,12 @@ internal static class SyntheticAnimatingProp
 
             if (weapon?.OwnerClass is { } playerClass)
             {
-                if (index == 0 || !isDelta)
+                if (index == 0 || !isDelta || index == weapon.OwnerRemadeAt)
                 {
-                    updated.Add(Owner(decoder, playerClass, weapon, index));
+                    updated.Add(Owner(decoder, playerClass, weapon, index) with
+                    {
+                        SerialNumber = index == weapon.OwnerRemadeAt ? OwnerSerial + 1 : OwnerSerial,
+                    });
                 }
                 else if (OwnerUpdate(decoder, weapon, index) is { } ownerUpdate)
                 {
@@ -759,6 +762,13 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_nActiveTauntSlot", 0, string.Empty, 0f, 0f, 8, 0),
                 // A plain signed `SendPropInt`: "no taunt item" is -1 on the wire (measured on z1800, B873 review 4).
                 new SendProperty(SendPropType.Int, "m_iTauntItemDefIndex", 0, string.Empty, 0f, 0f, 32, 0),
+
+                // The player's own `CAttributeManager`, keyed `DT_AttributeManager` (`c_tf_player.cpp:3809`; B873 review 10, item 6).
+                new SendProperty(SendPropType.DataTable, "m_AttributeManager", 1, "DT_AttributeManager", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_AttributeManager", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iReapplyProvisionParity", 1, string.Empty, 0f, 0f, 3, 0),
             ]),
             new SendTable("DT_TFGameRules", NeedsDecoder: true,
             [
@@ -940,6 +950,9 @@ internal sealed record TfWeaponSpec
 
     /// <summary>The frames sent in a full packet besides the first; null for none.</summary>
     public IReadOnlySet<int>? FullPackets { get; init; }
+
+    /// <summary>The frame the owner is remade at as a new object, its serial one more; null for never (B873 review 10).</summary>
+    public int? OwnerRemadeAt { get; init; }
 
     /// <summary>Each frame's `m_nSequence`, null where unsent; overrides <see cref="Sequence"/>.</summary>
     public IReadOnlyList<int?>? SequenceFrames { get; init; }

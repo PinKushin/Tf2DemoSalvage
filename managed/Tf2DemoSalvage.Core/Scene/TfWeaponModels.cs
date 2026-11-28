@@ -180,13 +180,21 @@ internal sealed class TfWeaponModels
         if (parity != held.Parity)
         {
             ParityReapplications++;
-            (int Slot, int Serial)? before = held.Providee;
             held = new ProvisionState(parity, ReapplyProvision(item, tfWeapon, held.Providee, context));
 
             // `ClearCache()` after `ReapplyProvision()` (`:157`), even when it returned early: the item's cache, then its
-            // receivers' (`:263-270`) — the local player's when the item provides to him (B873 review 9, item 6).
-            ClearOptInCache(before?.Slot ?? 0);
-            ClearOptInCache(held.Providee?.Slot ?? 0);
+            // receivers' (`:263-270`) as `ReapplyProvision` left them — every player whose `m_Providers` holds the item, since
+            // `AddProvider` and `RemoveProvider` keep the two lists together (`:224-249`). An old providee `RemoveProvider`
+            // took the item from was cleared there; one it returned early for (`:239-240`) is not a receiver and is not
+            // cleared (B873 review 10, item 6). Transitive no further: a player's own receivers are none this build reads,
+            // and `m_hOuter`'s manager is the item's own, which `m_bPreventLoopback` stops (`:258-275`).
+            foreach ((int receiver, List<int> providers) in _providers)
+            {
+                if (providers.Contains(item.EntityIndex))
+                {
+                    ClearOptInCache(receiver);
+                }
+            }
         }
 
         _provisionStates[item.EntityIndex] = held;
@@ -415,25 +423,45 @@ internal sealed class TfWeaponModels
 
     /// <summary>
     /// `CAttributeManager::ClearCache()` reaching a player's manager (`attribute_manager.cpp:254-287`): his cached
-    /// `vision_opt_in_flags` is gone, and the next `UpdateLocalPlayerVisionFlags` runs the hook again (B873 review 9, item 6).
-    /// Only the local player's is kept: the freeze cam reads its killer once, at its start.
+    /// `vision_opt_in_flags` is gone, and the next `GetVisionFilterFlags` on him runs the hook again (B873 review 9, item 6).
     /// </summary>
-    /// <param name="slot">The entity index of the player whose manager cleared; 0 for none.</param>
+    /// <param name="slot">The entity index of the player whose manager cleared.</param>
     private void ClearOptInCache(int slot)
     {
-        if (_optInCache is { } cached && cached.Slot == slot)
+        if (_optInCaches.Remove(slot) && slot == _localSlot)
         {
-            _optInCache = null;
             OptInCacheClears++;
         }
     }
 
-    /// <summary>The local player's cached hook result (`m_CachedResults`, `:358-385`): his entity index and the value.</summary>
-    private (int Slot, int Flags)? _optInCache;
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_INT( vision_opt_in_flags )` through a player's own manager cache (`m_CachedResults`, `:358-385`):
+    /// the cached value while it stands, else the hook, kept (B873 review 10, item 4).
+    /// </summary>
+    private int CachedOptIn(EntityState player, in WeaponContext context)
+    {
+        if (!_optInCaches.TryGetValue(player.EntityIndex, out int flags))
+        {
+            flags = OptInFlags(player, context);
+            _optInCaches[player.EntityIndex] = flags;
+        }
+
+        return flags;
+    }
+
+    /// <summary>
+    /// Every player's cached hook result, by entity index (B873 review 10, item 4): the local player's, read each frame, and
+    /// a killer's, read when the freeze cam starts (`c_baseplayer.cpp:900`) — each manager keeps its own `m_CachedResults`.
+    /// </summary>
+    private readonly Dictionary<int, int> _optInCaches = [];
+
+    /// <summary>The local player's entity index as the last computation found it; null with none.</summary>
+    private int? _localSlot;
 
     /// <summary>
     /// How many times the local player's cached `vision_opt_in_flags` was cleared: like <see cref="ProviderListChanges"/>, an
-    /// `OnDataChanged` effect the receiving frame's computation cannot see, so the frames after compute again.
+    /// `OnDataChanged` effect the receiving frame's computation cannot see, so the frames after compute again. Another
+    /// player's clear changes nothing the local player's computation reads.
     /// </summary>
     public int OptInCacheClears { get; private set; }
 
@@ -459,11 +487,8 @@ internal sealed class TfWeaponModels
         _oldActiveWeapons.Remove(entityIndex);
         _creationModels.Remove(entityIndex);
 
-        // A deleted local player's manager goes with its cache (review 9, item 6).
-        if (_optInCache?.Slot == entityIndex)
-        {
-            _optInCache = null;
-        }
+        // A deleted player's manager goes with its cache (review 9, item 6; review 10, item 4: any player's).
+        _optInCaches.Remove(entityIndex);
     }
 
     /// <summary>
@@ -486,8 +511,8 @@ internal sealed class TfWeaponModels
         _wasFreezeFraming = false;
         _forcedVision = 0;
 
-        // And his attribute manager with its cache (review 9, item 6).
-        _optInCache = null;
+        // And every player's attribute manager with its cache (review 9, item 6; review 10, item 4).
+        _optInCaches.Clear();
     }
 
     /// <summary>
@@ -525,10 +550,13 @@ internal sealed class TfWeaponModels
 
         if (freezeFraming && !_wasFreezeFraming)
         {
-            // `m_nForceVisionFilterFlags = player->GetVisionFilterFlags()` of the observer target, a player.
+            // `m_nForceVisionFilterFlags = player->GetVisionFilterFlags()` of the observer target, a player — through the
+            // killer's OWN manager cache, in the local player's `PostDataUpdate` (`c_baseplayer.cpp:900`): a clear this packet's
+            // `OnDataChanged`s make on him runs after (`cdll_client_int.cpp:2194`; `c_tf_player.cpp:4471`,
+            // `econ_entity.cpp:1032`), so this read finds what his cache held (B873 review 10, item 4).
             _forcedVision = context.Entities.Resolve(local!.ObserverTargetHandle()) is { } target
                 && context.Entities.TryGet(target, out EntityState? killer) && IsPlayer(killer)
-                    ? VisionFilterFlags(killer, context)
+                    ? VisionFilterFlags(context, CachedOptIn(killer, context))
                     : 0;
         }
         else if (!freezeFraming && _wasFreezeFraming)
@@ -542,12 +570,8 @@ internal sealed class TfWeaponModels
         // (`if ( bWeaponsCheck && m_nForceVisionFilterFlags != 0 )`, `c_tf_player.cpp:8048-8051`), else the same flags.
         // The local player's hook result comes from his manager's cache while it stands (`attribute_manager.cpp:358-385`), so
         // the frame that reads a parity change still sees the old value; its `OnDataChanged` clears it (review 9, item 6).
-        if (local is not null && _optInCache?.Slot != local.EntityIndex)
-        {
-            _optInCache = (local.EntityIndex, OptInFlags(local, context));
-        }
-
-        _vision = local is null ? 0 : VisionFilterFlags(context, _optInCache?.Flags ?? 0);
+        _localSlot = local?.EntityIndex;
+        _vision = local is null ? 0 : VisionFilterFlags(context, CachedOptIn(local, context));
         _weaponVision = local is not null && _forcedVision != 0 ? _forcedVision : _vision;
 
         // `if ( GetTeamNumber() == TEAM_SPECTATOR )` of the local player, where the watcher's `tf_spectate_pyrovision` joins
@@ -1061,8 +1085,8 @@ internal sealed class TfWeaponModels
     /// `C_TFPlayer::GetVisionFilterFlags( false )` of a player (`c_tf_player.cpp:8028-8105`), with the local player's
     /// forced flags left to the caller.
     /// </summary>
-    /// <param name="player">The player asked.</param>
     /// <param name="context">The recording.</param>
+    /// <param name="optIn">The opt-in hook's result for the player asked, through his own cache (<see cref="CachedOptIn"/>).</param>
     /// <remarks>
     /// <list type="bullet">
     /// <item>`vision_opt_in_flags` hooked on the player: its own list, then what provides to it (<see cref="Sources"/>).</item>
@@ -1084,10 +1108,6 @@ internal sealed class TfWeaponModels
     /// which `playdemo` is not.</item>
     /// </list>
     /// </remarks>
-    private static int VisionFilterFlags(EntityState player, in WeaponContext context) =>
-        VisionFilterFlags(context, OptInFlags(player, context));
-
-    /// <summary>`GetVisionFilterFlags` with the opt-in hook's result given.</summary>
     private static int VisionFilterFlags(in WeaponContext context, int optIn)
     {
         int flags = optIn;
