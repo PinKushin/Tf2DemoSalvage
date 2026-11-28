@@ -7914,7 +7914,10 @@ public sealed class DemoTimeline
                     weaponOwner,
                     firstPerson,
                     new WeaponContext(
-                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts, weaponModels));
+                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts, weaponModels))
+                {
+                    Read = weaponModels.Vision.Reads,
+                };
                 asksWeapon = true;
 
                 if (BuildsObjects(state))
@@ -8507,7 +8510,7 @@ public sealed class DemoTimeline
                     StringComparison.Ordinal))
             {
                 weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
-                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick) };
+                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick, weapon.Read) };
                 weapon.Track.Stamp(tick);
             }
         }

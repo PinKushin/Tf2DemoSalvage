@@ -1071,6 +1071,9 @@ internal struct WeaponCall(EntityState state, ScenePropTrack track, int? owner, 
     /// <summary>The recording.</summary>
     public WeaponContext Context { get; } = context;
 
+    /// <summary>The commands read through the packet that carried it (B873 review 13, item 1).</summary>
+    public int Read { get; init; }
+
     private WeaponModelQuestion? _question;
 
     /// <summary>The question, built the first time something asks it.</summary>

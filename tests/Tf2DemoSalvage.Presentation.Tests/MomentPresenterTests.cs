@@ -935,9 +935,13 @@ public sealed class MomentPresenterTests
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 
-        public VisionFrame? VisionFrameAt(double frameRead, double tick)
+        /// <summary>The command count each vision call carried (B873 review 13, item 1): a skip frame's loop end, else null.</summary>
+        public List<int?> VisionCommands { get; } = [];
+
+        public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null)
         {
             VisionReads.Add(frameRead);
+            VisionCommands.Add(reads);
 
             return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags
                 ? new VisionFrame(flags, flags, new ConVarPlayback())

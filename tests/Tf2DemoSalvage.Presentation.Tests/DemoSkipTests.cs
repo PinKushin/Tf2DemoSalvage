@@ -64,6 +64,33 @@ public sealed class DemoSkipTests
             () => loopEnds.Select(read => replay.Renders.RenderedAt(read)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, 0, 0]));
     }
 
+    /// <summary>
+    /// **A skip's frame renders at its loop's last COMMAND, not its tick** (B873 review 13, item 1, Sonnet, Fable): two
+    /// commands a tick, so the 99th and 100th share tick 50. Each batch's show carries the commands its loop read
+    /// (`SkipWalk.Read`) and reads on from the frame before; the renders end at 99, 198 and 297 commands with the holiday's
+    /// flags per loop. Keyed by tick, the first show read the 100th too and no render ended at 99. A weapon update in the
+    /// 99th and one in the 100th share a tick but not a render (`PlayedBy`, keyed by command).
+    /// </summary>
+    [Test]
+    public void FrameAt_SkipShowsAtLoopEndsSplittingATick_RenderAtTheirCommands()
+    {
+        LocalVisionHistory history = Recording(1, 2);
+        ConVarPlayback playback = new();
+        double read = double.NegativeInfinity;
+        int[] loopEnds = [99, 198, 297];
+
+        foreach (int end in loopEnds)
+        {
+            double tick = history.TickOfRead(end);
+            history.FrameAt(read, tick, false, playback, end);
+            read = tick;
+        }
+
+        playback.ShouldSatisfyAllConditions(
+            () => loopEnds.Select(end => playback.Renders.RenderedAt(end)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, 0]),
+            () => new[] { 99, 100 }.Select(read => playback.PlayedBy(read)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag], "an update in the 99th and one in the 100th, both at tick 50, were read by two renders"));
+    }
+
     private static LocalVisionHistory Recording(int ticksApart, int perTick)
     {
         // No install: the holiday is a packet effect, and nothing here asks a model or an item.

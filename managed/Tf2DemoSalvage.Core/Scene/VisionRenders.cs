@@ -25,8 +25,8 @@ internal sealed class VisionRenders
     /// <summary>The read tick of the open render; null when none is open.</summary>
     private double? _open;
 
-    /// <summary>Every render since the last reload: the commands it had read, the tick read before it, the tick it drew, its flags.</summary>
-    private readonly List<(int Reads, double Read, double Tick, LocalVisionFlags Flags)> _log = [];
+    /// <summary>Every render since the last reload: the commands it had read, the tick it drew, its flags.</summary>
+    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _log = [];
 
     /// <summary>
     /// What the last reload's loading plaque computed: its two `SCR_UpdateScreen` renders run before the reload, over the
@@ -38,10 +38,14 @@ internal sealed class VisionRenders
     /// <param name="history">The recording.</param>
     /// <param name="frameRead">The tick read before the frame's packets; negative infinity for a jump from the file's start.</param>
     /// <param name="tick">The tick it draws.</param>
+    /// <param name="reads">
+    /// For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1): a loop boundary can split
+    /// a tick, so the tick drawn does not say; null reads every command at or below <paramref name="tick"/>.
+    /// </param>
     /// <returns>The render's flags.</returns>
-    public LocalVisionFlags Frame(LocalVisionHistory history, double frameRead, double tick)
+    public LocalVisionFlags Frame(LocalVisionHistory history, double frameRead, double tick, int? reads = null)
     {
-        int target = history.ReadsThrough(tick);
+        int target = reads ?? history.ReadsThrough(tick);
         bool jump = double.IsNegativeInfinity(frameRead);
 
         // The read tick is carried unchanged through a host frame's shows, so it is compared bit for bit.
@@ -51,10 +55,22 @@ internal sealed class VisionRenders
             // The same host frame: its one render comes after every loop it reads.
             Advance(target);
 
-            return Render(frameRead, tick, replace: true, frameRead);
+            return Render(tick, replace: true, frameRead);
         }
 
-        int from = jump ? LocalVisionHistory.LoopStart(target, 0) : history.ReadsThrough(frameRead);
+        // A frame reads on from where the render before it stopped: that render's commands when it drew the read tick, since
+        // a skip's loop can stop inside a tick (B873 review 13, item 1); else every command through the read tick.
+        int from = history.ReadsThrough(frameRead);
+
+        if (jump)
+        {
+            from = LocalVisionHistory.LoopStart(target, 0);
+        }
+        else if (ReferenceEquals(history, _history) && _log.Count > 0
+            && BitConverter.DoubleToInt64Bits(_log[^1].Tick) == BitConverter.DoubleToInt64Bits(frameRead))
+        {
+            from = _read;
+        }
 
         if (_step is null || !ReferenceEquals(history, _history) || jump || from < _read)
         {
@@ -71,16 +87,19 @@ internal sealed class VisionRenders
             }
         }
 
-        double read = jump ? history.TickOfRead(from) : frameRead;
         Advance(target);
 
-        return Render(read, tick, replace: false, frameRead);
+        return Render(tick, replace: false, frameRead);
     }
 
-    /// <summary>The flags of the render that read an update at a tick.</summary>
-    /// <param name="updateTick">The update's tick.</param>
+    /// <summary>The flags of the render that read an update: the first whose commands reach its packet's.</summary>
+    /// <param name="updateRead">The commands read through the update's packet.</param>
     /// <returns>The flags; null when no render read it.</returns>
-    public LocalVisionFlags? PlayedBy(int updateTick)
+    /// <remarks>
+    /// Keyed by command (B873 review 13, item 1): a skip's loop can end inside a tick. The log's counts never fall between
+    /// reloads — <see cref="Advance"/> only reads forward — so the search holds whatever ticks the renders drew (item 8).
+    /// </remarks>
+    public LocalVisionFlags? PlayedBy(int updateRead)
     {
         int low = 0;
         int high = _log.Count;
@@ -89,7 +108,7 @@ internal sealed class VisionRenders
         {
             int middle = (low + high) / 2;
 
-            if (_log[middle].Tick < updateTick)
+            if (_log[middle].Reads < updateRead)
             {
                 low = middle + 1;
             }
@@ -99,7 +118,7 @@ internal sealed class VisionRenders
             }
         }
 
-        return low < _log.Count && _log[low].Read < updateTick ? _log[low].Flags : null;
+        return low < _log.Count ? _log[low].Flags : null;
     }
 
     /// <summary>The flags of the render after the loop that ended having read <paramref name="reads"/> commands; null when none did.</summary>
@@ -155,7 +174,7 @@ internal sealed class VisionRenders
     {
         double read = _history!.TickOfRead(_read);
         Advance(end);
-        Render(read, _history.TickOfRead(end), replace: false, read);
+        Render(_history.TickOfRead(end), replace: false, read);
         Close();
     }
 
@@ -168,21 +187,20 @@ internal sealed class VisionRenders
     }
 
     /// <summary>Opens a render: `UpdateLocalPlayerVisionFlags` over what the step has read.</summary>
-    /// <param name="read">The tick read before the render's packets, for <see cref="PlayedBy"/>.</param>
     /// <param name="tick">The tick it draws.</param>
     /// <param name="replace">Whether it replaces the open render of the same host frame.</param>
     /// <param name="frameRead">The frame's read tick, which a later show of the same host frame repeats.</param>
-    private LocalVisionFlags Render(double read, double tick, bool replace, double frameRead)
+    private LocalVisionFlags Render(double tick, bool replace, double frameRead)
     {
         LocalVisionFlags flags = _step!.Render();
 
         if (replace && _log.Count > 0)
         {
-            _log[^1] = (_read, _log[^1].Read, tick, flags);
+            _log[^1] = (_read, tick, flags);
         }
         else
         {
-            _log.Add((_read, read, tick, flags));
+            _log.Add((_read, tick, flags));
         }
 
         _open = frameRead;

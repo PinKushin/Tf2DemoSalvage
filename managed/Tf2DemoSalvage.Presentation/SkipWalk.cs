@@ -30,6 +30,9 @@ internal sealed class SkipWalk(DemoTimeline timeline, int? from, int first, int 
     /// <summary>The `Packet` and `Signon` commands read so far: the engine's skip counts calls, not ticks (B873 review 11, item 5).</summary>
     private int _read = from is { } position ? timeline.LocalVision.ReadsThrough(position) : 0;
 
+    /// <summary>The commands its read loops have read so far.</summary>
+    public int Read => _read;
+
     public DemoTimeline Timeline { get; } = timeline;
 
     /// <summary>Where this leg of the walk started, or null when it reads from the demo's start.</summary>

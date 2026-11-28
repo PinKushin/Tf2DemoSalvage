@@ -54,7 +54,7 @@ public sealed class VisionChoicesProbe : IProbe
         control.Add([(Model, new VisionModels(Other, null, null, null, null, null))]);
         control.Add([(Model, new VisionModels(null, null, Other, null, null, null))]);
         control.Add([(Model, new VisionModels(null, null, null, null, Model, Other))]);
-        control.Add([(Model, new VisionModels(null, null, null, null, Model, Other, new VisionUpdate(0)))]);
+        control.Add([(Model, new VisionModels(null, null, null, null, Model, Other, new VisionUpdate(0, 0)))]);
         control.Add([(Model, new VisionModels(null, null, null, null, null, null, null, 1, Other, Model))]);
         output.WriteLine($"POSITIVE CONTROL (each column must be 1): {control}");
 

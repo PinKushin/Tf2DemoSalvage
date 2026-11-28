@@ -128,7 +128,7 @@ public sealed class VisionFrameTests
         script.History.FrameAt(0d, 10d, false, playback);
         script.History.FrameAt(10d, 20d, true, playback);
         VisionFrame frame = script.History.FrameAt(20d, 30d, true, playback);
-        VisionUpdate? update = updatedAt is { } at ? new VisionUpdate(at) : null;
+        VisionUpdate? update = updatedAt is { } at ? new VisionUpdate(at, at) : null;
 
         frame.Resolve(PyroModel, new VisionModels(null, null, null, null, PlainModel, PyroModel, update), parachuteActive: false)
             .ShouldBe(expected);
@@ -149,7 +149,7 @@ public sealed class VisionFrameTests
         ConVarPlayback playback = new();
         script.History.FrameAt(9d, 10d, false, playback);
         VisionFrame frame = script.History.FrameAt(10d, 15d, false, playback);
-        VisionUpdate? update = weapon ? new VisionUpdate(10) : null;
+        VisionUpdate? update = weapon ? new VisionUpdate(10, 10) : null;
 
         frame.Resolve(PlainModel, new VisionModels(null, null, null, null, PlainModel, PyroModel, update), parachuteActive: false)
             .ShouldBe(expected);
@@ -169,7 +169,7 @@ public sealed class VisionFrameTests
     {
         VisionScript script = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Through(11, 12);
         ConVarPlayback playback = new();
-        VisionModels weapon = new(null, null, null, null, PlainModel, PyroModel, new VisionUpdate(11));
+        VisionModels weapon = new(null, null, null, null, PlainModel, PyroModel, new VisionUpdate(11, 11));
 
         string[] drawn =
         [
@@ -487,7 +487,7 @@ public sealed class VisionFrameTests
 
         script.Facts.VisionSources[^1].ShouldBe([.. expected.Select(item => (int?)(item == 5 ? Goggles : Plain))]);
         script.Facts.VisionSources[^1].Length.ShouldBe(3, "the control: every provider is listed");
-        (playback.PlayedBy(13) ?? default).Vision.ShouldBe(VisionModels.PyroFlag, "the control: the goggles provide throughout");
+        (playback.PlayedBy(history.Reads) ?? default).Vision.ShouldBe(VisionModels.PyroFlag, "the control: the goggles provide throughout");
     }
 
     /// <summary>

@@ -282,6 +282,7 @@ public sealed class LocalVisionHistory
     /// <param name="tick">The tick it draws.</param>
     /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as this frame reads it.</param>
     /// <param name="playback">The playback's renders and the cvar as each update was played; one call per drawn frame.</param>
+    /// <param name="reads">For a skip's frame, the commands its read loop ended having read; null for every one through the tick.</param>
     /// <returns>The frame's flags.</returns>
     /// <remarks>
     /// **One render per host frame** (`cdll_client_int.cpp:2151`, `:2194`): every show inside one host frame keeps the first
@@ -290,12 +291,12 @@ public sealed class LocalVisionHistory
     /// and opens one. A jump or a read tick behind the playback reloads: the engine replays from the file's start in read
     /// loops of 99 commands (`CDemoPlayer::ReadPacket`, `0x1800741e0`), each one render.
     /// </remarks>
-    public VisionFrame FrameAt(double frameRead, double tick, bool spectatePyrovision, ConVarPlayback playback)
+    public VisionFrame FrameAt(double frameRead, double tick, bool spectatePyrovision, ConVarPlayback playback, int? reads = null)
     {
         ArgumentNullException.ThrowIfNull(playback);
 
         playback.Observe(frameRead, spectatePyrovision);
-        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick).With(spectatePyrovision);
+        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, reads).With(spectatePyrovision);
 
         return new VisionFrame(vision, weaponVision, playback);
     }
@@ -390,9 +391,9 @@ public sealed class ConVarPlayback
     /// 5): `OnRenderStart` computes once (`cdll_client_int.cpp:2151`) and every `OnDataChanged` of the render runs after it
     /// (`:2194`).
     /// </summary>
-    /// <param name="updateTick">The update's tick.</param>
+    /// <param name="updateRead">The commands read through the update's packet (<see cref="VisionUpdate.Read"/>).</param>
     /// <returns>The render's flags; null when this playback has made no render reading it.</returns>
-    public LocalVisionFlags? PlayedBy(int updateTick) => Renders.PlayedBy(updateTick);
+    public LocalVisionFlags? PlayedBy(int updateRead) => Renders.PlayedBy(updateRead);
 
     /// <summary>The value the update at a tick was played with.</summary>
     /// <param name="updateTick">The update's tick.</param>

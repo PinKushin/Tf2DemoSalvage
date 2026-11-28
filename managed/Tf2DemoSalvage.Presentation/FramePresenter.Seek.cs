@@ -289,6 +289,7 @@ public sealed partial class FramePresenter
 
         _skipWalk = null;
         _moments.ShowsSkipFrames = false;
+        _moments.SkipReads = null;
         _decals.AbandonReplay();
         _sound.DropSkip();
         ReleaseSkip();
@@ -346,6 +347,7 @@ public sealed partial class FramePresenter
         long corpses = _models.Corpses.SteppingTicks;
 
         _skipWalk = null;
+        _moments.SkipReads = null;
         ReleaseSkip();
 
         // The landing reads on from the last batch; a reprojection later in this host frame keeps its read tick through
@@ -787,6 +789,9 @@ public sealed partial class FramePresenter
             }
 
             phase = Stopwatch.GetTimestamp();
+
+            // The loop ended at a command, not a tick (B873 review 13, item 1): held for the frame's redraw too, until it lands.
+            _moments.SkipReads = walk.Read;
             ShowOnly(through);
             counts.BuildTicks += Stopwatch.GetTimestamp() - phase;
             counts.SampleTicks += _moments.LastBuild.Sampled;

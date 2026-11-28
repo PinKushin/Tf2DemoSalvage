@@ -22,7 +22,7 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
         // The computation of the render that read the update, which its `OnDataChanged` translated with (B873 review 12,
         // item 5; review 12d); none before this playback rendered it, which no drawn frame can be.
         int weaponVision = vision.Updated is { } update
-            ? (Playback.PlayedBy(update.Tick) ?? default).With(Playback.PlayedWith(update.Tick)).WeaponVision
+            ? (Playback.PlayedBy(update.Read) ?? default).With(Playback.PlayedWith(update.Tick)).WeaponVision
             : WeaponVision;
 
         return vision.Resolve(model, Vision, weaponVision, parachuteActive);
@@ -30,8 +30,12 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
 }
 
 /// <summary>A TF weapon's update: its tick, whose render's flags its `OnDataChanged` translated with (B873 review 7, item 1).</summary>
-/// <param name="Tick">The update's tick, which says which render read it and what `tf_spectate_pyrovision` it was played with.</param>
-public readonly record struct VisionUpdate(int Tick);
+/// <param name="Tick">The update's tick, which says what `tf_spectate_pyrovision` it was played with.</param>
+/// <param name="Read">
+/// The commands read through the packet that carried it, which says which render read it (B873 review 13, item 1): a skip's
+/// loop boundary can split a tick, so its tick does not.
+/// </param>
+public readonly record struct VisionUpdate(int Tick, int Read);
 
 /// <summary>
 /// What `ValidateModelIndex` chooses among at every draw (B873 review 6, items 2, 4, 5): the entity's

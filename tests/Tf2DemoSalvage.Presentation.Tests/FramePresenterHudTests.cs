@@ -740,6 +740,25 @@ public sealed class FramePresenterHudTests
         (source.HeardFrom.Single(), events.Single().LocalVisionFlags).ShouldBe(((int?)150, expected));
     }
 
+    /// <summary>
+    /// **Each skip frame asks its vision with the commands its loop read; the landing with none** (B873 review 13, item 1):
+    /// a loop ends at its 99th command (`ReadPacket` `0x1800741e0`), which a tick need not name. A skip from the start to
+    /// 500 shows its batches at 99, 198, 297 and 396 commands, and lands reading every command through its tick.
+    /// </summary>
+    [Test]
+    public void ShowMoment_ASkipsFrames_CarryTheirLoopsCommandCounts()
+    {
+        Window window = new();
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        int frames = DemoSkip.Frames(Timeline.LocalVision, null, 500).Count;
+
+        window.Overlay(0);
+        window.Seek(500d, showsMoments: true);
+
+        source.VisionCommands.ShouldBe([.. Enumerable.Range(1, frames).Select(loop => (int?)(loop * DemoSkip.PacketsPerFrame)), null]);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
