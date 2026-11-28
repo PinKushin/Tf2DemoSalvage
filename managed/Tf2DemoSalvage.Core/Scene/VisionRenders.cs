@@ -25,6 +25,12 @@ internal sealed class VisionRenders
     /// <summary>The read tick of the open render; null when none is open.</summary>
     private double? _open;
 
+    /// <summary>The host frame of the open render (<see cref="Frame"/>); null for a show outside one.</summary>
+    private long? _openHostFrame;
+
+    /// <summary>The host frame of the show <see cref="Frame"/> is making, which its render opens under.</summary>
+    private long? _showingHostFrame;
+
     /// <summary>Every render since the last reload: the commands it had read, the tick it drew, its flags.</summary>
     private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _log = [];
 
@@ -79,17 +85,27 @@ internal sealed class VisionRenders
     /// For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1): a loop boundary can split
     /// a tick, so the tick drawn does not say; null reads every command at or below <paramref name="tick"/>.
     /// </param>
+    /// <param name="hostFrame">
+    /// The host frame showing it (`_Host_RunFrame`, counted by the presenter); null for a show outside one, which keeps the
+    /// read-tick rule.
+    /// </param>
     /// <returns>The render's flags.</returns>
-    public LocalVisionFlags Frame(LocalVisionHistory history, double frameRead, double tick, int? reads = null)
+    public LocalVisionFlags Frame(
+        LocalVisionHistory history, double frameRead, double tick, int? reads = null, long? hostFrame = null)
     {
         int target = reads ?? history.ReadsThrough(tick);
         bool jump = double.IsNegativeInfinity(frameRead);
+        _showingHostFrame = hostFrame;
 
         // The read tick is carried unchanged through a host frame's shows, so it is compared bit for bit — negative infinity
         // too: a jump's host frame shown twice (a reprojection, a second batch) is one skip, not two reloads (B873 review 13,
-        // item 2).
+        // item 2). **And the host frame itself, when known** (B873 review 14, item 1): every jump reads at negative infinity,
+        // so two host frames of reverse play landing on one target would otherwise merge into one render. Told apart only when
+        // both are known: a show outside any host frame (a scrub) is the frame the next host frame reprojects (review 11, 2).
+        bool otherHostFrame = hostFrame is { } now && _openHostFrame is { } opened && now != opened;
+
         if (_open is { } open && BitConverter.DoubleToInt64Bits(open) == BitConverter.DoubleToInt64Bits(frameRead)
-            && target >= _read && ReferenceEquals(history, _history))
+            && !otherHostFrame && target >= _read && ReferenceEquals(history, _history))
         {
             if (jump && GoesOnAlongTheGrid(target))
             {
@@ -391,6 +407,7 @@ internal sealed class VisionRenders
         }
 
         _open = frameRead;
+        _openHostFrame = _showingHostFrame;
         _lastTick = tick;
 
         return flags;

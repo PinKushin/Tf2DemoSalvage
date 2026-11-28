@@ -727,6 +727,28 @@ public sealed class VisionFrameTests
         }
     }
 
+    /// <summary>
+    /// **Two jumps in two host frames are two reloads, whatever they read** (B873 review 14, item 1; Sonnet): reverse play
+    /// at a high frame rate lands two frames on one target (100.25 and 100.5 both read through tick 100), each a jump from
+    /// the file's start (`SkipToTick`, `0x180074e10`), so each reloads and renders. Keyed on the read tick alone, the second
+    /// took the first's open render. The control: two shows of ONE host frame (a reprojection) are one reload, one render.
+    /// </summary>
+    /// <param name="secondHostFrame">The second show's host frame.</param>
+    /// <param name="reloads">Reloads expected.</param>
+    [TestCase(2L, 2)]
+    [TestCase(1L, 1)]
+    public void Frame_TwoJumpsToOneTargetInTwoHostFrames_ReloadTwice(long secondHostFrame, int reloads)
+    {
+        VisionScript script = new VisionScript().Read(1, Player(Local)).Through(2, 200);
+        LocalVisionHistory history = script.History;
+        VisionRenders renders = new();
+
+        renders.Frame(history, double.NegativeInfinity, 100.25d, hostFrame: 1L);
+        renders.Frame(history, double.NegativeInfinity, 100.5d, hostFrame: secondHostFrame);
+
+        renders.Reloads.ShouldBe(reloads);
+    }
+
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>
     private static int Drawn(LocalVisionHistory history, double tick) => new ConVarPlayback().Renders.Frame(history, tick, tick).Vision;
 }

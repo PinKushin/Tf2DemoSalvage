@@ -119,8 +119,9 @@ public interface IMomentSource
     /// </param>
     /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
     /// <param name="reads">For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1); else null.</param>
+    /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
     /// <returns>The frame's flags, or null.</returns>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null) => null;
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null) => null;
 
     /// <summary>
     /// The local player's vision flags a game event found when a skip read it — a rewind's window, a far jump forward, or the
@@ -315,7 +316,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
     /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
     /// </remarks>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null)
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
     {
         // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
         if (!timeline.LocalVision.Computed)
@@ -325,7 +326,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
-        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, reads);
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, reads, hostFrame);
     }
 
     /// <inheritdoc />

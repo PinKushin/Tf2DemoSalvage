@@ -543,6 +543,32 @@ public sealed class MomentPresenterTests
         (reprojected, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
     }
 
+    /// <remarks>
+    /// **Each host frame hands the source its own identity** (B873 review 14, item 1): two host frames of reverse play
+    /// landing on one tick are two frames, which the read tick alone (negative infinity for both) cannot tell apart; two shows
+    /// of one host frame carry the same; a show outside one carries none, so a scrub stays the frame the next host frame
+    /// reprojects.
+    /// </remarks>
+    [Test]
+    public void Show_TwoHostFramesAndAShowOutside_HandTheSourceEachHostFrame()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Show(100, View());
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+        presenter.Jump();
+        presenter.HostFrame(true);
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+        presenter.Show(100, View());
+
+        source.VisionHostFrames.ShouldBe([1L, 1L, 2L, null]);
+    }
+
     private const string Pickup = "models/items/ammopack_large.mdl";
 
     private const string PyroPickup = "models/items/ammopack_large_bday.mdl";
@@ -938,10 +964,14 @@ public sealed class MomentPresenterTests
         /// <summary>The command count each vision call carried (B873 review 13, item 1): a skip frame's loop end, else null.</summary>
         public List<int?> VisionCommands { get; } = [];
 
-        public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null)
+        /// <summary>The host frame each vision call carried (B873 review 14, item 1): null outside one.</summary>
+        public List<long?> VisionHostFrames { get; } = [];
+
+        public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
         {
             VisionReads.Add(frameRead);
             VisionCommands.Add(reads);
+            VisionHostFrames.Add(hostFrame);
 
             return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags
                 ? new VisionFrame(flags, flags, new ConVarPlayback())

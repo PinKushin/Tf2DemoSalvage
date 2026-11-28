@@ -305,10 +305,21 @@ public sealed class MomentPresenter
         _inHostFrame = open;
         _hostFrameRead = null;
         _hostFrameDrawn = false;
+
+        if (open)
+        {
+            _hostFrames++;
+        }
     }
 
     /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
     private bool _inHostFrame;
+
+    /// <summary>
+    /// Host frames opened so far: the identity a vision render is kept under, since every jump reads at negative infinity
+    /// and two host frames' jumps to one target would otherwise read as one frame (B873 review 14, item 1).
+    /// </summary>
+    private long _hostFrames;
 
     /// <summary>The read tick of this host frame's first show; null before it.</summary>
     private double? _hostFrameRead;
@@ -531,7 +542,7 @@ public sealed class MomentPresenter
         _visionAt = (_frameRead, tick);
         _hostFrameDrawn = _inHostFrame;
 
-        VisionDrawn = source.VisionFrameAt(_frameRead, tick, SkipReads);
+        VisionDrawn = source.VisionFrameAt(_frameRead, tick, SkipReads, _inHostFrame ? _hostFrames : null);
 
         return VisionDrawn;
     }

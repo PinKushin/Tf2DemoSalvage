@@ -252,20 +252,27 @@ public sealed class LocalVisionHistory
     /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as this frame reads it.</param>
     /// <param name="playback">The playback's renders and the cvar as each update was played; one call per drawn frame.</param>
     /// <param name="reads">For a skip's frame, the commands its read loop ended having read; null for every one through the tick.</param>
+    /// <param name="hostFrame">The host frame showing it (<see cref="VisionRenders.Frame"/>); null outside one.</param>
     /// <returns>The frame's flags.</returns>
     /// <remarks>
     /// **One render per host frame** (`cdll_client_int.cpp:2151`, `:2194`): every show inside one host frame keeps the first
-    /// show's read tick (<c>MomentPresenter</c>), so a call with the read tick of the render still open replaces it — the
-    /// render happens once, after all the frame's packets. A new read tick closes the render before (its `OnDataChanged`s)
-    /// and opens one. A jump or a read tick behind the playback reloads: the engine replays from the file's start in read
-    /// loops of 99 commands (`CDemoPlayer::ReadPacket`, `0x1800741e0`), each one render.
+    /// show's read tick (<c>MomentPresenter</c>), so a call with the read tick and host frame of the render still open
+    /// replaces it — the render happens once, after all the frame's packets. A new read tick or host frame closes the render
+    /// before (its `OnDataChanged`s) and opens one. A jump or a read tick behind the playback reloads: the engine replays
+    /// from the file's start in read loops of 99 commands (`CDemoPlayer::ReadPacket`, `0x1800741e0`), each one render.
     /// </remarks>
-    public VisionFrame FrameAt(double frameRead, double tick, bool spectatePyrovision, ConVarPlayback playback, int? reads = null)
+    public VisionFrame FrameAt(
+        double frameRead,
+        double tick,
+        bool spectatePyrovision,
+        ConVarPlayback playback,
+        int? reads = null,
+        long? hostFrame = null)
     {
         ArgumentNullException.ThrowIfNull(playback);
 
         playback.Observe(frameRead, spectatePyrovision);
-        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, reads).With(spectatePyrovision);
+        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, reads, hostFrame).With(spectatePyrovision);
 
         return new VisionFrame(vision, weaponVision, playback);
     }
