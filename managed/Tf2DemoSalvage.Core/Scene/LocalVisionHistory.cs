@@ -47,8 +47,9 @@ public readonly record struct LocalVisionFlags(int Vision, bool Spectator, int F
 /// **Which frame reads a packet** is the view's to say: <see cref="At"/> takes the tick the frame had read through before
 /// its packets (`FRAME_START`, B860). A packet above it was read by this frame; one at or below it, by an earlier one.
 ///
-/// **Two packets at one tick** (B881: 19,196 on `etf2l-12025`) cannot be told apart by any drawn tick, so the receiving
-/// record is the FIRST packet's at that tick and the later record the LAST packet's; neither overwrites the other.
+/// **Two packets at one tick** (B881: 19,196 on `etf2l-12025`) cannot be told apart by any drawn tick, so one frame reads them all:
+/// the receiving record is the LAST packet's at that tick, or the first registering packet's when an earlier one registered
+/// a provider (review 9, item 4), and the later record the LAST packet's.
 /// **A packet behind the last** (`DemoPlayer` plays them in file order) is noted at the last tick: its frame draws no
 /// earlier tick than the frame before it (S3).
 /// </remarks>
@@ -85,11 +86,17 @@ public sealed class LocalVisionHistory
 
         if (_ticks.Count > 0 && _ticks[^1] == tick)
         {
-            // A repeated tick: the first packet's receiving record stands, the last packet's after record replaces.
-            _values[^1] = (_values[^1].Receiving, after);
+            // A repeated tick: one frame reads both packets (no drawn tick tells them apart) and computes once, after both
+            // `PostDataUpdate`s and before either's `OnDataChanged`s (`cdll_client_int.cpp:2151`, `:2194`) — the state the
+            // later packet's, the providers those before the first. So the later packet's receiving record, unless an
+            // earlier packet at this tick registered a provider: then the first's, as `At` takes across ticks (B873 review 9,
+            // item 4). The last packet's after record replaces.
+            bool earlierRegistered = _registered[^1] > RegisteredBefore(_registered.Count - 1);
+
+            _values[^1] = (earlierRegistered ? _values[^1].Receiving : receiving, after);
 
             // The merged record registers when either packet did; counted once.
-            if (registers && _registered[^1] == RegisteredBefore(_registered.Count - 1))
+            if (registers && !earlierRegistered)
             {
                 _registered[^1]++;
             }

@@ -230,23 +230,40 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
-    /// **Two packets at one tick keep both their records** (review 7, S3; B881): the first packet's receiving record and the
-    /// last packet's after record — neither overwrites the other. Review 6 replaced the record at a repeated tick.
+    /// **Two packets at one tick are read by one frame, which computes once** (review 9, item 4; `cdll_client_int.cpp:2151`,
+    /// `:2194`): after both `PostDataUpdate`s, before either's `OnDataChanged`s. So the receiving record is the SECOND
+    /// packet's — its state, and providers unchanged by the first — and the after record the last's. With the first
+    /// packet registering a provider, the second's receiving record already counts it: the first's stands, as across ticks.
+    /// Sonnet's case: the freeze cam forced in packet 2 (Halloween), nothing registered — the receiving frame sees it.
+    /// Review 8 kept the first packet's receiving record always, so the forced flags never drew on the receiving frame.
     /// </summary>
+    /// <param name="firstRegisters">Whether the first packet's `OnDataChanged`s changed a provider list.</param>
     /// <param name="frameRead">The tick the frame had read through.</param>
-    /// <param name="expected">The flags drawn at tick 10.</param>
-    [TestCase(9d, VisionModels.HalloweenFlag)]
-    [TestCase(10d, VisionModels.PyroFlag | VisionModels.HalloweenFlag)]
-    public void Note_TwoPacketsAtOneTick_KeepsTheFirstReceivingAndTheLastAfter(double frameRead, int expected)
+    /// <param name="expected">The forced flags drawn at tick 10.</param>
+    [TestCase(false, 9d, VisionModels.HalloweenFlag)]
+    [TestCase(true, 9d, 0)]
+    [TestCase(false, 10d, VisionModels.PyroFlag)]
+    public void Note_TwoPacketsAtOneTick_TakeTheSecondReceivingUnlessTheFirstRegisteredAndTheLastAfter(bool firstRegisters, double frameRead, int expected)
     {
         LocalVisionHistory history = new();
-        history.Note(10, new LocalVisionFlags(VisionModels.HalloweenFlag, false, 0), new LocalVisionFlags(VisionModels.PyroFlag, false, 0));
-        history.Note(
-            10,
-            new LocalVisionFlags(VisionModels.PyroFlag, false, 0),
-            new LocalVisionFlags(VisionModels.PyroFlag | VisionModels.HalloweenFlag, false, 0));
+        history.Note(10, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(0, false, 0), firstRegisters);
+        history.Note(10, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.PyroFlag));
 
-        history.At(10d, frameRead).Vision.ShouldBe(expected);
+        history.At(10d, frameRead).Forced.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A packet behind the last merges into the last tick by the same rule** (review 9, item 4): the `Math.Max` clamp
+    /// sends it to the repeated-tick path, so a late packet forcing the freeze cam is seen by the frame that read both.
+    /// </summary>
+    [Test]
+    public void Note_ABackwardPacketAfterTheLast_IsTheMergedReceivingRecord()
+    {
+        LocalVisionHistory history = new();
+        history.Note(12, new LocalVisionFlags(0, false, 0), new LocalVisionFlags(0, false, 0));
+        history.Note(10, new LocalVisionFlags(0, false, VisionModels.HalloweenFlag), new LocalVisionFlags(0, false, VisionModels.HalloweenFlag));
+
+        (history.Records.Count, history.At(12d, 11d).Forced).ShouldBe((1, VisionModels.HalloweenFlag));
     }
 
     /// <summary>
