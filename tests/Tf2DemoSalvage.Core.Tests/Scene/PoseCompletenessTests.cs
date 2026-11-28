@@ -381,6 +381,10 @@ public sealed class PoseCompletenessTests
 
         // False, the opposite of the default, so a dropped value reads as an anim state that writes (B876).
         AnimStateWritesPose = false,
+
+        // False and non-empty, so a dropped value reads as a live anim state writing no weapon parameter (B876).
+        AnimStateUpdates = false,
+        WeaponPoseParameters = [("r_hand_grip", 14f)],
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

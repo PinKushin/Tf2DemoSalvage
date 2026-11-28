@@ -224,6 +224,56 @@ public sealed class PoseLatchConformanceTests
         return drawn;
     }
 
+    /// <remarks>
+    /// **The weapon's `m_PlayerPoseParams`, B876 session 5k** (*arithmetic*, the same fixture): the anim state sets them every
+    /// update past `ShouldUpdateAnimState` (`tf_playeranimstate.cpp:414-417`), before and whatever the stun's branch. So a
+    /// control-stunned player whose weapon's `r_hand_grip` goes 0.2 → 0.8 at 1.00 draws 0.8 throughout, while a player
+    /// whose anim state stops updating from 1.04 (dead) draws the echo 0.8, 0.2, 0.716796875, 0.29140625.
+    /// </remarks>
+    [TestCase(true, new[] { 0.8f, 0.8f, 0.8f, 0.8f })]
+    [TestCase(false, new[] { 0.8f, 0.2f, 0.716796875f, 0.29140625f })]
+    public void LatchAnimationVariables_AWeaponsPlayerPoseParameterUnderAStun_IsWrittenWhileTheAnimStateUpdates(
+        bool updates, float[] expected)
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        List<float> drawn = [];
+
+        models.Add(
+            [Player(0f, true)],
+            path => WithBodyPitchAndGrip(ModelFramesFixture.OneSecondLoop(path)));
+
+        for (int frame = 15; frame <= 28; frame++)
+        {
+            float grip = frame >= 25 ? 0.8f : 0.2f;
+            props.Clear();
+            props.Add(Player(0f, frame < 25) with
+            {
+                Pose = Player(0f, frame < 25).Pose with
+                {
+                    AnimStateUpdates = updates || frame <= 25,
+                    WeaponPoseParameters = [("R_Hand_Grip", grip)],
+                },
+            });
+            models.LatchAnimationVariables(props, Frame(frame));
+
+            // Untouched, the model draws the anim state's value: the weapon's raw value over 0..1.
+            ScenePose pose = props[0].Pose;
+            drawn.Add(pose.PoseParameters.Count == 0 ? grip : pose.PoseParameters[1]);
+        }
+
+        drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
+    }
+
+    private static PropModels.ModelFrames WithBodyPitchAndGrip(PropModels.ModelFrames frames) =>
+        frames with
+        {
+            Skinned = frames.Skinned! with
+            {
+                PoseParameters = [new StudioPoseParameter("body_pitch", 0f, 1f, 0f), new StudioPoseParameter("r_hand_grip", 0f, 1f, 0f)],
+            },
+        };
+
     private static PropModels.ModelFrames WithBodyPitch(PropModels.ModelFrames frames) =>
         frames with { Skinned = frames.Skinned! with { PoseParameters = [new StudioPoseParameter("body_pitch", 0f, 1f, 0f)] } };
 

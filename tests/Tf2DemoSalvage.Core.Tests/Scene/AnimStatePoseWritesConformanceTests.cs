@@ -34,4 +34,26 @@ public sealed class AnimStatePoseWritesConformanceTests
 
         player.AnimStateWritesPose.ShouldBe(writes);
     }
+
+    /// <remarks>
+    /// `ShouldUpdateAnimState` (`multiplayer_animstate.cpp:1381-1395`) is `IsAlive() || m_bDying`, and `m_bDying` is never
+    /// set in TF2 (nothing sends `PLAYERANIMEVENT_DIE`). Past it, the weapon's `m_PlayerPoseParams` are written whatever the
+    /// stun (`tf_playeranimstate.cpp:414-417`), so a control-stunned player still updates.
+    /// </remarks>
+    [TestCase(0, 0, 0, true, TestName = "AnimStateUpdates_AnAlivePlayer_IsTrue")]
+    [TestCase(1 << PlayerConditions.Stunned, 2, 0, true, TestName = "AnimStateUpdates_AControlStunnedPlayer_IsTrue")]
+    [TestCase(0, 0, 1, false, TestName = "AnimStateUpdates_ADyingPlayer_IsFalse")]
+    [TestCase(0, 0, 2, false, TestName = "AnimStateUpdates_ADeadPlayer_IsFalse")]
+    public void AnimStateUpdates_ByLifeState_IsShouldUpdateAnimState(int cond, int stunFlags, int lifeState, bool updates)
+    {
+        ScenePlayer player = new(EntityIndex: 3, X: 0f, Y: 0f, Z: 0f, Team: 2, Health: 125, PlayerClass: 1)
+        {
+            Conditions = new PlayerConditions(cond, 0, 0, 0, 0),
+            StunFlags = stunFlags,
+            StunIndex = 0,
+            LifeState = lifeState,
+        };
+
+        player.AnimStateUpdates.ShouldBe(updates);
+    }
 }

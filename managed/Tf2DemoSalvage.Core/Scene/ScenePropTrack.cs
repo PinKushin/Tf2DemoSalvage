@@ -611,6 +611,18 @@ public readonly record struct ScenePose
     /// </summary>
     public bool AnimStateWritesPose { get; init; } = true;
 
+    /// <summary>
+    /// A player's `ScenePlayer.AnimStateUpdates`: whether this frame's anim state writes
+    /// <see cref="WeaponPoseParameters"/>; where it does not, every parameter echoes its per-frame latch (B876).
+    /// </summary>
+    public bool AnimStateUpdates { get; init; } = true;
+
+    /// <summary>
+    /// The active weapon's `m_PlayerPoseParams` (`tf_playeranimstate.cpp:392-417`): each pose parameter's name and raw
+    /// value, from `GetPlayerPoseParamList`, which the anim state sets on the player every update, in order (B876).
+    /// </summary>
+    public IReadOnlyList<(string Name, float Value)> WeaponPoseParameters { get; init; } = [];
+
     /// <summary>Which skin family paints this entity, where zero is the model's own.</summary>
     /// <remarks>
     /// **A team colour is a different material rather than a tint.** TF2's player models carry two
@@ -4084,6 +4096,8 @@ public sealed class ScenePropTrack
             AimYaw = from.AimYaw,
             WaterLevel = from.WaterLevel,
             AnimStateWritesPose = from.AnimStateWritesPose,
+            AnimStateUpdates = from.AnimStateUpdates,
+            WeaponPoseParameters = from.WeaponPoseParameters,
         };
     }
 

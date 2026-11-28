@@ -430,7 +430,7 @@ public sealed partial class EntityModelSet
             return Sent(parameters.Count, pose.PoseParameters);
         }
 
-        float[] values = Filled(parameters, pose.MoveX, pose.MoveY, pose.EyePitch, pose.AimYaw);
+        float[] values = Filled(parameters, pose.MoveX, pose.MoveY, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
 
         // **The speed scaling, and it happens HERE rather than in the scene layer because only this
         // side can open a model.** ComputePoseParam_MoveYaw finishes with
@@ -466,7 +466,7 @@ public sealed partial class EntityModelSet
         float scale = speed / authored;
 
         return Filled(
-            parameters, pose.MoveX * scale, pose.MoveY * scale, pose.EyePitch, pose.AimYaw);
+            parameters, pose.MoveX * scale, pose.MoveY * scale, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
     }
 
     /// <summary>The values an entity sent, sized to the model that will consume them.</summary>
@@ -500,7 +500,8 @@ public sealed partial class EntityModelSet
         float moveX,
         float moveY,
         float? eyePitch,
-        float? aimYaw)
+        float? aimYaw,
+        IReadOnlyList<(string Name, float Value)> weapon)
     {
         float[] values = new float[parameters.Count];
 
@@ -526,7 +527,9 @@ public sealed partial class EntityModelSet
                 // there with them.
                 "body_yaw" => aimYaw ?? 0f,
 
-                _ => 0f,
+                // The weapon's `m_PlayerPoseParams`, set before the movement and the aim and by name, which
+                // `Studio_LookupPoseParameter` matches without case (`tf_playeranimstate.cpp:414-417`, B876).
+                _ => WeaponValue(weapon, parameters[index].Name),
             };
 
             // Stored normalised, as the engine stores it - see StudioBlendGrid.Normalize.
@@ -536,6 +539,19 @@ public sealed partial class EntityModelSet
         return values;
     }
 
+    /// <summary>The raw value the last of the weapon's list sets on a named parameter, or the unset zero.</summary>
+    private static float WeaponValue(IReadOnlyList<(string Name, float Value)> weapon, string name)
+    {
+        for (int i = weapon.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(weapon[i].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return weapon[i].Value;
+            }
+        }
+
+        return 0f;
+    }
 
     /// <summary>Which axis a model is longest along, named for the log.</summary>
     /// <remarks>

@@ -323,7 +323,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|FaceShading|Private|(Tf2DemoSalvage.C
 Tf2DemoSalvage.Scene.EntityModelSet|method|FileStaticProps|Private|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|FileWaterEntries|Private|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|FillEntries|Private|(Tf2DemoSalvage.Scene.CollatedRenderables,System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.ViewEntry],System.Nullable`1[Tf2DemoSalvage.Scene.RenderableView])|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|Filled|Private static|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioPoseParameter],System.Single,System.Single,System.Nullable`1[System.Single],System.Nullable`1[System.Single])|System.Single[]
+Tf2DemoSalvage.Scene.EntityModelSet|method|Filled|Private static|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioPoseParameter],System.Single,System.Single,System.Nullable`1[System.Single],System.Nullable`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]])|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|FindBodygroup|Public|(System.String,System.String)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|FindMdl|Public|(System.String)|Tf2DemoSalvage.Scene.PropModels+ModelFrames
 Tf2DemoSalvage.Scene.EntityModelSet|method|FiresEvents|Private static|(System.String)|System.Boolean
@@ -481,6 +481,8 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|Uploaded|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ViewModelEffectPoint|Public|(Tf2DemoSalvage.Content.Assets.ParticleControlPoint)|Tf2DemoSalvage.Content.Assets.ParticleControlPoint
 Tf2DemoSalvage.Scene.EntityModelSet|method|ViewTargetOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames,Tf2DemoSalvage.Animation.Animating.BoneAccessor)|System.ValueTuple`3[System.Single,System.Single,System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|WaterEntriesOf|Public|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance])|System.Collections.Generic.IReadOnlyList`1[System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Scene.ViewEntry]]
+Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponValue|Private static|(System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]],System.String)|System.Single
+Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponWrites|Private static|(System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]],System.String)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|WithBodygroup|Public|(System.String,System.String,System.Int32,System.Int32)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|WorldBoxFor|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`6[System.Single,System.Single,System.Single,System.Single,System.Single,System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_AppliedIkLocks|Public|()|System.Int32

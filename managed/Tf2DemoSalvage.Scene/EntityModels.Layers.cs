@@ -244,8 +244,9 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// The anim state writes `move_x`, `move_y`, `body_pitch` and `body_yaw` unless <see cref="ScenePose.AnimStateWritesPose"/>
     /// is false (dead, or control-stunned outside a taunt and a kart) or the player is NODRAW (`ShouldUpdateAnimState`,
-    /// `multiplayer_animstate.cpp:1381-1395`); then they echo the interpolation. The anim state never writes the model's
-    /// other parameters, which keep their seed. Not modelled: the weapon's `m_PlayerPoseParams`.
+    /// `multiplayer_animstate.cpp:1381-1395`); then they echo the interpolation. The weapon's `m_PlayerPoseParams` are
+    /// written on every update, stunned or not, and echo only where <see cref="ScenePose.AnimStateUpdates"/> is false or
+    /// the player is NODRAW. The anim state never writes the model's other parameters, which echo their history.
     /// </remarks>
     private void LatchPlayerPose(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
     {
@@ -279,13 +280,18 @@ public sealed partial class EntityModelSet
         double amount = schedule.SecondsAtTime(frameRead);
         latch.History.InterpolateIfArmed(seconds, amount, latch.Live, latch.Looping, []);
 
-        if (prop.Pose.AnimStateWritesPose && !prop.Pose.Hidden)
+        if (prop.Pose.AnimStateUpdates && !prop.Pose.Hidden)
         {
             IReadOnlyList<StudioPoseParameter> parameters = skinned.PoseParameters;
 
             for (int i = 0; i < written.Length; i++)
             {
-                if (parameters[i].Name is "move_x" or "move_y" or "body_pitch" or "body_yaw")
+                string name = parameters[i].Name;
+
+                // The weapon's `m_PlayerPoseParams` whatever the stun (`tf_playeranimstate.cpp:414-417`), then the
+                // movement and the aim where the branch computes them.
+                if ((prop.Pose.AnimStateWritesPose && name is "move_x" or "move_y" or "body_pitch" or "body_yaw") ||
+                    WeaponWrites(prop.Pose.WeaponPoseParameters, name))
                 {
                     latch.Live[i] = written[i];
                 }
@@ -304,6 +310,20 @@ public sealed partial class EntityModelSet
         {
             ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = [.. latch.Live] } });
         }
+    }
+
+    /// <summary>Whether the weapon's list names a parameter, matched as `Studio_LookupPoseParameter` does, without case.</summary>
+    private static bool WeaponWrites(IReadOnlyList<(string Name, float Value)> weapon, string name)
+    {
+        foreach ((string Name, float Value) entry in weapon)
+        {
+            if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Each client-side-animated entity's `m_iv_flEncodedController`, latched every frame (B876 session 5i).</summary>

@@ -48324,6 +48324,24 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   no drawn value for it to read. A demo with a taunt prop or another client-side entity with overlays is what is needed.
 - **Open, in order**: a stunned player's pose on a chosen demo (the probe could add a control-stun search); then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
 
+**Session 5k (2026-11-28, `fix/b876-r5k` from `b5df889b9`; `fix/b876-r5j` was checked out in another worktree).**
+- **The weapon's `m_PlayerPoseParams`, done (step 1 commit).** `CTFPlayerAnimState::Update` sets the active weapon's
+  `GetPlayerPoseParamList` on the player every update past `ShouldUpdateAnimState`, before the movement and the aim and
+  whatever the stun (`tf_playeranimstate.cpp:392-417`). The list is `CTFWeaponBase`'s, the item's `player_poseparam` for
+  the owner's team (`tf_weaponbase.cpp:748-759`), except `CTFGrapplingHook`'s own table by the owner's class
+  (`tf_weapon_grapplinghook.cpp:171-198`). `PlayerProps.WeaponPoseParameters` builds it onto `ScenePose`;
+  `PoseValues` sets it by name without case; `LatchPlayerPose` writes it whenever `ScenePose.AnimStateUpdates` holds and
+  the player is drawn, so a stunned player's weapon parameter is written while the aim echoes. *Tested*
+  (`PoseLatchConformanceTests`, stunned: 0.8 throughout; not updating: 0.8, 0.2, 0.716796875, 0.29140625;
+  `WeaponPoseParametersConformanceTests`, the item's block, both grappling tables, no weapon). Sabotaged: the weapon write
+  dropped; the weapon write gated on the stun; the grappling table's class test inverted.
+- **`m_bDying` is dead in TF2** (*read*). Only `PLAYERANIMEVENT_DIE` sets it (`multiplayer_animstate.cpp:299-306`, under
+  `Assert( 0 )`), and clangd finds no reference to that event outside its case label; the control, `PLAYERANIMEVENT_JUMP`,
+  is found in `tf_gamemovement.cpp:1265` and `tf_player.cpp:356`. So `ShouldUpdateAnimState` is alive past NODRAW:
+  `ScenePlayer.AnimStateUpdates` is `IsAlive`, and `AnimStateWritesPose` builds on it. *Tested*
+  (`AnimStatePoseWritesConformanceTests`, alive, stunned, dying, dead). Sabotaged (dying counted): the dying case reddens.
+  Still not modelled: a custom model without class animations (`tf_playeranimstate.cpp:340-367`).
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
