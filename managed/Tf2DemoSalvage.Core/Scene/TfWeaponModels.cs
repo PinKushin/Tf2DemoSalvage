@@ -580,34 +580,21 @@ internal sealed class TfWeaponModels
 
             _providers = Copy(start.Providers);
             _optInCaches = new Dictionary<int, int>(start.Caches);
-            MarkFrameStartVariant(true);
 
+            // The frame's own state comes back whatever the computation threw (B873 review 12, item 11).
             try
             {
                 variants.Add((start.Registered, UpdateVisionFlags(context)));
             }
             finally
             {
-                MarkFrameStartVariant(false);
+                (_providers, _optInCaches) = (providers, caches);
+                (_forcedVision, _wasFreezeFraming, _vision, _weaponVision, _localSlot, Flags) = (forced, wasFreezing, vision, weaponVision, localSlot, flags);
             }
-
-            (_providers, _optInCaches) = (providers, caches);
-            (_forcedVision, _wasFreezeFraming, _vision, _weaponVision, _localSlot, Flags) = (forced, wasFreezing, vision, weaponVision, localSlot, flags);
         }
 
         return variants;
     }
-
-    /// <summary>
-    /// Whether this thread is computing a frame start's variant — a frame grouping the recording may never have had — rather
-    /// than the frame's own computation: for an instrument that records the hooks the build ran (D180, a test seam).
-    /// </summary>
-    internal static bool ComputingFrameStartVariant => _computingFrameStartVariant;
-
-    [ThreadStatic]
-    private static bool _computingFrameStartVariant;
-
-    private static void MarkFrameStartVariant(bool computing) => _computingFrameStartVariant = computing;
 
     /// <summary>Keeps the state after a registering record's `OnDataChanged`s as a frame start; called after <see cref="LocalVisionHistory.Note"/>.</summary>
     public void NoteFrameStart()
