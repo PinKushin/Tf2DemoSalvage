@@ -48677,6 +48677,40 @@ first render; `hud` on a demo); item 15 (sparse fixtures). Context ran out.
 skipped), Rendering 1813 (58 skipped), gcor Corpus 250 (155 run, 95 skipped); build 0 warnings. The corpus run's
 `docs/WIRE-COVERAGE.md` rewrite is not committed.
 
+**Review 12, continued (12b, 2026-11-28, `fix/b873-r12b` from `1a9725407`; `fix/b873-r12` was checked out in another
+worktree).** Done, each red before its fix:
+
+1. **Item 4, Gemini's order** (`aa4a87578`): a command at a later tick now ends the frame before `NoteRead` counts it
+   (the render precedes the `ReadPacket` call that reads a later tick, `0x1800741e0`). Before, a frame start's `Read` and
+   the count its variants prune against included every command through the next entity packet, so an entity-less packet
+   after a frame pruned a start a host frame still reaches. Tested with `TfWeaponSpec.EmptyPacketAfter` (off at 10,
+   spectator 693 commands later, an empty packet after it).
+2. **Item 5** (`948ff3d2f`): a weapon update translates with its FRAME's computation. `ConVarPlayback` keeps every frame
+   that read more than one tick and `VisionFrame.Resolve` answers such an update with `LocalVisionHistory.At(frame tick,
+   frame read)`; a one-tick frame computes the update's own record, kept as the fallback. Fable's goggles-at-10,
+   weapon-at-11 case tested; sabotage of the threshold reddens it.
+
+**Still NOT done (D261, open on this branch):**
+
+- **Item 4's main part, `OnDataChanged` grouped per render.** *Read*: `C_BaseEntity::PreDataUpdate` calls
+  `OnPreDataChanged` only when `AddDataChangeEvent` queues the entity's first event of the render
+  (`c_baseentity.cpp:2153-2157`), so `CAttributeManager::OnPreDataChanged`'s parity snapshot (`attribute_manager.cpp:138-141`)
+  and `CEconEntity`'s old providee are taken once a render, and `OnDataChanged` (`:146-161`) compares once. The builder
+  runs both per tick. **Why not built**: the skip grouping (99 commands from the reload) is fixed by the file, but the
+  playing grouping is the host frame, unknown at build time, and the grouped and per-tick paths leave different
+  persistent state (a provider list's order after A→B→A, the intermediate receiver's cache cleared or not), so one
+  build trajectory cannot serve both; it needs either per-grouping state branches like the frame-start variants or a
+  playback-side replay of `OnDataChanged`. Sonnet's A→B→C and GLM's parity-twice tests wait on that design.
+- **Item 6** (the opt-in cache refill, built on item 4's clears), **item 7** (the rewind pre-roll landing),
+  **item 10** (*read, not tested*: a loop boundary between two packets at one tick makes the loop before end AT the
+  tick having read only the first, while `Note` merges both into one record, so that loop's render is answered with the
+  second packet's state — a straddle exists and needs keying by command), **item 12** (instrument at production cadence,
+  `hud` on a demo), **item 15** (sparse fixtures). Context ran out.
+
+*Measured* at `948ff3d2f`: Core 3724 (3684 passed, 40 skipped; +5), Scene 5477, Presentation 2377, Content 2155 (29
+skipped), Rendering 1813 (58 skipped), gcor Corpus 250 (155 run, 95 skipped); builds 0 warnings. The corpus run's
+`docs/WIRE-COVERAGE.md` rewrite is not committed.
+
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 
 Found writing B870, *read*. `DemoTimeline.Checkpoints.Walk` starts its builder with `classes` and `models` both null
