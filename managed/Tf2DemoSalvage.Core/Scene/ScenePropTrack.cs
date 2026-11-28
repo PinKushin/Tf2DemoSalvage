@@ -1288,12 +1288,10 @@ public sealed class ScenePropTrack
     /// <remarks>The first keyframe's <c>Add</c> sets it, and nothing reads birth before a keyframe exists.</remarks>
     private int Born => _bornCurtime.GetValueOrDefault();
 
-    /// <summary><c>curtime</c> for a reset at an update's arrival: its packet's, carried (B880 review 11, review 12b item 5).</summary>
-    private int SeedAt(int at) => PacketCurtime(at);
-
     /// <summary>
     /// The packet <c>curtime</c> of the update that arrived at a tick: <c>CClientState::ProcessTick</c> (engine.dll x64 PE stamp
-    /// <c>0x6AC41507</c>, <c>0x1801fb8c0</c>) sets it from the packet's <c>net_Tick</c>, not the client clock.
+    /// <c>0x6AC41507</c>, <c>0x1801fb8c0</c>) sets it from the packet's <c>net_Tick</c>, not the client clock. What a reset
+    /// at an update's arrival seeds with (B880 review 11, review 12b item 5).
     /// </summary>
     /// <remarks>
     /// With no update yet — a hand-built track reset before anything was added — there is no packet, and the client clock
@@ -2882,8 +2880,7 @@ public sealed class ScenePropTrack
     /// frame aiming further only opens `TargetFor`'s rise branch, whose walks find no arrival before birth and return the
     /// plain target (<c>At_AStepBackBeforeBirth_DrawsAsIfNoFrameBeforeBirthAimedFurther</c>).
     /// </remarks>
-    // ponytail: walks every delay step and clock change on each call; a long paused demo multiplies the clock's changes.
-    // A running maximum per change index, built once in ClientClock, if a profile ever shows it.
+    // ponytail: walks every delay step and clock change on each call. A running maximum per change index, built once in ClientClock, if a profile ever shows it.
     private double MaxFrameTargetBefore(double tick, InterpolationSchedule schedule)
     {
         int last = (int)Math.Ceiling(tick) - 1;
@@ -2910,7 +2907,7 @@ public sealed class ScenePropTrack
     /// <see cref="InterpolationSchedule.LastRiseAtOrBefore"/>) or a client clock set back (the frame before the packet that
     /// set it), B897.
     /// </summary>
-    // ponytail: walks every clock change on each call (a paused demo multiplies them); a precomputed rise list in
+    // ponytail: walks every clock change on each call; a precomputed rise list in
     // ClientClock if a profile ever shows it.
     private int? LastRiseAtOrBefore(double tick, InterpolationSchedule schedule)
     {
@@ -2963,14 +2960,16 @@ public sealed class ScenePropTrack
         return false;
     }
 
-    /// <summary>Every engine variable of the track's var map, with the history holding it.</summary>
-    private (InterpolatedHistory History, HistoryVariable Variable)[] VarMap =>
+    /// <summary>Every engine variable of the track's var map, with the history holding it; built once.</summary>
+    private (InterpolatedHistory History, HistoryVariable Variable)[] VarMap => _varMap ??=
     [
         (_simulation, OriginVariable),
         (_simulation, AnglesVariable),
         (_animation, CycleVariable),
         (_poseParameters, WholeVariable),
     ];
+
+    private (InterpolatedHistory History, HistoryVariable Variable)[]? _varMap;
 
     /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
     private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
@@ -4085,7 +4084,7 @@ public sealed class ScenePropTrack
         // (`c_baseanimating.cpp:1122`). A model declaring more is malformed, and a downloaded one is untrusted input (D32).
         int width = Math.Min(looping.Count, MaxStudioPoseParameters);
 
-        _poseParameters.SetMaxCount(width, at, PoseEntry(arrived, stackalloc float[Math.Max(1, width)]), SeedAt(at));
+        _poseParameters.SetMaxCount(width, at, PoseEntry(arrived, stackalloc float[Math.Max(1, width)]), PacketCurtime(at));
 
         for (int index = 0; index < width; index++)
         {
@@ -4165,7 +4164,7 @@ public sealed class ScenePropTrack
     {
         if (_lastReceived is { } received)
         {
-            _simulation.Reset(at, [received.X, received.Y, received.Z, received.Pitch, received.Yaw, received.Roll], SeedAt(at));
+            _simulation.Reset(at, [received.X, received.Y, received.Z, received.Pitch, received.Yaw, received.Roll], PacketCurtime(at));
         }
 
         if (_keyframes.Count == 0)
@@ -4175,8 +4174,8 @@ public sealed class ScenePropTrack
 
         ScenePose arrived = _keyframes[^1].Pose;
 
-        _animation.Reset(at, [arrived.Cycle, arrived.Sequence], SeedAt(at));
-        _poseParameters.Reset(at, PoseEntry(arrived.PoseParameters, stackalloc float[_poseParameters.Width]), SeedAt(at));
+        _animation.Reset(at, [arrived.Cycle, arrived.Sequence], PacketCurtime(at));
+        _poseParameters.Reset(at, PoseEntry(arrived.PoseParameters, stackalloc float[_poseParameters.Width]), PacketCurtime(at));
     }
 
     /// <summary>Restarts the animating histories, as a new sequence does in the engine (B383).</summary>
@@ -4217,7 +4216,7 @@ public sealed class ScenePropTrack
             _keyframes.Count > 0 ? _keyframes[^1].Pose.Sequence : 0f,
         ];
 
-        _animation.Reset(at, stated, SeedAt(at));
+        _animation.Reset(at, stated, PacketCurtime(at));
     }
 
     /// <summary>Interpolates each pose parameter from its own history, wrapping what the model wraps.</summary>
