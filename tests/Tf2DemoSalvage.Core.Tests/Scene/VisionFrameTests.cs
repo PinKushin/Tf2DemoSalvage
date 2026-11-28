@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
@@ -657,6 +659,73 @@ public sealed class VisionFrameTests
     [TestCase("0.99999", false)]
     public void IsTrue_AValueThatRoundsInAFloat_ReadsAsTheFloat(string value, bool expected) =>
         LocalVisionHistory.IsTrue(value).ShouldBe(expected);
+
+    /// <summary>
+    /// **A backward jump from a checkpoint reads what a replay from the file's start reads** (B873 review 13b, item 1):
+    /// reverse play (D246) and a capture's back skip reload on every frame, which `SkipToTick` (`0x180074e10`) replays from
+    /// the file's first command; a checkpoint every <paramref name="every"/> loops replays from there instead. 1,200
+    /// commands with the holiday, the goggles' parity and the local player's team all moving; 60 frames of random jumps and
+    /// steps, mostly backward. After every frame the two playbacks agree on the flags drawn, the plaque, the log's size and
+    /// every render each count asks for; the checkpointed one replays fewer loops, so the checkpoints were used.
+    /// </summary>
+    /// <param name="every">Loops between checkpoints.</param>
+    [TestCase(1)]
+    [TestCase(3)]
+    public void Frame_RandomBackwardJumpsFromCheckpoints_EqualAFullReplay(int every)
+    {
+        VisionScript script = new VisionScript().Read(1, Player(Local));
+
+        for (int tick = 2; tick <= 1200; tick++)
+        {
+            List<VisionInput> inputs = [];
+
+            if (tick % 37 == 0)
+            {
+                inputs.Add(Holiday(tick / 37 % 2 == 1));
+            }
+
+            if (tick % 101 == 0)
+            {
+                inputs.Add(Item(5, Goggles, tick / 101 % 3, Local));
+            }
+
+            if (tick % 157 == 0)
+            {
+                inputs.Add(Player(Local, team: tick / 157 % 2 == 1 ? 1 : 2));
+            }
+
+            script.Read(tick, [.. inputs]);
+        }
+
+        LocalVisionHistory history = script.History;
+        VisionRenders full = new() { CheckpointLoops = 0 };
+        VisionRenders checkpointed = new() { CheckpointLoops = every };
+        Random random = new(873);
+        double drawn = 1200d;
+
+        Compare(double.NegativeInfinity, drawn);
+
+        for (int frame = 0; frame < 60; frame++)
+        {
+            double tick = random.Next(4) == 0 ? Math.Min(1200d, drawn + random.Next(1, 150)) : random.Next(1, 1200) + random.Next(2) * 0.5;
+            Compare(random.Next(4) == 0 && tick > drawn ? drawn : double.NegativeInfinity, tick);
+            drawn = tick;
+        }
+
+        checkpointed.ReplayedLoops.ShouldBeLessThan(full.ReplayedLoops);
+
+        void Compare(double frameRead, double tick)
+        {
+            checkpointed.Frame(history, frameRead, tick).ShouldBe(full.Frame(history, frameRead, tick), $"{frameRead} {tick}");
+            (checkpointed.Plaque, checkpointed.Logged).ShouldBe((full.Plaque, full.Logged));
+
+            for (int reads = 0; reads <= history.Reads + 1; reads++)
+            {
+                (checkpointed.PlayedBy(reads), checkpointed.HeardAt(reads), checkpointed.RenderedAt(reads))
+                    .ShouldBe((full.PlayedBy(reads), full.HeardAt(reads), full.RenderedAt(reads)), $"{tick} at {reads}");
+            }
+        }
+    }
 
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>
     private static int Drawn(LocalVisionHistory history, double tick) => new ConVarPlayback().Renders.Frame(history, tick, tick).Vision;

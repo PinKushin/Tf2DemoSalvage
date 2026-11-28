@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+using Microsoft.Extensions.Logging.Abstractions;
+
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Probe.Probes;
+
+/// <summary>
+/// What reverse play (D246) costs the vision renders, a frame at a time, by checkpoint spacing (B873 review 13b, item 1).
+/// </summary>
+/// <remarks>
+/// Every reverse frame is a backward jump, which reloads: `VisionRenders` replays from the file's start, or from its last
+/// checkpoint at or before the frame. This plays <c>seconds</c> of reverse at <c>fps</c> frames a second from
+/// <c>tick</c> through `LocalVisionHistory.FrameAt`, the production call, once per spacing, after one opening jump to
+/// <c>tick</c> as the viewer makes. It prints the mean ms and allocated bytes a frame, and the loops replayed a frame
+/// (carried from `VisionRenders.ReplayedLoops`, B243). <b>The control</b> is spacing 0, the replay from the file's start:
+/// every other spacing must draw exactly its flags, frame for frame.
+///
+/// <code>
+///   vision-reverse z1800 40000                       5 s at 300 fps, spacings 0 1 2 4 8 16 32
+///   vision-reverse z1800 40000 5 300 0 8             the same, spacings named
+///   vision-reverse z1800 last                        from the recording's last command
+/// </code>
+/// </remarks>
+public sealed class VisionReverseProbe : IProbe
+{
+    /// <inheritdoc/>
+    public string Name => "vision-reverse";
+
+    /// <inheritdoc/>
+    public string Summary =>
+        "ms a reverse-play frame's vision reload costs, by checkpoint spacing (B873): " +
+        "vision-reverse <demo> <tick> [seconds 5] [fps 300] [spacing ...]";
+
+    /// <inheritdoc/>
+    public void Run(TextWriter output, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        if (arguments.Count < 2 || DemoCorpus.Find(arguments[0], output) is not { } path)
+        {
+            output.WriteLine(Summary);
+            return;
+        }
+
+        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder() is not { } folder)
+        {
+            output.WriteLine("The game could not be found.");
+            return;
+        }
+
+        double seconds = arguments.Count > 2 ? double.Parse(arguments[2], CultureInfo.InvariantCulture) : 5d;
+        int fps = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 300;
+        int[] spacings = arguments.Count > 4 ? [.. arguments.Skip(4).Select(a => int.Parse(a, CultureInfo.InvariantCulture))] : [0, 1, 2, 4, 8, 16, 32];
+
+        IModelFacts facts = GameContent.Open(folder, NullLoggerFactory.Instance).ModelFacts;
+        LocalVisionHistory history = DemoTimeline.Build(File.ReadAllBytes(path), models: facts).LocalVision;
+        // `last` starts at the recording's last read: a tick past it reads nothing new as it goes back.
+        double start = arguments[1] == "last" ? history.TickOfRead(history.Reads) : double.Parse(arguments[1], CultureInfo.InvariantCulture);
+        int frames = (int)(seconds * fps);
+        double step = 1d / fps / (1d / 66.6667d);
+        output.WriteLine($"{Path.GetFileName(path)}: {history.Reads} reads, computed {history.Computed}; {frames} frames from {start}, {step:0.###} ticks back each");
+
+        List<LocalVisionFlags>? control = null;
+
+        foreach (int spacing in spacings)
+        {
+            ConVarPlayback playback = new();
+            playback.Renders.CheckpointLoops = spacing;
+            history.FrameAt(double.NegativeInfinity, start, false, playback);
+            int loopsBefore = playback.Renders.ReplayedLoops;
+            List<LocalVisionFlags> drawn = new(frames);
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            Stopwatch clock = Stopwatch.StartNew();
+
+            for (int frame = 1; frame <= frames; frame++)
+            {
+                drawn.Add(playback.Renders.Frame(history, double.NegativeInfinity, start - frame * step));
+            }
+
+            clock.Stop();
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            control ??= drawn;
+            bool same = drawn.SequenceEqual(control);
+            output.WriteLine(
+                $"  spacing {spacing,3}: {clock.Elapsed.TotalMilliseconds / frames:0.0000} ms a frame, " +
+                $"{(double)(playback.Renders.ReplayedLoops - loopsBefore) / frames:0.0} loops a frame, {allocated / frames} bytes a frame; " +
+                $"flags {(same ? "equal" : "DIFFER from")} spacing {spacings[0]}");
+        }
+    }
+}

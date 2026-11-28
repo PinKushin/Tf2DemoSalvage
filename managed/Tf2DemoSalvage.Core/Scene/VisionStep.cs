@@ -281,6 +281,64 @@ internal sealed class VisionStep(IModelFacts facts)
         ClearChanged();
     }
 
+    /// <summary>
+    /// A copy of every piece of state, which goes on exactly as this step would: a skip's checkpoint (B873 review 13,
+    /// item 2). The entity facts are immutable; each player's provider list is copied.
+    /// </summary>
+    /// <returns>The copy.</returns>
+    public VisionStep Clone()
+    {
+        VisionStep copy = new(facts)
+        {
+            _local = _local,
+            _localUpdated = _localUpdated,
+            _holiday = _holiday,
+            _forcedVision = _forcedVision,
+            _wasFreezeFraming = _wasFreezeFraming,
+            ProvisionsAdded = ProvisionsAdded,
+            ParityReapplications = ParityReapplications,
+            Flags = Flags,
+            Vision = Vision,
+            WeaponVision = WeaponVision,
+        };
+
+        foreach ((int slot, VisionEntity entity) in _entities)
+        {
+            copy._entities.Add(slot, entity);
+        }
+
+        foreach ((int slot, List<int> providers) in _providers)
+        {
+            copy._providers.Add(slot, [.. providers]);
+        }
+
+        foreach ((int slot, ProvisionState state) in _provisionStates)
+        {
+            copy._provisionStates.Add(slot, state);
+        }
+
+        foreach ((int slot, (int, (int, int)?) old) in _oldActiveWeapons)
+        {
+            copy._oldActiveWeapons.Add(slot, old);
+        }
+
+        foreach ((int slot, (int, int) state) in _clientWeaponStates)
+        {
+            copy._clientWeaponStates.Add(slot, state);
+        }
+
+        foreach ((int slot, int flags) in _optInCaches)
+        {
+            copy._optInCaches.Add(slot, flags);
+        }
+
+        copy._changed.AddRange(_changed);
+        copy._queued.UnionWith(_queued);
+        copy._fills.AddRange(_fills);
+
+        return copy;
+    }
+
     /// <summary>Forgets the queue once the caller ran each entity's `OnDataChanged` itself.</summary>
     public void ClearChanged()
     {

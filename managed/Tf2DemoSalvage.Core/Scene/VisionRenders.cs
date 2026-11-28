@@ -37,8 +37,30 @@ internal sealed class VisionRenders
     /// <summary>Whether <see cref="Plaque"/> is already this coming reload's (<see cref="TakePlaque"/>).</summary>
     private bool _plaqueTaken;
 
-    /// <summary>How many reloads replayed from the file's start: a test's count (B873 review 13, item 2).</summary>
+    /// <summary>The recording <see cref="_grid"/> and <see cref="_checkpoints"/> were read from.</summary>
+    private LocalVisionHistory? _gridHistory;
+
+    /// <summary>A replay from the file's start, its loops' renders in order: the log a reload rebuilds up to a checkpoint.</summary>
+    private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _grid = [];
+
+    /// <summary>The step after every <see cref="CheckpointLoops"/>th loop of a replay from the file's start, never run on.</summary>
+    private readonly List<VisionStep> _checkpoints = [];
+
+    /// <summary>
+    /// How many read loops apart a reload's checkpoints are; 0 keeps none (B873 review 13, item 2). A backward jump —
+    /// reverse play (D246, above Valve) on every frame, a capture's back skip — restores the last checkpoint at or before
+    /// its target and replays only from there, which reads exactly what a replay from the file's start would.
+    /// </summary>
+    internal int CheckpointLoops { get; set; } = DefaultCheckpointLoops;
+
+    /// <summary>Chosen by measurement (`vision-reverse`, B873 review 13b, item 1): see RISKS B873.</summary>
+    internal const int DefaultCheckpointLoops = 8;
+
+    /// <summary>How many reloads replayed from the file's start or a checkpoint: a test's count (B873 review 13, item 2).</summary>
     public int Reloads { get; private set; }
+
+    /// <summary>How many read loops reloads have replayed: a test's and the probe's count (B873 review 13b, item 1).</summary>
+    public int ReplayedLoops { get; private set; }
 
     /// <summary>How many renders the log keeps: a test's count (B873 review 13, item 5).</summary>
     public int Logged => _log.Count;
@@ -265,21 +287,66 @@ internal sealed class VisionRenders
         _plaqueTaken = false;
         Reloads++;
         _history = history;
-        _step = history.NewStep();
-        _read = 0;
         _open = null;
         _openLogged = false;
         _lastTick = double.NaN;
         _log.Clear();
 
-        for (int end = LocalVisionHistory.SkipBatchCommands; end <= through; end += LocalVisionHistory.SkipBatchCommands)
+        if (!ReferenceEquals(history, _gridHistory))
+        {
+            _gridHistory = history;
+            _grid.Clear();
+            _checkpoints.Clear();
+        }
+
+        // The last checkpoint at or before the target: its step, and the renders of the loops before it.
+        int restored = CheckpointLoops > 0 ? Math.Min(through / LocalVisionHistory.SkipBatchCommands / CheckpointLoops, _checkpoints.Count) : 0;
+
+        if (restored > 0)
+        {
+            int loops = restored * CheckpointLoops;
+            _step = _checkpoints[restored - 1].Clone();
+            _read = loops * LocalVisionHistory.SkipBatchCommands;
+            _log.AddRange(_grid.GetRange(0, loops));
+        }
+        else
+        {
+            _step = history.NewStep();
+            _read = 0;
+        }
+
+        for (int end = _read + LocalVisionHistory.SkipBatchCommands; end <= through; end += LocalVisionHistory.SkipBatchCommands)
         {
             Loop(end);
+            ReplayedLoops++;
+            Keep(end);
         }
 
         if (through % LocalVisionHistory.SkipBatchCommands != 0)
         {
             Loop(through);
+        }
+    }
+
+    /// <summary>
+    /// Keeps a replay's loop that ended having read <paramref name="end"/> commands from the file's start, and a checkpoint
+    /// every <see cref="CheckpointLoops"/> loops. Only a loop the recording has read past: the last command's inputs can
+    /// still grow while the build runs.
+    /// </summary>
+    private void Keep(int end)
+    {
+        int loop = end / LocalVisionHistory.SkipBatchCommands;
+
+        if (loop != _grid.Count + 1 || end >= _history!.Reads)
+        {
+            return;
+        }
+
+        _grid.Add(_log[^1]);
+
+        if (CheckpointLoops > 0 && loop % CheckpointLoops == 0 && _checkpoints.Count == loop / CheckpointLoops - 1)
+        {
+            _checkpoints.Add(_step!.Clone());
         }
     }
 
