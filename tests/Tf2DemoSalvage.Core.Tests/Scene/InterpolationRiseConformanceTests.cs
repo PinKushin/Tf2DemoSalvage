@@ -743,12 +743,56 @@ public sealed class InterpolationRiseConformanceTests
         }
 
         DemoTimeline timeline = DemoTimeline.ForTracks([crate], frames);
+
+        // A `Packet` command a tick, the skip grid's input (B873 review 11).
+        for (int tick = 0; tick <= 199; tick++)
+        {
+            timeline.LocalVision.NoteRead(tick);
+        }
+
         List<SceneProp> props = [];
 
         timeline.FrameStart(lastRead, frameTick);
         timeline.PropsAt(frameTick, props);
 
         props.ShouldHaveSingleItem().Pose.X.ShouldBe(expected, 0.01f);
+    }
+
+    /// <summary>
+    /// **The frame start of a jump is the skip grid's** (B873 review 11): one count of `CDemoPlayer::ReadPacket`'s loop, 99
+    /// commands, for the interpolation, the vision flags and the HUD. 98 commands at 40, the 99th and 100th at 50, one at
+    /// 60: the loop boundary falls inside tick 50, so the frame drawing 60 started having read through 50
+    /// (<see cref="LocalVisionHistory.SkipReadBefore"/>) and knows the rise there: 360, the delay rising from 50 as the
+    /// frame start knew it. Red with a count of frames (three, all inside one batch), which starts it at the first packet,
+    /// before the rise: 60 − 8 = 52, 520, as <see cref="PropsAt_AFrameAfterAJump_KnowsWhatTheLastSkipBatchRead"/>'s
+    /// landing inside the first loop.
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpWhoseLoopEndsInsideATick_StartsWhereTheSkipGridSays()
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForTracks([crate], [new TimelineFrame(40, []), new TimelineFrame(50, []), new TimelineFrame(60, [])]);
+
+        for (int read = 0; read < 98; read++)
+        {
+            timeline.LocalVision.NoteRead(40);
+        }
+
+        timeline.LocalVision.NoteRead(50);
+        timeline.LocalVision.NoteRead(50);
+        timeline.LocalVision.NoteRead(60);
+        List<SceneProp> props = [];
+
+        timeline.FrameStart(double.NegativeInfinity, 60);
+        timeline.PropsAt(60, props);
+
+        (timeline.LocalVision.SkipReadBefore(60), props.ShouldHaveSingleItem().Pose.X).ShouldBe((50d, 360f));
     }
 
     /// <summary>

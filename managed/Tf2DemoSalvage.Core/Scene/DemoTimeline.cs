@@ -8901,24 +8901,18 @@ public sealed class DemoTimeline
     /// </remarks>
     public void FrameStart(double lastRead, double frameTick)
     {
-        // **A jump is read a hundred packets at a time** (B860 review 1, Fable, Sonnet): while the demo skips,
-        // `CDemoPlayer::ReadPacket` counts its calls and returns nothing past the hundredth (`engine.dll` 0x1800741e0), and
-        // every frame of the skip has its own `FRAME_START`. So the frame that reaches the target started having read to
-        // within a hundred packets of it, however far the jump began. Where in that batch it began depends on where the
-        // skip started and on how many ticks each frame ran: taken as the batch's far end, the most the engine can lag
-        // (*interpolated*).
+        // **A jump is read a loop at a time, on the one skip grid** (B860 review 1, Fable, Sonnet; B873 review 11): while the
+        // demo skips, `CDemoPlayer::ReadPacket` (`engine.dll` 0x1800741e0) returns NULL at its 100th call, so a read loop is
+        // 99 `Packet`/`Signon` commands counted from the file's start, and every frame of the skip has its own
+        // `FRAME_START`. The frame that reaches the target started having read through the loop before its tick's
+        // (<see cref="LocalVisionHistory.SkipReadBefore"/>, the grid the vision flags and the HUD read; one loop a host frame,
+        // a named D259 exception).
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
-        // playback starts or restarts, before any skip counts a call; this timeline holds those settings from the first
-        // packet's tick (B843). With no packets at all there is nothing to place the batch by, and the caller's start stands
-        // unless it is a jump's.
-        int frame = FrameIndexAt((int)Math.Floor(frameTick));
-        double batch = double.NegativeInfinity;
+        // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
+        // packets at all there is nothing to place the batch by, and the caller's start stands unless it is a jump's.
+        double batch = LocalVision.SkipReadBefore(frameTick);
 
-        if (frame >= SkipBatchPackets)
-        {
-            batch = _frames.TickAt(frame - SkipBatchPackets);
-        }
-        else if (_frames.Count > 0)
+        if (double.IsNegativeInfinity(batch) && _frames.Count > 0)
         {
             batch = Math.Min(_frames.TickAt(0), frameTick);
         }
@@ -8928,9 +8922,6 @@ public sealed class DemoTimeline
 
         _frameStartState = new FrameStartState(double.IsNegativeInfinity(start) ? frameTick : start, frameTick);
     }
-
-    /// <summary>How many packets `CDemoPlayer::ReadPacket` reads in one go while skipping (its `99 &lt; count` stop).</summary>
-    private const int SkipBatchPackets = 100;
 
     /// <summary>The last tick a frame drawing <paramref name="tick"/> had read when it started (B860).</summary>
     private double FrameRead(double tick) =>

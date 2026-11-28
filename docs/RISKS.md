@@ -47715,7 +47715,8 @@ sweeping controller and a layer weight blending between two updates, then the hi
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
-`SkipBatchPackets` (100 frames back, B860, *interpolated*) is a third count of the same loop, not yet moved onto it.
+`SkipBatchPackets` (100 frames back, B860) was a third count of the same loop; B873 review 11 moved it onto the grid
+(`LocalVision.SkipReadBefore`), so B876 has no grid of its own left to delete beyond the one it records here.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
