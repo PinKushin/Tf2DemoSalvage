@@ -381,9 +381,10 @@ public sealed class LocalVisionHistory
         ArgumentNullException.ThrowIfNull(playback);
 
         playback.Observe(frameRead, spectatePyrovision);
+        playback.Played(double.IsNegativeInfinity(frameRead) ? SkipReadBefore(tick) : frameRead, tick);
         (int vision, int weaponVision) = At(tick, frameRead).With(spectatePyrovision);
 
-        return new VisionFrame(vision, weaponVision, playback);
+        return new VisionFrame(vision, weaponVision, playback, this);
     }
 
     /// <summary>The index of the first record above a tick; the count when none is.</summary>
@@ -476,6 +477,7 @@ public sealed class ConVarPlayback
         {
             _baseline = value;
             _changes.Clear();
+            _frames.Clear();
         }
         else if (value != _current)
         {
@@ -485,6 +487,42 @@ public sealed class ConVarPlayback
 
         _current = value;
         _last = frameRead;
+    }
+
+    /// <summary>Every frame since the last restart that read more than one tick: the tick read before it and the tick it drew.</summary>
+    private readonly List<(double Read, double Tick)> _frames = [];
+
+    /// <summary>One frame's span, after <see cref="Observe"/>; kept only when it read more than one tick.</summary>
+    /// <param name="read">The tick read before its packets; for a jump, the read loop before its tick's.</param>
+    /// <param name="tick">The tick it drew.</param>
+    /// <remarks>
+    /// **A weapon's update translates with its frame's computation** (B873 review 12, item 5): `OnRenderStart` computes once
+    /// (`cdll_client_int.cpp:2151`) and every `OnDataChanged` of the frame runs after it (`:2194`), so an update read with
+    /// later packets takes the LAST packet's state over the providers before the first. A frame reading one tick computes
+    /// exactly the update's own record, which the build keeps; only a wider frame needs remembering.
+    /// </remarks>
+    internal void Played(double read, double tick)
+    {
+        if (Math.Floor(tick) - Math.Floor(read) > 1)
+        {
+            _frames.Add((read, tick));
+        }
+    }
+
+    /// <summary>The frame that read an update, when it read more than one tick; null when the update's own record is its frame's.</summary>
+    /// <param name="updateTick">The update's tick.</param>
+    /// <returns>The tick read before that frame and the tick it drew.</returns>
+    public (double Read, double Tick)? PlayedBy(int updateTick)
+    {
+        foreach ((double read, double tick) frame in _frames)
+        {
+            if (frame.read < updateTick && updateTick <= frame.tick)
+            {
+                return frame;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The value the update at a tick was played with.</summary>

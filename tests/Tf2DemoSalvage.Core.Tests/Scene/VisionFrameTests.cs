@@ -145,6 +145,37 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
+    /// **A weapon's update translates with the flags of the FRAME that played it** (B873 review 12, item 5, Fable): one
+    /// render computes once, after every packet the frame read and before any `OnDataChanged` (`cdll_client_int.cpp:2151`,
+    /// `:2194`), and the weapon's `C_BaseCombatWeapon::OnDataChanged` translates with that. Goggles register Pyrovision at
+    /// 10 and the weapon updates at 11. A frame that had read through 9 reads both: its computation is 11's state over the
+    /// providers before 10 — no Pyrovision — so the weapon keeps the plain model, here and on the frame after. The update's
+    /// own tick record (Pyrovision, computed after 10's `OnDataChanged`s) was drawn. Control: a frame per tick, Pyro.
+    /// </summary>
+    /// <param name="frameRead">The tick the frame drawing 11 had read through.</param>
+    /// <param name="expected">The model drawn at 11 and at 12.</param>
+    [TestCase(9d, Plain)]
+    [TestCase(10d, Pyro)]
+    public void Resolve_AWeaponUpdatedInAFrameReadingTheGogglesPacketToo_TakesTheFramesFlags(double frameRead, string expected)
+    {
+        LocalVisionFlags plain = new(0, false, 0);
+        LocalVisionFlags pyro = new(VisionModels.PyroFlag, false, 0);
+        LocalVisionHistory history = new();
+        history.Note(10, plain, pyro, registers: true);
+        history.Note(11, pyro, pyro, variants: [(0, plain)]);
+        ConVarPlayback playback = new();
+        VisionModels weapon = new(null, null, null, null, Plain, Pyro, new VisionUpdate(11, pyro));
+
+        string[] drawn =
+        [
+            history.FrameAt(frameRead, 11d, false, playback).Resolve(Plain, weapon, parachuteActive: false),
+            history.FrameAt(11d, 12d, false, playback).Resolve(Plain, weapon, parachuteActive: false),
+        ];
+
+        drawn.ShouldBe([expected, expected]);
+    }
+
+    /// <summary>
     /// **The frame that reads packet T draws with T's receiving flags; the frames after, with the after flags** (review 7,
     /// item 9c; `cdll_client_int.cpp:2151`, `:2194`). A frame that had read through 9 and draws 10 read packet 10; one that
     /// had read through 10 did not. Before the first packet, nothing. **A frame that reads 10 AND 11** (a jump, negative
