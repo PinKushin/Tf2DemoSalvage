@@ -178,3 +178,15 @@ A client-side-animated entity's networked cycle never reaches it: `C_BaseAnimati
     first frame draws the old value rather than a blend. The flex weights already ran this latch (`ActorFace`); it is now
     one implementation (`FrameLatchedArray`) for flexes and pose parameters. *Wrong first assumption*: that a write
     always reaches the drawn value; on an armed variable it never does.
+18. **The cycle is latched every frame and never interpolated** (session 5i, *read*). The constructor's
+    `AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:887-897`) registers `m_iv_flCycle` before
+    `m_bClientSideAnimation` arrives, so without `EXCLUDE_AUTO_INTERPOLATE` — it would interpolate. But the first
+    `PostDataUpdate` that reads the flag calls `AddToClientSideAnimationList` (`:4689-4692`), which ends in
+    `UpdateRelevantInterpolatedVars` (`:6326`), and `AddVar` sees the `EXCLUDE_AUTO_INTERPOLATE` bit change, removes the
+    variable and re-adds it at the TAIL of the var map (`c_baseentity.cpp:6380-6384`, `:6405-6407`) — inside the packet,
+    before any frame draws. From then on `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` still latches the cycle
+    every frame (its type carries the flag and no `EXCLUDE_AUTO_LATCH`, `:2822-2828`), but `Interp_Interpolate` walks only
+    the first `m_nInterpolatedEntries` (`:866`, `:875`), so the drawn cycle is `FrameAdvance`'s and nothing reads that
+    history. A model change re-runs the same `AddVar` with the flag still set (`c_baseanimating.cpp:1186`); the flag turned
+    off re-adds it interpolated (`:6362`). *Consequence*: nothing to build — a history no reader uses is not kept here.
+    *Wrong first suspicion* (5h): that the constructor's registration might stand and interpolate the cycle per frame.
