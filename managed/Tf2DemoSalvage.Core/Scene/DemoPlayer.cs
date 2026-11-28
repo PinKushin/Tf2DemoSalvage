@@ -13,7 +13,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (<c>docs/memory/a-cached-timeline-samples-for-everyone.md</c>); this is the engine's per-client state — the last
 /// packet read, the parse-ahead list (+0x5d0), <c>m_bInterpolateView</c> (+0x63c), <c>m_bResetInterpolation</c>
 /// (+0x63d) and the last interpolated tick (+0x554) — and it reads the timeline's stream the way <c>ReadPacket</c>
-/// (<c>0x180072ee0</c>) reads the file. The playback clock is <see cref="PlaybackClock"/>, whose fractional position is
+/// (<c>0x180072ee0</c>; this file's addresses are an earlier engine.dll's — in PE stamp <c>0x6AC41507</c>
+/// <c>ReadPacket</c> is <c>0x1800741e0</c>, B873 review 12) reads the file. The playback clock is <see cref="PlaybackClock"/>, whose fractional position is
 /// what this is handed.
 ///
 /// **Not ported:** the three <c>OverrideView</c> hooks <c>InterpolateViewpoint</c> asks after it (<c>0x1800728ab</c>),
@@ -800,7 +801,7 @@ public sealed class DemoPlayer
     /// <summary>Reads every command due by a playback tick, as <c>CL_ReadPackets</c> calls <c>ReadPacket</c>.</summary>
     /// <remarks>
     /// **A <c>dem_packet</c> waits for its tick; a signon, synctick or stop is read when reached** (the <c>0x1ca</c>
-    /// mask at <c>0x180072ee0</c>). A tick behind the packet already read is a rewind, which the engine can only do by
+    /// mask at <c>0x180072ee0</c>, an earlier build's <c>ReadPacket</c>; <c>0x1800741e0</c> in PE <c>0x6AC41507</c>). A tick behind the packet already read is a rewind, which the engine can only do by
     /// reloading and skipping forward (<c>SkipToTick</c>, <c>0x180073b10</c>). Only the last
     /// <see cref="KeptTicks"/> + <see cref="ParseAheadTicks"/> ticks of reading reach the list, so the skip starts
     /// that far back rather than at the beginning, and lands in the same state.

@@ -13,7 +13,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// <c>SCR_UpdateScreen</c> (<c>0x1800e8b40</c>) calls it every rendered frame of playback, before
-/// <c>FRAME_RENDER_START</c> (<c>0x1800e8d36</c>). Its pieces, by address:
+/// <c>FRAME_RENDER_START</c> (<c>0x1800e8d36</c>). Its pieces, by address — an earlier engine.dll's; in PE stamp
+/// <c>0x6AC41507</c> <c>SCR_UpdateScreen</c> is <c>0x1800e9d40</c> and <c>ReadPacket</c> <c>0x1800741e0</c> (B873 review 12):
 ///
 /// - <c>0x180072180</c> InterpolateViewpoint: target tick, fraction, snaps, lerp and slerp;
 /// - <c>0x180072ee0</c> ReadPacket: every signon and packet read sets the current view and
