@@ -140,6 +140,39 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **A new host frame drawing the tick the last one drew reads on from it** (B873 review 16, Fable): a jump lands at 100
+    /// and reads every command through it; a playing host frame after it at the same tick (a high frame rate) read through
+    /// 100 before its packets, so it is no jump — no reload (`SkipToTick` runs only for a jump, `0x180074e10`). Carrying the
+    /// jump's negative infinity, it was taken as a second jump and reloaded. The control: a show in the SAME host frame keeps
+    /// its first show's read, negative infinity.
+    /// </remarks>
+    /// <param name="newHostFrame">Whether the second show opens a host frame of its own.</param>
+    /// <param name="secondRead">The read tick the second show asks with.</param>
+    [TestCase(true, 100d)]
+    [TestCase(false, double.NegativeInfinity)]
+    public void Show_ANewHostFrameAtTheTickAJumpLandedOn_ReadsOnFromIt(bool newHostFrame, double secondRead)
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Jump();
+        presenter.Show(100, View());
+
+        if (newHostFrame)
+        {
+            presenter.HostFrame(false);
+            presenter.HostFrame(true);
+        }
+
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, secondRead]);
+    }
+
+    /// <remarks>
     /// **Two host frames jumping to one target are two frames** (B873 review 15, Sonnet; review 14, item 1 one layer down):
     /// reverse play at a high frame rate lands two frames on one tick, each a jump (`SkipToTick` `0x180074e10`), each its own
     /// `OnRenderStart`. So the second frame's events find the first's flags. Keyed by `(read, tick)` alone, the second was

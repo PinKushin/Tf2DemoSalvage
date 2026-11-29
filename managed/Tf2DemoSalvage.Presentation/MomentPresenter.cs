@@ -396,6 +396,13 @@ public sealed class MomentPresenter
         {
             frameRead = tick;
         }
+        else if (_inHostFrame && _framedAt is { } drawnLast && BitConverter.DoubleToInt64Bits(drawnLast) == BitConverter.DoubleToInt64Bits(tick))
+        {
+            // **A NEW host frame drawing the tick the last frame drew read through it** (B873 review 16, Fable): the frame
+            // before read every command to that tick, so this one reads on — no jump, no reload, even after a jump landed
+            // there. Outside a host frame a second build at the same tick is still the same frame (below).
+            frameRead = tick;
+        }
         else if (_framedAt is not { } shown || shown < tick || shown > tick)
         {
             frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
@@ -579,9 +586,8 @@ public sealed class MomentPresenter
         // (review 11, item 2). **A computation in ANOTHER host frame is never the same frame** (B873 review 15, Sonnet): two host
         // frames of reverse play landing on one tick both read from negative infinity, so their ticks agree, yet each is its
         // own `OnRenderStart` — the key is the host frame, as `VisionRenders` keeps it (review 14, item 1).
-        bool otherHostFrame = _inHostFrame && _visionHostFrame is { } drawnIn && drawnIn != _hostFrames;
-
-        if ((!_inHostFrame || !_hostFrameDrawn) && (_visionAt != (_frameRead, tick) || otherHostFrame))
+        // Under the guard, a computation in this host frame has not happened yet, so any recorded host frame is another.
+        if ((!_inHostFrame || !_hostFrameDrawn) && (_visionAt != (_frameRead, tick) || (_inHostFrame && _visionHostFrame is not null)))
         {
             VisionHeld = VisionDrawn;
         }
