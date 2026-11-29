@@ -984,7 +984,9 @@ public sealed class ParticleEffects
             if (wasDormant && !dormant)
             {
                 running.Effect.StartEmission();
-                nextSleep = reachedTo + noDraw;
+
+                // Stamped on curtime, as every `m_flNextSleepTime` is (B880 review 16, item 4).
+                nextSleep = CurAge(clock, running.Tick, reachedTo) + noDraw;
                 // Only a stop already landed is cleared; one still to come stops the effect when it arrives. Same basis
                 // as `stoppedHere`: the time the step starts from, which is where the wake runs.
                 stopCleared = reachedTo >= slot.StopAt;
@@ -999,8 +1001,9 @@ public sealed class ParticleEffects
 
             // **Asleep, its clock stands**: `BuildParticleSimList` skips an effect at or past `m_flNextSleepTime` while
             // `m_nActiveParticles > 0` (particlemgr.cpp:1775-1776) — the root collection's own count; its children
-            // are simulated with it and never sleep apart. Only a draw pushes the time on.
-            if (reachedTo >= nextSleep && running.Effect.Particles.Count > 0)
+            // are simulated with it and never sleep apart. Only a draw pushes the time on. `flNow` is the last simulation's
+            // time, curtime (`:1833`), so the step's start is asked as curtime's age (B880 review 16, item 4).
+            if (running.Effect.Particles.Count > 0 && CurAge(clock, running.Tick, reachedTo) >= nextSleep)
             {
                 // **Unless it moved** (B557 row 9): then `Simulate( dt, true )`, bounds only — the frame's time and
                 // the previous points kept, nothing simulated (particlemgr.cpp:1785-1789). The points are read first,
@@ -1558,7 +1561,10 @@ public sealed class ParticleEffects
             RunningBurst running = _bursts[key];
             double noDraw = ParticleEffect.SleepAfter(running.Effect.System) / _seconds;
 
-            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (Clock.CurTickAt(_burstNow) - Clock.CurTickAt(running.Tick)) + noDraw) };
+            // The age the frame's simulation reached, as curtime: one route with every other sleep stamp (B880 review 16, 4).
+            double ran = Clock.ClientTickAt(_burstNow) - Clock.ClientTickAt(running.Tick);
+
+            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, CurAge(Clock, running.Tick, ran) + noDraw) };
         }
 
         return _mainGather.Handed;

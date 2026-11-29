@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -665,6 +666,78 @@ public sealed class ParticleBurstTests
         effects.BurstSteps(1).ShouldBe(steps + 11, "awake: one tick on from where it stood");
         effects.BurstBuilds.ShouldBe(1, "and never built again");
         effects.ReplaySteps.ShouldBe(0);
+    }
+
+    /// <summary>The first `net_Tick` at 100, and a slam 25 back at 120: curtime then stands 25 behind the run time.</summary>
+    private static ClientClock SlammedBackAt120()
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1100);
+        clock.Note(120, 1095);
+
+        return clock;
+    }
+
+    /// <remarks>
+    /// **A burst's sleep is asked on curtime** (B880 review 16, item 4): `BuildParticleSimList` compares
+    /// `GetLastSimulationTime()` — curtime, `UpdateNewEffects` (particlemgr.cpp:1768-1775, 1833) — with
+    /// `m_flNextSleepTime`, which `Render` stamps on the same clock. Drawn to age 10, the sleep time is 19.9; undrawn from
+    /// 111, curtime ages with the run time until the slam at 120 sets it 25 back, so it reaches 19.9 only at tick 145 and
+    /// every tick to 140 is stepped. The control: no slam, asleep after ten.
+    /// </remarks>
+    [TestCase(true, 30)]
+    [TestCase(false, 10)]
+    public void Bursts_UndrawnAcrossASlamBack_SleepWhenCurtimeReachesTheSleepTime(bool slammed, int stepped)
+    {
+        ParticleEffects effects = new() { Clock = slammed ? SlammedBackAt120() : ClientClock.None };
+        ParticleBurst beam = new(1, Sleepy(Beam), Origin, 100);
+
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            effects.Bursts([beam], Interval, null, tick, tick);
+        }
+
+        int steps = effects.BurstSteps(1);
+
+        for (int tick = 111; tick <= 140; tick++)
+        {
+            effects.Bursts([beam with { Undrawn = true }], Interval, null, tick, tick);
+        }
+
+        effects.BurstSteps(1).ShouldBe(steps + stepped);
+    }
+
+    /// <remarks>
+    /// **A wake stamps the sleep time on curtime too** (B880 review 16, item 4): `StartEmission` sets `m_flNextSleepTime` to
+    /// now plus the no-draw time. Dormant from 111 to 120 and woken stepping into 121, after the slam at 120: curtime's age
+    /// there is −5, so the sleep time is 4.9, reached at run age 29.9 — ten steps, 121 to 130, then it stands. Stamped on
+    /// the run time it would be 29.9 on curtime, reached only at 155.
+    /// </remarks>
+    [Test]
+    public void Bursts_WokenAfterASlamBack_SleepNoDrawTimeOfCurtimeLater()
+    {
+        ParticleEffects effects = new() { Clock = SlammedBackAt120() };
+        ParticleBurst beam = new(1, Sleepy(Beam), Origin, 100);
+        ParticleBurst dormant = beam with { Undrawn = true, DormantAt = static at => at is >= 111 and <= 120 };
+
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            effects.Bursts([beam], Interval, null, tick, tick);
+        }
+
+        for (int tick = 111; tick <= 120; tick++)
+        {
+            effects.Bursts([dormant], Interval, null, tick, tick);
+        }
+
+        int steps = effects.BurstSteps(1);
+
+        for (int tick = 121; tick <= 140; tick++)
+        {
+            effects.Bursts([dormant], Interval, null, tick, tick);
+        }
+
+        effects.BurstSteps(1).ShouldBe(steps + 10);
     }
 
     /// <remarks>
