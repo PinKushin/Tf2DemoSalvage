@@ -1388,10 +1388,17 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// the frame's time, which a slam does not move (<see cref="MomentInfo.RunSeconds"/>, B880 review 14 item 5), so a
     /// back-step of curtime is not mistaken for a seek. *Read* (B880 review 15, item 12): `CL_DecayLights`
     /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) takes `GetFrameTime()` for the decay and
-    /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>).
+    /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>), and returns first on a frame time of 0 or less — so
+    /// a frame that does not run (<see cref="MomentInfo.Playing"/>) neither decays, kills nor clears, and keeps the last run
+    /// time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
     /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
+        if (!info.Playing)
+        {
+            return;
+        }
+
         if (_decayedAt is { } last && info.RunSeconds < last)
         {
             _dynamic.Clear();

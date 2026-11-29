@@ -633,7 +633,8 @@ public sealed partial class FramePresenter
             _frame.DoPixelVisibility,
             _frame.ShownTick,
             seeked,
-            _models.WorldView);
+            _models.WorldView,
+            _frame.Playing);
 
         bool trails = _frameParticles.Trails(particles);
 

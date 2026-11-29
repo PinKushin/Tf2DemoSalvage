@@ -217,6 +217,10 @@ public sealed class ParticleEffects
     /// Each projectile's serial, parallel to <paramref name="projectiles"/>, or null for all zero: a new projectile in an
     /// index is a new entity, whose trail is its own (B727).
     /// </param>
+    /// <param name="running">
+    /// Whether the frame runs — `gpGlobals->frametime` is not 0. One that does not steps nothing and keeps the last moment,
+    /// so the whole tick the viewer's own pause draws is no step back (B880 review 16, item 2).
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="projectiles"/> is null.</exception>
     /// <remarks>
     /// **Stepped on the timeline's own interval**, which is the same clock `RagdollProps` receives —
@@ -232,7 +236,8 @@ public sealed class ParticleEffects
         int tick = 0,
         double? shown = null,
         bool seeked = false,
-        IReadOnlyList<int>? serials = null)
+        IReadOnlyList<int>? serials = null,
+        bool running = true)
     {
         ArgumentNullException.ThrowIfNull(projectiles);
 
@@ -242,6 +247,12 @@ public sealed class ParticleEffects
         }
 
         double now = shown ?? tick;
+
+        // A frame that does not run takes no step back: the viewer's own pause draws the whole tick, and its frame time is 0.
+        if (!running && !seeked && now < _tick)
+        {
+            now = _tick;
+        }
 
         // **The simulation runs on DEMO time, not on frames.** This used to step once per rendered
         // frame, so a viewer sitting on one tick at 294 fps advanced the trail three hundred times

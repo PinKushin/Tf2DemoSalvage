@@ -1775,6 +1775,40 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
+    /// **A viewer pause mid-tick is no seek** (B880 review 16, item 2). Paused, the moment drawn is the whole tick
+    /// (`IsPaused` includes `demo_pause`, `0x1800a47c0`), so a frame drawn at 1.4 is followed by one at 1; but
+    /// `CL_DecayLights` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) returns on a frame time of 0, so
+    /// the light the fireball left is neither decayed, killed nor cleared, and the frame playing on from 1.41 still draws
+    /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn.
+    /// </remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, int lights)
+    {
+        MomentScene scene = Posable();
+        scene.Lighting = LevelLightingTests.Lit([]);
+        scene.StaticProps =
+            [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/crate.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)];
+        SceneProp fireball = new(
+            300, "models/empty.mdl", SceneModelKind.Studio, new ScenePose { Z = 120f }, OwnedBy: 9,
+            ClassName: "CTFProjectile_BallOfFire");
+        MomentInfo lit = Info() with { Tick = 1.4d, Recorder = 9 };
+
+        scene.Build([], [fireball], lit);
+        scene.Pose(lit);
+
+        MomentInfo held = Info() with { Tick = 1d, Recorder = 9, Playing = playing };
+        scene.Build([], [], held);
+        scene.Pose(held);
+
+        MomentInfo resumed = Info() with { Tick = 1.41d, Recorder = 9 };
+        scene.Build([], [], resumed);
+        scene.Pose(resumed);
+
+        scene.Instances.ShouldHaveSingleItem().Locals!.Count.ShouldBe(lights);
+    }
+
+    /// <remarks>
     /// **B427.** `CStaticProp::Init` (`engine.dll` `0x1802052c0`) takes the lump's `m_LightingOrigin` as
     /// the handle's lighting origin when `STATIC_PROP_USE_LIGHTING_ORIGIN` (0x2, `gamebspfile.h:127`) is
     /// set. The prop stands 2,000 units from the lamp and its lighting origin stands under it, so the lamp
