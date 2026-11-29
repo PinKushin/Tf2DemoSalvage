@@ -66,10 +66,12 @@ public sealed class MomentPresenterTests
 
     /// <remarks>
     /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
-    /// paused at 11.5 (the whole tick 11 held), resumed at 12.25 (frame 12) and playing on at 13 — the resume stands.
+    /// paused at 11.5 (the whole tick 11 held), resumed at 13.25 and playing on at 14 — the resume stands. **Its end is
+    /// the tick after the held one, 12, not the first frame drawn, 13** (review 16, item 3b): the paused frame read through
+    /// 11, so an arrival at 12 is the first a later frame latches.
     /// </remarks>
     [Test]
-    public void Show_APauseAndAResume_HandTheSourceTheHeldFrameAndTheResume()
+    public void Show_APauseAndAResume_HandTheSourceTheHeldFrameAndTheTickAfterIt()
     {
         StubSource source = new();
         MomentPresenter presenter = Presenter(out FrameLedger _);
@@ -77,10 +79,53 @@ public sealed class MomentPresenterTests
 
         presenter.Show(10, View());
         presenter.Show(11.5, View() with { Playing = false });
-        presenter.Show(12.25, View());
-        presenter.Show(13, View());
+        presenter.Show(13.25, View());
+        presenter.Show(14, View());
 
         source.ViewerPauses.ShouldBe([(null, null), (null, 11), (12, 11), (12, 11)]);
+    }
+
+    /// <remarks>
+    /// **A server pause is not the viewer's** (B880 review 16, item 3a): it stops the frame's time too, so the view arrives
+    /// not playing, but the source counts it already (`ClientClock.ServerPausedAt`). Paused by the server from 11 to 13:
+    /// nothing is handed as the viewer's. The control: the transport's own pause at 15.5 is.
+    /// </remarks>
+    [Test]
+    public void Show_AServerPause_IsNotHandedAsTheViewersOwn()
+    {
+        ClientClock clock = new();
+        clock.Pause(11, paused: true);
+        clock.Pause(13, paused: false);
+        StubSource source = new() { Clock = clock };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(12, View() with { Playing = false });
+        presenter.Show(14, View());
+        presenter.Show(15.5, View() with { Playing = false });
+        presenter.Show(16, View());
+
+        source.ViewerPauses.ShouldBe([(null, null), (null, null), (null, null), (null, 15), (16, 15)]);
+    }
+
+    /// <remarks>
+    /// **A jump forgets the viewer's pause** (B880 review 16, item 3c): a pause held 11 and resumed at 12; a rewind to 5 then
+    /// rebuilds the state, and a resume at 12 would hold every entity off the list until a latch it has not reached.
+    /// </remarks>
+    [Test]
+    public void Show_ARewindAfterAPause_ClearsTheViewersPause()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(12, View());
+        presenter.Show(5, View());
+
+        source.ViewerPauses.ShouldBe([(null, null), (null, 11), (12, 11), (null, null)]);
     }
 
     /// <summary>
@@ -677,6 +722,9 @@ public sealed class MomentPresenterTests
         public List<(int? ResumedAt, int? HeldFrame)> ViewerPauses { get; } = [];
 
         public void ViewerPause(int? resumedAt, int? heldFrame) => ViewerPauses.Add((resumedAt, heldFrame));
+
+        /// <summary>The recording's client clock, for a server pause (B880 review 16, item 3a).</summary>
+        public ClientClock Clock { get; init; } = ClientClock.None;
 
         /// <summary>Each bone-setup report's tick, and the props sampled before it in the same call order (B878).</summary>
         public List<(double Tick, int PropCallsBefore)> SetUpReports { get; } = [];

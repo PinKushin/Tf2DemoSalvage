@@ -313,22 +313,33 @@ public sealed class MomentPresenter
         {
             _frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
             _framedAt = tick;
+
+            // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
+            if (double.IsNegativeInfinity(_frameRead))
+            {
+                (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
+            }
         }
 
         source.FrameStart(_frameRead, tick);
 
         // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
         // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
-        if (!view.Playing)
+        // **Only the transport's pause** (review 16, 3a): a server pause also stops the frame's time, and the source
+        // already counts it (`ServerPausedAt`). **Its end is the frame after the held one** (3b): the paused frame read
+        // through its whole tick, so the first arrival a later frame can latch is the next tick's, whichever frame draws it.
+        bool viewerPaused = !view.Playing && !source.Clock.ServerPausedAt(tick);
+
+        if (viewerPaused)
         {
             _viewerHeldFrame = (int)Math.Floor(tick);
         }
         else if (_viewerWasPaused)
         {
-            _viewerResumedAt = (int)Math.Floor(tick);
+            _viewerResumedAt = _viewerHeldFrame + 1;
         }
 
-        _viewerWasPaused = !view.Playing;
+        _viewerWasPaused = viewerPaused;
         source.ViewerPause(_viewerResumedAt, _viewerHeldFrame);
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
