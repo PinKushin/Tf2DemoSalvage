@@ -1532,6 +1532,65 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **The old active weapon's release and the new one's arrival in one packet** (B873 review 14, item 7; review 13b, item 3;
+    /// `c_tf_player.cpp:4843-4866`): the player's `OnDataChanged` runs after the whole packet is read, when the deleted old
+    /// weapon's handle reads NULL and the arrived one resolves — a change, so `UpdateClientData` makes the new
+    /// `provide_on_active` weapon (holstered on the wire) active and it provides. The control: `m_hActiveWeapon` still names
+    /// the deleted weapon, NULL against NULL, no `UpdateClientData`, and the new one stays holstered.
+    /// </summary>
+    /// <param name="switched">Whether the packet makes the arriving weapon active.</param>
+    /// <param name="expected">The recorder's providers at the end.</param>
+    [TestCase(true, new[] { 7001 })]
+    [TestCase(false, new int[0])]
+    public void Build_TheOldActiveReleasedAndTheNewArrivingInOnePacket_RunsUpdateClientData(bool switched, int[] expected)
+    {
+        RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { ProvidesOnActive = new HashSet<int> { 7001 } };
+        int recorder = SyntheticAnimatingProp.WatcherSlot;
+        const int Holstered = 1;
+
+        _lastBuilt = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = Item,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    RecorderSlot = recorder - 1,
+                    WatcherFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int>
+                        {
+                            ["m_iTeamNum"] = 2,
+                            ["m_hMyWeapons.000"] = (1 << 11) | 8,
+                            ["m_hActiveWeapon"] = (1 << 11) | 8,
+                        },
+                        1 => new Dictionary<string, int>
+                        {
+                            ["m_hMyWeapons.000"] = (1 << 11) | 9,
+                            ["m_hActiveWeapon"] = (1 << 11) | (switched ? 9 : 8),
+                        },
+                        _ => null,
+                    },
+                    ExtraItems =
+                    [
+                        new ExtraItem(8, 7002, 0, frame => frame switch
+                        {
+                            0 => new ExtraItemFrame(recorder, 1, WeaponOwner: true),
+                            1 => new ExtraItemFrame(null, 1, Deleted: true),
+                            _ => null,
+                        }),
+                        new ExtraItem(9, 7001, 1, frame => frame == 1 ? new ExtraItemFrame(recorder, 1, State: Holstered, WeaponOwner: true) : null),
+                    ],
+                },
+                Frames(3)),
+            models: facts);
+
+        Settled(facts)[^1].Select(item => item ?? -1).ToArray().ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **A player in the packet runs `OnDataChanged` whatever changed** (B873 review 13b, item 3; `c_tf_player.cpp:4843-4866`):
     /// the recorder's `m_hActiveWeapon` names item 8 at packet 0, before item 8 exists, so the block compares NULL with
     /// NULL. Item 8 (`provide_on_active`, Pyrovision, holstered on the wire) arrives at packet 1, where the recorder is sent
