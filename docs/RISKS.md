@@ -50212,6 +50212,24 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
 - **Open, in order, for 5l**: item 11 as above; 5(c), item 3's Trim fixture, items 7, 8, 10, 12; the grid after B873;
   5(e) after B880; the two real-demo assertions above wait on a recording that holds the case.
 
+**Session 5l** (`fix/b876-r5l`, from `6a1b85e66`; the 5k branch was checked out elsewhere).
+
+- **Main merged in** (`29e5dbfd2`: B880, B873). B876 review 2 and B880 review 8 had fixed the same engine fact (only a
+  carried time decodes) in two shapes; main's `NoteTickEncodedTimes(tick)` is kept and B876's overload dropped. The
+  animation latch keeps B876's gate (`sent`, `predictable`, a client-side entity's re-stamp) with B880's stamps, its
+  simulation-time compare and the packet's `curtime`; every `Reset`/`SetMaxCount` takes B876's live array and B880's
+  stamp. Two tests changed meaning, both for review: the B873 Caber control now expects no update latch for a client-side
+  weapon (no time sent, `c_baseentity.cpp:2570`; the per-frame latch is the scene's `FrameLatchedArray`), and B880's
+  still-prop test now finds one collapsed keyframe where main stored four (why main's poses differed is not established).
+  `PlayerOriginCorpusTests` is now `PlayerOriginCorpusDiagnostic`, `[Explicit]`: B880 moved every stamp onto the server
+  clock, so all fourteen pre-B876 hashes moved by design.
+- **Item 11 fixed.** `At_AnUnlistedResizeWhileTheOriginInterpolates_InterpolatesTheLayer`: a move at 18 keeps the entity
+  listed at 19 (`c_baseentity.cpp:2925-2928`), so the unlisted resize at 20 interpolates element 0 (0.4); the control
+  moves nothing and draws the live 0.8. **Sabotage**: the origin/angles term made never to report interpolating reddens
+  exactly the moving case (Core 3973/4014, restored 3974/4014).
+- **Open, in order**: item 2 (probe lookup silent), item 3 (specimens), 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
+  the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

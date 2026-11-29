@@ -435,6 +435,32 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
+    /// **An origin still interpolating keeps the entity listed** (item 11, session 5l): `BaseInterpolatePart1` leaves the
+    /// entity on `g_InterpolationList` while any var-map entry reports changes (<c>c_baseentity.cpp:2925-2928</c>), the
+    /// origin and angles among them. The prop moves at 18 with no animation latch, so its origin is interpolating on the
+    /// frame before the resize at 20, which lists nothing itself: still listed, the re-armed element 0 interpolates from
+    /// the reset's 0.4. The control moves nothing at 18, so nothing was interpolating at 19 and the live 0.8 stays drawn.
+    /// </summary>
+    [TestCase(true, 0.4f)]
+    [TestCase(false, 0.8f)]
+    public void At_AnUnlistedResizeWhileTheOriginInterpolates_InterpolatesTheLayer(bool movedBefore, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3);
+
+        track.Add(0, Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, Layered(first) with { X = 1f }, 10, 10, null, weight, predictable: false);
+        track.Add(18, Layered(first) with { X = movedBefore ? 2f : 1f }, movedBefore ? 18 : 10, 10, null, weight, predictable: false);
+        track.Add(
+            20, Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = movedBefore ? 2f : 1f },
+            movedBefore ? 18 : 10, 20, null, weight, predictable: false);
+
+        track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **Under the watcher's `cl_interp_all` a listed entity stays listed** (item 5): `BaseInterpolatePart1` clears
     /// `bNoMoreChanges` every frame (<c>c_baseentity.cpp:2869-2870</c>), so the entity listed at 0 never left, and the
     /// resize at 20 that lists nothing interpolates element 0 from the reset's 0.4. At Valve's 0 the live 0.8 stays.
