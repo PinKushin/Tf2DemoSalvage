@@ -48593,6 +48593,48 @@ just yourself"*). Branch `fix/b880-r14d` from `b4cab8888`.
 - **Counts** at `41a4f2b68`: Core 3,552, Scene 5,476, Presentation 2,378, Content 2,150, Rendering 1,813, gcor Corpus 259;
   build 0 warnings. **Review 14's list is closed**; review 15 next. *Not verified by looking.*
 
+**Review 15** (Fable, Sonnet, Gemini, GLM over `6f11b7566..dab3dbcf7`; findings verified by the lead; the fix round done by
+the lead inline, branch `fix/b880-r15` from `dab3dbcf7`):
+
+- **Items 1-2** (`d9a8a9af3`): `GibLastTick` walked forever when the demo ends inside a server pause with a gib still fading
+  (curtime holds; the demo never opened) — bounded at the unlifted pause (`ClientClock.UnendedPauseFrom`), the piece
+  outlives the recording; a released gib was drawn again after a slam's back-step — release on
+  `HighestCurTickBetween(FirstTick, tick)`, alpha on curtime (`physpropclientside.cpp:405-433`). Sabotages: the bound off
+  (the test hung past a 180 s timeout); release on curtime (841 red alone).
+- **Item 3** (`5f9bc4796`): HUD panels read a curtime back-step as a seek (class panel `Reset`, throttles, unlock lines,
+  one-shots). `HudState.RunTime`/`SeekClock`: every panel tells a seek by the run clock. Tested at the clock
+  (`For_AcrossASlam_TheHudsSeekClockRunsOnWhereCurtimeStepsBack`); *each panel's switch is not tested at the panel*.
+- **Item 4** (`817cf1766`): the per-entity peak — 14d's "divergence kept" was a defect (the engine is unambiguous: a new
+  object's `m_flAnimTime` is 0, `c_baseentity.cpp:1018`). `ScenePose.AnimationJoinTick`; `EntityModelSet.CycleSecondsFrom`;
+  the restart stamp on `HighestCurTickBetween(join, tick)`. `MomentInfo` carries one `ClientClock` (item 14).
+- **Item 5** (`3c3d2ed5f`): a particle effect's sleep is stamped and asked on curtime (`particlemgr.cpp:1768-1775, 1833`,
+  `particles_new.cpp:536`): trails on `CurTickAt`, bursts through `ParticleEffects.CurAge`. *The sleep's use of the clock is
+  not tested through a collated sleep across a slam*; `CurAge` is.
+- **Item 6** (`1e6147aa8`): a viewmodel leaves the interpolation list on a paused frame too (`INTERPOLATE_STOP` before the
+  `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` exemption, `c_baseentity.cpp:2841-2849, 2869`): its cycle stands at the paused frame
+  until its next update (`DemoTimeline.ViewmodelHeldAt`, every viewmodel update recorded). *`ViewmodelHeldAt`'s search is not
+  tested through a timeline*: no synthetic demo carries a viewmodel and a pause.
+- **Item 7** (`8e4f36c44`): the viewer's own pause (`IsPaused` includes `demo_pause`) takes entities off the list too:
+  `DemoTimeline.ViewerResumedAt`/`ViewerHeldFrame`, set by `MomentPresenter` through `IMomentSource.ViewerPause`.
+- **Item 8** (`d56112773`): a pause lifted on its own tick takes nothing off the list. **That commit also carries item 10's
+  code** (its `git add -u` ran while item 10 was being written); item 10's evidence is in `10dca6ef3`.
+- **Item 9, the peak before a slam** (GLM, Fable): the limit frames approach (frame `k − 1` plus its tick); the engine's is
+  the last frame drawn before `k`. *Bound*: they differ by at most one frame's interval (0 at one frame a tick's limit is
+  one tick); a bolt's `die` has the same window. Recorded, not changed: the viewer's frames are sub-tick and the limit is
+  what they approach.
+- **Item 10** (`d56112773`/`10dca6ef3`): a fall over a second is no seek for a player's integrated cycle — told by the run
+  clock.
+- **Item 11** (this round's last fix): `ClientClock.ClientTickAt` is the sum of `GetFrameTime` (0 on the paused frames `s` to
+  `e − 1`), not the client tick (held `s + 1` to `e`, now private `TickAt`, which curtime is built on): the two differ by one
+  on the paused frames. `DemoTickAt` inverts the new sum. Only the three in-pause cases of the clock test moved (2, not 3).
+- **Item 12**: `CL_DecayLights` read (`0x18008c5f0`): `GetFrameTime` decay, `GetTime` die test, nothing on a paused frame;
+  `DynamicLights.Decay` already matched.
+- **Items 13-14**: `ReentryFieldsProbe` takes `Drops`; no no-full-snapshot warning on a schema-less demo;
+  `IViewmodelSource.CurTickAt`; `HighestCurTickBetween` skips a slam at `int.MinValue`; `ClientFrameTime.ClientTick` cut. Kept
+  with the reason: the timeline's clock wrappers (Presentation's route), `PlayerGestureFeed`'s optional second clock;
+  `_signonFull` is never cleared on a second signon (no specimen); an empty `VarMap` cannot occur (a fixed array of four).
+- **Review 15's list is closed**; review 16 next. *Not verified by looking.*
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable

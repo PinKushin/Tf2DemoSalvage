@@ -226,20 +226,51 @@ public sealed class ClientClock
     public int PausedTicksAt(double tick) => PausedThrough((int)Math.Floor(tick));
 
     /// <summary>
-    /// **The client's running time**: the frames the client ran, in ticks, through the frame drawing a moment — the sum of
-    /// `gpGlobals->frametime` that a consumer stepping by it reads (B880 review 14, item 1). A slam does not move it;
+    /// **The client's running time**: the sum of `gpGlobals->frametime`, in ticks, through the frame drawing a moment — what
+    /// a consumer stepping by the frame time reads (B880 review 14, item 1; review 15, item 11). A slam does not move it;
     /// `gpGlobals->curtime`, which a slam does move, is <see cref="CurTickAt"/> (item 5).
     /// </summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The demo tick less the frames a server pause held the client tick, a whole tick on a paused frame.</returns>
+    /// <returns>The demo tick less every paused frame through it, a whole tick on a paused frame.</returns>
     /// <remarks>
-    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick only while
-    /// `!cl.IsPaused()` (<see cref="PausedTicksAt"/>), and `_Host_RunFrame` sets `insimulation = IsPaused()`
-    /// (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime` (<c>0x1800a4320</c>), which adds the tick remainder only
-    /// outside simulation — so a paused frame's curtime is the whole tick (<see cref="ServerPausedAt"/>). Held from the frame
-    /// reading the pause through the one reading the unpause, which adds its remainder again: monotone, no step back.
+    /// `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 on a frame that renders with
+    /// `cl.IsPaused()` — the frames <see cref="ServerPausedAt"/> names, from the one that read the pause (<c>s</c>) to the
+    /// one before the unpause (<c>e − 1</c>). So this holds from <c>s</c> through <c>e − 1</c> and runs again at <c>e</c>.
+    /// **Not the client tick**, which `CL_ReadPackets` (<c>0x18008e4f0</c>) advances before reading a frame's packets and
+    /// so holds one frame later, <c>s + 1</c> through <c>e</c> (<see cref="TickAt"/>, the tick curtime is built on): the two
+    /// differ by one on the paused frames and agree from <c>e</c> on (review 15, item 11 — corpses already stepped this way).
     /// </remarks>
-    public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
+    public double ClientTickAt(double tick) =>
+        (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedFramesThrough((int)Math.Floor(tick));
+
+    /// <summary>
+    /// The client tick for the frame drawing a moment, in ticks, with no slam: the demo tick less the frames a server pause
+    /// held it, a whole tick on a paused frame — what <see cref="CurTickAt"/> moves by the slams.
+    /// </summary>
+    /// <param name="tick">The moment, on the demo's clock.</param>
+    /// <returns>The client tick.</returns>
+    /// <remarks>
+    /// `CL_ReadPackets` (<c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()` (<see cref="PausedTicksAt"/>),
+    /// and `_Host_RunFrame` sets `insimulation = IsPaused()` (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime`
+    /// (<c>0x1800a4320</c>), which adds the tick remainder only outside simulation — so a paused frame's curtime is the whole
+    /// tick. Held from the frame reading the pause through the one reading the unpause: monotone, no step back.
+    /// </remarks>
+    private double TickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
+
+    /// <summary>The paused frames at or before a frame: <c>s</c> through <c>e − 1</c> of every pause (<see cref="ServerPausedAt"/>).</summary>
+    private int PausedFramesThrough(int frame)
+    {
+        int frames = 0;
+
+        for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] <= frame; index++)
+        {
+            // An open pause's end is int.MaxValue: every frame from its start on.
+            int last = _pauseEnds[index] == int.MaxValue ? frame : Math.Min(frame, _pauseEnds[index] - 1);
+            frames += Math.Max(0, last - _pauseStarts[index] + 1);
+        }
+
+        return frames;
+    }
 
     /// <summary>
     /// **`gpGlobals->curtime` in ticks**: <see cref="ClientTickAt"/> moved by every slam since the first <c>net_Tick</c>
@@ -253,7 +284,7 @@ public sealed class ClientClock
     /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
     /// This is the clock a frame's interpolation target already lags by (<see cref="LagAt"/>): <c>tick − LagAt(tick)</c>.
     /// </remarks>
-    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
+    public double CurTickAt(double tick) => TickAt(tick) - SlamLagAt(tick);
 
     /// <summary>
     /// The highest <see cref="CurTickAt"/> any frame up to a moment drew: the `m_flAnimTime` a client-animated entity's
@@ -294,7 +325,7 @@ public sealed class ClientClock
             }
 
             int before = _ticks[index] - 1;
-            double approached = ServerPausedAt(before) ? ClientTickAt(before) : ClientTickAt(before) + 1d;
+            double approached = ServerPausedAt(before) ? TickAt(before) : TickAt(before) + 1d;
             highest = Math.Max(highest, approached - (index == 0 ? 0 : _lags[index - 1]));
         }
 
@@ -311,17 +342,18 @@ public sealed class ClientClock
 
     /// <summary>The first demo tick whose frame the client's clock reads a given time on: <see cref="ClientTickAt"/>'s inverse.</summary>
     /// <param name="clientTick">A time on the client's clock, in ticks.</param>
-    /// <returns>The demo tick; a pause's held time maps to the frame that read the pause, whose world the pause keeps.</returns>
+    /// <returns>The demo tick; a pause's held time maps to the frame it was first reached on, before the pause.</returns>
     /// <remarks>
     /// For a consumer that counts its age on the client's clock and still asks the recording for a past tick's state
     /// (a particle replay's points and its owner's dormancy, B880 review 14 item 1): the server is frozen through the pause,
-    /// so the held frames all show the first one's world.
+    /// so the held frames all show one world. A time at a pause's start is first reached at its end (review 15, item 11:
+    /// the paused frames add no frame time).
     /// </remarks>
     public double DemoTickAt(double clientTick)
     {
         double demo = clientTick;
 
-        for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] < demo; index++)
+        for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] <= demo; index++)
         {
             demo += (double)_pauseEnds[index] - _pauseStarts[index];
         }

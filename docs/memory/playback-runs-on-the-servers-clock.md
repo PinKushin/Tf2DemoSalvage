@@ -50,14 +50,17 @@ true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draw
 **TWO client clocks, each consumer on the one its engine line reads** (review 14 items 1, 5). Both hold through a
 server pause (whole tick on a paused frame); a consumer's "now" AND its stamps read the same one, or elapsed time is
 off. Never add a per-consumer `PausedTicks` subtraction again.
-- `ClientClock.ClientTickAt` = run time, the sum of `gpGlobals->frametime` (demo tick less paused frames; no slam):
-  particles, face scenes, gesture/scene layers (`EntityModelSet.RunSeconds`, `Builder.ClientSeconds`), corpse physics
-  steps, chase camera, heal-beam fade, dlight decay, a seek's "went back" test.
-- `ClientClock.CurTickAt` = `gpGlobals->curtime` = run time less slam lag (`f − LagAt(f)`; a slam steps it back or
-  forward): HUD, whiz cooldown, sprites, effect entities, bolts, gibs, ragdoll fade, corpse settle/seed, jump timer,
-  deployed hold, transitions/autoplay, viewmodel Interpolate and bob (`MomentInfo.Seconds`, `CurSeconds`).
-- `HighestCurTickAt`/`HighestCurTickBetween` = the highest curtime drawn: `FrameAdvance`'s cycle (`CycleSeconds`, the
-  restart stamp) and any timer that acts once for good (bolt `die`, a gib's death).
+- `ClientClock.ClientTickAt` = run time, the sum of `GetFrameTime` (0 on paused frames S..E−1; no slam; review 15 item
+  11): particles' steps, face scenes, gesture/scene layers (`EntityModelSet.RunSeconds`, `Builder.ClientSeconds`), corpse
+  physics steps, chase camera, heal-beam fade, dlight decay, every seek test (whiz, HUD `SeekClock`, a player's cycle).
+- `ClientClock.CurTickAt` = `gpGlobals->curtime` = the client tick (private `TickAt`, held S+1..E — one frame later than
+  run time) less slam lag: HUD, whiz cooldown, sprites, effect entities, bolts, gibs, ragdoll fade, corpse settle/seed,
+  jump timer, deployed hold, transitions/autoplay, particle SLEEP stamps, viewmodel Interpolate and bob.
+- `HighestCurTickBetween(join, now)` = the highest curtime drawn since an entity joined: `FrameAdvance`'s cycle
+  (`CycleSecondsFrom(AnimationJoinTick)`, the restart stamp — per entity, a new object's `m_flAnimTime` is 0) and any timer
+  that acts once for good (bolt `die`, a gib's release).
+- A paused frame (server OR the viewer's `demo_pause`) takes props, players AND the viewmodel off the interpolation list
+  until their next update (`OffTheListAfterAPause`, `ViewerResumedAt`, `ViewmodelHeldAt`).
 Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
 (S..E−1, the frametime-0 frames — not where the paused count rises, S+1..E) and keeps births, record and sounds on
 demo ticks; settle, `LastOriginChange` and the seed span read `CurTickAt`. **The glow gate fades on the demo frame time**
