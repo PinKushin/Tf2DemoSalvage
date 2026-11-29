@@ -140,6 +140,56 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **A skip's batches run, even from a paused transport** (B873 review 15, Fable; `CDemoPlayer::IsPlaybackPaused`
+    /// answers false while skipping, engine.dll `0x1800729f0`, B873 review 9, item 1): paused at 11.5 (11 held), a scrub
+    /// forward reads batches at 50 and 99 and lands paused at 120. The batches are the frames after the held one, so the
+    /// first hands 12; the landing holds again and keeps it. The control: the same shows with the batches counted as paused
+    /// frames hand nothing.
+    /// </remarks>
+    /// <param name="showsSkipFrames">Whether the batches are shown as a skip's.</param>
+    /// <param name="expected">Each show's handed resume, 0 for none.</param>
+    [TestCase(true, new[] { 0, 0, 12, 12, 12 })]
+    [TestCase(false, new[] { 0, 0, 0, 0, 0 })]
+    public void Show_ASkipFromAPausedTransport_ResumesAtItsFirstBatch(bool showsSkipFrames, int[] expected)
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.ShowsSkipFrames = showsSkipFrames;
+        presenter.Show(50, View() with { Playing = false });
+        presenter.Show(99, View() with { Playing = false });
+        presenter.ShowsSkipFrames = false;
+        presenter.Show(120, View() with { Playing = false });
+
+        source.ViewerPauses.Select(resumed => resumed ?? 0).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A players-only show is no frame** (B873 review 15, Fable): a seek's model-decal replay poses players without a
+    /// `FRAME_START` (B873 review 12, item 9), so it neither ends nor starts the viewer's pause. Paused at 11.5, a playing
+    /// players-only show at 13, then the paused frame again: no resume. Counted as a frame, it handed 12 from then on.
+    /// </remarks>
+    [Test]
+    public void Show_APlayersOnlyShowWhilePaused_LeavesTheViewersPauseAlone()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.PlayersOnly = true;
+        presenter.Show(13, View());
+        presenter.PlayersOnly = false;
+        presenter.Show(11.5, View() with { Playing = false });
+
+        source.ViewerPauses.ShouldBe([null, null, null, null]);
+    }
+
+    /// <remarks>
     /// **A jump forgets the viewer's pause** (B880 review 16, item 3c): a pause held 11 and resumed at 12; a rewind to 5 then
     /// rebuilds the state, and a resume at 12 would hold every entity off the list until a latch it has not reached.
     /// </remarks>
