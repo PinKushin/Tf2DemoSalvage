@@ -223,11 +223,14 @@ public sealed class ClientClockTests
 
     /// <summary>
     /// **One end for both pauses: the later** (B880 review 16, item 9). The server paused 3 to 7 (end 7); the viewer resumed
-    /// at 10, or at 5, or not yet by the frame (12 asked at 9), or never.
+    /// at 10, or at 5, or not yet by the frame (12 asked at 9), or never. A resume of 12 counts from its held tick, 11
+    /// (review 17, item 4).
     /// </summary>
     [TestCase(10, 12, 10)]
     [TestCase(5, 12, 7)]
     [TestCase(12, 9, 7)]
+    [TestCase(12, 11, 12)]
+    [TestCase(12, 10, 7)]
     [TestCase(null, 12, 7)]
     [TestCase(null, 6, null)]
     [TestCase(5, 6, 5)]

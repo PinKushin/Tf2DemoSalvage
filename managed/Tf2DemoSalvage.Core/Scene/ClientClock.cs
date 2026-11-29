@@ -218,10 +218,14 @@ public sealed class ClientClock
     /// <param name="frame">The frame.</param>
     /// <param name="viewerResumedAt">The tick after the viewer's last paused frame (`MomentPresenter`), or null.</param>
     /// <returns>That end; the frame before it is the last one paused. Null when neither has ended by the frame.</returns>
-    /// <remarks>`IsPaused` (<c>0x1800a47c0</c>) is true under `demo_pause` as under `m_bPaused`, so both end a pause alike.</remarks>
+    /// <remarks>
+    /// `IsPaused` (<c>0x1800a47c0</c>) is true under `demo_pause` as under `m_bPaused`, so both end a pause alike. **The
+    /// viewer's end counts from its held tick** (B880 review 17, item 4): a resume part-way through the held tick (11.7,
+    /// held 11, end 12) draws frame 11 off the list, which a server pause cannot do — its held frames are all paused.
+    /// </remarks>
     public int? LastPauseEndAtOrBefore(int frame, int? viewerResumedAt)
     {
-        int? viewer = viewerResumedAt <= frame ? viewerResumedAt : null;
+        int? viewer = viewerResumedAt - 1 <= frame ? viewerResumedAt : null;
 
         return LastPauseEndAtOrBefore(frame) is { } server && !(viewer > server) ? server : viewer;
     }

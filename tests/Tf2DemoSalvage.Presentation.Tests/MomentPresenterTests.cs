@@ -86,17 +86,15 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A server pause is not the viewer's** (B880 review 16, item 3a): it stops the frame's time too, so the view arrives
-    /// not playing, but the source counts it already (`ClientClock.ServerPausedAt`). Paused by the server from 11 to 13:
-    /// nothing is handed as the viewer's. The control: the transport's own pause at 15.5 is, resumed as 16.
+    /// **A frame a server pause stops hands the server's own end** (B880 review 17, item 3, reverting review 16's 3a): the
+    /// view arrives not playing on the paused frames 11 and 12, so the first running frame hands 12 + 1 = 13, the frame
+    /// that read the unpause — what `ClientClock.LastPauseEndAtOrBefore` already answers. The transport's pause at 15.5
+    /// hands 16 alike.
     /// </remarks>
     [Test]
-    public void Show_AServerPause_IsNotHandedAsTheViewersOwn()
+    public void Show_AServerPause_HandsTheServersOwnEnd()
     {
-        ClientClock clock = new();
-        clock.Pause(11, paused: true);
-        clock.Pause(13, paused: false);
-        StubSource source = new() { Clock = clock };
+        StubSource source = new();
         MomentPresenter presenter = Presenter(out FrameLedger _);
         presenter.Source = source;
 
@@ -106,7 +104,30 @@ public sealed class MomentPresenterTests
         presenter.Show(15.5, View() with { Playing = false });
         presenter.Show(16, View());
 
-        source.ViewerPauses.ShouldBe([null, null, null, null, 16]);
+        source.ViewerPauses.ShouldBe([null, null, 13, 13, 16]);
+    }
+
+    /// <remarks>
+    /// **A scrub while paused into a server pause leaves no stale resume** (B880 review 17, item 3; Gemini, Sonnet, GLM):
+    /// paused at 11.5 and resumed at 12, paused again and scrubbed back to 5 and 7, inside a server pause, then playing at
+    /// 8. Review 16's rule did not count the frames at 5 and 7, so 12 survived and held every entity off the list there;
+    /// every frame that does not run counts, so 8 hands 8.
+    /// </remarks>
+    [Test]
+    public void Show_AScrubWhilePausedIntoAServerPause_HandsTheResumeAfterIt()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(12, View());
+        presenter.Show(5, View() with { Playing = false });
+        presenter.Show(7, View() with { Playing = false });
+        presenter.Show(8, View());
+
+        source.ViewerPauses.ShouldBe([null, null, 12, 12, 12, 8]);
     }
 
     /// <remarks>

@@ -325,10 +325,11 @@ public sealed class MomentPresenter
 
         // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
         // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
-        // **Only the transport's pause** (review 16, 3a): a server pause also stops the frame's time, and the source
-        // already counts it (`ServerPausedAt`). **Its end is the frame after the held one** (3b): the paused frame read
-        // through its whole tick, so the first arrival a later frame can latch is the next tick's, whichever frame draws it.
-        bool viewerPaused = !view.Playing && !source.Clock.ServerPausedAt(tick);
+        // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so the
+        // first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that does not
+        // run counts** (review 17, item 3, reverting review 16's 3a): a server pause's last paused frame is `e − 1`, so it
+        // hands `e`, the server's own end; and a scrub while paused into a server pause leaves no stale resume behind it.
+        bool viewerPaused = !view.Playing;
 
         if (viewerPaused)
         {
