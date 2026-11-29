@@ -350,7 +350,9 @@ public sealed class ConVarPlayback
     public void Observe(double frameRead, bool value, int readBefore)
     {
         // A jump reloads from the file's start (`SkipToTick`, `0x180074e10`), so it is a new playback even after a jump:
-        // negative infinity is not below itself (B873 review 15, Gemini).
+        // negative infinity is not below itself (B873 review 15, Gemini). A second show of one host frame at negative
+        // infinity does not reload but REPLACES the frame's render, which then draws with this value, so taking it as the
+        // baseline keeps every update that render played on it (review 16, judged).
         if (double.IsNaN(_last) || double.IsNegativeInfinity(frameRead) || frameRead < _last)
         {
             _baseline = value;

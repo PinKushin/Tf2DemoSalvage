@@ -899,6 +899,25 @@ public sealed class VisionFrameTests
         playback.PlayedWith(100).ShouldBe(played);
     }
 
+    /// <summary>
+    /// **Two shows of one host frame share one render, and the cvar of that render is the last show's** (B873 review 16,
+    /// Gemini, judged): the second show at negative infinity takes the same-frame path and REPLACES the render
+    /// (`VisionRenders.Frame`), which then draws with the second show's `tf_spectate_pyrovision`. So the update the frame
+    /// read is played with that value too: `Observe`'s reset on the second jump keeps `PlayedWith` agreeing with the render
+    /// it played by. Keyed at the first show's read count instead, the update would take the value no render drew.
+    /// </summary>
+    [Test]
+    public void PlayedWith_TwoShowsOfOneHostFrameWithTheCvarChanged_TakesTheRendersValue()
+    {
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local, team: 1)).Through(2, 150).History;
+        ConVarPlayback playback = new();
+
+        history.FrameAt(double.NegativeInfinity, 120d, spectatePyrovision: false, playback, hostFrame: 1L);
+        history.FrameAt(double.NegativeInfinity, 120d, spectatePyrovision: true, playback, hostFrame: 1L);
+
+        (playback.Renders.Reloads, playback.PlayedWith(50)).ShouldBe((1, true), "one render, replaced, played with the second show's value");
+    }
+
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>
     private static int Drawn(LocalVisionHistory history, double tick) => new ConVarPlayback().Renders.Frame(history, tick, tick).Vision;
 }
