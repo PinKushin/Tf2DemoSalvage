@@ -804,17 +804,19 @@ public sealed class FramePresenterHudTests
     /// **End to end through the production source: a skip renders at its loops' last commands, and a second loop's event
     /// hears the first loop's render** (B873 review 13 item 1, 13b item 5; `CDemoPlayer::ReadPacket` `0x1800741e0` answers
     /// NULL at its 100th call, so a loop ends at a command; `_Host_RunFrame` renders after its loops, findings/31). A POV
-    /// demo writes two packets a tick, so commands 99 and 100 share a tick; the game rules turn Halloween on in command
-    /// 100 (`m_nMapHolidayType`, `c_tf_player.cpp:8092-8095`), and an `object_destroyed` in the second loop
-    /// (`tf_hud_deathnotice.cpp:790`) resolves with the render at 99. `FramePresenter` over `TimelineMoments`, no stub.
-    /// Keyed by tick, the first loop read the 100th command too: Halloween at 99 and in the event. Three reads come before
-    /// the first frame — the fixture's tables, `SyntheticDemo.From`'s empty full snapshot (B880 review 13b) and the signon
-    /// — so frame f is command f + 3, and frames 96 and 97 (commands 99 and 100) pair at one tick.
+    /// demo writes two packets a tick, so commands 99 and 100 share a tick; the game rules turn Halloween on in the first
+    /// loop and off in command 100 (`m_nMapHolidayType`, `c_tf_player.cpp:8092-8095`), and an `object_destroyed` in the
+    /// second loop (`tf_hud_deathnotice.cpp:790`) resolves with the render at 99: Halloween, which no lost wiring's
+    /// fallback 0 can fake (B873 review 14, item 5). `FramePresenter` over `TimelineMoments`, no stub. Keyed by tick, the
+    /// first loop read the 100th command too: 0 at 99 and in the event. Three reads come before the first frame — the
+    /// fixture's tables, `SyntheticDemo.From`'s empty full snapshot (B880 review 13b) and the signon — so frame f is
+    /// command f + 3, and frames 96 and 97 (commands 99 and 100) pair at one tick.
     /// </summary>
     [Test]
     public void ShowMoment_ASkipOverTwoPacketsATick_RendersAtLoopEndsAndTheSecondLoopsEventHearsTheFirst()
     {
-        const int holidayFrame = 97;
+        const int holidayOnFrame = 20;
+        const int holidayOffFrame = 97;
         const int eventFrame = 150;
         (int, int, float[], float?, int?)[] frames = [.. Enumerable.Range(0, 320).Select(frame => (10 + (frame / 2), 1, Array.Empty<float>(), (float?)null, (int?)null))];
         WeaponModels weapons = new(static _ => null, NullLogger.Instance) { Clock = static () => new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Local) };
@@ -827,7 +829,12 @@ public sealed class FramePresenterHudTests
                     GameRules = true,
                     RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
                     WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
-                    MapHolidayType = frame => frame == holidayFrame ? TfHolidays.Halloween : null,
+                    MapHolidayType = frame => frame switch
+                    {
+                        holidayOnFrame => TfHolidays.Halloween,
+                        holidayOffFrame => 0,
+                        _ => null,
+                    },
                     GameEventAt = (eventFrame, "object_destroyed"),
                 },
                 frames),
@@ -843,8 +850,8 @@ public sealed class FramePresenterHudTests
 
         window.ShouldSatisfyAllConditions(
             () => timeline.LocalVision.TickOfRead(99).ShouldBe(timeline.LocalVision.TickOfRead(100), "commands 99 and 100 share a tick"),
-            () => loopEnds.Select(end => source.Played.Renders.RenderedAt(end)?.Vision).ShouldBe([0, VisionModels.HalloweenFlag, VisionModels.HalloweenFlag]),
-            () => heard.ShouldBe([("object_destroyed", 0)]));
+            () => loopEnds.Select(end => source.Played.Renders.RenderedAt(end)?.Vision).ShouldBe([VisionModels.HalloweenFlag, 0, 0]),
+            () => heard.ShouldBe([("object_destroyed", VisionModels.HalloweenFlag)]));
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);

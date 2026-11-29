@@ -473,6 +473,75 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **A TF weapon's world model keeps the translation its update was played with, end to end** (B873 review 14, item
+    /// 5; review 7, item 1): `C_BaseCombatWeapon` has no `ValidateModelIndex` override, so `GetWorldModelIndex`'s
+    /// `TranslateEffectForVisionFilter( "weapons", … )` (`c_basecombatweapon.cpp:104-118`, `tf_gamerules.cpp:17475-17513`)
+    /// runs in the update's `OnDataChanged`, with the flags of the render that read it. A SourceTV Rainblower updated at 10
+    /// with the watcher's `tf_spectate_pyrovision` one way, drawn at 15 with it the other: the drawn model is the update's.
+    /// Through `TimelineMoments`, the presenter and the scene, the route `VisionFrame.Resolve` takes (`PlayedBy` and
+    /// `PlayedWith` of the update's read). Per draw, each case would flip.
+    /// </remarks>
+    /// <param name="atUpdate">The cvar while the update is read.</param>
+    /// <param name="atDraw">The cvar at the frame drawn.</param>
+    /// <param name="expected">The weapon's drawn model.</param>
+    [TestCase("1", "0", RainblowerModel)]
+    [TestCase("0", "1", FlamethrowerModel)]
+    public void Show_AWeaponUpdatedUnderOneSpectatePyrovision_DrawsItsUpdatesTranslation(string atUpdate, string atDraw, string expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                ["", FlamethrowerModel, RainblowerModel],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = RainblowerItem,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    SourceTv = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+                },
+                (0, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, new WeaponModels(RainblowerSchema, NullLogger.Instance)));
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
+        string cvar = atUpdate;
+        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
+
+        presenter.Show(tick: 5, View());
+        presenter.Show(tick: 10, View());
+        cvar = atDraw;
+        presenter.Show(tick: 15, View());
+
+        scene.Drawn.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
+    }
+
+    private const string FlamethrowerModel = "models/weapons/c_models/c_flamethrower/c_flamethrower.mdl";
+
+    private const string RainblowerModel = "models/weapons/c_models/c_rainblower/c_rainblower.mdl";
+
+    private const int RainblowerItem = 741;
+
+    /// <summary>The Rainblower's `model_world`, which `GetWorldModel` answers for a valid item (`tf_weaponbase.cpp:681-701`).</summary>
+    private static byte[]? RainblowerSchema(string path) =>
+        path == "scripts/items/items_game.txt"
+            ? Encoding.UTF8.GetBytes(
+                """
+                "items_game"
+                {
+                    "items"
+                    {
+                        "741"
+                        {
+                            "name" "The Rainblower"
+                            "model_world" "models/weapons/c_models/c_rainblower/c_rainblower.mdl"
+                        }
+                    }
+                }
+                """)
+            : null;
+
+    /// <remarks>
     /// **The validated copies are reused while their sample stands, and released by a frame with no flags** (B873 review 7,
     /// S5; review 8, item 9): the pickup redrawn under Pyro is copied once and reused the next frame; a frame whose source
     /// has no flags still ends the frame, so nothing is held after it: Pyro again makes a new copy. Read from the drawn
