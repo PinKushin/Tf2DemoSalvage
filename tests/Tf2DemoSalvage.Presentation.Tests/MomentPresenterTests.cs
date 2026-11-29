@@ -140,6 +140,40 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **Two host frames jumping to one target are two frames** (B873 review 15, Sonnet; review 14, item 1 one layer down):
+    /// reverse play at a high frame rate lands two frames on one tick, each a jump (`SkipToTick` `0x180074e10`), each its own
+    /// `OnRenderStart`. So the second frame's events find the first's flags. Keyed by `(read, tick)` alone, the second was
+    /// taken as the first redrawn and the held flags never moved. The control: two shows in ONE host frame are one frame.
+    /// </remarks>
+    /// <param name="secondInItsOwnHostFrame">Whether the second show opens a host frame of its own.</param>
+    /// <param name="held">The held flags after the second show.</param>
+    [TestCase(true, 0)]
+    [TestCase(false, -1)]
+    public void Show_TwoHostFramesJumpingToOneTarget_HoldTheFirstsFlags(bool secondInItsOwnHostFrame, int held)
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Jump();
+        presenter.Show(100, View());
+
+        if (secondInItsOwnHostFrame)
+        {
+            presenter.HostFrame(false);
+            presenter.HostFrame(true);
+        }
+
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Jump();
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+
+        (presenter.VisionHeld?.Vision ?? -1).ShouldBe(held);
+    }
+
+    /// <remarks>
     /// **A skip's batches run, even from a paused transport** (B873 review 15, Fable; `CDemoPlayer::IsPlaybackPaused`
     /// answers false while skipping, engine.dll `0x1800729f0`, B873 review 9, item 1): paused at 11.5 (11 held), a scrub
     /// forward reads batches at 50 and 99 and lands paused at 120. The batches are the frames after the held one, so the
