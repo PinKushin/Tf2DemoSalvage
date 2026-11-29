@@ -803,15 +803,19 @@ public sealed class VisionFrameTests
     /// **A loop ending at the recording's last command is not kept** (B873 review 14, item 8): while the build runs, the
     /// last command's inputs can still grow. A playback renders a loop ending at command 99 while 99 is the last read; the
     /// holiday is then recorded into command 99 and the recording grows to 300. A jump to 200 sees it — a checkpoint kept at
-    /// 99 would have been taken before it, and replayed from there it would not. Held by construction, not by a guard: a
-    /// reload replays only through the loop before its target, so the first frame keeps nothing (`VisionRenders.Keep`).
+    /// 99 would have been taken before it, and replayed from there it would not. **Both first frames** (B873 review 15,
+    /// Gemini): a jump replays only through the loop before its target, but a first frame that reads on from 99 — a fresh
+    /// playback, or a new recording — reloads through every command it read, 99 included, so `Keep`'s guard is what refuses
+    /// it.
     /// </summary>
-    [Test]
-    public void Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow()
+    /// <param name="firstFrameRead">The first frame's read tick: a jump, or reading on from 99.</param>
+    [TestCase(double.NegativeInfinity)]
+    [TestCase(99d)]
+    public void Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow(double firstFrameRead)
     {
         VisionScript script = new VisionScript().Read(1, Player(Local)).Through(2, 99);
         VisionRenders renders = new() { CheckpointLoops = 1 };
-        renders.Frame(script.History, double.NegativeInfinity, 99d, hostFrame: 1L).Vision.ShouldBe(0, "the control: no holiday yet");
+        renders.Frame(script.History, firstFrameRead, 99d, hostFrame: 1L).Vision.ShouldBe(0, "the control: no holiday yet");
 
         script.History.Record(Holiday(true));
         script.Through(100, 300);
@@ -871,6 +875,28 @@ public sealed class VisionFrameTests
         playback.Observe(frameRead: 59d, value: true, readBefore: 99);
 
         playback.PlayedWith(updateRead).ShouldBe(played);
+    }
+
+    /// <summary>
+    /// **A jump is a reload, so every update it replays is played with the cvar it reads** (B873 review 15, Gemini):
+    /// `SkipToTick` (`0x180074e10`) reloads backwards from the file's first command, so the updates read before the jump
+    /// are replayed by its renders. A jump that read 50,000 commands with `tf_spectate_pyrovision` off, then a second jump
+    /// (reverse play's next frame) with it on: an update at command 100 is the second reload's, played on. Two jumps
+    /// compared negative infinity with itself and did not reset, so the change was keyed at the first jump's 50,000 and the
+    /// update took the old value. The control: a frame that reads on from the one before keeps the split.
+    /// </summary>
+    /// <param name="secondFrameRead">The second frame's read tick: negative infinity for a jump, else the frame before's.</param>
+    /// <param name="played">The value an update at command 100 was played with.</param>
+    [TestCase(double.NegativeInfinity, true)]
+    [TestCase(400d, false)]
+    public void PlayedWith_AJumpAfterAPlaybackWithTheCvarChanged_PlaysTheReloadsUpdatesWithTheNewValue(double secondFrameRead, bool played)
+    {
+        ConVarPlayback playback = new();
+
+        playback.Observe(frameRead: double.NegativeInfinity, value: false, readBefore: 0);
+        playback.Observe(frameRead: secondFrameRead, value: true, readBefore: 50_000);
+
+        playback.PlayedWith(100).ShouldBe(played);
     }
 
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>

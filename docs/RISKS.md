@@ -50870,7 +50870,20 @@ test (exact inverse, the right test red, restored):
      spacing 8.
    - Each of the four fields removed reddens. `_clientWeaponStates` survived until the weapon's parity moved.
 6. **Item 8, the guard** (`4ca5591f5`): `Keep`'s `end >= _history.Reads` could not fire. A reload replays only through
-   `LoopStart(target)`, below every target, so the guard is cut. A late-input test keeps the property.
+   `LoopStart(target)`, below every target, so the guard is cut. A late-input test keeps the property. **Reversed in
+   review 15 (Gemini):** that holds for a jump only. A first frame that reads on (a fresh playback, a new recording)
+   reloads through `ReadsThrough(frameRead)`, which can be `Reads`. The test's read-on case was red without the guard,
+   so the guard is back.
+
+**Review 15 (2026-11-29, four seats over `feb68996e..7584dbe22`).** Fixed, failing test first:
+
+1. **Two jumps in a row did not reset the cvar playback** (Gemini, medium): `ConVarPlayback.Observe` reset on
+   `frameRead < _last`, and negative infinity is not below itself. So reverse play's second reload keyed a
+   `tf_spectate_pyrovision` change at the first jump's read count, and its replayed updates took the old value. A jump
+   is a reload (`SkipToTick` `0x180074e10`), so it now resets.
+   `PlayedWith_AJumpAfterAPlaybackWithTheCvarChanged_PlaysTheReloadsUpdatesWithTheNewValue` was red before the fix;
+   its control is a frame that reads on and keeps the split.
+2. **`Keep`'s guard restored** (Gemini, note): see item 6 above.
 7. **Item 2, a rewind's first loop on real bytes** (this commit). `hud-model-loads` gains `[backTo]`. After the forward
    pass, the control presenter (watcher `tf_spectate_pyrovision` 1) skips back from the file's start through
    `SkipWalk`, with each batch's HUD resolved before its show, as `RunSkipFrame` runs them. *Measured*, Release, under
