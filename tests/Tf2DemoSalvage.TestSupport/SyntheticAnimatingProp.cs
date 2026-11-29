@@ -122,13 +122,6 @@ internal static class SyntheticAnimatingProp
 
         DemoSchema schema = Schema();
 
-        // **A TF weapon sends no `m_flAnimTime`** (B873 review 15, Sonnet): `DT_LocalActiveWeaponData` and `DT_LocalWeaponData`
-        // exclude `DT_AnimTimeMustBeFirst.m_flAnimTime` under TF_DLL (`basecombatweapon_shared.cpp:2821`, `:2848`), and an
-        // exclude applies across the flattened table — measured on etf2l-12030 STV: no TF weapon instance carries it, while
-        // `CTFAmmoPack` (the control) does. So the animation latch, which runs only when that time changes
-        // (`C_BaseEntity::PostDataUpdate`, B880 review 9), never fires for one; a test that wants it names its ticks.
-        IReadOnlyList<int>? weaponAnimationTicks = weapon?.AnimationTicks;
-
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
         int classId = ClassId;
@@ -197,12 +190,18 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
             }
 
-            // **A TF weapon is client-side animated** (B873 review 16, Sonnet): `CBaseCombatWeapon`'s constructor calls
-            // `UseClientSideAnimation()` under TF_DLL (`basecombatweapon_shared.cpp:99-100`), and `SendProxy_ClientSideAnimation`
-            // then drops `serveranimdata` (`baseanimating.cpp:260`) — so the wire carries `m_bClientSideAnimation` 1 and no
-            // `m_flCycle` (*measured*, `entity-census`, etf2l-12030 STV: `CTFScatterGun`, `CTFRocketLauncher`, `CTFMinigun`).
+            // **A TF weapon is client-side animated** (B873 review 16, Sonnet): the SERVER's `CBaseCombatWeapon` constructor
+            // calls `UseClientSideAnimation()` under TF_DLL (`basecombatweapon_shared.cpp:99-100`), and
+            // `SendProxy_ClientSideAnimation` then drops `serveranimdata` (`baseanimating.cpp:260`) — so the wire carries
+            // `m_bClientSideAnimation` 1 and no `m_flCycle` (*measured*, `entity-census`, etf2l-12030 STV: `CTFScatterGun`,
+            // `CTFRocketLauncher`, `CTFMinigun`). A cycle a test hands a weapon frame is refused rather than dropped.
             if (weapon is not null)
             {
+                if (cycle is not null)
+                {
+                    throw new ArgumentException("a TF weapon sends no m_flCycle: pass null", nameof(frames));
+                }
+
                 properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
             }
             else if (cycle is { } stated)
@@ -226,14 +225,6 @@ internal static class SyntheticAnimatingProp
                 {
                     properties.Add(Property(flat, $"{mode:000}", PropertyValue.FromInt(overrides[mode]), "m_nModelIndexOverrides"));
                 }
-            }
-
-            if (weaponAnimationTicks is { } animated)
-            {
-                // As the lag path above: an animation time beside a simulation time on the packet tick.
-                int networkBase = EntityState.NetworkBase(tick, EntityIndex);
-                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((animated[index] - networkBase) & 0xff)));
-                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
             }
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
@@ -401,7 +392,7 @@ internal static class SyntheticAnimatingProp
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            List<INetMessage> messages = animationLag is null && weaponAnimationTicks is null
+            List<INetMessage> messages = animationLag is null
                 ? [entities]
                 : [new NetTickMessage(tick, 0, 0), entities];
 
@@ -981,9 +972,6 @@ internal sealed record TfWeaponSpec
 
     /// <summary>`m_iWorldModelIndex` every frame states, or null.</summary>
     public int? WorldModelIndex { get; init; }
-
-    /// <summary>Each frame's `m_flAnimTime` as a demo tick, one per frame; null to send none.</summary>
-    public IReadOnlyList<int>? AnimationTicks { get; init; }
 
     /// <summary>What the owner states at each frame beyond the above (conditions, taunt, disguise), by property name.</summary>
     public Func<int, IReadOnlyDictionary<string, int>?>? OwnerFrames { get; init; }

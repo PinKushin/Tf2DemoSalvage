@@ -396,16 +396,16 @@ public sealed class MomentPresenter
         {
             frameRead = tick;
         }
-        else if (_inHostFrame && _framedAt is { } drawnLast && BitConverter.DoubleToInt64Bits(drawnLast) == BitConverter.DoubleToInt64Bits(tick))
-        {
-            // **A NEW host frame drawing the tick the last frame drew read through it** (B873 review 16, Fable): the frame
-            // before read every command to that tick, so this one reads on — no jump, no reload, even after a jump landed
-            // there. Outside a host frame a second build at the same tick is still the same frame (below).
-            frameRead = tick;
-        }
         else if (_framedAt is not { } shown || shown < tick || shown > tick)
         {
             frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
+        }
+        else if (_inHostFrame)
+        {
+            // **A NEW host frame drawing the tick the last frame drew read through it** (B873 review 16, Fable): the frame
+            // before read every command to that tick, so this one reads on — no jump, no reload, even after a jump landed
+            // there. Outside a host frame a second build at the same tick is still the same frame.
+            frameRead = tick;
         }
 
         if (!PlayersOnly)

@@ -173,6 +173,27 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
+    /// **The same rule after a frame that read on, not jumped** (B873 review 17, Fable): playing from 95 to 100, then a new
+    /// host frame at 100 reads on from 100, the tick the frame before read through. The read before 100's own frame is 95.
+    /// </remarks>
+    [Test]
+    public void Show_ANewHostFrameAtTheTickAPlayedFrameDrew_ReadsOnFromIt()
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        foreach (double tick in new[] { 95d, 100d, 100d })
+        {
+            presenter.HostFrame(true);
+            presenter.Show(tick, View());
+            presenter.HostFrame(false);
+        }
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, 95d, 100d]);
+    }
+
+    /// <remarks>
     /// **Two host frames jumping to one target are two frames** (B873 review 15, Sonnet; review 14, item 1 one layer down):
     /// reverse play at a high frame rate lands two frames on one tick, each a jump (`SkipToTick` `0x180074e10`), each its own
     /// `OnRenderStart`. So the second frame's events find the first's flags. Keyed by `(read, tick)` alone, the second was

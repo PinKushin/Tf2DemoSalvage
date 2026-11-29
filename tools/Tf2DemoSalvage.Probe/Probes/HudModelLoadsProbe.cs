@@ -279,10 +279,10 @@ public sealed class HudModelLoadsProbe : IProbe
         // frame it lands in a later host frame, holding the last batch's render (B873 review 16, Fable). One batch a host frame
         // is one grouping `DemoSkip.BatchesThisFrame` gives (a short frame); a longer frame reads several in one host frame,
         // whose events then hear the render before that frame (review 16, Sonnet) — the first loop's plaque either way.
-        foreach ((int through, int reads) in batches.Append((backTo, -1)))
+        foreach ((int through, int? reads) in batches.Select(static batch => (batch.Through, (int?)batch.Reads)).Append((backTo, null)))
         {
             control.HostFrame(true);
-            BackFrame(through, reads < 0 ? null : reads, control.VisionDrawn);
+            BackFrame(through, reads, control.VisionDrawn);
             control.HostFrame(false);
         }
 

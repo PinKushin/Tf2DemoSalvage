@@ -265,6 +265,25 @@ checked a constant. 13c opened part way and found 6-59 first-loop events on eigh
 that can fail: a back skip from a known Pyro state, whose reload's plaque renders over that state, driven through
 `SkipWalk` with the HUD resolved before each batch's show.
 
+**A TF weapon is client-side animated, and it took two wrong turns to say so** (B873 reviews 14-16). *Read*: the
+server's `CBaseCombatWeapon` constructor calls `UseClientSideAnimation()` under TF_DLL
+(`basecombatweapon_shared.cpp:99-100`), so `SendProxy_ClientSideAnimation` drops `serveranimdata`
+(`baseanimating.cpp:260`) and the client latches the animation every frame (`UpdateClientSideAnimation`,
+`c_baseanimating.cpp:5134-5146`). The anim time is also excluded from the weapon tables outright (`:2821`, `:2848`).
+*Measured* with `entity-census` on etf2l-12030 STV: `CTFScatterGun`, `CTFRocketLauncher` and `CTFMinigun` send
+`m_bClientSideAnimation` 1 with neither cycle nor anim time; `CTFAmmoPack`, the control, sends 0 with both.
+
+The wrong turns, kept because each was argued from a true fact:
+1. At the B880 merge the fixture began sending `m_flAnimTime` on every weapon frame, to make B880's anim-time-gated
+   latch fire. True rule, wrong entity: no weapon sends it.
+2. Review 15 reverted that and concluded "the latch never fires after creation", reading the excludes alone. True
+   excludes, wrong conclusion: the census showed the absence but did not tally `m_bClientSideAnimation`.
+3. Review 16 then filed B898 on that no-latch reading. Its engine rule stands, but its weapon case was withdrawn when
+   the client-side flag was read.
+
+What the weapon tests now assert is the engine's state, not a draw: where `m_iv_flCycle`'s and `m_iv_flPoseParameter`'s
+live generation starts, after the parity block's `Reset()` or `OnNewModel`'s `SetMaxCount()`.
+
 ## Static props are the exception, and the engine agrees
 
 Static props do come from the map file, and in the engine they are a separate system

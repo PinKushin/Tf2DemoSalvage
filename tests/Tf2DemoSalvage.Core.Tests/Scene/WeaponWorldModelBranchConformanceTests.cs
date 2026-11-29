@@ -180,8 +180,8 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// <summary>
     /// **Before its latch, the weapon sees the owner's taunt item as the LAST packet left it** (review 3, item 1): a packet's
     /// `PostDataUpdate`s all run before any `OnDataChanged`, and `UpdateTauntItem` is the owner's `OnDataChanged`. So at 20,
-    /// where the taunt item first appears, the parity block reads the item's non-static model and resets the cycle to the
-    /// update's 0.9; only then does `OnDataChanged` set the static-prop prop. The control states the taunt item a frame
+    /// where the taunt item first appears, the parity block reads the item's non-static model and resets the cycle history
+    /// there; only then does `OnDataChanged` set the static-prop prop. The control states the taunt item a frame
     /// earlier, so the prop is held at 20 and the restart keeps the history.
     /// </summary>
     /// <param name="tauntFrame">The frame the taunt item and the taunt begin.</param>
@@ -201,9 +201,9 @@ public sealed class WeaponWorldModelBranchConformanceTests
                     OwnerClass = 6,
                     OwnerFrames = frame => frame == tauntFrame ? Taunt(TauntItem, taunting: true, tauntIndex: 1) : null,
                 },
-                (0, 0, [0.5f, 0.5f], 0.2f, 0),
-                (10, 0, [0.5f, 0.5f], 0.6f, 0),
-                (20, 0, [0.5f, 0.5f], 0.9f, 1)),
+                (0, 0, [0.5f, 0.5f], null, 0),
+                (10, 0, [0.5f, 0.5f], null, 0),
+                (20, 0, [0.5f, 0.5f], null, 1)),
             models: facts);
 
         // Where `m_iv_flCycle` starts, as the parity block left it (B873 review 16).

@@ -49054,15 +49054,21 @@ the history. `ScenePropTrack` samples cycle and pose parameters from the history
 rule it has is for delay rises only.
 
 **The case that filed it was wrong** (same review, Sonnet; *read* and *measured*): it took a TF weapon as an entity
-whose animation variables arrive with no latch. But every `CBaseCombatWeapon` calls `UseClientSideAnimation()` under
-TF_DLL (`basecombatweapon_shared.cpp:99-100`), and `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame
-(`c_baseanimating.cpp:5134-5146`). On etf2l-12030 STV, `entity-census` shows `CTFScatterGun` (24), `CTFRocketLauncher`
+whose animation variables arrive with no latch. But the server's `CBaseCombatWeapon` calls `UseClientSideAnimation()`
+under TF_DLL (`basecombatweapon_shared.cpp:99-100`), the wire carries `m_bClientSideAnimation` 1, and the client's
+`UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame (`c_baseanimating.cpp:5134-5146`). On etf2l-12030 STV, `entity-census` shows `CTFScatterGun` (24), `CTFRocketLauncher`
 (10) and `CTFMinigun` (5) sending `m_bClientSideAnimation` 1 with no cycle or anim time; the control `CTFAmmoPack` sends
 0 with both. So no weapon is the case. The engine rule above stands as read; whether any class meets it is unmeasured.
+**Its scope** (review 17, Fable): a client-side entity's `m_iv_flCycle` is `EXCLUDE_AUTO_INTERPOLATE` and never enters
+`Interp_Interpolate` (`c_baseanimating.cpp:892-896`), so the rule covers pose parameters, and the cycle only of a
+server-animated entity.
 
 Fix shape, if a class is found: an `entity-census` over classes whose cycle or pose arrives with no anim-time change and
 no `m_bClientSideAnimation`; a conformance test of a settled variable drawing its received value; then the sampler's
-settled rule for animation variables. Until a class is measured, nothing to fix.
+settled rule for animation variables. Until a class is measured, nothing to fix. **Why it waits** (review 17): the
+census it needs is of co-changes — a cycle or pose value that moves in an update whose anim time does not — which
+`entity-census` cannot express (it tallies values per property, not changes per update), so it is a new probe, on its
+own branch. Kept OPEN at the seats' word (review 17, Gemini, GLM), so the read engine rule is not lost.
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
@@ -50941,10 +50947,12 @@ it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every f
 **Review 16 (2026-11-29, four seats over `7584dbe22..d5f75b3b4`).** Fixed, failing test first where code moved:
 
 1. **A TF weapon is client-side animated, and the weapon tests now assert what the parity block does** (Sonnet,
-   important; Fable 1-2; GLM). Every `CBaseCombatWeapon` calls `UseClientSideAnimation()` under TF_DLL
-   (`basecombatweapon_shared.cpp:99-100`); `SendProxy_ClientSideAnimation` then drops `serveranimdata`
-   (`baseanimating.cpp:260`), which is why no cycle or anim time arrives (review 15 item 3's census, now with
-   `m_bClientSideAnimation` 1 tallied on three weapon classes). So review 15's "the latch never fires after creation"
+   important; Fable 1-2; GLM). The SERVER's `CBaseCombatWeapon` calls `UseClientSideAnimation()` under TF_DLL
+   (`basecombatweapon_shared.cpp:99-100`), and the client learns it only from the wire's `m_bClientSideAnimation`.
+   `SendProxy_ClientSideAnimation` then drops `serveranimdata` (`baseanimating.cpp:260`), which is why no cycle arrives.
+   The anim time is gone twice over: the TF_DLL `SendPropExclude` removes it from the table (review 15 item 3's citation
+   stands), and the same proxy would drop it (`baseentity.cpp:148-157`; review 17, Sonnet). The census of review 15
+   item 3, now with `m_bClientSideAnimation` 1 tallied on three weapon classes. So review 15's "the latch never fires after creation"
    was wrong: `UpdateClientSideAnimation` latches every frame. The fixture's weapon now sends `m_bClientSideAnimation` 1
    and no `m_flCycle`. The tests read where the live history starts, the generation `Reset()` or `SetMaxCount()` opens:
    the parity block's reset re-seeds `m_iv_flCycle` at the restart (20), and a kept history runs from the creation (0).

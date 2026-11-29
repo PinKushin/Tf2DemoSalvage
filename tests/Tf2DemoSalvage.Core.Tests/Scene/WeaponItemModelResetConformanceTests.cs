@@ -78,8 +78,8 @@ public sealed class WeaponItemModelResetConformanceTests
 
     /// <summary>
     /// **The parity block reads the item's model**: a static-prop item model is exempt from the cycle reset
-    /// (`c_baseanimating.cpp:4744-4748`), so a sequence restart at 20 keeps the history, which nothing latched since the
-    /// creation's 0.2; a model that is no static prop resets it to the update's 0.9.
+    /// (`c_baseanimating.cpp:4744-4748`), so a sequence restart at 20 keeps the history running from the creation; a model
+    /// that is no static prop resets it there.
     /// </summary>
     /// <param name="itemModelStatic">Whether the item's model is a static prop.</param>
     [TestCase(true)]
@@ -414,9 +414,9 @@ public sealed class WeaponItemModelResetConformanceTests
             SyntheticAnimatingProp.Weapon(
                 Models,
                 InEye(liveSerial),
-                (0, 0, [0.5f, 0.5f], 0.2f, 0),
-                (10, 0, [0.5f, 0.5f], 0.6f, 0),
-                (20, 0, [0.5f, 0.5f], 0.9f, 1)),
+                (0, 0, [0.5f, 0.5f], null, 0),
+                (10, 0, [0.5f, 0.5f], null, 0),
+                (20, 0, [0.5f, 0.5f], null, 1)),
             models: Facts(itemModelStatic: true, itemParameters: 2));
 
         CycleHistoryStart(Track(timeline)).ShouldBe(liveSerial ? 20 : 0, liveSerial
@@ -587,13 +587,14 @@ public sealed class WeaponItemModelResetConformanceTests
     /// **A model set before the latch seeds the pose history with the values just unpacked** (B873 review 1's `arriving`,
     /// review 2 item 13): `SetMaxCount`'s `Reset` reads `m_flPoseParameter`, already this update's. The Caber, a TF weapon, is
     /// client-side animated (review 16, Sonnet): detonating at 20 sets its broken model, whose `SetMaxCount` re-seeds the
-    /// pose history there with the update's 0.7. The control does not detonate and sets no model, so its history still runs
-    /// from the creation, its latch at 20 having appended the same 0.7.
+    /// pose history there with the update's 0.7, not the 0.3 held before it. The control does not detonate and sets no
+    /// model, so its live history still starts with the creation's 0.1 — and its newest entry is 0.7 all the same, which
+    /// pins that a client-side weapon latches after its creation (review 17, Fable).
     /// </summary>
     /// <param name="detonates">Whether the Caber detonates at 20.</param>
     [TestCase(true)]
     [TestCase(false)]
-    public void At_AModelSetBeforeAnUnchangedAnimationTime_SeedsTheUpdatesPose(bool detonates)
+    public void At_ACaberDetonation_ReseedsThePoseHistoryWithTheUpdatesPose(bool detonates)
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(
@@ -611,7 +612,8 @@ public sealed class WeaponItemModelResetConformanceTests
 
         InterpolatedHistory poses = Track(timeline).PoseParameterHistory;
 
-        (GenerationStart(poses), poses.ValuesAt(poses.Count - 1)[0]).ShouldBe((detonates ? 20 : 0, 0.7f));
+        (GenerationStart(poses), poses.ValuesAt(poses.GenerationStartAt(poses.Count - 1))[0], poses.ValuesAt(poses.Count - 1)[0])
+            .ShouldBe(detonates ? (20, 0.7f, 0.7f) : (0, 0.1f, 0.7f));
     }
 
     /// <summary>A recorder spectating the owner in-eye, its target handle live or stale.</summary>
@@ -637,9 +639,9 @@ public sealed class WeaponItemModelResetConformanceTests
             SyntheticAnimatingProp.WeaponDemo(
                 models,
                 Medigun,
-                (0, 1, [0.5f, 0.5f], 0.2f, 0),
-                (10, 1, [0.5f, 0.5f], 0.6f, 0),
-                (20, wireModelAt20, [0.5f, 0.5f], 0.9f, 1)),
+                (0, 1, [0.5f, 0.5f], null, 0),
+                (10, 1, [0.5f, 0.5f], null, 0),
+                (20, wireModelAt20, [0.5f, 0.5f], null, 1)),
             models: facts);
 
         return CycleHistoryStart(Track(timeline));
