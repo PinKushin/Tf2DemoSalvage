@@ -8,10 +8,6 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Running">Whether the client's time runs: the transport plays and the recording's server is not paused.</param>
 /// <param name="Tick">The moment drawn: <c>gpGlobals->curtime</c> on the demo's clock.</param>
 /// <param name="DemoSeconds"><c>gpGlobals->frametime</c>: zero while the client's time stands.</param>
-/// <param name="ClientTick">
-/// <c>gpGlobals->curtime</c> in ticks on the client's own clock (<see cref="DemoTimeline.CurTickAt"/>): held by a server
-/// pause (B880 review 14, item 1), moved by a slam (item 5).
-/// </param>
 /// <remarks>
 /// **A server pause is the viewer's pause to every client-side consumer** (B880 review 13b, item 2), so it is fed through
 /// the values the viewer's own pause (B399) already sets: `Playing` (no interpolation, the frame-start bookkeeping, the
@@ -25,7 +21,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// `demo_pause` calls `PausePlayback` on at +0x68, <c>0x180076810</c>), so under `demo_pause` too the moment is the
 /// whole tick.
 /// </remarks>
-public readonly record struct ClientFrameTime(bool Running, double Tick, double DemoSeconds, double ClientTick)
+public readonly record struct ClientFrameTime(bool Running, double Tick, double DemoSeconds)
 {
     /// <summary>The client's time for a frame of the transport.</summary>
     /// <param name="timeline">The open demo, or null.</param>
@@ -38,6 +34,7 @@ public readonly record struct ClientFrameTime(bool Running, double Tick, double 
         bool running = playing && timeline?.ServerPausedAt(tick) != true;
         double drawn = running ? tick : Math.Floor(tick);
 
-        return new ClientFrameTime(running, drawn, running ? seconds : 0d, timeline?.CurTickAt(drawn) ?? drawn);
+        // No curtime member: no production reader took one (B880 review 15, item 14); `DemoTimeline.CurTickAt` answers it.
+        return new ClientFrameTime(running, drawn, running ? seconds : 0d);
     }
 }

@@ -286,7 +286,9 @@ public sealed class ClientClock
 
         for (int index = 0; index < _ticks.Count && _ticks[index] <= whole; index++)
         {
-            if (_ticks[index] <= from)
+            // A slam no frame preceded — at or before the first frame asked about, or a signon's at `int.MinValue`, whose
+            // frame before would wrap — leaves no peak behind it (B880 review 15, item 13).
+            if (_ticks[index] <= from || _ticks[index] == int.MinValue)
             {
                 continue;
             }

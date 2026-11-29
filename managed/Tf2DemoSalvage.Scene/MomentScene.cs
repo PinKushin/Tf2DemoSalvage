@@ -1386,8 +1386,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <remarks>
     /// The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it. Decayed by
     /// the frame's time, which a slam does not move (<see cref="MomentInfo.RunSeconds"/>, B880 review 14 item 5), so a
-    /// back-step of curtime is not mistaken for a seek. *Interpolated*: `CL_DecayLights` is in the closed engine and was not
-    /// read for this; a per-frame decay is a frame-time decay.
+    /// back-step of curtime is not mistaken for a seek. *Read* (B880 review 15, item 12): `CL_DecayLights`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) takes `GetFrameTime()` for the decay and
+    /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>).
     /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {

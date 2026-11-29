@@ -121,7 +121,8 @@ public sealed class ReentryFieldsProbe : IProbe
                         table.NoteClock(message, command.Type, command.Tick);
                         break;
 
-                    case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
+                    // A delta before the first full snapshot is dropped unread, as the timeline drops it (B880 review 15, item 13).
+                    case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0 && !table.Drops(snapshot):
                         IReadOnlyList<DecodedEntity> decoded = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
 
                         // **Production's table and its releases** (B880 review 10): a full packet's omissions and a refused

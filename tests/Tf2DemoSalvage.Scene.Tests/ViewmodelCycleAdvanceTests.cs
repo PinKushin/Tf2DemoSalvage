@@ -147,7 +147,7 @@ public sealed class ViewmodelCycleAdvanceTests
 
         /// <inheritdoc/>
         /// <remarks>Curtime, as the timeline's source answers it (B880 review 15, item 13).</remarks>
-        public double ClientTickAt(int tick) => Clock.CurTickAt(tick);
+        public double CurTickAt(int tick) => Clock.CurTickAt(tick);
 
         /// <inheritdoc/>
         public int? HeldAt(int? viewmodelEntity, int tick) => Held;

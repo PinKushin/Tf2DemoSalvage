@@ -110,8 +110,9 @@ public sealed record DecodedDemo(LoadedDemo Demo, DemoTimeline? Timeline)
             Report(timeline, demo);
 
             // **A demo with no full snapshot plays nothing, and says so** (B880 review 14, item 7; D224 fail soft): the
-            // engine drops every delta while `m_nDeltaTick` is −1 and never reaches signon state 6.
-            if (!timeline.ReadAFullSnapshot)
+            // engine drops every delta while `m_nDeltaTick` is −1 and never reaches signon state 6. Not said of a demo with no
+            // schema, which builds no frame at all and has a different reason to draw nothing (B880 review 15, item 13).
+            if (!timeline.ReadAFullSnapshot && timeline.Frames.Count > 0)
             {
                 demo.LogWarning(
                     "{Message}",

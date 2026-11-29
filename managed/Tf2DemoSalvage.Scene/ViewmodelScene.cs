@@ -56,7 +56,7 @@ public interface IViewmodelSource
     /// </summary>
     /// <param name="tick">The demo tick.</param>
     /// <returns>`gpGlobals->curtime` in ticks.</returns>
-    public double ClientTickAt(int tick) => tick;
+    public double CurTickAt(int tick) => tick;
 
     /// <summary>
     /// The paused frame a viewmodel's cycle stands at while a pause has taken it off the interpolation list and no update has
@@ -85,7 +85,7 @@ public sealed class TimelineViewmodels(DemoTimeline timeline) : IViewmodelSource
         timeline.OffHandViewmodelAt(tick, player);
 
     /// <inheritdoc/>
-    public double ClientTickAt(int tick) => timeline.CurTickAt(tick);
+    public double CurTickAt(int tick) => timeline.CurTickAt(tick);
 
     /// <inheritdoc/>
     public int? HeldAt(int? viewmodelEntity, int tick) =>
@@ -242,8 +242,8 @@ public sealed class ViewmodelScene
         // **Off the interpolation list after a pause until its next update, its cycle stands** at the last paused frame's
         // (B880 review 15, item 6; `IViewmodelSource.HeldAt`).
         double started = seconds -
-            ((viewmodels.ClientTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
-                - viewmodels.ClientTickAt(weapon.AnimationStartTick)) * intervalPerTick);
+            ((viewmodels.CurTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
+                - viewmodels.CurTickAt(weapon.AnimationStartTick)) * intervalPerTick);
 
         // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
         // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
@@ -385,8 +385,8 @@ public sealed class ViewmodelScene
             // with its own `m_nAnimationParity`, so a spy's watch restarts when the watch restarts —
             // borrowing the weapon's start would tie two independent animations together.
             double offHandStarted = seconds -
-                ((viewmodels.ClientTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
-                    - viewmodels.ClientTickAt(offHand.AnimationStartTick)) * intervalPerTick);
+                ((viewmodels.CurTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
+                    - viewmodels.CurTickAt(offHand.AnimationStartTick)) * intervalPerTick);
 
             props.Add(new SceneProp(
                 OffHandEntityIndex,

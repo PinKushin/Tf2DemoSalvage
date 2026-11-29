@@ -23,13 +23,21 @@ public sealed class ClientFrameTimeTests
     /// <summary>A fractional moment inside the pause: curtime the whole tick, frametime 0, not running — every consumer the
     /// viewer's own pause holds (cycles, events, interpolation, client sounds) holds.</summary>
     [Test]
-    public void Of_AFractionalTickInsideAServerPause_IsTheWholeTickWithNoFrameTime() =>
-        ClientFrameTime.Of(Paused, playing: true, 4.5, 0.015).ShouldBe(new ClientFrameTime(false, 4d, 0d, 3d));
+    public void Of_AFractionalTickInsideAServerPause_IsTheWholeTickWithNoFrameTime()
+    {
+        ClientFrameTime frame = ClientFrameTime.Of(Paused, playing: true, 4.5, 0.015);
+
+        (frame, Paused.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 4d, 0d), 3d));
+    }
 
     /// <summary>The control: past the unpause the client runs on the transport's moment and frame time, four paused ticks behind.</summary>
     [Test]
-    public void Of_AFractionalTickAfterTheUnpause_RunsOnTheTransportsTime() =>
-        ClientFrameTime.Of(Paused, playing: true, 8.5, 0.015).ShouldBe(new ClientFrameTime(true, 8.5, 0.015, 4.5));
+    public void Of_AFractionalTickAfterTheUnpause_RunsOnTheTransportsTime()
+    {
+        ClientFrameTime frame = ClientFrameTime.Of(Paused, playing: true, 8.5, 0.015);
+
+        (frame, Paused.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(true, 8.5, 0.015), 4.5));
+    }
 
     /// <summary>
     /// **The one client clock** (B880 review 14, item 1), `ClientClock.ClientTickAt`: held at the pause's tick (3) from the
@@ -215,6 +223,10 @@ public sealed class ClientFrameTimeTests
     /// `demo_pause` too, so `insimulation` is set and `GetTime` drops the remainder (B880 review 14, item 8).
     /// </summary>
     [Test]
-    public void Of_TheViewersOwnPause_StopsTheFrameTimeAndDrawsTheWholeTick() =>
-        ClientFrameTime.Of(Paused, playing: false, 8.5, 0.015).ShouldBe(new ClientFrameTime(false, 8d, 0d, 4d));
+    public void Of_TheViewersOwnPause_StopsTheFrameTimeAndDrawsTheWholeTick()
+    {
+        ClientFrameTime frame = ClientFrameTime.Of(Paused, playing: false, 8.5, 0.015);
+
+        (frame, Paused.CurTickAt(frame.Tick)).ShouldBe((new ClientFrameTime(false, 8d, 0d), 4d));
+    }
 }
