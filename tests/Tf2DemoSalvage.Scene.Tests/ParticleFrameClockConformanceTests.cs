@@ -306,6 +306,27 @@ public sealed class ParticleFrameClockConformanceTests
     }
 
     /// <remarks>
+    /// **A long frame's step is cut where its drawn frame's dormancy differs** (B880 review 21, item 1; Sonnet): fired at 100,
+    /// paused 102 to 106, the owner awake through 102 and dormant from 106; drawn at 100.5 and then, in one long frame, at
+    /// 106.5. The whole ticks the frame crosses (101, 102) are awake, the frame drawn (106) dormant, so the frame takes two
+    /// steps — to age 2 awake, then on dormant — not one dormant step over all of it. The control: an owner awake throughout,
+    /// one step.
+    /// </remarks>
+    [TestCase(true, 2)]
+    [TestCase(false, 1)]
+    public void Bursts_ALongFrameEndingPartWayIntoADormantTick_CutAtItsLastWholeTick(bool dormantFrom106, int steps)
+    {
+        ParticleEffects effects = new() { Clock = PausedFrom102To106() };
+        ParticleBurst burst = Emitting(key: 1, tick: 100) with { DormantAt = at => dormantFrom106 && at >= 106 };
+
+        effects.Bursts([burst], Interval, null, 100, 100.5d);
+        int before = effects.BurstSteps(1);
+        effects.Bursts([burst], Interval, null, 106, 106.5d);
+
+        (effects.BurstSteps(1) - before).ShouldBe(steps);
+    }
+
+    /// <remarks>
     /// **A long frame across an unpause asks the frame it draws** (B880 review 19, item 1; Sonnet): fired at 100, paused
     /// 102 to 106, drawn at 101.5 and then, in one long frame, at 106.0 — whose run time is 102, held through the unpause
     /// frame. Its step ends at age 2.0, which maps back to the pause's first frame, 102; the frame drawn is 106 — and the

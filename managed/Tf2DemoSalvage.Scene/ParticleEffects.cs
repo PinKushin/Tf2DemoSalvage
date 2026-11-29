@@ -1333,6 +1333,13 @@ public sealed class ParticleEffects
             }
         }
 
+        // The step's own end when it is not a whole tick: the frame it is drawn at (B880 review 21, item 1). Compared only
+        // at whole ticks, a frame at 106.5 after one at 100.5 asked 101 and 102 for the cut and 106 for the step.
+        if (to > last && dormantAt(FrameOf(slot, to)) != state)
+        {
+            return last;
+        }
+
         return to;
     }
 
@@ -1341,8 +1348,9 @@ public sealed class ParticleEffects
     /// age mapped (<see cref="DemoOf"/>) — one rule for the dormancy cut and the step (B880 review 20, item 1).
     /// </summary>
     /// <remarks>
-    /// A played frame reads every packet it covers, then runs one `Simulate( frametime )` with its owners' state as of that
-    /// frame (`cdll_client_int.cpp:2234`, D221): a long frame across an unpause steps on the unpause frame's state. A held
+    /// A played frame reads every packet it covers — an owner's dormancy change reaching its effects there
+    /// (`CParticleProperty::OwnerSetDormantTo`, `particle_property.cpp:465-475`) — then runs one `Simulate( frametime )` with
+    /// that state (`cdll_client_int.cpp:2234`, D221): a long frame across an unpause steps on the unpause frame's state. A held
     /// client time maps back to the pause's first frame, which is not the frame drawn (review 19, item 1).
     /// </remarks>
     private static int FrameOf(BurstSlot slot, double age) => age >= slot.Wanted ? slot.Drawn : DemoOf(slot, age);
