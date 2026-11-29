@@ -214,7 +214,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         }
         else
         {
-            cycle.ShouldBeInRange(0.61f, 0.89f, "the control: the static-prop prop held since 10 keeps the history");
+            cycle.ShouldBe(0.2f, "the control: the static-prop prop held since 10 keeps the history, the creation's 0.2");
         }
     }
 

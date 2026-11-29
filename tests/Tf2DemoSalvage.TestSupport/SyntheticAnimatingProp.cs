@@ -122,10 +122,12 @@ internal static class SyntheticAnimatingProp
 
         DemoSchema schema = Schema();
 
-        // **A weapon states `m_flAnimTime` at every update unless the test says otherwise**: the latch that interpolates its
-        // cycle and pose parameters runs only when that time changes (`C_BaseEntity::PostDataUpdate`, B880 review 9), as a
-        // server sends it for an entity that animates server-side.
-        IReadOnlyList<int>? weaponAnimationTicks = weapon is null ? null : weapon.AnimationTicks ?? [.. frames.Select(frame => frame.Tick)];
+        // **A TF weapon sends no `m_flAnimTime`** (B873 review 15, Sonnet): `DT_LocalActiveWeaponData` and `DT_LocalWeaponData`
+        // exclude `DT_AnimTimeMustBeFirst.m_flAnimTime` under TF_DLL (`basecombatweapon_shared.cpp:2821`, `:2848`), and an
+        // exclude applies across the flattened table — measured on etf2l-12030 STV: no TF weapon instance carries it, while
+        // `CTFAmmoPack` (the control) does. So the animation latch, which runs only when that time changes
+        // (`C_BaseEntity::PostDataUpdate`, B880 review 9), never fires for one; a test that wants it names its ticks.
+        IReadOnlyList<int>? weaponAnimationTicks = weapon?.AnimationTicks;
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 

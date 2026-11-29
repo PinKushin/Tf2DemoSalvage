@@ -25,6 +25,10 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// no model. The Caber replaces all of it with two hard-coded models by `m_iDetonated` (`tf_weapon_bottle.cpp:322-339`).
 ///
 /// Synthetic, in `Core.Tests` (D38): one weapon entity, its item's facts handed to the build as the install hands them.
+///
+/// **A TF weapon sends no `m_flAnimTime`** (`basecombatweapon_shared.cpp:2821`, `:2848`; B873 review 15, Sonnet), so the
+/// animation latch never fires after its creation (B880 review 9): a history the parity block KEEPS holds the creation's
+/// values, and one it RESETS takes the update's. That is what these tests tell apart.
 /// </remarks>
 public sealed class WeaponItemModelResetConformanceTests
 {
@@ -42,7 +46,8 @@ public sealed class WeaponItemModelResetConformanceTests
 
     /// <summary>
     /// **The item's model resizes the pose history**: with a one-parameter item model the second parameter is past the
-    /// width and keeps the arrival's stated 0.8, where an unresized history blends it 0.4 toward 0.8 beside the first.
+    /// width and keeps the arrival's stated 0.8, where an unresized history holds the creation's 0.4 beside the first's 0.2
+    /// (no latch: a TF weapon sends no `m_flAnimTime`).
     /// </summary>
     [Test]
     public void At_AWeaponWhoseWireNamesNoModel_ResizesThePoseHistoryToItsItemsModel()
@@ -53,13 +58,14 @@ public sealed class WeaponItemModelResetConformanceTests
 
         IReadOnlyList<float> drawn = Track(timeline).At(13d)!.Value.PoseParameters;
 
-        drawn[0].ShouldBeInRange(0.21f, 0.59f, "the first parameter is inside the width and blends");
+        drawn[0].ShouldBe(0.2f, "inside the width the history holds: a TF weapon sends no m_flAnimTime, so nothing latched after the creation's 0.2");
         drawn[1].ShouldBe(0.8f, "past the item model's one parameter, the stated value stands");
     }
 
     /// <summary>
     /// **The control: the same weapon whose item the install cannot name sets no model**, so the history keeps the
-    /// constructor's `MAXSTUDIOPOSEPARAM` width and the second parameter blends beside the first.
+    /// constructor's `MAXSTUDIOPOSEPARAM` width and the second parameter holds the creation's 0.4 beside the first's 0.2,
+    /// not the arrival's stated 0.8.
     /// </summary>
     [Test]
     public void At_AWeaponWhoseItemTheInstallCannotName_BlendsEveryParameter()
@@ -70,13 +76,13 @@ public sealed class WeaponItemModelResetConformanceTests
 
         IReadOnlyList<float> drawn = Track(timeline).At(13d)!.Value.PoseParameters;
 
-        drawn[1].ShouldBe(drawn[0] + 0.2f, 1e-5f);
+        (drawn[0], drawn[1]).ShouldBe((0.2f, 0.4f));
     }
 
     /// <summary>
     /// **The parity block reads the item's model**: a static-prop item model is exempt from the cycle reset
-    /// (`c_baseanimating.cpp:4744-4748`), so a sequence restart at 20 keeps the history and the cycle blends 0.6 toward
-    /// 0.9; a model that is no static prop resets it to the update's 0.9.
+    /// (`c_baseanimating.cpp:4744-4748`), so a sequence restart at 20 keeps the history, which nothing latched since the
+    /// creation's 0.2; a model that is no static prop resets it to the update's 0.9.
     /// </summary>
     /// <param name="itemModelStatic">Whether the item's model is a static prop.</param>
     [TestCase(true)]
@@ -87,7 +93,7 @@ public sealed class WeaponItemModelResetConformanceTests
 
         if (itemModelStatic)
         {
-            cycle.ShouldBeInRange(0.61f, 0.89f, "the item's static-prop model keeps the cycle history");
+            cycle.ShouldBe(0.2f, "the item's static-prop model keeps the cycle history, which holds the creation's 0.2: no m_flAnimTime, no latch");
         }
         else
         {
@@ -98,7 +104,7 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>
     /// **A new wire model is never read by the parity block** (B873 review 1, which inverts the test this replaces): the
     /// item's model was set before the latch and the wire's never becomes the pointer, so a restart at 20 under a newly
-    /// sent non-static wire model still reads the held static-prop item model and blends, exactly as with the wire
+    /// sent non-static wire model still reads the held static-prop item model and keeps the creation's cycle, exactly as with the wire
     /// unchanged. The control — the same restart under an item model that is no static prop — resets.
     /// </summary>
     /// <param name="wireModelAt20">The wire's model index at 20: 1 as before, or 2, a new one.</param>
@@ -107,7 +113,7 @@ public sealed class WeaponItemModelResetConformanceTests
     public void At_ARestartWithANewWireModel_ReadsTheItemModelNotTheWire(int wireModelAt20)
     {
         CycleAfterARestart(Facts(itemModelStatic: true, itemParameters: 2), Models, wireModelAt20)
-            .ShouldBeInRange(0.61f, 0.89f, "the held static-prop item model keeps the cycle history");
+            .ShouldBe(0.2f, "the held static-prop item model keeps the cycle history, the creation's 0.2");
 
         CycleAfterARestart(Facts(itemModelStatic: false, itemParameters: 2), Models, wireModelAt20)
             .ShouldBe(0.9f, "the control: a non-static item model resets");
@@ -116,7 +122,7 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>
     /// **An item naming "", or a model the precache cannot index, is no model** (`GetModelIndex` → -1, which
     /// `UpdateModelIndex` sets unguarded): `OnNewModel` with no header resizes nothing and the parity block's
-    /// `if ( hdr &amp;&amp; … )` resets nothing, so a restart keeps blending. The control is the same item model, precached.
+    /// `if ( hdr &amp;&amp; … )` resets nothing, so a restart keeps the creation's cycle. The control is the same item model, precached.
     /// </summary>
     /// <param name="itemModel">The item's answer.</param>
     /// <param name="precached">Whether the demo's precache holds it.</param>
@@ -137,7 +143,7 @@ public sealed class WeaponItemModelResetConformanceTests
         }
         else
         {
-            cycle.ShouldBeInRange(0.61f, 0.89f, "no model has no header, and nothing resets");
+            cycle.ShouldBe(0.2f, "no model has no header, and nothing resets: the creation's 0.2 stands");
         }
     }
 
@@ -281,7 +287,8 @@ public sealed class WeaponItemModelResetConformanceTests
     /// **The recorder's own weapon, seen in first person, takes its VIEWMODEL** (`tf_weaponbase.cpp:3468-3471`): the owner
     /// is the POV demo's local player in `OBS_MODE_NONE`, so `ShouldDrawThisPlayer()` is false (`c_baseplayer.cpp:1919-2011`)
     /// and `m_iViewModelIndex` — the two-parameter wire model here — is set, never the item's one-parameter model; its
-    /// second parameter blends. The control is the same weapon recorded from another slot, which takes the item's model.
+    /// second parameter is in the history beside the first (the creation's 0.4 and 0.2: no latch). The control is the same
+    /// weapon recorded from another slot, which takes the item's model.
     /// </summary>
     /// <param name="recordedByOwner">Whether the demo's local player owns the weapon.</param>
     [TestCase(true)]
@@ -313,7 +320,7 @@ public sealed class WeaponItemModelResetConformanceTests
         if (recordedByOwner)
         {
             facts.FactsAsked.ShouldBe([WireModel]);
-            drawn[1].ShouldBe(drawn[0] + 0.2f, 1e-5f, "the viewmodel's two parameters both blend");
+            (drawn[0], drawn[1]).ShouldBe((0.2f, 0.4f), "the viewmodel's two parameters are both in the history");
         }
         else
         {
@@ -421,7 +428,7 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>
     /// **Between the two sets, the parity block reads the VIEWMODEL** (review 2, item 1): a restart at 20 under a static-prop
     /// item model resets the cycle when watched in-eye, because the two-parameter viewmodel set before the latch is no
-    /// static prop; the control, watching nobody, holds the static-prop item model and blends.
+    /// static prop; the control, watching nobody, holds the static-prop item model and keeps the creation's cycle.
     /// </summary>
     /// <param name="liveSerial">Whether the spectator's handle carries the owner's own serial.</param>
     [TestCase(true)]
@@ -445,7 +452,7 @@ public sealed class WeaponItemModelResetConformanceTests
         }
         else
         {
-            cycle.ShouldBeInRange(0.61f, 0.89f, "the control: the static-prop item model keeps the history");
+            cycle.ShouldBe(0.2f, "the control: the static-prop item model keeps the history, the creation's 0.2");
         }
     }
 
