@@ -50772,7 +50772,10 @@ Done, each sabotaged (exact inverse, the right test red, restored):
    last read, spacing 0 **0.199-0.231 ms** (29.8 loops), spacing 8 **0.0050 ms**; spacings 1-16 all 0.002-0.008 ms, so 8
    (fewer clones) was chosen; flags equal spacing 0 frame for frame in every run. About 0.1-0.2 ms of a 300 fps frame
    (3-7%). **`--measure` under a negative timescale was not possible**: `+demo_timescale` refuses a speed at or below 0
-   (`LaunchOptions`) and no console command plays in reverse; the probe times the component instead.
+   (`LaunchOptions`) and no console command plays in reverse; the probe times the component instead. **Corrected in
+   13c, item 3**: reverse play IS a negative time scale, set by the transport's speed slider (`PlaybackClock.TimeScale`,
+   D97); only the launch path refuses one, so it is `--measure` that cannot start in reverse, not the viewer that cannot
+   play it.
 2. **Item 4** (`c6ad57592`): `StepSkip`'s between-batch show runs under `PreRolls`, so a rewind across frames renders
    vision once, at its landing, as a jump. Test with `SkipsAcrossFrames`: before, reads `[−∞, 184, 192, …, 296, −∞]`; after,
    `[−∞]`.
@@ -50785,7 +50788,9 @@ Done, each sabotaged (exact inverse, the right test red, restored):
    granary POV and SourceTV pairs, z1800): **none has a HUD event in its first loop** (every line "first open's first
    loop (none when empty)"). Events after it: POV 17-40 each, all 0 with the control's cvar on (a POV's local player is
    not a spectator, so `tf_spectate_pyrovision` does not reach it); SourceTV 17-19 each and z1800 439, all Pyro under the
-   control. lcor is not junctioned into this worktree, so no named lcor demo was searched.
+   control. lcor is not junctioned into this worktree, so no named lcor demo was searched. **Corrected in 13c, item 2**:
+   the instrument could not see a first loop at all — a first open at the first tick plays those events in played frames
+   — so this says nothing of what the demos hold; eight lcor demos carry 6-59 events in their first loop.
 
 **Review 13c (2026-11-28, `fix/b873-r13c` from `2ec2644e2`; `fix/b873-r13b` was checked out in another worktree).**
 Done:
@@ -50826,6 +50831,45 @@ Done:
 **At the merge (after B880 merges first):** B880's `1458d3a0e` rebinds commands through the first full snapshot to frame 0
 via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp take `ReadAt` as the one source and B873's
 `ReadStamp` copy goes.
+
+**Review 14 (2026-11-29, `fix/b873-r14`; brief `b873-fix-14.md`, the lead inline).** Done, each sabotaged where it is a
+test (exact inverse, the right test red, restored):
+
+1. **Items 1, 3, 6, 7, 8** (`366e609e7`, `bb73ad29a`, `ccfe4230b`, `06e19b309`, `6295db968`), before the merge.
+2. **Main merged** (`bdc58678d`): B880's rules broke B873 fixtures, not code. Once an `instancebaseline` table exists,
+   every entering class needs an entry, or `CL_CopyNewEntity`'s fatal `GetClassBaseline` refuses it. Cycle and pose
+   latch only on an `m_flAnimTime` change. `SyntheticDemo.From` opens with an empty full snapshot, which is one more read
+   at tick 0. 26 tests were re-derived or their fixtures fixed, each cause traced before the edit.
+3. **Item 10** (in the merge): `NoteRead` and the convar stamp take `EntityStateTable.ReadAt`, and
+   `DemoTimeline.ReadStamp` is deleted. Its test is re-derived on the table as `ReadAt_ASignonAgainstTheLastPacket_IsReadAfterIt`.
+   **`ReadsThrough` on `ClientTickAt` was judged not a defect**: the grid is keyed on the demo's playback tick, the
+   axis `CDemoPlayer::ReadPacket` compares a command's tick against (`ReadAt`'s own remarks, engine.dll `0x1800741e0`).
+   B880's slams move the client clock, not the playback tick, so taking the client tick there would be the divergence.
+4. **Item 5** (`dcbc1590e`):
+   - The end-to-end event now expects Halloween: on in loop 1, off at command 100. The held route forced to 0 makes
+     it red.
+   - A SourceTV Rainblower (a real `WeaponModels` schema) is drawn with its update's translation under
+     `tf_spectate_pyrovision`, both directions. Red when `VisionFrame.Resolve` takes the drawn frame's flags.
+5. **Item 4** (`87579c321`):
+   - The random checkpoint fixture now moves every field `Clone` copies: freeze cam, a `provide_on_active` switch and
+     its parity, a release, and an `Updated`.
+   - New deterministic cases: a jump onto a checkpoint, one past the last checkpoint after play, and the default
+     spacing 8.
+   - Each of the four fields removed reddens. `_clientWeaponStates` survived until the weapon's parity moved.
+6. **Item 8, the guard** (`4ca5591f5`): `Keep`'s `end >= _history.Reads` could not fire. A reload replays only through
+   `LoopStart(target)`, below every target, so the guard is cut. A late-input test keeps the property.
+7. **Item 2, a rewind's first loop on real bytes** (this commit). `hud-model-loads` gains `[backTo]`. After the forward
+   pass, the control presenter (watcher `tf_spectate_pyrovision` 1) skips back from the file's start through
+   `SkipWalk`, with each batch's HUD resolved before its show, as `RunSkipFrame` runs them. *Measured*, Release, under
+   the lock, etf2l-12030 STV, stride 10, from 120:
+   - The back skip to 60467 reloaded from 120930.
+   - First loop **1 (Pyro): 2**; after it **1: 234**.
+   - The forward pass's first open: the same first loop **0: 2**, after it 1: 564. Production (cvar off) 0: 566.
+   - Every control passed.
+   - The same two events resolve 0 under a first open's plaque (no local player) and Pyro under a rewind's (the
+     pre-rewind spectator, `SCR_BeginLoadingPlaque` `0x1800e9ba0`), so the first-loop half now discriminates.
+8. **Item 9** (this commit): 13b items 1 and 4 annotated in place as corrected in 13c. findings/19 gains the
+   `m_hOldActiveWeapon` fact (`c_tf_player.cpp:4865`, not `OnPreDataChanged`), 13c's wrong turn, and the `ReadAt` move.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

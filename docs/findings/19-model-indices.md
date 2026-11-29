@@ -245,8 +245,25 @@ by tick — where a loop boundary can split a tick (two commands a tick: command
 a last packet at 57549; granary STV's carry 13923 against 17659. Noted at their own tick they clamped every later read to
 it, so no frame read past the signon, where SourceTV's own spectator is sent — and a measurement that granary's spectator
 arrives "only at its last packet" was this bug read as a fact. A signon is read before every packet (`StartPlayback`
-reads the signon section first), or just after the last for a late one: `DemoTimeline.ReadStamp`, shared with the ConVar
-history (B843).
+reads the signon section first), or just after the last for a late one. Since the B880 merge (B873 review 14, item 10)
+that rule has one home, `EntityStateTable.ReadAt`, which the clock, the ConVar history (B843) and the skip grid all read;
+B873's own `DemoTimeline.ReadStamp` was its second copy and is gone. The grid keys on the demo's playback tick, the axis
+`CDemoPlayer::ReadPacket` compares a command's tick against, not on the client clock that B880's slams move.
+
+**`m_hOldActiveWeapon` is written in one place** (*read*, B873 review 13b, item 3): `C_TFPlayer::OnDataChanged`'s
+active-weapon block assigns it at `c_tf_player.cpp:4865`, after comparing it with `m_hActiveWeapon`; `OnPreDataChanged`
+(`:4373-4406`) does not touch it. So the "old" weapon is the one the last `OnDataChanged` saw, not the one before this
+packet — and `OnDataChanged` runs for every entity in the packet, so a player whose facts did not change still runs the
+block when his active weapon's object arrived since (`VisionInputKind.Updated`). The recorder had kept a player only on a
+fact change, and a weapon arriving after its player's switch was never made active.
+
+**A control that checked a constant** (B873 reviews 13b-13c, the wrong turn kept). 13b ran `hud-model-loads` on fifteen
+gcor demos and recorded that none has a HUD event in its first read loop. *Read* afterwards: a first open at the first
+tick plays the first 99 commands' events in played frames, not in a skip, so the probe could not see a first loop at
+all. And a first open's first loop answers the plaque's `default` (no local player), so even where it could, "0"
+checked a constant. 13c opened part way and found 6-59 first-loop events on eight lcor demos. Review 14 added the leg
+that can fail: a back skip from a known Pyro state, whose reload's plaque renders over that state, driven through
+`SkipWalk` with the HUD resolved before each batch's show.
 
 ## Static props are the exception, and the engine agrees
 

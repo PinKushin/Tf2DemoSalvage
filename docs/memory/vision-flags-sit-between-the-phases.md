@@ -103,7 +103,7 @@ last render not past the loop's start), the file-start grid copy is gone.
 57549), granary STV's 13923 (last 17659). Noted at that tick, the read grid clamped every packet to it and no frame read
 past the signon, where SourceTV's own spectator is sent: 0 under `tf_spectate_pyrovision` on every frame, and a
 "spectator only at the last packet" measurement that was the bug. Stamp a signon before every packet (as the ConVar
-history does, B843; one formula, `DemoTimeline.ReadStamp`). A rewind at once renders vision once, at its landing, as a
+history does, B843; one formula, `EntityStateTable.ReadAt` since the B880 merge — review 14, item 10). A rewind at once renders vision once, at its landing, as a
 jump (`At(target, −∞)`), its pre-roll computing nothing — `StepSkip`'s between-batch show too, under `PreRolls`
 (review 13b, item 2). A playing player's OnDataChanged runs whenever he is IN the packet, not only when his recorded
 facts change: an unchanged player whose active-weapon slot was released since gets an `Updated` input (13b, item 3).
