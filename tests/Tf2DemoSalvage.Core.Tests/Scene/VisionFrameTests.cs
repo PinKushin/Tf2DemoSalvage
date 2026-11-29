@@ -676,16 +676,83 @@ public sealed class VisionFrameTests
     /// **A backward jump from a checkpoint reads what a replay from the file's start reads** (B873 review 13b, item 1):
     /// reverse play (D246) and a capture's back skip reload on every frame, which `SkipToTick` (`0x180074e10`) replays from
     /// the file's first command; a checkpoint every <paramref name="every"/> loops replays from there instead. 1,200
-    /// commands with the holiday, the goggles' parity and the local player's team all moving; 60 frames of random jumps and
-    /// steps, mostly backward. After every frame the two playbacks agree on the flags drawn, the plaque, the log's size and
-    /// every render each count asks for; the checkpointed one replays fewer loops, so the checkpoints were used.
+    /// commands with every input a checkpoint copies moving (B873 review 14, item 4): the holiday, the goggles' parity, the
+    /// local player's team, a freeze cam on a Pyro killer (`_forcedVision`, `_wasFreezeFraming`), a `provide_on_active`
+    /// goggles weapon made active and put away (`_oldActiveWeapons`, `_clientWeaponStates`), the goggles released and
+    /// re-entered, and unchanged updates queued. 60 frames of random jumps and steps, mostly backward. After every frame
+    /// the two playbacks agree on the flags drawn, the plaque, the log's size and every render each count asks for; the
+    /// checkpointed one replays fewer loops, so the checkpoints were used.
     /// </summary>
     /// <param name="every">Loops between checkpoints.</param>
     [TestCase(1)]
     [TestCase(3)]
     public void Frame_RandomBackwardJumpsFromCheckpoints_EqualAFullReplay(int every)
     {
-        VisionScript script = new VisionScript().Read(1, Player(Local));
+        LocalVisionHistory history = EveryCheckpointedInputMoving();
+        VisionRenders full = new() { CheckpointLoops = 0 };
+        VisionRenders checkpointed = new() { CheckpointLoops = every };
+        Random random = new(873);
+        double drawn = 1200d;
+
+        AgreeWithAFullReplay(history, full, checkpointed, double.NegativeInfinity, drawn);
+
+        for (int frame = 0; frame < 60; frame++)
+        {
+            double tick = random.Next(4) == 0 ? Math.Min(1200d, drawn + random.Next(1, 150)) : random.Next(1, 1200) + random.Next(2) * 0.5;
+            AgreeWithAFullReplay(history, full, checkpointed, random.Next(4) == 0 && tick > drawn ? drawn : double.NegativeInfinity, tick);
+            drawn = tick;
+        }
+
+        checkpointed.ReplayedLoops.ShouldBeLessThan(full.ReplayedLoops);
+    }
+
+    /// <summary>
+    /// **The edges of the checkpoint list** (B873 review 14, item 4): a jump landing exactly on a checkpoint's loop end
+    /// (594, the sixth loop's); a first jump to 500, which keeps checkpoints only that far, then playing on to 1100 a frame
+    /// at a time and jumping back to 1000 — past the last checkpoint, with the grid short of the target; and the default
+    /// spacing, 8, which the viewer runs. Each agrees with a full replay, and the last jump of each replays fewer loops
+    /// than the full one.
+    /// </summary>
+    /// <param name="every">Loops between checkpoints; null for the default.</param>
+    /// <param name="first">The first jump's target.</param>
+    /// <param name="playTo">Where play goes on to, 50 ticks a frame, before the second jump; null for none.</param>
+    /// <param name="second">The second jump's target, behind the first or the play.</param>
+    [TestCase(1, 1200d, null, 594d)]
+    [TestCase(3, 500d, 1100d, 1000d)]
+    [TestCase(null, 1200d, null, 1000d)]
+    public void Frame_AJumpOntoOrPastTheCheckpoints_EqualsAFullReplay(int? every, double first, double? playTo, double second)
+    {
+        LocalVisionHistory history = EveryCheckpointedInputMoving();
+        VisionRenders full = new() { CheckpointLoops = 0 };
+        VisionRenders checkpointed = every is { } spacing ? new() { CheckpointLoops = spacing } : new();
+        checkpointed.CheckpointLoops.ShouldBe(every ?? 8, "the control: the default spacing is the viewer's");
+
+        AgreeWithAFullReplay(history, full, checkpointed, double.NegativeInfinity, first);
+
+        for (double drawn = first; drawn < playTo; drawn += 50d)
+        {
+            AgreeWithAFullReplay(history, full, checkpointed, drawn, drawn + 50d);
+        }
+
+        int fullBefore = full.ReplayedLoops;
+        int checkpointedBefore = checkpointed.ReplayedLoops;
+        AgreeWithAFullReplay(history, full, checkpointed, double.NegativeInfinity, second);
+
+        (checkpointed.ReplayedLoops - checkpointedBefore).ShouldBeLessThan(full.ReplayedLoops - fullBefore);
+    }
+
+    /// <summary>
+    /// 1,200 commands, one a tick, with every piece of state <c>VisionStep.Clone</c> copies moving: the holiday (37), the
+    /// goggles' parity (101), the local player's team (157), a freeze cam on slot 3 — a killer holding goggles — on and off
+    /// (53), a `provide_on_active` goggles weapon in slot 7 made active and put away (71) with its parity moving (89), the
+    /// goggles in slot 5 released (211, re-entered at the next 101), and the local player queued unchanged (13).
+    /// </summary>
+    private static LocalVisionHistory EveryCheckpointedInputMoving()
+    {
+        const int Killer = 3;
+        const int Weapon = 7;
+        VisionScript script = new VisionScript().Read(
+            1, Player(Killer), Item(6, Goggles, 0, Killer), ProvideOnActiveWeapon(Weapon, Goggles, Local), Player(Local, myWeapons: [Weapon]));
 
         for (int tick = 2; tick <= 1200; tick++)
         {
@@ -701,41 +768,48 @@ public sealed class VisionFrameTests
                 inputs.Add(Item(5, Goggles, tick / 101 % 3, Local));
             }
 
-            if (tick % 157 == 0)
+            if (tick % 211 == 0)
             {
-                inputs.Add(Player(Local, team: tick / 157 % 2 == 1 ? 1 : 2));
+                inputs.Add(Released(5));
+            }
+
+            // Its parity runs `ReapplyProvision`, which reads the client `m_iState` its activation set (`tf_weaponbase.cpp:5708-5740`).
+            if (tick % 89 == 0)
+            {
+                inputs.Add(ProvideOnActiveWeapon(Weapon, Goggles, Local, parity: tick / 89 % 3));
+            }
+
+            if (tick % 157 == 0 || tick % 53 == 0 || tick % 71 == 0)
+            {
+                inputs.Add(Player(
+                    Local,
+                    team: tick / 157 % 2 == 1 ? 1 : 2,
+                    freezeTarget: tick / 53 % 2 == 1 ? Killer : null,
+                    activeWeapon: tick / 71 % 2 == 1 ? Weapon : null,
+                    myWeapons: [Weapon]));
+            }
+            else if (tick % 13 == 0)
+            {
+                inputs.Add(Updated(Local));
             }
 
             script.Read(tick, [.. inputs]);
         }
 
-        LocalVisionHistory history = script.History;
-        VisionRenders full = new() { CheckpointLoops = 0 };
-        VisionRenders checkpointed = new() { CheckpointLoops = every };
-        Random random = new(873);
-        double drawn = 1200d;
+        return script.History;
+    }
 
-        Compare(double.NegativeInfinity, drawn);
+    /// <summary>One frame on both playbacks: the flags drawn, the plaque, the log's size and every render each count asks for.</summary>
+    private static void AgreeWithAFullReplay(
+        LocalVisionHistory history, VisionRenders full, VisionRenders checkpointed, double frameRead, double tick)
+    {
+        checkpointed.Frame(history, frameRead, tick).ShouldBe(full.Frame(history, frameRead, tick), $"{frameRead} {tick}");
+        (checkpointed.Plaque, checkpointed.Logged).ShouldBe((full.Plaque, full.Logged));
 
-        for (int frame = 0; frame < 60; frame++)
+        for (int reads = 0; reads <= history.Reads + 1; reads++)
         {
-            double tick = random.Next(4) == 0 ? Math.Min(1200d, drawn + random.Next(1, 150)) : random.Next(1, 1200) + random.Next(2) * 0.5;
-            Compare(random.Next(4) == 0 && tick > drawn ? drawn : double.NegativeInfinity, tick);
-            drawn = tick;
-        }
-
-        checkpointed.ReplayedLoops.ShouldBeLessThan(full.ReplayedLoops);
-
-        void Compare(double frameRead, double tick)
-        {
-            checkpointed.Frame(history, frameRead, tick).ShouldBe(full.Frame(history, frameRead, tick), $"{frameRead} {tick}");
-            (checkpointed.Plaque, checkpointed.Logged).ShouldBe((full.Plaque, full.Logged));
-
-            for (int reads = 0; reads <= history.Reads + 1; reads++)
-            {
-                (checkpointed.PlayedBy(reads), checkpointed.HeardAt(reads), checkpointed.RenderedAt(reads))
-                    .ShouldBe((full.PlayedBy(reads), full.HeardAt(reads), full.RenderedAt(reads)), $"{tick} at {reads}");
-            }
+            (checkpointed.PlayedBy(reads), checkpointed.HeardAt(reads), checkpointed.RenderedAt(reads))
+                .ShouldBe((full.PlayedBy(reads), full.HeardAt(reads), full.RenderedAt(reads)), $"{tick} at {reads}");
         }
     }
 

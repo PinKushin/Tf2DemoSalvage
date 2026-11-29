@@ -75,14 +75,30 @@ internal sealed class VisionScript
     }
 
     /// <summary>A player's facts.</summary>
-    public static VisionInput Player(int slot, int team = 2, int? freezeTarget = null, int parity = 0) =>
+    public static VisionInput Player(
+        int slot, int team = 2, int? freezeTarget = null, int parity = 0, int? activeWeapon = null, IReadOnlyList<int>? myWeapons = null) =>
         new(
             VisionInputKind.Entity,
             slot,
             new VisionEntity(
                 slot, 1, Player: true, parity, TfWeapon: false, Disguise: false, ProvidesOnActive: false, null, null, null,
-                new AttributeSource(null, null, []), null, OnTarget: false, [], team, FreezeCam: freezeTarget is not null,
-                freezeTarget is { } target ? Handle(target) : null));
+                new AttributeSource(null, null, []), activeWeapon is { } active ? Handle(active) : null, OnTarget: false,
+                myWeapons ?? [], team, FreezeCam: freezeTarget is not null, freezeTarget is { } target ? Handle(target) : null));
+
+    /// <summary>A TF weapon whose item provides only while it is active (`provide_on_active`), carried by a player.</summary>
+    public static VisionInput ProvideOnActiveWeapon(int slot, int item, int owner, int parity = 0) =>
+        new(
+            VisionInputKind.Entity,
+            slot,
+            new VisionEntity(
+                slot, 1, Player: false, parity, TfWeapon: true, Disguise: false, ProvidesOnActive: true, Handle(owner), Handle(owner),
+                null, new AttributeSource(item, null, null), null, OnTarget: false, [], 0, FreezeCam: false, null));
+
+    /// <summary>The client object in a slot released as its packet is applied.</summary>
+    public static VisionInput Released(int slot) => new(VisionInputKind.Released, slot);
+
+    /// <summary>An entity in the packet whose facts did not change, its `OnDataChanged` queued all the same.</summary>
+    public static VisionInput Updated(int slot) => new(VisionInputKind.Updated, slot);
 
     /// <summary>An econ item's facts: its definition, its parity, and the player it is owned by.</summary>
     public static VisionInput Item(int slot, int item, int parity, int owner) =>
