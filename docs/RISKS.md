@@ -50249,7 +50249,14 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   latch put it on the interpolation list (`c_baseentity.cpp:2832-2835`), and the next `Interpolate` overwrites the
   client's cycle before any draw. The toggle trigger is unreachable for a building (above, `:47413-47419`). Live TF
   *not read*; a building sending `m_bClientSideAnimation` 1 would reopen it.
-- **Open, in order**: the overlay specimen above, item 3's Trim fixture, items 7, 8, 10, 12,
+- **Item 3's `Builder.Trim` binding: tested** (session 5m). `TimelineCheckpointsTests
+  .Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`: 0.6 latched at 40 under `EF_NODRAW`, shown at 43
+  restating both times, so the whole draws the live 0.6 at 45; the visible control blends (0.56). Walked with one tick of
+  track history, the window resumes from the checkpoint at 43 and its trim carries 40's arm. **Sabotage**: without the
+  binding in `Builder.Trim` the window drew 0.56 where the whole drew 0.6 (hidden case only); restored. Two traps on the
+  way: the default `trackLookbackTicks` (`int.MaxValue`) never trims a track, and an unhide whose simulation time moves
+  latches and lists the entity (`c_baseentity.cpp:2832-2835`), as the engine's does.
+- **Open, in order**: the overlay specimen above, items 7, 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`

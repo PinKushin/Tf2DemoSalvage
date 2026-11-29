@@ -33,6 +33,40 @@ public sealed class TimelineCheckpointsTests
         yield return new TestCaseData(LongWalk()).SetArgDisplayNames("a long walk");
     }
 
+    /// <summary>
+    /// **The refusal, through a window** (B876 item 3; `c_baseentity.cpp:2832-2835`): 0.2 at 10, 0.6 latched at 40 on an
+    /// update stating `EF_NODRAW`, shown again at 43 restating 40's simulation and animation times, so nothing lists it and the
+    /// live 0.6 draws at 45. The control latches 0.6 visible and is still blending (0.56). The window resumes from the
+    /// checkpoint at 43 with one tick of track history, so its trim carries 40's arm, and `Builder.Trim` must have bound
+    /// the real gate to carry it unlisted (*sabotaged*: without the binding the window drew 0.56 where the whole drew 0.6).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws(bool hidden)
+    {
+        byte[] demo = PoseLatchedWhile(hidden);
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!;
+        List<SceneProp> drawn = [];
+
+        whole.PropsAt(45, drawn);
+        float expected = drawn.ShouldHaveSingleItem().Pose.PoseParameters[0];
+        drawn.Clear();
+        checkpoints.Window(45, 46).PropsAt(45, drawn);
+        (expected.CompareTo(0.6f) == 0).ShouldBe(hidden, $"whole drew {expected}");
+        drawn.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
+    }
+
+    private static byte[] PoseLatchedWhile(bool hidden) => SyntheticAnimatingProp.EffectsDemo(
+        ["", "models/buildables/sentry1.mdl"],
+        [0, hidden ? 0x020 : 0, 0, 0, 0],
+        [null, null, 40, 40, 40],
+        (10, 1, [0.2f, 0f], null, null),
+        (40, 1, [0.6f, 0f], null, null),
+        (43, 1, [0.6f, 0f], null, null),
+        (60, 1, [0.6f, 0f], null, null),
+        (90, 1, [0.6f, 0f], null, null));
+
     /// <remarks>**The equivalence**: every quarter tick, latest first then earliest first, over something.</remarks>
     [TestCaseSource(nameof(Demos))]
     public void Window_AtEveryTickBackThenForward_AnswersAsTheWholeTimeline(byte[] demo)

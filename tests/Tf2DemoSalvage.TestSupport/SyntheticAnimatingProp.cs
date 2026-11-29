@@ -188,6 +188,22 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets);
 
+    /// <summary>
+    /// The same server-animated prop, each update stating `m_fEffects` as given (B876 item 3): an update stating
+    /// `EF_NODRAW` latches without listing the entity (<c>c_baseentity.cpp:2832-2835</c>).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="effects">One per frame: the effects stated, or null for none.</param>
+    /// <param name="animationTicks">One per frame: the tick `m_flAnimTime` and `m_flSimulationTime` state, or null for the packet's own.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] EffectsDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<int?> effects,
+        IReadOnlyList<int?> animationTicks,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide: null, rates: null, frames, effects: effects, animationTicks: animationTicks);
+
     private static byte[] Build(
         IReadOnlyList<string> models,
         int? animationLag,
@@ -198,7 +214,9 @@ internal static class SyntheticAnimatingProp
         (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames,
         bool timeOnlyServerSide = false,
         IReadOnlyList<bool?>? frameResets = null,
-        TfWeaponSpec? weapon = null)
+        TfWeaponSpec? weapon = null,
+        IReadOnlyList<int?>? effects = null,
+        IReadOnlyList<int?>? animationTicks = null)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -281,8 +299,9 @@ internal static class SyntheticAnimatingProp
                 // Beside a simulation time on the packet tick, as a real entity sends both: the decode carries the
                 // animation time onto the demo's axis through the simulation time's base.
                 int networkBase = EntityState.NetworkBase(tick, EntityIndex);
-                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((tick - lag - networkBase) & 0xff)));
-                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
+                int animated = animationTicks?[index] ?? tick - lag;
+                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((animated - networkBase) & 0xff)));
+                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt(((animationTicks?[index] ?? tick) - networkBase) & 0xff)));
             }
 
             // **A TF weapon is client-side animated** (B873 review 16, Sonnet): the SERVER's `CBaseCombatWeapon` constructor
@@ -312,6 +331,11 @@ internal static class SyntheticAnimatingProp
             if (weapon is null && clientSide?[index] is { } flag)
             {
                 properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(flag ? 1 : 0)));
+            }
+
+            if (effects?[index] is { } flags)
+            {
+                properties.Add(Property(flat, "m_fEffects", PropertyValue.FromInt(flags)));
             }
 
             if (frameResets?[index] is { } toggle)
@@ -764,6 +788,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
                 new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
+                new SendProperty(SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
             ]),
             new SendTable("m_flPoseParameter", NeedsDecoder: false,
             [
