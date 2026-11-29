@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
@@ -52,18 +51,12 @@ public sealed class VisionReverseProbe : IProbe
             return;
         }
 
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder() is not { } folder)
-        {
-            output.WriteLine("The game could not be found.");
-            return;
-        }
-
         double seconds = arguments.Count > 2 ? double.Parse(arguments[2], CultureInfo.InvariantCulture) : 5d;
         int fps = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 300;
         int[] spacings = arguments.Count > 4 ? [.. arguments.Skip(4).Select(a => int.Parse(a, CultureInfo.InvariantCulture))] : [0, 1, 2, 4, 8, 16, 32];
 
-        IModelFacts facts = GameContent.Open(folder, NullLoggerFactory.Instance).ModelFacts;
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path), models: facts);
+        // Built as the viewer builds it (the level's facts, the class scripts, the watcher's interp): `ProbeInstall`.
+        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
         LocalVisionHistory history = timeline.LocalVision;
         // `last` starts at the recording's last read: a tick past it reads nothing new as it goes back.
         double start = arguments[1] == "last" ? history.TickOfRead(history.Reads) : double.Parse(arguments[1], CultureInfo.InvariantCulture);
@@ -81,22 +74,30 @@ public sealed class VisionReverseProbe : IProbe
             playback.Renders.CheckpointLoops = spacing;
             history.FrameAt(double.NegativeInfinity, start, false, playback);
             int loopsBefore = playback.Renders.ReplayedLoops;
+            int reloadsBefore = playback.Renders.Reloads;
             List<LocalVisionFlags> drawn = new(frames);
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             Stopwatch clock = Stopwatch.StartNew();
 
+            // Each reverse frame its own host frame, as the viewer's loop opens one a frame (B873 review 14, item 1): two
+            // frames landing on one target are two reloads, not one render.
             for (int frame = 1; frame <= frames; frame++)
             {
-                drawn.Add(playback.Renders.Frame(history, double.NegativeInfinity, start - frame * step));
+                drawn.Add(playback.Renders.Frame(history, double.NegativeInfinity, start - frame * step, hostFrame: frame));
             }
 
             clock.Stop();
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            int reloads = playback.Renders.Reloads - reloadsBefore;
             control ??= drawn;
             bool same = drawn.SequenceEqual(control);
+
+            // Per reload, not a frame mean (Fable 6): the reloads are the cost; the frames that did not reload cost ~nothing.
             output.WriteLine(
                 $"  spacing {spacing,3}: {clock.Elapsed.TotalMilliseconds / frames:0.0000} ms a frame, " +
-                $"{(double)(playback.Renders.ReplayedLoops - loopsBefore) / frames:0.0} loops a frame, {allocated / frames} bytes a frame; " +
+                $"{reloads} reloads of {frames} frames ({(double)reloads / frames:P0}), " +
+                $"{(reloads > 0 ? clock.Elapsed.TotalMilliseconds / reloads : 0d):0.0000} ms a reload, " +
+                $"{(double)(playback.Renders.ReplayedLoops - loopsBefore) / Math.Max(reloads, 1):0.0} loops a reload, {allocated / frames} bytes a frame; " +
                 $"flags {(same ? "equal" : "DIFFER from")} spacing {spacings[0]}");
         }
     }

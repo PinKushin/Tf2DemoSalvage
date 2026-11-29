@@ -50836,6 +50836,19 @@ via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp 
 test (exact inverse, the right test red, restored):
 
 1. **Items 1, 3, 6, 7, 8** (`366e609e7`, `bb73ad29a`, `ccfe4230b`, `06e19b309`, `6295db968`), before the merge.
+   **Item 1 re-measured** (this branch, after the merge). `vision-reverse` now gives each reverse frame its own host
+   frame, as the viewer does, and prints reloads per frame and ms per reload, not only a frame mean (Fable 6). It builds
+   through `ProbeInstall`. *Measured*, Release, under the lock, 3 s at 300 fps (900 frames):
+   - z1800 from 40000: every frame reloads (899 of 900).
+     - Spacing 0: **1.268 ms a reload**, 100 loops a reload, 176 KB a frame.
+     - Spacing 8: **0.0706 ms a reload**, 4.0 loops a reload, 136 KB a frame.
+   - Live granary POV from its last read: 900 of 900 reload.
+     - Spacing 0: **0.739 ms**, 162.5 loops.
+     - Spacing 8: **0.0069 ms**, 2.5 loops, 3.6 KB a frame.
+   - In both runs the flags equal spacing 0 frame for frame.
+   13b's 0.007 ms on z1800 was a frame mean over frames that item 1's bug had merged into one render. Per reload, z1800's
+   32-player step costs 0.07 ms, about 2% of a 300 fps frame. That is reverse play only (D246, above Valve); a forward
+   frame never reloads.
 2. **Main merged** (`bdc58678d`): B880's rules broke B873 fixtures, not code. Once an `instancebaseline` table exists,
    every entering class needs an entry, or `CL_CopyNewEntity`'s fatal `GetClassBaseline` refuses it. Cycle and pose
    latch only on an `m_flAnimTime` change. `SyntheticDemo.From` opens with an empty full snapshot, which is one more read
