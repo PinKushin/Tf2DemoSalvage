@@ -4681,6 +4681,24 @@ public sealed class ScenePropTrack
     /// <returns>That pose, or null outside the track's life.</returns>
     internal ScenePose? StatedAt(double tick) => AtKeyframe((int)Math.Floor(tick));
 
+    /// <summary>
+    /// The pose as it stood before an update at <paramref name="at"/> — the previous keyframe, a second packet at one tick
+    /// included — or the newest when nothing arrived at <paramref name="at"/>; null before the first update (B876 item 7).
+    /// </summary>
+    internal (int Tick, ScenePose Pose)? StatedBeforeUpdateAt(int at)
+    {
+        int index = IndexAt(at);
+
+        if (index >= 0 && _keyframes[index].Tick < at)
+        {
+            return (_keyframes[index].Tick, _keyframes[index].Pose);
+        }
+
+        // A trimmed track keeps the keyframe at its cut and drops the ones before; the arrivals there were answered before
+        // the cut (`Builder.Trim` binds them first), so a dropped predecessor is never the question.
+        return index < 1 || index - 1 < _keyframes.Dropped ? null : (_keyframes[index - 1].Tick, _keyframes[index - 1].Pose);
+    }
+
     /// <summary>Advances the animation cycle, allowing for both wrapping and sequence changes.</summary>
     /// <remarks>
     /// **A sequence change is a cut, not a blend.** Two animations share no timeline, so a cycle
@@ -5659,6 +5677,20 @@ public sealed class ScenePropTrack
     /// <summary>Whether an `AddToInterpolationList` call at an arrival listed the entity: it was made, under `ShouldInterpolate`.</summary>
     private bool ListedAt(int at) =>
         _listings.BinarySearch(at) >= 0 && (ShouldInterpolateAt?.Invoke(at) ?? true);
+
+    /// <summary>
+    /// Whether the entity is on `g_InterpolationList` on the frame at a tick (B876 item 7): the newest latch at or before
+    /// it listed it, or it was still on the list when that latch came. Nothing else asks `ShouldInterpolate` between
+    /// latches — `ProcessInterpolatedList` walks the list as it stands (<c>c_baseentity.cpp:3123-3137</c>) — and an entity
+    /// off it by the frame has stopped on its newest values, which holding draws the same.
+    /// </summary>
+    internal bool OnTheListAt(double tick, InterpolationSchedule schedule)
+    {
+        int index = _listings.BinarySearch((int)Math.Floor(tick));
+        index = index < 0 ? ~index - 1 : index;
+
+        return index >= 0 && (ListedAt(_listings[index]) || StillListed(_listings[index], schedule));
+    }
 
     /// <summary>The first arrival that listed the entity, or null.</summary>
     private int? FirstListing() => NextListingAfter(int.MinValue);

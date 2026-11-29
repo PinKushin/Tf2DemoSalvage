@@ -378,17 +378,18 @@ public sealed class DemoTimelineSampleOrderTests
     }
 
     /// <summary>
-    /// **A parent's interpolation turns on its children, so a child's update must reach it.**
+    /// **A child shown between its parent's updates lists nothing** (B876 item 7, reversing B438's reading).
     /// </summary>
     /// <remarks>
-    /// `ShouldInterpolate`'s fourth clause (`c_baseentity.cpp:3029`): a mover that draws nothing
-    /// itself is interpolated when something hanging off it is. The door here declares
-    /// <c>kRenderNone</c>, and its grate is hidden until tick 102 — two ticks after the door's last
-    /// update. Asked cold at tick 104, the grate is visible, so the door blends: target 96 of its
-    /// 0-to-100 segment. A caller that asked tick 101 first must get the same.
+    /// `ShouldInterpolate`'s fourth clause (`c_baseentity.cpp:3029`) makes a mover that draws nothing interpolate when
+    /// something hanging off it does — but it is asked only when the MOVER latches or takes a model
+    /// (`AddToInterpolationList`'s callers: `:2834`, `c_baseanimating.cpp:1158`, and `cl_interp_all`'s callback `:73`).
+    /// The door here declares <c>kRenderNone</c>; its grate is hidden at the door's last latch, 100, and shown at 102. No
+    /// latch of the door's follows, so it is never listed and holds its stated 100 at 104 — and a caller that asked tick
+    /// 101 first must get the same.
     /// </remarks>
     [Test]
-    public void PropsAt_AMoveChildShownBetweenItsParentsUpdates_MatchesAFreshTimeline()
+    public void PropsAt_AMoveChildShownBetweenItsParentsUpdates_HoldsTheParentLikeAFreshTimeline()
     {
         static List<ScenePropTrack> DoorAndGrate()
         {
@@ -418,7 +419,7 @@ public sealed class DemoTimelineSampleOrderTests
         ShouldMatch(props, Fresh(DoorAndGrate, 104d), "at tick 104, asked after tick 101");
 
         props.Single(prop => prop.EntityIndex == 2).Pose.X
-            .ShouldBe(96f, 1e-4f, "the grate is showing, so the door blends toward its update");
+            .ShouldBe(100f, "the grate was hidden at the door's last latch, so the door holds");
     }
 
     /// <summary>

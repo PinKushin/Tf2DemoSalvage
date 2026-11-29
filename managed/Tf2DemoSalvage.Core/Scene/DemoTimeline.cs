@@ -9516,10 +9516,10 @@ public sealed class DemoTimeline
     /// is when the engine would re-latch it.
     ///
     /// **Every input the decision read is a wake, and that is what makes a stepped sample a cold one**
-    /// (B438). Its own visibility changes only at its own keyframes, which are wakes already; the view
-    /// entity resyncs everything when it changes; and a move child's visibility, which the fourth clause
-    /// reads, can change at the child's keyframes — so the parent is looked at again then, or a door whose
-    /// grate appeared between the door's updates would hold where a scrub to the same tick blends it. A tied
+    /// (B438). The list changes only at the track's own latches, which are wakes already (B876 item 7: a move child
+    /// shown between its parent's updates lists nothing — only a latch, `OnNewModel` and `cl_interp_all`'s callback call
+    /// `AddToInterpolationList`, `c_baseentity.cpp:73`, `:2834`, `c_baseanimating.cpp:1158`); the view entity resyncs
+    /// everything when it changes, and the chain it hangs from is looked at again at the view's own changes. A tied
     /// wearable's prop reads one more input, its weapon's life (B770), whose births and ends are wakes too.
     /// </remarks>
     private void DeriveSample(
@@ -9529,26 +9529,22 @@ public sealed class DemoTimeline
         int? recorderTeam,
         bool interpolating = true)
     {
-        // **The last STATED pose, which is both answers this needs.** `IsVisible()` reports the last
-        // `UpdateVisibility`, and that runs on a data update — so the render mode and the draw flag
-        // that decide the list are the ones the newest keyframe carried, never an interpolated blend
-        // of two. It is also `Held` itself, so a track off the list costs one call rather than two.
+        // The last STATED pose: what a track off the list draws, and `Held` itself, so that costs one call.
         ScenePose? stated = track.Held(tick);
-
-        // **The engine's flag is global and it wins over every per-entity clause** —
-        // `IsInterpolationEnabled()` is read before `ShouldInterpolate`'s answer matters at all, so
-        // a paused client holds even the entity the view is attached to (B399).
-        double revisit = double.PositiveInfinity;
-
-        // **A beam is never drawn where interpolation put it.** `C_Beam::AddEntity` ends with
-        // `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), which writes the network origin back over whatever
-        // `Interpolate` produced, every frame — so a beam stands at the last position it was SENT, not between two.
-        // And a pause leaves it off the list until its next latch (B880 review 14, item 4).
-        bool blend = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick, _sampledResumed) &&
-            Interpolates(_slots, track, stated, tick, viewEntity, out revisit);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
         InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
+
+        // **On the list as the latches left it** (B876 item 7): `ShouldInterpolate` is asked at a latch, never per frame;
+        // the view entity and what it hangs from are the window's to choose, at any frame (`render->GetViewEntity()`,
+        // `c_baseentity.cpp:3031`). **The engine's flag is global and wins over both** — a paused client holds even the
+        // entity the view is attached to (B399). **A beam is never drawn where interpolation put it**: `C_Beam::AddEntity`
+        // ends with `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), and a pause leaves it off the list until its
+        // next latch (B880 review 14, item 4).
+        double revisit = double.PositiveInfinity;
+        bool interpolates = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick, _sampledResumed);
+        bool blend = interpolates &&
+            (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
 
         track.SampledUnder = schedule;
         (bool changing, double nextWake) = track.Motion(tick, blend, schedule, _sampledSetups?.For(track));
@@ -9562,7 +9558,23 @@ public sealed class DemoTimeline
             nextWake = Math.Min(nextWake, WeaponLifeChangesAfter(weapon, tick));
         }
 
-        ScenePose? sampled = blend ? SampleAt(track, tick, schedule) : stated;
+        ScenePose? sampled = stated;
+
+        if (blend)
+        {
+            sampled = SampleAt(track, tick, schedule);
+        }
+        else if (interpolates && stated is { } received && SampleAt(track, tick, schedule) is { } live)
+        {
+            // **Off the list, an entity draws its live members** (B876 item 7): the origin and angles the last update
+            // left (`MoveToLastReceivedPosition`, `c_baseentity.cpp:2549-2555`), and animation variables whose arms no
+            // listing has taken — the sampler's live values, a restored last-networked one included — never the wire's.
+            sampled = live with
+            {
+                X = received.X, Y = received.Y, Z = received.Z,
+                Pitch = received.Pitch, Yaw = received.Yaw, Roll = received.Roll,
+            };
+        }
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
         SetLive(track, sampled is { Hidden: false } pose
@@ -9589,21 +9601,61 @@ public sealed class DemoTimeline
         }
     }
 
+    /// <summary>
+    /// Whether the view entity is <paramref name="track"/> or hangs from it at a tick — `ShouldInterpolate`'s first clause,
+    /// directly or through the fourth (`c_baseentity.cpp:3031-3050`).
+    /// </summary>
+    /// <param name="viewEntity">Who the view is attached to, or null when nobody is.</param>
+    /// <param name="track">The track asked about.</param>
+    /// <param name="tick">The frame.</param>
+    /// <param name="revisit">The view's next change, when the chain was walked, so its parent links are asked again.</param>
+    private bool ViewHangsFrom(int? viewEntity, ScenePropTrack track, double tick, out double revisit)
+    {
+        revisit = double.PositiveInfinity;
+
+        if (viewEntity == track.EntityIndex)
+        {
+            return true;
+        }
+
+        if (viewEntity is not { } view || _slots.TrackFor(view, tick) is not { } hanging)
+        {
+            return false;
+        }
+
+        revisit = hanging.HeldChangesAfter(tick);
+
+        // Up the chain with a visited set: a demo can state any parent it likes (a cycle is a hang, not an answer).
+        HashSet<int> walked = [view];
+
+        while (hanging.FactsAt(tick).AttachedTo is { } parent && walked.Add(parent))
+        {
+            if (parent == track.EntityIndex)
+            {
+                return true;
+            }
+
+            if (_slots.TrackFor(parent, tick) is not { } next)
+            {
+                return false;
+            }
+
+            revisit = Math.Min(revisit, next.HeldChangesAfter(tick));
+            hanging = next;
+        }
+
+        return false;
+    }
+
     /// <summary>A blended sample as the drawing view sees it (B878).</summary>
     private ScenePose? SampleAt(ScenePropTrack track, double tick, InterpolationSchedule schedule) =>
         track.At(tick, schedule, _sampledSetups?.For(track));
 
-    /// <summary><c>C_BaseEntity::ShouldInterpolate</c>, all four clauses (B385).</summary>
+    /// <summary><c>C_BaseEntity::ShouldInterpolate</c> as an update's latch asks it (B385; B876 item 7).</summary>
     /// <param name="slots">Every track by slot and every move child (<see cref="TrackSlots"/>).</param>
     /// <param name="asked">The track being asked about.</param>
-    /// <param name="stated">Its last stated pose, or null when it has none at this tick.</param>
-    /// <param name="tick">The moment, for asking a movement child the same question.</param>
-    /// <param name="viewEntity">Who the view is attached to, or null when nobody is.</param>
-    /// <param name="revisit">
-    /// The first tick at which a move child walked here can answer differently — its birth, its next
-    /// keyframe or its end — or infinity when the answer read no child (B438).
-    /// </param>
-    /// <returns>Whether its variables are blended rather than held.</returns>
+    /// <param name="at">The arrival whose latch asks.</param>
+    /// <returns>Whether the latch lists it. The view clause is the window's, per frame (<see cref="ViewHangsFrom"/>).</returns>
     /// <remarks>
     /// **The engine's, in its order** (`c_baseentity.cpp:3029`):
     ///
@@ -9642,16 +9694,9 @@ public sealed class DemoTimeline
     /// and a cycle down a recursive walk is a hang rather than a wrong answer.
     /// </remarks>
     private static bool Interpolates(
-        TrackSlots slots, ScenePropTrack asked, ScenePose? stated, double tick, int? viewEntity, out double revisit)
+        TrackSlots slots, ScenePropTrack asked, int at)
     {
-        revisit = double.PositiveInfinity;
-
-        if (viewEntity == asked.EntityIndex)
-        {
-            return true;
-        }
-
-        if (Visible(asked, stated, tick))
+        if (AtTheLatch(asked, at) is { } own && Visible(asked, own.Pose, own.AsOf))
         {
             return true;
         }
@@ -9678,40 +9723,33 @@ public sealed class DemoTimeline
         {
             int child = next.Child;
 
-            // **The occupant alive at the tick, or no child at all** (B548). The map is keyed by slot and holds every
+            // **The occupant alive at the latch, or no child at all** (B548). The map is keyed by slot and holds every
             // parent any occupant ever had, so the question is asked of the entity that exists now; a slot with no
             // live occupant has nothing hanging in it, and its grandchildren are not reached through it.
-            if (slots.TrackFor(child, tick) is not { } hanging)
+            if (slots.TrackFor(child, at) is not { } hanging)
             {
-                // Its wake still matters to the parent: the slot's NEXT occupant, whichever is born first after the
-                // tick, may hang here. A live child's own death is in its `HeldChangesAfter`, so the two together
-                // re-derive the parent when the child vanishes and when the slot is filled again.
-                revisit = Math.Min(revisit, slots.NextBirthInSlot(child, tick));
-
                 continue;
             }
-
-            // **The answer holds only until this child's own can change** (B438), which is the parent's to hear
-            // about. Taken for a FORMER child too: its next change may make it this parent's child again, between the
-            // mover's own wakes — `PropsAt_SteppedAcrossAFormerChildRejoining_MatchesACold` fails without it (B548).
-            revisit = Math.Min(revisit, hanging.HeldChangesAfter(tick));
 
             // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
-            if (hanging.FactsAt(tick).AttachedTo != next.Parent || !walked.Add(child))
+            // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
+            // in entity order, so a higher index has decoded (its draw flag reached the leaf system) but not yet linked its
+            // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
+            (ScenePose Pose, double AsOf)? seen = AtTheLatch(hanging, at);
+
+            if (child < asked.EntityIndex)
+            {
+                seen = hanging.StatedAt(at) is { } done ? (done, at) : null;
+            }
+
+            if (seen is not { } state || hanging.FactsAt(state.AsOf).AttachedTo != next.Parent || !walked.Add(child))
             {
                 continue;
             }
 
-            // The view entity counts only as a CURRENT child: the fourth clause asks `ShouldInterpolate` of each entity
-            // on `FirstMoveChild`'s list, and that list holds the children the parent has now (`c_baseentity.cpp:3031`).
-            if (viewEntity == child)
-            {
-                return true;
-            }
-
-            // The child's own last stated pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's
-            // render mode decides, not the parent's.
-            if (Visible(hanging, hanging.StatedAt(tick), tick))
+            // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
+            // decides, not the parent's.
+            if (Visible(hanging, state.Pose, state.AsOf))
             {
                 return true;
             }
@@ -9757,15 +9795,47 @@ public sealed class DemoTimeline
     /// <param name="props">The prop tracks.</param>
     /// <param name="slots">Every track by slot and every move child, over the tracks the answers may need.</param>
     /// <remarks>
-    /// **Asked of the update's own stated pose**, the state fields alone: `Visible` reads the render mode, the draw flag
-    /// and the model, never the cycle, so the client clock's lazy flip seed is not sampled from inside a listing question.
+    /// **Asked of stated poses**, the state fields alone: `Visible` reads the render mode, the draw flag and the model,
+    /// never the cycle, so the client clock's lazy flip seed is not sampled from inside a listing question.
+    ///
+    /// **At the latch's own moment** (B876 item 7). `OnLatchInterpolatedVariables` asks `ShouldInterpolate` inside
+    /// `PostDataUpdate` (`c_baseentity.cpp:2579-2587`, `:2829`), before that update's `HierarchySetParent` (`:2604`), its
+    /// `ValidateModelIndex` (`:2609`, which sets the model and calls `UpdateVisibility`, `:1787-1790`) and its closing
+    /// `UpdateVisibility` for a changed parent or `ShouldDraw` (`:2647-2656`). So the model, the parent links and the
+    /// render mode are the previous update's (<see cref="AtTheLatch"/>); only `EF_NODRAW` is this one's.
     /// </remarks>
     private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots)
     {
         foreach (ScenePropTrack track in props)
         {
-            track.ShouldInterpolateAt = at => Interpolates(slots, track, track.StatedAt(at), at, viewEntity: null, out _);
+            track.ShouldInterpolateAt = at => Interpolates(slots, track, at);
         }
+    }
+
+    /// <summary>The state `IsVisible()` reflects when an update at <paramref name="at"/> latches, or null with no model yet.</summary>
+    /// <remarks>
+    /// The previous update's pose with this update's draw flag: `RecvProxy_EffectFlags` → `SetEffects` calls
+    /// `UpdateVisibility` during decode when the flags change (`c_baseentity.cpp:417-420`, `baseentity_shared.cpp:219-225`),
+    /// and `m_nRenderMode` decodes before `m_fEffects` (the server's `DT_BaseEntity` order), so that call sees this update's
+    /// render mode too — but its `ShouldDraw` is the same as at the previous update's end unless the flag moved, so the
+    /// previous render mode stands for every case but one: a render mode and a non-`EF_NODRAW` effect bit changing together,
+    /// which this project does not carry the raw flags to see. No previous update is the creating one: the model is
+    /// set after the latch, so `GetModel()` is null (`:3034`).
+    ///
+    /// **The facts are read the tick before**, not at the previous keyframe's: a restated pose adds no keyframe, so a
+    /// parent change carried by one would be missed. A second packet at one tick reads that tick's facts (they are kept
+    /// per tick).
+    /// </remarks>
+    private static (ScenePose Pose, double AsOf)? AtTheLatch(ScenePropTrack track, int at)
+    {
+        if (track.StatedBeforeUpdateAt(at) is not { } before || track.StatedAt(at) is not { } now)
+        {
+            return null;
+        }
+
+        double asOf = before.Tick == at ? at : at - 1d;
+
+        return (before.Pose with { Hidden = now.Hidden }, asOf);
     }
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>

@@ -50264,7 +50264,27 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   wire's live weight with the flag set, and the scene latches it to exactly what the hand-stated prop draws (the echo
   proved by arithmetic beside it), some frame drawing a weight the wire never sent. **Sabotage**: `PropsAt` dropping the
   flag reddens this test alone (Scene 7/8); restored. The controller half is unchanged: its latch is the pose block's.
-- **Open, in order**: items 7, 8, 10, 12,
+- **Item 7, `ShouldInterpolate` at the engine's moment: fixed** (session 5m, *read*). Only three callers list an
+  entity — the latch (`c_baseentity.cpp:2834`), `OnNewModel` (`c_baseanimating.cpp:1158`) and `cl_interp_all`'s
+  callback (`:73`); `ProcessInterpolatedList` walks the list as it stands with no per-frame question (`:3123-3137`). At the
+  latch the model (`ValidateModelIndex` `:2609`), the parent (`:2604`) and the closing `UpdateVisibility` (`:2647-2656`)
+  are still the previous update's; only `EF_NODRAW` is this one's (`SetEffects` → `UpdateVisibility` during decode,
+  `baseentity_shared.cpp:219-225`; `m_nRenderMode` decodes before `m_fEffects` in the server table). A creating update is
+  never listed (no model yet). `CallPostDataUpdates` runs in index order, so a lower-index child is seen updated, a higher
+  one as it was. Built: `DemoTimeline.AtTheLatch`/`Interpolates(slots, asked, at)`, `ScenePropTrack.StatedBeforeUpdateAt`
+  (a second packet at one tick included), the frame gate `OnTheListAt` (newest listing, or still listed), the window's
+  view entity kept per frame (`ViewHangsFrom`), and an entity off the list drawing its live members — the received origin
+  and angles, the sampler's live animation values — not the wire's. **Reversed B438/B548's reading**: a child shown or
+  rejoining between its parent's latches lists nothing; the three tests that asserted otherwise now assert the hold.
+  Owner-visible: such a door now holds until its own next update. Tests: `InterpolationListTests.PropsAt_AnUpdateTurning
+  AMoverInvisible_BlendsUnderThePreviousVisibility`, `…Visible_HoldsUnderThePreviousVisibility`, `PropsAt_TheUpdateBringing
+  TheFirstModel_HoldsItsStatedPose`. **Sabotage**: the latch reading the update's own pose reddens those three alone; the
+  previous update's draw flag reddens the three existing hide-at-latch tests; the off-list path drawing the wire's pose
+  reddens `AnimationLatchConformanceTests.PropsAt_ABuiltPropStatingNoAnimationTime_DrawsWhatEachUpdateLeft` with the hold
+  tests; all restored. **Not built, open**: a TF weapon's model is set before its latch (`tf_weaponbase.cpp:3455-3460`), so
+  its latch should see the new model and the membership that model's `UpdateVisibility` left; a render-mode change together
+  with a non-`EF_NODRAW` effect bit (we do not carry the raw flags).
+- **Open, in order**: item 7's weapon-model part, items 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
