@@ -162,7 +162,8 @@ public sealed class DemoSkipTests
     /// **An event in a host frame's second loop hears the render before that frame** (B873 review 13, item 6, Fable): the
     /// frame reads loops 3 and 4 (198-396; the holiday on at 150, off at 260) and renders once after both (`_Host_RunFrame`,
     /// findings/31), so an event at command 350 finds the render at 198 — Halloween. The deleted grid rendered after every
-    /// loop and answered the render at 297, 0.
+    /// loop and answered the render at 297, 0. **Asked in production's order** (B873 review 14, item 6): the HUD resolves the
+    /// frame's events before the frame shows (`FramePresenter.Seek.cs`), so the frame's own render is not yet logged.
     /// </summary>
     [Test]
     public void HeardInSkip_AnEventInAHostFramesSecondLoop_HearsTheRenderBeforeTheFrame()
@@ -170,8 +171,6 @@ public sealed class DemoSkipTests
         LocalVisionHistory history = Recording(1, 1);
         ConVarPlayback playback = new();
         history.FrameAt(double.NegativeInfinity, 198d, false, playback, 198);
-        history.FrameAt(198d, 297d, false, playback, 297);
-        history.FrameAt(198d, 396d, false, playback, 396);
 
         (history.HeardInSkip(350, null, 0, playback)?.Vision).ShouldBe(VisionModels.HalloweenFlag);
     }
