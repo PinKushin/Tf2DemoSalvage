@@ -50231,7 +50231,16 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   silence. It now writes `DEMO NOT FOUND`, the fragment, the count searched, the gcor directory and lcor's state (absent,
   skipped by `TF2DEMOSALVAGE_GCOR_ONLY`, or searched). `DemoCorpusTests`: a name no demo carries, and the control, a
   committed specimen found with no such line. **Sabotage** (the line written only when found) reddens both; restored.
-- **Open, in order**: item 3 (specimens), 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
+- **Item 3, the control stun: specimen authored, assertion written.** `b876_control_stun.dem` (lcor, manifest entry with
+  SHA-256): build 11191711, cp_granary listen server, POV; a Heavy bot stunned by VScript `StunPlayer( 4.0, 0.5, 2 )`
+  (`TF_STUN_CONTROLS` is `1 << 1`; VScript has no constant for it). `control-stun-search` (*measured*): player 2, flags
+  2 at 2022-2330 (309 ticks), anim state skipping the movement and aim on exactly those. `ControlStunCorpusTests` asserts
+  the same through `PlayersAt` per tick (309 stunned ticks, writes elsewhere); on a gcor run it skips (lcor demo), so
+  **it has not run** — the probe is the measurement until an lcor run. The weapon-pose echo half needs a weapon pose
+  change mid-stun, which this recording does not hold.
+- **Item 3, the client-side overlay/controller latch: not attempted.** No stock-map entity is known to be client-side
+  animated with overlays or changing controllers (13 demos searched in 5j-5k, none); nothing recorded this session.
+- **Open, in order**: the overlay specimen above, 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
