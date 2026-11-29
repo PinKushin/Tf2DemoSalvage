@@ -1309,8 +1309,9 @@ public sealed class ParticleEffects
 
     /// <summary>
     /// Where a played step from <paramref name="from"/> must end so its owner's dormancy is one state throughout: the
-    /// step is asked at the tick it simulates into, so it ends at the last whole tick still in the first tick's state,
-    /// or at <paramref name="to"/> when every tick of the span agrees.
+    /// step is asked at the tick it simulates into, so it ends at the last whole tick still in the first tick's state, at
+    /// the last whole tick when the frame drawn at a fractional end differs from it (B880 review 21), or at
+    /// <paramref name="to"/> when every tick of the span and the end agree.
     /// </summary>
     private static double DormancyChange(Func<int, bool> dormantAt, BurstSlot slot, double from, double to)
     {
