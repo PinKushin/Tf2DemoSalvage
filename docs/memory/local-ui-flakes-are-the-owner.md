@@ -20,5 +20,10 @@ reproduce idle is him, and a soak spends 40 minutes of his desktop to learn it.
 - A gate's UI run goes when the work reaches it; never wait for him to say the PC is free
   ([[long-desktop-runs-go-while-the-owner-is-away]]).
 - CI failures are not covered: CI has no owner at its desktop.
+- **Map-fetch tests are not him** (owner, 2026-11-29): *"if their flakes then the fast dl servers are down, theres no
+  reason or way for me to screw it up"*, then *"check the servers, thats likely the case but it might not be"*. So: a
+  map-fetch failure is never him; CHECK the mirror (`curl` `fastdl.serveme.tf/maps/<map>.bsp`) before blaming it. That
+  day it was up (200 in 0.5 s) and the cause was the branch: `MapFetchUiTests` and `LoadingOverlayUiTests` serve from a
+  `LocalMirror`, and B873 made the decode wait for the map, which the tests' held download deadlocked.
 
 Related: [[take-the-desktop-lock-dont-defer]], [[long-desktop-runs-go-while-the-owner-is-away]].
