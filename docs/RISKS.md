@@ -50227,7 +50227,11 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   listed at 19 (`c_baseentity.cpp:2925-2928`), so the unlisted resize at 20 interpolates element 0 (0.4); the control
   moves nothing and draws the live 0.8. **Sabotage**: the origin/angles term made never to report interpolating reddens
   exactly the moving case (Core 3973/4014, restored 3974/4014).
-- **Open, in order**: item 2 (probe lookup silent), item 3 (specimens), 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
+- **Item 2 fixed.** `DemoCorpus.Find` with no match wrote nothing, so a probe in a worktree (no lcor) answered with
+  silence. It now writes `DEMO NOT FOUND`, the fragment, the count searched, the gcor directory and lcor's state (absent,
+  skipped by `TF2DEMOSALVAGE_GCOR_ONLY`, or searched). `DemoCorpusTests`: a name no demo carries, and the control, a
+  committed specimen found with no such line. **Sabotage** (the line written only when found) reddens both; restored.
+- **Open, in order**: item 3 (specimens), 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
