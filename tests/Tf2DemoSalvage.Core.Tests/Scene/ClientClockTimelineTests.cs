@@ -220,6 +220,30 @@ public sealed class ClientClockTimelineTests
         new[] { 140d, 145d, 150d }.Select(tick => DrawnX(timeline, tick)).ShouldBe([119f, 119f, 129f - delay], 0.001f);
     }
 
+    /// <summary>
+    /// **The viewer's own pause takes the entity off the list too** (B880 review 15, item 7): `IsPaused` (<c>0x1800a47c0</c>)
+    /// is true under `demo_pause`, so a paused frame's `BaseInterpolatePart1` stops and removes it as the server's pause
+    /// does. A prop updated every tick to 119 (X = tick) and not again until 150; the viewer resumed at 120. At 121 it draws
+    /// its last received X, 119, until the latch at 150 interpolates again; the control, never paused, interpolates at 121
+    /// to 121 − delay.
+    /// </summary>
+    [TestCase(120, 119f)]
+    [TestCase(null, null)]
+    public void PropsAt_AfterTheViewersResumeUntilItsNextUpdate_HoldsTheLastReceivedValue(int? resumed, float? drawn)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+            [
+                .. Enumerable.Range(100, 20).Select(tick => (tick, 4900 + tick, (int?)null, (float?)tick, true)),
+                .. Enumerable.Range(120, 30).Select(tick => (tick, 4900 + tick, (int?)null, (float?)null, false)),
+                (150, 5050, null, 130f, true),
+            ]));
+        int delay = timeline.Interpolation.TicksAt(121);
+
+        timeline.ViewerResumedAt = resumed;
+
+        DrawnX(timeline, 121d).ShouldBe(drawn ?? (121f - delay), 0.001f);
+    }
+
     private static float DrawnPlayerX(DemoTimeline timeline, double tick)
     {
         List<ScenePlayer> drawn = [];

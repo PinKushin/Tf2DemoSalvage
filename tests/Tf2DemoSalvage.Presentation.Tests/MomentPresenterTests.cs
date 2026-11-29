@@ -64,6 +64,25 @@ public sealed class MomentPresenterTests
         source.LastPlayersInterpolating.ShouldBe(false);
     }
 
+    /// <remarks>
+    /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
+    /// paused at 11.5 (the whole tick 11 held), resumed at 12.25 (frame 12) and playing on at 13 — the resume stands.
+    /// </remarks>
+    [Test]
+    public void Show_APauseAndAResume_HandTheSourceTheHeldFrameAndTheResume()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(12.25, View());
+        presenter.Show(13, View());
+
+        source.ViewerPauses.ShouldBe([(null, null), (null, 11), (12, 11), (12, 11)]);
+    }
+
     /// <summary>
     /// **`FRAME_START` comes before the frame reads its packets** (B860): `CEngine::Frame` notifies the client, then the
     /// host frame's `CL_ReadPackets` reads. Playing forward, each frame starts having read the tick the last one showed, and
@@ -653,6 +672,11 @@ public sealed class MomentPresenterTests
             FrameStarts.Add(lastRead);
             FrameTicks.Add(frameTick);
         }
+
+        /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
+        public List<(int? ResumedAt, int? HeldFrame)> ViewerPauses { get; } = [];
+
+        public void ViewerPause(int? resumedAt, int? heldFrame) => ViewerPauses.Add((resumedAt, heldFrame));
 
         /// <summary>Each bone-setup report's tick, and the props sampled before it in the same call order (B878).</summary>
         public List<(double Tick, int PropCallsBefore)> SetUpReports { get; } = [];

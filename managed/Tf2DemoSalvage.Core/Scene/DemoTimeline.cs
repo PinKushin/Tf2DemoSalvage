@@ -2703,10 +2703,18 @@ public sealed class DemoTimeline
     /// </remarks>
     public int? ViewmodelHeldAt(int viewmodelEntity, int tick)
     {
-        if (Clock.LastPauseEndAtOrBefore(tick) is not { } end)
+        // The later of the server's last unpause and the viewer's own resume (item 7), with the frame each held at.
+        (int End, int Held)? server = Clock.LastPauseEndAtOrBefore(tick) is { } serverEnd ? (serverEnd, serverEnd - 1) : null;
+        (int End, int Held)? viewer = ViewerResumedAt is { } resumed && resumed <= tick && ViewerHeldFrame is { } paused
+            ? (resumed, paused)
+            : null;
+
+        if ((viewer is { } v && (server is not { } s || v.End > s.End) ? viewer : server) is not { } pause)
         {
             return null;
         }
+
+        int end = pause.End;
 
         if (ViewmodelUpdates.TryGetValue(viewmodelEntity, out List<int>? updates))
         {
@@ -2719,7 +2727,7 @@ public sealed class DemoTimeline
             }
         }
 
-        return end - 1;
+        return pause.Held;
     }
 
     /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
@@ -8317,6 +8325,27 @@ public sealed class DemoTimeline
     /// <summary>The bone-setup record the kept sample was taken under (B878).</summary>
     private BoneSetups? _sampledSetups;
 
+    /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
+    private int? _sampledResumed;
+
+    /// <summary>
+    /// The frame the viewer last resumed playing on after its own pause, or null: from there, as after a server pause, an
+    /// entity stays off the interpolation list until its next latch (B880 review 15, item 7;
+    /// <see cref="ScenePropTrack.OffTheListAfterAPause"/>). Set by the drawing view before it samples.
+    /// </summary>
+    /// <remarks>
+    /// `IsPaused` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a47c0</c>) is true under `demo_pause`
+    /// (`IsPlaybackPaused`), so `InterpolateServerEntities` clears `s_bInterpolate` and every listed entity leaves the list
+    /// on a paused frame (<c>c_baseentity.cpp:2841-2849, 2927, 3226</c>).
+    /// </remarks>
+    public int? ViewerResumedAt { get; set; }
+
+    /// <summary>
+    /// The whole tick the viewer's last paused frame drew (`GetTime` drops the remainder under `demo_pause`): where a
+    /// viewmodel's cycle stands until its next update after <see cref="ViewerResumedAt"/> (B880 review 15, item 7).
+    /// </summary>
+    public int? ViewerHeldFrame { get; set; }
+
     /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
     private readonly Lock _sampling = new();
 
@@ -8375,8 +8404,14 @@ public sealed class DemoTimeline
 
         _sampledSteps = steps;
 
+        // The viewer's resume, read once for the whole sample: a new one is a reason to rebuild, as the pause flag is.
+        int? resumed = ViewerResumedAt;
+        bool newResume = resumed != _sampledResumed;
+
+        _sampledResumed = resumed;
+
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }
@@ -8782,7 +8817,7 @@ public sealed class DemoTimeline
         // `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), which writes the network origin back over whatever
         // `Interpolate` produced, every frame — so a beam stands at the last position it was SENT, not between two.
         // And a pause leaves it off the list until its next latch (B880 review 14, item 4).
-        bool blend = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick) &&
+        bool blend = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick, _sampledResumed) &&
             Interpolates(track, stated, tick, viewEntity, out revisit);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
@@ -9472,7 +9507,7 @@ public sealed class DemoTimeline
         ScenePose? now = track.At(tick, PlayerSchedule(player.EntityIndex, track, FrameRead(tick)));
 
         // A pause leaves him off the interpolation list until his next latch (B880 review 14, item 4).
-        if ((interpolating && !track.OffTheListAfterAPause(tick) ? now : track.Held(tick)) is not { } pose)
+        if ((interpolating && !track.OffTheListAfterAPause(tick, ViewerResumedAt) ? now : track.Held(tick)) is not { } pose)
         {
             return player;
         }

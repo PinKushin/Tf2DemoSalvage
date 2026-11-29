@@ -3041,13 +3041,24 @@ public sealed class ScenePropTrack
     /// `bNoMoreChanges` 1 (<c>c_baseentity.cpp:2841-2849</c>), so `Interpolate` calls `RemoveFromInterpolationList`
     /// (<c>:2927</c>; `C_BaseAnimating::Interpolate`, <c>c_baseanimating.cpp:4476-4479</c>); only
     /// `OnLatchInterpolatedVariables` adds it again (<c>:2832-2834</c>). A latch inside the pause is undone by the next
-    /// paused frame, so only one from the frame that read the unpause on counts.
+    /// paused frame, so only one from the frame that read the unpause on counts. **The viewer's own pause does the same**
+    /// (B880 review 15, item 7): `IsPaused` (<c>0x1800a47c0</c>) is true under `demo_pause` too, so `s_bInterpolate` is
+    /// cleared then as well, and the frame the viewer resumed on is a pause's end like the server's.
     /// </remarks>
-    public bool OffTheListAfterAPause(double tick)
+    /// <param name="viewerResumedAt">The frame the viewer last resumed playing on, or null.</param>
+    public bool OffTheListAfterAPause(double tick, int? viewerResumedAt = null)
     {
         int frame = (int)Math.Floor(tick);
+        int? serverEnd = Clock.LastPauseEndAtOrBefore(frame);
+        int? viewerEnd = viewerResumedAt <= frame ? viewerResumedAt : null;
 
-        if (Clock.LastPauseEndAtOrBefore(frame) is not { } end)
+        if ((serverEnd, viewerEnd) switch
+            {
+                ({ } server, { } viewer) => Math.Max(server, viewer),
+                ({ } server, null) => server,
+                (null, { } viewer) => viewer,
+                _ => (int?)null,
+            } is not { } end)
         {
             return false;
         }
