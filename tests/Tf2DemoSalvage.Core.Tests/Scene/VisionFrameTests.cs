@@ -74,9 +74,10 @@ public sealed class VisionFrameTests
     {
         ConVarPlayback playback = new();
 
-        playback.Observe(0d, false);
-        playback.Observe(10d, true);
-        playback.Observe(20d, true);
+        // One command a tick: a frame read through tick t has read t commands, and an update at tick t is read t.
+        playback.Observe(0d, false, readBefore: 0);
+        playback.Observe(10d, true, readBefore: 10);
+        playback.Observe(20d, true, readBefore: 20);
 
         playback.PlayedWith(updateTick).ShouldBe(expected);
     }
@@ -93,9 +94,9 @@ public sealed class VisionFrameTests
     {
         ConVarPlayback playback = new();
 
-        playback.Observe(0d, false);
-        playback.Observe(20d, false);
-        playback.Observe(seeksBack ? 2d : 30d, true);
+        playback.Observe(0d, false, readBefore: 0);
+        playback.Observe(20d, false, readBefore: 20);
+        playback.Observe(seeksBack ? 2d : 30d, true, readBefore: seeksBack ? 2 : 30);
 
         playback.PlayedWith(15).ShouldBe(expected);
     }
@@ -747,6 +748,24 @@ public sealed class VisionFrameTests
         renders.Frame(history, double.NegativeInfinity, 100.5d, hostFrame: secondHostFrame);
 
         renders.Reloads.ShouldBe(reloads);
+    }
+
+    /// <summary>
+    /// **The cvar an update was played with is keyed by what its render read, not its tick** (B873 review 14, item 3;
+    /// Fable): a skip's loop ends at command 99 inside tick 59; the watcher's `tf_spectate_pyrovision` changes before the
+    /// next frame, which reads from 99 on. An update in command 100 — still tick 59 — is that frame's, played with the new
+    /// value; one in command 99 was the earlier frame's, with the old. Keyed by tick, both took the old.
+    /// </summary>
+    [TestCase(100, true)]
+    [TestCase(99, false)]
+    public void PlayedWith_AnUpdatePastALoopEndingInsideItsTick_TakesTheValueItsFrameRead(int updateRead, bool played)
+    {
+        ConVarPlayback playback = new();
+
+        playback.Observe(frameRead: double.NegativeInfinity, value: false, readBefore: 0);
+        playback.Observe(frameRead: 59d, value: true, readBefore: 99);
+
+        playback.PlayedWith(updateRead).ShouldBe(played);
     }
 
     /// <summary>The flags a frame drawing a tick, having read through it, draws on a fresh playback.</summary>

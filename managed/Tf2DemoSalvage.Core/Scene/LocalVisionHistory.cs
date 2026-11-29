@@ -271,7 +271,7 @@ public sealed class LocalVisionHistory
     {
         ArgumentNullException.ThrowIfNull(playback);
 
-        playback.Observe(frameRead, spectatePyrovision);
+        playback.Observe(frameRead, spectatePyrovision, playback.Renders.ReadSoFar);
         (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, reads, hostFrame).With(spectatePyrovision);
 
         return new VisionFrame(vision, weaponVision, playback);
@@ -331,7 +331,8 @@ public sealed class LocalVisionHistory
 /// </remarks>
 public sealed class ConVarPlayback
 {
-    private readonly List<(double Tick, bool Value)> _changes = [];
+    /// <summary>Each change: the commands earlier frames had read (an update read past them is played with it) and the value.</summary>
+    private readonly List<(int FromRead, bool Value)> _changes = [];
 
     private bool _baseline;
 
@@ -342,7 +343,11 @@ public sealed class ConVarPlayback
     /// <summary>One frame: the tick it had read through and the value it read.</summary>
     /// <param name="frameRead">The tick read before this frame's packets; every update above it is this frame's.</param>
     /// <param name="value">The cvar as this frame read it.</param>
-    public void Observe(double frameRead, bool value)
+    /// <param name="readBefore">
+    /// The commands the renders before this frame had read: an update read past them is this frame's or later's, played
+    /// with this value (B873 review 14, item 3 — a tick a skip's loop ended inside splits there, not at the tick).
+    /// </param>
+    public void Observe(double frameRead, bool value, int readBefore)
     {
         if (double.IsNaN(_last) || frameRead < _last)
         {
@@ -351,8 +356,8 @@ public sealed class ConVarPlayback
         }
         else if (value != _current)
         {
-            // Every update through the read tick was played by an earlier frame, with the old value.
-            _changes.Add((frameRead, value));
+            // Every update the earlier frames read was played by them, with the old value.
+            _changes.Add((readBefore, value));
         }
 
         _current = value;
@@ -371,16 +376,16 @@ public sealed class ConVarPlayback
     /// <returns>The render's flags; null when this playback has made no render reading it.</returns>
     public LocalVisionFlags? PlayedBy(int updateRead) => Renders.PlayedBy(updateRead);
 
-    /// <summary>The value the update at a tick was played with.</summary>
-    /// <param name="updateTick">The update's tick.</param>
+    /// <summary>The value an update was played with, keyed by the commands read through its packet as its render is.</summary>
+    /// <param name="updateRead">The commands read through the update's packet (<see cref="VisionUpdate.Read"/>).</param>
     /// <returns>The value.</returns>
-    public bool PlayedWith(int updateTick)
+    public bool PlayedWith(int updateRead)
     {
         bool value = _baseline;
 
-        foreach ((double tick, bool changed) in _changes)
+        foreach ((int fromRead, bool changed) in _changes)
         {
-            if (tick < updateTick)
+            if (fromRead < updateRead)
             {
                 value = changed;
             }

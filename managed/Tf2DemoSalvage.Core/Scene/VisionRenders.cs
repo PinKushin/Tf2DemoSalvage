@@ -22,6 +22,9 @@ internal sealed class VisionRenders
     /// <summary>How many commands the step has applied.</summary>
     private int _read;
 
+    /// <summary>The commands the renders so far have read: where the next frame's packets start (B873 review 14, item 3).</summary>
+    internal int ReadSoFar => _read;
+
     /// <summary>The read tick of the open render; null when none is open.</summary>
     private double? _open;
 

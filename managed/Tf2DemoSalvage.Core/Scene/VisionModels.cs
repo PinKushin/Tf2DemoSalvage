@@ -22,7 +22,7 @@ public sealed record VisionFrame(int Vision, int WeaponVision, ConVarPlayback Pl
         // The computation of the render that read the update, which its `OnDataChanged` translated with (B873 review 12,
         // item 5; review 12d); none before this playback rendered it, which no drawn frame can be.
         int weaponVision = vision.Updated is { } update
-            ? (Playback.PlayedBy(update.Read) ?? default).With(Playback.PlayedWith(update.Tick)).WeaponVision
+            ? (Playback.PlayedBy(update.Read) ?? default).With(Playback.PlayedWith(update.Read)).WeaponVision
             : WeaponVision;
 
         return vision.Resolve(model, Vision, weaponVision, parachuteActive);
