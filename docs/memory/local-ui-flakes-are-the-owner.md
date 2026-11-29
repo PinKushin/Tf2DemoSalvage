@@ -21,9 +21,8 @@ reproduce idle is him, and a soak spends 40 minutes of his desktop to learn it.
   ([[long-desktop-runs-go-while-the-owner-is-away]]).
 - CI failures are not covered: CI has no owner at its desktop.
 - **Map-fetch tests are not him** (owner, 2026-11-29): *"if their flakes then the fast dl servers are down, theres no
-  reason or way for me to screw it up"*, then *"check the servers, thats likely the case but it might not be"*. So: a
-  map-fetch failure is never him; CHECK the mirror (`curl` `fastdl.serveme.tf/maps/<map>.bsp`) before blaming it. That
-  day it was up (200 in 0.5 s) and the cause was the branch: `MapFetchUiTests` and `LoadingOverlayUiTests` serve from a
-  `LocalMirror`, and B873 made the decode wait for the map, which the tests' held download deadlocked.
+  reason or way for me to screw it up"*, then *"check the servers, thats likely the case but it might not be"*. A
+  map-fetch test cannot flake: no rerun; check the servers, then the wording ([[a-repeated-ui-failure-is-the-branch]]).
+  That day the mirror was up (200 in 0.5 s) and the cause was the branch.
 
 Related: [[take-the-desktop-lock-dont-defer]], [[long-desktop-runs-go-while-the-owner-is-away]].
