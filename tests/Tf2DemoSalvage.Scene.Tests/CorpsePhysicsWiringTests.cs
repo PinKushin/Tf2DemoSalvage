@@ -359,8 +359,10 @@ public sealed class CorpsePhysicsWiringTests
     /// **A server pause steps no corpse** (B880 reviews 13d and 14): `PhysicsSimulate` steps by `gpGlobals->frametime`
     /// (`physics.cpp:435-446`), 0 on the frames that run paused — from the one reading the pause up to the one reading the
     /// unpause (`ClientClock.ServerPausedAt`, the rule every client frame time keeps). Pause read at 100, unpause at 120, so
-    /// frames 100-119 are paused: drawn at 99 and at 119 the gib stands exactly where it stood, 33 steps each; at 139 it has
-    /// moved on, 53 steps — the control that the world still runs outside the pause.
+    /// frames 100-119 are paused, and a step simulating [t − 1, t) is drawn by them for t from 101 through 120 — the ticks
+    /// where `ClientTickAt` holds (B880 review 16, item 1). Drawn at 100 and at 120 the gib stands exactly where it stood, 34
+    /// steps each (the step reaching 120 is skipped, the one reaching 100 is not); at 140 it has moved on, 54 steps — the
+    /// control that the world still runs outside the pause.
     /// </remarks>
     [Test]
     public void Instances_AGibAcrossAServerPause_HoldsItsPlaceExactlyAndStepsOnAfter()
@@ -376,21 +378,21 @@ public sealed class CorpsePhysicsWiringTests
 
         models.CurrentTick = 66d;
         models.Instances(drawn, [], seconds: 1d);
-        models.CurrentTick = 99d;
+        models.CurrentTick = 100d;
         models.Instances(drawn, [], seconds: 1.5d);
         Vector3 before = models.Corpses.Roots[gib.EntityIndex];
-        models.Corpses.Steps.ShouldBe(33);
+        models.Corpses.Steps.ShouldBe(34, "the step reaching the pause's tick ran unpaused");
 
-        models.CurrentTick = 119d;
+        models.CurrentTick = 120d;
         models.Instances(drawn, [], seconds: 1.5d);
 
         models.Corpses.Roots[gib.EntityIndex].ShouldBe(before, "held through the pause, exactly");
-        models.Corpses.Steps.ShouldBe(33, "no step on a paused tick");
+        models.Corpses.Steps.ShouldBe(34, "no step through a paused frame, the one reaching the unpause included");
 
-        models.CurrentTick = 139d;
+        models.CurrentTick = 140d;
         models.Instances(drawn, [], seconds: 1.8d);
 
-        models.Corpses.Steps.ShouldBe(53, "the twenty ticks after the pause are stepped");
+        models.Corpses.Steps.ShouldBe(54, "the twenty ticks after the pause are stepped");
         models.Corpses.Roots[gib.EntityIndex].X.ShouldBeGreaterThan(before.X, "the control: it moves on after the pause");
     }
 

@@ -40,21 +40,38 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
-    /// **The run clock and curtime part on the paused frames** (B880 review 15, item 11). The pause is read at 3 and lifted at
-    /// 7, so frames 3 to 6 render paused. `ClientTickAt`, the sum of `GetFrameTime` (0 on a paused frame, `0x1800a4040`),
-    /// holds at 2 from frame 3 through 6 and runs again at 7: 2.5, 2, 2, 2, 3, 3.5, 5. Curtime, built on the client tick that
-    /// `CL_ReadPackets` advances before the frame's packets, holds one frame later, at 3 from frame 3 through 7: 2.5, 3, 3,
-    /// 3, 3, 3.5, 5. The two agree outside the pause, the controls on both sides.
+    /// **The run clock never falls** (B880 review 16, item 1, reverting review 15 item 11). The pause is read at 3 and lifted
+    /// at 7. The viewer draws sub-tick moments, so the sum of `GetFrameTime` (0 on a paused frame, `0x1800a4040`) reaches 2.9
+    /// before the pause and holds at the held client tick, 3, until 7: 2.5, 2.9, 3, 3, 3, 3, 3.5, 5. Holding at 2 from frame
+    /// 3 made 2.9 read above 3.0's run time, a frame-time sum falling. With no slam it agrees with curtime throughout.
     /// </summary>
-    [TestCase(2.5, 2.5, 2.5)]
-    [TestCase(3d, 2d, 3d)]
-    [TestCase(3.5, 2d, 3d)]
-    [TestCase(6.5, 2d, 3d)]
-    [TestCase(7d, 3d, 3d)]
-    [TestCase(7.5, 3.5, 3.5)]
-    [TestCase(9d, 5d, 5d)]
-    public void ClientTickAt_AroundAServerPause_HoldsOnThePausedFramesAndCurtimeOneLater(double tick, double run, double curtime) =>
-        (Paused.ClientTickAt(tick), Paused.CurTickAt(tick)).ShouldBe((run, curtime));
+    [TestCase(2.5, 2.5)]
+    [TestCase(2.9, 2.9)]
+    [TestCase(3d, 3d)]
+    [TestCase(3.5, 3d)]
+    [TestCase(6.99, 3d)]
+    [TestCase(7d, 3d)]
+    [TestCase(7.5, 3.5)]
+    [TestCase(9d, 5d)]
+    public void ClientTickAt_AroundAServerPause_HoldsAtThePausedTickAndAgreesWithCurtime(double tick, double run) =>
+        new[] { Paused.ClientTickAt(tick), Paused.CurTickAt(tick) }.ShouldBe([run, run], 1e-9);
+
+    /// <summary>The run clock is monotone across a pause: every step of a hundredth of a tick from 2 to 8 reads no lower than the last.</summary>
+    [Test]
+    public void ClientTickAt_SteppedThroughAServerPause_NeverFalls()
+    {
+        double last = double.MinValue;
+        double fell = 0;
+
+        for (int step = 200; step <= 800; step++)
+        {
+            double run = Paused.ClientTickAt(step / 100d);
+            fell = System.Math.Max(fell, last - run);
+            last = run;
+        }
+
+        fell.ShouldBe(0d);
+    }
 
     /// <summary>
     /// The sprite family on the one clock (B880 review 14, item 1): `SpriteClock`, the curtime a sprite's ramps read, stands

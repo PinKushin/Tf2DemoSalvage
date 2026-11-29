@@ -127,7 +127,8 @@ public sealed class CorpsePhysics
     /// which `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 while `cl.IsPaused()` — the
     /// frames <see cref="ClientClock.ServerPausedAt"/> names, the same rule as every client-side frame time
     /// (`ClientFrameTime`). So the world stays on the demo's ticks — births, the record and the sounds keyed by them — and a
-    /// paused one is passed over whole; the settle check, the ragdoll's clock and the seed read curtime,
+    /// step whose interval [t − 1, t) the paused frames draw (t − 1 paused: t from s + 1 through e) is passed over whole, the
+    /// ticks at which <see cref="ClientClock.ClientTickAt"/> holds (B880 review 16, item 1); the settle check, the ragdoll's clock and the seed read curtime,
     /// <see cref="ClientClock.CurTickAt"/>, which a slam also moves (B880 review 14, item 5).
     /// </remarks>
     public ClientClock Clock { get; set; } = ClientClock.None;
@@ -330,9 +331,10 @@ public sealed class CorpsePhysics
 
         while (_worldTick < tick)
         {
-            if (Clock.ServerPausedAt(_worldTick + 1))
+            if (Clock.ServerPausedAt(_worldTick))
             {
-                // A paused frame: `Simulate( frametime )` with a frame time of 0 (`Clock`).
+                // A step simulates [t − 1, t): the frames drawing those moments render paused, `Simulate( frametime )` with a
+                // frame time of 0 (`Clock`), when t − 1 is a paused frame — t from s + 1 through e, where the run clock holds.
                 _worldTick++;
                 _heardTick = _worldTick;
                 AddBornAt(corpses, births, _worldTick, tick, interval, seconds, seeded);
