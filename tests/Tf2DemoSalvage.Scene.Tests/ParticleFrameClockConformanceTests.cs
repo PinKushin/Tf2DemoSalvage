@@ -279,6 +279,24 @@ public sealed class ParticleFrameClockConformanceTests
         ParticleEffects.CurAge(clock, 100, runAge).ShouldBe(curAge, 1e-9);
     }
 
+    /// <remarks>
+    /// **A pause never lifted holds a burst's curtime age** (B880 review 16, item 9b): fired at 100 and paused at 105 for
+    /// good, curtime stands at 105, so every run age past the pause's — a step end a hair over it included — is five ticks
+    /// of curtime. Past the open pause's end of <see cref="int.MaxValue"/> it was a tick no cast survived. The control: a
+    /// run age inside, 3.
+    /// </remarks>
+    [TestCase(3d, 3d)]
+    [TestCase(5d, 5d)]
+    [TestCase(5.5d, 5d)]
+    [TestCase(40d, 5d)]
+    public void CurAge_ABurstUnderAPauseNeverLifted_HoldsAtThePause(double runAge, double curAge)
+    {
+        ClientClock clock = new();
+        clock.Pause(105, paused: true);
+
+        ParticleEffects.CurAge(clock, 100, runAge).ShouldBe(curAge, 1e-9);
+    }
+
     [TestCase(true, 6)]
     [TestCase(false, 10)]
     public void Update_ATrailPlayedAcrossAServerPause_AgesOnTheClientsClock(bool paused, int ticks)

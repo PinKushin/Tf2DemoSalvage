@@ -339,7 +339,9 @@ public sealed class ClientClock
     /// <remarks>
     /// For a consumer that counts its age on the client's clock and still asks the recording for a past tick's state
     /// (a particle replay's points and its owner's dormancy, B880 review 14 item 1): the server is frozen through the pause,
-    /// so the held frames all show the first one's world.
+    /// so the held frames all show the first one's world. **A pause the recording never lifts holds every later time at
+    /// its frame** (B880 review 16, item 9b): no frame reaches past it, and adding its <see cref="int.MaxValue"/> end made a
+    /// tick no cast survives, which aged a burst asleep or released it for good where the engine holds both frozen.
     /// </remarks>
     public double DemoTickAt(double clientTick)
     {
@@ -347,6 +349,11 @@ public sealed class ClientClock
 
         for (int index = 0; index < _pauseStarts.Count && _pauseStarts[index] < demo; index++)
         {
+            if (_pauseEnds[index] == int.MaxValue)
+            {
+                return _pauseStarts[index];
+            }
+
             demo += (double)_pauseEnds[index] - _pauseStarts[index];
         }
 
