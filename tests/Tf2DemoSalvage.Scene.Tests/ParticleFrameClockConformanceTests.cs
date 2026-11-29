@@ -257,6 +257,28 @@ public sealed class ParticleFrameClockConformanceTests
         control.BurstParticles(1)!.Age.ShouldBeGreaterThan(paused.BurstParticles(1)!.Age, "the control: ten ticks replayed");
     }
 
+    /// <remarks>
+    /// **A burst's sleep is stamped and asked on curtime, its steps on run time** (B880 review 15, item 5):
+    /// `m_flNextSleepTime` takes `GetLastSimulationTime()`, which `UpdateNewEffects` sets to curtime (`particlemgr.cpp:1833`,
+    /// `particles_new.cpp:536`). Fired at 100; the first `net_Tick` at 100 (offset −1000) and a slam 25 back at 120
+    /// (offset −975): after 30 ticks of run time curtime has aged 5, and after 10 (before the slam) 10. The control: no slam.
+    /// </remarks>
+    [TestCase(true, 30, 5d)]
+    [TestCase(true, 10, 10d)]
+    [TestCase(false, 30, 30d)]
+    public void CurAge_ABurstAcrossASlam_IsCurtimesAgeNotItsRunTime(bool slammed, double runAge, double curAge)
+    {
+        ClientClock clock = new();
+        clock.Note(100, 1100);
+
+        if (slammed)
+        {
+            clock.Note(120, 1095);
+        }
+
+        ParticleEffects.CurAge(clock, 100, runAge).ShouldBe(curAge, 1e-9);
+    }
+
     [TestCase(true, 6)]
     [TestCase(false, 10)]
     public void Update_ATrailPlayedAcrossAServerPause_AgesOnTheClientsClock(bool paused, int ticks)

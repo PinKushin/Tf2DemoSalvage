@@ -319,7 +319,7 @@ public sealed class ParticleEffects
                 _running[entity] = effect;
 
                 // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
-                _trailSleep[entity] = Clock.ClientTickAt(now) + (ParticleEffect.SleepAfter(definition) / seconds);
+                _trailSleep[entity] = Clock.CurTickAt(now) + (ParticleEffect.SleepAfter(definition) / seconds);
 
                 // **Made in the frame its rocket appeared, it simulates nothing of that frame** (B557 row 6):
                 // `Simulate( 0.0f )` on the first frame (particlemgr.cpp:1572-1575), and it is never replayed. A rocket that
@@ -441,7 +441,7 @@ public sealed class ParticleEffects
     /// `BuildParticleSimList`'s skip, `flNow` against `m_flNextSleepTime` (particlemgr.cpp:1775).
     /// </summary>
     private bool TrailAsleep(int entity, ParticleEffect effect, double now) =>
-        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && Clock.ClientTickAt(now) >= sleepAt && effect.Particles.Count > 0;
+        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && Clock.CurTickAt(now) >= sleepAt && effect.Particles.Count > 0;
 
     /// <summary>Steps every one-shot, starting one for each that is offered and not already running.</summary>
     /// <param name="live">
@@ -597,7 +597,7 @@ public sealed class ParticleEffects
 
             // **A release removes an asleep effect at once** (`StopEmission( NULL, false, true )`, particle_property.cpp:
             // 267-278): `flNow`, the last simulation's time, at or past `m_flNextSleepTime` (B69).
-            if (burst.Released && !rebuild && running.SimulatedTo >= running.NextSleep)
+            if (burst.Released && !rebuild && CurAge(Clock, running.Tick, running.SimulatedTo) >= running.NextSleep)
             {
                 NextSlot(each).Remove = true;
                 continue;
@@ -842,13 +842,26 @@ public sealed class ParticleEffects
             // **Counted where it ran** (B243): each round's simulation, on whichever worker took it, beside the asking.
             long from = System.Diagnostics.Stopwatch.GetTimestamp();
 
-            Advance(slot, Offered[slot.Offer], _flushSeconds);
+            Advance(slot, Offered[slot.Offer], _flushSeconds, Clock);
             slot.ReplayTicks += System.Diagnostics.Stopwatch.GetTimestamp() - from;
             return;
         }
 
-        Advance(slot, Offered[slot.Offer], _flushSeconds);
+        Advance(slot, Offered[slot.Offer], _flushSeconds, Clock);
     }
+
+    /// <summary>
+    /// Curtime's age in ticks of a burst fired at a tick once some ticks of its run time have passed: the clock its sleep is
+    /// stamped and asked on (B880 review 15, item 5).
+    /// </summary>
+    /// <remarks>
+    /// `m_flNextSleepTime` is `Max( m_flNextSleepTime, GetLastSimulationTime() + m_flNoDrawTimeToGoToSleep )`
+    /// (`particles_new.cpp:536`) and `BuildParticleSimList` compares it with `GetLastSimulationTime()` (`particlemgr.cpp:
+    /// 1768-1775`), which `UpdateNewEffects` sets to `gpGlobals->curtime` (`:1833`) — curtime, which a slam moves; the step
+    /// itself is the frame time, the run clock.
+    /// </remarks>
+    internal static double CurAge(ClientClock clock, int fired, double runAge) =>
+        clock.CurTickAt(clock.DemoTickAt(clock.ClientTickAt(fired) + runAge)) - clock.CurTickAt(fired);
 
     /// <summary>
     /// A burst's next step ends, the owner's dormancy for each and, for a replay, each tick's points, asked of the caller on
@@ -922,7 +935,7 @@ public sealed class ParticleEffects
     /// Resumable: everything it carries lives in the slot, so a replay's next round goes on from where this one stopped.
     /// The slot is done once it reaches the moment, or its effect has finished and can change no more.
     /// </remarks>
-    private static void Advance(BurstSlot slot, in ParticleBurst burst, float seconds)
+    private static void Advance(BurstSlot slot, in ParticleBurst burst, float seconds, ClientClock clock)
     {
         RunningBurst running = slot.Running;
         bool rebuild = slot.Rebuild;
@@ -1033,7 +1046,7 @@ public sealed class ParticleEffects
             // A replayed tick is a frame that was drawn: `Render` pushes the sleep time on.
             if (rebuild && next < wanted)
             {
-                nextSleep = Math.Max(nextSleep, next + noDraw);
+                nextSleep = Math.Max(nextSleep, CurAge(clock, running.Tick, next) + noDraw);
             }
 
             reachedTo = next;
@@ -1070,7 +1083,7 @@ public sealed class ParticleEffects
         // with no view to collate by**: given one, `Build` pushes it for what the view collated (finding 84, D1).
         if (!_collating && !burst.Undrawn)
         {
-            nextSleep = Math.Max(nextSleep, slot.Wanted + slot.NoDraw);
+            nextSleep = Math.Max(nextSleep, CurAge(Clock, slot.Running.Tick, slot.Wanted) + slot.NoDraw);
         }
 
         if (slot.Rebuild)
@@ -1498,7 +1511,7 @@ public sealed class ParticleEffects
             {
                 // `Render`: the sleep time at least this frame's simulation time plus the no-draw time.
                 _trailSleep[entity] = Math.Max(
-                    _trailSleep.GetValueOrDefault(entity), Clock.ClientTickAt(_tick) + (ParticleEffect.SleepAfter(effect.System) / _seconds));
+                    _trailSleep.GetValueOrDefault(entity), Clock.CurTickAt(_tick) + (ParticleEffect.SleepAfter(effect.System) / _seconds));
             }
 
             if (view is null || _mainKeys.Contains(TrailKey(entity)))
@@ -1534,7 +1547,7 @@ public sealed class ParticleEffects
             RunningBurst running = _bursts[key];
             double noDraw = ParticleEffect.SleepAfter(running.Effect.System) / _seconds;
 
-            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (Clock.ClientTickAt(_burstNow) - Clock.ClientTickAt(running.Tick)) + noDraw) };
+            _bursts[key] = running with { NextSleep = Math.Max(running.NextSleep, (Clock.CurTickAt(_burstNow) - Clock.CurTickAt(running.Tick)) + noDraw) };
         }
 
         return _mainGather.Handed;
@@ -2016,7 +2029,10 @@ public sealed class ParticleEffects
 
     private float _seconds = 1f / 66f;
 
-    /// <summary>Each trail's sleep time, in ticks, as a burst's <see cref="RunningBurst.NextSleep"/> is.</summary>
+    /// <summary>
+    /// Each trail's sleep time, curtime in ticks (<see cref="ClientClock.CurTickAt"/>): the clock `m_flNextSleepTime` is
+    /// stamped and asked on (`particles_new.cpp:536`, `particlemgr.cpp:1768-1775, 1833`; B880 review 15, item 5).
+    /// </summary>
     private readonly Dictionary<int, double> _trailSleep = [];
 
     /// <summary>The trails whose projectile is gone: a projectile that appears on one of these indices is a new one.</summary>
