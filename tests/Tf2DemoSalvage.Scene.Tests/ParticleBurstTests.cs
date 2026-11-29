@@ -708,6 +708,54 @@ public sealed class ParticleBurstTests
     }
 
     /// <remarks>
+    /// **A burst rebuilt by a seek asks curtime's age from its own fire tick** (B880 review 17, item 1): a slam 25 back at 5,
+    /// long before the burst fires at 100; seeked to 110, the seek frame's own draw pushes the sleep time to 10 + 9.9 = 19.9
+    /// of curtime's age, so undrawn from 111 it steps ten ticks and stands. Asked from tick 0 before its `Commit`, the
+    /// replay read the slam's 25 back as its own age.
+    /// </remarks>
+    [Test]
+    public void Bursts_SeekedAfterASlamBack_SleepOnCurtimeFromTheirFireTick()
+    {
+        ClientClock clock = new();
+        clock.Note(1, 1001);
+        clock.Note(5, 980);
+        ParticleEffects effects = new() { Clock = clock };
+        ParticleBurst beam = new(1, Sleepy(Beam), Origin, 100);
+
+        effects.Bursts([beam], Interval, null, 110, 110d, seeked: true);
+        int steps = effects.BurstSteps(1);
+
+        for (int tick = 111; tick <= 140; tick++)
+        {
+            effects.Bursts([beam with { Undrawn = true }], Interval, null, tick, tick);
+        }
+
+        effects.BurstSteps(1).ShouldBe(steps + 10);
+    }
+
+    /// <remarks>
+    /// **The viewer's pause rebuilds no burst** (B880 review 17, item 2): playing at 110.7, paused at the whole tick 110 —
+    /// the pause's floor (`ClientClock.HeldAtThePauseFloor`), where the engine steps nothing. The burst is neither rebuilt
+    /// nor stepped back. The control: the same step back on a frame that runs is a seek, which rebuilds it.
+    /// </remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 2)]
+    public void Bursts_AStepBackToTheWholeTick_RebuildOnlyOnAFrameThatRuns(bool running, int builds)
+    {
+        ParticleEffects effects = new();
+        ParticleBurst beam = new(1, Beam, Origin, 100);
+
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            effects.Bursts([beam], Interval, null, tick, tick + 0.7d);
+        }
+
+        effects.Bursts([beam], Interval, null, 110, 110d, frameRuns: running);
+
+        effects.BurstBuilds.ShouldBe(builds);
+    }
+
+    /// <remarks>
     /// **A wake stamps the sleep time on curtime too** (B880 review 16, item 4): `StartEmission` sets `m_flNextSleepTime` to
     /// now plus the no-draw time. Dormant from 111 to 120 and woken stepping into 121, after the slam at 120: curtime's age
     /// there is −5, so the sleep time is 4.9, reached at run age 29.9 — ten steps, 121 to 130, then it stands. Stamped on

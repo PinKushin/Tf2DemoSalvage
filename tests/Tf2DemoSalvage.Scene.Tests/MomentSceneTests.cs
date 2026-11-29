@@ -1779,11 +1779,13 @@ public sealed class MomentSceneTests
     /// (`IsPaused` includes `demo_pause`, `0x1800a47c0`), so a frame drawn at 1.4 is followed by one at 1; but
     /// `CL_DecayLights` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) returns on a frame time of 0, so
     /// the light the fireball left is neither decayed, killed nor cleared, and the frame playing on from 1.41 still draws
-    /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn.
+    /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn. **And a
+    /// scrub while paused is a seek too** (B880 review 17, item 2): back to 0, a whole tick and more, clears it.
     /// </remarks>
-    [TestCase(false, 1)]
-    [TestCase(true, 0)]
-    public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, int lights)
+    [TestCase(false, 1d, 1)]
+    [TestCase(true, 1d, 0)]
+    [TestCase(false, 0d, 0)]
+    public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, double held, int lights)
     {
         MomentScene scene = Posable();
         scene.Lighting = LevelLightingTests.Lit([]);
@@ -1797,11 +1799,11 @@ public sealed class MomentSceneTests
         scene.Build([], [fireball], lit);
         scene.Pose(lit);
 
-        MomentInfo held = Info() with { Tick = 1d, Recorder = 9, Playing = playing };
-        scene.Build([], [], held);
-        scene.Pose(held);
+        MomentInfo stood = Info() with { Tick = held, Recorder = 9, Playing = playing };
+        scene.Build([], [], stood);
+        scene.Pose(stood);
 
-        MomentInfo resumed = Info() with { Tick = 1.41d, Recorder = 9 };
+        MomentInfo resumed = Info() with { Tick = held + 0.41d, Recorder = 9 };
         scene.Build([], [], resumed);
         scene.Pose(resumed);
 

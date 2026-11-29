@@ -581,7 +581,8 @@ public sealed class BurstEffects
             systems,
             tick,
             frame.ShownTick,
-            frame.Seeked);
+            frame.Seeked,
+            frame.Playing);
 
         long steppedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         BurstTicks += steppedAt - steppingAt;

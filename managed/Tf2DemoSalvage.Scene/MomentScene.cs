@@ -1389,12 +1389,14 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// back-step of curtime is not mistaken for a seek. *Read* (B880 review 15, item 12): `CL_DecayLights`
     /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) takes `GetFrameTime()` for the decay and
     /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>), and returns first on a frame time of 0 or less — so
-    /// a frame that does not run (<see cref="MomentInfo.Playing"/>) neither decays, kills nor clears, and keeps the last run
-    /// time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
+    /// a frame the pause holds (<see cref="ClientClock.HeldAtThePauseFloor"/>) neither decays, kills nor clears, and keeps
+    /// the last run time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
+    /// A scrub while paused is a seek like any other (review 17, item 2): back a tick or more clears, forward decays.
     /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
-        if (!info.Playing)
+        // A scrub while paused is not the pause holding: back a tick or more clears, forward decays (B880 review 17, item 2).
+        if (_decayedAt is { } stood && ClientClock.HeldAtThePauseFloor(info.Playing, info.RunSeconds, stood, info.SecondsPerTick))
         {
             return;
         }

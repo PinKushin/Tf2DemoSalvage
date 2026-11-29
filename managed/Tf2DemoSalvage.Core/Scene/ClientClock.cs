@@ -174,6 +174,20 @@ public sealed class ClientClock
         return false;
     }
 
+    /// <summary>
+    /// Whether a frame is the pause holding, its own floor included, rather than a scrub (B880 review 17, item 2): a frame
+    /// that does not run, drawn at the last moment a consumer stepped to or less than a tick behind it. `GetTime` drops the
+    /// remainder under `IsPaused` (<c>0x1800a47c0</c>, `demo_pause` included) and `GetFrameTime` is 0, so the engine steps
+    /// nothing there; the consumer keeps its last value. A step back of a tick or more, or any step forward, is a scrub.
+    /// </summary>
+    /// <param name="running">Whether the frame runs.</param>
+    /// <param name="now">The frame's moment, on the consumer's clock.</param>
+    /// <param name="last">The last moment the consumer stepped to, on the same clock.</param>
+    /// <param name="oneTick">One tick on that clock: 1 in ticks, the interval in seconds.</param>
+    /// <returns>True to keep the last value and take no step.</returns>
+    public static bool HeldAtThePauseFloor(bool running, double now, double last, double oneTick) =>
+        !running && now <= last && now > last - oneTick;
+
     /// <summary>The tick of a pause the recording never lifts, from which the client's clocks hold for good; null if none.</summary>
     public int? UnendedPauseFrom => _pauseEnds.Count > 0 && _pauseEnds[^1] == int.MaxValue ? _pauseStarts[^1] : null;
 

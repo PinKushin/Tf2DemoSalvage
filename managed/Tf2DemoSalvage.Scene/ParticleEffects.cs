@@ -249,7 +249,7 @@ public sealed class ParticleEffects
         double now = shown ?? tick;
 
         // A frame that does not run takes no step back: the viewer's own pause draws the whole tick, and its frame time is 0.
-        if (!running && !seeked && now < _tick)
+        if (!seeked && ClientClock.HeldAtThePauseFloor(running, now, _tick, 1d))
         {
             now = _tick;
         }
@@ -493,17 +493,27 @@ public sealed class ParticleEffects
     /// </remarks>
     /// <param name="seeked">Whether this frame landed by a transport jump rather than by playing; false for a played
     /// frame of any length.</param>
+    /// <param name="frameRuns">
+    /// Whether the frame runs. One that does not, drawn at the pause's whole-tick floor, keeps the last moment: no burst
+    /// steps back and none is rebuilt (B880 review 17, item 2; <see cref="ClientClock.HeldAtThePauseFloor"/>).
+    /// </param>
     public void Bursts(
         IReadOnlyList<ParticleBurst> live,
         float seconds,
         IReadOnlyDictionary<string, ParticleSystem>? others,
         int tick,
         double? shown = null,
-        bool seeked = false)
+        bool seeked = false,
+        bool frameRuns = true)
     {
         ArgumentNullException.ThrowIfNull(live);
 
         double now = shown ?? tick;
+
+        if (!seeked && ClientClock.HeldAtThePauseFloor(frameRuns, now, _burstShown, 1d))
+        {
+            now = _burstShown;
+        }
 
         // The frame's simulation time and tick, which a draw in `Build` pushes the sleep time from.
         _burstNow = now;
@@ -629,9 +639,10 @@ public sealed class ParticleEffects
                 // **Replayed from its own tick, whatever its age** — a seek answers what playing through shows, so it walks
                 // the same ticks under the same rules; the replay stops early only once the effect can change no more.
                 // `StartEmission` at creation sets the sleep time to now plus the no-draw time (particles.obj, Ghidra).
+                // Its fire tick from creation: `Advance` asks curtime's age from it before `Commit` (B880 review 17, item 1).
                 running = new RunningBurst(new ParticleEffect(burst.Definition, others, Sheets, SeedFor(burst.Key)), 0, 0d, false)
                 {
-                    NextSleep = noDraw, LastAt = burst.At,
+                    NextSleep = noDraw, LastAt = burst.At, Tick = burst.Tick,
                 };
                 BurstBuilds++;
             }
