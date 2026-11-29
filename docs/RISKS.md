@@ -50240,7 +50240,16 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   change mid-stun, which this recording does not hold.
 - **Item 3, the client-side overlay/controller latch: not attempted.** No stock-map entity is known to be client-side
   animated with overlays or changing controllers (13 demos searched in 5j-5k, none); nothing recorded this session.
-- **Open, in order**: the overlay specimen above, 5(c), item 3's Trim fixture, items 7, 8, 10, 12,
+- **Item 5(c): no divergence in the SDK** (session 5m, *read*). `C_BaseObject::ResetClientsideFrame`'s
+  `SetCycle( 1.0 or 0.0 )` (`c_baseobject.cpp:740-743`), from the `m_bBuilding` turn-on (`:198-201`) or the frame
+  toggle, writes `m_flCycle` alone. A building is server-animated: `CBaseObject` never calls `UseClientSideAnimation`
+  (constructor and `Spawn`, `server/tf/tf_obj.cpp:237-264`, `:381-423`), and `DeterminePlaybackRate` runs
+  `StudioFrameAdvance` on the server (`:725-774`; the sapper's reverse is a negative playback rate there, so the sent
+  cycle already runs backward). So `m_iv_flCycle` is in its histories (`c_baseanimating.cpp:892-896`), the same update's
+  latch put it on the interpolation list (`c_baseentity.cpp:2832-2835`), and the next `Interpolate` overwrites the
+  client's cycle before any draw. The toggle trigger is unreachable for a building (above, `:47413-47419`). Live TF
+  *not read*; a building sending `m_bClientSideAnimation` 1 would reopen it.
+- **Open, in order**: the overlay specimen above, item 3's Trim fixture, items 7, 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
