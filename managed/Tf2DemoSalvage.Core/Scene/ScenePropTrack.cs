@@ -651,6 +651,12 @@ public readonly record struct ScenePose
     /// </remarks>
     public bool Hidden { get; init; }
 
+    /// <summary>
+    /// The raw <c>m_fEffects</c> the update left: any change runs `SetEffects`'s `UpdateVisibility` during decode
+    /// (`baseentity_shared.cpp:219-225`), which a latch sees (B876 item 7c).
+    /// </summary>
+    public int Effects { get; init; }
+
     /// <summary>Whether a weapon is the one in its owner's hands at this moment.</summary>
     /// <remarks>
     /// **<c>m_iState</c>, and it belongs to the MOMENT rather than to the entity** (B244). A player
@@ -4491,6 +4497,7 @@ public sealed class ScenePropTrack
             // Discrete, so it takes the earlier keyframe's value rather than being blended.
             // Half-hidden is not a state the engine has.
             Hidden = from.Hidden,
+            Effects = from.Effects,
 
             // **Discrete for the same reason, and missing for a whole session.** m_nBody selects
             // which alternative of a body part to draw, so there is no halfway between a capture

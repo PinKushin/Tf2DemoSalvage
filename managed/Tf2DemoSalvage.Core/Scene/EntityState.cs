@@ -1459,7 +1459,7 @@ public sealed partial class EntityState
     /// Resolved here rather than at each call site so there is one answer to "is this drawn",
     /// whatever kind of entity is asking. A class declares one of these tables, never both.
     /// </remarks>
-    private int Effects() =>
+    internal int Effects() =>
         Integer($"{BaseEntityTable}.{EffectsProperty}") ??
         Integer($"{ViewModelTable}.{EffectsProperty}") ??
         0;

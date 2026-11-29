@@ -399,17 +399,47 @@ public sealed class InterpolationListTests
     public void PropsAt_ForTheViewEntity_BlendsEvenWhileInvisible() =>
         DrawnX(3, [Invisible(3)], viewEntity: 3).ShouldBe(85.71429f);
 
+    /// <remarks>
+    /// **A TF weapon's model is set before its latch** (B876 item 7): `CTFWeaponBase::PostDataUpdate` calls
+    /// `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), and its `SetModelPointer` ends in `UpdateVisibility`
+    /// (`c_baseentity.cpp:1782-1790`). So the weapon's creating update is listed — where any other entity's is not
+    /// (`PropsAt_TheUpdateBringingTheFirstModel_HoldsItsStatedPose`) — and the frame at 14 blends: 6/14 of 200.
+    /// </remarks>
+    [Test]
+    public void PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatch()
+    {
+        ScenePropTrack weapon = new(3, string.Empty);
+        weapon.Add(0, new ScenePose { X = 0f, WeaponState = 2 });
+        weapon.Stamp(0);
+        weapon.Follow("models/weapons/w_models/w_rocketlauncher.mdl");
+        weapon.Add(14, new ScenePose { X = 200f, WeaponState = 2 });
+        weapon.Stamp(14);
+
+        DrawnX(3, [weapon]).ShouldBe(85.71429f);
+    }
+
     /// <summary>A mover drawn under <paramref name="before"/> at tick 0 and <paramref name="after"/> at tick 14.</summary>
     /// <remarks>`EF_NODRAW`, which reaches the leaf system during decode, is held by `PropsAt_ALatchOnAnUpdateThatHidTheEntity_ListsNothing`.</remarks>
-    private static ScenePropTrack Flipping(int entity, int before, int after)
+    private static ScenePropTrack Flipping(int entity, int before, int after, int effectsAfter = 0)
     {
         ScenePropTrack track = new(entity, "models/props/crate.mdl");
 
         track.Add(0, new ScenePose { X = 0f, RenderMode = before });
-        track.Add(14, new ScenePose { X = 200f, RenderMode = after });
+        track.Add(14, new ScenePose { X = 200f, RenderMode = after, Effects = effectsAfter });
 
         return track;
     }
+
+    /// <remarks>
+    /// **An effect bit changing with the render mode refreshes membership before the latch** (B876 item 7c): `m_nRenderMode`
+    /// decodes before `m_fEffects` (the server's `DT_BaseEntity` order), and `SetEffects` on any changed flag calls
+    /// `UpdateVisibility` (`baseentity_shared.cpp:219-225`) — so the mover made drawable, with `EF_NOSHADOW` (0x10) set in
+    /// the same update, is in the leaf system when it latches, and blends: 6/14 of 200. The same flip without the bit holds
+    /// (`PropsAt_AnUpdateTurningAMoverVisible_HoldsUnderThePreviousVisibility`).
+    /// </remarks>
+    [Test]
+    public void PropsAt_AnUpdateTurningAMoverVisibleWithAnEffectBit_Blends() =>
+        DrawnX(3, [Flipping(3, RenderModes.None, RenderModes.Normal, effectsAfter: 0x10)]).ShouldBe(85.71429f);
 
     /// <remarks>
     /// **The latch asks `IsVisible()` before the update's render mode reaches it** (B876 item 7). `PostDataUpdate` latches

@@ -284,6 +284,7 @@ public sealed class PoseCompletenessTests
         ClockStart = ClientClockStart.FrameReset,
         ClockStartSeconds = 1.75d,
         Hidden = true,
+        Effects = 0x31,
 
         // A reload in the slot it belongs to. Null is the default, and a pose that lost its
         // gestures in a rebuild would look identical to a player who is holding none — which is

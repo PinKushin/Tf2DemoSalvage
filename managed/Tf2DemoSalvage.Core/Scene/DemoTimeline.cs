@@ -8577,6 +8577,7 @@ public sealed class DemoTimeline
                 // EF_NODRAW, or gone from the visible set. A taken health pack is hidden rather
                 // than deleted because it respawns, so this is a property of the moment.
                 Hidden = !state.IsDrawn,
+                Effects = state.Effects(),
             },
             // **The time itself, on the stamp axis** (B880 review 10): `GetLastChangeTime` returns the kept
             // `m_flSimulationTime` (`c_baseentity.cpp:5964-5987`), a SERVER time, carried by the recording's one offset
@@ -9828,14 +9829,35 @@ public sealed class DemoTimeline
     /// </remarks>
     private static (ScenePose Pose, double AsOf)? AtTheLatch(ScenePropTrack track, int at)
     {
-        if (track.StatedBeforeUpdateAt(at) is not { } before || track.StatedAt(at) is not { } now)
+        if (track.StatedAt(at) is not { } now)
+        {
+            return null;
+        }
+
+        (int Tick, ScenePose Pose)? previous = track.StatedBeforeUpdateAt(at);
+
+        // **A TF weapon takes its model BEFORE the latch** (B876 item 7): `CTFWeaponBase::PostDataUpdate` runs
+        // `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelIndex` → `SetModelPointer` ends in
+        // `UpdateVisibility` on the whole current state (`c_baseentity.cpp:1782-1790`) — so an update that changed the
+        // weapon's model, its creation included, latches under this update's pose and model.
+        if (now.WeaponState is not null &&
+            (previous is null || !string.Equals(track.FactsAt(at - 1d).ModelPath, track.FactsAt(at).ModelPath, StringComparison.Ordinal)))
+        {
+            return (now, at);
+        }
+
+        if (previous is not { } before)
         {
             return null;
         }
 
         double asOf = before.Tick == at ? at : at - 1d;
 
-        return (before.Pose with { Hidden = now.Hidden }, asOf);
+        // **A change of any effect bit refreshes membership during decode** (item 7c), after `m_nRenderMode` has decoded:
+        // that `UpdateVisibility` reads this update's render mode as well as its flag, with the old model.
+        int renderMode = now.Effects != before.Pose.Effects ? now.RenderMode : before.Pose.RenderMode;
+
+        return (before.Pose with { Hidden = now.Hidden, RenderMode = renderMode }, asOf);
     }
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>

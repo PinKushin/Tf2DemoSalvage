@@ -50281,10 +50281,15 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   TheFirstModel_HoldsItsStatedPose`. **Sabotage**: the latch reading the update's own pose reddens those three alone; the
   previous update's draw flag reddens the three existing hide-at-latch tests; the off-list path drawing the wire's pose
   reddens `AnimationLatchConformanceTests.PropsAt_ABuiltPropStatingNoAnimationTime_DrawsWhatEachUpdateLeft` with the hold
-  tests; all restored. **Not built, open**: a TF weapon's model is set before its latch (`tf_weaponbase.cpp:3455-3460`), so
-  its latch should see the new model and the membership that model's `UpdateVisibility` left; a render-mode change together
-  with a non-`EF_NODRAW` effect bit (we do not carry the raw flags).
-- **Open, in order**: item 7's weapon-model part, items 8, 10, 12,
+  tests; all restored. **The TF weapon part, built**: `CTFWeaponBase::PostDataUpdate` sets its model first
+  (`tf_weaponbase.cpp:3455-3484`) and `SetModelPointer` ends in `UpdateVisibility` (`c_baseentity.cpp:1782-1790`), so a
+  weapon update that changed the model, its creation included, latches under its own pose and model
+  (`InterpolationListTests.PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatch`; sabotage inverting the weapon test
+  reddens it and the non-weapon first-model test, restored). **Item 7c, built**: `ScenePose.Effects` carries the raw
+  `m_fEffects`; an update changing any bit latches under its own render mode (the decode-time `UpdateVisibility` after
+  `m_nRenderMode`), else the previous one. `InterpolationListTests.PropsAt_AnUpdateTurningAMoverVisibleWithAnEffectBit_
+  Blends`; sabotage inverting the test reddens it and both flip tests, restored. Item 7 closed.
+- **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
