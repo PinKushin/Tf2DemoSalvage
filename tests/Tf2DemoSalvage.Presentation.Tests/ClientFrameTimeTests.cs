@@ -175,7 +175,7 @@ public sealed class ClientFrameTimeTests
 
         pose.AnimationJoinTick.ShouldBe(1, "the control: it joined at its first update");
         pose.AnimationStartSeconds.ShouldBe(1 * interval, 1e-9, "stamped at its join's curtime");
-        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(1) - pose.AnimationStartSeconds) / interval).ShouldBe(5d, 1e-6);
+        ((CycleSeconds(presenter.BuiltFor.ShouldNotBeNull(), 1) - pose.AnimationStartSeconds) / interval).ShouldBe(5d, 1e-6);
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public sealed class ClientFrameTimeTests
 
         pose.AnimationJoinTick.ShouldBe(5, "the control: it joined when the client took it over");
         pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
-        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(5) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
+        ((CycleSeconds(presenter.BuiltFor.ShouldNotBeNull(), 5) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
     }
 
     /// <summary>
@@ -237,8 +237,12 @@ public sealed class ClientFrameTimeTests
 
         pose.AnimationJoinTick.ShouldBe(joined);
         pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
-        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(joined) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
+        ((CycleSeconds(presenter.BuiltFor.ShouldNotBeNull(), joined) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
     }
+
+    /// <summary>The cycle clock production hands the models for an entity that joined at a tick (<see cref="MomentInfo.CycleSeconds"/>).</summary>
+    private static double CycleSeconds(MomentInfo built, int joined) =>
+        MomentInfo.CycleSeconds(built.Clock, joined, built.Tick, built.SecondsPerTick);
 
     /// <summary>
     /// **A client-animated cycle across a slam's back-step and fall** (B880 review 14, item 5): `FrameAdvance` returns on
@@ -271,7 +275,7 @@ public sealed class ClientFrameTimeTests
 
         stamp.ShouldBe(10 * interval, 1e-9, "stamped at the restart's highest curtime");
         slammed.Props.Single().Keyframes[^1].Pose.AnimationJoinTick.ShouldBe(1, "it joined the animation list at its first frame");
-        ((built.CycleSecondsFrom(1) - stamp) / interval).ShouldBe(cycle, 1e-6);
+        ((CycleSeconds(built, 1) - stamp) / interval).ShouldBe(cycle, 1e-6);
         ((built.Seconds - stamp) / interval).ShouldBe(curtime, 1e-6, "the control: curtime steps back");
     }
 

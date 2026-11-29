@@ -158,7 +158,7 @@ public readonly record struct MomentInfo(
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
     /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
-    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSecondsFrom"/>, `FrameAdvance`'s
+    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s
     /// restamped clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
     /// </remarks>
     public double Seconds => Clock.CurTickAt(Tick) * SecondsPerTick;
@@ -168,13 +168,9 @@ public readonly record struct MomentInfo(
 
     /// <summary>
     /// `FrameAdvance`'s restamped clock for an entity, in seconds: the highest curtime drawn since it joined the client-side
-    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4).
+    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4) — the rule `MomentScene` hands the
+    /// models as a delegate (B880 review 16, item 8; review 17, item 9 cut the instance form only tests read).
     /// </summary>
-    /// <param name="joined">The demo tick it joined (<c>ScenePose.AnimationJoinTick</c>).</param>
-    /// <returns>The seconds.</returns>
-    public double CycleSecondsFrom(int joined) => CycleSeconds(Clock, joined, Tick, SecondsPerTick);
-
-    /// <summary><see cref="CycleSecondsFrom"/>'s rule, which `MomentScene` hands the models without a moment (B880 review 16, item 8).</summary>
     /// <param name="clock">The client's clocks.</param>
     /// <param name="joined">The demo tick the entity joined the client-side animation list.</param>
     /// <param name="tick">The moment drawn.</param>

@@ -269,26 +269,19 @@ public sealed class ClientClock
     /// `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 on a frame that renders with
     /// `cl.IsPaused()`. **The viewer draws sub-tick moments**, so the sum the frames before the pause reached is the tick the
     /// pause is read at, <c>s</c>, less one frame; it holds through the paused frames and runs again from the unpause, <c>e</c>:
-    /// the limit of the sum is the held client tick (<see cref="TickAt"/>), within one frame — item 9's bound. **Never the
-    /// whole-tick reading** (review 15 item 11, reverted in review 16 item 1): holding from <c>s − 1</c> made a sub-tick moment
-    /// before the pause (2.9) read above the paused frame's (2), a frame-time sum falling, which cleared every dynamic light,
-    /// reset the whiz, tripped every HUD seek test and stepped particles back at each pause's first frame.
+    /// the limit of the sum is the held client tick, within one frame — item 9's bound. **Never the whole-tick reading**
+    /// (review 15 item 11, reverted in review 16 item 1): holding from <c>s − 1</c> made a sub-tick moment before the pause
+    /// (2.9) read above the paused frame's (2), a frame-time sum falling, which cleared every dynamic light, reset the whiz,
+    /// tripped every HUD seek test and stepped particles back at each pause's first frame.
+    ///
+    /// **The held client tick, with no slam** — what <see cref="CurTickAt"/> moves by the slams. `CL_ReadPackets`
+    /// (<c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()` (<see cref="PausedTicksAt"/>), and
+    /// `_Host_RunFrame` sets `insimulation = IsPaused()` (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime`
+    /// (<c>0x1800a4320</c>), which adds the tick remainder only outside simulation — so a paused frame's is the whole tick.
+    /// Held from the frame reading the pause through the one reading the unpause: monotone, no step back. One name for one
+    /// rule (review 17, item 9: the private `TickAt` it once forwarded to is gone).
     /// </remarks>
-    public double ClientTickAt(double tick) => TickAt(tick);
-
-    /// <summary>
-    /// The client tick for the frame drawing a moment, in ticks, with no slam: the demo tick less the frames a server pause
-    /// held it, a whole tick on a paused frame — what <see cref="CurTickAt"/> moves by the slams.
-    /// </summary>
-    /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>The client tick.</returns>
-    /// <remarks>
-    /// `CL_ReadPackets` (<c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()` (<see cref="PausedTicksAt"/>),
-    /// and `_Host_RunFrame` sets `insimulation = IsPaused()` (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime`
-    /// (<c>0x1800a4320</c>), which adds the tick remainder only outside simulation — so a paused frame's curtime is the whole
-    /// tick. Held from the frame reading the pause through the one reading the unpause: monotone, no step back.
-    /// </remarks>
-    private double TickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
+    public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
 
     /// <summary>
     /// **`gpGlobals->curtime` in ticks**: <see cref="ClientTickAt"/> moved by every slam since the first <c>net_Tick</c>
@@ -302,7 +295,7 @@ public sealed class ClientClock
     /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
     /// This is the clock a frame's interpolation target already lags by (<see cref="LagAt"/>): <c>tick − LagAt(tick)</c>.
     /// </remarks>
-    public double CurTickAt(double tick) => TickAt(tick) - SlamLagAt(tick);
+    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
 
     /// <summary>
     /// The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew: the `m_flAnimTime` a
@@ -336,7 +329,7 @@ public sealed class ClientClock
             }
 
             int before = _ticks[index] - 1;
-            double approached = ServerPausedAt(before) ? TickAt(before) : TickAt(before) + 1d;
+            double approached = ServerPausedAt(before) ? ClientTickAt(before) : ClientTickAt(before) + 1d;
             highest = Math.Max(highest, approached - (index == 0 ? 0 : _lags[index - 1]));
         }
 
