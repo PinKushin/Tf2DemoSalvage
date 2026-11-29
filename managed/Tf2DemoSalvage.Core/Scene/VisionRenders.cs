@@ -350,14 +350,16 @@ internal sealed class VisionRenders
 
     /// <summary>
     /// Keeps a replay's loop that ended having read <paramref name="end"/> commands from the file's start, and a checkpoint
-    /// every <see cref="CheckpointLoops"/> loops. Only a loop the recording has read past: the last command's inputs can
-    /// still grow while the build runs.
+    /// every <see cref="CheckpointLoops"/> loops. Every loop kept is one the recording has read past, whose inputs can no
+    /// longer grow while the build runs: a reload replays only through the loop before its target
+    /// (<c>LocalVisionHistory.LoopStart</c>), and no target is past the last command read (B873 review 14, item 8, which
+    /// cut a guard that could not fire; <c>Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow</c>).
     /// </summary>
     private void Keep(int end)
     {
         int loop = end / LocalVisionHistory.SkipBatchCommands;
 
-        if (loop != _grid.Count + 1 || end >= _history!.Reads)
+        if (loop != _grid.Count + 1)
         {
             return;
         }

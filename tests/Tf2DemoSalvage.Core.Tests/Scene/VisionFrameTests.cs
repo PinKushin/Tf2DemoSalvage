@@ -799,6 +799,26 @@ public sealed class VisionFrameTests
         return script.History;
     }
 
+    /// <summary>
+    /// **A loop ending at the recording's last command is not kept** (B873 review 14, item 8): while the build runs, the
+    /// last command's inputs can still grow. A playback renders a loop ending at command 99 while 99 is the last read; the
+    /// holiday is then recorded into command 99 and the recording grows to 300. A jump to 200 sees it — a checkpoint kept at
+    /// 99 would have been taken before it, and replayed from there it would not. Held by construction, not by a guard: a
+    /// reload replays only through the loop before its target, so the first frame keeps nothing (`VisionRenders.Keep`).
+    /// </summary>
+    [Test]
+    public void Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow()
+    {
+        VisionScript script = new VisionScript().Read(1, Player(Local)).Through(2, 99);
+        VisionRenders renders = new() { CheckpointLoops = 1 };
+        renders.Frame(script.History, double.NegativeInfinity, 99d, hostFrame: 1L).Vision.ShouldBe(0, "the control: no holiday yet");
+
+        script.History.Record(Holiday(true));
+        script.Through(100, 300);
+
+        renders.Frame(script.History, double.NegativeInfinity, 200d, hostFrame: 2L).Vision.ShouldBe(VisionModels.HalloweenFlag);
+    }
+
     /// <summary>One frame on both playbacks: the flags drawn, the plaque, the log's size and every render each count asks for.</summary>
     private static void AgreeWithAFullReplay(
         LocalVisionHistory history, VisionRenders full, VisionRenders checkpointed, double frameRead, double tick)
