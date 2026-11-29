@@ -155,6 +155,9 @@ public readonly record struct HudState(
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),
     /// which only a seek sets back — not <see cref="CurTime"/>, which a slam also steps back, through which the engine's
     /// panels keep their `m_flNextThink` and fire flags (B880 review 15, item 3). Curtime where no run time was given.
+    /// **Only a seek, because the run clock is monotone** (review 16 item 1: review 15 item 11's version fell at each pause's
+    /// first frame) **and the HUD is built at whole ticks** (`HudStates.For`), so the viewer pause's whole-tick floor, which
+    /// does step a fractional moment back (review 16 item 2), never reaches a panel.
     /// </summary>
     public float SeekClock => RunTime ?? CurTime;
 

@@ -48624,16 +48624,46 @@ the lead inline, branch `fix/b880-r15` from `dab3dbcf7`):
   what they approach.
 - **Item 10** (`d56112773`/`10dca6ef3`): a fall over a second is no seek for a player's integrated cycle — told by the run
   clock.
-- **Item 11** (this round's last fix): `ClientClock.ClientTickAt` is the sum of `GetFrameTime` (0 on the paused frames `s` to
-  `e − 1`), not the client tick (held `s + 1` to `e`, now private `TickAt`, which curtime is built on): the two differ by one
-  on the paused frames. `DemoTickAt` inverts the new sum. Only the three in-pause cases of the clock test moved (2, not 3).
-- **Item 12**: `CL_DecayLights` read (`0x18008c5f0`): `GetFrameTime` decay, `GetTime` die test, nothing on a paused frame;
-  `DynamicLights.Decay` already matched.
+- **Item 11** (`087874f2b`) — **WRONG, reverted in review 16 item 1**: it made `ClientClock.ClientTickAt` the whole-tick
+  sum of `GetFrameTime` (held at `s − 1` from the paused frame `s`). The viewer draws sub-tick moments, so 2.9 then read above
+  3.0's 2 — a frame-time sum falling — and every run-clock seek test fired at each pause's first frame (dlights cleared,
+  whiz reset, HUD reset, particles stepped back). The sum's sub-tick limit is the held client tick, `TickAt`, within one
+  frame (item 9's bound). The reasoning that failed: whole-tick frames, which the viewer never draws.
+- **Item 12**: `CL_DecayLights` read (`0x18008c5f0`): `GetFrameTime` decay, `GetTime` die test, and a return on a frame
+  time of 0 or less. "`DynamicLights.Decay` already matched" was true of the decay and not of the return: the viewer's own
+  mid-tick pause steps the run clock back and cleared every light — review 16 item 2.
 - **Items 13-14**: `ReentryFieldsProbe` takes `Drops`; no no-full-snapshot warning on a schema-less demo;
   `IViewmodelSource.CurTickAt`; `HighestCurTickBetween` skips a slam at `int.MinValue`; `ClientFrameTime.ClientTick` cut. Kept
   with the reason: the timeline's clock wrappers (Presentation's route), `PlayerGestureFeed`'s optional second clock;
   `_signonFull` is never cleared on a second signon (no specimen); an empty `VarMap` cannot occur (a fixed array of four).
 - **Review 15's list is closed**; review 16 next. *Not verified by looking.*
+
+**Review 16** (Fable, Sonnet, Gemini, GLM over `dab3dbcf7..087874f2b`; findings verified by the lead; the fix round done by
+the lead inline on `fix/b880-r15`):
+
+- **Item 1** (`469ac5615`, Sonnet HIGH, Fable): review 15 item 11 reverted — `ClientTickAt` is `TickAt` again, monotone
+  (2.9 → 3 → 6.99 → 7). Corpses decided against it: a step reaching `t` simulates `[t − 1, t)`, drawn by paused frames when
+  `t − 1` is paused, so `CorpsePhysics` skips `s + 1` to `e` — where the run clock holds — not `s` to `e − 1`.
+- **Item 2** (`2b7fa31e1`, Fable): a frame that does not run takes no step back. The viewer's pause draws the whole tick
+  (5.4 → 5); `DecayDynamicLights` returns on it (`CL_DecayLights`' frame-time return) and `ParticleEffects.Update` keeps the
+  trail's last moment. The whiz and the HUD read whole ticks; the client cycles' seek is a whole-step threshold.
+- **Item 3** (`bcc0caab7`, Fable, Sonnet, Gemini): the viewer's pause is the transport's alone (a server pause, which also
+  stops the frame's time, is the source's already); its end is the held frame + 1; a jump clears it.
+- **Item 4** (`7d2134d86`, Gemini HIGH): a burst's wake stamp and sleep test in `Advance` were run age against a curtime
+  sleep time; every stamp and test is now `CurAge`, the Render push included. Tested through `Advance` across a slam.
+- **Items 5-7** (`087175b55`, Fable, Sonnet): a client-animated cycle runs from its first `FrameAdvance`'s
+  `m_flAnimTime` — the join's curtime for a new object (`c_baseentity.cpp:1018`), the last networked anim time for one the
+  server animated first (`SendProxy_ClientSideAnimation` stops sending it, `baseentity.cpp:148-157`). Item 6, a burst fired
+  inside a pause asking a tick early, was item 11's clock; pinned by a `DemoTickAt` test.
+- **Items 8-9** (`230c2da8b`): review 15's untested gaps closed — a HUD panel test (`TfHudWeaponAmmo`), the held search a
+  tested static (`DemoTimeline.HeldAfter`), one cycle-clock formula (`MomentInfo.CycleSeconds`). One pause-end rule
+  (`ClientClock.LastPauseEndAtOrBefore(frame, viewerResumedAt)`); `ViewerHeldFrame`, `HighestCurTickAt` and
+  `IViewmodelSource.CurTickAt` cut.
+- **Item 9b** (`78bed9782`, GLM): `DemoTickAt` past a pause never lifted added its `int.MaxValue` end, which no cast survived; it now
+  holds at the pause's frame.
+- **Still untested here**: the trail and dlight keep under a viewer pause are tested at the component, not through a
+  playing presenter; review 15 item 5's collated sleep across a slam now has `Advance`'s test, not a collation one.
+  *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 

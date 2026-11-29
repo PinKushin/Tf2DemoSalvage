@@ -50,20 +50,31 @@ true under `demo_pause` too (`IsPlaybackPaused`), so the viewer's own pause draw
 **TWO client clocks, each consumer on the one its engine line reads** (review 14 items 1, 5). Both hold through a
 server pause (whole tick on a paused frame); a consumer's "now" AND its stamps read the same one, or elapsed time is
 off. Never add a per-consumer `PausedTicks` subtraction again.
-- `ClientClock.ClientTickAt` = run time, the sum of `GetFrameTime` (0 on paused frames S..E−1; no slam; review 15 item
-  11): particles' steps, face scenes, gesture/scene layers (`EntityModelSet.RunSeconds`, `Builder.ClientSeconds`), corpse
-  physics steps, chase camera, heal-beam fade, dlight decay, every seek test (whiz, HUD `SeekClock`, a player's cycle).
-- `ClientClock.CurTickAt` = `gpGlobals->curtime` = the client tick (private `TickAt`, held S+1..E — one frame later than
-  run time) less slam lag: HUD, whiz cooldown, sprites, effect entities, bolts, gibs, ragdoll fade, corpse settle/seed,
-  jump timer, deployed hold, transitions/autoplay, particle SLEEP stamps, viewmodel Interpolate and bob.
+- `ClientClock.ClientTickAt` = run time, the sum of `GetFrameTime`, no slam: particles' steps, face scenes, gesture/scene
+  layers (`EntityModelSet.RunSeconds`, `Builder.ClientSeconds`), corpse physics steps, chase camera, heal-beam fade, dlight
+  decay, every seek test (whiz, HUD `SeekClock`, a player's cycle). **It is the held client tick, `TickAt`** (held at S
+  from S through E): the viewer draws sub-tick moments, and the sum's sub-tick limit is that, within one frame. **Never the
+  whole-tick reading "0 on frames S..E−1, so held at S−1"** — review 15 item 11 did that and the clock FELL at each
+  pause's first frame (2.9 read above 3.0's 2), firing every seek test; review 16 item 1 reverted it. A run clock must be
+  monotone: test it with sub-tick steps.
+- `ClientClock.CurTickAt` = `gpGlobals->curtime` = `TickAt` less slam lag: HUD, whiz cooldown, sprites, effect entities,
+  bolts, gibs, ragdoll fade, corpse settle/seed, jump timer, deployed hold, transitions/autoplay, particle SLEEP stamps AND
+  sleep tests (every one through `ParticleEffects.CurAge`, review 16 item 4), viewmodel Interpolate and bob.
 - `HighestCurTickBetween(join, now)` = the highest curtime drawn since an entity joined: `FrameAdvance`'s cycle
-  (`CycleSecondsFrom(AnimationJoinTick)`, the restart stamp — per entity, a new object's `m_flAnimTime` is 0) and any timer
-  that acts once for good (bolt `die`, a gib's release).
+  (`CycleSecondsFrom(AnimationJoinTick)`, the restart stamp) and any timer that acts once for good (bolt `die`, a gib's
+  release). **A cycle's stamp starts at the join** (review 16 items 5, 7): a new object's `m_flAnimTime` is 0, so its
+  first `FrameAdvance` stamps curtime(join); one the server animated first keeps the last networked anim time
+  (`SendProxy_ClientSideAnimation` stops sending it) — `ScenePropTrack.NetworkedAnimationStamp`.
 - A paused frame (server OR the viewer's `demo_pause`) takes props, players AND the viewmodel off the interpolation list
-  until their next update (`OffTheListAfterAPause`, `ViewerResumedAt`, `ViewmodelHeldAt`).
-Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass over a paused frame whole**: `CorpsePhysics.Clock` skips where `ServerPausedAt`
-(S..E−1, the frametime-0 frames — not where the paused count rises, S+1..E) and keeps births, record and sounds on
-demo ticks; settle, `LastOriginChange` and the seed span read `CurTickAt`. **The glow gate fades on the demo frame time**
+  until their next update: one end, `ClientClock.LastPauseEndAtOrBefore(frame, viewerResumedAt)`, the held frame end − 1.
+  The viewer's pause is the transport's only (not a server pause), ends at held + 1, and a jump clears it (review 16 3).
+- **A frame that does not run takes no step back** (review 16 item 2): the viewer's own pause draws the whole tick
+  (5.4 → 5), so a run-clock or demo-moment seek test reads a step back; dlight decay and trails return on `!Playing`.
+Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass
+over a paused frame whole**: a step reaching `t` simulates `[t − 1, t)`, so `CorpsePhysics` skips where
+`ServerPausedAt(t − 1)` — `t` from S+1 through E, where `ClientTickAt` holds (review 16 item 1) — and keeps births, record
+and sounds on demo ticks; settle, `LastOriginChange` and the seed span read `CurTickAt`. A time past a pause never lifted
+maps to the pause's frame (`DemoTickAt`, review 16 9b). **The glow gate fades on the demo frame time**
 (`gpGlobals->frametime`, `c_pixel_visibility.cpp:362, 390`), 0 in either pause — not the real seconds. A probe that notes the clock must go through
 `EntityStateTable.NoteClock`, or nothing latches signon state 6 and every command reads at 0 (`tick-offset` showed 1
 change instead of 18).
