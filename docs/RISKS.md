@@ -49060,8 +49060,8 @@ under TF_DLL (`basecombatweapon_shared.cpp:99-100`), the wire carries `m_bClient
 (10) and `CTFMinigun` (5) sending `m_bClientSideAnimation` 1 with no cycle or anim time; the control `CTFAmmoPack` sends
 0 with both. So no weapon is the case. The engine rule above stands as read; whether any class meets it is unmeasured.
 **Its scope** (review 17, Fable): a client-side entity's `m_iv_flCycle` is `EXCLUDE_AUTO_INTERPOLATE` and never enters
-`Interp_Interpolate` (`c_baseanimating.cpp:892-896`), so the rule covers pose parameters, and the cycle only of a
-server-animated entity.
+`Interp_Interpolate` (`c_baseanimating.cpp:892-896`), and a client-side entity latches every frame besides; so the rule
+covers the pose parameters and cycle of a SERVER-animated entity, and nothing of a client-side one (review 18, Fable).
 
 Fix shape, if a class is found: an `entity-census` over classes whose cycle or pose arrives with no anim-time change and
 no `m_bClientSideAnimation`; a conformance test of a settled variable drawing its received value; then the sampler's
@@ -50951,8 +50951,8 @@ it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every f
    (`basecombatweapon_shared.cpp:99-100`), and the client learns it only from the wire's `m_bClientSideAnimation`.
    `SendProxy_ClientSideAnimation` then drops `serveranimdata` (`baseanimating.cpp:260`), which is why no cycle arrives.
    The anim time is gone twice over: the TF_DLL `SendPropExclude` removes it from the table (review 15 item 3's citation
-   stands), and the same proxy would drop it (`baseentity.cpp:148-157`; review 17, Sonnet). The census of review 15
-   item 3, now with `m_bClientSideAnimation` 1 tallied on three weapon classes. So review 15's "the latch never fires after creation"
+   stands), and the same proxy would drop it (`baseentity.cpp:148-157`; review 17, Sonnet). Review 15 item 3's census,
+   rerun with `m_bClientSideAnimation` tallied, shows it 1 on three weapon classes. So review 15's "the latch never fires after creation"
    was wrong: `UpdateClientSideAnimation` latches every frame. The fixture's weapon now sends `m_bClientSideAnimation` 1
    and no `m_flCycle`. The tests read where the live history starts, the generation `Reset()` or `SetMaxCount()` opens:
    the parity block's reset re-seeds `m_iv_flCycle` at the restart (20), and a kept history runs from the creation (0).

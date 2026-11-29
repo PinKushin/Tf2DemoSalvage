@@ -265,7 +265,7 @@ checked a constant. 13c opened part way and found 6-59 first-loop events on eigh
 that can fail: a back skip from a known Pyro state, whose reload's plaque renders over that state, driven through
 `SkipWalk` with the HUD resolved before each batch's show.
 
-**A TF weapon is client-side animated, and it took two wrong turns to say so** (B873 reviews 14-16). *Read*: the
+**A TF weapon is client-side animated, and it took three wrong turns to say so** (B873 reviews 14-16). *Read*: the
 server's `CBaseCombatWeapon` constructor calls `UseClientSideAnimation()` under TF_DLL
 (`basecombatweapon_shared.cpp:99-100`), so `SendProxy_ClientSideAnimation` drops `serveranimdata`
 (`baseanimating.cpp:260`) and the client latches the animation every frame (`UpdateClientSideAnimation`,
