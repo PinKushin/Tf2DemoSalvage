@@ -49045,6 +49045,25 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
+
+Found in B873 review 16 (Fable), *read*: `Interp_Interpolate` skips a variable whose `m_bNeedsToInterpolate` is false
+(`c_baseentity.cpp:878-879`). The flag is set again only by a latch that notes the variable, or by a curtime back-step
+(`:864-871`). Between those, a received value written through the recv proxy is what draws, and `Reset()` changes only
+the history. `ScenePropTrack` samples cycle and pose parameters from the history with no settled check: the settled
+rule it has is for delay rises only.
+
+**The case that filed it was wrong** (same review, Sonnet; *read* and *measured*): it took a TF weapon as an entity
+whose animation variables arrive with no latch. But every `CBaseCombatWeapon` calls `UseClientSideAnimation()` under
+TF_DLL (`basecombatweapon_shared.cpp:99-100`), and `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame
+(`c_baseanimating.cpp:5134-5146`). On etf2l-12030 STV, `entity-census` shows `CTFScatterGun` (24), `CTFRocketLauncher`
+(10) and `CTFMinigun` (5) sending `m_bClientSideAnimation` 1 with no cycle or anim time; the control `CTFAmmoPack` sends
+0 with both. So no weapon is the case. The engine rule above stands as read; whether any class meets it is unmeasured.
+
+Fix shape, if a class is found: an `entity-census` over classes whose cycle or pose arrives with no anim-time change and
+no `m_bClientSideAnimation`; a conformance test of a settled variable drawing its received value; then the sampler's
+settled rule for animation variables. Until a class is measured, nothing to fix.
+
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
 **Closed in review 12b** (`fix/b880-r12b`): `ScenePropTrack.ReArmedAfter` asks, from each clock change after a variable
@@ -50875,37 +50894,6 @@ test (exact inverse, the right test red, restored):
    reloads through `ReadsThrough(frameRead)`, which can be `Reads`. The test's read-on case was red without the guard,
    so the guard is back.
 
-**Review 15 (2026-11-29, four seats over `feb68996e..7584dbe22`).** Fixed, failing test first:
-
-1. **Two jumps in a row did not reset the cvar playback** (Gemini, medium): `ConVarPlayback.Observe` reset on
-   `frameRead < _last`, and negative infinity is not below itself. So reverse play's second reload keyed a
-   `tf_spectate_pyrovision` change at the first jump's read count, and its replayed updates took the old value. A jump
-   is a reload (`SkipToTick` `0x180074e10`), so it now resets.
-   `PlayedWith_AJumpAfterAPlaybackWithTheCvarChanged_PlaysTheReloadsUpdatesWithTheNewValue` was red before the fix;
-   its control is a frame that reads on and keeps the split.
-2. **`Keep`'s guard restored** (Gemini, note; Fable L3; Sonnet; GLM's doc point): see item 6 above.
-3. **A TF weapon sends no `m_flAnimTime`** (Sonnet, medium; `b3cbcea00`): the merge's fixture default that sent it on
-   every weapon frame was not the engine's rule. `basecombatweapon_shared.cpp:2821`, `:2848` exclude it under TF_DLL.
-   *Measured* with `entity-census`, etf2l-12030 STV: no `CTFRocketLauncher`, `CTFFlameThrower` or `CWeaponMedigun`
-   instance carries `m_flAnimTime` or `m_flCycle`; the control `CTFAmmoPack` carries both. The default is reverted, and
-   the eight weapon tests are re-derived on the no-latch path: a kept history holds the creation's 0.2, a reset takes the
-   update's 0.9. Item 2's line above ("Cycle and pose latch only on an `m_flAnimTime` change") stands as B880's rule;
-   the fixture that fed it a weapon's anim time was the error.
-4. **The probe's held flags were not production's** (Fable, medium; this commit): a skip batch's HUD resolves with
-   `_skipFrameVision.Held`, the flags drawn when its host frame opened (`FramePresenter.Seek.cs`), and the landing
-   shows in the last batch's host frame. Review 14 item 7's leg passed `VisionHeld` (one render older) and gave the
-   landing its own host frame. Both are fixed, and an empty first loop now fails the run (Sonnet). *Re-measured*, same
-   run as item 7: first loop **1: 2**, after it **1: 234**, every control passed. On SourceTV with the cvar on, the
-   later batches hear Pyro under either held value, so only the first-loop half discriminates (the plaque).
-5. **The merge's viewer-pause placement tested** (Fable L4; `e072bfff0`): a skip's batches from a paused transport hand
-   the resume from the first batch (they run, `IsPlaybackPaused` false while skipping), and a players-only show leaves
-   the pause alone. Each was red under the matching sabotage.
-6. **Two host frames jumping to one target are two frames for the held flags** (Sonnet, low; `12f95cffd`):
-   `DrawnVision` keyed a new frame on `(read, tick)` alone, so reverse play's second same-target frame never moved
-   `VisionHeld`. It now also counts a computation in another host frame as new.
-
-Judged, no change: Sonnet's ponytail ask to read `readBefore` inside `Observe` (the parameter is the tests' way to state
-it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every frame reloads).
 7. **Item 2, a rewind's first loop on real bytes** (this commit). `hud-model-loads` gains `[backTo]`. After the forward
    pass, the control presenter (watcher `tf_spectate_pyrovision` 1) skips back from the file's start through
    `SkipWalk`, with each batch's HUD resolved before its show (the held flags corrected in review 15, item 4). *Measured*, Release, under
@@ -50918,6 +50906,66 @@ it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every f
      pre-rewind spectator, `SCR_BeginLoadingPlaque` `0x1800e9ba0`), so the first-loop half now discriminates.
 8. **Item 9** (this commit): 13b items 1 and 4 annotated in place as corrected in 13c. findings/19 gains the
    `m_hOldActiveWeapon` fact (`c_tf_player.cpp:4865`, not `OnPreDataChanged`), 13c's wrong turn, and the `ReadAt` move.
+
+**Review 15 (2026-11-29, four seats over `feb68996e..7584dbe22`).** Fixed, failing test first:
+
+1. **Two jumps in a row did not reset the cvar playback** (Gemini, medium; `68af1620c`): `ConVarPlayback.Observe` reset
+   on `frameRead < _last`, and negative infinity is not below itself. So reverse play's second reload keyed a
+   `tf_spectate_pyrovision` change at the first jump's read count, and its replayed updates took the old value. A jump
+   is a reload (`SkipToTick` `0x180074e10`), so it now resets.
+   `PlayedWith_AJumpAfterAPlaybackWithTheCvarChanged_PlaysTheReloadsUpdatesWithTheNewValue` was red before the fix;
+   its control is a frame that reads on and keeps the split.
+2. **`Keep`'s guard restored** (Gemini, note; Fable L3; Sonnet; GLM's doc point; `68af1620c`): see review 14, item 6.
+3. **A TF weapon sends no `m_flAnimTime`** (Sonnet, medium; `b3cbcea00`): the merge's fixture default that sent it on
+   every weapon frame was not the engine's rule. `basecombatweapon_shared.cpp:2821`, `:2848` exclude it under TF_DLL.
+   *Measured* with `entity-census`, etf2l-12030 STV: no `CTFRocketLauncher`, `CTFFlameThrower` or `CWeaponMedigun`
+   instance carries `m_flAnimTime` or `m_flCycle`; the control `CTFAmmoPack` carries both. The default is reverted.
+   **Its reading was half wrong** (review 16, item 1): the absence is the client-side animation proxy, and a weapon
+   latches every frame on the client.
+4. **The probe's held flags were not production's** (Fable, medium; `d5f75b3b4`): a skip batch's HUD resolves with
+   `_skipFrameVision.Held`, the flags drawn when its host frame opened (`FramePresenter.Seek.cs`). Review 14 item 7's
+   leg passed `VisionHeld` (one render older). Fixed, and an empty first loop now fails the run (Sonnet). *Re-measured*,
+   same run as review 14 item 7: first loop **1: 2**, after it **1: 234**, every control passed. On SourceTV with the
+   cvar on, the later batches hear Pyro under either held value, so only the first-loop half discriminates (the
+   plaque). Where the landing shows: review 16, item 3.
+5. **The merge's viewer-pause placement tested** (Fable L4; `e072bfff0`): a skip's batches from a paused transport hand
+   the resume from the first batch (they run, `IsPlaybackPaused` false while skipping), and a players-only show leaves
+   the pause alone. Each was red under the matching sabotage.
+6. **Two host frames jumping to one target are two frames for the held flags** (Sonnet, low; `12f95cffd`):
+   `DrawnVision` keyed a new frame on `(read, tick)` alone, so reverse play's second same-target frame never moved
+   `VisionHeld`. It now also counts a computation in another host frame as new.
+
+Judged, no change: Sonnet's ponytail ask to read `readBefore` inside `Observe` (the parameter is the tests' way to state
+it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every frame reloads).
+
+**Review 16 (2026-11-29, four seats over `7584dbe22..d5f75b3b4`).** Fixed, failing test first where code moved:
+
+1. **A TF weapon is client-side animated, and the weapon tests now assert what the parity block does** (Sonnet,
+   important; Fable 1-2; GLM). Every `CBaseCombatWeapon` calls `UseClientSideAnimation()` under TF_DLL
+   (`basecombatweapon_shared.cpp:99-100`); `SendProxy_ClientSideAnimation` then drops `serveranimdata`
+   (`baseanimating.cpp:260`), which is why no cycle or anim time arrives (review 15 item 3's census, now with
+   `m_bClientSideAnimation` 1 tallied on three weapon classes). So review 15's "the latch never fires after creation"
+   was wrong: `UpdateClientSideAnimation` latches every frame. The fixture's weapon now sends `m_bClientSideAnimation` 1
+   and no `m_flCycle`. The tests read where the live history starts, the generation `Reset()` or `SetMaxCount()` opens:
+   the parity block's reset re-seeds `m_iv_flCycle` at the restart (20), and a kept history runs from the creation (0).
+   The Caber's pose history is re-seeded at its model set (20) or kept (0). Pose widths come from `OnNewModel` (1, 2 or
+   24). Dropping the static-prop exemption reddens all five kept cases. B898, filed on Fable's no-latch reading, has its
+   weapon case withdrawn.
+2. **A new host frame at the tick a jump landed on reloaded again** (Fable 4): `MomentPresenter` carried the jump's
+   negative infinity into a playing host frame that drew the same tick, so it reloaded. The frame before read through
+   that tick, so it now reads on from it. `Show_ANewHostFrameAtTheTickAJumpLandedOn_ReadsOnFromIt` was red before
+   (`[−∞, −∞]`); its control is a second show in the same host frame.
+3. **The probe's landing** (Fable 3): production's `Land` runs two `StepWalk` steps after the last batch, so with a
+   budget of one or two batches a frame it lands in a later host frame, holding the last batch's render. The probe's
+   landing now opens its own host frame with that render as held.
+4. **Records and names** (Fable 5-7): this block moved below review 14's list; `…_BlendsEveryParameter` renamed
+   `…_KeepsTheFullPoseHistoryWidth`; `ConVarPlayback`'s remark on repeated frames corrected; `DrawnVision`'s condition
+   simplified (ponytail).
+
+Judged, no change: Gemini's two shows of one host frame at negative infinity (`05e089ea5`). The second show replaces
+the frame's one render, which draws with its value, so the reset keeps `PlayedWith` on the value that render drew; the
+watcher's cvar cannot change inside a host frame. Pinned by
+`PlayedWith_TwoShowsOfOneHostFrameWithTheCvarChanged_TakesTheRendersValue`.
 
 ## B872 — the window walk builds without the class scripts or the model facts (2026-11-26) — FIXED
 

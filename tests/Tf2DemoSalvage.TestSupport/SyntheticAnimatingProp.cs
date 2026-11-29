@@ -197,7 +197,15 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
             }
 
-            if (cycle is { } stated)
+            // **A TF weapon is client-side animated** (B873 review 16, Sonnet): `CBaseCombatWeapon`'s constructor calls
+            // `UseClientSideAnimation()` under TF_DLL (`basecombatweapon_shared.cpp:99-100`), and `SendProxy_ClientSideAnimation`
+            // then drops `serveranimdata` (`baseanimating.cpp:260`) — so the wire carries `m_bClientSideAnimation` 1 and no
+            // `m_flCycle` (*measured*, `entity-census`, etf2l-12030 STV: `CTFScatterGun`, `CTFRocketLauncher`, `CTFMinigun`).
+            if (weapon is not null)
+            {
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+            }
+            else if (cycle is { } stated)
             {
                 properties.Add(Property(flat, "m_flCycle", PropertyValue.FromFloat(stated)));
             }
@@ -669,6 +677,7 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Int, "m_nSequence", 1, string.Empty, 0f, 0f, 9, 0),
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
             new SendTable("DT_ServerAnimationData", NeedsDecoder: false,
             [

@@ -26,9 +26,11 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///
 /// Synthetic, in `Core.Tests` (D38): one weapon entity, its item's facts handed to the build as the install hands them.
 ///
-/// **A TF weapon sends no `m_flAnimTime`** (`basecombatweapon_shared.cpp:2821`, `:2848`; B873 review 15, Sonnet), so the
-/// animation latch never fires after its creation (B880 review 9): a history the parity block KEEPS holds the creation's
-/// values, and one it RESETS takes the update's. That is what these tests tell apart.
+/// **A TF weapon is client-side animated** (`basecombatweapon_shared.cpp:99-100`, B873 review 16, Sonnet): it sends
+/// `m_bClientSideAnimation` 1 and neither a cycle nor an animation time, and the client latches its animation every
+/// frame. **These tests read the HISTORIES** — where `m_iv_flCycle`'s and `m_iv_flPoseParameter`'s live generation starts,
+/// and the pose width — as the parity block's `Reset()` and `OnNewModel`'s `SetMaxCount()` leave them: re-seeded at the
+/// restart or model set (20), or kept from the creation (0).
 /// </remarks>
 public sealed class WeaponItemModelResetConformanceTests
 {
@@ -45,9 +47,9 @@ public sealed class WeaponItemModelResetConformanceTests
     private const string CaberBroken = "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl";
 
     /// <summary>
-    /// **The item's model resizes the pose history**: with a one-parameter item model the second parameter is past the
-    /// width and keeps the arrival's stated 0.8, where an unresized history holds the creation's 0.4 beside the first's 0.2
-    /// (no latch: a TF weapon sends no `m_flAnimTime`).
+    /// **The item's model resizes the pose history**: `OnNewModel`'s `SetMaxCount( hdr->GetNumPoseParameters() )`
+    /// (`c_baseanimating.cpp:1124`) with a one-parameter item model, so the second parameter is past the width and draws
+    /// the arrival's stated 0.8 uninterpolated.
     /// </summary>
     [Test]
     public void At_AWeaponWhoseWireNamesNoModel_ResizesThePoseHistoryToItsItemsModel()
@@ -56,27 +58,22 @@ public sealed class WeaponItemModelResetConformanceTests
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1));
 
-        IReadOnlyList<float> drawn = Track(timeline).At(13d)!.Value.PoseParameters;
-
-        drawn[0].ShouldBe(0.2f, "inside the width the history holds: a TF weapon sends no m_flAnimTime, so nothing latched after the creation's 0.2");
-        drawn[1].ShouldBe(0.8f, "past the item model's one parameter, the stated value stands");
+        Track(timeline).PoseParameterWidth.ShouldBe(1, "the item model's one parameter");
+        Track(timeline).At(13d)!.Value.PoseParameters[1].ShouldBe(0.8f, "past the item model's one parameter, the stated value stands");
     }
 
     /// <summary>
     /// **The control: the same weapon whose item the install cannot name sets no model**, so the history keeps the
-    /// constructor's `MAXSTUDIOPOSEPARAM` width and the second parameter holds the creation's 0.4 beside the first's 0.2,
-    /// not the arrival's stated 0.8.
+    /// constructor's `MAXSTUDIOPOSEPARAM` width, 24 (`studio.h`).
     /// </summary>
     [Test]
-    public void At_AWeaponWhoseItemTheInstallCannotName_BlendsEveryParameter()
+    public void At_AWeaponWhoseItemTheInstallCannotName_KeepsTheFullPoseHistoryWidth()
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.WeaponDemo(Models, Medigun, (0, 0, [0.2f, 0.4f], null, null), (10, 0, [0.6f, 0.8f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 1).Naming(null));
 
-        IReadOnlyList<float> drawn = Track(timeline).At(13d)!.Value.PoseParameters;
-
-        (drawn[0], drawn[1]).ShouldBe((0.2f, 0.4f));
+        Track(timeline).PoseParameterWidth.ShouldBe(24);
     }
 
     /// <summary>
@@ -89,16 +86,10 @@ public sealed class WeaponItemModelResetConformanceTests
     [TestCase(false)]
     public void At_ARestartUnderAnItemModel_ReadsTheItemModelsStaticPropFlag(bool itemModelStatic)
     {
-        float cycle = CycleAfterARestart(Facts(itemModelStatic, itemParameters: 2), Models, wireModelAt20: 0);
-
-        if (itemModelStatic)
-        {
-            cycle.ShouldBe(0.2f, "the item's static-prop model keeps the cycle history, which holds the creation's 0.2: no m_flAnimTime, no latch");
-        }
-        else
-        {
-            cycle.ShouldBe(0.9f, "the control: an item model that is no static prop resets the cycle");
-        }
+        CycleAfterARestart(Facts(itemModelStatic, itemParameters: 2), Models, wireModelAt20: 0)
+            .ShouldBe(itemModelStatic ? 0 : 20, itemModelStatic
+                ? "the item's static-prop model keeps the cycle history from the creation"
+                : "the control: an item model that is no static prop resets the cycle history at the restart");
     }
 
     /// <summary>
@@ -113,10 +104,10 @@ public sealed class WeaponItemModelResetConformanceTests
     public void At_ARestartWithANewWireModel_ReadsTheItemModelNotTheWire(int wireModelAt20)
     {
         CycleAfterARestart(Facts(itemModelStatic: true, itemParameters: 2), Models, wireModelAt20)
-            .ShouldBe(0.2f, "the held static-prop item model keeps the cycle history, the creation's 0.2");
+            .ShouldBe(0, "the held static-prop item model keeps the cycle history from the creation");
 
         CycleAfterARestart(Facts(itemModelStatic: false, itemParameters: 2), Models, wireModelAt20)
-            .ShouldBe(0.9f, "the control: a non-static item model resets");
+            .ShouldBe(20, "the control: a non-static item model resets it at the restart");
     }
 
     /// <summary>
@@ -132,19 +123,13 @@ public sealed class WeaponItemModelResetConformanceTests
     [TestCase(ItemModel, true, true)]
     public void At_ARestartUnderAnUnindexableItemModel_ResetsNothing(string itemModel, bool precached, bool resets)
     {
-        float cycle = CycleAfterARestart(
-            Facts(itemModelStatic: false, itemParameters: 2).Naming(itemModel),
-            precached ? Models : [string.Empty, WireModel, OtherWireModel],
-            wireModelAt20: 0);
-
-        if (resets)
-        {
-            cycle.ShouldBe(0.9f, "the control: an indexable non-static item model resets the cycle");
-        }
-        else
-        {
-            cycle.ShouldBe(0.2f, "no model has no header, and nothing resets: the creation's 0.2 stands");
-        }
+        CycleAfterARestart(
+                Facts(itemModelStatic: false, itemParameters: 2).Naming(itemModel),
+                precached ? Models : [string.Empty, WireModel, OtherWireModel],
+                wireModelAt20: 0)
+            .ShouldBe(resets ? 20 : 0, resets
+                ? "the control: an indexable non-static item model resets the cycle history at the restart"
+                : "no model has no header, and nothing resets: the history runs from the creation");
     }
 
     /// <summary>
@@ -286,9 +271,9 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>
     /// **The recorder's own weapon, seen in first person, takes its VIEWMODEL** (`tf_weaponbase.cpp:3468-3471`): the owner
     /// is the POV demo's local player in `OBS_MODE_NONE`, so `ShouldDrawThisPlayer()` is false (`c_baseplayer.cpp:1919-2011`)
-    /// and `m_iViewModelIndex` — the two-parameter wire model here — is set, never the item's one-parameter model; its
-    /// second parameter is in the history beside the first (the creation's 0.4 and 0.2: no latch). The control is the same
-    /// weapon recorded from another slot, which takes the item's model.
+    /// and `m_iViewModelIndex` — the two-parameter wire model here — is set, never the item's one-parameter model: the pose
+    /// history is two wide. The control is the same weapon recorded from another slot, which takes the item's model, one
+    /// wide.
     /// </summary>
     /// <param name="recordedByOwner">Whether the demo's local player owns the weapon.</param>
     [TestCase(true)]
@@ -315,18 +300,8 @@ public sealed class WeaponItemModelResetConformanceTests
                 (10, 0, [0.6f, 0.8f], null, null)),
             models: facts);
 
-        IReadOnlyList<float> drawn = Track(timeline).At(13d)!.Value.PoseParameters;
-
-        if (recordedByOwner)
-        {
-            facts.FactsAsked.ShouldBe([WireModel]);
-            (drawn[0], drawn[1]).ShouldBe((0.2f, 0.4f), "the viewmodel's two parameters are both in the history");
-        }
-        else
-        {
-            facts.FactsAsked.ShouldBe([ItemModel]);
-            drawn[1].ShouldBe(0.8f, "the control: the item's one-parameter model");
-        }
+        (facts.FactsAsked.Single(), Track(timeline).PoseParameterWidth)
+            .ShouldBe(recordedByOwner ? (WireModel, 2) : (ItemModel, 1), "the viewmodel's two parameters, or the item model's one");
     }
 
     /// <summary>
@@ -444,16 +419,9 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, 0, [0.5f, 0.5f], 0.9f, 1)),
             models: Facts(itemModelStatic: true, itemParameters: 2));
 
-        float cycle = Track(timeline).At(25d)!.Value.Cycle;
-
-        if (liveSerial)
-        {
-            cycle.ShouldBe(0.9f, "the viewmodel the parity block reads is no static prop, so the history resets");
-        }
-        else
-        {
-            cycle.ShouldBe(0.2f, "the control: the static-prop item model keeps the history, the creation's 0.2");
-        }
+        CycleHistoryStart(Track(timeline)).ShouldBe(liveSerial ? 20 : 0, liveSerial
+            ? "the viewmodel the parity block reads is no static prop, so the history resets at the restart"
+            : "the control: the static-prop item model keeps the history from the creation");
     }
 
     /// <summary>
@@ -617,9 +585,10 @@ public sealed class WeaponItemModelResetConformanceTests
 
     /// <summary>
     /// **A model set before the latch seeds the pose history with the values just unpacked** (B873 review 1's `arriving`,
-    /// review 2 item 13): `SetMaxCount`'s `Reset` reads `m_flPoseParameter`, already this update's. The Caber detonates at 20
-    /// in an update whose animation time is unchanged, so the latch adds no entry and the seeds are what is drawn: 0.7, the
-    /// update's. The control does not detonate, sets no model, and keeps 0.3.
+    /// review 2 item 13): `SetMaxCount`'s `Reset` reads `m_flPoseParameter`, already this update's. The Caber, a TF weapon, is
+    /// client-side animated (review 16, Sonnet): detonating at 20 sets its broken model, whose `SetMaxCount` re-seeds the
+    /// pose history there with the update's 0.7. The control does not detonate and sets no model, so its history still runs
+    /// from the creation, its latch at 20 having appended the same 0.7.
     /// </summary>
     /// <param name="detonates">Whether the Caber detonates at 20.</param>
     [TestCase(true)]
@@ -634,14 +603,15 @@ public sealed class WeaponItemModelResetConformanceTests
                     ClassName = SyntheticAnimatingProp.StickBombClass,
                     Item = 307,
                     DetonatedFromFrame = detonates ? 2 : 3,
-                    AnimationTicks = [0, 10, 10],
                 },
                 (0, 0, [0.1f, 0.1f], null, null),
                 (10, 0, [0.3f, 0.3f], null, null),
                 (20, 0, [0.7f, 0.7f], null, null)),
             models: Facts(itemModelStatic: false, itemParameters: 2));
 
-        Track(timeline).At(30d)!.Value.PoseParameters[0].ShouldBe(detonates ? 0.7f : 0.3f, 1e-5f);
+        InterpolatedHistory poses = Track(timeline).PoseParameterHistory;
+
+        (GenerationStart(poses), poses.ValuesAt(poses.Count - 1)[0]).ShouldBe((detonates ? 20 : 0, 0.7f));
     }
 
     /// <summary>A recorder spectating the owner in-eye, its target handle live or stale.</summary>
@@ -660,8 +630,8 @@ public sealed class WeaponItemModelResetConformanceTests
     /// <summary>The model precache table: none, the wire's model, another wire model, the item's model.</summary>
     private static readonly string[] Models = [string.Empty, WireModel, OtherWireModel, ItemModel];
 
-    /// <summary>The cycle at 25 of a weapon restarted at 20, its wire model 1 until then.</summary>
-    private static float CycleAfterARestart(Recording facts, IReadOnlyList<string> models, int wireModelAt20)
+    /// <summary>Where the cycle history starts after a weapon restarted at 20, its wire model 1 until then.</summary>
+    private static int CycleAfterARestart(Recording facts, IReadOnlyList<string> models, int wireModelAt20)
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.WeaponDemo(
@@ -672,8 +642,21 @@ public sealed class WeaponItemModelResetConformanceTests
                 (20, wireModelAt20, [0.5f, 0.5f], 0.9f, 1)),
             models: facts);
 
-        return Track(timeline).At(25d)!.Value.Cycle;
+        return CycleHistoryStart(Track(timeline));
     }
+
+    /// <summary>
+    /// Where `m_iv_flCycle`'s live history starts. A parity block that RESET it re-seeded it at the restart (`Reset()`,
+    /// `interpolatedvar.h:740-751`); one that KEPT it still runs from the creation's reset, since a client-side animated
+    /// weapon latches at every update (B873 review 16, Sonnet).
+    /// </summary>
+    internal static int CycleHistoryStart(ScenePropTrack track) => GenerationStart(track.Animation);
+
+    /// <summary>
+    /// The tick the newest entry's generation began: a `Reset()` or `SetMaxCount()` opens one, which a lookup does not walk
+    /// back across (`InterpolatedHistory.Reset`, where nothing is deleted so a viewer can scrub back).
+    /// </summary>
+    internal static int GenerationStart(InterpolatedHistory history) => history.ChangeTimeAt(history.GenerationStartAt(history.Count - 1));
 
     private static ScenePropTrack Track(DemoTimeline timeline) =>
         timeline.Props.Single(track => track.EntityIndex == SyntheticAnimatingProp.EntityIndex);

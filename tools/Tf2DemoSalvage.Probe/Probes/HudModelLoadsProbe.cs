@@ -274,25 +274,15 @@ public sealed class HudModelLoadsProbe : IProbe
             batches.Add((through, walk.Read));
         }
 
-        // One batch a host frame; the landing shows in the last batch's host frame, as production's `Land` does.
-        for (int batch = 0; batch < batches.Count; batch++)
+        // One batch a host frame, then the landing in a host frame of its own: production's `Land` runs two `StepWalk` steps
+        // after the last batch (`FramePresenter.Seek.cs`, Frames to Decals, then `Land`), so with a budget of a batch or two a
+        // frame it lands in a later host frame, holding the last batch's render (B873 review 16, Fable). One batch a host frame
+        // is one grouping `DemoSkip.BatchesThisFrame` gives (a short frame); a longer frame reads several in one host frame,
+        // whose events then hear the render before that frame (review 16, Sonnet) — the first loop's plaque either way.
+        foreach ((int through, int reads) in batches.Append((backTo, -1)))
         {
             control.HostFrame(true);
-            VisionFrame? held = control.VisionDrawn;
-            BackFrame(batches[batch].Through, batches[batch].Reads, held);
-
-            if (batch == batches.Count - 1)
-            {
-                BackFrame(backTo, null, held);
-            }
-
-            control.HostFrame(false);
-        }
-
-        if (batches.Count == 0)
-        {
-            control.HostFrame(true);
-            BackFrame(backTo, null, control.VisionDrawn);
+            BackFrame(through, reads < 0 ? null : reads, control.VisionDrawn);
             control.HostFrame(false);
         }
 

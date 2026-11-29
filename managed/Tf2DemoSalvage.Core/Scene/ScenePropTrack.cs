@@ -4268,6 +4268,12 @@ public sealed class ScenePropTrack
     /// </summary>
     public int PoseParameterWidth => _poseParameters.Width;
 
+    /// <summary>
+    /// The pose-parameter history, `m_iv_flPoseParameter`: an instrument, so a test reads what `OnNewModel` and the latch
+    /// left in it rather than what a draw blends from it (B873 review 16).
+    /// </summary>
+    internal InterpolatedHistory PoseParameterHistory => _poseParameters;
+
     /// <summary>Tells the track what a DRAWN model says, without touching its histories (B870).</summary>
     /// <param name="looping">Whether each of the model's pose parameters wraps, in the model's order.</param>
     /// <param name="staticPropModel">Whether the model carries <c>STUDIOHDR_FLAGS_STATIC_PROP</c>.</param>

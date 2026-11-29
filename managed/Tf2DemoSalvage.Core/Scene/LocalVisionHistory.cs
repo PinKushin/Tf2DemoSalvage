@@ -327,7 +327,9 @@ public sealed class LocalVisionHistory
 ///
 /// **Its contract is one call per drawn frame, in playback order** (review 7, item 7): the presenter's `Show` is the only
 /// caller, and it passes the tick its frame had READ through (`_frameRead`), the boundary between the updates earlier
-/// frames played and the ones this frame plays. A repeated frame (the same read tick) changes nothing.
+/// frames played and the ones this frame plays. A repeated frame (the same read tick) changes nothing, except a repeated
+/// jump: every jump starts the record again (B873 reviews 15-16), a second show of one host frame taking the value its
+/// replaced render draws with.
 /// </remarks>
 public sealed class ConVarPlayback
 {

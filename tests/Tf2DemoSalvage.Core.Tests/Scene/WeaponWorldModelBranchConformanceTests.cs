@@ -206,16 +206,10 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 (20, 0, [0.5f, 0.5f], 0.9f, 1)),
             models: facts);
 
-        float cycle = Track(timeline).At(25d)!.Value.Cycle;
-
-        if (resets)
-        {
-            cycle.ShouldBe(0.9f, "the item's model, held before the latch, is no static prop");
-        }
-        else
-        {
-            cycle.ShouldBe(0.2f, "the control: the static-prop prop held since 10 keeps the history, the creation's 0.2");
-        }
+        // Where `m_iv_flCycle` starts, as the parity block left it (B873 review 16).
+        WeaponItemModelResetConformanceTests.CycleHistoryStart(Track(timeline)).ShouldBe(resets ? 20 : 0, resets
+            ? "the item's model, held before the latch, is no static prop: reset at the restart"
+            : "the control: the static-prop prop held since 10 keeps the history from the creation");
     }
 
     /// <summary>
