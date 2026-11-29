@@ -122,6 +122,11 @@ internal static class SyntheticAnimatingProp
 
         DemoSchema schema = Schema();
 
+        // **A weapon states `m_flAnimTime` at every update unless the test says otherwise**: the latch that interpolates its
+        // cycle and pose parameters runs only when that time changes (`C_BaseEntity::PostDataUpdate`, B880 review 9), as a
+        // server sends it for an entity that animates server-side.
+        IReadOnlyList<int>? weaponAnimationTicks = weapon is null ? null : weapon.AnimationTicks ?? [.. frames.Select(frame => frame.Tick)];
+
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
         int classId = ClassId;
@@ -141,7 +146,9 @@ internal static class SyntheticAnimatingProp
             signon.Insert(0, serverInfo);
         }
 
-        // The weapon class's instance baseline, which every `Enter` decodes from before its delta (B245).
+        // The weapon class's instance baseline, which every `Enter` decodes from before its delta (B245). **Every other class
+        // gets an empty one**, as a real table holds one per class: once the table exists, an `Enter` of a class without one
+        // is the engine's fatal `GetClassBaseline` and is refused (B880 review 9, `EntityDecoder.LacksBuffer`).
         if (weapon?.Baseline is { } baseline)
         {
             IReadOnlyList<FlatProperty> baselineFlat = decoder.FlattenedFor(classId);
@@ -150,7 +157,9 @@ internal static class SyntheticAnimatingProp
             baselineProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
             signon.Add(SyntheticDemo.StringTable(
                 "instancebaseline",
-                [(classId.ToString(System.Globalization.CultureInfo.InvariantCulture), (IReadOnlyList<byte>)EntityDecoder.EncodeProperties(baselineProperties))]));
+                [.. Enumerable.Range(0, schema.ServerClasses.Count).Select(id => (
+                    id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    (IReadOnlyList<byte>)EntityDecoder.EncodeProperties(id == classId ? baselineProperties : [])))]));
         }
 
         List<DemoCommand> commands =
@@ -209,7 +218,7 @@ internal static class SyntheticAnimatingProp
                 }
             }
 
-            if (weapon?.AnimationTicks is { } animated)
+            if (weaponAnimationTicks is { } animated)
             {
                 // As the lag path above: an animation time beside a simulation time on the packet tick.
                 int networkBase = EntityState.NetworkBase(tick, EntityIndex);
@@ -382,7 +391,7 @@ internal static class SyntheticAnimatingProp
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            List<INetMessage> messages = animationLag is null && weapon?.AnimationTicks is null
+            List<INetMessage> messages = animationLag is null && weaponAnimationTicks is null
                 ? [entities]
                 : [new NetTickMessage(tick, 0, 0), entities];
 

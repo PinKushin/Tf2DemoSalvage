@@ -381,14 +381,38 @@ itself.**
 
 1. **An entering entity is REPLACED, not merged into.** Whatever the baseline and the update do not
    between them state is at the baseline's value, not at what the reader last accumulated.
+   **Corrected 2026-11-27 (B880 review 6, read):** true only for what the baseline states. A same-serial
+   enter keeps the client object, and the decode (`RecvTable_Decode`, `FUN_18018a080` in the build with PE
+   stamp `0x6A0CF620`) reads property indices from its buffer and writes only those — once for the
+   baseline and once for the wire, or once for their merge when the enter updates the stored baseline. A
+   field NEITHER states keeps the value the object held. Replaced is the reading for a field the baseline
+   carries; for one it omits, it is merged into. Whether real baselines omit fields is B895.
+   **Settled 2026-11-27 (B880 review 7), on the installed build** (PE stamp `0x6AC41507`: `CL_CopyNewEntity` is
+   `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`, `GetClassBaseline` `FUN_1800696d0`): the same structure, and no
+   zeroing pass anywhere on the path. And they do omit fields, *measured*: 94 of `z1800`'s 109 class baselines leave a
+   property unstated — the ones a send proxy withholds, `m_flCycle` and `m_flAnimTime` on a client-side-animated entity,
+   `m_PredictableID` — so a re-entry keeps those at whatever the client object holds. **The wrong turn, kept — twice:**
+   B245 read the bonesaw's re-entries keeping `m_iState` ACTIVE as proof that an `Enter` forgets. Review 7 then blamed
+   a missing buffer (B896): the `reentry-fields` probe found no `instancebaseline` entry for `CTFBonesaw`, and the
+   reader was taught to forget wherever it "lacked" one. **Review 8 found the probe was the thing missing it**: it
+   walked packets and signons and skipped the `dem_stringtables` block, where a recording begun mid-match carries most
+   of its baselines (B452) — and which the timeline had read all along. Through the timeline's route, *measured*, the
+   recording holds 107 of 363 class baselines, `CTFBonesaw`'s among them, no `Enter` lacks one, and the bonesaw's
+   baseline states `m_iState 1` (carried) on 17 of its 22 re-entries (the wire states it on 4, a baseline 2 on 1). So
+   the engine keeps the object and the baseline holsters the weapon; nothing forgets. Each wrong turn had a plausible
+   mechanism and a measurement to match. The tell both times was the same: an instrument that did not run the
+   production route, believed for an absence without a control — asked for `CTFPlayer`'s baseline, which B452 had
+   already proved lives only in the block, the review-7 probe would have come back empty too.
 2. **The per-entity baseline is preferred, and it is checked against the class.** That is
    `EntityBaselineSlots.For(slot, entityIndex, classId, isDelta)` line for line — including the
    delta condition, which exists because a full snapshot is the server saying "forget what you had".
 3. **The class baseline is a FALLBACK, and missing one is fatal only on that path.** So a class with
    no `instancebaseline` entry is not a contradiction: its entities can enter for ever, provided the
-   snapshot is a delta and the per-entity slot holds them. Measured on `tf2-2026-pub-pov-clean`,
+   snapshot is a delta and the per-entity slot holds them. ~~Measured on `tf2-2026-pub-pov-clean`,
    which the game plays: 363 classes, 68 with a class baseline, and `CWeaponMedigun` and
-   `CTFBonesaw` among the ones without.
+   `CTFBonesaw` among the ones without.~~ **Wrong (B880 review 8):** that count skipped the
+   `dem_stringtables` block; with it, 107 of 363 at the end, `CTFBonesaw`'s among them, and no
+   `Enter` on the recording decodes without one — so the "not a contradiction" case is not met there.
 
 `GetClassBaseline` itself is `GetDynamicBaseline` in the binary. It formats the class id as a
 decimal string, looks that up in the `instancebaseline` table, and on a miss dumps every entry to
@@ -398,6 +422,33 @@ it an absent entry would have meant "all defaults" and a very different fix.
 
 The class id as the entry's TEXT confirms `BaselineBuilder`'s rule from the other side: the engine
 writes `snprintf( name, 64, "%d", classId )` and looks it up by that name.
+
+**Three more things `CL_CopyNewEntity` says, read 2026-11-27 for B880 review 9** (installed engine.dll x64, PE stamp
+`0x6AC41507` read at `0x180000140`, Ghidra project `tf2enginex64-1007`; `FUN_180088f40`), each against a reading this
+project had:
+
+- **The buffer it decodes FROM is not checked.** It calls `RecvTable_Decode` (`FUN_18018b740`) on the chosen baseline
+  and discards the result, then decodes the wire. `RecvTable_Decode` reads the continuation flag and the index's six bits
+  as one seven-bit read and ends the list when fewer than seven bits remain; a property read that runs past the end is
+  `bf_read`'s 0 with the cursor at the end (`bitbuf.h:766-773`). So a cut baseline is decoded as far as it goes, and the
+  property it was cut in reads as 0 — no error, no abandoned entity. Review 8 had read the overflow return and concluded
+  "a failed decode stops the entity"; the caller says otherwise, and `EntityDecoder.Baseline` now reads a baseline with a
+  `bf_read`-faithful reader rather than throwing out of the whole timeline build.
+- **A missing buffer is fatal** — `Error( "CL_CopyNewEntity: GetClassBaseline(%d) failed." )` followed by a trap, after
+  the per-entity slot (delta packet, class matching) was not there. The viewer cannot crash the way the game does, so
+  `EntityStateTable.Apply` refuses that entity, counts it and logs it; on every recording read it has never fired.
+- **The changed-tests compare the TIMES, and the change stamp is the time itself.** `PostDataUpdate`
+  (`c_baseentity.cpp:2570-2590`) latches on `m_flAnimTime != m_flOldAnimTime` and on origin, angles or
+  `m_flSimulationTime` changing, and `OnLatchInterpolatedVariables` stamps the history with `GetLastChangeTime`
+  (`:5964-5991`): the animation time as it is, the simulation time unless it is 0, then `curtime`. A time an update
+  omits is kept as decoded (review 8), and since a server encodes an old time as 0 and never resends it
+  (`SendProxy_SimulationTime`, `baseentity.cpp:132-146`), the kept time can be far behind. This project places a time on
+  the demo's clock, so the place has to be fixed at the write: recomputed per packet as `demoTick - (serverTick - time)`
+  it moved whenever the two clocks drifted — a POV packet is stamped on arrival (finding 106) — and on
+  `tf2-2026-pub-pov-clean` 147,391 updates latched with nothing moved and the time unchanged, *measured* (the r8 code
+  instrumented in a scratch copy, through production's `ScenePropTrack.Add`). A client-side-animated entity's anim time
+  is the client's own (`UpdateClientSideAnimation` latches every frame at `GetAnimTime()`, then `FrameAdvance` sets it
+  to `curtime`, `c_baseanimating.cpp:5134-5146`, `:5525`), so for those the networked one is never the clock.
 
 ## A virtual's overrides are where the behaviour is — and some of them are dead
 

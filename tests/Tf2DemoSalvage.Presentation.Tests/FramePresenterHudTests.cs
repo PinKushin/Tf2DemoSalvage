@@ -807,14 +807,16 @@ public sealed class FramePresenterHudTests
     /// demo writes two packets a tick, so commands 99 and 100 share a tick; the game rules turn Halloween on in command
     /// 100 (`m_nMapHolidayType`, `c_tf_player.cpp:8092-8095`), and an `object_destroyed` in the second loop
     /// (`tf_hud_deathnotice.cpp:790`) resolves with the render at 99. `FramePresenter` over `TimelineMoments`, no stub.
-    /// Keyed by tick, the first loop read the 100th command too: Halloween at 99 and in the event.
+    /// Keyed by tick, the first loop read the 100th command too: Halloween at 99 and in the event. Three reads come before
+    /// the first frame — the fixture's tables, `SyntheticDemo.From`'s empty full snapshot (B880 review 13b) and the signon
+    /// — so frame f is command f + 3, and frames 96 and 97 (commands 99 and 100) pair at one tick.
     /// </summary>
     [Test]
     public void ShowMoment_ASkipOverTwoPacketsATick_RendersAtLoopEndsAndTheSecondLoopsEventHearsTheFirst()
     {
-        const int holidayFrame = 98;
+        const int holidayFrame = 97;
         const int eventFrame = 150;
-        (int, int, float[], float?, int?)[] frames = [.. Enumerable.Range(0, 320).Select(frame => (10 + ((frame + 1) / 2), 1, Array.Empty<float>(), (float?)null, (int?)null))];
+        (int, int, float[], float?, int?)[] frames = [.. Enumerable.Range(0, 320).Select(frame => (10 + (frame / 2), 1, Array.Empty<float>(), (float?)null, (int?)null))];
         WeaponModels weapons = new(static _ => null, NullLogger.Instance) { Clock = static () => new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Local) };
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticAnimatingProp.Weapon(

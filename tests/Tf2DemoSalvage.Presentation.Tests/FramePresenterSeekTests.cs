@@ -587,8 +587,11 @@ public sealed class FramePresenterSeekTests
         perFrame.ShouldAllBe(batches => batches <= 1, "99 packets a frame");
         seek.HudFrames.Count.ShouldBeGreaterThan(2, "the control: it read batches");
 
-        // One packet a tick from the signon's tick 0, which the first loop counts (B873 review 11, item 5).
-        int last = -1;
+        // One packet a tick after three reads at tick 0 — the fixture's opening packet, `SyntheticDemo.From`'s empty full
+        // snapshot (B880 review 13b) and the entity packet at 0 — which the first loop counts (B873 review 11, item 5): its
+        // 99th command is the packet at 96, and every loop after reads 99 ticks.
+        seek.HudFrames[0].ShouldBe(96);
+        int last = 96 - DemoSkip.PacketsPerFrame;
 
         foreach (int through in seek.HudFrames)
         {

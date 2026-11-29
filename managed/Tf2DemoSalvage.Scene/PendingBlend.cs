@@ -33,14 +33,13 @@ internal sealed class PendingBlend(AnimatingEntity entity)
     /// <summary>Demo time.</summary>
     public double Seconds { get; private set; }
 
-    /// <summary>The sequences fading out, from this frame's `MaintainSequenceTransitions` queue.</summary>
+    /// <summary>The sequences fading out, from the entity's `MaintainSequenceTransitions` queue at its last bone setup.</summary>
     /// <remarks>
     /// **Roots, not layers** (B624): each is one `AccumulatePose` whose autolayers the bone build expands, so the
     /// expansion is bone-setup work and lands in its spans rather than in simulate's (finding 102).
     ///
-    /// **Refilled in place each simulate** (B589), as the engine's `m_animationQueue` is the entity's own vector: a new list
-    /// a player a frame was this queue's garbage. Read by the build of the same frame, before the next simulate refills it,
-    /// as every other input here is.
+    /// **Refilled in place at each bone build** (B589, B880), as the engine's `m_animationQueue` is the entity's own vector:
+    /// a new list a player a frame was this queue's garbage. An entity not set up this frame keeps its last setup's roots.
     /// </remarks>
     public List<FadingRoot> Transitions { get; } = [];
 

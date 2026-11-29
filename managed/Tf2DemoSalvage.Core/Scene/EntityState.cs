@@ -1083,17 +1083,67 @@ public sealed partial class EntityState
     ///
     /// The engine has no equivalent hazard because <c>RecvProxy_SimulationTime</c> runs during
     /// decode and stores a time; the raw offset never survives the packet.
+    ///
+    /// **Only a time THIS update wrote is decoded** (B880 review 8, Fable, Sonnet). The proxy runs only for a property the
+    /// decoded buffer names (`RecvTable_Decode`, installed engine.dll x64 PE stamp `0x6AC41507`, `FUN_18018b740`, loops
+    /// over the indices its buffer carries), so a delta that omits <c>m_flAnimTime</c>, or a re-entry whose baseline and
+    /// wire both omit it, leaves the absolute time the entity already held. Re-decoding the retained raw offset against
+    /// this packet's tick instead moved it by up to 127 ticks whenever the packet crossed a network base. A forgotten
+    /// entity (a new object) holds no time.
+    /// </remarks>
+    /// <remarks>
+    /// **The stamp is the time itself, on the server's axis, carried by one offset for the whole recording** (B880 review
+    /// 10), so the caller derives it — <see cref="SimulatedAtTick"/> plus <see cref="EntityStateTable.StampOffset"/> — rather
+    /// than this storing a second copy (B880 review 12). The engine stamps a history with the time
+    /// (<c>GetLastChangeTime</c>, <c>c_baseentity.cpp:5964-5991</c>) and plays on the server's clock (each <c>net_Tick</c>
+    /// sets the client tick, <c>CClockDriftMgr::SetServerTick</c>, engine.dll <c>0x180165fa0</c>), so two entries are their
+    /// times' difference apart whatever packets carried them. Review 9 placed each at its WRITE packet's offset and review 8
+    /// at its LATCH packet's; on a POV recording, whose offset moves a tick or two with most packets, either put
+    /// <c>(B − A) + (o_B − o_A)</c> between two entries where the engine has <c>B − A</c>, and two times one tick apart
+    /// written one tick of drift apart shared a stamp (Fable L9). The frame's own position on the server clock is the
+    /// track's (<see cref="ClientClock.LagAt"/>).
     /// </remarks>
     public void NoteTickEncodedTimes(int tick)
     {
-        SimulatedAtTick = TickFromOffset(
-            Integer($"{BaseEntityTable}.{SimulationTimeProperty}"), tick);
+        SimulationTimeWritten = _simulationTimeWritten;
+        AnimationTimeWritten = _animTimeWritten;
 
-        AnimatedAtTick = TickFromOffset(
-            Integer($"{AnimTimeTable}.{AnimTimeProperty}"), tick);
+        if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey), tick) is { } simulated)
+        {
+            SimulatedAtTick = simulated;
+        }
 
+        // Every update's server tick, written or not, as `gpGlobals->tickcount` is every packet's: the base a written time
+        // is decoded against, and what the B273 lag of a WRITTEN time is measured from.
         SimulationBaseTick = tick;
+
+        if (_animTimeWritten && TickFromOffset(Integer(AnimTimeKey), tick) is { } animated)
+        {
+            AnimatedAtTick = animated;
+        }
+
+        _simulationTimeWritten = _animTimeWritten = false;
     }
+
+    /// <summary>Whether the update just applied wrote <c>m_flSimulationTime</c>.</summary>
+    /// <remarks>What the B273 lag histogram counts: a lag is a WRITTEN time's distance from its packet. A kept time's
+    /// distance from a later packet grows without bound and only measured how long ago it was written (B880 review 9).</remarks>
+    public bool SimulationTimeWritten { get; private set; }
+
+    /// <summary>Whether the update just applied wrote <c>m_flAnimTime</c>.</summary>
+    public bool AnimationTimeWritten { get; private set; }
+
+    /// <summary>The flat key the simulation time arrives under.</summary>
+    private const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
+
+    /// <summary>The flat key the animation time arrives under.</summary>
+    private const string AnimTimeKey = $"{AnimTimeTable}.{AnimTimeProperty}";
+
+    /// <summary>Whether the update being applied wrote <see cref="SimulationTimeKey"/>, since the last decode.</summary>
+    private bool _simulationTimeWritten;
+
+    /// <summary>Whether the update being applied wrote <see cref="AnimTimeKey"/>, since the last decode.</summary>
+    private bool _animTimeWritten;
 
     /// <summary>Turns one eight-bit tick offset into the tick it names.</summary>
     /// <param name="offset">What the wire carried, or null when nothing did.</param>
@@ -1137,8 +1187,13 @@ public sealed partial class EntityState
         return stamped;
     }
 
-    /// <summary>The server tick <see cref="SimulatedAtTick"/> was decoded against.</summary>
+    /// <summary>The server tick of the newest data update, which a decoded time's distance is measured from.</summary>
     /// <remarks>
+    /// **Every update's, not only one that wrote a time** (B880 review 8). Since review 9 nothing places a kept time on
+    /// the playback clock against it — the stamps (the time plus the recording's one offset) are placed at the write — so it
+    /// serves the decode and the B273 lag of a time written by this update
+    /// (<see cref="SimulationTimeWritten"/>).
+    ///
     /// **Kept beside the answer rather than recomputed by whoever wants the difference** (B243).
     /// The lag between an entity's simulation and the packet carrying it is only meaningful against
     /// the tick that decoded it, and a caller re-deriving that tick from a demo command would get
@@ -1599,8 +1654,8 @@ public sealed partial class EntityState
     /// (<c>c_baseanimating.cpp:1831</c>) — and to reset cycle interpolation at <c>:4738</c>. The
     /// viewmodel carries both because it is a <c>C_BaseAnimating</c> that also has viewmodel rules.
     ///
-    /// Decoded and not yet acted on: this viewer does not blend between sequences, so there is no
-    /// transitioner for it to feed. Recorded here rather than left out so the gap is visible.
+    /// Carried to the viewmodel's pose (B880), where the transitioner keys a restart on it at the
+    /// viewmodel's bone setup, as it does for any <c>C_BaseAnimating</c>.
     /// </remarks>
     public int? ViewmodelNewSequenceParity() =>
         Integer($"{ViewModelTable}.m_nNewSequenceParity");
@@ -1689,6 +1744,45 @@ public sealed partial class EntityState
 
     public int? NoInterpolationParity() =>
         Integer($"{BaseEntityTable}.m_ubInterpolationFrame");
+
+    /// <summary>
+    /// `m_ubOldInterpolationFrame`: the parity this entity held before its newest data update (B880 review 4).
+    /// </summary>
+    /// <remarks>
+    /// **Copied where the engine copies it, once per data update**: `PreDataUpdate` runs
+    /// `m_ubOldInterpolationFrame = m_ubInterpolationFrame` (`c_baseentity.cpp:2198`) before the update's values land,
+    /// and nothing else writes it. `EntityStateTable.Apply` is this project's one path for every update, so the copy sits
+    /// there — every update the engine processes advances it, whatever a later loop skips. A `Leave` carries no data and
+    /// runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`), so it
+    /// copies nothing. Null on a new object — a new slot or serial, and a full packet's same-serial `Enter`, which the
+    /// engine recreates (B877, B880 review 7): the first sighting is not a toggle (B346's rule; the engine compares
+    /// against a zeroed old value, B875).
+    /// </remarks>
+    internal int? OldNoInterpolationParity { get; set; }
+
+    /// <summary>
+    /// `m_ubInterpolationFrame` as the client entity holds it: the newest value stated, or 0 on an object that never had
+    /// one (B880 reviews 5 to 7).
+    /// </summary>
+    /// <remarks>
+    /// **A re-entry keeps a value neither the baseline nor the wire states, as every property does** — *read* in the
+    /// installed engine.dll (x64, PE stamp `0x6AC41507`; review 6 read `0x6A0CF620` and found the same): `CL_CopyNewEntity`
+    /// (`FUN_180088f40`) keeps the slot's object when the serial matches, and `RecvTable_Decode` (`FUN_18018b740`) writes
+    /// only the indices its buffer names. `EntityStateTable.Apply` keeps every property on such a re-entry (B895, review 7),
+    /// so the parity needs no carry of its own; review 6's carry across `Forget` is gone. Zero where the object is new
+    /// (`C_BaseEntity::operator new` zeroes it, `c_baseentity.cpp:3835-3842`).
+    /// </remarks>
+    internal int HeldNoInterpolationParity => NoInterpolationParity() ?? 0;
+
+    /// <summary>`IsNoInterpolationFrame()`: the newest data update changed the parity (B880 review 4).</summary>
+    /// <remarks>
+    /// `m_ubOldInterpolationFrame != m_ubInterpolationFrame` (`c_baseentity.h:2164-2167`), so it holds from the toggling
+    /// update until the entity's next data update, however many frames lie between. The value means nothing and it wraps
+    /// (`baseentity.cpp:8473`), so only the comparison matters.
+    /// </remarks>
+    /// <returns>True from a toggling update until the next.</returns>
+    public bool IsNoInterpolationFrame() =>
+        OldNoInterpolationParity is { } old && old != HeldNoInterpolationParity;
 
     /// <summary>The five condition bitfields, read as <c>CTFPlayerShared::InCond</c> does.</summary>
     /// <remarks>
@@ -3149,6 +3243,8 @@ public sealed partial class EntityState
     internal void Set(string key, PropertyValue value)
     {
         _properties.Set(key, value, ++_sequence);
+        _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal);
+        _animTimeWritten |= string.Equals(key, AnimTimeKey, StringComparison.Ordinal);
 
         // Both lists' keys, and their length props, run through this component.
         if (key.Contains(".m_Attributes.", StringComparison.Ordinal))
@@ -3157,18 +3253,15 @@ public sealed partial class EntityState
         }
     }
 
-    /// <summary>Forgets every networked property, for an entity being decoded from a baseline.</summary>
+    /// <summary>Forgets every networked property, for an entity the engine would hold as a NEW object.</summary>
     /// <remarks>
-    /// **`CL_CopyNewEntity` decodes an entering entity FROM ITS BASELINE**, which is a starting
-    /// point rather than an overlay — the engine's own assert strings name three separate paths
-    /// (`CL_CopyNewEntity: GetClassBaseline(%d) failed.`, `CL_CopyExistingEntity: missing client
-    /// entity %d.`, `CL_PreserveExistingEntity`), and only the middle one is a delta against what
-    /// the client already holds.
-    ///
-    /// Without this an entity that leaves and re-enters the potentially visible set keeps every
-    /// value the baseline and the update both omit. Measured: a `CTFBonesaw` last stated
-    /// `m_iState 2` at tick 8060 was still ACTIVE six thousand ticks and eight PVS transitions
-    /// later, so its owner drew a medigun and a melee weapon in the same hand (B245).
+    /// **Not for every `Enter`** (B880 review 7, B895; B245 called it for all of them). `CL_CopyNewEntity` (installed
+    /// engine.dll x64, PE stamp `0x6AC41507`, `FUN_180088f40`) keeps a same-serial object and decodes its baseline and
+    /// wire into it, writing only what each names (`RecvTable_Decode`, `FUN_18018b740`), so a re-entry keeps what both
+    /// omit. `EntityStateTable.Apply` calls this for a new object and a full packet's restatement (the engine recreates
+    /// it, B877) — and for nothing else: review 7 also forgot on a buffer this reader "did not hold" (B896), a case the
+    /// timeline's route never meets (B880 review 8). B245's bonesaw is held by its baseline's `m_iState 1`, not by this.
+    /// A forgotten entity holds no decoded time either (<see cref="NoteTickEncodedTimes(int)"/>).
     ///
     /// **The sequence counter is deliberately NOT reset.** It orders writes so the most recent
     /// table wins for a value two exclusive tables both carry, and restarting it would make a
@@ -3178,6 +3271,7 @@ public sealed partial class EntityState
     {
         _properties.Clear();
         _econ[0] = _econ[1] = null;
+        SimulatedAtTick = AnimatedAtTick = null;
     }
 
     /// <summary>When a key was last written, as a monotonic counter.</summary>

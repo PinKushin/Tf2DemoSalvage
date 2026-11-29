@@ -235,22 +235,22 @@ public sealed class DemoCommandStreamTests
     private static long LargestCommand(byte[] body) =>
         DemoCommandReader.Read(body).Max(command => Size(command, StopBytes));
 
-    private static byte[] WholeDemo() => SyntheticDemo.From(
+    private static byte[] WholeDemo() => SyntheticDemo.AsRecorded(
         SyntheticDemo.DefaultProtocol,
         new DemoCommand(DemoCommandType.SyncTick, 0, ReadOnlyMemory<byte>.Empty),
         Packet(1),
         new DemoCommand(DemoCommandType.ConsoleCmd, 2, "say hi\0"u8.ToArray()),
         Packet(3));
 
-    private static byte[] TwoPackets() => SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
+    private static byte[] TwoPackets() => SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1), Packet(2));
 
-    private static byte[] ManyPackets(int count) => SyntheticDemo.From(
+    private static byte[] ManyPackets(int count) => SyntheticDemo.AsRecorded(
         SyntheticDemo.DefaultProtocol, [.. Enumerable.Range(1, count).Select(Packet)]);
 
     /// <summary>The second packet plus the stop, so cutting at <c>Length - this</c> leaves one whole packet.</summary>
     private static int LastPacketBytes(byte[] two)
     {
-        byte[] one = SyntheticDemo.From(SyntheticDemo.DefaultProtocol, Packet(1));
+        byte[] one = SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, Packet(1));
         return two.Length - (one.Length - StopBytes);
     }
 

@@ -26,7 +26,9 @@ public sealed class VisionFrameTests
     /// 70718, past its last packet (57549); noted at that tick, every later command was clamped to it, so no frame ever
     /// read past the signon and its local spectator was never applied (every event 0 under `tf_spectate_pyrovision`). The
     /// demo's first packet, made a signon stamped past the last packet: the last tick reads every command, the first
-    /// packet's tick reads the signon and itself, and the tick before it the signon alone.
+    /// packet's tick reads the signon, the fixture's opening empty full snapshot (`SyntheticDemo.From`, B880 review 13b)
+    /// and its first entity packet, all at tick 0, and the tick before it the signon alone. Rebuilt as recorded, so no
+    /// second opening snapshot is added.
     /// </summary>
     [Test]
     public void ReadsThrough_ASignonStampedPastTheLastPacket_IsReadBeforeTheFirstFrame()
@@ -36,26 +38,34 @@ public sealed class VisionFrameTests
         int first = System.Array.FindIndex(commands, command => command.Type == DemoCommandType.Packet);
         int firstPacket = commands.Skip(first + 1).First(command => command.Type == DemoCommandType.Packet).Tick;
         commands[first] = commands[first] with { Type = DemoCommandType.Signon, Tick = 1_000_000 };
-        LocalVisionHistory history = DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, commands)).LocalVision;
+        LocalVisionHistory history = DemoTimeline.Build(SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, commands)).LocalVision;
 
         (history.ReadsThrough(int.MaxValue - 1), history.ReadsThrough(firstPacket), history.ReadsThrough(firstPacket - 1))
-            .ShouldBe((history.Reads, 2, 1));
+            .ShouldBe((history.Reads, 3, 1));
     }
 
     /// <summary>
     /// **A signon is read before every packet, or just after the last for a late one** (B843; B873 review 13, items 8 and
     /// 11): z1800's signon carries 70718 against a last packet at 57549. Before any packet it reads at
-    /// <see cref="int.MinValue"/>; after packet 57549, at 57550; a packet keeps its own tick. Sonnet: the late branch
-    /// mutated to <see cref="int.MinValue"/> survived every test.
+    /// <see cref="int.MinValue"/>; after packet 57549, at 57550. Sonnet: the late branch mutated to
+    /// <see cref="int.MinValue"/> survived every test. The batch grid reads `EntityStateTable.ReadAt`, the clock's and the
+    /// convar history's one rule (B873 review 14, item 10); a packet's own tick is `EntityStateTableTests`'.
     /// </summary>
-    /// <param name="type">The command.</param>
-    /// <param name="lastPacketTick">The last packet read before it.</param>
+    /// <param name="lastPacketTick">The last packet read before it, or null for none.</param>
     /// <param name="expected">The tick it is read at.</param>
-    [TestCase(DemoCommandType.Signon, int.MinValue, int.MinValue)]
-    [TestCase(DemoCommandType.Signon, 57549, 57550)]
-    [TestCase(DemoCommandType.Packet, 57549, 70718)]
-    public void ReadStamp_ASignonAgainstTheLastPacket_IsReadAfterIt(DemoCommandType type, int lastPacketTick, int expected) =>
-        DemoTimeline.ReadStamp(new DemoCommand(type, 70718, default), lastPacketTick).ShouldBe(expected);
+    [TestCase(null, int.MinValue)]
+    [TestCase(57549, 57550)]
+    public void ReadAt_ASignonAgainstTheLastPacket_IsReadAfterIt(int? lastPacketTick, int expected)
+    {
+        EntityStateTable table = new(Tf2DemoSalvage.Core.Schema.EntityBaselines.None);
+
+        if (lastPacketTick is { } last)
+        {
+            table.NotePacket(last);
+        }
+
+        table.ReadAt(DemoCommandType.Signon, 70718).ShouldBe(expected);
+    }
 
     /// <summary>
     /// **An update keeps the value it was played with** (`c_tf_player.cpp:153-160`, `:8112-8131`): a console change runs
@@ -224,15 +234,16 @@ public sealed class VisionFrameTests
 
     /// <summary>
     /// **The engine's skip grid** (B873 review 10, item 3; `CDemoPlayer::ReadPacket` NULL at its 100th call, engine.dll
-    /// `0x1800741e0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. A signon at 0 and
-    /// packets at 1-150: the first loop ends at the 99th command, packet 98, and the second does not end before 150. Red
-    /// with the signon not counted (99), with 100 a loop (99), or with the builder not noting reads (negative infinity).
+    /// `0x1800741e0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. The fixture's
+    /// opening empty full snapshot at 0 (`SyntheticDemo.From`, B880 review 13b), a signon, and packets at 1-150: the first
+    /// loop ends at the 99th command, packet 97, and the second does not end before 150. Red with the signon not counted
+    /// (98), with 100 a loop (98), or with the builder not noting reads (negative infinity).
     /// </summary>
     /// <param name="tick">A tick the skip reads.</param>
     /// <param name="expected">The last tick of the loop before its loop.</param>
-    [TestCase(150d, 98d)]
-    [TestCase(99d, 98d)]
-    [TestCase(98d, double.NegativeInfinity)]
+    [TestCase(150d, 97d)]
+    [TestCase(98d, 97d)]
+    [TestCase(97d, double.NegativeInfinity)]
     public void SkipReadBefore_ASignonAnd150Packets_EndsTheFirstLoopAtThe99thCommand(double tick, double expected)
     {
         DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon };

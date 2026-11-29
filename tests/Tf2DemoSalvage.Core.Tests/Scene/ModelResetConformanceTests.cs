@@ -214,7 +214,13 @@ public sealed class ModelResetConformanceTests
         Demo([.. frames.Select(frame => (frame.Tick, frame.ModelIndex, frame.Pose, (float?)null, (int?)null))]);
 
     /// <summary>The same, each update also stating a cycle and a new-sequence parity when given.</summary>
+    /// <remarks>
+    /// **Each update states its animation time on its own tick**, as a server-animated prop does whenever it animates
+    /// (`StudioFrameAdvance` sets `m_flAnimTime`, `SendProxy_AnimTime` sends it). Without one the engine's
+    /// `animTimeChanged` (`c_baseentity.cpp:2570`) is a zeroed 0 against 0 and nothing animation-latched ever blends —
+    /// which this fixture leaned on the packet-tick fallback to hide until B880 review 9.
+    /// </remarks>
     private static byte[] Demo(params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         SyntheticAnimatingProp.Demo(
-            [string.Empty, TwoParameters, OtherTwoParameters, OneParameter, BrushModel, MissingModel], frames);
+            [string.Empty, TwoParameters, OtherTwoParameters, OneParameter, BrushModel, MissingModel], animationLag: 0, frames);
 }

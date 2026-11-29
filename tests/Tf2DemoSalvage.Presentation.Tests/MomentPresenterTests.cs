@@ -66,6 +66,98 @@ public sealed class MomentPresenterTests
         source.LastPlayersInterpolating.ShouldBe(false);
     }
 
+    /// <remarks>
+    /// **The viewer's pause and its resume reach the source before it samples** (B880 review 15, item 7): playing at 10,
+    /// paused at 11.5 (the whole tick 11 held), resumed at 13.25 and playing on at 14 — the resume stands. **Its end is
+    /// the tick after the held one, 12, not the first frame drawn, 13** (review 16, item 3b): the paused frame read through
+    /// 11, so an arrival at 12 is the first a later frame latches.
+    /// </remarks>
+    [Test]
+    public void Show_APauseAndAResume_HandTheSourceTheHeldFrameAndTheTickAfterIt()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(13.25, View());
+        presenter.Show(14, View());
+
+        source.ViewerPauses.ShouldBe([null, null, 12, 12]);
+    }
+
+    /// <remarks>
+    /// **A frame a server pause stops hands the server's own end** (B880 review 17, item 3, reverting review 16's 3a): paused
+    /// by the server from 11 to 13, the view arrives not playing on frame 12, so the first running frame hands 12 + 1 = 13,
+    /// the frame that read the unpause — what `ClientClock.LastPauseEndAtOrBefore` already answers. The transport's pause at
+    /// 15.5 hands 16 alike. Review 16's rule left the server's frame uncounted (B880 review 18, item 1: a clock with the
+    /// pause, or the test cannot tell the two rules apart).
+    /// </remarks>
+    [Test]
+    public void Show_AServerPause_HandsTheServersOwnEnd()
+    {
+        ClientClock clock = new();
+        clock.Pause(11, paused: true);
+        clock.Pause(13, paused: false);
+        StubSource source = new() { Clock = clock };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(12, View() with { Playing = false });
+        presenter.Show(14, View());
+        presenter.Show(15.5, View() with { Playing = false });
+        presenter.Show(16, View());
+
+        source.ViewerPauses.ShouldBe([null, null, 13, 13, 16]);
+    }
+
+    /// <remarks>
+    /// **A scrub while paused into a server pause leaves no stale resume** (B880 review 17, item 3; Gemini, Sonnet, GLM):
+    /// paused at 11.5 and resumed at 12, paused again and scrubbed back to 5 and 7, inside a server pause from 4 to 8, then
+    /// playing at 8, the frame that reads the unpause. Review 16's rule did not count the frames at 5 and 7, so 12 survived
+    /// and held every entity off the list there; every frame that does not run counts, so 8 hands 8.
+    /// </remarks>
+    [Test]
+    public void Show_AScrubWhilePausedIntoAServerPause_HandsTheResumeAfterIt()
+    {
+        ClientClock clock = new();
+        clock.Pause(4, paused: true);
+        clock.Pause(8, paused: false);
+        StubSource source = new() { Clock = clock };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(12, View());
+        presenter.Show(5, View() with { Playing = false });
+        presenter.Show(7, View() with { Playing = false });
+        presenter.Show(8, View());
+
+        source.ViewerPauses.ShouldBe([null, null, 12, 12, 12, 8]);
+    }
+
+    /// <remarks>
+    /// **A jump forgets the viewer's pause** (B880 review 16, item 3c): a pause held 11 and resumed at 12; a rewind to 5 then
+    /// rebuilds the state, and a resume at 12 would hold every entity off the list until a latch it has not reached.
+    /// </remarks>
+    [Test]
+    public void Show_ARewindAfterAPause_ClearsTheViewersPause()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.Show(12, View());
+        presenter.Show(5, View());
+
+        source.ViewerPauses.ShouldBe([null, null, 12, null]);
+    }
+
     /// <summary>
     /// **`FRAME_START` comes before the frame reads its packets** (B860): `CEngine::Frame` notifies the client, then the
     /// host frame's `CL_ReadPackets` reads. Playing forward, each frame starts having read the tick the last one showed, and
@@ -1008,6 +1100,14 @@ public sealed class MomentPresenterTests
             FrameStarts.Add(lastRead);
             FrameTicks.Add(frameTick);
         }
+
+        /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
+        public List<int?> ViewerPauses { get; } = [];
+
+        public void ViewerPause(int? resumedAt) => ViewerPauses.Add(resumedAt);
+
+        /// <summary>The recording's client clock, for a server pause (B880 review 16, item 3a).</summary>
+        public ClientClock Clock { get; init; } = ClientClock.None;
 
         /// <summary>Each bone-setup report's tick, and the props sampled before it in the same call order (B878).</summary>
         public List<(double Tick, int PropCallsBefore)> SetUpReports { get; } = [];

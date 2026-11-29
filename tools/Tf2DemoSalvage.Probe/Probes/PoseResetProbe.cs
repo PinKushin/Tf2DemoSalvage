@@ -7,6 +7,7 @@ using System.Linq;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
@@ -50,25 +51,24 @@ public sealed class PoseResetProbe : IProbe
 
         int every = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 33;
 
-        MapLocator locator = new(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder);
-
-        if (locator.FindGameFolder() is not { } folder)
+        if (ProbeInstall.Game(output) is not { Archives.IsEmpty: false } game)
         {
             output.WriteLine("The game could not be found.");
             return;
         }
 
-        GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
         byte[] file = File.ReadAllBytes(path);
+        ClientInterp interp = ProbeInstall.Interp();
 
         // The level's facts, the map's pakfile first, as the viewer's decode reads them (B873 part 2).
-        StudioModelFacts level = game.ModelFactsAt(
-            locator.Find(Core.Container.DemoHeader.Parse(file).MapName), NullLogger.Instance);
+        StudioModelFacts level = ProbeInstall.LevelFacts(file, game);
         Counting facts = new(level);
 
-        DemoTimeline with = DemoTimeline.Build(file, models: facts);
-        DemoTimeline again = DemoTimeline.Build(file, models: level);
-        DemoTimeline without = DemoTimeline.Build(file);
+        // Built here rather than through `ProbeInstall.Timeline`, because the facts are the variable — counted, the level's,
+        // none; the class scripts and the interp are the viewer's in all three, so only the facts differ (B874).
+        DemoTimeline with = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: facts);
+        DemoTimeline again = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: level);
+        DemoTimeline without = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,

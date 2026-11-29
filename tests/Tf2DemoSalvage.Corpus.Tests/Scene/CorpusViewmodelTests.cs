@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Probe;
 
 // Namespaced away from `Tf2DemoSalvage.Corpus.Tests.*`, where `Corpus` binds to the namespace.
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -147,25 +148,9 @@ public sealed class CorpusViewmodelTests
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
-            if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
-            {
-                continue;
-            }
-
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, state).Messages)
-            {
-                if (message is not PacketEntitiesMessage snapshot || snapshot.LengthBits <= 0)
-                {
-                    continue;
-                }
-
-                foreach (DecodedEntity entity in
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
-                {
-                    entities.Apply(entity);
-                }
-            }
+            // **The timeline's route, baselines and all** (B880 review 10): this walk read packets raw with no baseline, so
+            // every Enter decoded from the wire alone.
+            EntityWalk.Apply([command], state, decoder, entities);
 
             foreach (EntityState entity in entities.All)
             {

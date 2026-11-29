@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -182,15 +183,59 @@ internal static class SyntheticProp
     public static byte[] Demo(
         bool clientSideAnimation,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[]
-            frames) => Demo(clientSideAnimation, nextBot: false, frames);
+            frames) => Demo(clientSideAnimation, nextBot: false, unplacedFull: null, leaves: null, frames);
+
+    /// <summary>
+    /// A server-animated prop whose packets at <paramref name="unplacedFull"/> restate it — a same-serial `Enter` in a delta
+    /// packet — with model index 0 and its no-interp parity (B880 reviews 4, 7 and 8).
+    /// </summary>
+    /// <param name="unplacedFull">The ticks whose packet is such a restatement.</param>
+    /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
+    /// <returns>The demo's bytes.</returns>
+    /// <remarks>
+    /// **The engine keeps the object and the restatement names no model** (B880 review 8): `CL_CopyNewEntity` keeps a
+    /// same-serial object and decodes only what its buffers name (installed engine.dll, PE stamp `0x6AC41507`,
+    /// `FUN_180088f40`, `RecvTable_Decode` `FUN_18018b740`), so the prop keeps its origin, and model index 0 is no model
+    /// (`ModelPrecache.Path(0)` is null). `DemoTimeline.RecordProp` returns before recording a pose — an update the engine
+    /// still runs `PreDataUpdate` for (`c_baseentity.cpp:2198`). Review 7's version restated the model and relied on this
+    /// reader forgetting the origin from a baseline it did not hold (B896), a forget the engine never makes; until review 7
+    /// it was a FULL packet, whose `Enter` is a new object and compares no parity (B877, B346). The parameter keeps its
+    /// name.
+    /// </remarks>
+    public static byte[] Demo(IReadOnlySet<int> unplacedFull, params (int Tick, int NoInterp)[] frames) =>
+        Demo(unplacedFull, new HashSet<int>(), frames);
+
+    /// <summary>
+    /// The same, with the packets at <paramref name="leaves"/> carrying the prop's <c>Leave</c> — no data, so no
+    /// <c>PreDataUpdate</c> (B880 review 5). A leaving frame's no-interp parity is not sent.
+    /// </summary>
+    /// <param name="unplacedFull">The ticks whose packet restates the prop with only its model and parity.</param>
+    /// <param name="leaves">The ticks whose packet says the prop left the visible set.</param>
+    /// <param name="frames">Tick and no-interp parity per snapshot; sequence, parity and frame reset held at zero.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlySet<int> unplacedFull, IReadOnlySet<int> leaves, params (int Tick, int NoInterp)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        return Demo(
+            clientSideAnimation: false,
+            nextBot: false,
+            unplacedFull,
+            leaves,
+            [.. frames.Select(frame => (frame.Tick, 0, 0, 0, frame.NoInterp, 0))]);
+    }
 
     /// <summary>A one-frame demo of the prop as a NextBot: its class's base chain reaches <c>DT_NextBot</c> (B739).</summary>
     /// <returns>The demo's bytes.</returns>
-    public static byte[] NextBotDemo() => Demo(clientSideAnimation: false, nextBot: true, (1, 0, 0, 0, 0, 0));
+    public static byte[] NextBotDemo() =>
+        Demo(clientSideAnimation: false, nextBot: true, unplacedFull: null, leaves: null, (1, 0, 0, 0, 0, 0));
 
     private static byte[] Demo(
         bool clientSideAnimation,
         bool nextBot,
+        IReadOnlySet<int>? unplacedFull,
+        IReadOnlySet<int>? leaves,
         params (int Tick, int Sequence, int Parity, int FrameReset, int NoInterp, int GoalTube)[] frames)
     {
         ArgumentNullException.ThrowIfNull(frames);
@@ -261,25 +306,52 @@ internal static class SyntheticProp
                 Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
             ];
 
+            bool unplaced = unplacedFull?.Contains(tick) == true;
+            bool leaving = leaves?.Contains(tick) == true;
+
+            // A restatement is an `Enter` in a DELTA packet (B880 review 7): a full packet's `Enter` is a new object, whose
+            // parity is a first sighting (B877, B346), where these tests need the kept object's `PreDataUpdate`.
+            bool full = index == 0;
+            bool entering = full || unplaced;
+
+            if (unplaced)
+            {
+                // **The engine's shape of a pose-less restatement** (B880 review 10, item 9): a same-serial `Enter` in a
+                // delta packet that omits the model index and the pose, so the held object's non-zero index and place stand
+                // (`CL_CopyNewEntity` decodes into the kept object, B880 review 7). It stated `m_nModelIndex 0` until then,
+                // which no TF2 server networks for a tracked prop (`baseentity.cpp:404` is the constructor).
+                properties =
+                [
+                    Property(flat, "m_ubInterpolationFrame", PropertyValue.FromInt(noInterp)),
+                ];
+            }
+
+            if (leaving)
+            {
+                properties = [];
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            DecodedEntity prop = new(
-                PropEntityIndex,
-                PropClassId,
-                SerialNumber: 3,
-                index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
-                properties);
+            EntityUpdateType kind = entering ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+
+            if (leaving)
+            {
+                kind = EntityUpdateType.Leave;
+            }
+
+            DecodedEntity prop = new(PropEntityIndex, PropClassId, SerialNumber: leaving ? 0 : 3, kind, properties);
 
             byte[] body = decoder.EncodeEntities(
-                [prop], [], isDelta: index > 0, 0, out int bits);
+                [prop], [], isDelta: !full, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
-                    IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? frames[index - 1].Tick : null,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : frames[index - 1].Tick,
                     BaselineIndex: false,
                     UpdatedEntries: 1,
                     LengthBits: bits,
@@ -294,7 +366,7 @@ internal static class SyntheticProp
     /// The prop entering once, its model a precache index, with a <c>dem_stringtables</c> block between the schema and
     /// the snapshot — the order a point-of-view recording writes them (B452).
     /// </summary>
-    /// <param name="modelIndex">The prop's <c>m_nModelIndex</c>.</param>
+    /// <param name="modelIndex">The prop's <c>m_nModelIndex</c> on the wire, or <c>null</c> to leave it to a baseline.</param>
     /// <param name="block">The block's payload, or <c>null</c> to write none.</param>
     /// <returns>The demo's bytes.</returns>
     /// <remarks>
@@ -302,7 +374,7 @@ internal static class SyntheticProp
     /// any higher index is one only the block can name — the shape the 2011 viaduct POV had, whose block alone held
     /// <c>modelprecache</c> entry 552 (<c>stringtables-block</c> probe, 2026-10-29).
     /// </remarks>
-    public static byte[] DemoAfterABlock(int modelIndex, byte[]? block)
+    public static byte[] DemoAfterABlock(int? modelIndex, byte[]? block)
     {
         DemoSchema schema = Schema();
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -325,10 +397,14 @@ internal static class SyntheticProp
 
         List<DecodedProperty> properties =
         [
-            Property(flat, "m_nModelIndex", PropertyValue.FromInt(modelIndex)),
             Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(64f, 0f)),
             Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
         ];
+
+        if (modelIndex is { } stated)
+        {
+            properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(stated)));
+        }
 
         properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
@@ -353,6 +429,253 @@ internal static class SyntheticProp
                 Body: body)));
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>
+    /// The prop, still, over several packets that each carry their server tick, stating <c>m_flSimulationTime</c> only
+    /// where a frame gives it (B880 review 9).
+    /// </summary>
+    /// <param name="frames">Demo tick, the server's <c>net_Tick</c>, and the absolute simulation tick to encode — or null
+    /// for a packet whose update omits it.</param>
+    /// <returns>The demo's bytes.</returns>
+    /// <remarks>
+    /// The first is a full packet's <c>Enter</c> with the model and origin; the rest are deltas carrying the effects word
+    /// and, where given, the time — encoded as <c>SendProxy_SimulationTime</c> does against the frame's server tick
+    /// (<c>baseentity.cpp:132-146</c>). The demo clock and the server's are the caller's to make drift.
+    /// </remarks>
+    public static byte[] DemoWithSimulationTimes(params (int Tick, int ServerTick, int? Simulated)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        return DemoWithMotion([.. frames.Select(frame => (frame.Tick, frame.ServerTick, frame.Simulated, (float?)null, true))]);
+    }
+
+    /// <summary>
+    /// <see cref="DemoWithSimulationTimes"/> with the prop's X stated where a frame gives it, so it moves (B880 review 11).
+    /// </summary>
+    /// <param name="frames">Demo tick, the server's <c>net_Tick</c>, the absolute simulation tick (or null), X (or null to
+    /// leave the origin unsent; the first frame's null is 64), and whether the packet lists the prop at all — one that does
+    /// not is an empty delta, a <c>net_Tick</c> and nothing of the prop.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotion(params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> after a signon carrying a <c>net_Tick</c>, stamped as a real recording stamps its
+    /// signon: with the server's tick when recording began, not a playback tick (B880 review 11, item 9).
+    /// </summary>
+    /// <param name="signons">Each signon block's tick and its <c>net_Tick</c>.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithSignonClock(
+        (int Tick, int ServerTick)[] signons, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames)
+    {
+        ArgumentNullException.ThrowIfNull(signons);
+
+        return Motion(
+            [
+                .. signons.Select(signon =>
+                    SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, signon.Tick, new NetTickMessage(signon.ServerTick, 0, 0))
+                        with { Type = DemoCommandType.Signon }),
+            ],
+            frames);
+    }
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> with a <c>svc_SetPause</c> after the packets at given ticks (B880 review 13, item 1).
+    /// </summary>
+    /// <param name="pauses">Each pause message's demo tick (one of the frames') and its <c>m_bPaused</c>.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithMotionAndPauses(
+        (int Tick, bool Paused)[] pauses, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, pauses);
+
+    /// <summary>
+    /// <see cref="DemoWithMotionAndPauses"/> for a client-animated prop (<c>m_bClientSideAnimation</c> 1) whose
+    /// <c>m_bClientSideFrameReset</c> each frame states (B880 review 13d): a toggle restarts its animation.
+    /// </summary>
+    /// <param name="pauses">As <see cref="DemoWithMotionAndPauses"/>.</param>
+    /// <param name="frameResets">The frame reset each frame's tick states.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithFrameResetsAndPauses(
+        (int Tick, bool Paused)[] pauses,
+        IReadOnlyDictionary<int, int> frameResets,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, pauses, frameResets);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> whose first full <c>PacketEntities</c> is frame <paramref name="firstFull"/>: every
+    /// earlier packet is a delta, the first entering the prop (B880 review 14, item 7). Past the last frame, none is full.
+    /// </summary>
+    /// <param name="firstFull">The index of the frame carrying the first full snapshot.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoWithFullAt(
+        int firstFull, params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, firstFull: firstFull, asRecorded: true);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> for a prop the server animates until <paramref name="clientSideFrom"/>, when it sets
+    /// <c>m_bClientSideAnimation</c> (B880 review 16, item 7), optionally networking an <c>m_flAnimTime</c> before then.
+    /// </summary>
+    /// <param name="clientSideFrom">The frame tick from which the client animates it.</param>
+    /// <param name="animTime">The frame tick that networks an animation time, and that time as a server tick; null for none.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoTurningClientAnimated(
+        int clientSideFrom,
+        (int Tick, int AnimatedAt)? animTime,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        DemoTogglingClientAnimated(
+            tick => tick >= clientSideFrom, animTime is { } at ? new Dictionary<int, int> { [at.Tick] = at.AnimatedAt } : [], frames);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> for a prop whose <c>m_bClientSideAnimation</c> each frame states, networking
+    /// <c>m_flAnimTime</c> at given frames (B880 review 17, item 6: a client → server → client prop).
+    /// </summary>
+    /// <param name="clientSide">Whether the client animates it at a frame's tick.</param>
+    /// <param name="animTimes">The frame ticks that network an animation time, to that time as a server tick.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoTogglingClientAnimated(
+        Func<int, bool> clientSide,
+        IReadOnlyDictionary<int, int> animTimes,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, clientSide: clientSide, animTimes: animTimes);
+
+    private static byte[] Motion(
+        DemoCommand[]? signons,
+        (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames,
+        (int Tick, bool Paused)[]? pauses = null,
+        IReadOnlyDictionary<int, int>? frameResets = null,
+        int firstFull = 0,
+        bool asRecorded = false,
+        Func<int, bool>? clientSide = null,
+        IReadOnlyDictionary<int, int>? animTimes = null)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        DemoSchema schema = Schema();
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PropClassId);
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                0,
+                ServerInfo(),
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, ModelPath], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        commands.AddRange(signons ?? []);
+
+        for (int index = 0; index < frames.Length; index++)
+        {
+            (int tick, int serverTick, int? simulated, float? x, bool listed) = frames[index];
+            bool full = index == firstFull;
+
+            // The prop enters in the first packet whatever it is, and again in the full one, which recreates it.
+            bool enters = full || index == 0;
+
+            List<DecodedProperty> properties = [Property(flat, "m_fEffects", PropertyValue.FromInt(Effects))];
+
+            if (enters)
+            {
+                properties.Add(Property(flat, "m_nModelIndex", PropertyValue.FromInt(Model)));
+                properties.Add(Property(flat, "m_vecOrigin[2]", PropertyValue.FromFloat(0f)));
+            }
+
+            if (enters || x is not null)
+            {
+                properties.Add(Property(flat, "m_vecOrigin", PropertyValue.FromVectorXY(x ?? 64f, 0f)));
+            }
+
+            if (simulated is { } time)
+            {
+                int tickbase = EntityState.NetworkBase(serverTick, PropEntityIndex);
+                properties.Add(Property(
+                    flat, "m_flSimulationTime", PropertyValue.FromInt(time >= tickbase ? (time - tickbase) & 0xff : 0)));
+            }
+
+            if (frameResets is not null)
+            {
+                if (enters)
+                {
+                    properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+                }
+
+                properties.Add(Property(flat, "m_bClientSideFrameReset", PropertyValue.FromInt(frameResets[tick])));
+            }
+
+            if (clientSide is not null)
+            {
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(clientSide(tick) ? 1 : 0)));
+            }
+
+            // Encoded against the tick base as `SendProxy_AnimTime` does (baseentity.cpp:104-130): a time at or past the base.
+            if (animTimes is not null && animTimes.TryGetValue(tick, out int animatedAt))
+            {
+                int tickbase = EntityState.NetworkBase(serverTick, PropEntityIndex);
+                properties.Add(Property(
+                    flat,
+                    "m_flAnimTime",
+                    PropertyValue.FromInt(animatedAt >= tickbase ? (animatedAt - tickbase) & 0xff : 0)));
+            }
+
+            properties.Sort((left, right) => left.Index.CompareTo(right.Index));
+
+            EntityUpdateType update = enters ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+            byte[] body = decoder.EncodeEntities(
+                listed || enters ? [new DecodedEntity(PropEntityIndex, PropClassId, SerialNumber: 3, update, properties)] : [],
+                [],
+                isDelta: !full,
+                0,
+                out int bits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new NetTickMessage(serverTick, 0, 0),
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : DeltaFrom(frames, index),
+                    BaselineIndex: false,
+                    UpdatedEntries: listed || enters ? 1 : 0,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+
+            foreach ((int _, bool paused) in (pauses ?? []).Where(pause => pause.Tick == tick))
+            {
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new SetPauseMessage(paused)));
+            }
+        }
+
+        // As recorded, with no empty full snapshot ahead of the frames, when the test is about which packet is the first full.
+        return asRecorded
+            ? SyntheticDemo.AsRecorded(SyntheticDemo.DefaultProtocol, [.. commands])
+            : SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>The tick a delta frame names as its base: the frame before, or the tick before a delta first frame.</summary>
+    private static int DeltaFrom((int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames, int index) =>
+        index == 0 ? frames[0].Tick - 1 : frames[index - 1].Tick;
+
+    /// <summary>The prop class's <c>instancebaseline</c> entry data, stating one integer property.</summary>
+    /// <param name="name">The property's networked name.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>The entry's user data, encoded as the server writes a baseline.</returns>
+    public static byte[] Baseline(string name, int value)
+    {
+        DemoSchema schema = Schema();
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        return EntityDecoder.EncodeProperties([Property(decoder.FlattenedFor(PropClassId), name, PropertyValue.FromInt(value))]);
     }
 
     private static DecodedProperty Property(
@@ -439,6 +762,10 @@ internal static class SyntheticProp
                     SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
                 new SendProperty(
                     SendPropType.DataTable, "animtime", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
+                // `SendPropInt( SENDINFO(m_flSimulationTime), SIMULATION_TIME_WINDOW_BITS, SPROP_UNSIGNED|…)`
+                // (`baseentity.cpp:265`), eight bits of offset from the network base (B880 review 9).
+                new SendProperty(
+                    SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
             ]),
             // **The minigun's wind-up state** (B347), four bits unsigned as the engine sends it
             // (`tf_weapon_minigun.cpp:51`). On this fixture's one prop class because the question is

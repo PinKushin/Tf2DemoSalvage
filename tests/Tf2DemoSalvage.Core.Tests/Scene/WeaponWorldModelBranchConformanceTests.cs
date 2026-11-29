@@ -1011,7 +1011,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
         for (int at = 0; at <= commands; at++)
         {
             RecordingWeaponFacts resumed = facts.Copy();
-            _ = DemoTimeline.BuildThroughSnapshot(demo, at, commands, resumed);
+            _ = DemoTimeline.BuildThroughSnapshot(demo, at, commands, models: resumed);
 
             resumed.VisionSources[^1].ShouldBe([7003, 7002, 7001], $"resumed after {at}");
         }
@@ -2526,7 +2526,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
             for (int at = 0; at <= stop; at++)
             {
-                DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, at, stop, facts);
+                DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, at, stop, models: facts);
 
                 // And the whole output, the vision choices and the local flags per packet included (review 7, S4).
                 (Held(resumed), TimelineFingerprint.Of(resumed))

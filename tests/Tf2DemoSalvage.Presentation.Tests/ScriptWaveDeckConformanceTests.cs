@@ -866,10 +866,11 @@ public sealed class ScriptWaveDeckConformanceTests
     /// <remarks>
     /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) counts `Packet` and `Signon` commands while skipping and
     /// returns null at the 100th, so a read loop takes 99 and the frame renders; the batch that reaches the target is the
-    /// frame the skip lands on, which the viewer draws — and sounds — itself, so it is not one of the skip's. A signon at 999
-    /// and a packet a tick from 1000: from the file's start the signon is the first command, so loops end at 1097, 1196,
-    /// 1295; a forward skip from 1000 counts from there (B873 review 11, item 5), 1099, 1198, 1297. Red with the grid in
-    /// ticks (1098, 1197, 1296 both ways).
+    /// frame the skip lands on, which the viewer draws — and sounds — itself, so it is not one of the skip's. The fixture's
+    /// opening empty full snapshot (`SyntheticDemo.From`, B880 review 13b), a signon at 999 and a packet a tick from 1000:
+    /// from the file's start the snapshot and the signon are the first two commands, so loops end at 1096, 1195, 1294; a
+    /// forward skip from 1000 counts from there (B873 review 11, item 5), 1099, 1198, 1297. Red with the grid in ticks
+    /// (1098, 1197, 1296 both ways).
     /// </remarks>
     [Test]
     public void Frames_ASkipOf301Ticks_RendersEvery99CommandsBeforeTheTarget()
@@ -880,9 +881,9 @@ public sealed class ScriptWaveDeckConformanceTests
             [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1000, 301).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))]));
 
         timeline.ShouldSatisfyAllConditions(
-            () => DemoSkip.Frames(timeline.LocalVision, null, 1300).ShouldBe([1097, 1196, 1295]),
+            () => DemoSkip.Frames(timeline.LocalVision, null, 1300).ShouldBe([1096, 1195, 1294]),
             () => DemoSkip.Frames(timeline.LocalVision, 1000, 1300).ShouldBe([1099, 1198, 1297]),
-            () => DemoSkip.Frames(timeline.LocalVision, null, 1097).ShouldBeEmpty());
+            () => DemoSkip.Frames(timeline.LocalVision, null, 1096).ShouldBeEmpty());
     }
 
     /// <remarks>The schedule's own rule for a seek — backwards, the first call, or past its catch-up — shared, not copied.</remarks>

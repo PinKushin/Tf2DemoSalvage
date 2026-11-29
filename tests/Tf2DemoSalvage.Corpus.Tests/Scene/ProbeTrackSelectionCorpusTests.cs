@@ -84,7 +84,9 @@ public sealed class ProbeTrackSelectionCorpusTests
         string path = Corpus.Demo(DemoName);
         DemoTimeline timeline = TimelineCache.For(path);
 
-        (int entity, ScenePropTrack first) = FirstReusedSlot(timeline);
+        // A slot whose first occupant came after the first snapshot: since B880 review 13b item 4 that snapshot is read at
+        // frame 0, so a slot it fills is covered from tick 0 (and a negative tick asks the probe for "any occupant").
+        (int entity, ScenePropTrack first) = FirstReusedSlot(timeline, firstAfterZero: true);
 
         first.FirstTick.ShouldBeGreaterThan(
             0, "a slot occupied from tick zero has no moment before its first occupant to ask about");
@@ -116,7 +118,8 @@ public sealed class ProbeTrackSelectionCorpusTests
     /// Ordered by index so the answer is the same on every run: a test that picks whichever slot
     /// enumerates first would change subject when an unrelated decode change reorders the props.
     /// </remarks>
-    private static (int Entity, ScenePropTrack First) FirstReusedSlot(DemoTimeline timeline)
+    /// <param name="firstAfterZero">Only a slot whose first occupant starts after tick 0.</param>
+    private static (int Entity, ScenePropTrack First) FirstReusedSlot(DemoTimeline timeline, bool firstAfterZero = false)
     {
         foreach (int entity in timeline.Props
             .Select(track => track.EntityIndex)
@@ -125,7 +128,7 @@ public sealed class ProbeTrackSelectionCorpusTests
         {
             IReadOnlyList<ScenePropTrack> owned = timeline.TracksFor(entity);
 
-            if (owned.Count > 1 && owned[0].EndTick != int.MaxValue)
+            if (owned.Count > 1 && owned[0].EndTick != int.MaxValue && (!firstAfterZero || owned[0].FirstTick > 0))
             {
                 return (entity, owned[0]);
             }

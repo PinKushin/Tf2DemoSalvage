@@ -283,6 +283,123 @@ internal static class SyntheticPlayer
         return new DemoSchema(tables, baseline.ServerClasses);
     }
 
+    /// <summary>
+    /// Player 1 whose `m_ubInterpolationFrame` is sent on some snapshots only, beside player 2 sent on every one (B880 review 3).
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">One per packet; the first must update player 1 and carry its parity.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    /// <remarks>
+    /// **The bystander is what makes an omitted update expressible**: every packet still carries a player, so the timeline
+    /// records a frame where player 1 had no update — the frame the engine's `IsNoInterpolationFrame()` still holds on
+    /// (`c_baseentity.h:2164-2167`). `SendPropInt( SENDINFO( m_ubInterpolationFrame ), NOINTERP_PARITY_MAX_BITS,
+    /// SPROP_UNSIGNED )` (`baseentity.cpp:273`), two bits.
+    /// </remarks>
+    public static byte[] DemoOfInterpolationFrames(float intervalPerTick, params InterpolationSnapshot[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(table => table.Name == "DT_BaseEntity"
+                    ? table with { Properties = [.. table.Properties, UnsignedInt("m_ubInterpolationFrame", bits: 2)] }
+                    : table),
+            ],
+            baseline.ServerClasses);
+
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < snapshots.Length; index++)
+        {
+            (int tick, bool updated, int? noInterp, bool unplacedFull) = snapshots[index];
+            List<DecodedEntity> entities = [];
+
+            // A full packet restates every entity as an Enter, whose bag is rebuilt (`EntityStateTable.Apply`'s `Forget`).
+            bool full = index == 0 || unplacedFull;
+
+            if (updated || full)
+            {
+                Dictionary<string, PropertyValue> values = [];
+
+                if (!unplacedFull)
+                {
+                    values["m_vecOrigin"] = PropertyValue.FromVectorXY(64f + tick, 0f);
+                    values["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f);
+                }
+
+                if (noInterp is { } parity)
+                {
+                    values["m_ubInterpolationFrame"] = PropertyValue.FromInt(parity);
+                }
+
+                if (full)
+                {
+                    values["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+                    values["m_lifeState"] = PropertyValue.FromInt(0);
+                }
+
+                entities.Add(Entity(decoder, PlayerClassId, 1, values) with
+                {
+                    SerialNumber = 1,
+                    UpdateType = full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                });
+            }
+
+            Dictionary<string, PropertyValue> bystander = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(-64f - tick, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+            };
+
+            if (full)
+            {
+                bystander["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Blu);
+                bystander["m_lifeState"] = PropertyValue.FromInt(0);
+            }
+
+            entities.Add(Entity(decoder, PlayerClassId, 2, bystander) with
+            {
+                SerialNumber = 2,
+                UpdateType = full ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+            });
+
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: !full, 0, out int bits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: !full,
+                    DeltaFromTick: full ? null : snapshots[index - 1].Tick,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>One packet of <see cref="DemoOfInterpolationFrames"/> (B880 reviews 3 and 4).</summary>
+    /// <param name="Tick">The packet's tick.</param>
+    /// <param name="Updated">Whether it updates player 1, with a new position; false leaves player 1 out of the packet.</param>
+    /// <param name="NoInterp">Player 1's parity, or null where the update omits it as an unchanged field.</param>
+    /// <param name="UnplacedFull">
+    /// A full packet restating both players, player 1 with no origin: its rebuilt bag has none, so the timeline's player loop
+    /// skips it on that packet (`DemoTimeline`'s origin guard).
+    /// </param>
+    public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
+
     /// <summary>One player whose conditions change over several snapshots (B336).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="states">One entry per snapshot: the tick and the <c>m_nPlayerCond</c> word.</param>
@@ -466,12 +583,36 @@ internal static class SyntheticPlayer
         /// <summary>The events the player raises in this snapshot's packet, after its entities, in order.</summary>
         public IReadOnlyList<PlayerAnimEvent> Events { get; init; } = [];
 
+        /// <summary>A <c>svc_SetPause</c> in this snapshot's packet, after its entities, or null for none (B880 review 14).</summary>
+        public bool? SetPause { get; init; }
+
         /// <summary>
         /// `svc_ServerInfo`'s player slot, read from the FIRST snapshot only, since the signon is sent once: 0 makes this
         /// player (entity 1) the recorder, any other slot someone else.
         /// </summary>
         public byte RecorderSlot { get; init; }
     }
+
+    /// <summary>`TF_CLASS_SCOUT`, the class whose script is <c>scout.txt</c>.</summary>
+    public const int ScoutClass = 1;
+
+    /// <summary>
+    /// A red scout who jumps at tick 101 and rises one unit a tick, too slowly to air-walk, until tick 130: a jump whose
+    /// activity the class script decides (`DontDoNewJump`, B437) and the interpolation window delays.
+    /// </summary>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] ScoutJump() =>
+        DemoOfGestures(
+            0.015f,
+            SceneTeams.Red,
+            ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            [
+                new GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+                new GestureSnapshot(101, 1f, 0) { Events = [PlayerAnimEvent.Jump] },
+                .. Enumerable.Range(102, 29).Select(tick => new GestureSnapshot(tick, tick - 100f, 0)),
+            ]);
 
     /// <summary>
     /// A player whose height, flags and state change over several snapshots and who raises gesture events,
@@ -649,6 +790,11 @@ internal static class SyntheticPlayer
                     [.. snapshot.Events.Select(anEvent => AnimEvent(decoder, 1, anEvent))], reliable: false, lengthBits: 0);
 
                 messages.Add(new TempEntitiesMessage(Count: snapshot.Events.Count, BodyBits: effects.Length * 8, Body: effects));
+            }
+
+            if (snapshot.SetPause is { } paused)
+            {
+                messages.Add(new SetPauseMessage(paused));
             }
 
             // After the signon's server info, as the reader reads it: the temp entities' length field is a VarInt at this
@@ -2847,7 +2993,8 @@ internal static class SyntheticPlayer
         DemoSchema schema,
         float intervalPerTick,
         List<(int Tick, IReadOnlyDictionary<string, PropertyValue> Values)> snapshots,
-        bool teamOnEnter = true)
+        bool teamOnEnter = true,
+        IReadOnlyList<INetMessage[]>? preludes = null)
     {
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -2889,18 +3036,54 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
-                new PacketEntitiesMessage(
-                    MaxEntries: 64,
-                    IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
-                    BaselineIndex: false,
-                    UpdatedEntries: 1,
-                    LengthBits: bits,
-                    UpdateBaseline: false,
-                    Body: body)));
+                [
+                    .. preludes?[index] ?? [],
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64,
+                        IsDelta: index > 0,
+                        DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
+                        BaselineIndex: false,
+                        UpdatedEntries: 1,
+                        LengthBits: bits,
+                        UpdateBaseline: false,
+                        Body: body),
+                ]));
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>
+    /// One player moving along X, each packet carrying its server's <c>net_Tick</c> and, where given, a
+    /// <c>svc_SetPause</c> (B880 review 12c, item 2): a server pause written as SourceTV writes one.
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Demo tick, the server's tick, the player's X, and the pause message's <c>m_bPaused</c>, or
+    /// null for none.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    public static byte[] DemoOfAServerPause(
+        float intervalPerTick, params (int Tick, int ServerTick, float X, bool? Paused)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        return DemoOfSnapshots(
+            Schema(),
+            intervalPerTick,
+            [
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
+                        ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                    })),
+            ],
+            preludes:
+            [
+                .. snapshots.Select(snapshot => snapshot.Paused is { } paused
+                    ? new INetMessage[] { new NetTickMessage(snapshot.ServerTick, 0, 0), new SetPauseMessage(paused) }
+                    : [new NetTickMessage(snapshot.ServerTick, 0, 0)]),
+            ]);
     }
 
     /// <summary>Several players moving across several snapshots, each with a life state.</summary>
@@ -3516,6 +3699,9 @@ internal static class SyntheticPlayer
     /// The other way a viewmodel leaves the screen, and a separate chance to get it wrong.
     /// </param>
     /// <param name="ownerFlips">Send the player's <c>m_bFlipViewModels</c> as 1 (B515).</param>
+    /// <param name="parityOmittedLater">
+    /// Restate the player and main hand whole at <see cref="HiddenTick"/>, the main hand without `m_nNewSequenceParity`.
+    /// </param>
     public static byte[] DemoWithViewmodel(
         int? owner,
         int? offHandModelIndex = null,
@@ -3524,7 +3710,8 @@ internal static class SyntheticPlayer
         bool offHandHidden = false,
         bool offHandHiddenLater = false,
         bool offHandStowedLater = false,
-        bool ownerFlips = false)
+        bool ownerFlips = false,
+        bool parityOmittedLater = false)
     {
         DemoSchema schema = SchemaWithViewmodel();
         EntityDecoder decoder = new(
@@ -3584,6 +3771,35 @@ internal static class SyntheticPlayer
             int stowed = offHandStowedLater ? 0 : present;
 
             later.Add(SecondTick(decoder, owner, offHandOwner, stowed, hidden: offHandHiddenLater));
+        }
+
+        // **The main hand restated whole without its parity** (B880 review 3, Fable): a full packet re-enters the entity
+        // with a rebuilt property bag (B877), so the timeline's carry of the earlier record's parity is all that keeps it.
+        if (parityOmittedLater)
+        {
+            Dictionary<string, PropertyValue> restated = Viewmodel(modelIndex: 4, slot: 0, owner);
+            restated.Remove("m_nNewSequenceParity");
+
+            List<DecodedEntity> again =
+            [
+                Entity(decoder, PlayerClassId, 1, playerProperties),
+                Entity(decoder, ViewmodelClassId, ViewmodelEntityIndex, restated),
+            ];
+
+            byte[] againBody = decoder.EncodeEntities([.. again], [], isDelta: false, 0, out int againBits);
+
+            later.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                HiddenTick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: false,
+                    DeltaFromTick: null,
+                    BaselineIndex: false,
+                    UpdatedEntries: again.Count,
+                    LengthBits: againBits,
+                    UpdateBaseline: false,
+                    Body: againBody)));
         }
 
         List<DemoCommand> commands =
@@ -3689,6 +3905,9 @@ internal static class SyntheticPlayer
             ["m_flPlaybackRate"] = PropertyValue.FromFloat(1f),
             ["m_nViewModelIndex"] = PropertyValue.FromInt(slot),
 
+            // A value no default reads as (B880 review 2): the counter `SendViewModelMatchingSequence` bumps.
+            ["m_nNewSequenceParity"] = PropertyValue.FromInt(5),
+
             // Always sent, hidden or not, because the engine sends the whole field and a fixture
             // that omitted it when clear would not distinguish "no flags" from "never said".
             ["m_fEffects"] = PropertyValue.FromInt(hidden ? 0x020 : 0),
@@ -3729,6 +3948,9 @@ internal static class SyntheticPlayer
                     // slot 1 arrive as -1 and the fixture would agree with a reader that never
                     // matched it.
                     UnsignedInt("m_nViewModelIndex", bits: 1),
+
+                    // `EF_PARITY_BITS`, three, as `baseviewmodel_shared.cpp` sends it.
+                    UnsignedInt("m_nNewSequenceParity", bits: 3),
 
                     // **Ten bits unsigned, and the reason this table needed correcting.** NOBASE
                     // means a viewmodel inherits no DT_BaseEntity, and this project read that as

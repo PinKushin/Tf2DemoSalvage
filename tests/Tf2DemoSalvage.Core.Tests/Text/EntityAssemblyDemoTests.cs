@@ -184,7 +184,7 @@ public sealed class EntityAssemblyDemoTests
         DecodedTempEntity effect = new(ClassId: 0, DelaySeconds: 0f, Properties: []);
         byte[] body = decoder.EncodeTempEntities([effect, effect], reliable: false, lengthBits: 0);
 
-        return SyntheticDemo.From(
+        return SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(

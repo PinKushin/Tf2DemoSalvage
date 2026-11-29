@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Probe;
 
 // Namespaced away from `Tf2DemoSalvage.Corpus.Tests.*`, where `Corpus` binds to the namespace
 // rather than to the helper class — the same reason `CorpusPlayerOriginTests` beside it does.
@@ -370,30 +371,25 @@ public sealed class MedigunPlacementProbe
             table.SetClassName(serverClass.Id, serverClass.ClassName);
         }
 
-        foreach (DemoCommand command in commands
-            .Where(c => c.Type is DemoCommandType.Signon or DemoCommandType.Packet))
+        // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in
-                NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Apply(create.Entries, decoder);
+                    case NetTickMessage or SetPauseMessage:
+                        table.NoteClock(message, command.Type, command.Tick);
                         continue;
 
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
-                        continue;
-
+                    // The timeline's snapshot route (B880 review 10): server and demo ticks, a full packet's releases.
                     case PacketEntitiesMessage { LengthBits: > 0 } snapshot:
-                        foreach (DecodedEntity entity in
-                            decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
-                        {
-                            table.Apply(entity);
-                        }
-
+                        EntityWalk.ApplySnapshot(snapshot, decoder, table);
                         continue;
 
                     default:

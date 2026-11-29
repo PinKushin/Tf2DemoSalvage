@@ -69,13 +69,12 @@ public sealed class HudModelLoadsProbe : IProbe
         // One frame a tick by default: the production cadence at the tick rate (B873 review 12, item 12), where every frame's
         // events hear the frame before's flags. A stride skips the renders the events between would have heard.
         int stride = arguments.Count >= 2 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : 1;
-        string? folder = new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindGameFolder();
-        GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
+        GameContent game = ProbeInstall.Game(output);
         game.ChosenHud = null;
         GameArchives archives = game.HudArchives;
         // Built with the install's facts, as the viewer builds it (B873 review 11, item 10): without them the timeline computes
         // no vision flags at all, and every event resolved 0 — the control below caught it.
-        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(arguments[0]), models: game.ModelFacts);
+        DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(arguments[0]), game);
 
         // The level's two lists as a load runs them (review 21 item 6, one method): a FRESH timeline each run, so `Needed`
         // walks the carried items as a load's does and `ToPack` takes the held walk; one discarded warm-up, then the median
@@ -89,7 +88,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
         for (int run = 0; run < 4; run++)
         {
-            DemoTimeline fresh = DemoTimeline.Build(demoBytes, models: game.ModelFacts);
+            DemoTimeline fresh = ProbeInstall.Timeline(demoBytes, game);
             clock.Restart();
             DemoModels.Needed(fresh, game);
             double neededRun = clock.Elapsed.TotalMilliseconds;
