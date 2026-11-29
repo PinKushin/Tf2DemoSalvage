@@ -283,8 +283,8 @@ public sealed class ParticleFrameClockConformanceTests
     /// <remarks>
     /// **A burst fired inside a pause asks the recording from its own tick on** (B880 review 17, item 7): paused 102 to
     /// 106, a burst fired at 104 fired at client tick 102, which maps back to demo 102 — before it existed. Drawn at
-    /// half-tick moments, its first step after the pause (to client age 0.5) asks the dormancy at its whole age, 0: at 104
-    /// and later, never earlier.
+    /// half-tick moments, its first step after the pause (to client age 0.5) is drawn at 106.5 and asks 106; none of its
+    /// steps asks before that (review 19, item 2: the creation's own ask, at 104, is left out of the count).
     /// </remarks>
     [Test]
     public void Bursts_FiredInsideAServerPause_AskTheirOwnersDormancyFromTheirTickOn()
@@ -293,13 +293,37 @@ public sealed class ParticleFrameClockConformanceTests
         List<int> asked = [];
         ParticleBurst burst = Emitting(key: 1, tick: 104) with { DormantAt = at => { asked.Add(at); return false; } };
 
-        for (int tick = 104; tick <= 110; tick++)
+        effects.Bursts([burst], Interval, null, 104, 104.5d);
+        asked.Clear();
+
+        for (int tick = 105; tick <= 110; tick++)
         {
             effects.Bursts([burst], Interval, null, tick, tick + 0.5d);
         }
 
         asked.ShouldNotBeEmpty("the control: the dormancy was asked");
-        asked.Min().ShouldBe(104);
+        asked.Min().ShouldBe(106);
+    }
+
+    /// <remarks>
+    /// **A long frame across an unpause asks the frame it draws** (B880 review 19, item 1; Sonnet): fired at 100, paused
+    /// 102 to 106, drawn at 101.5 and then, in one long frame, at 106.0 — whose run time is 102, held through the unpause
+    /// frame. Its step ends at age 2.0, which maps back to the pause's first frame, 102; the frame drawn is 106.
+    /// </remarks>
+    [Test]
+    public void Bursts_ALongFrameEndingOnTheUnpause_AskTheFrameItDraws()
+    {
+        ParticleEffects effects = new() { Clock = PausedFrom102To106() };
+        List<int> asked = [];
+        ParticleBurst burst = Emitting(key: 1, tick: 100) with { DormantAt = at => { asked.Add(at); return false; } };
+
+        effects.Bursts([burst], Interval, null, 100, 100.5d);
+        effects.Bursts([burst], Interval, null, 101, 101.5d);
+        asked.Clear();
+        effects.Bursts([burst], Interval, null, 106, 106d);
+
+        asked.ShouldNotBeEmpty("the control: the long frame stepped");
+        asked[^1].ShouldBe(106);
     }
 
     /// <remarks>

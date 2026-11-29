@@ -48695,7 +48695,13 @@ the lead inline on `fix/b880-r15`):
 the item-3 presenter tests given real server pauses; the dlights tell the floor and a seek on the demo tick (a server
 pause holds the run clock, so a paused scrub inside one passed for the floor); tests for the `AnimationTimeWritten`
 gate and the trail rule's scrub half; a burst's dormancy asked at the frame drawing its step (mapped, then floored), and
-none asked of a whole tick the step does not reach. Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
+none asked of a whole tick the step does not reach — **which changed no output** (the old ask was never used; review 19,
+Sonnet).
+
+**Review 19** (all four seats "ready"; small items fixed inline): a played frame's last step asks the frame it draws (a
+long frame across an unpause asked 102 for 106; Sonnet, narrowed by Fable — a frame at exactly the unpause takes no step);
+`DemoOf`'s fire-tick clamp cut as dead once the age is mapped before it is floored (Fable), its test reworked to the
+played asks; a short forward paused scrub that decays without clearing (Sonnet). *Not verified by looking.* Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
 with the float interval), Gemini's `CycleSecondsFrom` memory line (the `EntityModelSet` delegate keeps the name).
 Recorded, not changed: a server pause's first frame decays dlights by the frame before's δ, which `CL_DecayLights` would
 not — within review 15 item 9's one-frame bound. *Not verified by looking.*

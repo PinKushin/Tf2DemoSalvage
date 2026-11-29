@@ -1781,12 +1781,14 @@ public sealed class MomentSceneTests
     /// the light the fireball left is neither decayed, killed nor cleared, and the frame playing on from 1.41 still draws
     /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn. **And a
     /// scrub while paused is a seek too** (B880 review 17, item 2): back to 0, a whole tick and more, clears it; forward to
-    /// 30 decays it past its life (review 18, item 2).
+    /// 30 decays it past its life (review 18, item 2); forward to 2 decays it, still alive — a decay, not a clear (review
+    /// 19, item 3).
     /// </remarks>
     [TestCase(false, 1d, 1)]
     [TestCase(true, 1d, 0)]
     [TestCase(false, 0d, 0)]
     [TestCase(false, 30d, 0)]
+    [TestCase(false, 2d, 1)]
     public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, double held, int lights)
     {
         MomentScene scene = Posable();
@@ -1816,7 +1818,7 @@ public sealed class MomentSceneTests
     /// **A scrub inside a server pause is told on the demo tick** (B880 review 18, item 2): paused by the server from 2 to
     /// 40, the run clock holds at 2, so a paused scrub from 9.5 back to 5 moves it not at all. On the demo tick it is a seek
     /// of four and a half ticks, which clears the light the fireball left. The control: back to 9, less than a tick, is the
-    /// pause's floor, and the frame playing on from 9.91 still draws the light.
+    /// pause's floor, and the next frame, at 9.91 and still inside the server pause, still draws the light.
     /// </remarks>
     [TestCase(5d, 0)]
     [TestCase(9d, 1)]

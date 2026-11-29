@@ -669,6 +669,7 @@ public sealed class ParticleEffects
             slot.Running = running;
             slot.Rebuild = rebuild;
             slot.Wanted = wanted;
+            slot.Drawn = (int)Math.Floor(now);
             slot.NoDraw = noDraw;
 
             // **Counted by the loop, not assigned from `wanted`** (B243): the count says what was stepped.
@@ -904,9 +905,10 @@ public sealed class ParticleEffects
         while (reachedTo < slot.Wanted && (!slot.Rebuild || slot.Ends.Count < chunk))
         {
             double next = NextEnd(slot, burst, reachedTo);
-            // The frame drawn at the step's end, mapped then floored (B880 review 18, item 5): flooring the age first asked a
-            // step across a pause the frame that read it — 102 for a frame drawn at 106.5.
-            bool dormant = burst.DormantAt?.Invoke(DemoOf(slot, next)) == true;
+            // The frame drawn at the step's end (B880 review 18, item 5): the frame's own tick for the step ending at its moment
+            // — a held client time maps to the pause's first frame, so a long frame across an unpause read 102 for a frame
+            // drawn at 106 (review 19, item 1) — and a replayed tick's age mapped, then floored, before it.
+            bool dormant = burst.DormantAt?.Invoke(next >= slot.Wanted ? slot.Drawn : DemoOf(slot, next)) == true;
 
             // A replayed tick before the moment is stepped on that tick's points; the last step on the frame's (B527).
             bool past = slot.Rebuild && next < slot.Wanted && burst.History is not null;
@@ -1181,6 +1183,9 @@ public sealed class ParticleEffects
         /// <summary>Whether its steps reached the frame's moment, or its effect finished; until then the flush asks more.</summary>
         public bool Done;
         public double Wanted;
+
+        /// <summary>The demo tick of the frame this offer is stepped for: what the step ending at its moment reads.</summary>
+        public int Drawn;
         public double NoDraw;
         public double StopAt;
 
@@ -1333,11 +1338,10 @@ public sealed class ParticleEffects
 
     /// <summary>The demo tick of the frame drawing a burst's age, for asking the recording: mapped, then floored.</summary>
     /// <remarks>
-    /// Never before its fire tick (B880 review 17, item 7): a burst fired inside a pause fired at the paused client tick,
-    /// which maps back to the frame that read the pause — a world before the burst existed.
+    /// Mapped first, a positive age is never before the fire tick (review 19 cut review 17 item 7's clamp: dead once the age
+    /// stopped being floored before mapping).
     /// </remarks>
-    private static int DemoOf(BurstSlot slot, double since) =>
-        Math.Max(slot.Running.Tick, (int)slot.Clock.DemoTickAt(slot.Fired + since));
+    private static int DemoOf(BurstSlot slot, double since) => (int)slot.Clock.DemoTickAt(slot.Fired + since);
 
     /// <summary>Sets a burst's <see cref="ParticleBurst.Points"/>.</summary>
     private static void SetPoints(ParticleEffect effect, IReadOnlyList<(int Point, ParticleControlPoint At)>? points)
