@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -67,7 +68,52 @@ internal static class SyntheticAnimatingProp
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
-        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag, kinds, fullPackets, weapon: null, frames);
+
+    /// <summary>
+    /// The same entity as a TF weapon of an item (B873): its class reaches `DT_TFWeaponBase` and every update states
+    /// `m_iItemDefinitionIndex`, so the client sets its own model over the wire's.
+    /// </summary>
+    /// <param name="models">The model precache table; a frame's model index 0 is a weapon whose wire names no model.</param>
+    /// <param name="item">The item definition index every update states.</param>
+    /// <param name="frames">The updates; the first creates the entity.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] WeaponDemo(
+        IReadOnlyList<string> models, int item, params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Weapon(models, new TfWeaponSpec { Item = item }, frames);
+
+    /// <summary>The same weapon, owned by a player of the class given, created in the first packet.</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="item">The item definition index every update states.</param>
+    /// <param name="ownerClass">The owner's `m_iClass`.</param>
+    /// <param name="frames">The updates; the first creates both entities.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] OwnedWeaponDemo(
+        IReadOnlyList<string> models,
+        int item,
+        int ownerClass,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Weapon(models, new TfWeaponSpec { Item = item, OwnerClass = ownerClass }, frames);
+
+    /// <summary>A TF weapon as <paramref name="weapon"/> describes it (B873).</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="weapon">The weapon's class, item, owner, viewmodel and the recording's point of view.</param>
+    /// <param name="frames">The updates; the first creates the weapon (and its owner, when it has one).</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Weapon(
+        IReadOnlyList<string> models,
+        TfWeaponSpec weapon,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: null, weapon.Kinds, weapon.FullPackets, weapon, frames);
+
+    private static byte[] Build(
+        IReadOnlyList<string> models,
+        int? animationLag,
+        IReadOnlyList<EntityUpdateType>? kinds,
+        IReadOnlySet<int>? fullPackets,
+        TfWeaponSpec? weapon,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
     {
         if (kinds is not null && kinds.Count != frames.Length)
         {
@@ -78,12 +124,42 @@ internal static class SyntheticAnimatingProp
 
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
 
+        int classId = ClassId;
+
+        if (weapon is not null)
+        {
+            classId = WeaponClassIdOf(weapon.ClassName);
+        }
+
+        // A recording made from a player slot is a POV demo whose local player is that slot: its `svc_ServerInfo` says so.
+        ServerInfoMessage? serverInfo = weapon?.RecorderSlot is { } recorder ? ServerInfo(recorder, schema, weapon.SourceTv) : null;
+
+        List<INetMessage> signon = [SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 32)];
+
+        if (serverInfo is not null)
+        {
+            signon.Insert(0, serverInfo);
+        }
+
+        // The weapon class's instance baseline, which every `Enter` decodes from before its delta (B245). **Every other class
+        // gets an empty one**, as a real table holds one per class: once the table exists, an `Enter` of a class without one
+        // is the engine's fatal `GetClassBaseline` and is refused (B880 review 9, `EntityDecoder.LacksBuffer`).
+        if (weapon?.Baseline is { } baseline)
+        {
+            IReadOnlyList<FlatProperty> baselineFlat = decoder.FlattenedFor(classId);
+            List<DecodedProperty> baselineProperties = [.. baseline.Select(pair => Property(baselineFlat, pair.Key, PropertyValue.FromInt(pair.Value)))];
+
+            baselineProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+            signon.Add(SyntheticDemo.StringTable(
+                "instancebaseline",
+                [.. Enumerable.Range(0, schema.ServerClasses.Count).Select(id => (
+                    id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    (IReadOnlyList<byte>)EntityDecoder.EncodeProperties(id == classId ? baselineProperties : [])))]));
+        }
+
         List<DemoCommand> commands =
         [
-            SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol,
-                0,
-                SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 8)),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [.. signon]),
             SyntheticDemo.DataTables(schema),
         ];
 
@@ -91,7 +167,7 @@ internal static class SyntheticAnimatingProp
         {
             (int tick, int modelIndex, float[] pose, float? cycle, int? parity) = frames[index];
 
-            IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+            IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(classId);
 
             List<DecodedProperty> properties =
             [
@@ -114,7 +190,21 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
             }
 
-            if (cycle is { } stated)
+            // **A TF weapon is client-side animated** (B873 review 16, Sonnet): the SERVER's `CBaseCombatWeapon` constructor
+            // calls `UseClientSideAnimation()` under TF_DLL (`basecombatweapon_shared.cpp:99-100`), and
+            // `SendProxy_ClientSideAnimation` then drops `serveranimdata` (`baseanimating.cpp:260`) — so the wire carries
+            // `m_bClientSideAnimation` 1 and no `m_flCycle` (*measured*, `entity-census`, etf2l-12030 STV: `CTFScatterGun`,
+            // `CTFRocketLauncher`, `CTFMinigun`). A cycle a test hands a weapon frame is refused rather than dropped.
+            if (weapon is not null)
+            {
+                if (cycle is not null)
+                {
+                    throw new ArgumentException("a TF weapon sends no m_flCycle: pass null", nameof(frames));
+                }
+
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(1)));
+            }
+            else if (cycle is { } stated)
             {
                 properties.Add(Property(flat, "m_flCycle", PropertyValue.FromFloat(stated)));
             }
@@ -124,45 +214,425 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
             }
 
+            if (weapon is not null && classId != ClassId)
+            {
+                AddWeapon(flat, properties, weapon, index);
+            }
+
+            if (weapon?.Overrides?.Invoke(index) is { } overrides)
+            {
+                for (int mode = 0; mode < overrides.Count; mode++)
+                {
+                    properties.Add(Property(flat, $"{mode:000}", PropertyValue.FromInt(overrides[mode]), "m_nModelIndexOverrides"));
+                }
+            }
+
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));
 
-            EntityUpdateType kind = kinds?[index] ?? (index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta);
+            EntityUpdateType kind = kinds?[index] ?? (index == (weapon?.WeaponFromFrame ?? 0) ? EntityUpdateType.Enter : EntityUpdateType.Delta);
 
             DecodedEntity prop = new(
                 EntityIndex,
-                ClassId,
+                classId,
                 SerialNumber: kind == EntityUpdateType.Enter ? 3 : 0,
                 kind,
                 kind == EntityUpdateType.Leave ? [] : properties);
 
             bool isDelta = index > 0 && fullPackets?.Contains(index) != true;
 
-            byte[] body = decoder.EncodeEntities([prop], [], isDelta, 0, out int bits);
+            // In ascending slot order: the game rules, the watcher, the owner, the disguise weapon, the weapon. Each exists
+            // from the first packet on; a full packet restates all of them, as the engine's does.
+            List<DecodedEntity> updated = [];
+            EntityUpdateType restated = isDelta ? EntityUpdateType.Delta : EntityUpdateType.Enter;
+
+            if (weapon?.GameRules == true && (index == 0 || !isDelta))
+            {
+                updated.Add(new DecodedEntity(
+                    GameRulesIndex,
+                    GameRulesClassId,
+                    1,
+                    EntityUpdateType.Enter,
+                    [
+                        Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(weapon.MapHolidayType?.Invoke(index) ?? 0)),
+                        Property(
+                            decoder.FlattenedFor(GameRulesClassId), "m_bPlayingMannVsMachine", PropertyValue.FromInt(weapon.MannVsMachine ? 1 : 0)),
+                    ]));
+            }
+            else if (weapon?.GameRules == true && weapon.MapHolidayType?.Invoke(index) is { } holidayType)
+            {
+                updated.Add(new DecodedEntity(
+                    GameRulesIndex,
+                    GameRulesClassId,
+                    0,
+                    EntityUpdateType.Delta,
+                    [Property(decoder.FlattenedFor(GameRulesClassId), "m_nMapHolidayType", PropertyValue.FromInt(holidayType))]));
+            }
+
+            if (weapon is not null && Watching(decoder, weapon, index, isDelta) is { } watcher)
+            {
+                updated.Add(watcher);
+            }
+
+            if (weapon?.OwnerClass is { } playerClass)
+            {
+                if (index == 0 || !isDelta || index == weapon.OwnerRemadeAt)
+                {
+                    updated.Add(Owner(decoder, playerClass, weapon, index) with
+                    {
+                        SerialNumber = index == weapon.OwnerRemadeAt ? OwnerSerial + 1 : OwnerSerial,
+                    });
+                }
+                else if (OwnerUpdate(decoder, weapon, index) is { } ownerUpdate)
+                {
+                    updated.Add(ownerUpdate);
+                }
+            }
+
+            if (weapon?.DisguiseWeapon is { } disguise && (index == 0 || !isDelta))
+            {
+                int disguiseIndex = weapon.DisguiseWeaponAt ?? DisguiseWeaponIndex;
+                IReadOnlyList<FlatProperty> disguiseFlat = decoder.FlattenedFor(WeaponClassIdOf(disguise.ClassName));
+                List<DecodedProperty> disguiseProperties =
+                [
+                    Property(disguiseFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(disguise.Item)),
+                    Property(disguiseFlat, "m_hOwner", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
+                    Property(disguiseFlat, "m_hOwnerEntity", PropertyValue.FromInt((OwnerSerial << EdictBits) | OwnerIndex)),
+                ];
+
+                disguiseProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                updated.Add(new DecodedEntity(
+                    disguiseIndex, WeaponClassIdOf(disguise.ClassName), DisguiseSerial, EntityUpdateType.Enter, disguiseProperties));
+            }
+
+            if (weapon?.OwnedItem is { } ownedItem && (index == weapon.OwnedItemFromFrame || (index > weapon.OwnedItemFromFrame && !isDelta)))
+            {
+                IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
+                List<DecodedProperty> itemProperties =
+                [
+                    Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(ownedItem.Item)),
+                    Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt((1 << EdictBits) | ownedItem.Owner)),
+                    Property(itemFlat, "m_iReapplyProvisionParity", PropertyValue.FromInt(weapon.OwnedItemParity)),
+                ];
+
+                itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                updated.Add(new DecodedEntity(weapon.OwnedItemAt ?? OwnedItemIndex, WeaponClassId, 1, EntityUpdateType.Enter, itemProperties));
+            }
+
+            foreach (ExtraItem extra in weapon?.ExtraItems ?? [])
+            {
+                if (index < extra.FromFrame || extra.Frames(index) is not { } said)
+                {
+                    continue;
+                }
+
+                if (said.Deleted)
+                {
+                    // Leaves the PVS and is deleted, in the update's own header bits.
+                    updated.Add(new DecodedEntity(extra.Index, WeaponClassId, 0, EntityUpdateType.Delete, []));
+                    continue;
+                }
+
+                IReadOnlyList<FlatProperty> itemFlat = decoder.FlattenedFor(WeaponClassId);
+                List<DecodedProperty> itemProperties =
+                [
+                    Property(itemFlat, "m_hOwnerEntity", PropertyValue.FromInt(said.Owner is { } owner ? (1 << EdictBits) | owner : InvalidHandle)),
+                    Property(itemFlat, "m_iReapplyProvisionParity", PropertyValue.FromInt(said.Parity)),
+                ];
+
+                // Definition 0, the stock Bat, is what a zeroed baseline holds: a delta never states it (B873 review 6).
+                if ((said.Definition ?? extra.Item) is var definition and not 0)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition)));
+                }
+
+                if (said.State is { } itemState)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_iState", PropertyValue.FromInt(itemState)));
+                }
+
+                if (said.WeaponOwner && said.Owner is { } weaponOwner)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_hOwner", PropertyValue.FromInt((1 << EdictBits) | weaponOwner)));
+                }
+
+                if (said.DisguiseWeapon)
+                {
+                    itemProperties.Add(Property(itemFlat, "m_bDisguiseWeapon", PropertyValue.FromInt(1)));
+                }
+
+                itemProperties.Sort((left, right) => left.Index.CompareTo(right.Index));
+                bool enters = index == extra.FromFrame || !isDelta || said.Enters;
+                updated.Add(new DecodedEntity(
+                    extra.Index, WeaponClassId, enters ? said.Serial : 0, enters ? EntityUpdateType.Enter : EntityUpdateType.Delta, itemProperties));
+            }
+
+            if (kind == EntityUpdateType.Delta && restated == EntityUpdateType.Enter)
+            {
+                prop = prop with { UpdateType = EntityUpdateType.Enter, SerialNumber = 3 };
+            }
+
+            if (index >= (weapon?.WeaponFromFrame ?? 0))
+            {
+                updated.Add(prop);
+            }
+
+            // A packet lists its entities in ascending index, whichever the fixture made first.
+            updated.Sort((left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+
+            byte[] body = decoder.EncodeEntities([.. updated], [], isDelta, 0, out int bits);
 
             PacketEntitiesMessage entities = new(
                 MaxEntries: 64,
                 IsDelta: isDelta,
                 DeltaFromTick: isDelta ? frames[index - 1].Tick : null,
                 BaselineIndex: false,
-                UpdatedEntries: 1,
+                UpdatedEntries: updated.Count,
                 LengthBits: bits,
                 UpdateBaseline: false,
                 Body: body);
 
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
-            commands.Add(animationLag is null
-                ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, entities)
-                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new NetTickMessage(tick, 0, 0), entities));
+            List<INetMessage> messages = animationLag is null
+                ? [entities]
+                : [new NetTickMessage(tick, 0, 0), entities];
+
+            // A model precached mid-recording: the whole table restated with it appended, before this frame's entities.
+            if (weapon?.PrecachedAt is { } added && added.Frame == index)
+            {
+                messages.Insert(0, SyntheticDemo.UpdateTable(
+                    0, [.. models.Append(added.Name).Select(name => (name, (IReadOnlyList<byte>)[]))], maxEntries: 32));
+            }
+
+            if (weapon?.GameEventAt is { } fired && fired.Frame == index)
+            {
+                // Declared in its own packet: a packet's writer knows only the events its own messages declared.
+                messages.Add(new GameEventListMessage([new GameEventDefinition(GameEventId, fired.Name, [])]));
+                messages.Add(new GameEventMessage(GameEventId, fired.Name, new Dictionary<string, object?>()));
+            }
+
+            commands.Add(serverInfo is not null
+                ? SyntheticDemo.PacketAfter(serverInfo, tick, [.. messages])
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, [.. messages]));
+
+            if (weapon?.EmptyPacketAfter?.Contains(index) == true)
+            {
+                commands.Add(serverInfo is not null
+                    ? SyntheticDemo.PacketAfter(serverInfo, tick + 1)
+                    : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick + 1));
+            }
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
-    private static DecodedProperty Property(IReadOnlyList<FlatProperty> flat, string name, PropertyValue value)
+    /// <summary>The weapon's own properties at frame <paramref name="index"/>.</summary>
+    private static void AddWeapon(
+        IReadOnlyList<FlatProperty> flat, List<DecodedProperty> properties, TfWeaponSpec weapon, int index)
+    {
+        if (weapon.Item is { } definition && index >= weapon.ItemFromFrame)
+        {
+            properties.Add(Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition)));
+        }
+
+        if (weapon.OwnerClass is not null && index >= weapon.OwnerFromFrame)
+        {
+            // A weapon's `m_hOwner`; a class without one (a wearable, an ammo pack) is owned through `m_hOwnerEntity`
+            // (B873 review 7, item 7).
+            properties.Add(Property(
+                flat,
+                flat.Any(entry => entry.Property.Name == "m_hOwner") ? "m_hOwner" : "m_hOwnerEntity",
+                PropertyValue.FromInt(((weapon.OwnerHandleSerial ?? OwnerSerial) << EdictBits) | OwnerIndex)));
+        }
+
+        if ((weapon.ViewModelIndexFrames is { } viewmodels ? viewmodels[index] : weapon.ViewModelIndex) is { } viewmodel)
+        {
+            properties.Add(Property(flat, "m_iViewModelIndex", PropertyValue.FromInt(viewmodel)));
+        }
+
+        if ((weapon.SequenceFrames is { } sequences ? sequences[index] : weapon.Sequence) is { } sequence)
+        {
+            properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(sequence)));
+        }
+
+        if (weapon.ItemInitialized is { } initialized)
+        {
+            properties.Add(Property(flat, "m_bInitialized", PropertyValue.FromInt(initialized ? 1 : 0)));
+        }
+
+        if (weapon.WireAttribute is { } attribute)
+        {
+            properties.Add(Property(flat, "lengthprop20", PropertyValue.FromInt(1)));
+            properties.Add(Property(flat, "m_iAttributeDefinitionIndex", PropertyValue.FromInt(attribute.Definition)));
+            properties.Add(Property(flat, "m_iRawValue32", PropertyValue.FromInt(BitConverter.SingleToInt32Bits(attribute.Value))));
+        }
+
+        if (weapon.DetonatedFromFrame is { } detonated)
+        {
+            properties.Add(Property(flat, "m_iDetonated", PropertyValue.FromInt(index >= detonated ? 1 : 0)));
+        }
+
+        if (weapon.WorldModelIndex is { } world)
+        {
+            properties.Add(Property(flat, "m_iWorldModelIndex", PropertyValue.FromInt(world)));
+        }
+
+        if (weapon.State is { } weaponState)
+        {
+            properties.Add(Property(flat, "m_iState", PropertyValue.FromInt(weaponState)));
+        }
+
+        if (weapon.Parity is { } parity)
+        {
+            properties.Add(Property(flat, "m_iReapplyProvisionParity", PropertyValue.FromInt(parity)));
+        }
+    }
+
+    /// <summary>`INVALID_EHANDLE_INDEX` as a 21-bit handle carries it.</summary>
+    private const int InvalidHandle = 0x1FFFFF;
+
+    /// <summary>
+    /// The owner's creating update, or its restatement in a full packet: its class, team and observer mode when given,
+    /// and whatever <see cref="TfWeaponSpec.OwnerFrames"/> states at this frame.
+    /// </summary>
+    private static DecodedEntity Owner(EntityDecoder decoder, int playerClass, TfWeaponSpec weapon, int index)
+    {
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
+        Dictionary<string, int> stated = new(StringComparer.Ordinal) { ["m_iClass"] = playerClass };
+
+        if (weapon.OwnerObserverMode is { } mode)
+        {
+            stated["m_iObserverMode"] = mode;
+        }
+
+        if (weapon.OwnerTeam is { } number)
+        {
+            stated["m_iTeamNum"] = number;
+        }
+
+        foreach ((string name, int value) in weapon.OwnerFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
+
+        return new DecodedEntity(OwnerIndex, PlayerClassId, OwnerSerial, EntityUpdateType.Enter, Properties(flat, stated));
+    }
+
+    /// <summary>The owner's later update: a changed observer mode and whatever this frame states; null for none.</summary>
+    private static DecodedEntity? OwnerUpdate(EntityDecoder decoder, TfWeaponSpec weapon, int index)
+    {
+        Dictionary<string, int> stated = new(StringComparer.Ordinal);
+
+        if (weapon.OwnerObserverModeChange is { } change && change.Frame == index)
+        {
+            stated["m_iObserverMode"] = change.Mode;
+        }
+
+        foreach ((string name, int value) in weapon.OwnerFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
+
+        return stated.Count == 0
+            ? null
+            : new DecodedEntity(OwnerIndex, PlayerClassId, 0, EntityUpdateType.Delta, Properties(decoder.FlattenedFor(PlayerClassId), stated));
+    }
+
+    /// <summary>
+    /// The watcher at this frame: a spectator watching the owner `OBS_MODE_IN_EYE` with a target carrying
+    /// <see cref="TfWeaponSpec.WatcherTargetSerial"/>, or one stating <see cref="TfWeaponSpec.WatcherFrames"/>; null for
+    /// none.
+    /// </summary>
+    private static DecodedEntity? Watching(EntityDecoder decoder, TfWeaponSpec weapon, int index, bool isDelta)
+    {
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(PlayerClassId);
+        Dictionary<string, int> stated = new(StringComparer.Ordinal);
+
+        if (weapon.WatcherTargetSerial is { } targetSerial && (index == 0 || !isDelta))
+        {
+            stated["m_iObserverMode"] = ObserverModes.InEye;
+            stated["m_hObserverTarget"] = (targetSerial << EdictBits) | OwnerIndex;
+        }
+
+        foreach ((string name, int value) in weapon.WatcherFrames?.Invoke(index) ?? new Dictionary<string, int>())
+        {
+            stated[name] = value;
+        }
+
+        bool enters = index == 0 || !isDelta;
+
+        if (stated.Count == 0 && !(enters && weapon.WatcherFrames is not null))
+        {
+            return null;
+        }
+
+        return new DecodedEntity(
+            WatcherIndex,
+            PlayerClassId,
+            enters ? WatcherSerial : 0,
+            enters ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+            Properties(flat, stated));
+    }
+
+    /// <summary>Named values as decoded properties, in the schema's order.</summary>
+    private static List<DecodedProperty> Properties(IReadOnlyList<FlatProperty> flat, Dictionary<string, int> stated)
+    {
+        List<DecodedProperty> properties = [];
+
+        foreach ((string name, int value) in stated)
+        {
+            // `table.name` names an element of an array table, whose own name ("000") several tables share.
+            int dot = name.IndexOf('.', StringComparison.Ordinal);
+
+            properties.Add(dot > 0
+                ? Property(flat, name[(dot + 1)..], PropertyValue.FromInt(value), name[..dot])
+                : Property(flat, name, PropertyValue.FromInt(value)));
+        }
+
+        properties.Sort((left, right) => left.Index.CompareTo(right.Index));
+
+        return properties;
+    }
+
+    /// <summary>The class id a weapon class name is encoded with; every weapon class shares one send table.</summary>
+    private static int WeaponClassIdOf(string className) => className switch
+    {
+        DynamicPropClass => ClassId,
+        StickBombClass => StickBombClassId,
+        FlameThrowerClass => FlameThrowerClassId,
+        RevengeShotgunClass => RevengeShotgunClassId,
+        BuilderClass => BuilderClassId,
+        SapperClass => SapperClassId,
+        FlameBallClass => FlameBallClassId,
+        AmmoPackClass => AmmoPackClassId,
+        WearableClass => WearableClassId,
+        _ => WeaponClassId,
+    };
+
+    /// <summary>A POV recording's server info, its local player at <paramref name="playerSlot"/>.</summary>
+    private static ServerInfoMessage ServerInfo(int playerSlot, DemoSchema schema, bool sourceTv) => new(
+        NetworkProtocol: SyntheticDemo.DefaultProtocol,
+        ServerCount: 1,
+        IsSourceTv: sourceTv,
+        IsDedicated: true,
+        MapCrc: 0,
+        MaxClasses: (ushort)schema.ServerClasses.Count,
+        MapHash: new byte[16],
+        PlayerSlot: (byte)playerSlot,
+        MaxPlayers: 24,
+        IntervalPerTick: 0.015f,
+        Platform: 'w',
+        GameDirectory: "tf",
+        Map: "synthetic",
+        Skybox: "sky_tf2_04",
+        ServerName: "synthetic",
+        IsReplay: false);
+
+    private static DecodedProperty Property(IReadOnlyList<FlatProperty> flat, string name, PropertyValue value, string? table = null)
     {
         for (int candidate = 0; candidate < flat.Count; candidate++)
         {
-            if (string.Equals(flat[candidate].Property.Name, name, StringComparison.Ordinal))
+            if (string.Equals(flat[candidate].Property.Name, name, StringComparison.Ordinal)
+                && (table is null || string.Equals(flat[candidate].OwnerTable, table, StringComparison.Ordinal)))
             {
                 return new DecodedProperty(candidate, flat[candidate], value);
             }
@@ -171,12 +641,16 @@ internal static class SyntheticAnimatingProp
         throw new InvalidOperationException($"the fixture schema declares no {name}");
     }
 
-    /// <summary>One animating prop class: a model index, a position, two pose parameters, a cycle and a parity.</summary>
+    /// <summary>
+    /// One animating prop class: a model index, a position, two pose parameters, a cycle and a parity; and a weapon class
+    /// with the same, whose chain reaches `DT_BaseCombatWeapon` and its item (B873).
+    /// </summary>
     private static DemoSchema Schema() => new(
         [
             new SendTable("DT_BaseEntity", NeedsDecoder: true,
             [
                 new SendProperty(SendPropType.Int, "m_nModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_hOwnerEntity", 1, string.Empty, 0f, 0f, 21, 0),
                 new SendProperty(SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
                 new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
@@ -192,7 +666,9 @@ internal static class SyntheticAnimatingProp
             ]),
             new SendTable("DT_BaseAnimating", NeedsDecoder: false,
             [
+                new SendProperty(SendPropType.Int, "m_nSequence", 1, string.Empty, 0f, 0f, 9, 0),
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
             ]),
             new SendTable("DT_ServerAnimationData", NeedsDecoder: false,
             [
@@ -205,7 +681,415 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "m_flPoseParameter", 1, "m_flPoseParameter", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
+            ]),
+            // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
+            new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iAttributeDefinitionIndex", 1, string.Empty, 0f, 0f, 16, 0),
+                new SendProperty(SendPropType.Int, "m_iRawValue32", 1, string.Empty, 0f, 0f, 32, 0),
+            ]),
+            new SendTable("_LPT_m_Attributes_20", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "lengthprop20", 1, string.Empty, 0f, 0f, 5, 0),
+            ]),
+            new SendTable("_ST_m_Attributes_20", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "lengthproxy", 1, "_LPT_m_Attributes_20", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "000", 1, "DT_ScriptCreatedAttribute", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_AttributeList", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "m_Attributes", 1, "_ST_m_Attributes_20", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_ScriptCreatedItem", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iItemDefinitionIndex", 1, string.Empty, 0f, 0f, 16, 0),
+                new SendProperty(SendPropType.Int, "m_bInitialized", 1, string.Empty, 0f, 0f, 1, 0),
+                new SendProperty(SendPropType.DataTable, "m_AttributeList", 1, "DT_AttributeList", 0f, 0f, 0, 0),
+            ]),
+            // An econ entity's `CAttributeContainer` parity, under the table its real items key it by: `DT_AttributeContainer`
+            // (`attribute_manager.cpp:62-74`; z1800's trace, every `m_hOuter` of a `CTFWearable` or TF weapon, B873 review 6
+            // item 1). Review 5 named it `DT_AttributeManager`, which only a PLAYER's container is keyed by on the wire.
+            new SendTable("DT_AttributeContainer", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iReapplyProvisionParity", 1, string.Empty, 0f, 0f, 3, 0),
+            ]),
+            // `m_nModelIndexOverrides`, one element per `VISION_MODE_*` (`MAX_VISION_MODES` 4), keyed as the real trace keys it.
+            new SendTable("m_nModelIndexOverrides", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "000", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "001", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "002", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "003", 1, string.Empty, 0f, 0f, 13, 0),
+            ]),
+            new SendTable("DT_BaseCombatWeapon", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_hOwner", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.Int, "m_iViewModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_iWorldModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                new SendProperty(SendPropType.Int, "m_iState", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.DataTable, "item", 1, "DT_ScriptCreatedItem", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_AttributeManager", 1, "DT_AttributeContainer", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_TFWeaponBase", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "combatweapon", 1, "DT_BaseCombatWeapon", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.Int, "m_bDisguiseWeapon", 1, string.Empty, 0f, 0f, 1, 0),
+            ]),
+            new SendTable("DT_WeaponMedigun", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "AnimTimeMustBeFirst", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseentity", 1, "DT_BaseEntity", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_flPoseParameter", 1, "m_flPoseParameter", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "tfweapon", 1, "DT_TFWeaponBase", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_TFWeaponStickBomb", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "AnimTimeMustBeFirst", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseentity", 1, "DT_BaseEntity", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_flPoseParameter", 1, "m_flPoseParameter", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "tfweapon", 1, "DT_TFWeaponBase", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.Int, "m_iDetonated", 1, string.Empty, 0f, 0f, 1, 0),
+            ]),
+            new SendTable("DT_TFPlayerClassShared", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iClass", 1, string.Empty, 0f, 0f, 4, 0),
+            ]),
+            new SendTable("DT_BasePlayer", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iObserverMode", 1, string.Empty, 0f, 0f, 3, 0),
+                new SendProperty(SendPropType.Int, "m_hObserverTarget", 1, string.Empty, 0f, 0f, 21, 0),
+            ]),
+            new SendTable("DT_BaseCombatCharacter", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iTeamNum", 1, string.Empty, 0f, 0f, 6, 0),
+                // `m_hActiveWeapon` and two elements of `m_hMyWeapons` (B873 review 6, item 9); a test names an element
+                // `m_hMyWeapons.000`, its table and name.
+                new SendProperty(SendPropType.Int, "m_hActiveWeapon", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.DataTable, "m_hMyWeapons", 1, "m_hMyWeapons", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("m_hMyWeapons", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "000", 1, string.Empty, 0f, 0f, 21, 0),
+                new SendProperty(SendPropType.Int, "001", 1, string.Empty, 0f, 0f, 21, 0),
+            ]),
+            new SendTable("DT_TFPlayerShared", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_nPlayerCond", 1, string.Empty, 0f, 0f, 20, 0),
+                new SendProperty(SendPropType.Int, "m_iTauntIndex", 1, string.Empty, 0f, 0f, 8, 0),
+                new SendProperty(SendPropType.Int, "m_hDisguiseWeapon", 1, string.Empty, 0f, 0f, 21, 0),
+            ]),
+            new SendTable("DT_TFPlayer", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "bcc", 1, "DT_BaseCombatCharacter", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "baseplayer", 1, "DT_BasePlayer", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_PlayerClass", 1, "DT_TFPlayerClassShared", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "m_Shared", 1, "DT_TFPlayerShared", 0f, 0f, 0, 0),
+
+                // `m_nActiveTauntSlot` is signed: `LOADOUT_POSITION_INVALID` is -1.
+                new SendProperty(SendPropType.Int, "m_nActiveTauntSlot", 0, string.Empty, 0f, 0f, 8, 0),
+                // A plain signed `SendPropInt`: "no taunt item" is -1 on the wire (measured on z1800, B873 review 4).
+                new SendProperty(SendPropType.Int, "m_iTauntItemDefIndex", 0, string.Empty, 0f, 0f, 32, 0),
+
+                // The player's own `CAttributeManager`, keyed `DT_AttributeManager` (`c_tf_player.cpp:3809`; B873 review 10, item 6).
+                new SendProperty(SendPropType.DataTable, "m_AttributeManager", 1, "DT_AttributeManager", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_AttributeManager", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_iReapplyProvisionParity", 1, string.Empty, 0f, 0f, 3, 0),
+            ]),
+            new SendTable("DT_TFGameRules", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.Int, "m_nMapHolidayType", 1, string.Empty, 0f, 0f, 4, 0),
+                new SendProperty(SendPropType.Int, "m_bPlayingMannVsMachine", 1, string.Empty, 0f, 0f, 1, 0),
+            ]),
+            // `CTFAmmoPack` and `CTFWearable`, the prop's fields beneath their own tables (B873 review 6, item 4): what
+            // matters is the table name the build recognises their `ValidateModelIndex` by.
+            new SendTable("DT_AmmoPack", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "baseclass", 1, "DT_DynamicProp", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_TFWearable", NeedsDecoder: true,
+            [
+                new SendProperty(SendPropType.DataTable, "baseclass", 1, "DT_DynamicProp", 0f, 0f, 0, 0),
             ]),
         ],
-        [new ServerClass(ClassId, "CDynamicProp", "DT_DynamicProp")]);
+        [
+            new ServerClass(ClassId, "CDynamicProp", "DT_DynamicProp"),
+            new ServerClass(WeaponClassId, "CWeaponMedigun", "DT_WeaponMedigun"),
+            new ServerClass(PlayerClassId, "CTFPlayer", "DT_TFPlayer"),
+            new ServerClass(StickBombClassId, StickBombClass, "DT_TFWeaponStickBomb"),
+            new ServerClass(FlameThrowerClassId, FlameThrowerClass, "DT_WeaponMedigun"),
+            new ServerClass(RevengeShotgunClassId, RevengeShotgunClass, "DT_WeaponMedigun"),
+            new ServerClass(BuilderClassId, BuilderClass, "DT_WeaponMedigun"),
+            new ServerClass(SapperClassId, SapperClass, "DT_WeaponMedigun"),
+            new ServerClass(GameRulesClassId, "CTFGameRulesProxy", "DT_TFGameRules"),
+            new ServerClass(FlameBallClassId, FlameBallClass, "DT_WeaponMedigun"),
+            new ServerClass(AmmoPackClassId, AmmoPackClass, "DT_AmmoPack"),
+            new ServerClass(WearableClassId, WearableClass, "DT_TFWearable"),
+        ]);
+
+    /// <summary>`CDynamicProp`: a <see cref="TfWeaponSpec"/> naming it builds the plain prop, its weapon fields ignored.</summary>
+    public const string DynamicPropClass = "CDynamicProp";
+
+    /// <summary>`CTFAmmoPack`: the plain prop under `DT_AmmoPack` (B873 review 6, item 4).</summary>
+    public const string AmmoPackClass = "CTFAmmoPack";
+
+    /// <summary>`CTFWearable`: the plain prop under `DT_TFWearable` (B873 review 6, item 4).</summary>
+    public const string WearableClass = "CTFWearable";
+
+    private const int AmmoPackClassId = 10;
+
+    private const int WearableClassId = 11;
+
+    /// <summary>`CTFWeaponFlameBall`, `CTFFlameThrower`'s one subclass (B873 review 4, item 10).</summary>
+    public const string FlameBallClass = "CTFWeaponFlameBall";
+
+    private const int FlameBallClassId = 9;
+
+    /// <summary>`CTFFlameThrower`, `CTFShotgun_Revenge`, `CTFWeaponBuilder`, `CTFWeaponSapper` (B873 review 3).</summary>
+    public const string FlameThrowerClass = "CTFFlameThrower";
+
+    public const string RevengeShotgunClass = "CTFShotgun_Revenge";
+
+    public const string BuilderClass = "CTFWeaponBuilder";
+
+    public const string SapperClass = "CTFWeaponSapper";
+
+    private const int FlameThrowerClassId = 4;
+
+    private const int RevengeShotgunClassId = 5;
+
+    private const int BuilderClassId = 6;
+
+    private const int SapperClassId = 7;
+
+    private const int GameRulesClassId = 8;
+
+    /// <summary>The game rules proxy's slot, below every player.</summary>
+    private const int GameRulesIndex = 1;
+
+    /// <summary>The one game event's id in <see cref="TfWeaponSpec.GameEventAt"/>'s declaration.</summary>
+    private const int GameEventId = 1;
+
+    /// <summary>The disguise weapon's slot, between the owner and the weapon.</summary>
+    public const int DisguiseWeaponIndex = 5;
+
+    private const int DisguiseSerial = 1;
+
+    /// <summary>A plain item another player owns (the recorder's vision item), between the owner and the weapon.</summary>
+    public const int OwnedItemIndex = 6;
+
+    /// <summary>The weapon's class (B873).</summary>
+    private const int WeaponClassId = 1;
+
+    /// <summary>The weapon owner's class, a player that states only `m_iClass`.</summary>
+    private const int PlayerClassId = 2;
+
+    /// <summary>The Ullapool Caber's class, whose world model is hard-coded (B873).</summary>
+    private const int StickBombClassId = 3;
+
+    /// <summary>`CTFStickBomb`'s server class name.</summary>
+    public const string StickBombClass = "CTFStickBomb";
+
+    /// <summary>The owner's slot, below the weapon's so it is encoded first.</summary>
+    private const int OwnerIndex = 3;
+
+    /// <summary>The owner's serial, which its handle carries above `MAX_EDICT_BITS`.</summary>
+    private const int OwnerSerial = 1;
+
+    /// <summary><c>MAX_EDICT_BITS</c>.</summary>
+    private const int EdictBits = 11;
+
+    /// <summary>The owner's slot, as a test names it.</summary>
+    public const int OwnerSlot = OwnerIndex;
+
+    /// <summary>The spectator watching the owner in-eye, below the owner so it is encoded first.</summary>
+    private const int WatcherIndex = 2;
+
+    private const int WatcherSerial = 1;
+
+    /// <summary>The watcher's slot, as a test names it: a POV demo recorded by it has local player slot one less.</summary>
+    public const int WatcherSlot = WatcherIndex;
+
+    /// <summary>The owner's serial, as a test names it.</summary>
+    public const int OwnerSerialNumber = OwnerSerial;
 }
+
+/// <summary>What <see cref="SyntheticAnimatingProp.Weapon"/> builds (B873).</summary>
+internal sealed record TfWeaponSpec
+{
+    /// <summary>The server class: `CWeaponMedigun`, or <see cref="SyntheticAnimatingProp.StickBombClass"/>.</summary>
+    public string ClassName { get; init; } = "CWeaponMedigun";
+
+    /// <summary>The item definition index, or null for a weapon that states none.</summary>
+    public int? Item { get; init; }
+
+    /// <summary>The first frame that states the item.</summary>
+    public int ItemFromFrame { get; init; }
+
+    /// <summary>The owner's `m_iClass`, or null for no owner.</summary>
+    public int? OwnerClass { get; init; }
+
+    /// <summary>The first frame whose `m_hOwner` names the owner.</summary>
+    public int OwnerFromFrame { get; init; }
+
+    /// <summary>The serial `m_hOwner` carries; null for the owner's own, another for a stale handle.</summary>
+    public int? OwnerHandleSerial { get; init; }
+
+    /// <summary>The owner's `m_iObserverMode`, or null for unsent.</summary>
+    public int? OwnerObserverMode { get; init; }
+
+    /// <summary>The recording's local player slot — `svc_ServerInfo`'s — or null for none sent.</summary>
+    public int? RecorderSlot { get; init; }
+
+    /// <summary>`m_iViewModelIndex` every frame states, or null.</summary>
+    public int? ViewModelIndex { get; init; }
+
+    /// <summary>`m_nSequence` every frame states, or null.</summary>
+    public int? Sequence { get; init; }
+
+    /// <summary>The first frame whose `m_iDetonated` is 1 (0 before), or null to send none.</summary>
+    public int? DetonatedFromFrame { get; init; }
+
+    /// <summary>The owner's `m_iTeamNum`, or null for unsent.</summary>
+    public int? OwnerTeam { get; init; }
+
+    /// <summary>The frame at which the owner's `m_iObserverMode` becomes the mode given, or null for never.</summary>
+    public (int Frame, int Mode)? OwnerObserverModeChange { get; init; }
+
+    /// <summary>
+    /// The serial a spectator's `m_hObserverTarget` carries as it watches the owner in-eye, from the first packet; null for
+    /// no spectator. <see cref="SyntheticAnimatingProp.OwnerSerialNumber"/> is the owner's own.
+    /// </summary>
+    public int? WatcherTargetSerial { get; init; }
+
+    /// <summary>`m_iWorldModelIndex` every frame states, or null.</summary>
+    public int? WorldModelIndex { get; init; }
+
+    /// <summary>What the owner states at each frame beyond the above (conditions, taunt, disguise), by property name.</summary>
+    public Func<int, IReadOnlyDictionary<string, int>?>? OwnerFrames { get; init; }
+
+    /// <summary>What the watcher (slot <see cref="SyntheticAnimatingProp.WatcherSlot"/>) states at each frame; null for none.</summary>
+    public Func<int, IReadOnlyDictionary<string, int>?>? WatcherFrames { get; init; }
+
+    /// <summary>The item view's `m_bInitialized` every frame states, or null to send none.</summary>
+    public bool? ItemInitialized { get; init; }
+
+    /// <summary>The frames sent in a full packet besides the first; null for none.</summary>
+    public IReadOnlySet<int>? FullPackets { get; init; }
+
+    /// <summary>The frame the owner is remade at as a new object, its serial one more; null for never (B873 review 10).</summary>
+    public int? OwnerRemadeAt { get; init; }
+
+    /// <summary>Each frame's `m_nSequence`, null where unsent; overrides <see cref="Sequence"/>.</summary>
+    public IReadOnlyList<int?>? SequenceFrames { get; init; }
+
+    /// <summary>Each frame's `m_iViewModelIndex`, null where unsent; overrides <see cref="ViewModelIndex"/>.</summary>
+    public IReadOnlyList<int?>? ViewModelIndexFrames { get; init; }
+
+    /// <summary>Whether a game rules proxy exists from the first packet: `GameRules()` is not null.</summary>
+    public bool GameRules { get; init; }
+
+    /// <summary>The owner's disguise weapon, created at slot <see cref="SyntheticAnimatingProp.DisguiseWeaponIndex"/>.</summary>
+    public (string ClassName, int Item)? DisguiseWeapon { get; init; }
+
+    /// <summary>An item whose `m_hOwnerEntity` is the entity <c>Owner</c>, at slot <see cref="SyntheticAnimatingProp.OwnedItemIndex"/>.</summary>
+    public (int Item, int Owner)? OwnedItem { get; init; }
+
+    /// <summary>One attribute in the item's own networked list every frame states; null for none.</summary>
+    public (int Definition, float Value)? WireAttribute { get; init; }
+
+    /// <summary>Whether the recording's `svc_ServerInfo` says SourceTV.</summary>
+    public bool SourceTv { get; init; }
+
+    /// <summary>A model the precache gains at a frame, appended to the table.</summary>
+    public (int Frame, string Name)? PrecachedAt { get; init; }
+
+    /// <summary>The disguise weapon's slot; null for <see cref="SyntheticAnimatingProp.DisguiseWeaponIndex"/>, below the weapon.</summary>
+    public int? DisguiseWeaponAt { get; init; }
+
+    /// <summary>The owned item's slot; null for <see cref="SyntheticAnimatingProp.OwnedItemIndex"/>, below the weapon.</summary>
+    public int? OwnedItemAt { get; init; }
+
+    /// <summary>The frame the owned item enters at.</summary>
+    public int OwnedItemFromFrame { get; init; }
+
+    /// <summary>The frame the weapon enters at; frames before it do not list it.</summary>
+    public int WeaponFromFrame { get; init; }
+
+    /// <summary>The weapon's update kind per frame; null for `Enter` at <see cref="WeaponFromFrame"/> and `Delta` after.</summary>
+    public IReadOnlyList<EntityUpdateType>? Kinds { get; init; }
+
+    /// <summary>The weapon class's instance baseline, property by name; null for none.</summary>
+    public IReadOnlyDictionary<string, int>? Baseline { get; init; }
+
+    /// <summary>The <see cref="OwnedItem"/>'s `m_iReapplyProvisionParity` as it enters; 1, the server's first `ProvideTo`.</summary>
+    public int OwnedItemParity { get; init; } = 1;
+
+    /// <summary>More items, each at its own slot, stating an owner and a parity at the frames it names (B873 review 5).</summary>
+    public IReadOnlyList<ExtraItem>? ExtraItems { get; init; }
+
+    /// <summary>The entity's `m_nModelIndexOverrides` per frame, by `VISION_MODE_*`; null for a frame that states none.</summary>
+    public Func<int, IReadOnlyList<int>?>? Overrides { get; init; }
+
+    /// <summary>The weapon's `m_iState` every frame states, or null.</summary>
+    public int? State { get; init; }
+
+    /// <summary>The weapon's own `m_iReapplyProvisionParity` every frame states, or null.</summary>
+    public int? Parity { get; init; }
+
+    /// <summary>Whether the game rules say `m_bPlayingMannVsMachine`.</summary>
+    public bool MannVsMachine { get; init; }
+
+    /// <summary>
+    /// The frames followed by a packet with no messages, one tick later: a `ReadPacket` the skip counts that runs no
+    /// `PostDataUpdate` (B873 review 12, item 4).
+    /// </summary>
+    public IReadOnlySet<int>? EmptyPacketAfter { get; init; }
+
+    /// <summary>
+    /// The game rules' `m_nMapHolidayType` a frame states, or null for none (B873 review 13c): a later frame's change is a
+    /// delta of the game rules alone. Needs <see cref="GameRules"/>.
+    /// </summary>
+    public Func<int, int?>? MapHolidayType { get; init; }
+
+    /// <summary>
+    /// A game event fired in a frame's packet, after its entities, with no fields, declared just before it (B873 review 13c).
+    /// </summary>
+    public (int Frame, string Name)? GameEventAt { get; init; }
+}
+
+/// <summary>An item at <paramref name="Index"/>, entering at <paramref name="FromFrame"/> (B873 review 5, item 3).</summary>
+/// <param name="Index">Its slot.</param>
+/// <param name="Item">Its definition.</param>
+/// <param name="FromFrame">The frame it enters at.</param>
+/// <param name="Frames">What it states at a frame; null for no update then.</param>
+internal sealed record ExtraItem(int Index, int Item, int FromFrame, Func<int, ExtraItemFrame?> Frames);
+
+/// <summary>One update of an <see cref="ExtraItem"/>.</summary>
+/// <param name="Owner">The slot `m_hOwnerEntity` names, serial 1; null for the invalid handle.</param>
+/// <param name="Parity">`m_iReapplyProvisionParity`.</param>
+/// <param name="Deleted">Whether the item is deleted at this frame instead.</param>
+/// <param name="State">`m_iState`, or null to send none.</param>
+/// <param name="DisguiseWeapon">`m_bDisguiseWeapon` 1, or false to send none.</param>
+/// <param name="Enters">Whether this update is an `Enter`, as after a delete; the first frame's always is.</param>
+/// <param name="Serial">The serial an `Enter` states: 1 unless a test remakes the slot as a new object (B873 review 7, S2).</param>
+/// <param name="WeaponOwner">Whether `m_hOwner` names <paramref name="Owner"/> too, as a weapon's `GetPlayerOwner` reads it.</param>
+/// <param name="Definition">The definition this update states instead of the item's: its attributes changed (review 9).</param>
+internal sealed record ExtraItemFrame(
+    int? Owner,
+    int Parity,
+    bool Deleted = false,
+    int? State = null,
+    bool DisguiseWeapon = false,
+    bool Enters = false,
+    int Serial = 1,
+    bool WeaponOwner = false,
+    int? Definition = null);

@@ -154,6 +154,12 @@ public readonly record struct MomentInfo(
     /// </summary>
     public Func<int, int?>? DormantSince { get; init; }
 
+    /// <summary>
+    /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
+    /// item 2); null for a caller with no recording, which validates nothing.
+    /// </summary>
+    public VisionFrame? Vision { get; init; }
+
     /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):

@@ -147,7 +147,7 @@ public sealed class SeekScanProbe : IProbe
         models.SimulatesOnly = true;
         int skipFrames = 0;
 
-        foreach (int through in DemoSkip.Frames(skipFrom + 1, skipTo))
+        foreach (int through in DemoSkip.Frames(timeline.LocalVision, skipFrom, skipTo))
         {
             Frame(through);
             skipFrames++;

@@ -925,7 +925,7 @@ public sealed class CModelPanelConformanceTests
             fields[key] = value;
         }
 
-        return new HudGameEvent(new SceneGameEvent(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()), 10f, [], 1, rules, "cp_test", 0);
+        return new HudGameEvent(new SceneGameEvent(0, name, fields, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 }, 10f, [], 1, rules, "cp_test", 0);
     }
 
     private static PropModels.SkinnedModel Labelled()

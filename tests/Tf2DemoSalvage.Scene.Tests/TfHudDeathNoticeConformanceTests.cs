@@ -385,7 +385,7 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         };
         players ??= Players();
 
-        return new HudGameEvent(new SceneGameEvent(1000, name, values, roster), 10f, players, 1, rules, map, vision);
+        return new HudGameEvent(new SceneGameEvent(1000, name, values, roster) { Read = 0 }, 10f, players, 1, rules, map, vision);
     }
 
     /// <summary>The four players of the fixture: Recorder and Pyro RED, Scout and Medic BLU.</summary>

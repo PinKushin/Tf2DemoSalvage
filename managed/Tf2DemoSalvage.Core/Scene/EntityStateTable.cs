@@ -618,6 +618,14 @@ public sealed class EntityStateTable
         }
     }
 
+    /// <summary>
+    /// The properties an `Enter` writes into its entity: its baseline — its own, else its class's — overlaid by its wire,
+    /// as <see cref="Apply(DecodedEntity, bool)"/> decodes it (B873 review 5, item 7).
+    /// </summary>
+    /// <param name="entity">An entering entity.</param>
+    /// <returns>The effective properties; a field neither names is not among them.</returns>
+    public IReadOnlyList<DecodedProperty> Received(DecodedEntity entity) => _baselines.EffectiveProperties(entity);
+
     /// <summary>Looks up an entity's accumulated state.</summary>
     /// <param name="entityIndex">Slot in the entity table.</param>
     /// <param name="state">The state, when the slot is occupied.</param>

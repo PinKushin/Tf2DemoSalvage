@@ -376,6 +376,28 @@ public sealed class MapProviderTests
     }
 
     /// <remarks>
+    /// **The synchronous load's map is the one on disk, never a download** (B873 review 2, item 12): `Installed` names the
+    /// cached map and makes no request; a map not on disk is null, still with no request; and a file that is no demo is
+    /// null rather than a throw, the decode reporting it.
+    /// </remarks>
+    [Test]
+    public async Task Installed_ADemosMapOnDiskOrNot_IsItsPathOrNullWithNoRequest()
+    {
+        string folder = TempFolder();
+        string cached = Path.Combine(folder, "cp_fake.bsp");
+        await File.WriteAllBytesAsync(cached, FakeMap(seed: 4)).ConfigureAwait(false);
+        UrlHandler mirror = new((MirrorUrl + "maps/cp_other.bsp", FakeMap(seed: 3)));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string notADemo = Path.Combine(folder, "broken.dem");
+        await File.WriteAllTextAsync(notADemo, "version https://git-lfs.github.com/spec/v1").ConfigureAwait(false);
+
+        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(cached);
+        maps.Installed(HeaderOnlyDemo("cp_other")).ShouldBeNull();
+        maps.Installed(notADemo).ShouldBeNull();
+        mirror.Requests.ShouldBe(0);
+    }
+
+    /// <remarks>
     /// **The folder fetched into is the folder searched — one place.** The map read after a fetch goes through
     /// <c>Find</c>, not the fetch's own path, so a cache the locator does not search would fetch, succeed and draw nothing.
     /// </remarks>

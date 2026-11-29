@@ -743,6 +743,101 @@ public sealed class InterpolationRiseConformanceTests
         }
 
         DemoTimeline timeline = DemoTimeline.ForTracks([crate], frames);
+
+        // A `Packet` command a tick, the skip grid's input (B873 review 11).
+        for (int tick = 0; tick <= 199; tick++)
+        {
+            timeline.LocalVision.NoteRead(tick);
+        }
+
+        List<SceneProp> props = [];
+
+        timeline.FrameStart(lastRead, frameTick);
+        timeline.PropsAt(frameTick, props);
+
+        props.ShouldHaveSingleItem().Pose.X.ShouldBe(expected, 0.01f);
+    }
+
+    /// <summary>
+    /// **The frame start of a jump is the skip grid's** (B873 review 11): one count of `CDemoPlayer::ReadPacket`'s loop, 99
+    /// commands, for the interpolation, the vision flags and the HUD. 98 commands at 40, the 99th and 100th at 50, one at
+    /// 60: the loop boundary falls inside tick 50, so the frame drawing 60 started having read through 50
+    /// (<see cref="LocalVisionHistory.SkipReadBefore"/>) and knows the rise there: 360, the delay rising from 50 as the
+    /// frame start knew it. Red with a count of frames (three, all inside one batch), which starts it at the first packet,
+    /// before the rise: 60 − 8 = 52, 520, as <see cref="PropsAt_AFrameAfterAJump_KnowsWhatTheLastSkipBatchRead"/>'s
+    /// landing inside the first loop.
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpWhoseLoopEndsInsideATick_StartsWhereTheSkipGridSays()
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
+
+        for (int tick = 0; tick <= 60; tick++)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForTracks([crate], [new TimelineFrame(40, []), new TimelineFrame(50, []), new TimelineFrame(60, [])]);
+
+        for (int read = 0; read < 98; read++)
+        {
+            timeline.LocalVision.NoteRead(40);
+        }
+
+        timeline.LocalVision.NoteRead(50);
+        timeline.LocalVision.NoteRead(50);
+        timeline.LocalVision.NoteRead(60);
+        List<SceneProp> props = [];
+
+        timeline.FrameStart(double.NegativeInfinity, 60);
+        timeline.PropsAt(60, props);
+
+        (timeline.LocalVision.SkipReadBefore(60), props.ShouldHaveSingleItem().Pose.X).ShouldBe((50d, 360f));
+    }
+
+    /// <summary>
+    /// **The grid counts from where the reading began** (B873 review 12, item 1): any `ReadPacket` call made while not
+    /// skipping resets the counter (engine.dll `0x1800741e0`), so a playing frame or a forward jump's landing counts its
+    /// loop from the tick it had read through, and only a reload from the file's start. A packet a tick 0-199 and a crate
+    /// ten a tick; extra commands at tick 0 place the file-start grid's boundary.
+    /// </summary>
+    /// <remarks>
+    /// (1) A playing frame read through 49 drawing 54, the file grid's boundary at 52 (47 commands at 0): it reads on from 49,
+    /// before the rise, aiming at 54 − 8 = 46, 460; started at the file grid's 52 it knew the rise. (2) A boundary inside
+    /// the frame's own tick 50 (49 at 0, a second command at 50), read through 49: 50 − 8 = 42, 420; the file grid started
+    /// it AT 50. (3) A forward jump from 20 landing at 130 (60 at 0): its first loop ends at command 179, tick 119, after
+    /// the rise, so 130 − 34 = 96, 960; the file grid started it at 39, before the rise: 1220.
+    /// </remarks>
+    [TestCase(47, false, 49d, 54, 460f)]
+    [TestCase(49, true, 49d, 50, 420f)]
+    [TestCase(60, false, 20d, 130, 960f)]
+    public void PropsAt_AFramePlayedOnOrLandedForward_CountsItsLoopFromWhereItRead(
+        int commandsAtZero, bool twoAtFifty, double lastRead, int frameTick, float expected)
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
+
+        for (int tick = 0; tick <= 199; tick++)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForTracks([crate]);
+
+        for (int read = 0; read < commandsAtZero; read++)
+        {
+            timeline.LocalVision.NoteRead(0);
+        }
+
+        for (int tick = 1; tick <= 199; tick++)
+        {
+            timeline.LocalVision.NoteRead(tick);
+
+            if (twoAtFifty && tick == 50)
+            {
+                timeline.LocalVision.NoteRead(tick);
+            }
+        }
+
         List<SceneProp> props = [];
 
         timeline.FrameStart(lastRead, frameTick);

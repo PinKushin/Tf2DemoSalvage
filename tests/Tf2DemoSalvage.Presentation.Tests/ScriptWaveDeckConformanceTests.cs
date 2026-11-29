@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -861,16 +864,26 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     /// <remarks>
-    /// `CDemoPlayer::ReadPacket` (FUN_180072ee0) counts packets while skipping and returns null at the 100th, so a read
-    /// loop takes 99 and the frame renders; the batch that reaches the target is the frame the skip lands on, which the
-    /// viewer draws — and sounds — itself, so it is not one of the skip's.
+    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) counts `Packet` and `Signon` commands while skipping and
+    /// returns null at the 100th, so a read loop takes 99 and the frame renders; the batch that reaches the target is the
+    /// frame the skip lands on, which the viewer draws — and sounds — itself, so it is not one of the skip's. The fixture's
+    /// opening empty full snapshot (`SyntheticDemo.From`, B880 review 13b), a signon at 999 and a packet a tick from 1000:
+    /// from the file's start the snapshot and the signon are the first two commands, so loops end at 1096, 1195, 1294; a
+    /// forward skip from 1000 counts from there (B873 review 11, item 5), 1099, 1198, 1297. Red with the grid in ticks
+    /// (1098, 1197, 1296 both ways).
     /// </remarks>
     [Test]
-    public void Frames_ASkipOf301Ticks_RendersEvery99BeforeTheTarget()
+    public void Frames_ASkipOf301Ticks_RendersEvery99CommandsBeforeTheTarget()
     {
-        DemoSkip.Frames(1000, 1300).ShouldBe([1098, 1197, 1296]);
-        DemoSkip.Frames(1000, 1099).ShouldBe([1098]);
-        DemoSkip.Frames(1000, 1098).ShouldBe([]);
+        DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 999) with { Type = DemoCommandType.Signon };
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
+            SyntheticDemo.DefaultProtocol,
+            [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1000, 301).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))]));
+
+        timeline.ShouldSatisfyAllConditions(
+            () => DemoSkip.Frames(timeline.LocalVision, null, 1300).ShouldBe([1096, 1195, 1294]),
+            () => DemoSkip.Frames(timeline.LocalVision, 1000, 1300).ShouldBe([1099, 1198, 1297]),
+            () => DemoSkip.Frames(timeline.LocalVision, null, 1096).ShouldBeEmpty());
     }
 
     /// <remarks>The schedule's own rule for a seek — backwards, the first call, or past its catch-up — shared, not copied.</remarks>

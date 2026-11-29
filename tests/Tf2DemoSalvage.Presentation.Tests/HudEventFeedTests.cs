@@ -13,7 +13,7 @@ public sealed class HudEventFeedTests
     private const float Interval = 0.015f;
 
     private static readonly IReadOnlyList<SceneGameEvent> Events =
-        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()))];
+        [.. Enumerable.Range(1, 20).Select(i => new SceneGameEvent(i * 100, "player_death", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = i })];
 
     [TestCase("player_death")]
     [TestCase("teamplay_update_timer")]
@@ -31,6 +31,27 @@ public sealed class HudEventFeedTests
 
         reset.ShouldBeFalse();
         crossed.Select(fired => fired.Tick).ShouldBe([200, 300]);
+    }
+
+    /// <remarks>
+    /// **A far jump forward skips on from where it was** (B873 review 11, item 5; `SkipToTick` reloads only for a target
+    /// behind): its reset says where the skip started, so the replayed window's loops count from there. A jump back, the
+    /// first frame and a played frame say none. Red with every reset from the file's start (null).
+    /// </remarks>
+    [Test]
+    public void Advance_AFarJumpForward_ResetsFromWhereItWas()
+    {
+        HudEventFeed feed = new();
+
+        feed.Advance(Events, Interval, 100);
+        int? first = feed.ResetFrom;
+        feed.Advance(Events, Interval, 150);
+        int? played = feed.ResetFrom;
+        feed.Advance(Events, Interval, 2000);
+        int? forward = feed.ResetFrom;
+        feed.Advance(Events, Interval, 1000);
+
+        (first, played, forward, feed.ResetFrom).ShouldBe(((int?)null, (int?)null, (int?)150, (int?)null));
     }
 
     [Test]
@@ -164,8 +185,28 @@ public sealed class HudEventFeedTests
         }
     }
 
+    /// <summary>
+    /// **A reload names the tick it left; nothing else does** (B873 review 12, item 8): the loading plaque renders that tick
+    /// before going dark. The first frame (a first open's plaque has no player), a far jump forward (no reload) and a step
+    /// name none.
+    /// </summary>
+    [Test]
+    public void Advance_EachKindOfFrame_NamesTheTickAReloadLeft()
+    {
+        HudEventFeed feed = new();
+        List<int?> left = [];
+
+        foreach (int tick in new[] { 100, 150, 2000, 1000 })
+        {
+            feed.Advance(Events, Interval, tick);
+            left.Add(feed.ReloadedFrom);
+        }
+
+        left.ShouldBe([null, null, null, 2000]);
+    }
+
     private static SceneGameEvent Event(int tick, int id) =>
-        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>());
+        new(tick, "player_death", new Dictionary<string, object?> { ["id"] = id }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
     private static SceneUserMessage Message(int tick) => new(tick, 4, new byte[] { (byte)tick });
 }

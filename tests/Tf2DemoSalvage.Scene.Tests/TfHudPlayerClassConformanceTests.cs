@@ -205,11 +205,11 @@ public sealed class TfHudPlayerClassConformanceTests
         panel.Think(state);
         panel.PlayerModelPanel.Visible.ShouldBeTrue("the 3D branch (:269)");
         panel.ClassImage.Visible = true;
-        panel.HandleGameEvent(new SceneGameEvent(0, "post_inventory_application", new Dictionary<string, object?> { ["userid"] = 8 }, roster), state);
+        panel.HandleGameEvent(new SceneGameEvent(0, "post_inventory_application", new Dictionary<string, object?> { ["userid"] = 8 }, roster) { Read = 0 }, state);
         panel.ClassImage.Visible.ShouldBeTrue("another player's inventory is not a refresh");
 
         // `UpdateModelPanel` with `m_bUsePlayerModel` on hides the old UI (:436-442) whether or not a model panel exists.
-        panel.HandleGameEvent(new SceneGameEvent(0, "post_inventory_application", new Dictionary<string, object?> { ["userid"] = 7 }, roster), state);
+        panel.HandleGameEvent(new SceneGameEvent(0, "post_inventory_application", new Dictionary<string, object?> { ["userid"] = 7 }, roster) { Read = 0 }, state);
         (panel.ClassImage.Visible, panel.ClassImageBackground.Visible, panel.SpyImage.Visible).ShouldBe((false, false, false));
     }
 
@@ -223,7 +223,7 @@ public sealed class TfHudPlayerClassConformanceTests
         panel.ClassImage.Visible = true;
 
         // `else if ( FStrEq( "localplayer_pickup_weapon", pszEventName ) ) UpdateModelPanel();` (tf_hud_playerstatus.cpp:558-560).
-        panel.HandleGameEvent(new SceneGameEvent(0, "localplayer_pickup_weapon", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()), state);
+        panel.HandleGameEvent(new SceneGameEvent(0, "localplayer_pickup_weapon", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 }, state);
         panel.ClassImage.Visible.ShouldBeFalse("UpdateModelPanel hides the 2D image (:436-442)");
     }
 

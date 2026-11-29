@@ -185,6 +185,17 @@ public sealed class TimelineBuilderSnapshotTests
             Asked++;
             return null;
         }
+
+        // The weapon half (B873): an install that cannot say, which leaves every decision to the wire.
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => null;
+
+        public string? CreatedViewModel(WeaponModelQuestion question) => null;
+
+        public string? TauntProp(int tauntItem, int playerClass) => null;
+
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     /// <remarks>**Forward, then back**: resuming a later snapshot and then an earlier one is a seek backwards, and is exact.</remarks>

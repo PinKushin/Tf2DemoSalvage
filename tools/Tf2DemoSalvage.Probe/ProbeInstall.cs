@@ -3,6 +3,7 @@ using System.IO;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
@@ -16,7 +17,7 @@ namespace Tf2DemoSalvage.Probe;
 /// scripts (B437) and model facts (B870) and the watcher's `cl_interp` settings, so a probe that built with none of them
 /// answered a pose, cycle or activity question about a timeline the viewer never builds.
 ///
-/// **Found as the viewer finds it**: <see cref="MapProvider.Installed"/>'s <see cref="MapProvider.GameFolder"/> —
+/// **Found as the viewer finds it**: <see cref="MapProvider.Installed()"/>'s <see cref="MapProvider.GameFolder"/> —
 /// `TF2_FOLDER`, then the saved `cl_game_folder` (the picker's choice), then Steam's library — with its catch of a disk that
 /// fails underneath the search. Maps are found by <see cref="Map"/>, the viewer's <see cref="MapProvider.Locate"/>, which
 /// searches that folder's <c>maps</c> first. **Opened as the viewer opens it**: `LevelSystems.Opened.Of` precaches the weapon
@@ -257,7 +258,18 @@ public static class ProbeInstall
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: game.ModelFacts);
+        return DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: LevelFacts(file, game));
+    }
+
+    /// <summary>The model facts the viewer decodes a demo with: its level's, the map's pakfile first (B873 part 2).</summary>
+    /// <param name="file">The whole demo file, whose header names the map.</param>
+    /// <param name="game">The install.</param>
+    /// <returns>`ViewerPresenter`'s `game.ModelFactsAt(map, log)`, with the map found by <see cref="Map"/>.</returns>
+    public static StudioModelFacts LevelFacts(ReadOnlyMemory<byte> file, GameContent game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+
+        return game.ModelFactsAt(Map(Core.Container.DemoHeader.Parse(file.Span).MapName), NullLogger.Instance);
     }
 
     // Says NoInstall when no folder was found; whether it said so.

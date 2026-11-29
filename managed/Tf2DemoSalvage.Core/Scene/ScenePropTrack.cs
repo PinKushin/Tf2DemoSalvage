@@ -730,6 +730,7 @@ public readonly record struct ScenePose
 /// <param name="TeamNumber">The entity's own <c>m_iTeamNum</c>, or null: an item's <c>GetTeamNumber()</c> (B69).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 /// <param name="Collision">
 /// Its collision box (<c>m_vecMins</c>/<c>m_vecMaxs</c>), for a child's <c>WorldSpaceCenter</c> of it (B69); null where the
 /// box is not carried, which centres on the origin.
@@ -957,7 +958,11 @@ public sealed record SceneProp(
     // **A weapon's extra wearables** (B69): `m_hExtraWearable` and `m_hExtraWearableViewModel`, slot and serial, which its
     // attached effects hang from (`econ_entity.cpp:1611-1645`). Undereferenced; null for everything else.
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null);
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+
+    // **What `ValidateModelIndex` chooses among at every draw** (B873 review 6, item 2): resolved by the scene with the
+    // drawn frame's vision flags; null for an entity whose model no flag can change.
+    VisionModels? Vision = null);
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>
@@ -979,6 +984,7 @@ public sealed record SceneProp(
 /// <param name="EffectsReceived">The last update that carried <c>m_fEffects</c>, or the creation (B69 h).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
+/// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 public readonly record struct ScenePropFacts(
     string ModelPath,
     int? ItemDefinitionIndex,
@@ -998,7 +1004,8 @@ public readonly record struct ScenePropFacts(
     int? Received = null,
     int EffectsReceived = 0,
     (int Entity, int Serial)? ExtraWearable = null,
-    (int Entity, int Serial)? ExtraWearableViewModel = null)
+    (int Entity, int Serial)? ExtraWearableViewModel = null,
+    VisionModels? Vision = null)
 {
     /// <summary>Which of Valve's model types the path names — <see cref="ScenePropTrack.Kind"/>'s rule.</summary>
     public SceneModelKind Kind => ScenePropTrack.KindOf(ModelPath, ItemDefinitionIndex);
@@ -1425,6 +1432,44 @@ public sealed class ScenePropTrack
         }
     }
 
+    /// <summary>The model the client HOLDS — `C_BaseEntity::model` — which `SetModelPointer` compares against (B873).</summary>
+    /// <remarks>
+    /// **Not <see cref="ModelPath"/> for a TF weapon**: the wire's is the viewmodel `CBaseCombatWeapon::Equip` sets on the
+    /// server (`basecombatweapon_shared.cpp:1012-1015`), or none, and the client's `UpdateModelIndex` sets its own over it
+    /// before anything else in the update (`tf_weaponbase.cpp:3455-3484`), so the wire's never becomes the pointer. For
+    /// anything else it is the wire's last model. Empty or null is the NULL pointer.
+    /// </remarks>
+    internal string? HeldModel { get; set; }
+
+    /// <summary>
+    /// A TF weapon's client `m_nModelIndex` as a model, which `UpdateModelIndex` and `OnDataChanged` compare before a
+    /// `SetModelIndex`; null until one is set (B873 review 5, item 5).
+    /// </summary>
+    /// <remarks>
+    /// **Apart from <see cref="HeldModel"/>, the pointer**: `ValidateModelIndex` sets an `m_nModelIndexOverrides` model with
+    /// `SetModelByIndex`, which changes the pointer and leaves `m_nModelIndex` (`c_baseentity.cpp:2494-2532`, `:1775-1792`).
+    /// </remarks>
+    internal string? ClientModelIndex { get; set; }
+
+    /// <summary>
+    /// A TF weapon's `m_iCachedModelIndex` as a model (`tf_weaponbase.cpp:3597-3601`, B873): null while it is 0 — the
+    /// constructor's, an empty name's (the precache's entry 0), or the build's own "nothing could answer" — so the next
+    /// `GetWorldModelIndex` asks again; "" for -1, kept for good; else the path.
+    /// </summary>
+    internal string? CachedWorldModel { get; set; }
+
+    /// <summary>
+    /// The `m_iViewModelIndex` `C_TFWeaponBuilder::PostDataUpdate` set at creation (`c_tf_weapon_builder.cpp:175-190`, B873
+    /// reviews 2-3), "" for -1; null when it set none or a later update restated the field.
+    /// </summary>
+    internal string? CreatedViewModel { get; set; }
+
+    /// <summary>A TF weapon's client `m_nSequence`, which `SetSequence( 0 )` writes and only a received one replaces (B873 review 3).</summary>
+    internal int ClientSequence { get; set; }
+
+    /// <summary>Whether the build has put this track in its props or players yet (B873): a bare TF weapon waits.</summary>
+    internal bool InOutput { get; set; }
+
     /// <summary>Which econ item this entity is, when it is one.</summary>
     /// <remarks>
     /// **A weapon's model comes from its ITEM, not from the wire, and for some weapons the wire
@@ -1561,7 +1606,11 @@ public sealed class ScenePropTrack
     private ScenePropFacts Current() => new(
         ModelPath, ItemDefinitionIndex, ClassName, OfDisguise, TeamNumber,
         AttachedTo, BoneMerged, OwnedBy, AttachmentPoint, Econ, ClientSideAnimated, ItemTeam,
-        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel);
+        WeaponAssociatedWith, RepurposedForTaunt, BoneMergeFastCull, Received, EffectsReceived, ExtraWearable, ExtraWearableViewModel,
+        Vision);
+
+    /// <summary>What `ValidateModelIndex` chooses among at every draw, as this update left it (B873 review 6); null for none.</summary>
+    public VisionModels? Vision { get; internal set; }
 
     /// <summary>An econ item's last update tick, which makes every update of one a stamp of its own (B69); null otherwise.</summary>
     /// <remarks>
@@ -4155,6 +4204,10 @@ public sealed class ScenePropTrack
     /// Whether each of the model's sequences loops, <c>IsSequenceLooping</c>, which the cycle interpolator's flag is set from
     /// (B726); null is the engine's no-model answer, nothing loops.
     /// </param>
+    /// <param name="arriving">
+    /// The pose parameters the update unpacked, for a model set before that update's latch; null for one set after it,
+    /// whose latch has already added them as the last keyframe.
+    /// </param>
     /// <remarks>
     /// **Three lines of `C_BaseAnimating::OnNewModel`, in the engine's order** — the resize first, then
     /// the flags, because the resize WIPES the flags (<c>c_baseanimating.cpp:1124</c>):
@@ -4183,13 +4236,19 @@ public sealed class ScenePropTrack
     /// after entries that arrived later. A drawn model now only <see cref="Describe"/>s.
     /// </remarks>
     public void OnNewModel(
-        IReadOnlyList<bool> looping, int at, bool staticPropModel, Func<int, bool>? sequenceLoops = null)
+        IReadOnlyList<bool> looping,
+        int at,
+        bool staticPropModel,
+        Func<int, bool>? sequenceLoops = null,
+        IReadOnlyList<float>? arriving = null)
     {
         ArgumentNullException.ThrowIfNull(looping);
 
         Describe(looping, staticPropModel, sequenceLoops);
 
-        IReadOnlyList<float> arrived = _keyframes.Count > 0 ? _keyframes[^1].Pose.PoseParameters : [];
+        // A TF weapon's model is set BEFORE its update's latch (`CTFWeaponBase::PostDataUpdate`, `tf_weaponbase.cpp:3455-3460`,
+        // B873), so the resize seeds from the values just unpacked, `arriving`, ahead of the keyframe that latch adds.
+        IReadOnlyList<float> arrived = arriving ?? (_keyframes.Count > 0 ? _keyframes[^1].Pose.PoseParameters : []);
 
         // **No wider than the engine's array**: `Assert( hdr->GetNumPoseParameters() <= ARRAYSIZE( m_flPoseParameter ) )`
         // (`c_baseanimating.cpp:1122`). A model declaring more is malformed, and a downloaded one is untrusted input (D32).
@@ -4202,6 +4261,18 @@ public sealed class ScenePropTrack
             _poseParameters.SetLooping(looping[index], index);
         }
     }
+
+    /// <summary>
+    /// How many floats a pose-parameter history entry holds — `m_iv_flPoseParameter`'s `m_nMaxCount`, which the last
+    /// `OnNewModel` set (B873): an instrument, so a test reads the width the build used rather than recomputing it.
+    /// </summary>
+    public int PoseParameterWidth => _poseParameters.Width;
+
+    /// <summary>
+    /// The pose-parameter history, `m_iv_flPoseParameter`: an instrument, so a test reads what `OnNewModel` and the latch
+    /// left in it rather than what a draw blends from it (B873 review 16).
+    /// </summary>
+    internal InterpolatedHistory PoseParameterHistory => _poseParameters;
 
     /// <summary>Tells the track what a DRAWN model says, without touching its histories (B870).</summary>
     /// <param name="looping">Whether each of the model's pose parameters wraps, in the model's order.</param>

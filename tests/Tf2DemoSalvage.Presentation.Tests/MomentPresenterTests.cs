@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -135,6 +137,144 @@ public sealed class MomentPresenterTests
         presenter.Show(8, View());
 
         source.ViewerPauses.ShouldBe([null, null, 12, 12, 12, 8]);
+    }
+
+    /// <remarks>
+    /// **A new host frame drawing the tick the last one drew reads on from it** (B873 review 16, Fable): a jump lands at 100
+    /// and reads every command through it; a playing host frame after it at the same tick (a high frame rate) read through
+    /// 100 before its packets, so it is no jump — no reload (`SkipToTick` runs only for a jump, `0x180074e10`). Carrying the
+    /// jump's negative infinity, it was taken as a second jump and reloaded. The control: a show in the SAME host frame keeps
+    /// its first show's read, negative infinity.
+    /// </remarks>
+    /// <param name="newHostFrame">Whether the second show opens a host frame of its own.</param>
+    /// <param name="secondRead">The read tick the second show asks with.</param>
+    [TestCase(true, 100d)]
+    [TestCase(false, double.NegativeInfinity)]
+    public void Show_ANewHostFrameAtTheTickAJumpLandedOn_ReadsOnFromIt(bool newHostFrame, double secondRead)
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Jump();
+        presenter.Show(100, View());
+
+        if (newHostFrame)
+        {
+            presenter.HostFrame(false);
+            presenter.HostFrame(true);
+        }
+
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, secondRead]);
+    }
+
+    /// <remarks>
+    /// **The same rule after a frame that read on, not jumped** (B873 review 17, Fable): playing from 95 to 100, then a new
+    /// host frame at 100 reads on from 100, the tick the frame before read through. The read before 100's own frame is 95.
+    /// </remarks>
+    [Test]
+    public void Show_ANewHostFrameAtTheTickAPlayedFrameDrew_ReadsOnFromIt()
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        foreach (double tick in new[] { 95d, 100d, 100d })
+        {
+            presenter.HostFrame(true);
+            presenter.Show(tick, View());
+            presenter.HostFrame(false);
+        }
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, 95d, 100d]);
+    }
+
+    /// <remarks>
+    /// **Two host frames jumping to one target are two frames** (B873 review 15, Sonnet; review 14, item 1 one layer down):
+    /// reverse play at a high frame rate lands two frames on one tick, each a jump (`SkipToTick` `0x180074e10`), each its own
+    /// `OnRenderStart`. So the second frame's events find the first's flags. Keyed by `(read, tick)` alone, the second was
+    /// taken as the first redrawn and the held flags never moved. The control: two shows in ONE host frame are one frame.
+    /// </remarks>
+    /// <param name="secondInItsOwnHostFrame">Whether the second show opens a host frame of its own.</param>
+    /// <param name="held">The held flags after the second show.</param>
+    [TestCase(true, 0)]
+    [TestCase(false, -1)]
+    public void Show_TwoHostFramesJumpingToOneTarget_HoldTheFirstsFlags(bool secondInItsOwnHostFrame, int held)
+    {
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Jump();
+        presenter.Show(100, View());
+
+        if (secondInItsOwnHostFrame)
+        {
+            presenter.HostFrame(false);
+            presenter.HostFrame(true);
+        }
+
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Jump();
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+
+        (presenter.VisionHeld?.Vision ?? -1).ShouldBe(held);
+    }
+
+    /// <remarks>
+    /// **A skip's batches run, even from a paused transport** (B873 review 15, Fable; `CDemoPlayer::IsPlaybackPaused`
+    /// answers false while skipping, engine.dll `0x1800729f0`, B873 review 9, item 1): paused at 11.5 (11 held), a scrub
+    /// forward reads batches at 50 and 99 and lands paused at 120. The batches are the frames after the held one, so the
+    /// first hands 12; the landing holds again and keeps it. The control: the same shows with the batches counted as paused
+    /// frames hand nothing.
+    /// </remarks>
+    /// <param name="showsSkipFrames">Whether the batches are shown as a skip's.</param>
+    /// <param name="expected">Each show's handed resume, 0 for none.</param>
+    [TestCase(true, new[] { 0, 0, 12, 12, 12 })]
+    [TestCase(false, new[] { 0, 0, 0, 0, 0 })]
+    public void Show_ASkipFromAPausedTransport_ResumesAtItsFirstBatch(bool showsSkipFrames, int[] expected)
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.ShowsSkipFrames = showsSkipFrames;
+        presenter.Show(50, View() with { Playing = false });
+        presenter.Show(99, View() with { Playing = false });
+        presenter.ShowsSkipFrames = false;
+        presenter.Show(120, View() with { Playing = false });
+
+        source.ViewerPauses.Select(resumed => resumed ?? 0).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A players-only show is no frame** (B873 review 15, Fable): a seek's model-decal replay poses players without a
+    /// `FRAME_START` (B873 review 12, item 9), so it neither ends nor starts the viewer's pause. Paused at 11.5, a playing
+    /// players-only show at 13, then the paused frame again: no resume. Counted as a frame, it handed 12 from then on.
+    /// </remarks>
+    [Test]
+    public void Show_APlayersOnlyShowWhilePaused_LeavesTheViewersPauseAlone()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10, View());
+        presenter.Show(11.5, View() with { Playing = false });
+        presenter.PlayersOnly = true;
+        presenter.Show(13, View());
+        presenter.PlayersOnly = false;
+        presenter.Show(11.5, View() with { Playing = false });
+
+        source.ViewerPauses.ShouldBe([null, null, null, null]);
     }
 
     /// <remarks>
@@ -318,43 +458,419 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **The value has to ARRIVE, not merely be asked for** (B354). A presenter that read
-    /// <c>Recorder</c> and dropped it would pass a call-counting assertion while every Pyroland item
-    /// in every point-of-view demo stayed hidden — the recorder's own Balloonicorn included.
-    ///
-    /// So this asserts through the SCENE: the same Pyroland item is drawn or not depending only on
-    /// who the source says recorded the demo, which is observable at the far end of the wiring and
-    /// nowhere in between.
+    /// **The frame's vision flags have to ARRIVE at the scene, not merely be asked for** (B354; B873 review 7, item 3).
+    /// Asserted through the SCENE: the source's flags for the frame decide both whether the Pyroland item is drawn and
+    /// which model a pickup with a Pyro override draws — observable only at the far end of the wiring. Deleting the
+    /// presenter's `Vision = source.VisionFrameAt(…)` or the scene's `ValidateModels` call reddens it; review 6's suite
+    /// stayed green under both. The control: flags 0. And the source is asked with the frame's READ tick (`FRAME_START`,
+    /// B860): a first frame is a jump.
     /// </remarks>
-    [Test]
-    public void Show_WhenTheSourceNamesARecorderWithPyrovision_DrawsThePyrolandItem()
+    /// <param name="flags">The frame's `g_nLocalPlayerVisionFlags`.</param>
+    /// <param name="items">How many filtered or unfiltered items are drawn.</param>
+    /// <param name="pickup">The pickup's drawn model.</param>
+    [TestCase(1, 2, PyroPickup)]
+    [TestCase(0, 1, Pickup)]
+    public void Show_TheSourcesVisionFlags_DecideTheDrawnItemsAndModels(int flags, int items, string pickup)
     {
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
         scene.Weapons = new WeaponModels(VisionSchema, NullLogger.Instance);
-        presenter.Source = new StubSource { Recorder = 3, Props = [Balloonicorn(), Rainblower()] };
+        StubSource source = new()
+        {
+            Recorder = null,
+            VisionFlags = flags,
+            Props =
+            [
+                Balloonicorn(),
+                Rainblower(),
+                new SceneProp(30, Pickup, SceneModelKind.Studio, new ScenePose(), Vision: new VisionModels(null, PyroPickup, null, null, null, null)),
+            ],
+        };
+        presenter.Source = source;
 
         presenter.Show(tick: 123.5, View());
 
-        scene.Drawn.Count.ShouldBe(2, "the recorder carries a Rainblower, so they see Pyroland");
+        scene.ShouldSatisfyAllConditions(
+            () => scene.Drawn.Count(prop => prop.ItemDefinitionIndex is not null).ShouldBe(items),
+            () => scene.Drawn.Single(prop => prop.EntityIndex == 30).ModelPath.ShouldBe(pickup),
+            () => source.VisionReads.ShouldBe([double.NegativeInfinity]));
     }
 
     /// <remarks>
-    /// The control, and the half that fails when the recorder never travels: the same props with
-    /// nobody recording — a SourceTV demo — hide the Balloonicorn, because a spectator sees no
-    /// Pyroland (`tf_spectate_pyrovision` defaults to 0, `c_tf_player.cpp:218`).
+    /// **A game event finds the flags the frame BEFORE computed** (B873 review 8, item 4; `tf_hud_deathnotice.cpp:790`,
+    /// `cdll_client_int.cpp:2151`): events fire as a frame reads its packets, and `UpdateLocalPlayerVisionFlags` runs after.
+    /// So after the frame drawing 11 (Pyro) the held flags are the frame drawing 10's (none); a new recording holds nothing.
     /// </remarks>
     [Test]
-    public void Show_WhenTheSourceNamesNoRecorder_HidesThePyrolandItem()
+    public void Show_TwoFramesThenANewSource_HoldsTheFrameBeforesFlagsAndForgetsThemOnTheNewSource()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 11, View());
+        (int? Held, int? Drawn) twoFrames = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
+
+        presenter.Source = new StubSource { Recorder = null, VisionFlags = VisionModels.PyroFlag };
+        (int? Held, int? Drawn) beforeAnyShow = (presenter.VisionHeld?.Vision, presenter.VisionDrawn?.Vision);
+        presenter.Show(tick: 12, View());
+
+        ((int? Held, int? Drawn) TwoFrames, (int? Held, int? Drawn) BeforeAnyShow, int? AfterNewSource) expected =
+            ((0, VisionModels.PyroFlag), (null, null), null);
+
+        (twoFrames, beforeAnyShow, presenter.VisionHeld?.Vision).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A second build of one frame is the same `OnRenderStart`** (B873 review 9, item 1): `ReprojectScene` shows the moment
+    /// again at the same tick whenever a followed camera moves, before the overlay reads <see cref="MomentPresenter.VisionHeld"/>.
+    /// The events of the frame drawing 11 must still find the frame drawing 10's flags (0), not this frame's (Pyro). The
+    /// control: the next frame (12) moves them on.
+    /// </remarks>
+    [Test]
+    public void Show_TheSameFrameTwice_HoldsTheFrameBeforesFlagsUntilANewFrame()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(tick: 10, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 11, View());
+        presenter.Show(tick: 11, View());
+        int? reshown = presenter.VisionHeld?.Vision;
+        presenter.Show(tick: 12, View());
+
+        (reshown, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
+    }
+
+    /// <remarks>
+    /// **A skip's frames read on while the transport is paused** (B873 review 9, item 1): `CDemoPlayer::IsPlaybackPaused`
+    /// answers false while skipping (engine.dll FUN_1800729f0), so a batch drawn at 20 had read through the batch before
+    /// (10), not through 20 — the source is asked for the receiving frame. Paused and not skipping, the frame read its tick.
+    /// </remarks>
+    /// <param name="skipping">Whether the frames are a skip's.</param>
+    /// <param name="read">The read tick the second frame asks for.</param>
+    [TestCase(true, 10d)]
+    [TestCase(false, 20d)]
+    public void Show_APausedSkipsBatch_ReadsOnFromTheBatchBefore(bool skipping, double read)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        presenter.ShowsSkipFrames = skipping;
+        MomentView paused = View() with { Playing = false };
+
+        presenter.Show(tick: 10, paused);
+        presenter.Show(tick: 20, paused);
+
+        source.VisionReads[^1].ShouldBe(read);
+    }
+
+    /// <remarks>
+    /// **A SourceTV death notice under the watcher's `tf_spectate_pyrovision` sees Pyro** (B873 review 8, item 4): the HUD's
+    /// events take the frame's one value — the spectator's `GetVisionFilterFlags` with the cvar (`c_tf_player.cpp:8080-8087`)
+    /// — through the real moment source and presenter, so `CTFHudDeathNotice` applies the pyro assister fallback
+    /// (`tf_hud_deathnotice.cpp:790-877`, pinned by `HandleGameEvent_APyroVisionFallbackAssister_IsReadByItsFirstByte`).
+    /// Review 7 hooked the recorder's own list: 0 on SourceTV whatever the cvar. The control: the cvar off.
+    /// </remarks>
+    /// <param name="cvar">The watcher's `tf_spectate_pyrovision`.</param>
+    /// <param name="expected">The flags the event carries.</param>
+    [TestCase("1", VisionModels.PyroFlag)]
+    [TestCase("0", 0)]
+    public void Show_ASourceTvRecordingUnderSpectatePyrovision_GivesTheHudsEventsPyro(string cvar, int expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                ["", "models/items/ammopack_large.mdl"],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.DynamicPropClass,
+                    GameRules = true,
+                    SourceTv = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+                },
+                (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null));
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
+
+        presenter.Show(tick: 5, View());
+        presenter.Show(tick: 6, View());
+
+        IReadOnlyList<Tf2DemoSalvage.Scene.Hud.HudGameEvent> events = HudEventFeed.Resolve(
+            timeline,
+            [new SceneGameEvent(6, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 }],
+            "cp_test",
+            presenter.VisionHeld?.Vision ?? 0);
+
+        events.Single().LocalVisionFlags.ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **A TF weapon's world model keeps the translation its update was played with, end to end** (B873 review 14, item
+    /// 5; review 7, item 1): `C_BaseCombatWeapon` has no `ValidateModelIndex` override, so `GetWorldModelIndex`'s
+    /// `TranslateEffectForVisionFilter( "weapons", … )` (`c_basecombatweapon.cpp:104-118`, `tf_gamerules.cpp:17475-17513`)
+    /// runs in the update's `OnDataChanged`, with the flags of the render that read it. A SourceTV Rainblower updated at 10
+    /// with the watcher's `tf_spectate_pyrovision` one way, drawn at 15 with it the other: the drawn model is the update's.
+    /// Through `TimelineMoments`, the presenter and the scene, the route `VisionFrame.Resolve` takes (`PlayedBy` and
+    /// `PlayedWith` of the update's read). Per draw, each case would flip.
+    /// </remarks>
+    /// <param name="atUpdate">The cvar while the update is read.</param>
+    /// <param name="atDraw">The cvar at the frame drawn.</param>
+    /// <param name="expected">The weapon's drawn model.</param>
+    [TestCase("1", "0", RainblowerModel)]
+    [TestCase("0", "1", FlamethrowerModel)]
+    public void Show_AWeaponUpdatedUnderOneSpectatePyrovision_DrawsItsUpdatesTranslation(string atUpdate, string atDraw, string expected)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.Weapon(
+                ["", FlamethrowerModel, RainblowerModel],
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.FlameThrowerClass,
+                    Item = RainblowerItem,
+                    OwnerClass = 7,
+                    GameRules = true,
+                    SourceTv = true,
+                    RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                    WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 1 } : null,
+                },
+                (0, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
+                (10, 2, new[] { 0.5f, 0.5f }, (float?)null, (int?)null)),
+            models: new Tf2DemoSalvage.Content.Assets.StudioModelFacts(_ => null, new WeaponModels(RainblowerSchema, NullLogger.Instance)));
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
+        string cvar = atUpdate;
+        presenter.Source = new TimelineMoments(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? cvar : null };
+
+        presenter.Show(tick: 5, View());
+        presenter.Show(tick: 10, View());
+        cvar = atDraw;
+        presenter.Show(tick: 15, View());
+
+        scene.Drawn.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
+    }
+
+    private const string FlamethrowerModel = "models/weapons/c_models/c_flamethrower/c_flamethrower.mdl";
+
+    private const string RainblowerModel = "models/weapons/c_models/c_rainblower/c_rainblower.mdl";
+
+    private const int RainblowerItem = 741;
+
+    /// <summary>The Rainblower's `model_world`, which `GetWorldModel` answers for a valid item (`tf_weaponbase.cpp:681-701`).</summary>
+    private static byte[]? RainblowerSchema(string path) =>
+        path == "scripts/items/items_game.txt"
+            ? Encoding.UTF8.GetBytes(
+                """
+                "items_game"
+                {
+                    "items"
+                    {
+                        "741"
+                        {
+                            "name" "The Rainblower"
+                            "model_world" "models/weapons/c_models/c_rainblower/c_rainblower.mdl"
+                        }
+                    }
+                }
+                """)
+            : null;
+
+    /// <remarks>
+    /// **The validated copies are reused while their sample stands, and released by a frame with no flags** (B873 review 7,
+    /// S5; review 8, item 9): the pickup redrawn under Pyro is copied once and reused the next frame; a frame whose source
+    /// has no flags still ends the frame, so nothing is held after it: Pyro again makes a new copy. Read from the drawn
+    /// props alone; the reuse counters went with their measurement (review 9, item 9).
+    /// </remarks>
+    [Test]
+    public void Show_APickupRedrawnTwiceThenAFrameWithoutFlags_ReusesItsCopyThenHoldsNothing()
     {
         MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene scene);
-        scene.Weapons = new WeaponModels(VisionSchema, NullLogger.Instance);
-        presenter.Source = new StubSource { Recorder = null, Props = [Balloonicorn(), Rainblower()] };
+        StubSource source = new()
+        {
+            Recorder = null,
+            VisionFlags = VisionModels.PyroFlag,
+            Props = [new SceneProp(30, Pickup, SceneModelKind.Studio, new ScenePose(), Vision: new VisionModels(null, PyroPickup, null, null, null, null))],
+        };
+        presenter.Source = source;
 
-        presenter.Show(tick: 123.5, View());
+        presenter.Show(tick: 10, View());
+        SceneProp first = scene.Drawn.Single(prop => prop.EntityIndex == 30);
+        presenter.Show(tick: 11, View());
+        SceneProp second = scene.Drawn.Single(prop => prop.EntityIndex == 30);
+        source.VisionFlags = null;
+        presenter.Show(tick: 12, View());
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(tick: 13, View());
+        SceneProp after = scene.Drawn.Single(prop => prop.EntityIndex == 30);
 
-        scene.Drawn.Count.ShouldBe(1, "the Rainblower has no filter of its own and stays");
-        scene.Drawn[0].ItemDefinitionIndex.ShouldBe(741);
+        first.ShouldSatisfyAllConditions(
+            () => first.ModelPath.ShouldBe(PyroPickup),
+            () => second.ShouldBeSameAs(first),
+            () => after.ShouldNotBeSameAs(first));
     }
+
+    /// <remarks>
+    /// **A seek's players-only replay never asks for the frame's vision** (B873 review 7, item 7): the cvar's played-with
+    /// record is one call per drawn frame in playback order, and a replay at an earlier tick would read as a rewind and
+    /// reset it. The control: the same presenter drawing normally asks once.
+    /// </remarks>
+    /// <param name="playersOnly">Whether the build is a players-only replay.</param>
+    /// <param name="calls">How many times the source was asked.</param>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Show_APlayersOnlyReplay_AsksNoVisionFrame(bool playersOnly, int calls)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { VisionFlags = 1 };
+        presenter.Source = source;
+        presenter.PlayersOnly = playersOnly;
+
+        presenter.Show(tick: 10d, View());
+
+        source.VisionReads.Count.ShouldBe(calls);
+    }
+
+    /// <remarks>
+    /// **A players-only replay moves no frame's read tick** (B873 review 11, item 1): a seek's decal replay shows the
+    /// struck player at the decal's tick before the frame's own show. The engine renders no such frame, so a skip's batch
+    /// drawn at 20 in the host frame after the one drawn at 10 reads on from 10 (`At(20, 10)`), and the next host frame,
+    /// drawn at 30 after a replay at 25, from 20. Paused while skipping and playing both read on. The replay at 15 read
+    /// as a frame would have made the batch read on from 15, and the next from 25.
+    /// </remarks>
+    /// <param name="playing">Whether the transport plays; paused, the frames are a skip's.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_APlayersOnlyReplayInsideHostFrames_LeavesEachFramesReadTick(bool playing)
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        presenter.ShowsSkipFrames = !playing;
+        MomentView view = View() with { Playing = playing };
+
+        void HostFrame(double replay, double tick)
+        {
+            presenter.HostFrame(true);
+            presenter.PlayersOnly = true;
+            presenter.Show(replay, view);
+            presenter.PlayersOnly = false;
+            presenter.Show(tick, view);
+            presenter.HostFrame(false);
+        }
+
+        presenter.HostFrame(true);
+        presenter.Show(10, view);
+        presenter.HostFrame(false);
+        HostFrame(replay: 15, tick: 20);
+        HostFrame(replay: 25, tick: 30);
+
+        source.VisionReads.ShouldBe([double.NegativeInfinity, 10d, 20d]);
+    }
+
+    /// <summary>
+    /// **A players-only replay announces no `FRAME_START`** (B873 review 12, item 9): it is no frame the engine renders, so
+    /// the frame shown before it keeps its start for the samples after it. Playing: the frame at 10, a decal replay at 9,
+    /// then the frame at 11 — two announcements, 10's and 11's; the replay announcing its own replaced the frame's start.
+    /// </summary>
+    [Test]
+    public void Show_APlayersOnlyReplayAfterTheFramesShow_AnnouncesNoFrameStart()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        MomentView view = View() with { Playing = true };
+
+        presenter.Show(10, view);
+        presenter.PlayersOnly = true;
+        presenter.Show(9, view);
+        presenter.PlayersOnly = false;
+        presenter.Show(11, view);
+
+        source.FrameTicks.ShouldBe([10d, 11d]);
+    }
+
+    /// <remarks>
+    /// **A jump after a players-only replay still reads as a jump** (B873 review 11, item 1; `FramePresenter.Seek`'s plain
+    /// seek): playing at 100, the replay at 40 and the frame at 50. The frame is behind the last drawn (100), so it reads on
+    /// from the skip grid — negative infinity to the source — not from the replay's 40.
+    /// </remarks>
+    [Test]
+    public void Show_AJumpBehindAfterAPlayersOnlyReplay_ReadsAsAJump()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.Show(100, View());
+        presenter.PlayersOnly = true;
+        presenter.Show(40, View());
+        presenter.PlayersOnly = false;
+        presenter.Show(50, View());
+
+        source.VisionReads[^1].ShouldBe(double.NegativeInfinity);
+    }
+
+    /// <remarks>
+    /// **A frame first shown outside a host frame is the same frame when the next host frame reprojects it** (B873 review
+    /// 11, item 2): a paused step arrives through the window thread's scrub (`PlaybackPresenter.OnScrubbed`), outside
+    /// `FrameSequence.Run`, and draws 11 (Pyro) over 10 (none); the next host frame reprojects 11 at the same read tick, so
+    /// the held flags stay the frame drawing 10's (0). The control: a host frame drawing 12 moves them on.
+    /// </remarks>
+    [Test]
+    public void Show_AStepOutsideAHostFrameThenReprojected_KeepsTheHeldFlags()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+        MomentView paused = View() with { Playing = false };
+
+        presenter.Show(10, paused);
+        source.VisionFlags = VisionModels.PyroFlag;
+        presenter.Show(11, paused);
+        presenter.HostFrame(true);
+        presenter.Show(11, paused);
+        presenter.HostFrame(false);
+        int? reprojected = presenter.VisionHeld?.Vision;
+        presenter.HostFrame(true);
+        presenter.Show(12, paused);
+        presenter.HostFrame(false);
+
+        (reprojected, presenter.VisionHeld?.Vision).ShouldBe((0, VisionModels.PyroFlag));
+    }
+
+    /// <remarks>
+    /// **Each host frame hands the source its own identity** (B873 review 14, item 1): two host frames of reverse play
+    /// landing on one tick are two frames, which the read tick alone (negative infinity for both) cannot tell apart; two shows
+    /// of one host frame carry the same; a show outside one carries none, so a scrub stays the frame the next host frame
+    /// reprojects.
+    /// </remarks>
+    [Test]
+    public void Show_TwoHostFramesAndAShowOutside_HandTheSourceEachHostFrame()
+    {
+        MomentPresenter presenter = Presenter(out FrameLedger _, out MomentScene _);
+        StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        presenter.Source = source;
+
+        presenter.HostFrame(true);
+        presenter.Show(100, View());
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+        presenter.Jump();
+        presenter.HostFrame(true);
+        presenter.Show(100, View());
+        presenter.HostFrame(false);
+        presenter.Show(100, View());
+
+        source.VisionHostFrames.ShouldBe([1L, 1L, 2L, null]);
+    }
+
+    private const string Pickup = "models/items/ammopack_large.mdl";
+
+    private const string PyroPickup = "models/items/ammopack_large_bday.mdl";
 
     private static SceneProp Balloonicorn() =>
         new(
@@ -686,7 +1202,7 @@ public sealed class MomentPresenterTests
         new(CurrentTick: 0, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary>A moment source that counts what was asked of it.</summary>
-    private sealed class StubSource : IMomentSource
+    internal sealed class StubSource : IMomentSource
     {
         public int Players { get; init; }
 
@@ -714,6 +1230,52 @@ public sealed class MomentPresenterTests
         public IReadOnlyList<SceneDormantPlayer> Dormant { get; init; } = [];
 
         public IReadOnlyList<SceneDormantPlayer> DormantPlayersAt(double tick) => Dormant;
+
+        /// <summary>The flags every frame answers with; null for a source with no recording (B873 review 7, item 3).</summary>
+        public int? VisionFlags { get; set; }
+
+        /// <summary>The flags by drawn tick, over <see cref="VisionFlags"/> when set.</summary>
+        public System.Func<double, int?>? VisionAt { get; init; }
+
+        /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
+        public System.Func<double, double, int?>? VisionAtRead { get; init; }
+
+        /// <summary>The flags a skip's event at a tick found (B873 review 10, item 3); null answers none.</summary>
+        public System.Func<double, int?>? HeardInSkip { get; init; }
+
+        /// <summary>Where each skip that asked started (<c>from</c>), in order (B873 review 11, item 5).</summary>
+        public List<int?> HeardFrom { get; } = [];
+
+        /// <summary>The tick drawn before each reload that asked (<c>reloadedFrom</c>), in order (B873 review 12, item 8).</summary>
+        public List<int?> HeardReloadedFrom { get; } = [];
+
+        public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
+        {
+            HeardFrom.Add(from);
+            HeardReloadedFrom.Add(reloadedFrom);
+
+            return HeardInSkip?.Invoke(fired.Tick);
+        }
+
+        /// <summary>The read tick of each vision call, in order.</summary>
+        public List<double> VisionReads { get; } = [];
+
+        /// <summary>The command count each vision call carried (B873 review 13, item 1): a skip frame's loop end, else null.</summary>
+        public List<int?> VisionCommands { get; } = [];
+
+        /// <summary>The host frame each vision call carried (B873 review 14, item 1): null outside one.</summary>
+        public List<long?> VisionHostFrames { get; } = [];
+
+        public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
+        {
+            VisionReads.Add(frameRead);
+            VisionCommands.Add(reads);
+            VisionHostFrames.Add(hostFrame);
+
+            return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags
+                ? new VisionFrame(flags, flags, new ConVarPlayback())
+                : null;
+        }
 
         /// <summary>The one entity the source calls dormant, at tick 12 only (B69).</summary>
         public int? AsleepEntity { get; init; }

@@ -115,6 +115,6 @@ public sealed class VguiHudSkipFrameTests
         };
         ScenePlayer[] players = [new(1, 0f, 0f, 0f, 2, 125, 1), new(4, 0f, 0f, 0f, 2, 175, 7)];
 
-        return new HudGameEvent(new SceneGameEvent(1000, name, values, roster), 10f, players, 1, new SceneGameRules(false, 0, false) { MatchGroup = 7 }, "maps/cp_test.bsp", 0);
+        return new HudGameEvent(new SceneGameEvent(1000, name, values, roster) { Read = 0 }, 10f, players, 1, new SceneGameRules(false, 0, false) { MatchGroup = 7 }, "maps/cp_test.bsp", 0);
     }
 }

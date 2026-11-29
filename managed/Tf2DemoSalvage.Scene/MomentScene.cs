@@ -623,6 +623,19 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
 
+        // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
+        // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
+        // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
+        if (info.Vision is { } frame)
+        {
+            ValidateModels(_drawn, players, frame, _validated);
+        }
+        else
+        {
+            // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
+            _validated.EndFrame();
+        }
+
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
         // — `GetNumAttachedModels( GetTeamNumber() )`, and the Quick-Fix's `c_overhealer.mdl` is
         // declared once per side. The scene knows the players; the model set does not, which is why
@@ -756,11 +769,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // mask is a bodygroup named `spyMask` whose index differs per model, so the rule
         // (`Disguise.WearsMask`) and the arithmetic (`WithBodygroup`) meet here — the same shape as
         // `Appearance`, which the player prop already asks for its model and weapon suffix.
-        // `GetVisionFilterFlags` of the local player (c_tf_player.cpp:8028-8105): what the recorder's gear opts into,
-        // plus Halloween while the holiday is active. Asked before the players join, of the gear already listed.
+        // `g_nLocalPlayerVisionFlags` of this frame (`cdll_util.cpp:94-104`): the ONE value item hiding, holiday lights and
+        // the drawn models' `ValidateModelIndex` all read (B873 review 7, item 2). With no recording to compute it from, the
+        // holiday alone, which needs no install.
         long preparedAt = Stopwatch.GetTimestamp();
 
-        int viewerFlags = VisionVisibility.ViewerFlags(_drawn, info.Recorder, VisionGrantedBy) | info.HolidayVisionFlags;
+        int viewerFlags = info.Vision?.Vision ?? info.HolidayVisionFlags;
 
         ViewerVisionFlags = viewerFlags;
 
@@ -1719,6 +1733,52 @@ public sealed class MomentScene : IGameSystemPerFrame
         return 0f;
     }
 
+    /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
+    /// <param name="drawn">The props.</param>
+    /// <param name="players">This moment's players, for a parachute owner's condition.</param>
+    /// <param name="frame">The frame's vision flags.</param>
+    /// <param name="validated">The copies made for earlier frames, reused while their sample and model stand; null for none.</param>
+    /// <remarks>
+    /// **No copy a frame for an unchanged prop** (B873 review 7, S5): a track's sample is cached between frames
+    /// (`ScenePropTrack.Live`), so the same sample validated to the same model is handed the copy made the first time.
+    /// </remarks>
+    internal static void ValidateModels(
+        List<SceneProp> drawn, IReadOnlyList<ScenePlayer> players, VisionFrame frame, ValidatedProps? validated = null)
+    {
+        for (int index = 0; index < drawn.Count; index++)
+        {
+            SceneProp prop = drawn[index];
+
+            if (prop.Vision is not { } vision)
+            {
+                continue;
+            }
+
+            bool parachuteActive = false;
+
+            if (vision.ParachuteOwner is { } owner)
+            {
+                for (int playerAt = 0; playerAt < players.Count; playerAt++)
+                {
+                    parachuteActive |= players[playerAt].EntityIndex == owner
+                        && players[playerAt].Conditions.Has(ParachuteActiveCondition);
+                }
+            }
+
+            string model = frame.Resolve(prop.ModelPath, vision, parachuteActive);
+
+            if (!string.Equals(model, prop.ModelPath, StringComparison.Ordinal))
+            {
+                drawn[index] = validated?.Copy(prop, model) ?? prop with { ModelPath = model, Kind = ScenePropTrack.Classify(model) };
+            }
+        }
+
+        validated?.EndFrame();
+    }
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
     /// <summary>What `spy_invis` and `invis` bind for one prop.</summary>
     /// <param name="prop">The entity being drawn.</param>
     /// <param name="players">This moment's players.</param>
@@ -1836,6 +1896,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </summary>
     public int ViewerVisionFlags { get; private set; }
 
+    /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
+    private readonly ValidatedProps _validated = new();
+
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>
@@ -1896,41 +1959,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         return null;
     }
 
-    /// <summary>The vision one carried item grants whoever carries it (B354).</summary>
-    /// <param name="prop">A worn or held item belonging to the recorder.</param>
-    /// <returns>Its <c>vision opt in flags</c>, or 0 — which is all but a handful of items.</returns>
-    /// <remarks>
-    /// **Resolved through <see cref="WeaponModels.AttributesFor"/>, like every other attribute
-    /// question here**, so the four branches of `IterateAttributes` cannot be applied differently
-    /// to this one. `CALL_ATTRIB_HOOK_INT( nVisionOptInFlags, vision_opt_in_flags )`
-    /// (`c_tf_player.cpp:8043`) reads the same merged list.
-    ///
-    /// **`(int)Value`, not `AsInteger`.** The attribute definition sets `stored_as_integer 0`, so
-    /// its 32 bits are a float whose VALUE is the flag set — `"1"` is 1.0f. Reinterpreting the bits
-    /// gives 1065353216, which has the PYRO bit clear and every viewer losing Pyroland.
-    /// </remarks>
-    private int VisionGrantedBy(SceneProp prop)
-    {
-        if (Weapons.Items?.AttributeDefinitionIndex(VisionVisibility.OptInAttribute)
-            is not { } optIn)
-        {
-            return 0;
-        }
-
-        int flags = 0;
-
-        foreach (EconAttributeValue attribute in Weapons.AttributesFor(prop))
-        {
-            if (attribute.DefinitionIndex == optIn)
-            {
-                // `iTmp |= (int)flValueModifier` — `ATTDESCFORM_VALUE_IS_OR`,
-                // `attribute_manager.cpp:613`. Summing would turn two grants of 1 into 2.
-                flags |= (int)attribute.Value;
-            }
-        }
-
-        return flags;
-    }
 
     private void AddViewmodel(List<ScenePlayer> players, in MomentInfo info)
     {

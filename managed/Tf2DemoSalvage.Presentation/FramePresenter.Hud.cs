@@ -124,6 +124,12 @@ public sealed partial class FramePresenter
     /// <summary>Whether the HUD is handling a seek's replayed events, which <see cref="PlayHudSound"/> keeps silent.</summary>
     private bool _hudReplaying;
 
+    /// <summary>The game events the last HUD frame was handed, as the HUD received them — the value both frames carry (B243).</summary>
+    /// <remarks>
+    /// For the frame sequence's tests (B873 review 9, item 2): the CI install has no HUD scheme, so `VguiHud.Think` returns
+    /// before any listener hears them, and nothing downstream can show which flags they carried.
+    /// </remarks>
+    internal IReadOnlyList<HudGameEvent> HudEventsHeard { get; private set; } = [];
     /// <summary>One skip frame of the HUD: its batch's game events and user messages, heard and not painted.</summary>
     private void SkipHudFrame(DemoTimeline timeline, int through)
     {
@@ -135,13 +141,21 @@ public sealed partial class FramePresenter
 
         (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, through);
 
+        // A skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31; `SCR_UpdateScreen` sends
+        // FRAME_RENDER_START, engine.dll 0x1800e9d40 in PE stamp 0x6AC41507), so a batch's events find the flags the last render computed: the
+        // previous batch's, or with several batches in one host frame, the render before that frame (B873 review 9, item 7).
+        // Production's one route (`ResolveFrame`; review 11, item 7): a back skip's first batch resets the feed, and its window's
+        // events each find the render before their own read loop.
+        HudEventsHeard = HudEventFeed.ResolveFrame(
+            timeline, crossed, _window?.MapName() ?? string.Empty, reset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _skipFrameVision.Running ? _skipFrameVision.Held : _moments.VisionDrawn);
+
         hud.Frame(
 
             // **No callouts in a skip**: the corpses' physics and the view are the last drawn frame's, not this tick's, and the
             // engine draws no view while a demo skips, so `CalcFreezeCamView` starts no freeze cam there (B752).
             // *Interpolated:* a freeze cam whose second passes inside a skip places none.
             HudStateAt(through) with { FreezeCallouts = null },
-            HudEventFeed.Resolve(timeline, crossed, _window?.MapName() ?? string.Empty, _hudHooks),
+            HudEventsHeard,
             reset,
             messages,
             paint: false);
@@ -242,7 +256,10 @@ public sealed partial class FramePresenter
         if (_overlay.Timeline is { } hudTimeline)
         {
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
-            hudEvents = HudEventFeed.Resolve(hudTimeline, crossed, _overlay.MapName ?? string.Empty, _hudHooks);
+            // The moment was shown first this frame, so the events find the frame before's flags; a reset window, each its own
+            // read loop's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; review 10, item 3).
+            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _moments.VisionHeld);
+            HudEventsHeard = hudEvents;
         }
 
         partAt = Part("hud events", partAt);

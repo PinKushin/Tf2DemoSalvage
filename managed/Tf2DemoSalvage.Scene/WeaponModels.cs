@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene.Hud;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -23,7 +24,7 @@ namespace Tf2DemoSalvage.Scene;
 /// held weapons never send <c>m_iItemDefinitionIndex</c> at all, so the weapon's own class is used
 /// to find the stock item instead. Together they answered for 56 of 56.
 /// </remarks>
-public sealed partial class WeaponModels
+public sealed partial class WeaponModels : IWeaponModelFacts
 {
     private readonly Func<string, byte[]?> _read;
     private readonly ILogger _render;
@@ -134,6 +135,242 @@ public sealed partial class WeaponModels
     /// (econ_entity.cpp:1167), and `WeaponPropModels.Resolve` asks this for a weapon alone.
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
+
+    /// <summary>`GetWorldModel()` of a TF weapon's client class: the model it sets over its wire model (B873).</summary>
+    /// <param name="question">The weapon and its owner.</param>
+    /// <returns>The answer; null when this install cannot give one.</returns>
+    /// <remarks>
+    /// **`CPasstimeGun`** (tf_weapon_passtime_gun.cpp:842-849): the Halloween ball while `IsHolidayActive( kHoliday_Halloween )`,
+    /// else `tf_passtime_ball_model`, a replicated cvar (`passtime_convars.cpp:10-19`) — the demo's value, or its default.
+    /// **`C_TFWeaponBuilder`** (c_tf_weapon_builder.cpp:406-419): the object's `Playermodel` for a player-owned builder of a
+    /// valid type; `C_TFWeaponSapper` skips it (`:456-460`). **Otherwise `CTFWeaponBase::GetWorldModel`** (tf_weaponbase.cpp:
+    /// 681-701): a valid item's `GetWorldDisplayModel()`, else `GetPlayerDisplayModel( iClass, iTeam )` — the team and the
+    /// item's style decide a styled item's model (econ_item_view.cpp:924-970) — NULL included, which the script never
+    /// replaces; an invalid item reaches the script's `playermodel`.
+    ///
+    /// **Valid is `m_bInitialized`** (`CEconItemView::IsValid()`, econ_item_view.h:217, networked :189/:202 — B873 review 3,
+    /// item 4), not "this install defines it": a valid item the schema lacks has no static data, so `GetWorldDisplayModel()`
+    /// and `GetPlayerDisplayModel()` both return NULL (econ_item_view.cpp:1034-1041, :925-927) and the model is NULL, -1.
+    /// </remarks>
+    public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+
+        if (string.Equals(question.WeaponClass, PasstimeGunClass, StringComparison.Ordinal))
+        {
+            return new WeaponModelAnswer(
+                TfHolidays.IsHalloweenActive(question.ServerConVar, question.MapHolidayType, Clock())
+                    ? HalloweenBallModel
+                    : question.ServerConVar(PasstimeBallModelConVar) ?? PasstimeBallModel,
+                FromScript: false);
+        }
+
+        if (string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal) && BuiltObject(question) is { } built)
+        {
+            return ObjectModels(built) is { } objects ? new WeaponModelAnswer(objects.PlayerModel, FromScript: false) : null;
+        }
+
+        if (question.ItemValid)
+        {
+            if (Schema() is not { } schema)
+            {
+                return null;
+            }
+
+            if (question.Item is not { } item || !schema.HasDefinition(item))
+            {
+                return new WeaponModelAnswer(null, FromScript: false);
+            }
+
+            int? style = TfItemView.From(
+                new SceneItem(0, question.WeaponClass, item, question.Attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
+
+            return new WeaponModelAnswer(
+                schema.WorldDisplayModel(item)
+                    ?? schema.PlayerDisplayModel(item, question.OwnerClass ?? 0, question.OwnerTeam, style),
+                FromScript: false);
+        }
+
+        string? script;
+
+        lock (_scriptsLock)
+        {
+            script = question.WeaponClass is { } weaponClass ? Scripts.ScriptWorldModel(weaponClass, question.OwnerClass) : null;
+        }
+
+        return script is null ? null : new WeaponModelAnswer(script, FromScript: true);
+    }
+
+    /// <summary>
+    /// `GetViewModel( 0 )` of a builder or a sapper at its creation, which `C_TFWeaponBuilder::PostDataUpdate` indexes into
+    /// `m_iViewModelIndex` (c_tf_weapon_builder.cpp:175-190, B873 reviews 2-3).
+    /// </summary>
+    /// <param name="question">The weapon and its owner at creation.</param>
+    /// <returns>The name; null when the install cannot say, or for any other class.</returns>
+    /// <remarks>
+    /// `C_TFWeaponBuilder::GetViewModel` (`:385-401`): no player owner → `CTFWeaponBase::GetViewModel`; a valid object type
+    /// → its `UseItemInfo` ? `CTFWeaponBase::GetViewModel` : its `Viewmodel`; an invalid type → `CTFWeaponBase::GetViewModel`.
+    /// `C_TFWeaponSapper::GetViewModel` (`:447-451`) is always `CTFWeaponBase::GetViewModel`.
+    /// </remarks>
+    public string? CreatedViewModel(WeaponModelQuestion question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+
+        if (string.Equals(question.WeaponClass, SapperClass, StringComparison.Ordinal))
+        {
+            return BaseViewModel(question);
+        }
+
+        if (!string.Equals(question.WeaponClass, BuilderClass, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (BuiltObject(question) is not { } built)
+        {
+            return BaseViewModel(question);
+        }
+
+        return ObjectModels(built) switch
+        {
+            null => null,
+            { UseItemInfo: true } => BaseViewModel(question),
+            { } objects => objects.ViewModel,
+        };
+    }
+
+    /// <summary>
+    /// `CTFWeaponBase::GetViewModel( 0 )` (tf_weaponbase.cpp:649-676): with a player owner and a valid item that attaches to
+    /// hands, the class's hand model — the Gunslinger's arms when `wrench_builds_minisentry` hooks nonzero on him; else the
+    /// script's `viewmodel`, which is also `CBaseCombatWeapon::GetViewModel()` for no player owner.
+    /// </summary>
+    private string? BaseViewModel(WeaponModelQuestion question)
+    {
+        if (question.OwnerClass is { } playerClass && question.ItemValid && question.Item is { } item
+            && Schema() is { } schema && schema.HasDefinition(item) && schema.AttachesToHands(item))
+        {
+            // `CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` into an int: the float, truncated.
+            int handIndex = (int)AttributeHook(MiniSentryAttribute, 0f, question.OwnerSources ?? []);
+
+            return handIndex == 0 ? Hands?.Invoke(playerClass) : GunslingerArms;
+        }
+
+        lock (_scriptsLock)
+        {
+            return question.WeaponClass is { } weaponClass ? Scripts.ScriptViewModel(weaponClass, question.OwnerClass) : null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public string? TauntProp(int tauntItem, int playerClass) => Schema()?.TauntProp(tauntItem, playerClass);
+
+    /// <inheritdoc/>
+    /// <remarks>Each item's list is `IterateAttributes` (<see cref="EconAttributes.Iterate"/>), as <see cref="AttributeHooks"/> walks it.</remarks>
+    public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+
+        if (Schema() is not { } schema)
+        {
+            return value;
+        }
+
+        foreach (AttributeSource source in sources)
+        {
+            if (source.Own is { } own)
+            {
+                value = schema.Apply(own, attributeClass, value);
+                continue;
+            }
+
+            IReadOnlyList<EconAttributeValue> definitionAttributes =
+                source.Item is { } definition ? schema.DefinitionAttributesFor(definition) : [];
+
+            value = schema.Apply(
+                EconAttributes.Iterate(
+                    source.Wire?.Local ?? [],
+                    source.Wire?.NetworkedForDemos ?? [],
+                    source.Wire?.HasValidItemId ?? false,
+                    definitionAttributes),
+                attributeClass,
+                value);
+        }
+
+        return value;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>On <see cref="Clock"/>, the watcher's clock, as `TFGameRules()->IsHolidayActive` reads it (B873 review 5, item 2).</remarks>
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+        TfHolidays.IsHalloweenOrFullMoonActive(serverConVar, mapHolidayType, Clock());
+
+    /// <summary>A class's first-person hands (`GetHandModelName( 0 )`), from its class script; null without one.</summary>
+    public Func<int, string?>? Hands { get; init; }
+
+    /// <summary>
+    /// The watcher's clock for the calendar half of a holiday (`TfHolidays.WatcherClock`), injected so no answer — and no
+    /// test — depends on the day it runs (B873 review 4, item 10).
+    /// </summary>
+    public Func<DateTime> Clock { get; init; } = () => TfHolidays.WatcherClock;
+
+    /// <summary>
+    /// `g_HACK_GunslingerEngineerArmsOverride` (tf_playerclass_shared.cpp:159), spelt as the engine spells it — BACKSLASHES
+    /// (B873 review 4, item 4).
+    /// </summary>
+    /// <remarks>
+    /// The caller indexes it with `modelinfo->GetModelIndex`, and that lookup normalises no slash: `CModelInfoClient::GetModelIndex`
+    /// (`engine.dll` x64, PE stamp `0x6ac41507`, `0x1801ca310`) asks the model precache's `FindStringIndex`
+    /// (`CNetworkStringTable` vtable slot 12, `0x1801e6fb0`) → `CNetworkStringDict::Find` (`0x1801e6e00`): an FNV-1a hash
+    /// over ASCII-lowercased bytes and a `V_stricmp` (`0x180282b10`) — case-insensitive, slash-sensitive (`'/' | 0x20` is
+    /// `0x2f`, `'\\' | 0x20` is `0x7c`). Read from the decompile and disassembly, 2026-11-27. And the server precaches this
+    /// very string (`CTFRobotArm`), so the precache holds it with backslashes — measured: the 2013 SourceTV specimen's table
+    /// carries `models\weapons\c_models\c_engineer_gunslinger.mdl` and no forward-slashed spelling (`precache-head`).
+    /// </remarks>
+    private const string GunslingerArms = @"models\weapons\c_models\c_engineer_gunslinger.mdl";
+
+    private const string MiniSentryAttribute = "wrench_builds_minisentry";
+
+    private const string SapperClass = "CTFWeaponSapper";
+
+    /// <summary>A builder's object, when `GetPlayerOwner()` is a player and `m_iObjectType != BUILDER_INVALID_OBJECT`.</summary>
+    private static int? BuiltObject(WeaponModelQuestion question) =>
+        question.OwnerClass is not null && question.ObjectType is { } type && type != BuilderInvalidObject ? type : null;
+
+    private (string ViewModel, string PlayerModel, bool UseItemInfo)? ObjectModels(int objectType)
+    {
+        lock (_scriptsLock)
+        {
+            return Scripts.ObjectModels(objectType);
+        }
+    }
+
+    /// <summary>The weapon and object scripts, read through the same files as the schema.</summary>
+    private TfWeaponData Scripts => _scripts ??= new TfWeaponData(_read);
+
+    private TfWeaponData? _scripts;
+
+    /// <summary>Guards <see cref="Scripts"/>, whose caches are plain dictionaries, against two decodes at once.</summary>
+    private readonly System.Threading.Lock _scriptsLock = new();
+
+    private static readonly EconAttributeWire NoAttributes = new([], [], HasValidItemId: false);
+
+    /// <summary>`C_TFWeaponBuilder`'s server class.</summary>
+    private const string BuilderClass = "CTFWeaponBuilder";
+
+    /// <summary>`BUILDER_INVALID_OBJECT` (tf_shareddefs.h:1558-1562).</summary>
+    private const int BuilderInvalidObject = 255;
+
+    /// <summary>`CPasstimeGun`'s server class.</summary>
+    private const string PasstimeGunClass = "CPasstimeGun";
+
+    /// <summary>`tf_passtime_ball_model`'s name.</summary>
+    private const string PasstimeBallModelConVar = "tf_passtime_ball_model";
+
+    /// <summary>`tf_passtime_ball_model`'s default (passtime_convars.cpp:19).</summary>
+    private const string PasstimeBallModel = "models/passtime/ball/passtime_ball.mdl";
+
+    /// <summary>`kHalloweenBallModel` (tf_weapon_passtime_gun.cpp:59).</summary>
+    private const string HalloweenBallModel = "models/passtime/ball/passtime_ball_halloween.mdl";
 
     /// <summary>Every weapon model any player holds at any point in a demo.</summary>
     /// <remarks>
@@ -548,29 +785,39 @@ public sealed partial class WeaponModels
         }
     }
 
+    /// <remarks>
+    /// **Locked** (B873 review 1): the decode worker asks it through the model facts while the map load and the main thread
+    /// ask it too, and an unsynchronized first read could parse the schema twice or hand one caller a null before the
+    /// other set `_missing`. `ItemSchema` is immutable once read; its one lazy index is `LazyInitializer`'s.
+    /// </remarks>
     private ItemSchema? Schema()
     {
-        if (_schema is not null || _missing)
+        lock (_schemaLock)
         {
+            if (_schema is not null || _missing)
+            {
+                return _schema;
+            }
+
+            if (_read(SchemaPath) is not { } bytes)
+            {
+                // Recorded so the eight-megabyte read is not attempted every frame, and reported once so
+                // a viewer with no weapons in hand says why.
+                _missing = true;
+                _render.LogWarning(
+                    "{Message}", "no items_game.txt, so no weapon models in first person");
+
+                return null;
+            }
+
+            _schema = ItemSchema.Read(bytes);
+            _render.LogInformation("{Message}", "item schema read");
+
             return _schema;
         }
-
-        if (_read(SchemaPath) is not { } bytes)
-        {
-            // Recorded so the eight-megabyte read is not attempted every frame, and reported once so
-            // a viewer with no weapons in hand says why.
-            _missing = true;
-            _render.LogWarning(
-                "{Message}", "no items_game.txt, so no weapon models in first person");
-
-            return null;
-        }
-
-        _schema = ItemSchema.Read(bytes);
-        _render.LogInformation("{Message}", "item schema read");
-
-        return _schema;
     }
+
+    private readonly System.Threading.Lock _schemaLock = new();
 
     /// <summary>Where the game keeps its item definitions.</summary>
     private const string SchemaPath = "scripts/items/items_game.txt";

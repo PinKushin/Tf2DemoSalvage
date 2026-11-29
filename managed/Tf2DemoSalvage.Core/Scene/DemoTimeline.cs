@@ -1634,7 +1634,7 @@ public sealed class DemoTimeline
     private const string ItemTeamProperty = "DT_ScriptCreatedItem.m_iTeamNumber";
 
     /// <summary>`GetItemID()`: the two networked halves, or `INVALID_ITEM_ID` when either is unsent.</summary>
-    private static ulong ItemIdOf(EntityState state) =>
+    internal static ulong ItemIdOf(EntityState state) =>
         state.Integer("DT_ScriptCreatedItem.m_iItemIDHigh") is { } high && state.Integer("DT_ScriptCreatedItem.m_iItemIDLow") is { } low
             ? unchecked(((ulong)(uint)high << 32) | (uint)low)
             : SceneItem.InvalidItemId;
@@ -2847,6 +2847,25 @@ public sealed class DemoTimeline
     public bool IsSourceTv { get; private init; }
 
     /// <summary>
+    /// How many times the build ran `AddProvider` — an econ entity's provision registered with a player (B873 review 6,
+    /// item 1): an instrument, the count the build itself made, so a test reads it rather than recomputing it.
+    /// </summary>
+    internal int ProvisionsRegistered { get; private init; }
+
+    /// <summary>
+    /// How many times an econ entity's `m_iReapplyProvisionParity` changed and its provision was reapplied (B873 review 6,
+    /// item 1) — the build's own count, apart from the `provide_on_active` reapplications an active-weapon switch makes.
+    /// </summary>
+    internal int ParityReapplications { get; private init; }
+
+    /// <summary>
+    /// The local player's vision flags per frame, the watcher's `tf_spectate_pyrovision` left to the view (B873 review 6):
+    /// what `ValidateModelIndex` and a TF weapon's translation read. Empty with no model facts, which compute none.
+    /// </summary>
+    public LocalVisionHistory LocalVision { get; private init; } = new();
+
+
+    /// <summary>
     /// The demo's `svc_ServerInfo` map name as written — the level the client loads, which `engine->GetLevelName()` answers
     /// as `maps/NAME.bsp` (B733); null with no ServerInfo.
     /// </summary>
@@ -3197,7 +3216,10 @@ public sealed class DemoTimeline
     /// <param name="stopAfter">How many commands the RESUMED builder walks in all before finishing; the end by default.</param>
     /// <param name="client">The watcher's interp settings, as <see cref="Build"/> takes them; TF2's defaults when null.</param>
     /// <param name="classes">The install's class scripts, as <see cref="Build"/> takes them, or null for none.</param>
-    /// <param name="models">The install's model facts, as <see cref="Build"/> takes them, or null for none.</param>
+    /// <param name="models">
+    /// The install's model facts, as <see cref="Build"/> takes them, or null for none (B873 review 4: the weapons' client
+    /// state is resumed too).
+    /// </param>
     /// <returns>The timeline the resumed builder produces, which must equal a straight build's with the same arguments.</returns>
     /// <remarks>
     /// **The live builder runs past the snapshot before it is abandoned** so the resume is tested against output lists
@@ -3311,10 +3333,11 @@ public sealed class DemoTimeline
     /// <summary>Builds as <see cref="Build"/> does but only through the first <paramref name="stopAfter"/> commands.</summary>
     /// <param name="file">The whole demo file.</param>
     /// <param name="stopAfter">How many commands to walk.</param>
+    /// <param name="models">The install's model facts; null for none.</param>
     /// <returns>The timeline of that prefix — what a resumed build stopped at the same command must equal.</returns>
-    internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter)
+    internal static DemoTimeline BuildThrough(ReadOnlyMemory<byte> file, int stopAfter, IModelFacts? models = null)
     {
-        if (Start(file, null, new ClientInterp(), null, null, out List<DemoCommand> commands) is not { } builder)
+        if (Start(file, null, new ClientInterp(), null, models, out List<DemoCommand> commands) is not { } builder)
         {
             return new DemoTimeline([]);
         }
@@ -3752,6 +3775,9 @@ public sealed class DemoTimeline
         private long viewmodelTicks;
         private readonly List<int> viewmodelEntities;
         private readonly HashSet<int> touchedEntities;
+
+        /// <summary>A snapshot's entities as applied (`ApplyPacket`), reused packet to packet.</summary>
+        private readonly List<DecodedEntity> appliedEntities = [];
         private readonly Dictionary<int, int> viewmodelWeapon;
         private readonly NetDecodeState state;
         private readonly DemoSchema schema;
@@ -3793,6 +3819,26 @@ public sealed class DemoTimeline
         private float CurSeconds(int tick) => (float)(entities.Clock.CurTickAt(tick) * interval);
 
         private readonly Dictionary<int, int> lastHeld;
+
+        /// <summary>What a TF weapon's client reads beside its own update (B873 review 3).</summary>
+        private readonly TfWeaponModels weaponModels = new();
+
+        /// <summary>This packet's TF weapon updates awaiting their `OnDataChanged`, by entity index (B873 reviews 4-5).</summary>
+        private readonly Dictionary<int, WeaponCall> weaponCalls = [];
+
+        /// <summary>
+        /// The frame's queued `OnDataChanged` events, one per entity in the order first queued (B873 review 11, item 3):
+        /// `ProcessOnDataChangedEvents` (`cdll_client_int.cpp:2051-2067`) walks `g_DataChangedEvents` once a render, and an
+        /// entity's stored event index (`m_pStoredEvent`, reset to -1 there) keeps it to one event however many packets the
+        /// frame read. Packets at one tick are one frame.
+        /// </summary>
+        private readonly List<DecodedEntity> frameChanged = [];
+
+        /// <summary>The entity indices <see cref="frameChanged"/> holds.</summary>
+        private readonly HashSet<int> frameQueued = [];
+
+        /// <summary>The tick of the frame whose `OnDataChanged`s are queued; null with none.</summary>
+        private int? frameTick;
         private readonly Dictionary<int, int> burningSince;
         private PlayerConditions overlayConditions;
         private string? screenOverlay;
@@ -4142,6 +4188,22 @@ public sealed class DemoTimeline
             {
                 predictsForOwner.Add(serverClass.Id);
             }
+
+            // `CTFWearable` and `C_TFAmmoPack` set `m_nModelIndex = GetWorldModelIndex()` before the base's
+            // `ValidateModelIndex` (`tf_item_wearable.cpp:510-516`, `c_tf_ammo_pack.cpp:112-118`; B873 review 6, item 4).
+            // Only a wearable has the parachute branch (`tf_item_wearable.cpp:478-495`; `c_tf_ammo_pack.cpp:94-111` has none —
+            // review 7, item 7).
+            bool wearable = SchemaClasses.Inherits(schema, serverClass.TableName, "DT_TFWearable");
+
+            if (wearable || string.Equals(serverClass.TableName, "DT_AmmoPack", StringComparison.Ordinal))
+            {
+                weaponModels.TranslatesEachDraw.Add(serverClass.Id);
+            }
+
+            if (wearable)
+            {
+                weaponModels.Wearables.Add(serverClass.Id);
+            }
         }
 
         // **Every player's gesture slots, filled from the temp entity stream** (B282). Not per
@@ -4354,6 +4416,25 @@ public sealed class DemoTimeline
                 continue;
             }
 
+            // Every `ReadPacket` a skip from the file's start makes, for its batch grid (B873 review 10, item 3). A later
+            // tick's command is read after the frame before rendered, so that frame's `OnDataChanged`s and its frame start
+            // count the reads through its own last command, whatever this one carries (B873 review 12, item 4, Gemini).
+            // **A signon command is read before any frame draws, whatever tick its writer stamped** (B873 review 12, item 12):
+            // `CDemoPlayer::StartPlayback` reads the signon section before playback's first tick, and z1800's signon commands
+            // carry 70718, past its last packet (57549), so noted at their own tick they clamped every later command to it and
+            // no drawn frame ever read past the signon. Stamped as the ConVar history stamps one (B843): before every packet,
+            // or just after the last for a late signon — `EntityStateTable.ReadAt`, the one rule (B873 review 14, item 10).
+            int readTick = entities.ReadAt(read.Type, read.Tick);
+            if (!block)
+            {
+                if (frameTick < readTick)
+                {
+                    EndFrame();
+                }
+
+                weaponModels.Vision.NoteRead(readTick);
+            }
+
             bool moved = false;
 
             // The events due on frames between the last packet and this one, against the last packet (B437).
@@ -4480,7 +4561,7 @@ public sealed class DemoTimeline
                     // names while handling the event and a slot can hold someone else later.
                     case GameEventMessage { Name: { } eventName } gameEvent:
                         rosterAtEvent ??= new Dictionary<int, PlayerInfo>(bySlot);
-                        SceneGameEvent heard = new(command.Tick, eventName, gameEvent.Values, rosterAtEvent);
+                        SceneGameEvent heard = new(command.Tick, eventName, gameEvent.Values, rosterAtEvent) { Read = weaponModels.Vision.Reads };
 
                         gameEvents.Add(heard);
 
@@ -4779,11 +4860,44 @@ public sealed class DemoTimeline
 
                 long entityFrom = Stopwatch.GetTimestamp();
 
-                // The one snapshot route (B880 review 13, item 3): a full packet releases every entity it omits first, as
-                // the engine destroys all (B880 review 9, B877); a refused update created nothing and is left out, so
-                // nothing observes it, and what its slot held was released just before it (B880 review 10).
-                foreach (DecodedEntity entity in entities.ApplySnapshot(
-                    decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits), snapshot.IsDelta))
+                // **The engine's two phases** (B873 review 4, item 1): `CL_ProcessPacketEntities` decodes the WHOLE packet
+                // into its entities before any `PostDataUpdate` runs, and every `OnDataChanged` runs after the last
+                // `PostDataUpdate` (`iclientnetworkable.h:68-69`; `AddDataChangeEvent`, `c_baseentity.cpp:2154-2157`). So an
+                // update that reads ANOTHER entity — a weapon's owner, its disguise weapon, the Gunslinger the owner carries —
+                // reads that entity as the packet left it, whatever their order in it. Each index appears once a packet, so an
+                // entity's own state is the same either way.
+                IReadOnlyList<DecodedEntity> wire = decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits);
+
+                // A later tick is a later frame: the frame before renders, and runs its `OnDataChanged`s, first (B873 review
+                // 11, item 3).
+                if (frameTick < readTick)
+                {
+                    EndFrame();
+                }
+
+                // The one snapshot route (B880 review 13, item 3), applied whole before any observer: a full packet releases
+                // every entity it omits first, as the engine destroys all (B880 review 9, B877); a refused update created
+                // nothing and is left out, so nothing observes it (B880 review 10).
+                IReadOnlyList<DecodedEntity> decoded = ApplyPacket(wire, snapshot.IsDelta, entities, weaponModels, appliedEntities);
+
+                if (modelFacts is null)
+                {
+                    weaponCalls.Clear();
+                }
+                else
+                {
+                    // The packet's inputs to the vision step, as it is applied (B873 review 12d): a received `m_iState` is
+                    // written at the receive (review 6, item 9), then each entity's facts, then the local `PostDataUpdate`.
+                    weaponModels.UseFacts(modelFacts);
+                    WeaponStatesReceived(decoded, entities, combatWeapons, weaponModels);
+                    weaponModels.Packet(
+                        decoded,
+                        new WeaponContext(entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels),
+                        predictsForOwner,
+                        combatWeapons);
+                }
+
+                foreach (DecodedEntity entity in decoded)
                 {
                     dormancy.Observe(entity.EntityIndex, entity.UpdateType, command.Tick, entity.SerialNumber);
                     pointCameras.Observe(
@@ -4874,7 +4988,21 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, modelFacts);
+                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls);
+                }
+
+                if (modelFacts is not null)
+                {
+                    foreach (DecodedEntity entity in decoded)
+                    {
+                        // A `Leave` or a `Delete` queues no event; an entity already queued this frame keeps its place.
+                        if (entity.UpdateType is EntityUpdateType.Enter or EntityUpdateType.Delta && frameQueued.Add(entity.EntityIndex))
+                        {
+                            frameChanged.Add(entity);
+                        }
+                    }
+
+                    frameTick = Math.Max(readTick, frameTick ?? int.MinValue);
                 }
 
                 entityTicks += Stopwatch.GetTimestamp() - entityFrom;
@@ -6081,6 +6209,9 @@ public sealed class DemoTimeline
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
         public EndFacts End()
         {
+            // The last frame renders (B873 review 11, item 3).
+            EndFrame();
+
             if (frames.Count > 0)
             {
                 firstStated.Observe(frames[^1]);
@@ -6201,6 +6332,7 @@ public sealed class DemoTimeline
         /// </param>
         public DemoTimeline Finish(EndFacts? whole = null)
         {
+        EndFrame();
         lease.HandOut();
         EndFacts end = whole ?? End();
 
@@ -6308,6 +6440,9 @@ public sealed class DemoTimeline
             PacketAcknowledgements = packetAcknowledgements.HandOut(),
             MapCrc = mapCrc,
             IsSourceTv = isSourceTv,
+            ProvisionsRegistered = weaponModels.ProvisionsAdded,
+            ParityReapplications = weaponModels.ParityReapplications,
+            LocalVision = weaponModels.Vision,
             LevelName = levelName,
             MapHash = mapHash,
             NetworkProtocol = header.NetworkProtocol,
@@ -6889,15 +7024,7 @@ public sealed class DemoTimeline
                 // the same entity `m_hWeapon` already resolved — the festivizer on the gun in your
                 // own hands is the same list the world draw reads. Null when both lists are empty,
                 // so a bare weapon costs the dedup nothing.
-                IReadOnlyList<EconAttributeValue> local =
-                    carried.EconAttributes(EconAttributeList.Local);
-                IReadOnlyList<EconAttributeValue> forDemos =
-                    carried.EconAttributes(EconAttributeList.NetworkedForDemos);
-
-                if (local.Count > 0 || forDemos.Count > 0)
-                {
-                    weaponEcon = new EconAttributeWire(local, forDemos, ItemIdOf(carried) != SceneItem.InvalidItemId);
-                }
+                weaponEcon = TfWeaponModels.EconWireOf(carried);
 
                 // The item view's own team, attributes or not: what its war paint is composited for (B754).
                 weaponTeam = ItemTeamOf(carried);
@@ -7183,7 +7310,11 @@ public sealed class DemoTimeline
         TailList<SceneRagdoll> replaced,
         Dictionary<int, int> lastHeld,
         int? recorderSlot,
-        IModelFacts? modelFacts)
+        bool isSourceTv,
+        Func<string, string?> serverConVar,
+        IModelFacts? modelFacts,
+        TfWeaponModels weaponModels,
+        Dictionary<int, WeaponCall> weaponCalls)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
         // index to make one from — `DT_TFRagdoll` is `NOBASE` (`PARITY-AUDIT.md` #4). Recorded on
@@ -7402,6 +7533,14 @@ public sealed class DemoTimeline
             return;
         }
 
+        // `m_nWorldModelIndex`, noted before any early return below (B873 review 7, item 7): the engine's creating
+        // `OnDataChanged` sets it whether or not this build makes a track of the update. Only a wearable's or ammo pack's is
+        // ever read (`GetWorldModelIndex`, review 8, item 1a), and a creating update's wire model is looked up once.
+        bool translatesEachDraw = weaponModels.TranslatesEachDraw.Contains(entity.ClassId);
+        bool createdTranslating = translatesEachDraw && state.JustCreated;
+        string? createdWire = createdTranslating ? ModelFor(state, precache, protocol) : null;
+        string? creationModel = translatesEachDraw ? weaponModels.CreationModel(state, createdWire) : null;
+
         // **Every data update's no-interpolation flag reaches the track, before the returns below** (B880 review 5): an
         // update that records no pose (no origin and no parent, no model and no item) still ran `PreDataUpdate`
         // (`c_baseentity.cpp:2198`), so it ends the previous update's flag. A pose recorded below restates it at the tick.
@@ -7531,7 +7670,43 @@ public sealed class DemoTimeline
         // data table, and only m_iszCustomModel travels. A player therefore sends no
         // m_nModelIndex and gets a track with no model rather than no track at all - the poses are
         // what the interpolator needs, and the model is the viewer's to resolve from the install.
-        string? model = ModelFor(state, precache, protocol);
+        string? model = createdTranslating ? createdWire : ModelFor(state, precache, protocol);
+
+        // **`ValidateModelIndex`'s overrides, for every entity** (`c_baseentity.cpp:2494-2532`, B873 review 5 item 5): a
+        // vision-mode model the server set with `SetModelIndexOverride` replaces the pointer `m_nModelIndex` names, read
+        // with the local player's non-weapon flags as the frame before computed them. A TF weapon's is applied below, after
+        // its own `UpdateModelIndex`. *Not for a player*: his model is not on the wire and is the viewer's to resolve
+        // (`C_TFPlayer::ValidateModelIndex` sets `m_nModelIndex` from his class, then calls this base); no player sends a
+        // non-zero override on the recordings measured (B882).
+        bool tfWeapon = predictsForOwner.Contains(entity.ClassId);
+        string? overridden = PlayerClass.Equals(state.ClassName, StringComparison.Ordinal)
+            ? null
+            : TfWeaponModels.ModelIndexOverride(state, precache, protocol, weaponModels.VisionFlags);
+
+        // **And every draw validates again** (B873 review 6, items 2 and 4): what the draw chooses among — the overrides, a
+        // wearable's or ammo pack's translated creation model, a parachute's pack — is kept on the track for the view to
+        // resolve with that frame's flags. The update's own validation, for the histories, is the same rule with this
+        // frame's flags. `m_nWorldModelIndex` is the model the creating update left (the wire's `m_nModelIndex`).
+        string? wireModel = model;
+        VisionModels? vision = TfWeaponModels.VisionOf(
+            state,
+            creationModel,
+            translatesEachDraw,
+            weaponModels.Wearables.Contains(entity.ClassId),
+            // "" for a wire index no table holds: `SetModelByIndex` of it is the NULL model (review 8, item 3).
+            tfWeapon ? null : wireModel ?? string.Empty,
+            precache,
+            protocol,
+            entities);
+
+        if (!tfWeapon && (state.JustCreated ? vision?.AtCreation() : vision) is { } update)
+        {
+            bool parachuteActive = update.ParachuteOwner is { } wearer
+                && entities.TryGet(wearer, out EntityState? parachutist) && parachutist.Conditions().Has(ParachuteActiveCondition);
+            string validated = update.Resolve(model ?? string.Empty, weaponModels.VisionFlags, weaponModels.WeaponVisionFlags, parachuteActive);
+
+            model = model is null && validated.Length == 0 ? null : validated;
+        }
 
         // **Which econ item this is, when it is one.** A weapon's model comes from the item schema
         // rather than from the wire — `pItem->GetPlayerDisplayModel( iClass, team )`,
@@ -7541,6 +7716,11 @@ public sealed class DemoTimeline
         // of them state their item. 211 is the stock Medi Gun.
         int? item = state.ItemDefinitionIndex();
 
+        // **A TF weapon — `DT_TFWeaponBase` — always has a model on the client** (B873): `CTFWeaponBase::PostDataUpdate`
+        // runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), which sets the weapon's world model whatever the wire
+        // said, the weapon script's when no item is stated (`:681-701`). So one is tracked from its creating update even when
+        // the wire names neither model nor item, which is where `m_iCachedModelIndex` is computed (below).
+
         // **A null model is not the end of the road for something that says which ITEM it is**
         // (B231). This returned outright, so a medigun — no `m_nModelIndex`, no
         // `m_iWorldModelIndex`, item 211 — produced no track at all, and every medigun on every
@@ -7548,8 +7728,9 @@ public sealed class DemoTimeline
         // and the followed player since B222; the weapon entities other players carry were the one
         // caller that never asked.
         // **No model, no item: nothing draws it** (B880 review 12b, item 6): `C_BaseEntity::ShouldDraw` is
-        // `(model != 0) && …` (`c_baseentity.cpp:1437-1451`), so `m_nModelIndex 0` never enters the leaf system.
-        if (model is null && item is null)
+        // `(model != 0) && …` (`c_baseentity.cpp:1437-1451`), so `m_nModelIndex 0` never enters the leaf system — except a
+        // TF weapon, whose `UpdateModelIndex` gives it one (above).
+        if (model is null && item is null && !tfWeapon)
         {
             return;
         }
@@ -7596,13 +7777,33 @@ public sealed class DemoTimeline
             // Narrow deliberately — an item index, not merely "has an owner" — so the false
             // missing-asset alarm the split exists to prevent stays prevented. A track with no
             // model AND no item still has nothing anyone could resolve.
-            (string.IsNullOrEmpty(model) && item is null ? players : props).Add(track);
+            //
+            // **A TF weapon with neither is kept but listed nowhere yet** (B873): its creating update is where its
+            // `m_iCachedModelIndex` is computed, so the track must exist then, but nothing here can name the script's
+            // model to draw it by (`KindOf` has no answer). It joins the props the first update that names one.
+            if (!string.IsNullOrEmpty(model) || item is not null)
+            {
+                props.Add(track);
+                track.InOutput = true;
+            }
+            else if (!tfWeapon)
+            {
+                players.Add(track);
+                track.InOutput = true;
+            }
+        }
+        else if (!track.InOutput && (!string.IsNullOrEmpty(model) || item is not null))
+        {
+            props.Add(track);
+            track.InOutput = true;
         }
 
         // Kept current for the same reason the model is: an entity can be created from a baseline
         // that omits its item and be told which one it is on a later update.
         track.ItemDefinitionIndex = item ?? track.ItemDefinitionIndex;
         track.ClassName = state.ClassName ?? track.ClassName;
+
+        track.Vision = vision;
 
         // **A NextBot gets no IK** (B739, `SchemaClasses.UsesNoIk`): a fact of its class, kept with the class.
         track.NoIk = noIk.Contains(entity.ClassId);
@@ -7831,7 +8032,67 @@ public sealed class DemoTimeline
         //
         // **Whether this update SET the model** (B870): `SetModelPointer` runs `OnNewModel` only when the model differs
         // from the one held (`c_baseentity.cpp:1782-1791`), and a new entity holds none (`Clear()`, `:1010`).
-        bool modelSet = !string.IsNullOrEmpty(model)
+        //
+        // **Never for a TF weapon whose own model the build could name** (B873): `UpdateModelIndex` has already
+        // `SetModelIndex`ed it, writing `m_nModelIndex` (`c_baseentity.cpp:1775-1780`), so `ValidateModelIndex` →
+        // `SetModelByIndex( m_nModelIndex )` (`:2530`) sets that model again, a pointer already held. When nothing could
+        // name it — no install and no wire world model (review 2) — the wire's is set, as before B873.
+        bool firstPerson = false;
+        WeaponCall weapon = default;
+        bool asksWeapon = false;
+        IReadOnlyList<DecodedProperty> received = entity.Properties;
+
+        if (tfWeapon)
+        {
+            if (state.JustCreated)
+            {
+                // **A created entity is a NEW one** — every `Enter` of a full packet included (B877; B873 review 3, item 2):
+                // it holds the NULL model (`Clear()`, `c_baseentity.cpp:1010`), so even the model the track held before
+                // the packet is a `SetModelPointer` that runs `OnNewModel`; and its `m_iCachedModelIndex` is the
+                // constructor's 0 (`tf_weaponbase.cpp:335`).
+                track.HeldModel = null;
+                track.ClientModelIndex = null;
+                track.CachedWorldModel = null;
+            }
+
+            // **What this update RECEIVED** (review 5, item 7): a delta's wire; an `Enter`'s baseline overlaid by its wire —
+            // a re-entry of the same object keeps every field neither names (B880, `CL_CopyNewEntity` with
+            // `RecvTable_Decode` writing only the properties its buffer names), and a new object has nothing to keep.
+            received = entity.UpdateType == EntityUpdateType.Enter && !state.JustCreated ? entities.Received(entity) : entity.Properties;
+
+            int? weaponOwner = entities.Resolve(state.WeaponOwnerHandle());
+            firstPerson = OwnerInFirstPerson(weaponOwner, entities, recorderSlot, isSourceTv);
+
+            if (modelFacts is not null)
+            {
+                weapon = new WeaponCall(
+                    state,
+                    track,
+                    weaponOwner,
+                    firstPerson,
+                    new WeaponContext(
+                        entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVar, modelFacts, weaponModels))
+                {
+                    Read = weaponModels.Vision.Reads,
+                };
+                asksWeapon = true;
+
+                if (BuildsObjects(state))
+                {
+                    // `C_TFWeaponBuilder::PostDataUpdate` at `DATA_UPDATE_CREATED`, before its base (`c_tf_weapon_builder.cpp:175-190`).
+                    // A later update writes `m_iViewModelIndex` over the override only when it RECEIVES the field — a
+                    // PVS re-entry when its baseline or its wire names it (review 5, item 7; review 4 took any `Enter`).
+                    TfWeaponModels.NoteViewModel(ref weapon, Carries(received, CombatWeaponTable, ViewModelIndexProperty));
+                }
+            }
+        }
+
+        string? desired = asksWeapon ? weaponModels.BeforeLatch(ref weapon) : null;
+
+        bool weaponModelNamed = desired is not null;
+
+        bool modelSet = !weaponModelNamed
+            && !string.IsNullOrEmpty(model)
             && (fresh || !string.Equals(model, track.ModelPath, StringComparison.Ordinal));
 
         track.Follow(model);
@@ -7980,6 +8241,48 @@ public sealed class DemoTimeline
         // other entity shared.
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
 
+        // **`CTFWeaponBase::UpdateModelIndex`, BEFORE everything `PostDataUpdate` does** (B873): the override runs it and only
+        // then `BaseClass::PostDataUpdate` (`tf_weaponbase.cpp:3455-3460`) — so before the latch, `ValidateModelIndex`, the
+        // created block's `ResetLatched` and the parity block, all of which therefore read the model set here. It takes
+        // the owner's `m_iViewModelIndex` when `!pOwner->ShouldDrawThisPlayer()`, else `GetWorldModelIndex()` and
+        // `SetSequence( 0 )` — "our world models never animate" — and `SetModelIndex`es it when `m_nModelIndex` differs
+        // (`:3462-3484`). `SetModelIndex` → `SetModelPointer` runs `OnNewModel` on a different pointer, -1 included, which
+        // is no model (`c_baseentity.cpp:1775-1792`). `C_BaseCombatWeapon::OnDataChanged` comes after the whole of it: see
+        // the end of this method, where a weapon watched in-eye takes its world model back.
+        bool worldModelWeapon = tfWeapon && !firstPerson;
+
+        // `if ( GetModelIndex() != nModelIndex ) SetModelIndex( nModelIndex )` — against the client's `m_nModelIndex`, and
+        // `SetModelPointer` runs `OnNewModel` only for a pointer it does not hold (review 5, item 5: an override's pointer
+        // differs from `m_nModelIndex`).
+        if (desired is not null && !string.Equals(desired, track.ClientModelIndex, StringComparison.Ordinal))
+        {
+            track.ClientModelIndex = desired;
+
+            if (!string.Equals(desired, track.HeldModel, StringComparison.Ordinal))
+            {
+                // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
+                // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
+                SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+            }
+        }
+
+        // **`SetSequence( 0 )` writes the client's `m_nSequence`, and it stays written** (B873 review 3, item 10): only a
+        // received property overwrites it — a creation, whose new object holds the baseline's value or 0, or an update whose
+        // baseline or wire names it (review 5, item 7) — so a weapon that turns first person keeps 0 until the server
+        // restates its sequence.
+        if (tfWeapon)
+        {
+            if (state.JustCreated || Carries(received, BaseAnimatingTable, SequenceProperty))
+            {
+                track.ClientSequence = state.AnimationSequence() ?? 0;
+            }
+
+            if (worldModelWeapon)
+            {
+                track.ClientSequence = 0;
+            }
+        }
+
         // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
         // client's (`ClientClock`), carried by the recording's one offset.
         int curtime = entities.StampOffset is { } offset ? entities.PacketTick + offset : tick;
@@ -8040,7 +8343,8 @@ public sealed class DemoTimeline
                 HeadScale = state.BoneScales().Head ?? 1f,
                 TorsoScale = state.BoneScales().Torso ?? 1f,
                 HandScale = state.BoneScales().Hand ?? 1f,
-                Sequence = state.AnimationSequence() ?? 0,
+                // A TF weapon's is the client's own `m_nSequence`, which `SetSequence( 0 )` writes (B873, above).
+                Sequence = tfWeapon ? track.ClientSequence : state.AnimationSequence() ?? 0,
 
                 // The third factor in Valve's advance, c_baseanimating.cpp:5493. Retained and
                 // decoded since the whitelist was written, and read by nothing until now.
@@ -8237,19 +8541,17 @@ public sealed class DemoTimeline
         // model (`c_baseentity.cpp:2583-2609`), and `C_BaseAnimating::PostDataUpdate` reaches the parity block only after
         // its base returns (`c_baseanimating.cpp:4687`, `:4738`) — so the static-prop flag the parity reset reads is the new
         // model's. Stamped with the arrival, which is `Reset()`'s `curtime`.
-        if (modelSet && modelFacts?.FactsOf(model!) is { } facts)
+        if (modelSet)
         {
-            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops);
+            SetModel(track, model!, tick, modelFacts);
         }
-        else if (modelSet && modelFacts is not null && !model!.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+        else if (weaponModelNamed
+            && (overridden ?? track.ClientModelIndex) is { } pointer
+            && !string.Equals(pointer, track.HeldModel, StringComparison.Ordinal))
         {
-            // A brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is not (B873).
-            track.NoStudioHeader();
-        }
-        else if (modelSet && modelFacts is not null)
-        {
-            // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
-            track.FactsUnknown();
+            // A TF weapon's `ValidateModelIndex` (review 5, item 5): `SetModelByIndex` of an override, or of `m_nModelIndex`
+            // once no override applies — the pointer only, `m_nModelIndex` untouched.
+            SetModel(track, pointer, tick, modelFacts);
         }
 
         // **A created entity resets every history at its arrival** (B871): `PostDataUpdate`'s `DATA_UPDATE_CREATED` block
@@ -8266,7 +8568,296 @@ public sealed class DemoTimeline
         {
             track.SequenceRestarted(tick);
         }
+
+        if (asksWeapon)
+        {
+            // `C_BaseCombatWeapon::OnDataChanged`, after EVERY `PostDataUpdate` of the packet (B873 reviews 2 and 4): run by
+            // `DataChanged`, keyed by the entity it belongs to (review 5, item 9).
+            weaponCalls[entity.EntityIndex] = weapon;
+        }
     }
+
+    /// <summary>
+    /// A frame's render, as far as the vision flags go: `OnRenderStart`'s `UpdateLocalPlayerVisionFlags()`
+    /// (`cdll_client_int.cpp:2151`), then `ProcessOnDataChangedEvents()` (`:2194`) over every packet the frame read — the
+    /// packets at one tick (B873 review 5, item 1; review 11, item 3). Nothing when no packet is queued.
+    /// </summary>
+    private void EndFrame()
+    {
+        if (frameTick is not { } tick || modelFacts is null)
+        {
+            return;
+        }
+
+        WeaponContext frameContext = new(
+            entities, precache, tracks, protocol, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels);
+
+        // The build's own frame, for the model choices it makes; the drawn frames' flags are the playback side's, which
+        // replays the inputs `TfWeaponModels.Packet` recorded once per render (B873 review 12d).
+        weaponModels.UpdateVisionFlags();
+        DataChanged(frameChanged, entities, frameContext, weaponCalls, tick, modelFacts, weaponModels);
+        frameChanged.Clear();
+        frameQueued.Clear();
+        frameTick = null;
+
+        // **The frame after computes again** (B873 review 6, item 2), over the providers these `OnDataChanged`s registered:
+        // the flags the next packet's `PostDataUpdate`s read when frames ran between (the watcher's frame timing, which the
+        // build cannot know — the drawn frames' own are the playback's).
+        weaponModels.UpdateVisionFlags();
+    }
+
+    /// <summary>
+    /// A received `m_iState` is written at the receive, before any `OnDataChanged` (B873 review 6, item 9). **Received,
+    /// not entered** (review 7, S1; B895): a PVS re-entry keeps what its buffer omits, so only a new object — a creation,
+    /// which a full packet's every `Enter` is — or an update carrying the field replaces the client's own state. Only a
+    /// class that declares `m_iState` (`DT_BaseCombatWeapon`) can receive it (review 8, item 1c).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="entities">The table as the packet left it.</param>
+    /// <param name="combatWeapons">The classes that declare `m_iState`.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    private static void WeaponStatesReceived(
+        IReadOnlyList<DecodedEntity> decoded, EntityStateTable entities, HashSet<int> combatWeapons, TfWeaponModels weaponModels)
+    {
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (!combatWeapons.Contains(entity.ClassId))
+            {
+                continue;
+            }
+
+            bool created = entity.UpdateType is EntityUpdateType.Enter
+                && entities.TryGet(entity.EntityIndex, out EntityState? entered) && entered.JustCreated;
+
+            // A re-entry receives its baseline overlaid by its wire (`RecordProp`'s rule, B880).
+            IReadOnlyList<DecodedProperty> received = entity.UpdateType is EntityUpdateType.Enter && !created
+                ? entities.Received(entity)
+                : entity.Properties;
+
+            if (created || Carries(received, CombatWeaponTable, WeaponStateProperty))
+            {
+                weaponModels.WeaponStateReceived(entity.EntityIndex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A frame's `OnDataChanged`s, one per entity in queued order, after all of its `PostDataUpdate`s (B873 review 4, item 1): a player's
+    /// taunt item, an econ entity's attribute provision, and a TF weapon's `C_BaseCombatWeapon::OnDataChanged`.
+    /// </summary>
+    /// <param name="decoded">
+    /// The frame's queued entities: each entering or updated entity once, in the order its first packet queued it.
+    /// </param>
+    /// <param name="entities">The table as the frame's last packet left it.</param>
+    /// <param name="context">The recording.</param>
+    /// <param name="weaponCalls">The frame's TF weapon updates, by entity index; emptied.</param>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="modelFacts">The install's facts.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    /// <remarks>
+    /// A `Leave` queues no data-changed event in the engine (`LeavePVS` runs no `PostDataUpdate`); a `Delete` released the
+    /// entity, and what it provided, as the packet was applied.
+    /// </remarks>
+    private static void DataChanged(
+        IReadOnlyList<DecodedEntity> decoded,
+        EntityStateTable entities,
+        in WeaponContext context,
+        Dictionary<int, WeaponCall> weaponCalls,
+        int tick,
+        IModelFacts modelFacts,
+        TfWeaponModels weaponModels)
+    {
+        foreach (DecodedEntity entity in decoded)
+        {
+            if (entity.UpdateType is not (EntityUpdateType.Enter or EntityUpdateType.Delta)
+                || !entities.TryGet(entity.EntityIndex, out EntityState? state))
+            {
+                continue;
+            }
+
+            if (string.Equals(state.ClassName, PlayerClass, StringComparison.Ordinal))
+            {
+                weaponModels.PlayerChanged(state);
+            }
+
+            weaponModels.DataChanged(state.EntityIndex);
+
+            if (!weaponCalls.Remove(entity.EntityIndex, out WeaponCall weapon))
+            {
+                continue;
+            }
+
+            if (weaponModels.AfterUpdate(ref weapon) is { } world)
+            {
+                // No `SetSequence( 0 )` on this path.
+                SetModel(weapon.Track, world, tick, modelFacts);
+            }
+
+            // **The translation this update made, both ways, for the view** (B873 review 6, item 3): `m_nModelIndex` holds
+            // it until the next update, chosen by the weapon flags of THIS frame — whose `tf_spectate_pyrovision` is the
+            // watcher's, so the view picks with the value this update was played with.
+            if (!weapon.FirstPerson
+                && TfWeaponModels.WeaponTranslation(weapon.TranslatedFrom, context.Precache) is { } translation
+                && string.Equals(
+                    weapon.Track.ClientModelIndex,
+                    (weaponModels.WeaponVisionFlags & VisionModels.PyroFlag) != 0 ? translation.Pyro : translation.Plain,
+                    StringComparison.Ordinal))
+            {
+                weapon.Track.Vision = (weapon.Track.Vision ?? new VisionModels(null, null, null, null, null, null))
+                    with { World = translation.Plain, WorldPyro = translation.Pyro, Updated = new VisionUpdate(tick, weapon.Read) };
+                weapon.Track.Stamp(tick);
+            }
+        }
+
+        weaponCalls.Clear();
+        weaponModels.DataChangedDone();
+    }
+
+    /// <summary>
+    /// `CL_ProcessPacketEntities`' first phase: the packet decoded into the client entities, and every client object it
+    /// releases (B873 review 7, item 8).
+    /// </summary>
+    /// <param name="decoded">The packet's entities.</param>
+    /// <param name="isDelta">Whether it is a delta packet; a full one releases every weapon's client state.</param>
+    /// <param name="entities">The table.</param>
+    /// <param name="weaponModels">The weapons' client state.</param>
+    /// <param name="applied">Cleared and filled with what the table applied, the list returned.</param>
+    /// <returns>The entities the table applied (B880: a delta before the first full packet applies none).</returns>
+    /// <remarks>
+    /// **The full-packet rule is one call site**: a full packet destroys every client entity, those it omits included
+    /// (`IClientNetworkable::SetDestroyedOnRecreateEntities`, `iclientnetworkable.h:99-101`; B873 review 6, item 8), and
+    /// recreates what it lists. The table's `ApplySnapshot` (B880) destroys what a full packet omits;
+    /// <see cref="TfWeaponModels.ReleasedAll"/> is the same rule for the weapons' client state.
+    /// </remarks>
+    private static List<DecodedEntity> ApplyPacket(
+        IReadOnlyList<DecodedEntity> decoded,
+        bool isDelta,
+        EntityStateTable entities,
+        TfWeaponModels weaponModels,
+        List<DecodedEntity> applied)
+    {
+        if (!isDelta)
+        {
+            weaponModels.ReleasedAll();
+        }
+
+        applied.Clear();
+
+        // `ApplySnapshot` applies each as it is enumerated: the full packet's releases first, refused updates left out.
+        foreach (DecodedEntity entity in entities.ApplySnapshot(decoded, isDelta))
+        {
+            applied.Add(entity);
+
+            // **A released client object takes its provision with it** (`CEconEntity::UpdateOnRemove`, B873 review 5,
+            // item 3): a delete, or a new object in the slot — a new serial, or any `Enter` of a full packet.
+            if (entity.UpdateType == EntityUpdateType.Delete
+                || (entities.TryGet(entity.EntityIndex, out EntityState? made) && made.JustCreated))
+            {
+                weaponModels.Released(entity.EntityIndex);
+            }
+        }
+
+        return applied;
+    }
+
+    /// <summary>`C_TFWeaponBuilder` or `C_TFWeaponSapper` beneath it, whose `PostDataUpdate` sets the viewmodel at creation.</summary>
+    private static bool BuildsObjects(EntityState state) =>
+        string.Equals(state.ClassName, "CTFWeaponBuilder", StringComparison.Ordinal)
+        || string.Equals(state.ClassName, "CTFWeaponSapper", StringComparison.Ordinal);
+
+    /// <summary>Whether an update received a property — a receive, whatever its value.</summary>
+    private static bool Carries(IReadOnlyList<DecodedProperty> received, string table, string property)
+    {
+        foreach (DecodedProperty carried in received)
+        {
+            if (string.Equals(carried.Definition.Property.Name, property, StringComparison.Ordinal) &&
+                string.Equals(carried.Definition.OwnerTable, table, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private const string ViewModelIndexProperty = "m_iViewModelIndex";
+
+    /// <summary>`TF_COND_PARACHUTE_ACTIVE` (`tf_shareddefs.h:770`).</summary>
+    private const int ParachuteActiveCondition = 80;
+
+    private const string WeaponStateProperty = "m_iState";
+
+    private const string BaseAnimatingTable = "DT_BaseAnimating";
+
+    private const string SequenceProperty = "m_nSequence";
+
+    /// <summary>`SetModelPointer` with a different model: the client now holds it, and `OnNewModel` runs (B870, B873).</summary>
+    /// <param name="track">The entity's track.</param>
+    /// <param name="model">The model; empty for none — index -1 or 0, a NULL pointer.</param>
+    /// <param name="tick">The update's arrival.</param>
+    /// <param name="modelFacts">What the install says of each model.</param>
+    /// <param name="arriving">The pose parameters unpacked, when the model is set before the update's latch.</param>
+    private static void SetModel(
+        ScenePropTrack track, string model, int tick, IModelFacts? modelFacts, IReadOnlyList<float>? arriving = null)
+    {
+        track.HeldModel = model;
+
+        if (model.Length > 0 && modelFacts?.FactsOf(model) is { } facts)
+        {
+            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops, arriving);
+        }
+        else if (modelFacts is not null && !model.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+        {
+            // No model, a brush model or a sprite has no studio header, which is an answer; a `.mdl` the install lacks is
+            // not (B873). `OnNewModel` with no header returns before `SetMaxCount` (`c_baseanimating.cpp:1042-1043`).
+            track.NoStudioHeader();
+        }
+        else if (modelFacts is not null)
+        {
+            // A `.mdl` the install lacks: unknown, so an earlier brush model's no-header answer no longer stands (B873).
+            track.FactsUnknown();
+        }
+    }
+
+    /// <summary>`!pOwner->ShouldDrawThisPlayer()` for a weapon's owner, as far as the demo can say (B873).</summary>
+    /// <param name="owner">The owner's slot, resolved with its serial; null for none.</param>
+    /// <param name="entities">The entities as of this update.</param>
+    /// <param name="recorderSlot">The recorder's player slot, the POV demo's local player.</param>
+    /// <param name="isSourceTv">Whether the demo is a SourceTV recording.</param>
+    /// <returns>Whether the owner is seen in first person, so its weapon takes its viewmodel.</returns>
+    /// <remarks>
+    /// `ShouldDrawThisPlayer` is `!InFirstPersonView()` while `cl_first_person_uses_world_model` is 0, its default
+    /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
+    /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
+    /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
+    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
+    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
+    /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
+    /// (`:642-682`), takes every weapon's world model here.
+    ///
+    /// **The watched target is `m_hObserverTarget` resolved with its serial** (review 2, item 7), as `GetObserverTarget()`'s
+    /// `EHANDLE` is: a stale handle watches nobody.
+    ///
+    /// **A weapon with no owner** — *interpolated, not read*: `UpdateModelIndex` calls `pOwner->ShouldDrawThisPlayer()` on
+    /// `ToBasePlayer( GetOwner() )` with no null test (`tf_weaponbase.cpp:3467-3468`), undefined behaviour on a null owner.
+    /// Taken as the world-model branch, the answer `InFirstPersonView` gives anything that is neither the local player nor
+    /// the one it watches.
+    /// </remarks>
+    private static bool OwnerInFirstPerson(int? owner, EntityStateTable entities, int? recorderSlot, bool isSourceTv)
+    {
+        if (isSourceTv || owner is not { } holder || recorderSlot is not { } slot
+            || !entities.TryGet(slot + 1, out EntityState? local))
+        {
+            return false;
+        }
+
+        int mode = local.ObserverMode() ?? ObserverModes.None;
+
+        return holder == slot + 1
+            ? mode is ObserverModes.None or ObserverModes.InEye
+            : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
+    }
+
     }
 
     /// <summary>Every model that existed at a tick, with the pose it held then.</summary>
@@ -8558,24 +9149,21 @@ public sealed class DemoTimeline
     /// </remarks>
     public void FrameStart(double lastRead, double frameTick)
     {
-        // **A jump is read a hundred packets at a time** (B860 review 1, Fable, Sonnet): while the demo skips,
-        // `CDemoPlayer::ReadPacket` counts its calls and returns nothing past the hundredth (`engine.dll` 0x1800741e0), and
-        // every frame of the skip has its own `FRAME_START`. So the frame that reaches the target started having read to
-        // within a hundred packets of it, however far the jump began. Where in that batch it began depends on where the
-        // skip started and on how many ticks each frame ran: taken as the batch's far end, the most the engine can lag
-        // (*interpolated*).
+        // **A jump is read a loop at a time, on the one skip grid** (B860 review 1, Fable, Sonnet; B873 review 11): while the
+        // demo skips, `CDemoPlayer::ReadPacket` (`engine.dll` 0x1800741e0) returns NULL at its 100th call, so a read loop is
+        // 99 `Packet`/`Signon` commands counted from the file's start, and every frame of the skip has its own
+        // `FRAME_START`. The frame that reaches the target started having read through the loop before its tick's
+        // (<see cref="LocalVisionHistory.SkipReadBefore"/>, the grid the vision flags and the HUD read; one loop a host frame,
+        // a named D259 exception). **The grid starts where the reading began** (B873 review 12, item 1): any `ReadPacket`
+        // call made while not skipping resets the counter, so a frame played on from <paramref name="lastRead"/> — and a
+        // forward jump's landing, which counts from its position — counts its loop from there; only a reload counts from
+        // the file's start. A playing frame inside one loop of its start reads on from it.
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
-        // playback starts or restarts, before any skip counts a call; this timeline holds those settings from the first
-        // packet's tick (B843). With no packets at all there is nothing to place the batch by, and the caller's start stands
-        // unless it is a jump's.
-        int frame = FrameIndexAt((int)Math.Floor(frameTick));
-        double batch = double.NegativeInfinity;
+        // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
+        // packets at all there is nothing to place the batch by, and the caller's start stands unless it is a jump's.
+        double batch = LocalVision.SkipReadBefore(frameTick, lastRead);
 
-        if (frame >= SkipBatchPackets)
-        {
-            batch = _frames.TickAt(frame - SkipBatchPackets);
-        }
-        else if (_frames.Count > 0)
+        if (double.IsNegativeInfinity(batch) && _frames.Count > 0)
         {
             batch = Math.Min(_frames.TickAt(0), frameTick);
         }
@@ -8585,9 +9173,6 @@ public sealed class DemoTimeline
 
         _frameStartState = new FrameStartState(double.IsNegativeInfinity(start) ? frameTick : start, frameTick);
     }
-
-    /// <summary>How many packets `CDemoPlayer::ReadPacket` reads in one go while skipping (its `99 &lt; count` stop).</summary>
-    private const int SkipBatchPackets = 100;
 
     /// <summary>The last tick a frame drawing <paramref name="tick"/> had read when it started (B860).</summary>
     private double FrameRead(double tick) =>
@@ -9207,7 +9792,8 @@ public sealed class DemoTimeline
             EffectsReceived: facts.EffectsReceived,
             TeamNumber: facts.TeamNumber,
             ExtraWearable: facts.ExtraWearable,
-            ExtraWearableViewModel: facts.ExtraWearableViewModel);
+            ExtraWearableViewModel: facts.ExtraWearableViewModel,
+            Vision: facts.Vision);
 
     private sealed partial class Builder
     {

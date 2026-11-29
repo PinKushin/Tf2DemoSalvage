@@ -109,6 +109,33 @@ public interface IMomentSource
     /// <returns>`TF_VISION_FILTER_HALLOWEEN` (2) during Halloween or a full moon, else 0.</returns>
     public int HolidayVisionFlagsAt(double tick) => 0;
 
+    /// <summary>
+    /// The local player's vision flags for the frame drawing a tick, the watcher's `tf_spectate_pyrovision` read now (B873
+    /// review 6, items 2-3); null for a source with no recording.
+    /// </summary>
+    /// <param name="frameRead">
+    /// The tick the frame had read through before its own packets (`FRAME_START`, B860): a packet above it is this frame's,
+    /// which draws with that packet's receiving flags (B873 review 7, item 9c).
+    /// </param>
+    /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
+    /// <param name="reads">For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1); else null.</param>
+    /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
+    /// <returns>The frame's flags, or null.</returns>
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null) => null;
+
+    /// <summary>
+    /// The local player's vision flags a game event found when a skip read it — a rewind's window, a far jump forward, or the
+    /// first overlay of a demo opened part-way (B873 review 10, item 3; review 11, item 5).
+    /// </summary>
+    /// <param name="fired">The event.</param>
+    /// <param name="from">The tick a forward skip started from, or null for one from the demo's start.</param>
+    /// <param name="reloadedFrom">For a skip from the demo's start, the tick drawn before the reload; null for a first open.</param>
+    /// <returns>
+    /// `g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it; null when that render is the one
+    /// drawn before the skip (its first loop forward), or for a source with no recording.
+    /// </returns>
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom) => null;
+
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>The scenario; 4 is Hightower.</returns>
@@ -288,6 +315,46 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <summary>The arrows bolts left standing, which the map load finds (B415); null before a map is read.</summary>
     /// <remarks>A supplier read per call, for the reason every other one here is: the map is read on its own schedule.</remarks>
     public Func<IReadOnlyList<StuckArrow>?>? Arrows { get; set; }
+
+    /// <summary>The watcher's own cvars, read each frame — `tf_spectate_pyrovision` (B873 review 6, item 3); null for defaults.</summary>
+    public Func<string, string?>? WatcherConVar { get; set; }
+
+    /// <summary>`tf_spectate_pyrovision` as each update was played, for a TF weapon's translation (B873 review 6, item 3).</summary>
+    private readonly ConVarPlayback _spectatePyrovision = new();
+
+    /// <summary>The renders this source's playback made, for a test of the whole frame path (B873 review 13c).</summary>
+    internal ConVarPlayback Played => _spectatePyrovision;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
+    /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
+    /// </remarks>
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
+    {
+        // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
+        if (!timeline.LocalVision.Computed)
+        {
+            return null;
+        }
+
+        bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
+
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, reads, hostFrame);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The cvar as read now: the skip's renders ran with the watcher's console as it stands.</remarks>
+    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
+    {
+        ArgumentNullException.ThrowIfNull(fired);
+
+        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from, reloadedFrom, _spectatePyrovision) is { } heard
+            ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+            : null;
+    }
+
+    private const string SpectatePyrovision = "tf_spectate_pyrovision";
 
     /// <summary>The viewer's demo player, whose viewpoint places a point-of-view demo's recorder (B56, B442).</summary>
     /// <remarks>

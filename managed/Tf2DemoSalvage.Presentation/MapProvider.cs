@@ -289,6 +289,34 @@ public sealed class MapProvider : IDisposable
         }
     }
 
+    /// <summary>A demo's map when it is already on disk, from the header alone; never a download (B873 review 2).</summary>
+    /// <param name="demoPath">The demo being opened.</param>
+    /// <returns>The map's path, or null when it is not installed or the header cannot be read.</returns>
+    /// <remarks>
+    /// For the synchronous load, which fetches nothing. Like <see cref="PrepareAsync"/> it never throws for a bad file: the
+    /// decode reports an unreadable demo with its own message.
+    /// </remarks>
+    public string? Installed(string demoPath)
+    {
+        try
+        {
+            byte[] header = new byte[DemoHeader.SizeBytes];
+            int read;
+
+            using (FileStream file = File.OpenRead(demoPath))
+            {
+                read = file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+            }
+
+            return Locate(DemoHeader.Parse(header.AsSpan(0, read)).MapName);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The decode opens the same file next and says what is wrong with it.
+            return null;
+        }
+    }
+
     /// <summary>Makes a demo's map available — found on disk or fetched — from the header alone.</summary>
     /// <param name="demoPath">The demo being opened.</param>
     /// <param name="fetching">Told the map's name when, and only when, a download starts.</param>

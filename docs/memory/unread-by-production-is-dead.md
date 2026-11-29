@@ -22,3 +22,13 @@ restart the LSP after deletions since its index goes stale). None means delete i
 probes. Carry across only what production still uses (constants, conversions) to the new owner. Port
 any test whose ENGINE rule still holds onto the new implementation FIRST — don't delete the rule with
 the old code. Related: [[a-test-can-outlive-its-design]], [[valve-parity-is-the-first-principle]].
+
+**A live instrument or test seam stays while its reason stands (owner, 2026-11-27).** Reviewers split: one called
+probe-only counters dead under D180, others allowed them as instruments (B243). Owner, in full: *"'The record's reading is
+that a test or probe isn't a reader, because testing code nothing runs proves nothing about the product.' that is correct,
+the GLM gemini one is correct, that sounds like it is testing or loggin thats getting called dead. but if the reason they
+are there is gone, they should be removed"*. So: a counter, log or test seam on code production RUNS stays while its reason
+stands — an open question for an instrument; for a seam such as `FramePresenter.HudEventsHeard`, a test that cannot observe
+the behaviour otherwise (the CI install has no HUD scheme). Once the reason is gone, delete it with its probe use and
+tests. D180 proper = a component production no longer runs. Applied in B873 review 9: `VisionCallCounts`,
+`ValidatedProps.Made`/`Reused`/`Held` and the `validated-props` probe.

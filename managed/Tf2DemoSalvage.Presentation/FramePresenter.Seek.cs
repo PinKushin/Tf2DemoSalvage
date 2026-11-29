@@ -26,6 +26,10 @@ public sealed partial class FramePresenter
     /// <summary>One skip frame of the HUD, or null while there is no HUD yet.</summary>
     private Action<DemoTimeline, int>? _skipHudFrame;
 
+    /// <summary>The flags the host frame before this one computed, while <see cref="StepSkip"/> runs its batches; null otherwise.</summary>
+    /// <remarks>Wrapped, since a frame before any render holds none — 0 to its events — which is not "no skip running".</remarks>
+    private (VisionFrame? Held, bool Running) _skipFrameVision;
+
     /// <summary>The device a seek's decals are placed on, or null before there is one.</summary>
     private IDecalUpload? _seekDevice;
 
@@ -71,6 +75,10 @@ public sealed partial class FramePresenter
     /// <remarks>Also while a rewind poses the ticks before its target (<see cref="BeginRebuild"/>): the window then draws the
     /// tick being posed, not the transport's, as a skip's frames do.</remarks>
     public bool Skipping => _skipWalk is not null || _rebuild is not null;
+
+    /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    public void HostFrame(bool open) => _moments.HostFrame(open);
 
     /// <summary>The skip under way, or null.</summary>
     private SkipWalk? _skipWalk;
@@ -196,10 +204,21 @@ public sealed partial class FramePresenter
             rebuilding.Frames++;
             StepRebuild(rebuilding, RewindTicksPerFrame);
 
-            // Drawn as the tick posed last, with every entity, as a skip's frame is; the landing has shown its own.
+            // Drawn as the tick posed last, with every entity, as a skip's frame is; the landing has shown its own. Still the
+            // pre-roll, this viewer's own (D246): it renders no vision, so the landing's jump is the rewind's one render and its
+            // plaque is over the state before the rewind (B873 review 13, item 4).
             if (_rebuild is not null)
             {
-                ShowOnly(rebuilding.Next - 1);
+                _moments.PreRolls = true;
+
+                try
+                {
+                    ShowOnly(rebuilding.Next - 1);
+                }
+                finally
+                {
+                    _moments.PreRolls = false;
+                }
             }
 
             return true;
@@ -226,12 +245,23 @@ public sealed partial class FramePresenter
 
         walk.FramesDrawn++;
 
-        for (int batch = 0; batch < batches && _skipWalk is not null; batch++)
+        // One host frame renders once, after all its read loops (`_Host_RunFrame`, findings/31): every batch's events find the
+        // flags the frame before computed, not the batch before's (B873 review 9, item 7).
+        _skipFrameVision = (_moments.VisionDrawn, true);
+
+        try
         {
-            read += walk.Phase == SkipPhase.Frames ? 1 : 0;
-            walk.Batches += walk.Phase == SkipPhase.Frames ? 1 : 0;
-            walk.MostBatchesInAFrame = Math.Max(walk.MostBatchesInAFrame, read);
-            StepWalk(walk, DemoSkip.PacketsPerFrame);
+            for (int batch = 0; batch < batches && _skipWalk is not null; batch++)
+            {
+                read += walk.Phase == SkipPhase.Frames ? 1 : 0;
+                walk.Batches += walk.Phase == SkipPhase.Frames ? 1 : 0;
+                walk.MostBatchesInAFrame = Math.Max(walk.MostBatchesInAFrame, read);
+                StepWalk(walk, DemoSkip.PacketsPerFrame);
+            }
+        }
+        finally
+        {
+            _skipFrameVision = default;
         }
 
         // Drawn as the frame it is, with every entity: the batch's own show is entities only, and poses nothing it can be seen by.
@@ -269,6 +299,8 @@ public sealed partial class FramePresenter
         }
 
         _skipWalk = null;
+        _moments.ShowsSkipFrames = false;
+        _moments.SkipReads = null;
         _decals.AbandonReplay();
         _sound.DropSkip();
         ReleaseSkip();
@@ -326,8 +358,19 @@ public sealed partial class FramePresenter
         long corpses = _models.Corpses.SteppingTicks;
 
         _skipWalk = null;
+        _moments.SkipReads = null;
         ReleaseSkip();
-        ShowOnly(walk.Tick);
+
+        // The landing reads on from the last batch; a reprojection later in this host frame keeps its read tick through
+        // `MomentPresenter.HostFrame`, not through this flag (B873 review 10, item 1). Reset whatever the show throws (Sonnet).
+        try
+        {
+            ShowOnly(walk.Tick);
+        }
+        finally
+        {
+            _moments.ShowsSkipFrames = false;
+        }
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _renderLog.LogInformation(
@@ -511,6 +554,9 @@ public sealed partial class FramePresenter
             CorpseTicksAtStart = _models.Corpses.SteppingTicks,
         };
         HoldSkip();
+
+        // Its frames, and the one it lands on, read on from the last however the transport stands (B873 review 9, item 1).
+        _moments.ShowsSkipFrames = true;
         BeginDecalWalk(_skipWalk);
 
         if (!SkipsAcrossFrames)
@@ -591,6 +637,11 @@ public sealed partial class FramePresenter
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
         HoldSkip();
 
+        // The engine's way back is a reload and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while
+        // skipping, FUN_1800729f0): each pre-roll frame and the landing read on from the last, never their own tick (B873 review
+        // 11, item 8).
+        _moments.ShowsSkipFrames = true;
+
         if (!SkipsAcrossFrames)
         {
             FinishSkip();
@@ -615,6 +666,7 @@ public sealed partial class FramePresenter
         _models.SimulatesOnly = true;
         _models.WalksEvents = true;
         _models.Paused = false;
+        _moments.PreRolls = true;
 
         try
         {
@@ -639,6 +691,7 @@ public sealed partial class FramePresenter
             _models.SimulatesOnly = rebuild.Was.SimulatesOnly;
             _models.WalksEvents = false;
             _models.Paused = paused;
+            _moments.PreRolls = false;
             rebuild.PosingTicks += Stopwatch.GetTimestamp() - began;
 
             // A batch that failed leaves no rewind behind holding the corpses and the event walk; last, so nothing above undoes it.
@@ -670,7 +723,21 @@ public sealed partial class FramePresenter
                 $"{RewindRebuiltLine} {rebuild.Target - Math.Min(rebuild.First, rebuild.Target)} ticks before {rebuild.Target} in {rebuild.PosingTicks * 1000d / Stopwatch.Frequency:0.0} ms over {rebuild.Frames} frames"));
 
         ReplayModelDecals(rebuild.Target);
-        ShowOnly(rebuild.Tick);
+
+        // The landing is the last read loop of a skip from the file's start (`SkipToTick` `0x180074e10`): a jump,
+        // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7). It renders
+        // as a jump only while `ShowsSkipFrames` is still set at `ShowOnly` below (the presenter takes −∞ only for a skip's
+        // or a playing frame), so the flag is cleared after the show, not before (review 13, item 10).
+        _moments.Jump();
+
+        try
+        {
+            ShowOnly(rebuild.Tick);
+        }
+        finally
+        {
+            _moments.ShowsSkipFrames = false;
+        }
     }
 
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
@@ -684,6 +751,7 @@ public sealed partial class FramePresenter
         _rebuild = null;
         _models.HoldsCorpses = rebuild.Was.Corpses;
         _models.WalksEvents = rebuild.Was.Walks;
+        _moments.ShowsSkipFrames = false;
     }
 
     /// <summary>The start of the line a rewind's entity rebuild writes, with how many ticks it posed and how long it took.</summary>
@@ -734,6 +802,9 @@ public sealed partial class FramePresenter
             }
 
             phase = Stopwatch.GetTimestamp();
+
+            // The loop ended at a command, not a tick (B873 review 13, item 1): held for the frame's redraw too, until it lands.
+            _moments.SkipReads = walk.Read;
             ShowOnly(through);
             counts.BuildTicks += Stopwatch.GetTimestamp() - phase;
             counts.SampleTicks += _moments.LastBuild.Sampled;

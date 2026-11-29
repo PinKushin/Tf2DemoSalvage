@@ -58,7 +58,16 @@ public sealed class BspHeader
     /// <exception cref="InvalidDataException">
     /// Not a BSP, too short, or a lump that does not fit inside the file.
     /// </exception>
-    public static BspHeader Parse(ReadOnlySpan<byte> file)
+    public static BspHeader Parse(ReadOnlySpan<byte> file) => Parse(file, file.Length);
+
+    /// <summary>Reads a header from its own bytes, validating each lump against the whole file's length (B873).</summary>
+    /// <param name="file">At least the header's bytes.</param>
+    /// <param name="fileLength">The whole file's length, for a reader that has not read the rest.</param>
+    /// <returns>The header.</returns>
+    /// <exception cref="InvalidDataException">
+    /// Not a BSP, too short, or a lump that does not fit inside the file.
+    /// </exception>
+    public static BspHeader Parse(ReadOnlySpan<byte> file, long fileLength)
     {
         if (file.Length < SizeBytes)
         {
@@ -93,7 +102,7 @@ public sealed class BspHeader
             int length = BinaryPrimitives.ReadInt32LittleEndian(file[(at + 4)..]);
             int lumpVersion = BinaryPrimitives.ReadInt32LittleEndian(file[(at + 8)..]);
 
-            Validate(index, offset, length, file.Length);
+            Validate(index, offset, length, fileLength);
             lumps[index] = new BspLump(offset, length, lumpVersion);
         }
 
@@ -113,7 +122,7 @@ public sealed class BspHeader
         return _lumps[index];
     }
 
-    private static void Validate(int index, int offset, int length, int fileLength)
+    private static void Validate(int index, int offset, int length, long fileLength)
     {
         // An unused lump is zero and zero. Most maps use nothing like all 64, so rejecting that
         // would reject every real map.

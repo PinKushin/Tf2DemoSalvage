@@ -6,6 +6,7 @@ using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Presentation;
@@ -56,14 +57,17 @@ public sealed class PoseResetProbe : IProbe
             return;
         }
 
-        Counting facts = new(game.ModelFacts);
         byte[] file = File.ReadAllBytes(path);
         ClientInterp interp = ProbeInstall.Interp();
 
-        // Built here rather than through `ProbeInstall.Timeline`, because the facts are the variable — counted, the install's,
+        // The level's facts, the map's pakfile first, as the viewer's decode reads them (B873 part 2).
+        StudioModelFacts level = ProbeInstall.LevelFacts(file, game);
+        Counting facts = new(level);
+
+        // Built here rather than through `ProbeInstall.Timeline`, because the facts are the variable — counted, the level's,
         // none; the class scripts and the interp are the viewer's in all three, so only the facts differ (B874).
         DemoTimeline with = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: facts);
-        DemoTimeline again = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: game.ModelFacts);
+        DemoTimeline again = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation, models: level);
         DemoTimeline without = DemoTimeline.Build(file, client: interp, classes: game.ClassAnimation);
 
         output.WriteLine(string.Create(
@@ -126,6 +130,22 @@ public sealed class PoseResetProbe : IProbe
         public int Answered { get; private set; }
 
         public SortedSet<string> Models { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Forwarded, so a weapon's item model is set here as in the viewer's build (B873 review 1).</summary>
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => inner.WeaponWorldModel(question);
+
+        /// <summary>Forwarded, as the world model is.</summary>
+        public string? CreatedViewModel(WeaponModelQuestion question) => inner.CreatedViewModel(question);
+
+        /// <summary>Forwarded.</summary>
+        public string? TauntProp(int tauntItem, int playerClass) => inner.TauntProp(tauntItem, playerClass);
+
+        /// <summary>Forwarded.</summary>
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
+            inner.AttributeHook(attributeClass, value, sources);
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
+            inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
 
         public ModelFacts? FactsOf(string modelPath)
         {

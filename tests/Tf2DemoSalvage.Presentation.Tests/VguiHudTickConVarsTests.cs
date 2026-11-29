@@ -171,6 +171,6 @@ public sealed class VguiHudTickConVarsTests
         };
 
         return new HudGameEvent(
-            new SceneGameEvent(tick, "player_death", values, roster), 10f, players, 1, new SceneGameRules(false, 0, false), "maps/cp_test.bsp", 0);
+            new SceneGameEvent(tick, "player_death", values, roster) { Read = 0 }, 10f, players, 1, new SceneGameRules(false, 0, false), "maps/cp_test.bsp", 0);
     }
 }

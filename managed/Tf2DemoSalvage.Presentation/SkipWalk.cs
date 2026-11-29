@@ -27,6 +27,12 @@ internal sealed class SkipWalk(DemoTimeline timeline, int? from, int first, int 
 {
     private int _cursor = first;
 
+    /// <summary>The `Packet` and `Signon` commands read so far: the engine's skip counts calls, not ticks (B873 review 11, item 5).</summary>
+    private int _read = from is { } position ? timeline.LocalVision.ReadsThrough(position) : 0;
+
+    /// <summary>The commands its read loops have read so far.</summary>
+    public int Read => _read;
+
     public DemoTimeline Timeline { get; } = timeline;
 
     /// <summary>Where this leg of the walk started, or null when it reads from the demo's start.</summary>
@@ -81,13 +87,13 @@ internal sealed class SkipWalk(DemoTimeline timeline, int? from, int first, int 
             return null;
         }
 
-        int through = _cursor + DemoSkip.PacketsPerFrame - 1;
-
-        if (through >= Target)
+        // The read loop ends at the 99th command after the last, the grid `DemoSkip.Frames` lists.
+        if (Timeline.LocalVision.LoopEndAfter(_read) is not { } through || through >= Target)
         {
             return null;
         }
 
+        _read += DemoSkip.PacketsPerFrame;
         _cursor = through + 1;
 
         return through;
@@ -111,6 +117,7 @@ internal sealed class SkipWalk(DemoTimeline timeline, int? from, int first, int 
             }
 
             _cursor = start;
+            _read = 0;
             From = null;
             Frames.Clear();
             LastLive = null;

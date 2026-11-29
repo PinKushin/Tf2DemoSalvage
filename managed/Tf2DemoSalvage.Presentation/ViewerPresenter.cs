@@ -966,8 +966,15 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             GameContent game = _levels.Install(_maps.GameFolder);
 
+            // **The level's pakfile first, as the asynchronous load reads it** (B873 review 2): the installed map only — this
+            // load fetches nothing — and the install alone when there is none (D224).
             return Apply(DecodedDemo.Read(
-                path, _demoLog, interp: _settings.Interp, classes: game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts));
+                path,
+                _demoLog,
+                interp: _settings.Interp,
+                classes: game.ClassAnimation,
+                keepBytes: CheckWindows,
+                models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {
@@ -1037,23 +1044,60 @@ public sealed partial class ViewerPresenter : IDisposable
             // is the same crash the map fetch had.
             // **The map is found or fetched from the HEADER, in parallel with the decode** (B507): the fetch used to start
             // only after a decode of tens of seconds, and its read then raced the render loop off the load's barrier.
+            // **A fetch says so on the overlay** (B873 review 2): the decode waits for it below, so without this the overlay
+            // would read "decoding 0" for the whole download. **Posted the way the decode's own reports are** (review 3,
+            // item 13), never `Invoke`d from the pool thread: a closing form throws out of `Invoke`, and a form with no
+            // handle yet would run the report on this thread against a control. The post is queued before the decode can
+            // post anything — the decode awaits the very task that calls this — so it still lands first; dropped for a
+            // superseded load. A post that cannot be queued any more is a window going away, which ends the load anyway.
+            IProgress<string> fetchReport = new Progress<string>(_ =>
+            {
+                if (_loads.IsCurrent(ticket))
+                {
+                    _view.ReportLoading(LoadingFetch, fraction: null);
+                }
+            });
+
             Task<MapFetch> mapReady = _maps.PrepareAsync(
                 path,
-                mapName => _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it"),
+                mapName =>
+                {
+                    _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it");
+
+                    try
+                    {
+                        fetchReport.Report(mapName);
+                    }
+                    catch (Exception closing) when (closing is InvalidOperationException or ObjectDisposedException)
+                    {
+                        _mapLog.LogInformation(closing, "{Message}", "the window is closing; the fetch goes unreported");
+                    }
+                },
                 _shutdown);
 
             // **The install is opened first, because the decode reads its class scripts** (B437): `DontDoAirwalk` and
             // `DontDoNewJump` are anim-state inputs the demo does not carry. **Prepared here, published on the UI thread
             // below** (B603): the worker opens it and loads its catalogs, and `Install` hands the five things the frame
             // reads to their systems between frames, so no frame sees some set and others not.
+            //
+            // **The decode waits for the map** (B873 part 2): the engine has the level's pakfile mounted before the first
+            // entity packet, so the model facts read it first. An installed map's task finished long ago; one being fetched
+            // is waited for as the engine waits for it, and a map that cannot be had is the install alone (D224).
             DecodedDemo decoded = await Task
                 .Run(
-                    () =>
+                    async () =>
                     {
                         GameContent game = _levels.Prepare(_maps.GameFolder);
+                        MapFetch map = await mapReady.ConfigureAwait(false);
 
                         return DecodedDemo.Read(
-                            path, demoLog, progress.Report, interp, game.ClassAnimation, keepBytes: CheckWindows, models: game.ModelFacts);
+                            path,
+                            demoLog,
+                            progress.Report,
+                            interp,
+                            game.ClassAnimation,
+                            keepBytes: CheckWindows,
+                            models: game.ModelFactsAt(map.Path, demoLog));
                     },
                     _shutdown)
                 .ConfigureAwait(false);
@@ -1365,6 +1409,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>The overlay's words for the map read.</summary>
     private const string LoadingMap = "Loading the map";
 
+    /// <summary>The overlay's words while the decode waits for a map being downloaded (B873 review 2).</summary>
+    public const string LoadingFetch = "Fetching the map";
+
     /// <summary>The overlay's words for the model and sound precache.</summary>
     private const string LoadingAssets = "Loading models and sounds";
 
@@ -1400,6 +1447,12 @@ public sealed partial class ViewerPresenter : IDisposable
     // load went off-thread, precisely so it could not reach the form — so the only thing keeping it
     // here, and untested, was the file it sat in. That is the drift D89 names.
 
+    /// <summary>
+    /// The model facts the shown demo was decoded with — carried from the decode, an instrument (B873 review 3, item 12):
+    /// a test reads which facts a load handed the build, the level's pakfile or the install alone.
+    /// </summary>
+    internal Core.Scene.IModelFacts? DecodedWith { get; private set; }
+
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and its timeline.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
@@ -1413,6 +1466,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         _demo = decoded.Demo;
+        DecodedWith = decoded.Models;
 
         // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
         _emitted = [];

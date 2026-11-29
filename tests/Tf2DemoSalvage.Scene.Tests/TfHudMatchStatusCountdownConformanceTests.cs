@@ -58,7 +58,7 @@ public sealed class TfHudMatchStatusCountdownConformanceTests
 
     private static HudGameEvent RestartTimer(int time, SceneGameRules rules = default)
     {
-        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>());
+        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
         return new HudGameEvent(restart, 10f, [], 1, rules, "cp_test", 0);
     }

@@ -274,9 +274,10 @@ public sealed partial class ViewerSession
 
     /// <summary>
     /// A client ConVar's value: this viewer's settings file or a <c>+name value</c> launch option, which run last as
-    /// Source's command-line cvars do, else the watcher's TF2 configs; null for the SDK default.
+    /// Source's command-line cvars do, else the watcher's TF2 configs; null for the SDK default. The store the moment
+    /// source reads `tf_spectate_pyrovision` from each frame (B873 review 6).
     /// </summary>
-    private string? ClientConVar(string name) =>
+    internal string? ClientConVar(string name) =>
         _settingsOwner.ConVar(name) ?? _console.ConVar(name);
 
     /// <summary>Where the picker looks for HUDs: this program's OWN <c>custom/</c> folder, never `tf/custom` (D193).</summary>

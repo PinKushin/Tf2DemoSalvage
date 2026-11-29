@@ -218,6 +218,15 @@ public sealed class MomentPresenter
             _viewReported = false;
             _untaken = false;
             (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
+
+            // A new recording starts from a client that has computed nothing: no local player, so 0 (`cdll_util.cpp:94-104`).
+            // A skip's HUD frame can run before its first `Show` and must not read the old recording's flags (review 9, item 3).
+            VisionDrawn = null;
+            VisionHeld = null;
+            _visionAt = null;
+            _visionHostFrame = null;
+            _hostFrameRead = null;
+            _hostFrameDrawn = false;
         }
     }
 
@@ -260,6 +269,74 @@ public sealed class MomentPresenter
     /// sequence from the timeline, so nothing it poses depends on a prop.
     /// </summary>
     public bool PlayersOnly { get; set; }
+
+    /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
+    /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>
+    public bool ShowsSkipFrames { get; set; }
+
+    /// <summary>While true, the shows pose a rewind's pre-roll (D246): no render, so no vision flags computed (B873 review 12, item 7).</summary>
+    /// <remarks>
+    /// The engine's way back reloads and skips from the file's first command (`SkipToTick` `0x180074e10`); this viewer's
+    /// pre-roll is its own posing and draws nothing, so the loading plaque's state stands until the landing, which
+    /// <see cref="Jump"/> makes the last read loop on the file-start grid.
+    /// </remarks>
+    public bool PreRolls { get; set; }
+
+    /// <summary>
+    /// While a skip's frames show, the commands its last read loop ended having read; null otherwise (B873 review 13, item 1).
+    /// </summary>
+    /// <remarks>
+    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) ends a loop at its 100th call, counted in commands, so a loop
+    /// boundary can fall between two commands of one tick: the frame draws that tick having read only the first.
+    /// </remarks>
+    public int? SkipReads { get; set; }
+
+    /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
+    public void Jump()
+    {
+        _framedAt = null;
+        _hostFrameRead = null;
+    }
+
+    /// <summary>
+    /// Opens or closes one host frame (`_Host_RunFrame`): every show between the two is that frame's — its skip batches, its
+    /// landing, a reprojection after the camera moved — with one <c>FRAME_START</c> and one `OnRenderStart` (B873 review 10,
+    /// items 1-2).
+    /// </summary>
+    /// <param name="open">True at the frame's start, false at its end.</param>
+    /// <remarks>
+    /// **The engine renders once per host frame, after all its read loops** (`cdll_client_int.cpp:2151` runs at
+    /// FRAME_RENDER_START, `:2194` is the only `ProcessOnDataChangedEvents`): a frame that read two batches draws the second's
+    /// tick with the read tick it started from, and a reprojection in the frame a paused seek landed on is the landing's
+    /// frame, not a paused frame of its own. A show outside a host frame — a test, a scrub on the window thread — keeps the
+    /// rule by ticks (<see cref="DrawnVision"/>).
+    /// </remarks>
+    public void HostFrame(bool open)
+    {
+        _inHostFrame = open;
+        _hostFrameRead = null;
+        _hostFrameDrawn = false;
+
+        if (open)
+        {
+            _hostFrames++;
+        }
+    }
+
+    /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
+    private bool _inHostFrame;
+
+    /// <summary>
+    /// Host frames opened so far: the identity a vision render is kept under, since every jump reads at negative infinity
+    /// and two host frames' jumps to one target would otherwise read as one frame (B873 review 14, item 1).
+    /// </summary>
+    private long _hostFrames;
+
+    /// <summary>The read tick of this host frame's first show; null before it.</summary>
+    private double? _hostFrameRead;
+
+    /// <summary>Whether this host frame has computed its flags once.</summary>
+    private bool _hostFrameDrawn;
 
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
@@ -304,43 +381,74 @@ public sealed class MomentPresenter
         // interpolates nothing (B399); so playing on from it starts there (B860 review 3, Fable). Anything else is a jump — a
         // rewind, the first frame of a demo opened part-way — which the engine reads as a skip, a hundred packets a frame:
         // negative infinity hands that to the source (review 2, Sonnet).
-        if (!view.Playing)
+        // A skip's frames are not paused whatever the transport says (`CDemoPlayer::IsPlaybackPaused` answers false while
+        // skipping, engine.dll FUN_1800729f0): each reads its batch on from the frame before (B873 review 9, item 1).
+        // Every later show of one host frame keeps its first show's read tick (B873 review 10, items 1-2; `HostFrame`).
+        // A players-only show — a seek's decal replay — is no frame the engine renders: it reads this frame's start from the
+        // same rule but moves nothing a drawn frame reads after it (B873 review 11, item 1).
+        double frameRead = _frameRead;
+
+        if (_hostFrameRead is { } hostRead)
         {
-            _frameRead = tick;
-            _framedAt = tick;
+            frameRead = hostRead;
+        }
+        else if (!view.Playing && !ShowsSkipFrames)
+        {
+            frameRead = tick;
         }
         else if (_framedAt is not { } shown || shown < tick || shown > tick)
         {
-            _frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
+            frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
+        }
+        else if (_inHostFrame)
+        {
+            // **A NEW host frame drawing the tick the last frame drew read through it** (B873 review 16, Fable): the frame
+            // before read every command to that tick, so this one reads on — no jump, no reload, even after a jump landed
+            // there. Outside a host frame a second build at the same tick is still the same frame.
+            frameRead = tick;
+        }
+
+        if (!PlayersOnly)
+        {
+            _frameRead = frameRead;
             _framedAt = tick;
 
+            if (_inHostFrame)
+            {
+                _hostFrameRead = frameRead;
+            }
+
+            // A players-only show is no frame, so it announces no `FRAME_START` either: the frame's own start, which the
+            // timeline scopes to the frame's tick, stands for the frame's samples after it (B873 review 12, item 9).
+            source.FrameStart(frameRead, tick);
+
             // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
-            if (double.IsNegativeInfinity(_frameRead))
+            if (double.IsNegativeInfinity(frameRead))
             {
                 (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
             }
+
+            // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
+            // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
+            // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so
+            // the first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that
+            // does not run counts** (review 17, item 3): a server pause's last paused frame is `e − 1`, so it hands `e`,
+            // the server's own end. **A skip's frames run** whatever the transport says (`IsPlaybackPaused` answers false
+            // while skipping, B873 review 9, item 1), so they are no paused frames here either.
+            bool viewerPaused = !view.Playing && !ShowsSkipFrames;
+
+            if (viewerPaused)
+            {
+                _viewerHeldFrame = (int)Math.Floor(tick);
+            }
+            else if (_viewerWasPaused)
+            {
+                _viewerResumedAt = _viewerHeldFrame + 1;
+            }
+
+            _viewerWasPaused = viewerPaused;
         }
 
-        source.FrameStart(_frameRead, tick);
-
-        // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
-        // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
-        // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so the
-        // first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that does not
-        // run counts** (review 17, item 3, reverting review 16's 3a): a server pause's last paused frame is `e − 1`, so it
-        // hands `e`, the server's own end; and a scrub while paused into a server pause leaves no stale resume behind it.
-        bool viewerPaused = !view.Playing;
-
-        if (viewerPaused)
-        {
-            _viewerHeldFrame = (int)Math.Floor(tick);
-        }
-        else if (_viewerWasPaused)
-        {
-            _viewerResumedAt = _viewerHeldFrame + 1;
-        }
-
-        _viewerWasPaused = viewerPaused;
         source.ViewerPause(_viewerResumedAt);
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
@@ -422,8 +530,8 @@ public sealed class MomentPresenter
             // and the viewer cannot derive.
             source.RoundStateAt(tick),
 
-            // The same, and for the same reason — who recorded it decides whose vision filters
-            // the scene is drawn through (B354).
+            // The same, and for the same reason: who recorded it (B354). The vision filters are not his own list any more
+            // but the frame's flags, `Vision` below (B873 review 7, item 2).
             source.Recorder,
             source.HolidayVisionFlagsAt(tick),
             source.ServerTimeAt(tick),
@@ -441,6 +549,9 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+            // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
+            // players-only replay builds no prop and must not reset the record of what each update was played with.
+            Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
 
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
             // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
@@ -454,6 +565,58 @@ public sealed class MomentPresenter
         _posed = false;
         _reposing = false;
     }
+
+    /// <summary>
+    /// This drawn frame's flags from the source, once — and the frame before's kept as <see cref="VisionHeld"/>.
+    /// </summary>
+    private VisionFrame? DrawnVision(IMomentSource source, double tick)
+    {
+        if (PlayersOnly)
+        {
+            return null;
+        }
+
+        // Only a NEW frame moves the held flags on (B873 review 9, item 1): a second build of the same frame — a reprojection
+        // after the camera moved, a skip's batch redrawn at its own tick, a landing on the last batch's tick — is the same
+        // `OnRenderStart`, so the events of its packets still find the frame before's (`cdll_client_int.cpp:2151`). A frame
+        // is new when the tick it had read through or the tick it draws moved. Inside a host frame, only its first
+        // computation is a new frame (review 10, items 1-2): its later batches and a reprojection are the same frame. And
+        // that first computation is the frame a show outside any host frame already drew when their ticks agree — a paused
+        // step from the window thread's scrub (`PlaybackPresenter.OnScrubbed`), reprojected in the next host frame
+        // (review 11, item 2). **A computation in ANOTHER host frame is never the same frame** (B873 review 15, Sonnet): two host
+        // frames of reverse play landing on one tick both read from negative infinity, so their ticks agree, yet each is its
+        // own `OnRenderStart` — the key is the host frame, as `VisionRenders` keeps it (review 14, item 1).
+        // Under the guard, a computation in this host frame has not happened yet, so any recorded host frame is another.
+        if ((!_inHostFrame || !_hostFrameDrawn) && (_visionAt != (_frameRead, tick) || (_inHostFrame && _visionHostFrame is not null)))
+        {
+            VisionHeld = VisionDrawn;
+        }
+
+        _visionAt = (_frameRead, tick);
+        _visionHostFrame = _inHostFrame ? _hostFrames : null;
+        _hostFrameDrawn = _inHostFrame;
+
+        VisionDrawn = source.VisionFrameAt(_frameRead, tick, SkipReads, _inHostFrame ? _hostFrames : null);
+
+        return VisionDrawn;
+    }
+
+    /// <summary>The read and drawn ticks of the frame <see cref="VisionDrawn"/> belongs to; null before the first of this source.</summary>
+    private (double Read, double Tick)? _visionAt;
+
+    /// <summary>The host frame <see cref="VisionDrawn"/> was computed in; null for a show outside any.</summary>
+    private long? _visionHostFrame;
+
+    /// <summary>The last drawn frame's flags (`g_nLocalPlayerVisionFlags` once its `OnRenderStart` ran); null with none.</summary>
+    /// <remarks>What a game event read during a frame that draws nothing — a skip's — finds (B873 review 8, item 4).</remarks>
+    public VisionFrame? VisionDrawn { get; private set; }
+
+    /// <summary>
+    /// The flags the frame before the last drawn one computed: what a game event of the last drawn frame's packets found,
+    /// since those fire as the packet is read and the flags are computed after (`cdll_client_int.cpp:2151`; B873 review 8,
+    /// item 4).
+    /// </summary>
+    public VisionFrame? VisionHeld { get; private set; }
 
     /// <summary>The source and tick <see cref="_entityDormant"/> answers for, this build's.</summary>
     private (IMomentSource Source, double Tick) _dormantOf;
