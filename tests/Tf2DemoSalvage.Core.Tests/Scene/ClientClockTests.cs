@@ -222,6 +222,28 @@ public sealed class ClientClockTests
     }
 
     /// <summary>
+    /// **A time first reached after a pause maps to the frame that reached it** (B880 review 16, item 6): paused 3 to 7, a
+    /// burst fired at any held frame (3 or 5) fired at client tick 3, and its first whole tick on, client tick 4, is first
+    /// drawn at demo 8 — never 7, whose frame still reads 3. Controls: before the pause the clocks agree (2 → 2), and a
+    /// held time maps to the frame that read the pause (3 → 3).
+    /// </summary>
+    [TestCase(3, 1d, 8d)]
+    [TestCase(5, 1d, 8d)]
+    [TestCase(1, 1d, 2d)]
+    [TestCase(3, 0d, 3d)]
+    public void DemoTickAt_AWholeTickAfterAFiringInsideAPause_IsTheFrameThatFirstReachesIt(int fired, double since, double demo)
+    {
+        ClientClock clock = new();
+        clock.Pause(3, paused: true);
+        clock.Pause(7, paused: false);
+
+        double at = clock.DemoTickAt(clock.ClientTickAt(fired) + since);
+
+        at.ShouldBe(demo);
+        clock.ClientTickAt(at).ShouldBe(clock.ClientTickAt(fired) + since, "the control: the inverse round-trips");
+    }
+
+    /// <summary>
     /// **A pause and its unpause read at one tick held no frame** (B880 review 15, item 8): `ServerPausedAt` is false at
     /// every frame, so no paused frame took an entity off the interpolation list, and the pause has no end to latch after.
     /// The control: the same pause lifted a tick later held frame 100, and ended at 101.

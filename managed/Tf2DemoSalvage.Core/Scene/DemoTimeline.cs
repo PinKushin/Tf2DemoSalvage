@@ -7712,11 +7712,21 @@ public sealed class DemoTimeline
 
             // **Its `m_flAnimTime` starts here** (B880 review 15, item 4): a new object's is 0 (`c_baseentity.cpp:1018`), so
             // its first `FrameAdvance` stamps its own curtime (`c_baseanimating.cpp:5488-5491, 5525`). Once a track: the stamp
-            // is the object's, kept across leaving and rejoining the list.
+            // is the object's, kept across leaving and rejoining the list. **And that first `FrameAdvance` is the stamp** (review
+            // 16, item 5): an interval of 0, then `m_flAnimTime = curtime`, so a never-restarted cycle runs from the join's
+            // curtime, not from the recording's start. **Unless the server animated it first** (item 7): its `m_flAnimTime` is
+            // then the last one networked, which `SendProxy_ClientSideAnimation` stops sending (baseentity.cpp:148-157), so
+            // the first interval is `curtime − m_flAnimTime` (`c_baseanimating.cpp:5480-5491`) and the cycle runs from it.
             if (track.ClientSideAnimated && track.AnimationJoinTick == int.MinValue)
             {
                 track.AnimationJoinTick = tick;
+                track.AnimationStartSeconds = (track.NetworkedAnimationStamp ?? entities.Clock.CurTickAt(tick)) * interval;
             }
+        }
+
+        if (!track.ClientSideAnimated && state.AnimatedAtTick is { } networkedAnimation)
+        {
+            track.NetworkedAnimationStamp = networkedAnimation + (entities.StampOffset ?? 0);
         }
 
         if (state.ClientSideFrameReset() is { } reset)

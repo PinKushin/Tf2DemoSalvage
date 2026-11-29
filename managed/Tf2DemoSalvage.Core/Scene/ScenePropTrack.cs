@@ -1696,6 +1696,12 @@ public sealed class ScenePropTrack
     /// <summary>The demo tick the entity joined the client-side animation list (<see cref="ScenePose.AnimationJoinTick"/>).</summary>
     internal int AnimationJoinTick { get; set; } = int.MinValue;
 
+    /// <summary>
+    /// The last `m_flAnimTime` the server networked while it animated the entity, on the stamp axis, in ticks; null for none
+    /// (B880 review 16, item 7): kept when the client takes the animation over, as nothing then sends another.
+    /// </summary>
+    internal int? NetworkedAnimationStamp { get; set; }
+
     /// <summary>The chamber's goal tube last seen, so a NEW rotation can be told from a continuing one.</summary>
     /// <remarks>
     /// **`OnDataChanged` stamps the time only on the frame the two first differ**

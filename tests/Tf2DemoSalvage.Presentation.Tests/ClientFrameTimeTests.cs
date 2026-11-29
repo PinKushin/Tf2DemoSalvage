@@ -149,6 +149,66 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
+    /// **A joiner's cycle runs from its own first `FrameAdvance`** (B880 review 16, item 5): a new entity's `m_flAnimTime` is
+    /// 0 (`c_baseentity.cpp:1018`), so its first `FrameAdvance` takes an interval of 0 and stamps its own curtime
+    /// (`c_baseanimating.cpp:5488-5491, 5525`); its cycle runs from there, never restarted. Joined at 1 (curtime 1) and
+    /// paused 2 to 4, frame 8 (client tick 6) has run it five ticks. From the recording's start it would be six.
+    /// </summary>
+    [Test]
+    public void Show_AClientAnimatedPropNeverRestarted_RunsItsCycleFromItsJoinsCurtime()
+    {
+        DemoTimeline joined = DemoTimeline.Build(SyntheticProp.DemoWithFrameResetsAndPauses(
+            [(2, true), (4, false)],
+            Enumerable.Range(1, 10).ToDictionary(tick => tick, _ => 0),
+            [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + (tick is > 2 and < 4 ? 2 : tick), (int?)null, (float?)tick, true))]));
+
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(joined),
+        };
+
+        presenter.Show(8, new MomentView(CurrentTick: 8, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        double interval = joined.IntervalPerTick;
+        ScenePose pose = joined.Props.Single().Keyframes[^1].Pose;
+
+        pose.AnimationJoinTick.ShouldBe(1, "the control: it joined at its first update");
+        pose.AnimationStartSeconds.ShouldBe(1 * interval, 1e-9, "stamped at its join's curtime");
+        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(1) - pose.AnimationStartSeconds) / interval).ShouldBe(5d, 1e-6);
+    }
+
+    /// <summary>
+    /// **A prop the server animated, then the client, runs on from the last networked `m_flAnimTime`** (B880 review 16, item
+    /// 7): `SendProxy_ClientSideAnimation` (baseentity.cpp:148-157) stops sending it, so the first `FrameAdvance` takes
+    /// <c>curtime − m_flAnimTime</c> (`c_baseanimating.cpp:5480-5491`). Server tick 1000 + t, anim time 1002 networked at 3,
+    /// client-animated from 5: frame 8 has run it six ticks from tick 2. The control: with no anim time ever networked it is
+    /// a new object's zeroed 0, and runs from its join's curtime, three ticks.
+    /// </summary>
+    [TestCase(true, 2d, 6d)]
+    [TestCase(false, 5d, 3d)]
+    public void Show_APropTheClientTakesOver_RunsItsCycleFromTheLastNetworkedAnimTime(bool networked, double start, double elapsed)
+    {
+        DemoTimeline turned = DemoTimeline.Build(SyntheticProp.DemoTurningClientAnimated(
+            5,
+            networked ? (3, 1002) : null,
+            [.. Enumerable.Range(1, 10).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
+
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(turned),
+        };
+
+        presenter.Show(8, new MomentView(CurrentTick: 8, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        double interval = turned.IntervalPerTick;
+        ScenePose pose = turned.Props.Single().Keyframes[^1].Pose;
+
+        pose.AnimationJoinTick.ShouldBe(5, "the control: it joined when the client took it over");
+        pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
+        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(5) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
+    }
+
+    /// <summary>
     /// **A client-animated cycle across a slam's back-step and fall** (B880 review 14, item 5): `FrameAdvance` returns on
     /// <c>curtime − m_flAnimTime &lt;= 0.001</c> without restamping (<c>c_baseanimating.cpp:5480-5485</c>) and otherwise adds
     /// the whole interval (<c>:5525</c>), so the cycle runs on the highest curtime drawn. The demo: frames 1 to 40, offset
