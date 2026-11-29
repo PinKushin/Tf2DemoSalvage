@@ -50883,10 +50883,32 @@ test (exact inverse, the right test red, restored):
    is a reload (`SkipToTick` `0x180074e10`), so it now resets.
    `PlayedWith_AJumpAfterAPlaybackWithTheCvarChanged_PlaysTheReloadsUpdatesWithTheNewValue` was red before the fix;
    its control is a frame that reads on and keeps the split.
-2. **`Keep`'s guard restored** (Gemini, note): see item 6 above.
+2. **`Keep`'s guard restored** (Gemini, note; Fable L3; Sonnet; GLM's doc point): see item 6 above.
+3. **A TF weapon sends no `m_flAnimTime`** (Sonnet, medium; `b3cbcea00`): the merge's fixture default that sent it on
+   every weapon frame was not the engine's rule. `basecombatweapon_shared.cpp:2821`, `:2848` exclude it under TF_DLL.
+   *Measured* with `entity-census`, etf2l-12030 STV: no `CTFRocketLauncher`, `CTFFlameThrower` or `CWeaponMedigun`
+   instance carries `m_flAnimTime` or `m_flCycle`; the control `CTFAmmoPack` carries both. The default is reverted, and
+   the eight weapon tests are re-derived on the no-latch path: a kept history holds the creation's 0.2, a reset takes the
+   update's 0.9. Item 2's line above ("Cycle and pose latch only on an `m_flAnimTime` change") stands as B880's rule;
+   the fixture that fed it a weapon's anim time was the error.
+4. **The probe's held flags were not production's** (Fable, medium; this commit): a skip batch's HUD resolves with
+   `_skipFrameVision.Held`, the flags drawn when its host frame opened (`FramePresenter.Seek.cs`), and the landing
+   shows in the last batch's host frame. Review 14 item 7's leg passed `VisionHeld` (one render older) and gave the
+   landing its own host frame. Both are fixed, and an empty first loop now fails the run (Sonnet). *Re-measured*, same
+   run as item 7: first loop **1: 2**, after it **1: 234**, every control passed. On SourceTV with the cvar on, the
+   later batches hear Pyro under either held value, so only the first-loop half discriminates (the plaque).
+5. **The merge's viewer-pause placement tested** (Fable L4; `e072bfff0`): a skip's batches from a paused transport hand
+   the resume from the first batch (they run, `IsPlaybackPaused` false while skipping), and a players-only show leaves
+   the pause alone. Each was red under the matching sabotage.
+6. **Two host frames jumping to one target are two frames for the held flags** (Sonnet, low; `12f95cffd`):
+   `DrawnVision` keyed a new frame on `(read, tick)` alone, so reverse play's second same-target frame never moved
+   `VisionHeld`. It now also counts a computation in another host frame as new.
+
+Judged, no change: Sonnet's ponytail ask to read `readBefore` inside `Observe` (the parameter is the tests' way to state
+it); Fable's "ms a frame" beside "ms a reload" (they differ whenever not every frame reloads).
 7. **Item 2, a rewind's first loop on real bytes** (this commit). `hud-model-loads` gains `[backTo]`. After the forward
    pass, the control presenter (watcher `tf_spectate_pyrovision` 1) skips back from the file's start through
-   `SkipWalk`, with each batch's HUD resolved before its show, as `RunSkipFrame` runs them. *Measured*, Release, under
+   `SkipWalk`, with each batch's HUD resolved before its show (the held flags corrected in review 15, item 4). *Measured*, Release, under
    the lock, etf2l-12030 STV, stride 10, from 120:
    - The back skip to 60467 reloaded from 120930.
    - First loop **1 (Pyro): 2**; after it **1: 234**.

@@ -249,29 +249,53 @@ public sealed class HudModelLoadsProbe : IProbe
         control.Jump();
         control.ShowsSkipFrames = true;
 
-        void BackFrame(int through, int? reads)
+        // `_skipFrameVision.Held` (`FramePresenter.Seek.cs`): the flags drawn when the host frame opened, which every batch's
+        // events in that frame resolve with (B873 review 15, Fable) — `VisionDrawn` before the frame's show, not `VisionHeld`,
+        // which is one render older.
+        void BackFrame(int through, int? reads, VisionFrame? held)
         {
             (bool backReset, IReadOnlyList<SceneGameEvent> backCrossed, _) = controlFeed.Advance(timeline, through);
             backReloadedFrom ??= controlFeed.ReloadedFrom;
 
-            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, backCrossed, map, backReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, control.VisionHeld))
+            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, backCrossed, map, backReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, held))
             {
                 SortedDictionary<int, int> counts = fired.Event.Read <= LocalVisionHistory.SkipBatchCommands ? backFirstLoop : backLater;
                 counts[fired.LocalVisionFlags] = counts.GetValueOrDefault(fired.LocalVisionFlags) + 1;
             }
 
-            control.HostFrame(true);
             control.SkipReads = reads;
             control.Show(through, backView with { CurrentTick = through });
-            control.HostFrame(false);
         }
+
+        List<(int Through, int Reads)> batches = [];
 
         while (walk.NextThrough() is { } through)
         {
-            BackFrame(through, walk.Read);
+            batches.Add((through, walk.Read));
         }
 
-        BackFrame(backTo, null);
+        // One batch a host frame; the landing shows in the last batch's host frame, as production's `Land` does.
+        for (int batch = 0; batch < batches.Count; batch++)
+        {
+            control.HostFrame(true);
+            VisionFrame? held = control.VisionDrawn;
+            BackFrame(batches[batch].Through, batches[batch].Reads, held);
+
+            if (batch == batches.Count - 1)
+            {
+                BackFrame(backTo, null, held);
+            }
+
+            control.HostFrame(false);
+        }
+
+        if (batches.Count == 0)
+        {
+            control.HostFrame(true);
+            BackFrame(backTo, null, control.VisionDrawn);
+            control.HostFrame(false);
+        }
+
         control.ShowsSkipFrames = false;
 
         output.WriteLine(string.Create(
@@ -333,6 +357,12 @@ public sealed class HudModelLoadsProbe : IProbe
             if (backReloadedFrom is null)
             {
                 failed.Add("the control: the back skip did not reload, so its first loop was never a rewind's");
+            }
+
+            // An empty first loop checked nothing (B873 review 15, Sonnet): an empty search needs a control.
+            if (backFirstLoop.Count == 0)
+            {
+                failed.Add("the control: the back skip's first loop heard no event, so the rewind's plaque was never tested");
             }
 
             if (backFirstLoop.Keys.Any(flags => (flags & VisionModels.PyroFlag) == 0) || backLater.Keys.Any(flags => (flags & VisionModels.PyroFlag) == 0))
