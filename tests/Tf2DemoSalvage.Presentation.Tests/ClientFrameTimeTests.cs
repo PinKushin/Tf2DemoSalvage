@@ -245,6 +245,26 @@ public sealed class ClientFrameTimeTests
         MomentInfo.CycleSeconds(built.Clock, joined, built.Tick, built.SecondsPerTick);
 
     /// <summary>
+    /// **Only an anim time an update writes is a networked overwrite** (B880 review 18, item 3): the server networks 1002 at
+    /// 2, the client animates from 4 to 8, the server again from 9 to 12 writing none, the client from 13. The decoded value
+    /// persists through the second spell, but nothing overwrote the client's stamp there, so no rejoin: the join stays 4,
+    /// the start the anim time networked before it, 2.
+    /// </summary>
+    [Test]
+    public void Show_AServerSpellThatWritesNoAnimTime_KeepsTheFirstJoin()
+    {
+        DemoTimeline toggled = DemoTimeline.Build(SyntheticProp.DemoTogglingClientAnimated(
+            tick => tick is (>= 4 and <= 8) or >= 13,
+            new Dictionary<int, int> { [2] = 1002 },
+            [.. Enumerable.Range(1, 20).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
+
+        ScenePose pose = toggled.Props.Single().Keyframes[^1].Pose;
+
+        pose.AnimationJoinTick.ShouldBe(4);
+        pose.AnimationStartSeconds.ShouldBe(2 * toggled.IntervalPerTick, 1e-9);
+    }
+
+    /// <summary>
     /// **A client-animated cycle across a slam's back-step and fall** (B880 review 14, item 5): `FrameAdvance` returns on
     /// <c>curtime − m_flAnimTime &lt;= 0.001</c> without restamping (<c>c_baseanimating.cpp:5480-5485</c>) and otherwise adds
     /// the whole interval (<c>:5525</c>), so the cycle runs on the highest curtime drawn. The demo: frames 1 to 40, offset

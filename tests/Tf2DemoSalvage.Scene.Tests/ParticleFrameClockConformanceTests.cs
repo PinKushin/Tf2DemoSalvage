@@ -303,6 +303,29 @@ public sealed class ParticleFrameClockConformanceTests
     }
 
     /// <remarks>
+    /// **A step's dormancy is asked at the frame drawing its end** (B880 review 18, item 5): fired at 100, paused 102 to 106,
+    /// the frame at 106.5 steps the burst to age 2.5, which that frame draws at demo 106 — not at 102, where flooring the
+    /// age before mapping it to demo time put it.
+    /// </remarks>
+    [Test]
+    public void Bursts_AStepAcrossAServerPause_AskTheDormancyOfTheFrameDrawingIt()
+    {
+        ParticleEffects effects = new() { Clock = PausedFrom102To106() };
+        List<int> asked = [];
+        ParticleBurst burst = Emitting(key: 1, tick: 100) with { DormantAt = at => { asked.Add(at); return false; } };
+
+        for (int tick = 100; tick <= 105; tick++)
+        {
+            effects.Bursts([burst], Interval, null, tick, tick + 0.5d);
+        }
+
+        asked.Clear();
+        effects.Bursts([burst], Interval, null, 106, 106.5d);
+
+        asked.ShouldBe([106]);
+    }
+
+    /// <remarks>
     /// **A pause never lifted holds a burst's curtime age** (B880 review 16, item 9b): fired at 100 and paused at 105 for
     /// good, curtime stands at 105, so every run age past the pause's — a step end a hair over it included — is five ticks
     /// of curtime. Past the open pause's end of <see cref="int.MaxValue"/> it was a tick no cast survived. The control: a

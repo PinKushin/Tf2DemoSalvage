@@ -209,8 +209,11 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The dlights as the last posed frame drew them, before its decay: what the world's lightmaps are built from.</summary>
     public DynamicLights WorldLights { get; } = new();
 
-    /// <summary>The demo time of the last `CL_DecayLights`, which the next one's frame time is measured from.</summary>
-    private double? _decayedAt;
+    /// <summary>
+    /// The last `CL_DecayLights`' demo tick, which tells a seek and the pause's floor, and its run time, which the next one's
+    /// frame time is measured from.
+    /// </summary>
+    private (double Tick, double Run)? _decayedAt;
 
     /// <summary>`IMPLEMENT_CLIENTCLASS` name of the Dragon's Fury fireball (`tf_projectile_dragons_fury.cpp`).</summary>
     private const string FireballClass = "CTFProjectile_BallOfFire";
@@ -1391,26 +1394,30 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>), and returns first on a frame time of 0 or less — so
     /// a frame the pause holds (<see cref="ClientClock.HeldAtThePauseFloor"/>) neither decays, kills nor clears, and keeps
     /// the last run time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
-    /// A scrub while paused is a seek like any other (review 17, item 2): back a tick or more clears, forward decays.
+    /// A scrub while paused is a seek like any other (review 17, item 2): back a tick or more clears, forward decays. **The
+    /// floor and the seek are told on the demo's tick** (review 18, item 2): a server pause holds the run clock, so a paused
+    /// scrub back inside one moved the run time less than a tick and passed for the floor; the demo tick never holds.
     /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
-        // A scrub while paused is not the pause holding: back a tick or more clears, forward decays (B880 review 17, item 2).
-        if (_decayedAt is { } stood && ClientClock.HeldAtThePauseFloor(info.Playing, info.RunSeconds, stood, info.SecondsPerTick))
+        if (_decayedAt is { } last)
         {
-            return;
+            if (ClientClock.HeldAtThePauseFloor(info.Playing, info.Tick, last.Tick, 1d))
+            {
+                return;
+            }
+
+            if (info.Tick < last.Tick)
+            {
+                _dynamic.Clear();
+            }
+            else
+            {
+                _dynamic.Decay((float)(info.RunSeconds - last.Run));
+            }
         }
 
-        if (_decayedAt is { } last && info.RunSeconds < last)
-        {
-            _dynamic.Clear();
-        }
-        else if (_decayedAt is { } previous)
-        {
-            _dynamic.Decay((float)(info.RunSeconds - previous));
-        }
-
-        _decayedAt = info.RunSeconds;
+        _decayedAt = (info.Tick, info.RunSeconds);
     }
 
     /// <summary>When the last <see cref="Pack"/> began, in stopwatch ticks — the first writer of the models' frames a HUD paint fork must finish before (finding 105 B7).</summary>

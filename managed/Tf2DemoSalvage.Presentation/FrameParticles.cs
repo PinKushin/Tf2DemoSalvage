@@ -693,7 +693,7 @@ public sealed class FrameParticles
             frame.ShownTick,
             frame.Seeked,
             _projectileSerials,
-            frame.Playing);
+            frameRuns: frame.Playing);
 
         return true;
     }

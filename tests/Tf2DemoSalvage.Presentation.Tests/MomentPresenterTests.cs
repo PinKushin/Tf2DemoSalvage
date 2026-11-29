@@ -86,15 +86,19 @@ public sealed class MomentPresenterTests
     }
 
     /// <remarks>
-    /// **A frame a server pause stops hands the server's own end** (B880 review 17, item 3, reverting review 16's 3a): the
-    /// view arrives not playing on the paused frames 11 and 12, so the first running frame hands 12 + 1 = 13, the frame
-    /// that read the unpause — what `ClientClock.LastPauseEndAtOrBefore` already answers. The transport's pause at 15.5
-    /// hands 16 alike.
+    /// **A frame a server pause stops hands the server's own end** (B880 review 17, item 3, reverting review 16's 3a): paused
+    /// by the server from 11 to 13, the view arrives not playing on frame 12, so the first running frame hands 12 + 1 = 13,
+    /// the frame that read the unpause — what `ClientClock.LastPauseEndAtOrBefore` already answers. The transport's pause at
+    /// 15.5 hands 16 alike. Review 16's rule left the server's frame uncounted (B880 review 18, item 1: a clock with the
+    /// pause, or the test cannot tell the two rules apart).
     /// </remarks>
     [Test]
     public void Show_AServerPause_HandsTheServersOwnEnd()
     {
-        StubSource source = new();
+        ClientClock clock = new();
+        clock.Pause(11, paused: true);
+        clock.Pause(13, paused: false);
+        StubSource source = new() { Clock = clock };
         MomentPresenter presenter = Presenter(out FrameLedger _);
         presenter.Source = source;
 
@@ -109,14 +113,17 @@ public sealed class MomentPresenterTests
 
     /// <remarks>
     /// **A scrub while paused into a server pause leaves no stale resume** (B880 review 17, item 3; Gemini, Sonnet, GLM):
-    /// paused at 11.5 and resumed at 12, paused again and scrubbed back to 5 and 7, inside a server pause, then playing at
-    /// 8. Review 16's rule did not count the frames at 5 and 7, so 12 survived and held every entity off the list there;
-    /// every frame that does not run counts, so 8 hands 8.
+    /// paused at 11.5 and resumed at 12, paused again and scrubbed back to 5 and 7, inside a server pause from 4 to 8, then
+    /// playing at 8, the frame that reads the unpause. Review 16's rule did not count the frames at 5 and 7, so 12 survived
+    /// and held every entity off the list there; every frame that does not run counts, so 8 hands 8.
     /// </remarks>
     [Test]
     public void Show_AScrubWhilePausedIntoAServerPause_HandsTheResumeAfterIt()
     {
-        StubSource source = new();
+        ClientClock clock = new();
+        clock.Pause(4, paused: true);
+        clock.Pause(8, paused: false);
+        StubSource source = new() { Clock = clock };
         MomentPresenter presenter = Presenter(out FrameLedger _);
         presenter.Source = source;
 

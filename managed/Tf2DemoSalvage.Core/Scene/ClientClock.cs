@@ -178,7 +178,8 @@ public sealed class ClientClock
     /// Whether a frame is the pause holding, its own floor included, rather than a scrub (B880 review 17, item 2): a frame
     /// that does not run, drawn at the last moment a consumer stepped to or less than a tick behind it. `GetTime` drops the
     /// remainder under `IsPaused` (<c>0x1800a47c0</c>, `demo_pause` included) and `GetFrameTime` is 0, so the engine steps
-    /// nothing there; the consumer keeps its last value. A step back of a tick or more, or any step forward, is a scrub.
+    /// nothing there; the consumer keeps its last value. A step back of a tick or more is a scrub; a step forward is not the
+    /// pause holding — a scrub, or a server pause's whole ticks with the transport playing — and steps as a frame would.
     /// </summary>
     /// <param name="running">Whether the frame runs.</param>
     /// <param name="now">The frame's moment, on the consumer's clock.</param>
@@ -278,8 +279,7 @@ public sealed class ClientClock
     /// (<c>0x18008e4f0</c>) advances the client tick only while `!cl.IsPaused()` (<see cref="PausedTicksAt"/>), and
     /// `_Host_RunFrame` sets `insimulation = IsPaused()` (<c>0x1801a6662</c>-<c>0x1801a6670</c>) before `GetTime`
     /// (<c>0x1800a4320</c>), which adds the tick remainder only outside simulation — so a paused frame's is the whole tick.
-    /// Held from the frame reading the pause through the one reading the unpause: monotone, no step back. One name for one
-    /// rule (review 17, item 9: the private `TickAt` it once forwarded to is gone).
+    /// Held from the frame reading the pause through the one reading the unpause: monotone, no step back.
     /// </remarks>
     public double ClientTickAt(double tick) => (ServerPausedAt(tick) ? Math.Floor(tick) : tick) - PausedTicksAt(tick);
 

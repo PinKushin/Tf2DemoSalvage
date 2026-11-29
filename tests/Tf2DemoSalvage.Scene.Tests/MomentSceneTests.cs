@@ -1780,11 +1780,13 @@ public sealed class MomentSceneTests
     /// `CL_DecayLights` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) returns on a frame time of 0, so
     /// the light the fireball left is neither decayed, killed nor cleared, and the frame playing on from 1.41 still draws
     /// it. The control: the same step back while playing is a seek, which clears it after that frame is drawn. **And a
-    /// scrub while paused is a seek too** (B880 review 17, item 2): back to 0, a whole tick and more, clears it.
+    /// scrub while paused is a seek too** (B880 review 17, item 2): back to 0, a whole tick and more, clears it; forward to
+    /// 30 decays it past its life (review 18, item 2).
     /// </remarks>
     [TestCase(false, 1d, 1)]
     [TestCase(true, 1d, 0)]
     [TestCase(false, 0d, 0)]
+    [TestCase(false, 30d, 0)]
     public void Pose_AStepBackToTheWholeTick_ClearsTheLightsOnlyWhenItRuns(bool playing, double held, int lights)
     {
         MomentScene scene = Posable();
@@ -1804,6 +1806,42 @@ public sealed class MomentSceneTests
         scene.Pose(stood);
 
         MomentInfo resumed = Info() with { Tick = held + 0.41d, Recorder = 9 };
+        scene.Build([], [], resumed);
+        scene.Pose(resumed);
+
+        scene.Instances.ShouldHaveSingleItem().Locals!.Count.ShouldBe(lights);
+    }
+
+    /// <remarks>
+    /// **A scrub inside a server pause is told on the demo tick** (B880 review 18, item 2): paused by the server from 2 to
+    /// 40, the run clock holds at 2, so a paused scrub from 9.5 back to 5 moves it not at all. On the demo tick it is a seek
+    /// of four and a half ticks, which clears the light the fireball left. The control: back to 9, less than a tick, is the
+    /// pause's floor, and the frame playing on from 9.91 still draws the light.
+    /// </remarks>
+    [TestCase(5d, 0)]
+    [TestCase(9d, 1)]
+    public void Pose_APausedScrubInsideAServerPause_ClearsOnTheDemoTick(double scrubbed, int lights)
+    {
+        ClientClock clock = new();
+        clock.Pause(2, paused: true);
+        clock.Pause(40, paused: false);
+        MomentScene scene = Posable();
+        scene.Lighting = LevelLightingTests.Lit([]);
+        scene.StaticProps =
+            [PropModels.StaticModel(new Content.Bsp.BspStaticProp("models/props/crate.mdl", 0f, 0f, 100f, 0f, 0f, 0f, 1f), 0)];
+        SceneProp fireball = new(
+            300, "models/empty.mdl", SceneModelKind.Studio, new ScenePose { Z = 120f }, OwnedBy: 9,
+            ClassName: "CTFProjectile_BallOfFire");
+        MomentInfo lit = Info() with { Tick = 9.5d, Recorder = 9, Clock = clock, Playing = false };
+
+        scene.Build([], [fireball], lit);
+        scene.Pose(lit);
+
+        MomentInfo stood = lit with { Tick = scrubbed };
+        scene.Build([], [], stood);
+        scene.Pose(stood);
+
+        MomentInfo resumed = lit with { Tick = scrubbed + 0.91d };
         scene.Build([], [], resumed);
         scene.Pose(resumed);
 

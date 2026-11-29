@@ -217,9 +217,9 @@ public sealed class ParticleEffects
     /// Each projectile's serial, parallel to <paramref name="projectiles"/>, or null for all zero: a new projectile in an
     /// index is a new entity, whose trail is its own (B727).
     /// </param>
-    /// <param name="running">
-    /// Whether the frame runs — `gpGlobals->frametime` is not 0. One that does not steps nothing and keeps the last moment,
-    /// so the whole tick the viewer's own pause draws is no step back (B880 review 16, item 2).
+    /// <param name="frameRuns">
+    /// Whether the frame runs — `gpGlobals->frametime` is not 0. One at the pause's floor steps nothing and keeps the last
+    /// moment (<see cref="ClientClock.HeldAtThePauseFloor"/>; B880 review 16, item 2; review 17, item 2).
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="projectiles"/> is null.</exception>
     /// <remarks>
@@ -237,7 +237,7 @@ public sealed class ParticleEffects
         double? shown = null,
         bool seeked = false,
         IReadOnlyList<int>? serials = null,
-        bool running = true)
+        bool frameRuns = true)
     {
         ArgumentNullException.ThrowIfNull(projectiles);
 
@@ -249,7 +249,7 @@ public sealed class ParticleEffects
         double now = shown ?? tick;
 
         // A frame that does not run takes no step back: the viewer's own pause draws the whole tick, and its frame time is 0.
-        if (!seeked && ClientClock.HeldAtThePauseFloor(running, now, _tick, 1d))
+        if (!seeked && ClientClock.HeldAtThePauseFloor(frameRuns, now, _tick, 1d))
         {
             now = _tick;
         }
@@ -904,12 +904,14 @@ public sealed class ParticleEffects
         while (reachedTo < slot.Wanted && (!slot.Rebuild || slot.Ends.Count < chunk))
         {
             double next = NextEnd(slot, burst, reachedTo);
-            bool dormant = burst.DormantAt?.Invoke(DemoOf(slot, Math.Floor(next))) == true;
+            // The frame drawn at the step's end, mapped then floored (B880 review 18, item 5): flooring the age first asked a
+            // step across a pause the frame that read it — 102 for a frame drawn at 106.5.
+            bool dormant = burst.DormantAt?.Invoke(DemoOf(slot, next)) == true;
 
             // A replayed tick before the moment is stepped on that tick's points; the last step on the frame's (B527).
             bool past = slot.Rebuild && next < slot.Wanted && burst.History is not null;
             (ParticleControlPoint at, ParticleControlPoint? second) =
-                past ? burst.History!(DemoOf(slot, (int)next)) : (default, null);
+                past ? burst.History!(DemoOf(slot, next)) : (default, null);
 
             slot.Ends.Add(new PlannedStep(next, dormant, past, at, second));
             reachedTo = next;
@@ -1309,6 +1311,13 @@ public sealed class ParticleEffects
     {
         int first = (int)Math.Floor(from) + 1;
         int last = (int)Math.Floor(to);
+
+        // A step inside one tick crosses no change: asking `first` would read a frame not yet drawn (B880 review 18, item 5).
+        if (first > last)
+        {
+            return to;
+        }
+
         bool state = dormantAt(DemoOf(slot, first));
 
         for (int at = first + 1; at <= last; at++)
@@ -1322,7 +1331,7 @@ public sealed class ParticleEffects
         return to;
     }
 
-    /// <summary>The demo tick a burst's whole client ticks since it fired land on, for asking the recording.</summary>
+    /// <summary>The demo tick of the frame drawing a burst's age, for asking the recording: mapped, then floored.</summary>
     /// <remarks>
     /// Never before its fire tick (B880 review 17, item 7): a burst fired inside a pause fired at the paused client tick,
     /// which maps back to the frame that read the pause — a world before the burst existed.

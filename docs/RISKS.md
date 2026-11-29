@@ -48689,7 +48689,16 @@ the lead inline on `fix/b880-r15`):
   flag at send.
 - **Item 9** (`613a57985`): `ClientTickAt` one name (the private `TickAt` gone); `MomentInfo.CycleSecondsFrom` cut.
 - **Still untested here**: the pause floor is tested at each component, not through a playing presenter. *Not verified
-  by looking.*
+  by looking.* **Two of this round's tests could not fail** (review 18 item 1: the presenter stub had no clock).
+
+**Review 18** (Fable, Sonnet, Gemini, GLM over `f7b3e1ad0..26adb500a`; verified by the lead; fixed inline in one commit):
+the item-3 presenter tests given real server pauses; the dlights tell the floor and a seek on the demo tick (a server
+pause holds the run clock, so a paused scrub inside one passed for the floor); tests for the `AnimationTimeWritten`
+gate and the trail rule's scrub half; a burst's dormancy asked at the frame drawing its step (mapped, then floored), and
+none asked of a whole tick the step does not reach. Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
+with the float interval), Gemini's `CycleSecondsFrom` memory line (the `EntityModelSet` delegate keeps the name).
+Recorded, not changed: a server pause's first frame decays dlights by the frame before's δ, which `CL_DecayLights` would
+not — within review 15 item 9's one-frame bound. *Not verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
