@@ -308,7 +308,8 @@ public sealed class ParticleFrameClockConformanceTests
     /// <remarks>
     /// **A long frame across an unpause asks the frame it draws** (B880 review 19, item 1; Sonnet): fired at 100, paused
     /// 102 to 106, drawn at 101.5 and then, in one long frame, at 106.0 — whose run time is 102, held through the unpause
-    /// frame. Its step ends at age 2.0, which maps back to the pause's first frame, 102; the frame drawn is 106.
+    /// frame. Its step ends at age 2.0, which maps back to the pause's first frame, 102; the frame drawn is 106 — and the
+    /// dormancy cut asks the same frame as the step (review 20, item 1): both asks 106.
     /// </remarks>
     [Test]
     public void Bursts_ALongFrameEndingOnTheUnpause_AskTheFrameItDraws()
@@ -322,8 +323,7 @@ public sealed class ParticleFrameClockConformanceTests
         asked.Clear();
         effects.Bursts([burst], Interval, null, 106, 106d);
 
-        asked.ShouldNotBeEmpty("the control: the long frame stepped");
-        asked[^1].ShouldBe(106);
+        asked.ShouldBe([106, 106]);
     }
 
     /// <remarks>

@@ -48811,7 +48811,15 @@ Sonnet).
 **Review 19** (all four seats "ready"; small items fixed inline): a played frame's last step asks the frame it draws (a
 long frame across an unpause asked 102 for 106; Sonnet, narrowed by Fable — a frame at exactly the unpause takes no step);
 `DemoOf`'s fire-tick clamp cut as dead once the age is mapped before it is floored (Fable), its test reworked to the
-played asks; a short forward paused scrub that decays without clearing (Sonnet). *Not verified by looking.* Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
+played asks; a short forward paused scrub that decays without clearing (Sonnet). *Not verified by looking.*
+
+**Review 20** (Fable L, Gemini L, Sonnet two "important", GLM none): the dormancy cut and the step now read one frame
+(`ParticleEffects.FrameOf`) — the cut asked a whole end tick through `DemoOf` (102) while the step asked the frame drawn
+(106). **Sonnet's "revert the frame-drawn rule" rejected on the engine**: a played frame reads every packet it covers,
+106's `SetDormant` included, then runs ONE `Simulate( frametime )` with its owners' state as of that frame
+(`cdll_client_int.cpp:2234`, D221). So a long frame across an unpause stepping dormant, where frames drawn at 101 and 102
+stepped awake, is the engine's own frame-rate dependence, not ours. The dormancy cut inside a played frame stays our
+refinement (a gap shorter than the frame is not stepped over). *Not verified by looking.* Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
 with the float interval), Gemini's `CycleSecondsFrom` memory line (the `EntityModelSet` delegate keeps the name).
 Recorded, not changed: a server pause's first frame decays dlights by the frame before's δ, which `CL_DecayLights` would
 not — within review 15 item 9's one-frame bound. *Not verified by looking.*

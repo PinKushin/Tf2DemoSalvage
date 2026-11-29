@@ -908,7 +908,7 @@ public sealed class ParticleEffects
             // The frame drawn at the step's end (B880 review 18, item 5): the frame's own tick for the step ending at its moment
             // — a held client time maps to the pause's first frame, so a long frame across an unpause read 102 for a frame
             // drawn at 106 (review 19, item 1) — and a replayed tick's age mapped, then floored, before it.
-            bool dormant = burst.DormantAt?.Invoke(next >= slot.Wanted ? slot.Drawn : DemoOf(slot, next)) == true;
+            bool dormant = burst.DormantAt?.Invoke(FrameOf(slot, next)) == true;
 
             // A replayed tick before the moment is stepped on that tick's points; the last step on the frame's (B527).
             bool past = slot.Rebuild && next < slot.Wanted && burst.History is not null;
@@ -1323,11 +1323,11 @@ public sealed class ParticleEffects
             return to;
         }
 
-        bool state = dormantAt(DemoOf(slot, first));
+        bool state = dormantAt(FrameOf(slot, first));
 
         for (int at = first + 1; at <= last; at++)
         {
-            if (dormantAt(DemoOf(slot, at)) != state)
+            if (dormantAt(FrameOf(slot, at)) != state)
             {
                 return at - 1;
             }
@@ -1336,10 +1336,22 @@ public sealed class ParticleEffects
         return to;
     }
 
+    /// <summary>
+    /// The demo tick whose state a step ending at an age reads: the frame's own for the step ending at its moment, else the
+    /// age mapped (<see cref="DemoOf"/>) — one rule for the dormancy cut and the step (B880 review 20, item 1).
+    /// </summary>
+    /// <remarks>
+    /// A played frame reads every packet it covers, then runs one `Simulate( frametime )` with its owners' state as of that
+    /// frame (`cdll_client_int.cpp:2234`, D221): a long frame across an unpause steps on the unpause frame's state. A held
+    /// client time maps back to the pause's first frame, which is not the frame drawn (review 19, item 1).
+    /// </remarks>
+    private static int FrameOf(BurstSlot slot, double age) => age >= slot.Wanted ? slot.Drawn : DemoOf(slot, age);
+
     /// <summary>The demo tick of the frame drawing a burst's age, for asking the recording: mapped, then floored.</summary>
     /// <remarks>
     /// Mapped first, a positive age is never before the fire tick (review 19 cut review 17 item 7's clamp: dead once the age
-    /// stopped being floored before mapping).
+    /// stopped being floored before mapping). The order matters only for a fractional age — a replay step cut at a
+    /// fractional stop; every other age asked is whole (review 20).
     /// </remarks>
     private static int DemoOf(BurstSlot slot, double since) => (int)slot.Clock.DemoTickAt(slot.Fired + since);
 
