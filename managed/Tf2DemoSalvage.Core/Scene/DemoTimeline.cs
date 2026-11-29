@@ -7711,6 +7711,8 @@ public sealed class DemoTimeline
         // being advanced, and one told to stop must stop.
         if (state.ClientSideAnimation() is { } clientSide)
         {
+            bool wasClientSide = track.ClientSideAnimated;
+
             track.ClientSideAnimated = clientSide != 0;
 
             // **Its `m_flAnimTime` starts here** (B880 review 15, item 4): a new object's is 0 (`c_baseentity.cpp:1018`), so
@@ -7720,14 +7722,21 @@ public sealed class DemoTimeline
             // curtime, not from the recording's start. **Unless the server animated it first** (item 7): its `m_flAnimTime` is
             // then the last one networked, which `SendProxy_ClientSideAnimation` stops sending (baseentity.cpp:148-157), so
             // the first interval is `curtime − m_flAnimTime` (`c_baseanimating.cpp:5480-5491`) and the cycle runs from it.
-            if (track.ClientSideAnimated && track.AnimationJoinTick == int.MinValue)
+            // **A rejoin after a server spell that networked one runs from that too** (review 17, item 6): the network
+            // overwrote the client's stamp meanwhile. One with none networked keeps the client's own.
+            bool joins = track.ClientSideAnimated && !wasClientSide
+                && (track.AnimationJoinTick == int.MinValue || track.NetworkedAnimationStamp is not null);
+
+            if (joins)
             {
                 track.AnimationJoinTick = tick;
                 track.AnimationStartSeconds = (track.NetworkedAnimationStamp ?? entities.Clock.CurTickAt(tick)) * interval;
+                track.NetworkedAnimationStamp = null;
             }
         }
 
-        if (!track.ClientSideAnimated && state.AnimatedAtTick is { } networkedAnimation)
+        // Only an anim time this update wrote: the decoded value persists, and a stale one is not a networked overwrite.
+        if (!track.ClientSideAnimated && state.AnimationTimeWritten && state.AnimatedAtTick is { } networkedAnimation)
         {
             track.NetworkedAnimationStamp = networkedAnimation + (entities.StampOffset ?? 0);
         }

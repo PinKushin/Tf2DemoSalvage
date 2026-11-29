@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -206,6 +207,37 @@ public sealed class ClientFrameTimeTests
         pose.AnimationJoinTick.ShouldBe(5, "the control: it joined when the client took it over");
         pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
         ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(5) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
+    }
+
+    /// <summary>
+    /// **A rejoin runs from the anim time networked in the server's spell** (B880 review 17, item 6): client-animated from 1,
+    /// the server's from 6 to 10 (networking 1007 at 8), the client's again from 11. The network overwrote `m_flAnimTime`
+    /// meanwhile, so the rejoin at 11 runs from 7: frame 15 has run it eight ticks. The control: no anim time networked in
+    /// the spell — the client's own stamp stands, the first join's at 1, fourteen ticks.
+    /// </summary>
+    [TestCase(true, 11, 7d, 8d)]
+    [TestCase(false, 1, 1d, 14d)]
+    public void Show_APropTheServerAnimatesBetweenTwoClientSpells_RunsFromTheLastNetworkedAnimTime(
+        bool networked, int joined, double start, double elapsed)
+    {
+        DemoTimeline toggled = DemoTimeline.Build(SyntheticProp.DemoTogglingClientAnimated(
+            tick => tick is <= 5 or >= 11,
+            networked ? new Dictionary<int, int> { [8] = 1007 } : [],
+            [.. Enumerable.Range(1, 20).Select(tick => (tick, 1000 + tick, (int?)null, (float?)tick, true))]));
+
+        MomentPresenter presenter = new(new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance)
+        {
+            Source = new TimelineMoments(toggled),
+        };
+
+        presenter.Show(15, new MomentView(CurrentTick: 15, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+
+        double interval = toggled.IntervalPerTick;
+        ScenePose pose = toggled.Props.Single().Keyframes[^1].Pose;
+
+        pose.AnimationJoinTick.ShouldBe(joined);
+        pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
+        ((presenter.BuiltFor.ShouldNotBeNull().CycleSecondsFrom(joined) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
     }
 
     /// <summary>

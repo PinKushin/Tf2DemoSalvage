@@ -1323,7 +1323,12 @@ public sealed class ParticleEffects
     }
 
     /// <summary>The demo tick a burst's whole client ticks since it fired land on, for asking the recording.</summary>
-    private static int DemoOf(BurstSlot slot, double since) => (int)slot.Clock.DemoTickAt(slot.Fired + since);
+    /// <remarks>
+    /// Never before its fire tick (B880 review 17, item 7): a burst fired inside a pause fired at the paused client tick,
+    /// which maps back to the frame that read the pause — a world before the burst existed.
+    /// </remarks>
+    private static int DemoOf(BurstSlot slot, double since) =>
+        Math.Max(slot.Running.Tick, (int)slot.Clock.DemoTickAt(slot.Fired + since));
 
     /// <summary>Sets a burst's <see cref="ParticleBurst.Points"/>.</summary>
     private static void SetPoints(ParticleEffect effect, IReadOnlyList<(int Point, ParticleControlPoint At)>? points)

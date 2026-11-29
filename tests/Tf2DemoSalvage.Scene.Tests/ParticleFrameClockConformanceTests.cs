@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -277,6 +278,28 @@ public sealed class ParticleFrameClockConformanceTests
         }
 
         ParticleEffects.CurAge(clock, 100, runAge).ShouldBe(curAge, 1e-9);
+    }
+
+    /// <remarks>
+    /// **A burst fired inside a pause asks the recording from its own tick on** (B880 review 17, item 7): paused 102 to
+    /// 106, a burst fired at 104 fired at client tick 102, which maps back to demo 102 — before it existed. Drawn at
+    /// half-tick moments, its first step after the pause (to client age 0.5) asks the dormancy at its whole age, 0: at 104
+    /// and later, never earlier.
+    /// </remarks>
+    [Test]
+    public void Bursts_FiredInsideAServerPause_AskTheirOwnersDormancyFromTheirTickOn()
+    {
+        ParticleEffects effects = new() { Clock = PausedFrom102To106() };
+        List<int> asked = [];
+        ParticleBurst burst = Emitting(key: 1, tick: 104) with { DormantAt = at => { asked.Add(at); return false; } };
+
+        for (int tick = 104; tick <= 110; tick++)
+        {
+            effects.Bursts([burst], Interval, null, tick, tick + 0.5d);
+        }
+
+        asked.ShouldNotBeEmpty("the control: the dormancy was asked");
+        asked.Min().ShouldBe(104);
     }
 
     /// <remarks>

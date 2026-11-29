@@ -528,7 +528,22 @@ internal static class SyntheticProp
         int clientSideFrom,
         (int Tick, int AnimatedAt)? animTime,
         params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
-        Motion(null, frames, clientSideFrom: clientSideFrom, animTime: animTime);
+        DemoTogglingClientAnimated(
+            tick => tick >= clientSideFrom, animTime is { } at ? new Dictionary<int, int> { [at.Tick] = at.AnimatedAt } : [], frames);
+
+    /// <summary>
+    /// <see cref="DemoWithMotion"/> for a prop whose <c>m_bClientSideAnimation</c> each frame states, networking
+    /// <c>m_flAnimTime</c> at given frames (B880 review 17, item 6: a client → server → client prop).
+    /// </summary>
+    /// <param name="clientSide">Whether the client animates it at a frame's tick.</param>
+    /// <param name="animTimes">The frame ticks that network an animation time, to that time as a server tick.</param>
+    /// <param name="frames">As <see cref="DemoWithMotion"/>.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoTogglingClientAnimated(
+        Func<int, bool> clientSide,
+        IReadOnlyDictionary<int, int> animTimes,
+        params (int Tick, int ServerTick, int? Simulated, float? X, bool Listed)[] frames) =>
+        Motion(null, frames, clientSide: clientSide, animTimes: animTimes);
 
     private static byte[] Motion(
         DemoCommand[]? signons,
@@ -537,8 +552,8 @@ internal static class SyntheticProp
         IReadOnlyDictionary<int, int>? frameResets = null,
         int firstFull = 0,
         bool asRecorded = false,
-        int? clientSideFrom = null,
-        (int Tick, int AnimatedAt)? animTime = null)
+        Func<int, bool>? clientSide = null,
+        IReadOnlyDictionary<int, int>? animTimes = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
 
@@ -596,19 +611,19 @@ internal static class SyntheticProp
                 properties.Add(Property(flat, "m_bClientSideFrameReset", PropertyValue.FromInt(frameResets[tick])));
             }
 
-            if (clientSideFrom is { } from && (enters || tick == from))
+            if (clientSide is not null)
             {
-                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(tick >= from ? 1 : 0)));
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(clientSide(tick) ? 1 : 0)));
             }
 
             // Encoded against the tick base as `SendProxy_AnimTime` does (baseentity.cpp:104-130): a time at or past the base.
-            if (animTime is { } animated && animated.Tick == tick)
+            if (animTimes is not null && animTimes.TryGetValue(tick, out int animatedAt))
             {
                 int tickbase = EntityState.NetworkBase(serverTick, PropEntityIndex);
                 properties.Add(Property(
                     flat,
                     "m_flAnimTime",
-                    PropertyValue.FromInt(animated.AnimatedAt >= tickbase ? (animated.AnimatedAt - tickbase) & 0xff : 0)));
+                    PropertyValue.FromInt(animatedAt >= tickbase ? (animatedAt - tickbase) & 0xff : 0)));
             }
 
             properties.Sort((left, right) => left.Index.CompareTo(right.Index));

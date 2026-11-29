@@ -112,6 +112,27 @@ public sealed class ClientCycleConformanceTests
     }
 
     /// <remarks>
+    /// **A networked `m_flAnimTime` ahead of curtime holds the cycle** (B880 review 17, item 5): `FrameAdvance` returns on
+    /// <c>curtime − m_flAnimTime &lt;= 0.001</c> without restamping (`c_baseanimating.cpp:5480-5485`). Stamped at 0.5 s and
+    /// drawn at 0.25 s, a loop at its networked cycle 0.5 stands at 0.5 (frame 15), not 0.25 run backward (frame 7.5). The
+    /// control: the stamp behind the clock, 0 s — 0.75 (frame 22.5).
+    /// </remarks>
+    [TestCase(0.5d, 15, 0f)]
+    [TestCase(0d, 22, 0.5f)]
+    public void Simulate_AClientCycleStampedAheadOfTheClock_HoldsUntilTheClockPassesIt(double stamp, int frame, float fraction)
+    {
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, Cycle = 0.5f, AnimationStartSeconds = stamp },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: static _ => 0.25d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    /// <remarks>
     /// **A slam's fall is no seek** (B880 review 15, item 10): a player's cycle is integrated, `FrameAdvance` adding each
     /// interval at the rate of the moment (`c_baseanimating.cpp:5493`). Drawn at curtime 0.5 s at rate 1 (cycle 0.5), then
     /// a fall of 2 s of curtime while the run clock moved one tick, at rate 0.5: the engine adds 2 × 0.5 — cycle 1.5, a

@@ -267,8 +267,10 @@ public sealed partial class EntityModelSet
             // **A viewmodel's negative elapsed time is zero** (B726): `if ( elapsed_time < 0 ) elapsed_time = 0;`, Valve's
             // "Prediction errors?" guard (`C_BaseViewModel::Interpolate`, `c_baseviewmodel.cpp:191-195`). `FirstPerson` is
             // set only on `ViewmodelScene`'s viewmodels; a viewmodel wearable drawn in that pass is a `C_BaseAnimating`
-            // and keeps it false (B771).
-            if (prop.FirstPerson && elapsed < 0d)
+            // and keeps it false (B771). **A client-animated entity's too** (B880 review 17, item 5): `FrameAdvance` returns
+            // on `curtime − m_flAnimTime <= 0.001` without restamping (`c_baseanimating.cpp:5480-5485`), so a networked
+            // `m_flAnimTime` ahead of curtime at the takeover holds the cycle until curtime passes it.
+            if (elapsed < 0d && (prop.FirstPerson || prop.ClientSideAnimated))
             {
                 elapsed = 0d;
             }
