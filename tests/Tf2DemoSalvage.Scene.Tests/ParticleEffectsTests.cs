@@ -260,6 +260,33 @@ public sealed class ParticleEffectsTests
         Count(effects).ShouldBe(laid);
     }
 
+    /// <remarks>
+    /// **A viewer pause mid-tick is no seek** (B880 review 16, item 2): paused, the moment drawn is the whole tick
+    /// (`IsPaused` includes `demo_pause`, engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a47c0</c>), a step back from
+    /// 5.4 to 5 — but the frame's `Simulate( frametime )` runs on 0, so the trail is kept as it stood. The control: the same
+    /// step back on a frame that runs is a seek, which drops the trail (B420) and remakes it empty. **And a paused scrub back
+    /// of a tick or more is a seek too, flagged or not** (B880 review 18, item 4): back to 3, the trail is dropped.
+    /// </remarks>
+    [TestCase(false, 5d, true)]
+    [TestCase(true, 5d, false)]
+    [TestCase(false, 3d, false)]
+    public void Update_AStepBackToTheWholeTick_KeepsTheTrailOnlyOnAFrameThatDoesNotRun(bool running, double stood, bool kept)
+    {
+        ParticleEffects effects = new();
+
+        for (int tick = 1; tick <= 5; tick++)
+        {
+            effects.Update([Rocket(tick * 10f)], Trail(), 1f / 66f, null, tick, shown: tick + 0.4);
+        }
+
+        int laid = Count(effects);
+        laid.ShouldBeGreaterThan(0, "the control: the trail was laid");
+
+        effects.Update([Rocket(50f)], Trail(), 1f / 66f, null, (int)stood, shown: stood, frameRuns: running);
+
+        (Count(effects) == laid).ShouldBe(kept);
+    }
+
     [Test]
     public void Update_AProjectileMetMidFlight_ReplaysItsTrailAlongThePath()
     {

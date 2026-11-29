@@ -82,12 +82,13 @@ public sealed class TfHudWeaponAmmo : VguiEditablePanel, IHudElement
     /// <param name="weapon">The active weapon's entity slot, so a switch counts as a change.</param>
     public void Think(HudState state, int weapon)
     {
-        if (state.CurTime < _lastCurTime)
+        // A seek re-arms the throttle; told by the run clock, so a slam's back-step keeps `m_flNextThink` (B880 review 15, 3).
+        if (state.SeekClock < _lastCurTime)
         {
             _nextThink = state.CurTime + 0.05f;
         }
 
-        _lastCurTime = state.CurTime;
+        _lastCurTime = state.SeekClock;
 
         if (_nextThink >= state.CurTime)
         {

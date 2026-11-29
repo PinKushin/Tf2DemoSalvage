@@ -237,11 +237,16 @@ public sealed class EffectEntities
     {
         double interval = _frame.Timeline?.IntervalPerTick ?? (1d / 66d);
         double tick = _frame.Tick;
-        float seconds = (float)(tick * interval);
-        float elapsed = (float)Math.Max(0d, (tick - _effectEntitiesTick) * interval);
+
+        // `gpGlobals->curtime` and `frametime` on the client's clocks, which a server pause holds (B880 review 14, item 1):
+        // curtime is moved by a slam too, the frame time — the run time's step — is not (item 5).
+        double clientTick = _frame.Timeline?.ClientTickAt(tick) ?? tick;
+        float seconds = (float)((_frame.Timeline?.CurTickAt(tick) ?? tick) * interval);
+        float elapsed = (float)Math.Max(0d, (clientTick - _effectEntitiesClientTick) * interval);
         int previousTick = (int)_effectEntitiesTick;
 
         _effectEntitiesTick = tick;
+        _effectEntitiesClientTick = clientTick;
 
         BeamView view = new(new Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z), forward, right, up);
 
@@ -998,8 +1003,11 @@ public sealed class EffectEntities
     /// <summary>The one class <c>IsPlayer()</c> answers true for in TF2.</summary>
     private const string PlayerClassName = "CTFPlayer";
 
-    /// <summary>The demo tick the last frame's effect entities were built at, for their frame time.</summary>
+    /// <summary>The demo tick the last frame's effect entities were built at, for the rope kicks since.</summary>
     private double _effectEntitiesTick;
+
+    /// <summary>The client tick the last frame's effect entities were built at, for their frame time.</summary>
+    private double _effectEntitiesClientTick;
 
     /// <summary>Where the camera was for the last effect-entity build — <c>MainViewOrigin()</c> for a hitbox end.</summary>
     private Vector3 _effectViewOrigin;

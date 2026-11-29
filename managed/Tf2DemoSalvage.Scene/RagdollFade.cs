@@ -77,6 +77,10 @@ public sealed class RagdollFade(float intervalPerTick)
     /// <param name="corpse">The corpse.</param>
     /// <param name="seconds">Playback time now.</param>
     /// <param name="visible">Whether it was visible on the previous frame.</param>
+    /// <param name="createdSeconds">
+    /// When it was made, on the same clock as <paramref name="seconds"/>: `gpGlobals->curtime` at `CreateTFRagdoll`, the
+    /// client's clock a server pause holds (B880 review 14, item 1); null for its first tick on the demo's.
+    /// </param>
     /// <returns>True once it is gone, and it does not come back.</returns>
     /// <remarks>
     /// **Expiry is permanent because `EndFadeOut` destroys the entity** — `ClearRagdoll`,
@@ -85,7 +89,7 @@ public sealed class RagdollFade(float intervalPerTick)
     /// across a spot where somebody had died. Only <see cref="Rewound"/> brings one back, and only
     /// because this project can seek where the client could not (D131).
     /// </remarks>
-    public bool Gone(SceneRagdoll corpse, double seconds, bool visible)
+    public bool Gone(SceneRagdoll corpse, double seconds, bool visible, double? createdSeconds = null)
     {
         (int, int) key = (corpse.EntityIndex, corpse.Serial);
 
@@ -101,7 +105,7 @@ public sealed class RagdollFade(float intervalPerTick)
         // make a body's lifetime depend on where the viewer had been looking.
         if (!_deathTimes.TryGetValue(key, out double deathTime))
         {
-            deathTime = (corpse.FirstTick * intervalPerTick) + NeverSeenSeconds;
+            deathTime = (createdSeconds ?? (corpse.FirstTick * intervalPerTick)) + NeverSeenSeconds;
             _deathTimes[key] = deathTime;
         }
 

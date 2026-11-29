@@ -235,6 +235,27 @@ public sealed class BurstEffectsTests
         }
     }
 
+    /// <summary>
+    /// **The fade window is counted on the client's clock** (B880 review 14, item 1): a stopped beam's particles live out
+    /// their lives on `gpGlobals->frametime` (`ParticleMgr()->Simulate`, cdll_client_int.cpp:2234), which a server pause
+    /// (read at 250, lifted at 300) holds, so the 132-tick fade ends 50 demo ticks later. The control without a pause is
+    /// <see cref="AddHealBeams_AroundABeamsLife_OffersItFromItsStartToTheEndOfItsFade"/> (331 offered, 332 not).
+    /// </summary>
+    [TestCase(381, 1)]
+    [TestCase(382, 0)]
+    public void AddHealBeams_AStoppedBeamAcrossAServerPause_FadesOnTheClientsClock(int tick, int expected)
+    {
+        (BurstEffects bursts, _) = Drawn(tick);
+        ClientClock clock = new();
+        clock.Pause(250, true);
+        clock.Pause(300, false);
+
+        bursts.AddHealBeams(
+            [Healing(100, 200)], null, NobodyPlayed, NoCustom, paused: false, healTargetMarker: false, tick, Systems, clock: clock);
+
+        bursts.Bursts.Count.ShouldBe(expected, "132 client ticks of fade, the pause's 50 not among them");
+    }
+
     /// <remarks>
     /// **A beam that is not live costs nothing** (B574): the history closure was allocated at the top of every
     /// iteration over all of the demo's beams (1,211 on f12), live or not — 173 MB per 20 s on the render thread

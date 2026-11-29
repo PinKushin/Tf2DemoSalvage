@@ -13,7 +13,8 @@ namespace Tf2DemoSalvage.Core.Tests.Schema;
 /// <remarks>
 /// **These began as tests for a workaround and now test the real thing** (B248, then B250). The fix
 /// for a weapon's carry state (B245) made an `Enter` forget its accumulated properties and rebuild
-/// from whatever baseline applies — which is what `CL_CopyNewEntity` does — and the checkpoint it
+/// from whatever baseline applies — which `CL_CopyNewEntity` does only for a NEW object (B880 review 7: a same-serial
+/// one is kept and decoded into, and B245's bonesaw was a probe missing its baseline, review 8) — and the checkpoint it
 /// then chose was stored as the bare UPDATE. So a checkpoint could know less than the class
 /// baseline, shadow it, and drop everything only the baseline knew.
 ///
@@ -106,6 +107,82 @@ public sealed class CheckpointLayeringTests
             .Value.AsInt
             .ShouldBe(3, "the checkpoint is the later statement about this entity");
     }
+
+    /// <summary>
+    /// **A class baseline that arrives by a later string-table update is the buffer of the next `Enter` that uses it**
+    /// (B880 review 8, the cavecrew reviewer): `GetClassBaseline` looks the entry up when the entity is decoded
+    /// (`FUN_1800696d0`, engine.dll x64 PE stamp `0x6AC41507`), so an update replacing it changes every later `Enter`, and
+    /// none before. `BaselineBuilder.Apply` is the route the timeline takes (`BaselineBuilder.Route`).
+    /// </summary>
+    [Test]
+    public void EffectiveProperties_AClassBaselineReplacedByAnUpdate_IsTheBufferOfTheNextEnter()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+
+        BaselineBuilder.Replace([Entry(EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(10))]))], decoder);
+        DecodedEntity before = Decode(decoder, slot: false, updateBaseline: false, Entity(EntityUpdateType.Enter));
+        decoder.EffectiveProperties(before).Single(property => property.Index == 0).Value.AsInt
+            .ShouldBe(10, "the control: the create's baseline");
+
+        BaselineBuilder.Apply([Entry(EntityDecoder.EncodeProperties([new DecodedProperty(0, flat[0], PropertyValue.FromInt(3))]))], decoder);
+        DecodedEntity after = Decode(decoder, slot: false, updateBaseline: false, Entity(EntityUpdateType.Enter));
+
+        decoder.EffectiveProperties(after).Single(property => property.Index == 0).Value.AsInt
+            .ShouldBe(3, "the update replaced the class baseline for every later Enter");
+    }
+
+    /// <summary>
+    /// **A class baseline cut short decodes as far as it goes, as the engine's does** (B880 review 9; review 8's "the
+    /// decode throws" read `RecvTable_Decode`'s return without reading its caller). `CL_CopyNewEntity` (engine.dll x64,
+    /// PE stamp `0x6AC41507`, `FUN_180088f40`) ignores what `RecvTable_Decode` (`FUN_18018b740`) returns for the baseline
+    /// and decodes the wire after it; inside, the flag and the index's six bits are one seven-bit read, and a value read
+    /// past the end is `bf_read`'s 0 (`bitbuf.h:766-773`). Cut after its first byte, the entry's eight bits hold the flag,
+    /// property 0's index and one bit of its value: property 0 at 0, and nothing after it.
+    /// </summary>
+    [Test]
+    public void Baseline_ATruncatedEntry_DecodesWhatItHoldsAndZeroesTheCutRead()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+        byte[] whole = EntityDecoder.EncodeProperties(
+            [new DecodedProperty(0, flat[0], PropertyValue.FromInt(10)), new DecodedProperty(1, flat[1], PropertyValue.FromInt(1587610))]);
+
+        decoder.SetBaseline(ClassId, whole);
+        decoder.Baseline(ClassId).ShouldNotBeNull().Count.ShouldBe(2, "the control: the whole entry decodes both");
+
+        decoder.SetBaseline(ClassId, whole.AsSpan(0, 1).ToArray());
+        IReadOnlyList<DecodedProperty> cut = decoder.Baseline(ClassId).ShouldNotBeNull();
+
+        cut.Count.ShouldBe(1);
+        cut[0].Index.ShouldBe(0);
+        cut[0].Value.AsInt.ShouldBe(0, "the read that ran past the end is bf_read's 0, not the 10 the whole entry held");
+    }
+
+    /// <summary>
+    /// **A baseline whose index runs past its class ends there, keeping what it held** (B880 review 10, Gemini):
+    /// `RecvTable_Decode` (`FUN_18018b740`) ends a list only past index 0xfff and indexes its tables unchecked below that,
+    /// and `CL_CopyNewEntity` ignores its result — so the engine has no defined answer, and the viewer stops the list
+    /// rather than throw out of `DemoTimeline.Build`. Control: the same entry without the stray index decodes both.
+    /// </summary>
+    [Test]
+    public void Baseline_AnIndexPastItsClass_EndsTheListKeepingWhatCameBefore()
+    {
+        EntityDecoder decoder = Decoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ClassId);
+        DecodedProperty first = new(0, flat[0], PropertyValue.FromInt(10));
+
+        decoder.SetBaseline(ClassId, EntityDecoder.EncodeProperties([first, new DecodedProperty(1, flat[1], PropertyValue.FromInt(7))]));
+        decoder.Baseline(ClassId).ShouldNotBeNull().Count.ShouldBe(2, "the control");
+
+        decoder.SetBaseline(ClassId, EntityDecoder.EncodeProperties([first, new DecodedProperty(flat.Count + 3, flat[1], PropertyValue.FromInt(7))]));
+        IReadOnlyList<DecodedProperty> stopped = decoder.Baseline(ClassId).ShouldNotBeNull();
+
+        stopped.ShouldHaveSingleItem().Value.AsInt.ShouldBe(10);
+    }
+
+    /// <summary>An <c>instancebaseline</c> entry for <see cref="ClassId"/>, its text the class id.</summary>
+    private static StringTableEntry Entry(byte[] data) => new(0, "0", data);
 
     // **A test was written here claiming a checkpoint must carry values a DELTA changed, and it was
     // wrong about the protocol** — worth recording, because the reasoning behind it is the sort that

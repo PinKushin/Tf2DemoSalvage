@@ -147,11 +147,6 @@ public sealed class PlayerCompletenessTests
         DisguiseMaskClass: 5,
         IsEnemy: true,
 
-        // **When this player last teleported or respawned** (B346), non-zero so losing it reads as
-        // "never jumped" rather than as a default — and distinct from every other clock here, since
-        // a discontinuity is its own event.
-        DiscontinuitySeconds: 6.5d,
-
         // Non-zero, so losing it reads as level rather than as a default.
         EyePitch: 21f,
 
@@ -246,6 +241,9 @@ public sealed class PlayerCompletenessTests
 
         // Standing on entity 0, the world, since null is "no ground entity" (B768).
         GroundEntity = 0,
+
+        // A no-interpolation frame, since false is the default (B880 review 3).
+        NoInterpolationFrame = true,
 
         // The recorder's view angles, which its eyes read (B725), present where anyone else's is null.
         ViewAngles = (11f, -95f),

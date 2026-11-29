@@ -259,13 +259,18 @@ public sealed partial class EntityModelSet
             // `SetCycle( 0 )` and `m_flAnimTime = curtime` on a parity change, so a restarted
             // animation begins at frame zero rather than wherever a free-running clock happens to
             // be. Everything else leaves `AnimationStartSeconds` at zero and is unaffected.
-            double elapsed = seconds - where.AnimationStartSeconds;
+            // On the entity's restamped clock for `FrameAdvance`, on curtime for a viewmodel (B880 review 14 item 5, review 15
+            // item 4; `CycleSecondsFrom`).
+            double cycleClock = prop.FirstPerson ? seconds : CycleSecondsFrom?.Invoke(where.AnimationJoinTick) ?? seconds;
+            double elapsed = cycleClock - where.AnimationStartSeconds;
 
             // **A viewmodel's negative elapsed time is zero** (B726): `if ( elapsed_time < 0 ) elapsed_time = 0;`, Valve's
             // "Prediction errors?" guard (`C_BaseViewModel::Interpolate`, `c_baseviewmodel.cpp:191-195`). `FirstPerson` is
             // set only on `ViewmodelScene`'s viewmodels; a viewmodel wearable drawn in that pass is a `C_BaseAnimating`
-            // and keeps it false (B771).
-            if (prop.FirstPerson && elapsed < 0d)
+            // and keeps it false (B771). **A client-animated entity's too** (B880 review 17, item 5): `FrameAdvance` returns
+            // on `curtime − m_flAnimTime <= 0.001` without restamping (`c_baseanimating.cpp:5480-5485`), so a networked
+            // `m_flAnimTime` ahead of curtime at the takeover holds the cycle until curtime passes it.
+            if (elapsed < 0d && (prop.FirstPerson || prop.ClientSideAnimated))
             {
                 elapsed = 0d;
             }
@@ -294,7 +299,7 @@ public sealed partial class EntityModelSet
             // skinned entity played at rate 1 whatever the demo said.
             float[] poseValues = PoseValues(skinned, where, sequence);
             double advanced = prop.ClientSideAnimated && !still
-                ? Advance(prop, elapsed, seconds, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
+                ? Advance(prop, elapsed, cycleClock, skinned.BlendedCyclesPerSecond(sequence, poseValues) * where.PlaybackRate)
                 : where.Cycle;
 
             // **Wrapped only if the sequence LOOPS** (first ported as `C_BaseAnimating::ClampCycle`; B726 replaced that
@@ -394,12 +399,11 @@ public sealed partial class EntityModelSet
             // **Into the skeleton's own list, emptied and refilled** (B574): the engine accumulates into the bone
             // setup's arrays, and a new list here each frame was the corpse worker's `PoseLayer[]` churn. Every reader
             // of `Layers` reads it within the frame.
-            // **The layers and IK rules are built when the bones are** (finding 102): `StandardBlendingRules` runs inside
-            // `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), so an entity nobody draws or asks for builds none this
-            // frame. Only `TransitionsFor` runs here, because its queue watches every frame's sequence for a change and
-            // moving it would change what an entity re-entering the view blends — a divergence kept, not ported (D131).
+            // **The layers, IK rules and transitions are built when the bones are** (finding 102, B880):
+            // `StandardBlendingRules` runs inside `SetupBones` (`c_baseanimating.cpp:1953`, `:2796`), and
+            // `MaintainSequenceTransitions` with it (`:1990`), so an entity nobody draws or asks for builds none this frame
+            // and its transition queue stands as its last setup left it.
             PendingBlend pending = PendingFor(prop.EntityIndex, animating);
-            TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
             pending.Set(prop, skinned, sequence, phase, poseValues, seconds, still);
 
 
@@ -719,7 +723,10 @@ public sealed partial class EntityModelSet
             ResolvedModel model = ResolvedFor(prop);
 
             if (IsDrawable(prop.Kind) && model.Batches is { Count: > 0 } baked &&
-                baked[Math.Clamp(SelectWith(model.Frames, prop, seconds).Frame, 0, baked.Count - 1)].Count > 0)
+                baked[Math.Clamp(
+                    SelectWith(model.Frames, prop, CycleSecondsFrom?.Invoke(prop.Pose.AnimationJoinTick) ?? seconds).Frame,
+                    0,
+                    baked.Count - 1)].Count > 0)
             {
                 _drawnPlacements[prop.EntityIndex] = placed;
             }
@@ -802,6 +809,11 @@ public sealed partial class EntityModelSet
             posed.IkErrors = none;
             return;
         }
+
+        // **`MaintainSequenceTransitions`, here and only here** (B880): `StandardBlendingRules` calls it inside `SetupBones`
+        // (`c_baseanimating.cpp:1990`), so the queue is compared and stamped at each setup, not each simulated frame.
+        TransitionsFor(prop, skinned, sequence, phase, seconds, pending.Transitions);
+
         AutoLayersFor(skinned, sequence, phase, 1f, poseValues, local: true, LayerDepth, seconds, composed);
 
         // Those are the main sequence's `pos2` pass, which its own blend weighs when it is not a copy (B740).
@@ -822,7 +834,8 @@ public sealed partial class EntityModelSet
                 skinned, fading.Sequence, fading.Cycle, fading.Weight, poseValues, LayerDepth, seconds, composed);
         }
 
-        LayersFor(prop, skinned, seconds, poseValues, composed);
+        // Gesture and scene layers step `frametime`: the run clock (B880 review 14, item 5; `RunSeconds`).
+        LayersFor(prop, skinned, RunSeconds ?? seconds, poseValues, composed);
 
         // **`CalcAutoplaySequences` LAST of the three** (`c_baseanimating.cpp:1996`), B291.
         AutoplayFor(skinned, seconds, poseValues, composed);

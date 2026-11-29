@@ -322,6 +322,32 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(Timeline(), 103, BesideThePath), World(tracers)).ShouldBeEmpty("g_BulletWhiz.m_nextWhizTime: 0.1 s is 6.7 ticks");
     }
 
+    /// <summary>
+    /// **The whiz's 0.1 s is `gpGlobals->curtime`** (`FX_TracerSound`, clientsideeffects_test.cpp:262,288; B880 review 14,
+    /// item 1): two tracers eight demo ticks apart (0.12 s) whiz twice, but with a server pause read at 101 and lifted at
+    /// 106 between them the client's clock has run three ticks (0.045 s), so the second is inside the cooldown.
+    /// </summary>
+    [TestCase(false, 2, TestName = "StepOver_TwoTracersEightTicksApart_WhizTwice")]
+    [TestCase(true, 1, TestName = "StepOver_TwoTracersEightTicksApartAcrossAServerPause_WhizOnce")]
+    public void StepOver_TwoTracersAroundAServerPause_CoolDownOnTheClientsClock(bool paused, int expected)
+    {
+        DemoTimeline timeline = Timeline();
+
+        if (paused)
+        {
+            timeline.Clock.Pause(101, true);
+            timeline.Clock.Pause(106, false);
+        }
+
+        (BurstEffects bursts, _, _) = Presenter();
+        ShotTracer[] tracers = [Tracer(100), Tracer(108, bullet: 1)];
+
+        int whizzes = bursts.StepOver(Frame(timeline, 100, BesideThePath), World(tracers)).Count +
+                      bursts.StepOver(Frame(timeline, 108, BesideThePath), World(tracers)).Count;
+
+        whizzes.ShouldBe(expected);
+    }
+
     [Test]
     public void StepOver_Blood_IsItsImpactAndItsSprayTurnedAgainstTheViewItArrivedUnder()
     {

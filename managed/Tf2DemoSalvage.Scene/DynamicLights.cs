@@ -185,8 +185,13 @@ public sealed class DynamicLights
         return 0;
     }
 
-    /// <summary>`CL_DecayLights` (`0x18008b2f0`).</summary>
-    /// <param name="frameTime">`cl.GetFrameTime()`: nothing happens unless it is positive.</param>
+    /// <summary>`CL_DecayLights` (engine.dll x64 PE stamp <c>0x6AC41507</c>: <c>0x18008c5f0</c>; an earlier build's <c>0x18008b2f0</c>).</summary>
+    /// <param name="frameTime">`cl.GetFrameTime()` (<c>0x1800a4040</c>): nothing happens unless it is positive — not even the die test.</param>
+    /// <remarks>
+    /// Read again for B880 review 15, item 12 (disassembly): the decay is `decay × frametime` off the radius, floored at 0;
+    /// the die test reads `GetTime()` (<c>0x1800a4320</c>), curtime; the 32 dlights then the 64 elights (<c>0x1805364e0</c>).
+    /// So the frame time is the run clock's step and <see cref="Time"/> is curtime.
+    /// </remarks>
     public void Decay(float frameTime)
     {
         if (!(frameTime > 0f))

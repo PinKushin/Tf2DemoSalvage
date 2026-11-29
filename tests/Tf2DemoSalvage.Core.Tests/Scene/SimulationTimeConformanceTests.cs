@@ -1,3 +1,6 @@
+using System;
+using System.Linq;
+
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -185,6 +188,255 @@ public sealed class SimulationTimeConformanceTests
         state.SimulatedAtTick.ShouldNotBeNull();
         state.AnimatedAtTick.ShouldBeNull();
     }
+
+    /// <summary>
+    /// **A time the update did not write keeps its decoded value** (B880 review 8): the receive proxy runs only for a
+    /// property its buffer names (`RecvTable_Decode`, engine.dll x64 PE stamp `0x6AC41507`, `FUN_18018b740`), so a delta
+    /// omitting <c>m_flAnimTime</c> leaves the absolute time. Entity 7's base is 1200 at tick 1234 and 1300 at 1400, so a
+    /// re-decode of the retained offset 30 at 1400 gives 1330 — the control that the case can fail.
+    /// </summary>
+    [Test]
+    public void NoteTickEncodedTimes_ADeltaOmittingTheTimeAcrossABaseChange_KeepsTheDecodedTime()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1230 - tickbase) & 0xff));
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        EntityState.NetworkBase(tick: 1400, entityIndex: 7).ShouldNotBe(tickbase, "the control: the base changed");
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1399 - EntityState.NetworkBase(1400, 7)) & 0xff));
+        state.NoteTickEncodedTimes(1400);
+
+        state.AnimatedAtTick.ShouldBe(1230, "not written at 1400, so the time decoded at 1234 stands");
+        state.SimulatedAtTick.ShouldBe(1399, "written at 1400, so decoded against 1400");
+        state.SimulationBaseTick.ShouldBe(1400);
+    }
+
+    /// <summary>
+    /// **A re-entry from a held baseline that omits the time keeps it** (B880 review 8): the same rule through
+    /// <see cref="EntityStateTable"/>, where an entity stated <c>m_flAnimTime</c>, left, and re-entered at a later base
+    /// with a wire and baseline that both omit it. A new object holds none: another serial, and the same serial in a full
+    /// packet, which the engine recreates (B877) — the second is the one `EntityState.Forget` serves.
+    /// </summary>
+    [Test]
+    public void Apply_AReEntryWhoseBuffersOmitTheAnimTime_KeepsTheDecodedTime()
+    {
+        foreach ((int serial, bool full, int? expected) in new[] { (91, false, (int?)1230), (92, false, null), (91, true, null) })
+        {
+            EntityStateTable table = new(EntityBaselines.None) { PacketTick = 1234 };
+            int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+            table.Apply(new DecodedEntity(
+                7, 0, 91, EntityUpdateType.Enter, [Int("DT_AnimTimeMustBeFirst", "m_flAnimTime", (1230 - tickbase) & 0xff)]));
+            table.Apply(new DecodedEntity(7, 0, 0, EntityUpdateType.Leave, []));
+            table.PacketTick = 1400;
+            table.Apply(new DecodedEntity(7, 0, serial, EntityUpdateType.Enter, [Int("DT_BaseEntity", "m_iTeamNum", 2)]), full);
+
+            table.TryGet(7, out EntityState? state).ShouldBeTrue();
+            state.AnimatedAtTick.ShouldBe(expected, $"serial {serial}, full packet {full}");
+        }
+    }
+
+    /// <summary>
+    /// **The simulation half of the same rule** (B880 review 9, Fable M1): a delta writing only <c>m_flAnimTime</c> across
+    /// a base change leaves <c>m_flSimulationTime</c> as decoded. Entity 7's base is 1200 at 1234 and 1300 at 1400; a
+    /// re-decode of the retained offset 34 at 1400 gives 1334 — the control that the case can fail.
+    /// </summary>
+    [Test]
+    public void NoteTickEncodedTimes_ADeltaOmittingTheSimulationTimeAcrossABaseChange_KeepsTheDecodedTime()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1398 - EntityState.NetworkBase(1400, 7)) & 0xff));
+        state.NoteTickEncodedTimes(1400);
+
+        state.SimulatedAtTick.ShouldBe(1234, "not written at 1400, so the time decoded at 1234 stands");
+        state.AnimatedAtTick.ShouldBe(1398, "written at 1400, so decoded against 1400");
+        state.SimulationBaseTick.ShouldBe(1400);
+    }
+
+    /// <summary>
+    /// **A re-entry whose buffers omit the simulation time keeps it** (B880 review 9, Fable M1): the twin of the anim-time
+    /// case. A new serial holds none; a full packet's same-serial restatement is a new object, which
+    /// <see cref="EntityState.Forget"/> serves — and must clear the simulation time as well as the anim time.
+    /// </summary>
+    [Test]
+    public void Apply_AReEntryWhoseBuffersOmitTheSimulationTime_KeepsTheDecodedTime()
+    {
+        foreach ((int serial, bool full, int? expected) in new[] { (91, false, (int?)1233), (92, false, null), (91, true, null) })
+        {
+            EntityStateTable table = new(EntityBaselines.None) { PacketTick = 1234 };
+            int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+            table.Apply(new DecodedEntity(
+                7, 0, 91, EntityUpdateType.Enter, [Int("DT_BaseEntity", "m_flSimulationTime", (1233 - tickbase) & 0xff)]));
+            table.Apply(new DecodedEntity(7, 0, 0, EntityUpdateType.Leave, []));
+            table.PacketTick = 1400;
+            table.Apply(new DecodedEntity(7, 0, serial, EntityUpdateType.Enter, [Int("DT_BaseEntity", "m_iTeamNum", 2)]), full);
+
+            table.TryGet(7, out EntityState? state).ShouldBeTrue();
+            state.SimulatedAtTick.ShouldBe(expected, $"serial {serial}, full packet {full}");
+        }
+    }
+
+    /// <summary><see cref="EntityState.Forget"/> clears both times (B880 review 9, Fable M1).</summary>
+    [Test]
+    public void Forget_AnEntityHoldingBothTimes_ClearsBothTimes()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
+        state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1230 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        state.SimulatedAtTick.ShouldBe(1234, "the control: held before the forget");
+        state.AnimatedAtTick.ShouldBe(1230, "the control: held before the forget");
+
+        state.Forget();
+
+        state.SimulatedAtTick.ShouldBeNull();
+        state.AnimatedAtTick.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// **A kept time stands while later packets pass, and a new one is its own tick** (B880 review 10): 1230 written at
+    /// server 1234 stands through an update at 1240 that wrote none, and 1231 written at 1236 is one tick after it. The
+    /// stamp is the time plus the recording's one offset, derived by the caller (review 12), so two entries are their times'
+    /// difference apart whatever packets carried them — review 9's write-offset stamps put these two on one tick (Fable L9).
+    /// </summary>
+    [Test]
+    public void NoteTickEncodedTimes_UnderADriftingDemoClock_KeepsEachTimeOnTheServersAxis()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1230 - EntityState.NetworkBase(1234, 7)) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+        state.SimulatedAtTick.ShouldBe(1230);
+
+        state.NoteTickEncodedTimes(1240);
+        state.SimulatedAtTick.ShouldBe(1230, "unwritten: the time stands");
+        state.SimulationTimeWritten.ShouldBeFalse();
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1231 - EntityState.NetworkBase(1236, 7)) & 0xff));
+        state.NoteTickEncodedTimes(1236);
+        state.SimulatedAtTick.ShouldBe(1231);
+    }
+
+    /// <summary>
+    /// **An update writing only the anim time, and one writing neither** (B880 review 9, Sonnet's mutants): the simulation
+    /// time and stamp stay; the base tick is every update's server tick, as <c>gpGlobals->tickcount</c> is every packet's.
+    /// </summary>
+    [Test]
+    public void NoteTickEncodedTimes_AnUpdateWritingOneOrNeither_LeavesTheOthers()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CObjectSentrygun");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_BaseEntity.m_flSimulationTime", PropertyValue.FromInt((1234 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        state.Set("DT_AnimTimeMustBeFirst.m_flAnimTime", PropertyValue.FromInt((1236 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1237);
+
+        state.SimulatedAtTick.ShouldBe(1234);
+        state.SimulationTimeWritten.ShouldBeFalse();
+        state.AnimatedAtTick.ShouldBe(1236);
+        state.AnimationTimeWritten.ShouldBeTrue();
+
+        state.NoteTickEncodedTimes(1239);
+
+        state.SimulatedAtTick.ShouldBe(1234);
+        state.AnimatedAtTick.ShouldBe(1236);
+        state.AnimationTimeWritten.ShouldBeFalse();
+        state.SimulationBaseTick.ShouldBe(1239, "every update's server tick, written or not");
+    }
+
+    /// <summary>
+    /// **Through the timeline: a kept time keeps its stamp and adds no latch** (B880 review 9, Fable M1, Sonnet M1). A still
+    /// prop states its time 4998 at server tick 5000 (demo 100), then three updates omit it while the demo clock drifts a
+    /// tick from the server's; the fourth states 5029 at 5030 (demo 131). The engine latches the first and the last
+    /// (<c>c_baseentity.cpp:2570-2590</c>: nothing moved, the time changed only there), stamped with the time itself on
+    /// the server's axis, carried by the first packet's offset (100 − 5000): 4998 → 98 and 5029 → 129, 31 ticks apart as
+    /// on the server. Review 9 placed 5029 at its own packet's offset (131 − 5030), 130, a span of 32.
+    /// </summary>
+    /// <remarks>
+    /// **The creation (B880 review 10, item 11)**: `PostDataUpdate` latches the first update (its place differs from the
+    /// zeroed object's, `c_baseentity.cpp:2570-2590`), then the creation's `ResetLatched` runs `CInterpolatedVar::Reset`
+    /// — `ClearHistory()` and three `AddToHead( gpGlobals->curtime … )` (<c>interpolatedvar.h:740-746</c>). So the
+    /// engine's history after the creating packet is the three seeds at `curtime` (server 5000 → 100), and the 98 latch is
+    /// gone. This history keeps it behind a generation boundary that no bracket walks back across (a viewer can scrub
+    /// backwards; <see cref="InterpolatedHistory.Reset"/>), so the store holds it first and the engine's entries after it.
+    /// </remarks>
+    [Test]
+    public void Build_AStillPropWhoseTimeIsKept_LatchesOnlyWhereTheTimeChanges()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithSimulationTimes(
+            (100, 5000, 4998), (110, 5010, null), (121, 5020, null), (131, 5030, 5029)));
+
+        ScenePropTrack track = timeline.TrackFor(SyntheticProp.PropEntityIndex, 131).ShouldNotBeNull();
+
+        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => track.Simulation.ChangeTimeAt(entry))];
+
+        // The pre-reset latch (98, behind the generation boundary), `ResetLatched`'s three seeds at `curtime` (100), and the
+        // latch at 129 — nothing at 110 or 121, where the time held.
+        stamps.ShouldBe([98, 100, 100, 100, 129]);
+        track.AppliedAt(2).ShouldBe(98, "the kept time's keyframe carries the kept time's stamp");
+    }
+
+    /// <summary>
+    /// **The B273 lag histogram reads only a time the update wrote** (B880 reviews 9 and 10, Haiku, Gemini): the prop
+    /// writes 4998 at 5000 (lag 2) and 5029 at 5030 (lag 1); the two updates between keep 4998, 12 and 22 ticks behind
+    /// their packets, which would fill the +8 clamp bucket — the first crossing a network base (5000 → 5020). Kept times
+    /// are no reading and not Unknown (the entity holds a time), so the prop adds exactly two readings.
+    /// </summary>
+    [Test]
+    public void Build_AStillPropWhoseTimeIsKept_CountsOnlyWrittenTimesInTheLag()
+    {
+        DemoTimeline kept = DemoTimeline.Build(SyntheticProp.DemoWithSimulationTimes(
+            (100, 5000, 4998), (110, 5010, null), (121, 5020, null), (131, 5030, 5029)));
+        DemoTimeline written = DemoTimeline.Build(SyntheticProp.DemoWithSimulationTimes(
+            (100, 5000, 4998), (131, 5030, 5029)));
+
+        int[] Buckets(DemoTimeline timeline) =>
+            [.. Enumerable.Range(0, (2 * DemoTimeline.LagZero) + 1).Select(timeline.SimulationLag)];
+
+        Buckets(kept)[DemoTimeline.LagZero + 2].ShouldBe(Buckets(written)[DemoTimeline.LagZero + 2]);
+        Buckets(kept)[2 * DemoTimeline.LagZero].ShouldBe(0, "no kept time reaches the clamp");
+        Buckets(kept).ShouldBe(Buckets(written), "the two kept updates add no reading");
+        kept.SimulationLagUnknown.ShouldBe(written.SimulationLagUnknown, "and are not Unknown");
+        Buckets(written)[DemoTimeline.LagZero + 1].ShouldBeGreaterThan(0, "the control: the written 5029 is read");
+    }
+
+    /// <summary>
+    /// **Two times a tick apart, written a tick of drift apart, are two entries** (B880 review 10, Fable L9): 5008 at
+    /// (server 5010, demo 110) and 5009 at (5012, 111). At each write packet's offset both were 108, and `AddToHead`'s flush
+    /// of entries at or after a new stamp dropped the first; the engine, stamping server times, keeps both, a tick apart.
+    /// </summary>
+    [Test]
+    public void Build_TwoTimesATickApartUnderDrift_KeepsBothEntries()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithSimulationTimes(
+            (100, 5000, 4998), (110, 5010, 5008), (111, 5012, 5009)));
+
+        ScenePropTrack track = timeline.TrackFor(SyntheticProp.PropEntityIndex, 111).ShouldNotBeNull();
+
+        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => track.Simulation.ChangeTimeAt(entry))];
+
+        stamps.ShouldBe([98, 100, 100, 100, 108, 109]);
+    }
+
+    private static DecodedProperty Int(string table, string name, int value) =>
+        new(name.GetHashCode(StringComparison.Ordinal) & 0xFF,
+            new FlatProperty(new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0), table, null),
+            PropertyValue.FromInt(value));
 
     /// <summary>Encodes as the server does, then decodes as this project must.</summary>
     /// <remarks>

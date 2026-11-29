@@ -169,7 +169,8 @@ public static class DemoAppearance
                     return (game.Archives.Read(file) ?? game.Archives.Read(System.IO.Path.ChangeExtension(file, ".mp3"))) is { } bytes
                         ? SoundLength.Seconds(bytes)
                         : null;
-                })
+                },
+                timeline.Clock)
             {
                 Interpolation = timeline.Interpolation,
             },

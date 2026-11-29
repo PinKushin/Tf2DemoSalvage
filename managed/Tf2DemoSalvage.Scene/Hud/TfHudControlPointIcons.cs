@@ -365,12 +365,13 @@ public sealed class TfControlPointIcon : VguiEditablePanel
     private void UpdateTimer(HudState state, float timerTime)
     {
         // `controlpoint_timer_updated` fires on a change (c_team_objectiveresource.cpp:230); a seek back replays to it.
-        if (MathF.Abs(timerTime - _timerSeen) > 1e-4f || state.CurTime < _timerLastNow)
+        // Told by the run clock: a slam's back-step of curtime is no seek (B880 review 15, item 3).
+        if (MathF.Abs(timerTime - _timerSeen) > 1e-4f || state.SeekClock < _timerLastNow)
         {
             (_timerSeen, _timerSetAt) = (timerTime, state.CurTime);
         }
 
-        _timerLastNow = state.CurTime;
+        _timerLastNow = state.SeekClock;
 
         bool shown = timerTime >= 0f;
 
@@ -685,6 +686,12 @@ public sealed class TfControlPointIcon : VguiEditablePanel
 /// <param name="name">The panel's name.</param>
 public sealed class TfControlPointPulseable(VguiPanel parent, string name) : VguiImagePanel(parent, name)
 {
+    /// <summary>The clock a panel tells a seek by (<see cref="HudState.SeekClock"/>); <paramref name="now"/> with no viewport.</summary>
+    /// <param name="panel">The panel.</param>
+    /// <param name="now">`gpGlobals->curtime`.</param>
+    /// <returns>The run clock, or curtime.</returns>
+    internal static float SeekClock(VguiPanel panel, float now) => HudViewport.Of(panel)?.State.SeekClock ?? now;
+
     /// <summary>`LAST_SHARED_TEAM`.</summary>
     public const int LastSharedTeam = 1;
 
@@ -715,13 +722,14 @@ public sealed class TfControlPointPulseable(VguiPanel parent, string name) : Vgu
         {
             (_startSeen, _stopped) = (pulse.Start, false);
         }
-        else if (now < _lastNow)
+        else if (SeekClock(this, now) < _lastNow)
         {
-            // A seek back replays to the landing, where the engine's panel has not stopped a pulse it has not drawn.
+            // A seek back replays to the landing, where the engine's panel has not stopped a pulse it has not drawn. Told by
+            // the run clock: a slam's back-step of curtime is no seek (B880 review 15, item 3).
             _stopped = false;
         }
 
-        _lastNow = now;
+        _lastNow = SeekClock(this, now);
 
         PulseAlpha = _stopped ? null : PulseAlphaAt(pulse, now, capPercent, delayed);
 
@@ -846,7 +854,7 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
     {
         // The event fires on a change (c_team_objectiveresource.cpp:219); a seek either way lands as playing would have left
         // it, the lines already passed spent rather than played at once.
-        if (MathF.Abs(unlockTime - _seen) > 1e-4f || state.CurTime < _lastNow || SeekLanded)
+        if (MathF.Abs(unlockTime - _seen) > 1e-4f || state.SeekClock < _lastNow || SeekLanded)
         {
             (_seen, _unlockTime) = (unlockTime, unlockTime);
 
@@ -857,7 +865,7 @@ public sealed class TfControlPointCountdown : VguiEditablePanel
             }
         }
 
-        _lastNow = state.CurTime;
+        _lastNow = state.SeekClock;
         SeekLanded = false;
 
         // `OnTick` (:1829) from here, when its 100 ms tick is due.
@@ -930,7 +938,8 @@ public abstract class TfControlPointOneShot(VguiPanel parent, string name, strin
     /// <param name="freezeCam">`IsInFreezeCam`, which hides it.</param>
     protected void StepAt(float start, float now, bool freezeCam)
     {
-        if (MathF.Abs(start - _start) > 1e-4f || now < _lastNow)
+        // A seek back plays it again; told by the run clock, since a slam's back-step of curtime is no seek (B880 review 15, 3).
+        if (MathF.Abs(start - _start) > 1e-4f || TfControlPointPulseable.SeekClock(this, now) < _lastNow)
         {
             (_start, _done, _lastNow) = (start, false, float.MinValue);
         }
@@ -952,15 +961,18 @@ public abstract class TfControlPointOneShot(VguiPanel parent, string name, strin
 
     private void Evaluate(float now, bool freezeCam)
     {
-        // Once a frame: a second look at the same moment would hide the last frame before it is drawn.
-        if (now <= _lastNow)
+        // Once a frame: a second look at the same moment would hide the last frame before it is drawn. A frame is told by the
+        // run clock, so a slam's back-step still paints at curtime (`PaintBackground` reads it every frame).
+        float frame = TfControlPointPulseable.SeekClock(this, now);
+
+        if (frame <= _lastNow)
         {
             return;
         }
 
         float start = _start;
 
-        _lastNow = now;
+        _lastNow = frame;
         Elapsed = now - start;
         Visible = start > 0f && !_done && !freezeCam && Elapsed >= 0f;
 

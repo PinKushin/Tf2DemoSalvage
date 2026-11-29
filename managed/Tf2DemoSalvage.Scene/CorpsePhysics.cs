@@ -4,6 +4,7 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -82,6 +83,7 @@ public sealed class CorpsePhysics
     private readonly Dictionary<int, int> _contacts = [];
     private readonly Dictionary<int, int> _born = [];
     private readonly Dictionary<int, Vector3> _seeded = [];
+    private readonly Dictionary<int, double> _seedSeconds = [];
 
     /// <summary><see cref="Advance"/>'s and <see cref="Retire"/>'s working sets, owned so a step allocates none of them.</summary>
     private readonly HashSet<int> _seededNow = [];
@@ -116,6 +118,20 @@ public sealed class CorpsePhysics
 
     /// <summary>The game's surfaces, for the friction a corpse collides with, when <see cref="CreateWorld"/> is not set.</summary>
     public VphysicsSurfaceProps Surfaces { get; set; } = new([]);
+
+    /// <summary>
+    /// The demo's client clock (B880 reviews 13d and 14): which frames ran paused, and `gpGlobals->curtime` at each.
+    /// </summary>
+    /// <remarks>
+    /// **A paused frame steps nothing.** `PhysicsSimulate` hands `physenv->Simulate` `gpGlobals->frametime` (`physics.cpp:435-446`),
+    /// which `GetFrameTime` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x1800a4040</c>) answers 0 while `cl.IsPaused()` — the
+    /// frames <see cref="ClientClock.ServerPausedAt"/> names, the same rule as every client-side frame time
+    /// (`ClientFrameTime`). So the world stays on the demo's ticks — births, the record and the sounds keyed by them — and a
+    /// step whose interval [t − 1, t) the paused frames draw (t − 1 paused: t from s + 1 through e) is passed over whole, the
+    /// ticks at which <see cref="ClientClock.ClientTickAt"/> holds (B880 review 16, item 1); the settle check, the ragdoll's clock and the seed read curtime,
+    /// <see cref="ClientClock.CurTickAt"/>, which a slam also moves (B880 review 14, item 5).
+    /// </remarks>
+    public ClientClock Clock { get; set; } = ClientClock.None;
 
     /// <summary>Every corpse simulated once in the background (D181), or null for none — read first, and the world runs only past it.</summary>
     public CorpseRecord? Record { get; set; }
@@ -155,6 +171,9 @@ public sealed class CorpsePhysics
 
     /// <summary>Where each corpse's root body was placed when it was seeded.</summary>
     public IReadOnlyDictionary<int, Vector3> Seeded => _seeded;
+
+    /// <summary>The client time each corpse's death pose was set up at — the value the seed used (B243, B880 review 14).</summary>
+    public IReadOnlyDictionary<int, double> SeedSeconds => _seedSeconds;
 
     /// <summary>How hard each corpse was hit — <c>m_vecForce</c>, the vector the seed used.</summary>
     public IReadOnlyDictionary<int, (float X, float Y, float Z)> Blows => _blows;
@@ -312,6 +331,16 @@ public sealed class CorpsePhysics
 
         while (_worldTick < tick)
         {
+            if (Clock.ServerPausedAt(_worldTick))
+            {
+                // A step simulates [t − 1, t): the frames drawing those moments render paused, `Simulate( frametime )` with a
+                // frame time of 0 (`Clock`), when t − 1 is a paused frame — t from s + 1 through e, where the run clock holds.
+                _worldTick++;
+                _heardTick = _worldTick;
+                AddBornAt(corpses, births, _worldTick, tick, interval, seconds, seeded);
+                continue;
+            }
+
             _awakeBefore.Clear();
 
             foreach ((int entity, (IvpRagdoll ragdoll, _)) in _running)
@@ -353,7 +382,9 @@ public sealed class CorpsePhysics
                         (_updates.TryGetValue(entity, out CorpseUpdate? last) ? last.Count : 0) + 1,
                         ragdoll.AllAsleep ? ragdoll.ExactBounds() : null);
 
-                    ragdoll.CheckSettle(_worldTick * (double)interval);
+                    // `CheckSettleStationaryRagdoll` measures on `gpGlobals->curtime`, the client tick a pause held and a slam
+                    // moves (B880 review 14, item 5).
+                    ragdoll.CheckSettle(Clock.CurTickAt(_worldTick) * (double)interval);
                 }
 
                 WatchForAFall(entity, ragdoll);
@@ -633,7 +664,10 @@ public sealed class CorpsePhysics
 
             // Stryker disable once : a mutant that empties the guard body leaves 'start'
             // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-            if (Seed(corpse, seconds - ((tick - birth) * interval)) is not { } start)
+            // Seeded at the birth's `curtime`: the span back to it is on the client's clock, as `seconds` is (B880 review 14).
+            double seedSeconds = seconds - ((Clock.CurTickAt(tick) - Clock.CurTickAt(birth)) * interval);
+
+            if (Seed(corpse, seedSeconds) is not { } start)
             {
                 continue;
             }
@@ -673,10 +707,11 @@ public sealed class CorpsePhysics
             }
 
             // `CRagdoll::Init`: "It's moving now..." — the clock at creation (`ragdoll.cpp:124-125`).
-            ragdoll.LastOriginChange = at * (double)interval;
+            ragdoll.LastOriginChange = Clock.CurTickAt(at) * (double)interval;
             _running[corpse.EntityIndex] = (ragdoll, birth);
             _born[corpse.EntityIndex] = birth;
             _seeded[corpse.EntityIndex] = start.Length > 0 ? start[0].Position : Vector3.Zero;
+            _seedSeconds[corpse.EntityIndex] = seedSeconds;
             seeded.Add(corpse.EntityIndex);
         }
     }

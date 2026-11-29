@@ -217,7 +217,7 @@ public sealed class BurstEffects
     /// <summary>`g_BulletWhiz.m_nextWhizTime`, in demo seconds.</summary>
     private double _nextWhizSeconds;
 
-    /// <summary>The demo time a whiz was last asked about, so a seek back can reset the wait.</summary>
+    /// <summary>The client's run time, in ticks, a whiz was last asked about, so a seek back can reset the wait.</summary>
     private double _lastWhizAsked;
 
     /// <summary>The whizzes this frame's tracers made, handed back by <see cref="Step"/>; reused.</summary>
@@ -574,13 +574,15 @@ public sealed class BurstEffects
         SearchTicks += steppingAt - searchingAt;
         Searches++;
 
+        _particles.Clock = timeline.Clock;
         _particles.Bursts(
             _burstsNow,
             timeline.IntervalPerTick,
             systems,
             tick,
             frame.ShownTick,
-            frame.Seeked);
+            frame.Seeked,
+            frame.Playing);
 
         long steppedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         BurstTicks += steppedAt - steppingAt;
@@ -641,15 +643,22 @@ public sealed class BurstEffects
             return;
         }
 
-        double now = tick * (_frame.Timeline?.IntervalPerTick ?? (1f / 66f));
+        // `gpGlobals->curtime` for the check and the set (`FX_TracerSound`, clientsideeffects_test.cpp:262,288): the
+        // client's curtime, which a server pause holds and a slam moves (B880 review 14, items 1 and 5).
+        double interval = _frame.Timeline?.IntervalPerTick ?? (1f / 66f);
+        double now = (_frame.Timeline?.CurTickAt(tick) ?? tick) * interval;
 
-        if (now < _lastWhizAsked)
+        // A seek back is the client's RUN time going back, not curtime: a slam's back-step leaves the timer set, as the
+        // engine's static does, so no whiz plays until curtime passes it again.
+        double ran = _frame.Timeline?.ClientTickAt(tick) ?? tick;
+
+        if (ran < _lastWhizAsked)
         {
             // A seek back: the timer belongs to a future this playback has not reached.
             _nextWhizSeconds = 0d;
         }
 
-        _lastWhizAsked = now;
+        _lastWhizAsked = ran;
 
         Vector3 start = new(from.X, from.Y, from.Z);
 
@@ -967,7 +976,8 @@ public sealed class BurstEffects
             beam => beam.Owner is { } owner &&
                     timeline.ViewmodelAt(tick, owner) is { } held &&
                     string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
-                    held.WeaponItem == beam.Item);
+                    held.WeaponItem == beam.Item,
+            timeline.Clock);
     }
 
     /// <summary>The same over the demo's beams as data, which a test can supply (D214).</summary>
@@ -981,6 +991,10 @@ public sealed class BurstEffects
     /// <param name="systems">The loaded particle systems by name.</param>
     /// <param name="inEyesOf">The player whose eyes the view is in, or null for any other camera.</param>
     /// <param name="handsHold">Whether the beam's medic holds THIS medigun in his hands; null for never.</param>
+    /// <param name="clock">
+    /// The client's clock the fade window is counted on (B880 review 14, item 1): a stopped beam's particles live out their
+    /// lives on `gpGlobals->frametime`, which a server pause holds; null for one that never pauses.
+    /// </param>
     internal void AddHealBeams(
         IReadOnlyList<SceneHealBeam> beams,
         int? recorder,
@@ -991,8 +1005,12 @@ public sealed class BurstEffects
         int tick,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         int? inEyesOf = null,
-        Func<SceneHealBeam, bool>? handsHold = null)
+        Func<SceneHealBeam, bool>? handsHold = null,
+        ClientClock? clock = null)
     {
+        clock ??= ClientClock.None;
+        double now = clock.ClientTickAt(tick);
+
         if (tick < _healBeamTick)
         {
             _healBeamFrom.Clear();
@@ -1009,7 +1027,7 @@ public sealed class BurstEffects
         {
             SceneHealBeam beam = beams[index];
 
-            if (beam.Start > tick || (beam.End is { } end && tick >= end + HealBeamFadeTicks))
+            if (beam.Start > tick || (beam.End is { } end && now >= clock.ClientTickAt(end) + HealBeamFadeTicks))
             {
                 continue;
             }
@@ -1036,7 +1054,7 @@ public sealed class BurstEffects
 
             if (!_healBeamFrom.TryGetValue(index, out int from))
             {
-                from = Math.Max(beam.Start, tick - HealBeamFadeTicks);
+                from = Math.Max(beam.Start, (int)clock.DemoTickAt(now - HealBeamFadeTicks));
                 _healBeamFrom[index] = from;
             }
 

@@ -137,6 +137,15 @@ public sealed class MomentPresenter
     /// <summary>Whether this source has been told anything, so its first frame is already under this view (B878).</summary>
     private bool _viewReported;
 
+    /// <summary>Whether the last frame shown was the viewer's own pause (B880 review 15, item 7).</summary>
+    private bool _viewerWasPaused;
+
+    /// <summary>The frame the viewer last resumed playing on, or null before any pause.</summary>
+    private int? _viewerResumedAt;
+
+    /// <summary>The whole tick the viewer's last paused frame drew, or null before any pause.</summary>
+    private int? _viewerHeldFrame;
+
     // **`_rebuilt` was here until B385**, guarding the first frame against an empty interpolation set
     // so that a cold start interpolated everything. There is no set to be empty any more: the source
     // answers `ShouldInterpolate` from the recording, and a freshly created entity answers it the same
@@ -208,6 +217,7 @@ public sealed class MomentPresenter
             _bonesSetUp.Clear();
             _viewReported = false;
             _untaken = false;
+            (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
         }
     }
 
@@ -303,9 +313,35 @@ public sealed class MomentPresenter
         {
             _frameRead = _framedAt is { } previous && previous < tick ? previous : double.NegativeInfinity;
             _framedAt = tick;
+
+            // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
+            if (double.IsNegativeInfinity(_frameRead))
+            {
+                (_viewerWasPaused, _viewerResumedAt, _viewerHeldFrame) = (false, null, null);
+            }
         }
 
         source.FrameStart(_frameRead, tick);
+
+        // **The viewer's own pause takes entities off the interpolation list too** (B880 review 15, item 7): `IsPaused`
+        // includes `demo_pause`, so after a resume an entity draws its last received values until its next latch.
+        // **Its end is the frame after the held one** (review 16, 3b): the paused frame read through its whole tick, so the
+        // first arrival a later frame can latch is the next tick's, whichever frame draws it. **Every frame that does not
+        // run counts** (review 17, item 3, reverting review 16's 3a): a server pause's last paused frame is `e − 1`, so it
+        // hands `e`, the server's own end; and a scrub while paused into a server pause leaves no stale resume behind it.
+        bool viewerPaused = !view.Playing;
+
+        if (viewerPaused)
+        {
+            _viewerHeldFrame = (int)Math.Floor(tick);
+        }
+        else if (_viewerWasPaused)
+        {
+            _viewerResumedAt = _viewerHeldFrame + 1;
+        }
+
+        _viewerWasPaused = viewerPaused;
+        source.ViewerPause(_viewerResumedAt);
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 
@@ -405,6 +441,10 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+
+            // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
+            // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
+            Clock = source.Clock,
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

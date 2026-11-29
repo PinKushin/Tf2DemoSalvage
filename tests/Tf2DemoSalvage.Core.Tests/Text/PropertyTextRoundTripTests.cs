@@ -182,7 +182,7 @@ public sealed class PropertyTextRoundTripTests
         DecodedEntity entity = new(1, 0, 1, EntityUpdateType.Enter, properties);
         byte[] body = decoder.EncodeEntities([entity], [], isDelta: false, 0, out int bits);
 
-        return SyntheticDemo.From(
+        return SyntheticDemo.AsRecorded(
             SyntheticDemo.DefaultProtocol,
             SyntheticDemo.DataTables(Schema()),
             SyntheticDemo.Packet(

@@ -811,6 +811,12 @@ public sealed partial class EntityModelSet
         // A new object has had no update this frame, whatever its slot's last one was (B729 review).
         _stateFor.Remove(prop.EntityIndex);
 
+        // **`OnNewModel` empties the transitioner, the current blend included** (`m_SequenceTransitioner.RemoveAll()`,
+        // `c_baseanimating.cpp:1026`; B880 review 1, the cavecrew reviewer): a new model fades nothing of the old one's
+        // sequences, and its first setup pushes nothing.
+        _transitions.Remove(prop.EntityIndex);
+        _currentSequence.Remove(prop.EntityIndex);
+
         return animating;
     }
 
@@ -902,7 +908,10 @@ public sealed partial class EntityModelSet
             ? posed.PoseValues
             : [];
 
-    /// <summary>The fading roots an entity's last simulate handed its build: the list itself, carried (B243, B589).</summary>
+    /// <summary>
+    /// The fading roots an entity's last bone setup built: the list itself, carried (B243, B589). Filled where the
+    /// blend is built, not at simulate (B880).
+    /// </summary>
     /// <param name="entityIndex">Slot in the entity table.</param>
     /// <returns>The entity's own list, or null if it has never been simulated.</returns>
     internal IReadOnlyList<FadingRoot>? TransitionsOf(int entityIndex) =>

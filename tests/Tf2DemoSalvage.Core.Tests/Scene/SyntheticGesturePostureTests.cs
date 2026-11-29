@@ -231,6 +231,24 @@ public sealed class SyntheticGesturePostureTests
         Reload(timeline, 102).ActivityName.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **A gesture starts on the client's clock** (B880 review 14, item 1): `RestartGesture` stamps `gpGlobals->curtime`,
+    /// which a server pause (read at 100, lifted at 110) holds, so a reload firing at 120 starts at client tick 110 (1.65 s),
+    /// not demo tick 120 (1.8 s, the control with no pause).
+    /// </summary>
+    [TestCase(false, 120)]
+    [TestCase(true, 110)]
+    public void Build_AReloadAfterAServerPause_StartsOnTheClientsClock(bool paused, int clientTick)
+    {
+        DemoTimeline timeline = Build(
+            Soldier,
+            At(100, 0f, OnGround) with { SetPause = paused ? true : null },
+            At(110, 0f, OnGround) with { SetPause = paused ? false : null },
+            At(120, 0f, OnGround) with { Events = [PlayerAnimEvent.Reload] });
+
+        Reload(timeline, 120).StartedSeconds.ShouldBe(clientTick * (double)timeline.IntervalPerTick, 1e-9);
+    }
+
     /// <remarks>
     /// **The loser's air dash, and only the loser's** — `DoAnimationEvent` asks `IsLoser()` when the event fires
     /// (`tf_playeranimstate.cpp:1196`), and during humiliation that is every team but the winner

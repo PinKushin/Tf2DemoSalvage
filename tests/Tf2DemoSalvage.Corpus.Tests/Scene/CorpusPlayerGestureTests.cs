@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Probe;
 
 // Namespaced away from `Tf2DemoSalvage.Corpus.Tests.*`, where `Corpus` binds to the namespace.
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -584,7 +585,8 @@ public sealed class CorpusPlayerGestureTests
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
         {
-            if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))
+            // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+            if (DemoStringTables.MessagesOf(command, state) is not { } messages)
             {
                 continue;
             }
@@ -597,25 +599,21 @@ public sealed class CorpusPlayerGestureTests
 
             bool snapshot = false;
 
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in messages)
             {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
                     case ServerInfoMessage info when info.IntervalPerTick > 0f:
                         interval = info.IntervalPerTick;
                         break;
 
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } created:
-                        BaselineBuilder.Apply(created.Entries, decoder);
-                        break;
-
-                    case UpdateStringTableMessage updated
-                        when state.StringTableName(updated.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(updated.Entries, decoder);
-                        break;
-
-                    case NetTickMessage netTick:
-                        entities.PacketTick = netTick.Tick;
+                    case NetTickMessage or SetPauseMessage:
+                        entities.NoteClock(message, command.Type, command.Tick);
                         break;
 
                     case SetConVarMessage convars:
@@ -623,12 +621,8 @@ public sealed class CorpusPlayerGestureTests
                         break;
 
                     case PacketEntitiesMessage { LengthBits: > 0 } entityMessage:
-                        foreach (DecodedEntity entity in decoder.Decode(
-                            entityMessage.Body.Span, entityMessage, entityMessage.LengthBits))
-                        {
-                            entities.Apply(entity);
-                        }
-
+                        // The timeline's snapshot route: the demo tick, a full packet's releases (B880 review 10).
+                        EntityWalk.ApplySnapshot(entityMessage, decoder, entities);
                         snapshot = true;
                         break;
 

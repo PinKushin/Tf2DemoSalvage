@@ -111,6 +111,7 @@ internal static class SyntheticViews
 
         List<DemoCommand> all =
         [
+            SyntheticDemo.SignonFull(),
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, info),
             SyntheticDemo.DataTables(SyntheticPlayer.Schema()),
             .. commands,

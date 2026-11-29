@@ -61,7 +61,11 @@ public static class HudStates
 
         return state with
         {
-            CurTime = tick * interval,
+            // `gpGlobals->curtime`: the client's curtime, which a server pause holds and a slam moves (B880 review 14, 1 and 5).
+            CurTime = (float)(timeline.CurTickAt(tick) * interval),
+
+            // The run clock the panels tell a seek by, which a slam does not move (B880 review 15, item 3).
+            RunTime = (float)(timeline.ClientTickAt(tick) * interval),
             Rules = timeline.RulesAt(tick),
             LocalIndex = timeline.RecorderEntityIndex ?? 0,
             FrozenFlag = timeline.FrozenFlag,

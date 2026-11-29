@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Schema;
@@ -111,41 +112,89 @@ public sealed class EntityCodecGuardTests
             .ShouldHaveSingleItem().ClassId.ShouldBe(SyntheticPlayer.PropClassId);
     }
 
+    /// <remarks>
+    /// **In a BASELINE the engine's answer stands instead** (B880 review 10, Gemini): `Array_Decode` (engine.dll x64 PE
+    /// stamp `0x6AC41507`, `FUN_180186120`) runs its element loop only for a count within `m_nElements` and raises nothing,
+    /// and `CL_CopyNewEntity` ignores the baseline decode's result — so the array decodes empty and the build goes on.
+    /// The guard below is the live packet's.
+    /// </remarks>
     [Test]
-    public void Decode_AnArrayLongerThanItsDefinitionAllows_SaysBothNumbers()
+    public void Baseline_AnArrayLongerThanItsDefinitionAllows_DecodesNoElement()
     {
-        // **An array's count is sized from its declared maximum, not sent at a fixed width**, so a
-        // count larger than the maximum still fits in the field — 5 in a 3-bit count for a
-        // four-element array. Nothing about the bits says it is wrong; only the definition does.
-        //
-        // Reading it anyway would consume five elements' worth of bits from a body holding four,
-        // which desynchronises everything after it in the same entity. The guard names both
-        // numbers because "an array is too long" leaves a reader nothing to check against.
         EntityDecoder decoder = ArrayDecoder();
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
 
-        // Encoded through the writer, which takes the caller's word for the count — so this is a
-        // body a buggy sender could genuinely produce rather than bytes typed out by hand.
-        byte[] body = EntityDecoder.EncodeProperties(
+        decoder.SetBaseline(ArrayClassId, EntityDecoder.EncodeProperties(
         [
-            new DecodedProperty(
-                0,
-                flat[0],
-                PropertyValue.FromArray(
-                [
-                    PropertyValue.FromInt(1), PropertyValue.FromInt(2),
-                    PropertyValue.FromInt(3), PropertyValue.FromInt(4),
-                    PropertyValue.FromInt(5),
-                ])),
-        ]);
+            new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Range(1, 5).Select(value => PropertyValue.FromInt(value))])),
+        ]));
 
-        decoder.SetBaseline(ArrayClassId, body);
+        // Nothing written for the array (B880 review 12, item 8); what follows is read from the element bits, as the
+        // engine reads it, so whatever they spell may be listed after.
+        decoder.Baseline(ArrayClassId).ShouldNotBeNull().ShouldNotContain(property => property.Definition.Property.Name == "m_iTeam");
+    }
 
-        InvalidDataException failure = Should.Throw<InvalidDataException>(
-            () => decoder.Baseline(ArrayClassId));
+    /// <summary>
+    /// **The engine reads on from right after the count, and writes nothing** (B880 review 12, item 8): `Array_Decode`
+    /// (`FUN_180186120`) skips the element loop for a count over `m_nElements`, so the next property's index and value
+    /// come from the bits after the count, and the array keeps the elements it held. Built from a body with an empty
+    /// array then <c>m_iNext</c> 77, whose 3-bit count (found as the first bit that differs from the same body with one
+    /// element) is set to 5: the decode lists <c>m_iNext</c> 77 alone.
+    /// </summary>
+    [Test]
+    public void Decode_AnArrayLongerThanItsDefinitionAllows_ReadsTheNextPropertyAndWritesNothing()
+    {
+        EntityDecoder decoder = ArrayDecoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
 
-        failure.Message.ShouldContain("5 elements");
-        failure.Message.ShouldContain("4");
+        byte[] Encode(int elements, out int bits) => decoder.EncodeEntities(
+            [new DecodedEntity(1, ArrayClassId, 1, EntityUpdateType.Enter,
+            [
+                new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Repeat(PropertyValue.FromInt(0), elements)])),
+                new DecodedProperty(1, flat[1], PropertyValue.FromInt(77)),
+            ])],
+            [], isDelta: true, 0, out bits);
+
+        byte[] packet = Encode(0, out int length);
+        byte[] oneElement = Encode(1, out _);
+        int count = Enumerable.Range(0, length).First(bit => Bit(packet, bit) != Bit(oneElement, bit));
+
+        // 5 = 0b101, least significant bit first, as `bf_write` writes it.
+        packet[count >> 3] |= (byte)(1 << (count & 7));
+        packet[(count + 2) >> 3] |= (byte)(1 << ((count + 2) & 7));
+        PacketEntitiesMessage header = new(
+            MaxEntries: 64, IsDelta: true, DeltaFromTick: 0, BaselineIndex: false, UpdatedEntries: 1, LengthBits: length,
+            UpdateBaseline: false, Body: packet);
+
+        DecodedProperty only = decoder.Decode(packet, header, length).ShouldHaveSingleItem().Properties.ShouldHaveSingleItem();
+        (only.Definition.Property.Name, only.Value.AsInt).ShouldBe(("m_iNext", 77));
+
+        static int Bit(byte[] bytes, int bit) => (bytes[bit >> 3] >> (bit & 7)) & 1;
+    }
+
+    [Test]
+    public void Decode_ALivePacketsArrayLongerThanItsDefinitionAllows_DecodesNoElement()
+    {
+        // **An array's count is sized from its declared maximum, not sent at a fixed width**, so a count larger than the
+        // maximum still fits in the field — 5 in a 3-bit count for a four-element array.
+        //
+        // **In a live packet too the engine decodes no element and raises nothing** (B880 review 11, item 10):
+        // `Array_Decode` (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180186120`) runs its loop only for a count within
+        // `m_nElements`, then reads the next property from the bits after the count. The elements written here are zeros,
+        // so the first is a clear continuation flag and the list ends where the engine's would. Encoded through the writer,
+        // which takes the caller's word for the count — a body a buggy sender could genuinely produce.
+        EntityDecoder decoder = ArrayDecoder();
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(ArrayClassId);
+
+        DecodedEntity entering = new(
+            1, ArrayClassId, 1, EntityUpdateType.Enter,
+            [new DecodedProperty(0, flat[0], PropertyValue.FromArray([.. Enumerable.Repeat(PropertyValue.FromInt(0), 5)]))]);
+        byte[] packet = decoder.EncodeEntities([entering], [], isDelta: true, 0, out int bits);
+        PacketEntitiesMessage header = new(
+            MaxEntries: 64, IsDelta: true, DeltaFromTick: 0, BaselineIndex: false, UpdatedEntries: 1, LengthBits: bits,
+            UpdateBaseline: false, Body: packet);
+
+        decoder.Decode(packet, header, bits).ShouldHaveSingleItem().Properties.ShouldBeEmpty("nothing written (item 8)");
     }
 
     [Test]
@@ -192,6 +241,7 @@ public sealed class EntityCodecGuardTests
                     new SendProperty(
                         SendPropType.Int, "000", InsideArray, "", 0f, 0f, 8, 0),
                     new SendProperty(SendPropType.Array, "m_iTeam", 0, "", 0f, 0f, 0, 4),
+                    new SendProperty(SendPropType.Int, "m_iNext", 0, "", 0f, 0f, 8, 0),
                 ]),
             ],
             [new ServerClass(ArrayClassId, "CTest", "DT_Test")]);

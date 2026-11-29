@@ -130,6 +130,20 @@ public interface IMomentSource
     /// <returns>The demo's own clock where it carries no server tick.</returns>
     public float ServerTimeAt(double tick) => (float)(tick * IntervalPerTick);
 
+    /// <summary>The client's clocks the recording's packets ran (<see cref="MomentInfo.Clock"/>); one that never lags for a source with none.</summary>
+    public ClientClock Clock => ClientClock.None;
+
+    /// <summary>
+    /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
+    /// nothing for a source that does not interpolate.
+    /// </summary>
+    /// <param name="resumedAt">
+    /// The tick after the viewer's last paused frame, or null (review 16, item 3b): that frame is <c>resumedAt − 1</c>.
+    /// </param>
+    public void ViewerPause(int? resumedAt)
+    {
+    }
+
     /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns>Each one's index, last origin and life; empty for a source that keeps none.</returns>
@@ -361,7 +375,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
         if (Arrows?.Invoke() is { Count: > 0 } arrows)
         {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into);
+            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, timeline.Clock);
         }
 
         // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
@@ -397,7 +411,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 // and `BodyAtDeath` treats either being null as "no install".
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
-                timeline.RecorderEntityIndex);
+                timeline.RecorderEntityIndex,
+                timeline.Clock);
         }
     }
 
@@ -412,7 +427,8 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Gibs,
                 timeline.IntervalPerTick,
                 Appearance?.Invoke(),
-                Bodygroups?.Invoke())
+                Bodygroups?.Invoke(),
+                timeline.Clock)
             : [];
 
     /// <inheritdoc />
@@ -481,6 +497,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public int? Recorder => timeline.RecorderEntityIndex;
+
+    /// <inheritdoc />
+    public ClientClock Clock => timeline.Clock;
+
+    /// <inheritdoc />
+    public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
 
     /// <inheritdoc/>
     /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>

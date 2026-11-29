@@ -39,9 +39,9 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 ///   }
 /// </code>
 ///
-/// **Both fields are on the wire and this project asks for neither.** `m_nNewSequenceParity` is read
-/// only through `ViewmodelNewSequenceParity`, whose own remarks admit it is *"Decoded and not yet
-/// acted on"* — and cite this very line. `m_flAnimTime` is cited in seven comments and decoded
+/// **Both fields are on the wire; when this test was written this project asked for neither.**
+/// `m_nNewSequenceParity` was then read only through `ViewmodelNewSequenceParity`, whose remarks
+/// called it *"Decoded and not yet acted on"* — it reaches the viewmodel's pose since B880. `m_flAnimTime` is cited in seven comments and decoded
 /// nowhere; the schema puts it in <c>DT_AnimTimeMustBeFirst</c>, not <c>DT_BaseEntity</c>, so
 /// asking under the obvious name is silently no match
 /// (`docs/memory/a-property-name-needs-its-declaring-table.md`).

@@ -209,8 +209,11 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The dlights as the last posed frame drew them, before its decay: what the world's lightmaps are built from.</summary>
     public DynamicLights WorldLights { get; } = new();
 
-    /// <summary>The demo time of the last `CL_DecayLights`, which the next one's frame time is measured from.</summary>
-    private double? _decayedAt;
+    /// <summary>
+    /// The last `CL_DecayLights`' demo tick, which tells a seek and the pause's floor, and its run time, which the next one's
+    /// frame time is measured from.
+    /// </summary>
+    private (double Tick, double Run)? _decayedAt;
 
     /// <summary>`IMPLEMENT_CLIENTCLASS` name of the Dragon's Fury fireball (`tf_projectile_dragons_fury.cpp`).</summary>
     private const string FireballClass = "CTFProjectile_BallOfFire";
@@ -581,7 +584,11 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `gpGlobals->realtime` for the jiggle bones (B615), first: the placement below poses a parent on demand. Demo time
         // stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        ClockTheCycles(info);
 
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
@@ -1156,7 +1163,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CurrentTick = info.Tick;
 
         // `gpGlobals->realtime` for the jiggle bones (B615); demo time stands in for a caller without a wall clock.
-        _models.RealTime = info.RealTime ?? info.Seconds;
+        _models.RealTime = info.RealTime ?? info.RunSeconds;
+
+        // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
+        // review 14, item 5).
+        ClockTheCycles(info);
 
         // `r_framecount` for the light cache: its miss budget is per frame (`LightcacheGet`, `0x1801b9cd0`).
         Lighting.Frame++;
@@ -1356,20 +1367,57 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>`CL_DecayLights` with the demo time since the last one; a jump backwards is a seek, which clears the list.</summary>
-    /// <remarks>The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it.</remarks>
+    /// <summary>The models' cycle and gesture clocks for this moment: one cached delegate over the moment's clock and tick.</summary>
+    /// <param name="info">The moment.</param>
+    /// <remarks>
+    /// Per entity, from the tick it joined the client-side animation list (B880 review 15, item 4): the delegate reads the
+    /// fields this sets, so a frame allocates nothing.
+    /// </remarks>
+    private void ClockTheCycles(in MomentInfo info)
+    {
+        (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
+        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
+        _models.RunSeconds = info.RunSeconds;
+    }
+
+    private ClientClock _cycleClock = ClientClock.None;
+    private double _cycleTick;
+    private double _cycleInterval;
+    private Func<int, double>? _cycleSecondsFrom;
+
+    /// <summary>`CL_DecayLights` with the client's run time since the last one; a jump backwards is a seek, which clears the list.</summary>
+    /// <remarks>
+    /// The engine cannot seek, so the clear is ours: a light stamped in the future would otherwise outlive it. Decayed by
+    /// the frame's time, which a slam does not move (<see cref="MomentInfo.RunSeconds"/>, B880 review 14 item 5), so a
+    /// back-step of curtime is not mistaken for a seek. *Read* (B880 review 15, item 12): `CL_DecayLights`
+    /// (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008c5f0</c>) takes `GetFrameTime()` for the decay and
+    /// `GetTime()` for the die test (<see cref="DynamicLights.Decay"/>), and returns first on a frame time of 0 or less — so
+    /// a frame the pause holds (<see cref="ClientClock.HeldAtThePauseFloor"/>) neither decays, kills nor clears, and keeps
+    /// the last run time: the viewer's own pause draws the whole tick, a step back that is no seek (B880 review 16, item 2).
+    /// A scrub while paused is a seek like any other (review 17, item 2): back a tick or more clears, forward decays. **The
+    /// floor and the seek are told on the demo's tick** (review 18, item 2): a server pause holds the run clock, so a paused
+    /// scrub back inside one moved the run time less than a tick and passed for the floor; the demo tick never holds.
+    /// </remarks>
     private void DecayDynamicLights(in MomentInfo info)
     {
-        if (_decayedAt is { } last && info.Seconds < last)
+        if (_decayedAt is { } last)
         {
-            _dynamic.Clear();
-        }
-        else if (_decayedAt is { } previous)
-        {
-            _dynamic.Decay((float)(info.Seconds - previous));
+            if (ClientClock.HeldAtThePauseFloor(info.Playing, info.Tick, last.Tick, 1d))
+            {
+                return;
+            }
+
+            if (info.Tick < last.Tick)
+            {
+                _dynamic.Clear();
+            }
+            else
+            {
+                _dynamic.Decay((float)(info.RunSeconds - last.Run));
+            }
         }
 
-        _decayedAt = info.Seconds;
+        _decayedAt = (info.Tick, info.RunSeconds);
     }
 
     /// <summary>When the last <see cref="Pack"/> began, in stopwatch ticks — the first writer of the models' frames a HUD paint fork must finish before (finding 105 B7).</summary>

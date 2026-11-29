@@ -74,62 +74,49 @@ public sealed class TransitionProbe : IProbe
             : from + 600;
 
         // **The timeline's own answer first, over the WHOLE demo and with no rendering** (B346).
-        // Two questions stack here and conflating them wastes a run: does the timeline ever stamp a
-        // discontinuity, and does the pose path ever act on one. If the first is zero the second
-        // cannot be anything else, and the fault is in the decode rather than in the transitioner.
+        // Two questions stack here and conflating them wastes a run: does the timeline ever flag a
+        // no-interpolation update, and does the pose path ever act on one. If the first is zero the second
+        // cannot be anything else, and the fault is in the decode rather than in the transitioner. **The flag the
+        // transitioner reads, not a second derivation** (B880 review 4): each flagged keyframe is one toggling update.
         int jumped = 0;
         int jumpingTracks = 0;
 
         foreach (IReadOnlyList<(int Tick, ScenePose Pose)> keyframes in
             timeline.Props.Select(track => track.Keyframes))
         {
-            double last = 0d;
-            bool any = false;
-
-            // **Indexed rather than a `foreach` over a projection, because the accumulator makes
-            // this not a filter.** Each stamp is compared with the LAST one seen, so a `Where`
-            // would count every keyframe after the first jump instead of each jump once — Sonar
-            // asks for one and it would be wrong.
-            for (int index = 0; index < keyframes.Count; index++)
-            {
-                double stamp = keyframes[index].Pose.DiscontinuitySeconds;
-
-                if (stamp > last)
-                {
-                    last = stamp;
-                    jumped++;
-                    any = true;
-                }
-            }
-
-            if (any)
-            {
-                jumpingTracks++;
-            }
+            int flagged = keyframes.Count(frame => frame.Pose.NoInterpolationFrame);
+            jumped += flagged;
+            jumpingTracks += flagged > 0 ? 1 : 0;
         }
 
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"timeline: {jumped} discontinuities stamped across {jumpingTracks} of " +
+                $"timeline: {jumped} keyframes flagged no-interpolation (a toggle on an update that recorded no pose " +
+                $"is not a keyframe) across {jumpingTracks} of " +
                 $"{timeline.Props.Count} prop tracks (whole demo)"));
 
         // **And the same question asked of PLAYERS, which is where the answer actually is.** All
         // 332 sends that change the parity on a live entity belong to `CTFPlayer`, so a probe that
         // asked only the prop tracks would report a confident zero about the wrong population —
         // which it did, for one run, while the field was carried on the prop track alone (B346).
-        Dictionary<int, double> playerJumps = [];
+        // A flag holds until the player's next update, so a jump is counted where a player's flag RISES: a rise, not an
+        // update, and the walk visits every tick of the demo (B880 review 5).
+        HashSet<int> flaggedBefore = [];
+        HashSet<int> jumpingPlayers = [];
         List<int> jumpTicks = [];
 
-        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick += 4)
+        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
             foreach (ScenePlayer one in timeline.PlayersAt(tick))
             {
-                if (one.DiscontinuitySeconds > 0d &&
-                    (!playerJumps.TryGetValue(one.EntityIndex, out double was) ||
-                        one.DiscontinuitySeconds > was))
+                if (!one.NoInterpolationFrame)
                 {
-                    playerJumps[one.EntityIndex] = one.DiscontinuitySeconds;
+                    flaggedBefore.Remove(one.EntityIndex);
+                }
+                else if (flaggedBefore.Add(one.EntityIndex))
+                {
+                    jumpingPlayers.Add(one.EntityIndex);
                     jumpTicks.Add(tick);
                 }
             }
@@ -142,8 +129,8 @@ public sealed class TransitionProbe : IProbe
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"timeline: {jumpTicks.Count} player discontinuities across " +
-                $"{playerJumps.Count} players{where}"));
+                $"timeline: {jumpTicks.Count} rises of a player's no-interpolation flag (every tick walked; two " +
+                $"toggling updates back to back are one rise) across {jumpingPlayers.Count} players{where}"));
 
         // **Where the miniguns are, before rendering anything** (B347). "Zero barrels spun" has two
         // causes — the spin never runs, or no minigun is drawn in the window — and only this tells

@@ -356,6 +356,82 @@ public sealed class CorpsePhysicsWiringTests
     }
 
     /// <remarks>
+    /// **A server pause steps no corpse** (B880 reviews 13d and 14): `PhysicsSimulate` steps by `gpGlobals->frametime`
+    /// (`physics.cpp:435-446`), 0 on the frames that run paused — from the one reading the pause up to the one reading the
+    /// unpause (`ClientClock.ServerPausedAt`, the rule every client frame time keeps). Pause read at 100, unpause at 120, so
+    /// frames 100-119 are paused, and a step simulating [t − 1, t) is drawn by them for t from 101 through 120 — the ticks
+    /// where `ClientTickAt` holds (B880 review 16, item 1). Drawn at 100 and at 120 the gib stands exactly where it stood, 34
+    /// steps each (the step reaching 120 is skipped, the one reaching 100 is not); at 140 it has moved on, 54 steps — the
+    /// control that the world still runs outside the pause.
+    /// </remarks>
+    [Test]
+    public void Instances_AGibAcrossAServerPause_HoldsItsPlaceExactlyAndStepsOnAfter()
+    {
+        SceneProp gib = Corpse() with { ClassName = RagdollProps.GibClassName, FirstTick = 66, Force = (400f, 0f, 0f) };
+        EntityModelSet models = new() { Geometry = _ => GibFrames() };
+        ClientClock clock = new();
+        clock.Pause(100, paused: true);
+        clock.Pause(120, paused: false);
+        models.Corpses.Clock = clock;
+        List<SceneProp> drawn = [gib];
+        models.Add(drawn, _ => GibFrames());
+
+        models.CurrentTick = 66d;
+        models.Instances(drawn, [], seconds: 1d);
+        models.CurrentTick = 100d;
+        models.Instances(drawn, [], seconds: 1.5d);
+        Vector3 before = models.Corpses.Roots[gib.EntityIndex];
+        models.Corpses.Steps.ShouldBe(34, "the step reaching the pause's tick ran unpaused");
+
+        models.CurrentTick = 120d;
+        models.Instances(drawn, [], seconds: 1.5d);
+
+        models.Corpses.Roots[gib.EntityIndex].ShouldBe(before, "held through the pause, exactly");
+        models.Corpses.Steps.ShouldBe(34, "no step through a paused frame, the one reaching the unpause included");
+
+        models.CurrentTick = 140d;
+        models.Instances(drawn, [], seconds: 1.8d);
+
+        models.Corpses.Steps.ShouldBe(54, "the twenty ticks after the pause are stepped");
+        models.Corpses.Roots[gib.EntityIndex].X.ShouldBeGreaterThan(before.X, "the control: it moves on after the pause");
+    }
+
+    /// <summary>
+    /// **A seek past a pause seeds the pose a playthrough did** (B880 review 14, item 2): a corpse dies at 90 and the server
+    /// pauses from 100 to 120. Played through, it is seeded on the frame of its death at that frame's curtime; met first
+    /// by a seek to 139, the span back to its death is the client's 29 ticks, not the demo's 49, so the death pose is set
+    /// up at the same moment — and the seed is a function of that moment alone. The control: the demo's span would put
+    /// the seek's seed 20 ticks early.
+    /// </summary>
+    [Test]
+    public void Instances_ACorpseMetBySeekPastAServerPause_IsSeededAtThePlaythroughsMoment()
+    {
+        double Played(EntityModelSet models, ClientClock clock, params int[] ticks)
+        {
+            List<SceneProp> drawn = [Corpse() with { FirstTick = 90 }];
+            models.Corpses.Clock = clock;
+            models.Add(drawn, _ => Frames());
+
+            foreach (int tick in ticks)
+            {
+                models.CurrentTick = tick;
+                models.Instances(drawn, [], seconds: clock.ClientTickAt(tick) * models.IntervalPerTick);
+            }
+
+            return models.Corpses.SeedSeconds[9];
+        }
+
+        ClientClock clock = PausedClock.From(100, 120);
+        EntityModelSet seeking = new() { Geometry = _ => Frames() };
+        double playedThrough = Played(new EntityModelSet { Geometry = _ => Frames() }, clock, 90, 99, 119, 139);
+        double sought = Played(seeking, clock, 139);
+
+        playedThrough.ShouldBe(90 * (double)seeking.IntervalPerTick);
+        BitConverter.DoubleToInt64Bits(sought).ShouldBe(BitConverter.DoubleToInt64Bits(playedThrough), "the same moment, bit for bit");
+        seeking.Corpses.Born[9].ShouldBe(90, "the control: the seek did seed it from its death, not where it was met");
+    }
+
+    /// <remarks>
     /// **The shadow reads the simulation, not the death pose** (B702, finding 107): a stepped corpse's shadow origin is its root
     /// body where `Advance` carried it, which a second of falling in an empty world has taken well below the death spot at the
     /// origin, with its model's ragdoll radius. The same model on a player is no ragdoll and gets none.

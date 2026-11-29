@@ -106,6 +106,30 @@ public sealed class PoseKeyframesTests
     }
 
     /// <remarks>
+    /// **A trim keeps the no-interpolation flag in force at the cut and drops the older ones** (B880 review 6): eight
+    /// updates at 10..17 alternate the flag, false first, so each is a change held; a cut at 15 keeps 15 (true, in force
+    /// there), 16 and 17 — three of eight.
+    /// </remarks>
+    [Test]
+    public void TrimBefore_AfterSeveralToggles_KeepsTheFlagInForceAndDropsTheOlder()
+    {
+        ScenePropTrack track = new(1, "models/a.mdl");
+
+        for (int tick = 10; tick <= 17; tick++)
+        {
+            track.Add(tick, Pose(tick, 4) with { NoInterpolationFrame = tick % 2 == 1 });
+        }
+
+        track.NoInterpolationFlagsHeld.ShouldBe(8, "the control: every update changed the flag");
+
+        track.TrimBefore(15);
+
+        track.NoInterpolationFlagsHeld.ShouldBe(3, "15, 16 and 17 are kept; 10 to 14 are dropped");
+        track.Held(15d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeTrue("15's update, in force at the cut");
+        track.Held(16d).ShouldNotBeNull().NoInterpolationFrame.ShouldBeFalse("16's update");
+    }
+
+    /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a track grown to 1,000 keyframes and trimmed near its end copies
     /// one stored array exactly as long as the keyframes it kept, not the 1,024 it grew to.
     /// </remarks>
@@ -128,7 +152,9 @@ public sealed class PoseKeyframesTests
         created.Single(entry => entry.Key.Name == "Stored[]").Value.ShouldBe((1L, 3L));
         // The ints, by arithmetic: three applied-at lists of 3 (one per kept keyframe) = 9, and three histories of five
         // int lists, each keeping 2 + HistoryTail (8) = 10 entries = 150; 159 in 18 arrays, plus one empty array (an
-        // int list holding nothing, not traced to its field). Untrimmed, each would be its 1,024-slot capacity.
-        created[typeof(int[])].ShouldBe((19L, 159L));
+        // int list holding nothing, not traced to its field). Untrimmed, each would be its 1,024-slot capacity. Plus the
+        // no-interpolation flag's tick list (B880 review 5): one change ever, so a list's first capacity of 4 — 20 and 163. Plus the packet curtimes (B880 review 12b item 5): one
+        // difference ever, its tick list and its value list at capacity 4 — 22 and 171.
+        created[typeof(int[])].ShouldBe((22L, 171L));
     }
 }

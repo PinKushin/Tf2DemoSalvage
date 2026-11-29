@@ -35,7 +35,11 @@ public readonly record struct Bracketing(int Older, int Newer, int Oldest, bool 
 /// animation time changed (`c_baseentity.cpp:2583`), and `Reset()` seeds whatever was just unpacked
 /// (`interpolatedvar.h:745`).
 /// </param>
-public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<float> Values);
+/// <param name="Stamp">
+/// Its <c>curtime</c> on the stamp axis, where that differs from the arrival (<see cref="ClientClock"/>, B880 review 10);
+/// null for the arrival itself.
+/// </param>
+public readonly record struct HistoryAnchor(int Time, int Seed, ReadOnlyMemory<float> Values, int? Stamp = null);
 
 /// <summary>
 /// One registered variable's interpolation history, appended and searched as the engine's is (B382).
@@ -186,7 +190,8 @@ public sealed class InterpolatedHistory
     /// asking for 0 when the width is already 1 reports a change and wipes the history. Kept, because a
     /// model with no pose parameters really does re-seed here.
     /// </remarks>
-    public void SetMaxCount(int newmax, int at, ReadOnlySpan<float> values)
+    /// <param name="stamp">The reset's <c>curtime</c> on the stamp axis, or null for <paramref name="at"/> (B880 review 10).</param>
+    public void SetMaxCount(int newmax, int at, ReadOnlySpan<float> values, int? stamp = null)
     {
         bool changed = newmax != _width;
 
@@ -199,7 +204,7 @@ public sealed class InterpolatedHistory
 
         _looping = new bool[_width];
 
-        Reset(at, values);
+        Reset(at, values, stamp);
     }
 
     /// <summary>Starts the variable's life over, holding at the value it has now.</summary>
@@ -230,7 +235,11 @@ public sealed class InterpolatedHistory
     /// <see cref="Bracket"/> will not walk back across, so a lookup answers exactly what the client's
     /// freshly-reset history would have held, and a scrub to before the reset still finds the old entries.
     /// </remarks>
-    public void Reset(int at, ReadOnlySpan<float> values)
+    /// <param name="stamp">
+    /// <c>curtime</c> on the stamp axis where it differs from the arrival — the engine's server clock (<see cref="ClientClock"/>,
+    /// B880 review 10); null for <paramref name="at"/>.
+    /// </param>
+    public void Reset(int at, ReadOnlySpan<float> values, int? stamp = null)
     {
         _generation++;
 
@@ -241,7 +250,7 @@ public sealed class InterpolatedHistory
         // Routing these through the flushing path left ONE entry and destroyed the mechanism.
         for (int entry = 0; entry < ResetEntries; entry++)
         {
-            Add(at, at, values, flushNewer: false);
+            Add(stamp ?? at, at, values, flushNewer: false);
         }
     }
 
@@ -324,7 +333,7 @@ public sealed class InterpolatedHistory
     /// <param name="anchor">The anchor <see cref="BracketAnchored"/> was asked with.</param>
     /// <returns>The changetime the engine's entry carries.</returns>
     public int ChangeTimeAt(int index, HistoryAnchor? anchor) =>
-        index == AnchorSlot && anchor is { } reset ? reset.Time : _changeTimes[index];
+        index == AnchorSlot && anchor is { } reset ? reset.Stamp ?? reset.Time : _changeTimes[index];
 
     /// <summary>The tick an entry arrived, and the tick a later append flushed it.</summary>
     /// <param name="index">Which entry, oldest first.</param>
@@ -335,6 +344,15 @@ public sealed class InterpolatedHistory
     /// numbers <see cref="Bracket"/> reads.
     /// </remarks>
     public (int Received, int FlushedAt) ArrivalAt(int index) => (_received[index], _flushedAt[index]);
+
+    /// <summary>The first entry of the generation an entry belongs to: the floor <see cref="BracketVariable"/> walks to.</summary>
+    /// <param name="index">The entry.</param>
+    /// <returns>The index the last <see cref="Reset"/> before it began at, or 0.</returns>
+    /// <remarks>
+    /// For the per-place probe (B880 review 12d, item 1): an entry below this is one `ClearHistory` deleted, and the probe
+    /// reported such an entry as unbracketed with no reason. The value <see cref="BracketVariable"/> reads (B243).
+    /// </remarks>
+    internal int GenerationStartAt(int index) => _generationStarts[index];
 
     /// <summary>One entry's components, in the order they were appended.</summary>
     /// <param name="index">Which entry, oldest first.</param>
@@ -632,8 +650,9 @@ public sealed class InterpolatedHistory
     /// <param name="time">The arrival the reset ran at — `Reset()`'s `curtime`.</param>
     /// <param name="values">The networked value the reset seeded, the history's width.</param>
     /// <returns>The anchor, or null when nothing had arrived by then.</returns>
-    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values) =>
-        LastReceivedAtOrBefore(time) is var seed && seed >= 0 ? new HistoryAnchor(time, seed, values) : null;
+    /// <param name="stamp">The reset's <c>curtime</c> on the stamp axis, or null for <paramref name="time"/>.</param>
+    public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values, int? stamp = null) =>
+        LastReceivedAtOrBefore(time) is var seed && seed >= 0 ? new HistoryAnchor(time, seed, values, stamp) : null;
 
     /// <summary>
     /// <see cref="BracketVariable"/> over the history the engine holds after a `Reset()` this history did not store (B878) —

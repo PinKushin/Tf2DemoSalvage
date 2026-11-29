@@ -450,13 +450,12 @@ public static class PlayerProps
                     // `GetGroundEntity()`, which the duck-jump offset is gated on (B768).
                     GroundEntity = player.GroundEntity,
 
-                    // **The one that made this comment's warning real** (B346). Carried on the
-                    // prop track first, where it stamped zero across 570 tracks — because all 332
-                    // sends that change it belong to `CTFPlayer`, and a player is not a prop track.
-                    // Every unit test passed throughout, which is why
-                    // `PlayerPoseWiringCompletenessTests` now guards this hop as a CLASS rather
-                    // than one field at a time — it has lost four now (B259, B312 x3, B346).
-                    DiscontinuitySeconds = player.DiscontinuitySeconds,
+                    // `IsNoInterpolationFrame()`, which the transitioner reads at the setup (B880 review 3). **The
+                    // one that made this comment's warning real** (B346, as the stamp it replaced): carried on the prop
+                    // track first, where it read zero across 570 tracks — all 332 sends that change it belong to
+                    // `CTFPlayer`, and a player is not a prop track. `PlayerPoseWiringCompletenessTests` guards this hop
+                    // as a CLASS rather than one field at a time — it has lost four now (B259, B312 x3, B346).
+                    NoInterpolationFrame = player.NoInterpolationFrame,
 
                     // **With the item, whose `anim_slot` outranks the script** (B105) — the demoman's launchers are
                     // each the other's table without it.

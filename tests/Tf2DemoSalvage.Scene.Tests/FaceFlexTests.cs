@@ -24,6 +24,29 @@ public sealed class FaceFlexTests
         [new StudioFlexRule(0, [new StudioFlexOp(2, 0, 0f)])],
         [new StudioMeshFlex(0, 0, 0f, 1f, 10f, 11f, [new StudioVertAnim(1, 255, 0, (2f, 0f, 0f), (0f, 0f, 1f))])]);
 
+    /// <remarks>
+    /// **A scene's start and stop are on the client's clock**, which the faces are read at (B880 review 14, item 1):
+    /// `C_SceneEntity` runs `m_flCurrentTime += gpGlobals->frametime` (c_sceneentity.cpp:992), 0 through a server pause.
+    /// Started at 200 and stopped at 300 with a pause from 100 to 150, the run is 150 to 250 on the client's clock; the
+    /// control with no pause stays 200 to 300.
+    /// </remarks>
+    [TestCase(true, 150d, 250d)]
+    [TestCase(false, 200d, 300d)]
+    public void FaceSources_AScenePastAServerPause_IsStampedOnTheClientsClock(bool paused, double started, double stopped)
+    {
+        SceneTaunt plan = new([], LoopsFrom: -1f, LoopsAt: -1f);
+        FaceSources sources = new(
+            [new SceneChoreography(200, 9, "scene.vcd", [3]) { StoppedTick = 300 }],
+            _ => plan,
+            [],
+            1d,
+            new Dictionary<string, Sentence>(),
+            _ => null,
+            clock: paused ? PausedClock.From(100, 150) : null);
+
+        sources.Scenes(3, started).ShouldHaveSingleItem().ShouldBe(new FaceScene(plan, started, stopped));
+    }
+
     [Test]
     public void ActorFace_New_RestsEachControllerAtZeroInItsOwnRange()
     {

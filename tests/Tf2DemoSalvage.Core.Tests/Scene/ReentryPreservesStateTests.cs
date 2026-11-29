@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
@@ -167,6 +168,244 @@ public sealed class ReentryPreservesStateTests
         state.RenderMode().ShouldBe(3);
     }
 
+    /// <summary>
+    /// **A re-entry keeps every property its held baseline and its wire both omit** (B880 review 7, B895), one case per
+    /// field kind B880 reads or B245 measured. Read in the installed engine.dll (x64, PE stamp `0x6AC41507`):
+    /// `CL_CopyNewEntity` (`FUN_180088f40`) keeps a same-serial object and decodes the chosen baseline and the wire into
+    /// it with `RecvTable_Decode` (`FUN_18018b740`), which writes only the indices its buffer names — no zeroing pass.
+    /// The control is the same `Enter` with a new serial: a new object, zeroed, so the field is unknown. Review 7 forgot
+    /// on a baseline this reader "did not hold" (B896) as well; through the timeline's route every `Enter` has one (B880
+    /// review 8), and the engine forgets on none.
+    ///
+    /// **And `IsNoInterpolationFrame()` follows what is kept** (B880 review 8, the cavecrew reviewer): the old parity is
+    /// copied before the update (`c_baseentity.cpp:2198`), so a kept 2 against a kept 2 is no frame, and a new object's
+    /// first sighting is none either (B346). An `Old` taken from the held value before a forget, against a forgotten
+    /// current, would read a snap.
+    /// </summary>
+    /// <param name="table">The declaring send table.</param>
+    /// <param name="name">The networked field.</param>
+    [TestCase("DT_BaseAnimating", "m_nNewSequenceParity")]
+    [TestCase("DT_BaseAnimating", "m_nSequence")]
+    [TestCase("DT_BaseCombatWeapon", "m_iState")]
+    [TestCase("DT_BaseEntity", "m_ubInterpolationFrame")]
+    public void Apply_AReEntryOmittingAField_KeepsItOnTheSameObject(string table, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        foreach (int serial in new[] { 91, 92 })
+        {
+            EntityStateTable states = new(Baselines());
+
+            states.Apply(Enter(serial: 91, Property(table, name, 2)));
+            states.Apply(Leave(serial: 0));
+            states.Apply(Enter(serial, Property("moveparent", NoParent)));
+            states.TryGet(1, out EntityState? state).ShouldBeTrue();
+
+            bool same = serial == 91;
+            state.Integer($"{table}.{name}").ShouldBe(same ? 2 : null, $"serial {serial}");
+            state.IsNoInterpolationFrame().ShouldBeFalse($"serial {serial}: nothing toggled");
+        }
+    }
+
+    /// <summary>
+    /// **An entity a full packet omits is destroyed, so its next same-serial `Enter` is a NEW object** (B880 review 9,
+    /// B877 half 1): the engine destroys every client entity on an uncompressed update and recreates what it lists
+    /// (`iclientnetworkable.h:99-101`), and a full packet carries no removal list. Entity 1 states a field, entity 2 is
+    /// listed, then a full packet lists entity 2 alone and entity 1 re-enters by delta with its old serial: the field is
+    /// unknown, its old parity null. The control is the same sequence with entity 1 restated in the full packet — the
+    /// recreated object then holds what the restatement stated, and the delta re-entry keeps it.
+    /// </summary>
+    [Test]
+    public void WithFullPacketReleases_AnEntityTheFullPacketOmits_ReEntersAsANewObject()
+    {
+        foreach (bool listed in new[] { false, true })
+        {
+            EntityStateTable states = new(Baselines());
+            DecodedEntity other = new(2, ClassId, 7, EntityUpdateType.Enter, []);
+
+            foreach (DecodedEntity entity in states.WithFullPacketReleases(
+                [Enter(serial: 91, Property("DT_BaseEntity", "m_ubInterpolationFrame", 2), Property("m_iTeamNum", 3)), other],
+                isDelta: false))
+            {
+                states.Apply(entity, inFullPacket: true);
+            }
+
+            DecodedEntity restated = Enter(serial: 91, Property("DT_BaseEntity", "m_ubInterpolationFrame", 2), Property("m_iTeamNum", 3));
+            IReadOnlyList<DecodedEntity> full = states.WithFullPacketReleases(listed ? [restated, other] : [other], isDelta: false);
+
+            full.Count.ShouldBe(2, listed ? "the control: both listed, nothing released" : "entity 1 released, entity 2 restated");
+            full[0].UpdateType.ShouldBe(listed ? EntityUpdateType.Enter : EntityUpdateType.Delete);
+
+            foreach (DecodedEntity entity in full)
+            {
+                states.Apply(entity, inFullPacket: true);
+            }
+
+            states.TryGet(1, out _).ShouldBe(listed, listed ? "restated, so held" : "released, so gone");
+            states.Apply(Enter(serial: 91), inFullPacket: false);
+            states.TryGet(1, out EntityState? state).ShouldBeTrue();
+
+            state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(listed ? 3 : null, listed ? "the control: kept" : "a new object holds none");
+            state.JustCreated.ShouldBe(!listed);
+            state.OldNoInterpolationParity.ShouldBe(listed ? 2 : null);
+        }
+    }
+
+    /// <summary>A delta packet is applied as listed: nothing released (B880 review 9).</summary>
+    [Test]
+    public void WithFullPacketReleases_ADeltaPacket_IsTheListItself()
+    {
+        EntityStateTable states = new(Baselines());
+        states.Apply(Enter(serial: 91));
+        IReadOnlyList<DecodedEntity> listed = [new DecodedEntity(2, ClassId, 7, EntityUpdateType.Enter, [])];
+
+        states.WithFullPacketReleases(listed, isDelta: true).ShouldBeSameAs(listed);
+    }
+
+    /// <summary>
+    /// **An `Enter` with no buffer is refused, as the engine refuses it** (B880 review 9, Sonnet): `CL_CopyNewEntity`
+    /// (engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`) ends in a fatal `Error` when `GetClassBaseline` fails. The
+    /// viewer refuses the entity and counts it; the control is the same `Enter` once its class baseline exists.
+    /// </summary>
+    [Test]
+    public void Apply_AnEnterWithNoBuffer_IsRefused()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3))).ShouldBeFalse("refused, and the caller told");
+
+        states.TryGet(1, out _).ShouldBeFalse("refused: nothing created from the wire alone");
+
+        source.Holds = true;
+        states.Apply(Enter(serial: 91, Property("m_iTeamNum", 3))).ShouldBeTrue();
+
+        states.TryGet(1, out EntityState? state).ShouldBeTrue("the control: with a buffer it enters");
+        state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(3);
+    }
+
+    /// <summary>
+    /// **A refusal holds until an `Enter` lands** (B880 review 10, Fable, Sonnet): the engine's
+    /// `CL_CopyExistingEntity: missing client entity %d.` creates nothing from a delta, so a delta or a leave for a refused
+    /// index is refused too, and the caller is told (false) so its observers skip it. The control is the `Enter` that
+    /// lands once the buffer exists.
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaAfterARefusedEnter_IsRefusedUntilAnEnterLands()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91)).ShouldBeFalse();
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta for a refused index");
+        states.Apply(Leave(serial: 0)).ShouldBeFalse("a leave likewise");
+        states.TryGet(1, out _).ShouldBeFalse("nothing built from the wire alone");
+
+        source.Holds = true;
+        states.Apply(Enter(serial: 91)).ShouldBeTrue("the control: an Enter with a buffer lands");
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeTrue();
+        states.TryGet(1, out EntityState? state).ShouldBeTrue();
+        state.Integer("DT_BaseEntity.m_iTeamNum").ShouldBe(3);
+    }
+
+    /// <summary>
+    /// **The route every walker shares drops the refused `Enter` and keeps its release** (B880 review 12b, item 7; the
+    /// control review 12 asked for): `ApplySnapshot`, which `EntityWalk.ApplySnapshot` calls. Entity 1 held at serial 91; a
+    /// delta lists serial 92 with no buffer: what is applied is the delete of 91 alone, and the slot is empty. With a
+    /// buffer, the `Enter` of 92 alone.
+    /// </summary>
+    [Test]
+    public void ApplySnapshot_ARefusedEnterOverAHeldEntity_AppliesTheReleaseAlone()
+    {
+        foreach (bool holds in new[] { false, true })
+        {
+            LackingBaselines source = new() { Holds = true };
+            EntityStateTable states = new(source);
+            states.Apply(Enter(serial: 91)).ShouldBeTrue();
+            source.Holds = holds;
+
+            states.ApplySnapshot([Enter(serial: 92)], isDelta: true)
+                .Select(entity => (entity.UpdateType, entity.SerialNumber))
+                .ShouldBe(holds ? [(EntityUpdateType.Enter, 92)] : [(EntityUpdateType.Delete, 91)], $"buffer {holds}");
+            states.TryGet(1, out _).ShouldBe(holds);
+        }
+    }
+
+    /// <summary>
+    /// **A refused new serial over a held entity releases the old occupant** (B880 review 10): the slot's object is gone
+    /// in the engine's last frame either way, so the table drops it and the snapshot's list carries a delete for it just
+    /// before the refused `Enter`, which the timeline's observers end as any delete. Control: the same `Enter` with a
+    /// buffer, which replaces it without a release.
+    /// </summary>
+    [Test]
+    public void Apply_ARefusedNewSerialOverAHeldEntity_ReleasesTheOldOccupant()
+    {
+        LackingBaselines source = new() { Holds = true };
+        EntityStateTable states = new(source);
+        states.Apply(Enter(serial: 91)).ShouldBeTrue();
+
+        IReadOnlyList<DecodedEntity> listed = [Enter(serial: 92)];
+        states.WithFullPacketReleases(listed, isDelta: true).ShouldBeSameAs(listed, "the control: a buffer, no release");
+
+        source.Holds = false;
+        IReadOnlyList<DecodedEntity> applied = states.WithFullPacketReleases(listed, isDelta: true);
+
+        applied.Select(entity => (entity.UpdateType, entity.SerialNumber))
+            .ShouldBe([(EntityUpdateType.Delete, 91), (EntityUpdateType.Enter, 92)]);
+        states.Apply(applied[0]).ShouldBeTrue();
+        states.Apply(applied[1]).ShouldBeFalse();
+        states.TryGet(1, out _).ShouldBeFalse("neither the old occupant nor the refused one");
+
+        // Without the list's release, `Apply` drops the held entity itself.
+        source.Holds = true;
+        states.Apply(Enter(serial: 93)).ShouldBeTrue();
+        source.Holds = false;
+        states.Apply(Enter(serial: 94)).ShouldBeFalse();
+        states.TryGet(1, out _).ShouldBeFalse("the held 93 is dropped by the refusal");
+    }
+
+    /// <summary>
+    /// **A delete does not end a refusal, nor does a full packet that omits the index** (B880 review 11, GLM): the engine has
+    /// no client entity at the index after either, so the next delta is `CL_CopyExistingEntity: missing client entity`.
+    /// Round 10 ended the refusal at a delete and built the delta's entity from the wire alone.
+    /// </summary>
+    [Test]
+    public void Apply_ADeltaAfterARefusedIndexIsDeletedOrOmitted_IsStillRefused()
+    {
+        LackingBaselines source = new();
+        EntityStateTable states = new(source);
+
+        states.Apply(Enter(serial: 91)).ShouldBeFalse();
+        states.Apply(new DecodedEntity(1, ClassId, 0, EntityUpdateType.Delete, [])).ShouldBeFalse();
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta after the delete");
+
+        states.WithFullPacketReleases([], isDelta: false).ShouldBeEmpty("nothing held to release");
+        states.Apply(Delta(serial: 0, Property("m_iTeamNum", 3))).ShouldBeFalse("a delta after a full packet omitting it");
+        states.TryGet(1, out _).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// **A wire delete and a refused `Enter` for one index release it once** (B880 review 11, GLM): the delete ends the held
+    /// entity, so the refused `Enter` after it in the same list finds nothing held. Round 10 decided "held" before the
+    /// packet applied and listed two deletes.
+    /// </summary>
+    [Test]
+    public void WithFullPacketReleases_AWireDeleteThenARefusedEnter_ReleasesOnce()
+    {
+        LackingBaselines source = new() { Holds = true };
+        EntityStateTable states = new(source);
+        states.Apply(Enter(serial: 91)).ShouldBeTrue();
+        source.Holds = false;
+
+        DecodedEntity delete = new(1, ClassId, 91, EntityUpdateType.Delete, []);
+
+        states.WithFullPacketReleases([delete, Enter(serial: 92)], isDelta: true)
+            .Select(entity => (entity.UpdateType, entity.SerialNumber))
+            .ShouldBe([(EntityUpdateType.Delete, 91), (EntityUpdateType.Enter, 92)]);
+        states.WithFullPacketReleases([Enter(serial: 92)], isDelta: true).Count
+            .ShouldBe(2, "the control: with no wire delete, the refusal releases the held entity");
+    }
+
     private static DecodedEntity Enter(int serial, params DecodedProperty[] properties) =>
         new(1, ClassId, serial, EntityUpdateType.Enter, properties);
 
@@ -180,11 +419,13 @@ public sealed class ReentryPreservesStateTests
     private static FixedBaselines Baselines(params DecodedProperty[] properties) =>
         new FixedBaselines(properties);
 
-    private static DecodedProperty Property(string name, int value) =>
+    private static DecodedProperty Property(string name, int value) => Property("DT_BaseEntity", name, value);
+
+    private static DecodedProperty Property(string table, string name, int value) =>
         new(name.GetHashCode(System.StringComparison.Ordinal) & 0xFF,
             new FlatProperty(
                 new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0),
-                "DT_BaseEntity",
+                table,
                 null),
             PropertyValue.FromInt(value));
 
@@ -231,6 +472,26 @@ public sealed class ReentryPreservesStateTests
             return entity.UpdateType == EntityUpdateType.Enter
                 ? [.. checkpoint.Values]
                 : entity.Properties;
+        }
+    }
+
+    /// <summary>A source whose recording carries the baseline table but no entry for the class until told.</summary>
+    private sealed class LackingBaselines : IEntityBaselines
+    {
+        public bool Holds { get; set; }
+
+        public IReadOnlyList<DecodedProperty> EffectiveProperties(DecodedEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+
+            return entity.Properties;
+        }
+
+        public bool LacksBuffer(DecodedEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+
+            return entity.UpdateType == EntityUpdateType.Enter && !Holds;
         }
     }
 

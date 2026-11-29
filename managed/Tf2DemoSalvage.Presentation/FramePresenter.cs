@@ -60,7 +60,14 @@ public readonly record struct ViewFrame(
     bool BlobbyShadows = false,
     int ShadowMaxRendered = Scene.ProjectedShadows.ShadowCasters.MaxRendered,
     bool Shadows = true,
-    IReadOnlySet<int>? Speaking = null);
+    IReadOnlySet<int>? Speaking = null)
+{
+    /// <summary>
+    /// `gpGlobals->curtime` in ticks (<see cref="DemoTimeline.CurTickAt"/>) at the moment shown: held by a server pause
+    /// (B880 review 14, item 1) and moved by a slam (item 5).
+    /// </summary>
+    public double CurTick => Timeline?.CurTickAt(ShownTick) ?? ShownTick;
+}
 
 /// <summary>
 /// Everything a frame of a demo makes around its models — light styles, decals, the client's own sounds, impacts,
@@ -78,6 +85,18 @@ public readonly record struct ViewFrame(
 /// </remarks>
 public sealed partial class FramePresenter
 {
+    /// <summary>The seconds the glow gate fades over this frame: `gpGlobals->frametime`, 0 in either pause (B880 review 13d).</summary>
+    /// <param name="frame">The frame being drawn.</param>
+    /// <param name="capture">The time a pending capture gives each frame (B880 review 14, item 3; B520), or null for none.</param>
+    /// <returns>The demo time the frame covered, never the real seconds (`c_pixel_visibility.cpp:362, 390`).</returns>
+    internal static float GlowFadeSeconds(in ViewFrame frame, float? capture) => capture ?? (float)frame.DemoFrameSeconds;
+
+    /// <summary>
+    /// The frame time a pending `--shot` gives the glow gate, as it gives the exposure (B520), or null: the capture is a
+    /// paused frame, which fades nothing, and TF2 reached its tick by playing, so its glows had arrived (B880 review 14).
+    /// </summary>
+    public float? CaptureFadeSeconds { get; set; }
+
     private readonly EntityModelSet _models;
 
     private readonly MomentScene _moment;
@@ -609,12 +628,13 @@ public sealed partial class FramePresenter
             tick,
             viewing,
             _moment.Drawn,
-            _frame.FrameSeconds,
+            GlowFadeSeconds(_frame, CaptureFadeSeconds),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
             _frame.ShownTick,
             seeked,
-            _models.WorldView);
+            _models.WorldView,
+            _frame.Playing);
 
         bool trails = _frameParticles.Trails(particles);
 
