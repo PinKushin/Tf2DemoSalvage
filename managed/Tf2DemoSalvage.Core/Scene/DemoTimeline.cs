@@ -2684,6 +2684,44 @@ public sealed class DemoTimeline
     /// </summary>
     public bool ReadAFullSnapshot { get; private init; }
 
+    /// <summary>Each viewmodel entity's update ticks, ascending (B880 review 15, item 6).</summary>
+    private Dictionary<int, List<int>> ViewmodelUpdates { get; init; } = [];
+
+    /// <summary>
+    /// The paused frame a viewmodel's cycle was last set on, while a server pause has taken it off the interpolation list and
+    /// no update has latched it back; null while it is on the list (B880 review 15, item 6).
+    /// </summary>
+    /// <param name="viewmodelEntity">The viewmodel's entity slot.</param>
+    /// <param name="tick">The tick drawn.</param>
+    /// <returns>The last paused frame, or null.</returns>
+    /// <remarks>
+    /// A paused frame's `BaseInterpolatePart1` returns `INTERPOLATE_STOP` with `bNoMoreChanges` 1 (`c_baseentity.cpp:
+    /// 2841-2849`) before the `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` exemption a viewmodel carries (`:2869`,
+    /// `baseviewmodel_shared.cpp:44`), so it leaves the list (`:2927`) after that frame's `C_BaseViewModel::Interpolate` set
+    /// its cycle at the held curtime (`c_baseviewmodel.cpp:166-210`). Only `OnLatchInterpolatedVariables` on its next update
+    /// adds it back (`:2832-2834`); until then its cycle and `UpdateAnimationParity` stand.
+    /// </remarks>
+    public int? ViewmodelHeldAt(int viewmodelEntity, int tick)
+    {
+        if (Clock.LastPauseEndAtOrBefore(tick) is not { } end)
+        {
+            return null;
+        }
+
+        if (ViewmodelUpdates.TryGetValue(viewmodelEntity, out List<int>? updates))
+        {
+            int at = updates.BinarySearch(end);
+            int first = at >= 0 ? at : ~at;
+
+            if (first < updates.Count && updates[first] <= tick)
+            {
+                return null;
+            }
+        }
+
+        return end - 1;
+    }
+
     /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
     /// <param name="tick">The moment, on the demo's clock.</param>
     /// <returns>True from the frame that read <c>svc_SetPause</c> true up to the frame that read the unpause.</returns>
@@ -3835,6 +3873,9 @@ public sealed class DemoTimeline
         private ServerConVars widestBounds = new();
         private readonly TailList<(int Tick, ServerConVars ConVars)> conVarHistory;
         private readonly TailList<(int Tick, SceneViewmodel Weapon)> viewmodels;
+
+        /// <summary>Each viewmodel entity's update ticks: what latches it back onto the interpolation list (B880 review 15, item 6).</summary>
+        private readonly Dictionary<int, List<int>> viewmodelUpdates = [];
         private readonly TailList<(int Tick, ViewFog Fog)> fogSamples;
         private int fogControllersSeen;
         private int fogProperties;
@@ -4821,6 +4862,24 @@ public sealed class DemoTimeline
             RecordViewmodels(
                 entities, precache, protocol, command.Tick, lastViewmodel, viewmodels,
                 viewmodelEntities, touchedEntities, viewmodelWeapon);
+
+            // Every update a viewmodel entity took latches it (`OnLatchInterpolatedVariables`, `c_baseentity.cpp:2832-2834`),
+            // whether or not what it draws changed (B880 review 15, item 6).
+            foreach (int viewmodel in viewmodelEntities)
+            {
+                if (touchedEntities.Contains(viewmodel))
+                {
+                    if (!viewmodelUpdates.TryGetValue(viewmodel, out List<int>? updates))
+                    {
+                        viewmodelUpdates[viewmodel] = updates = [];
+                    }
+
+                    if (updates.Count == 0 || updates[^1] != command.Tick)
+                    {
+                        updates.Add(command.Tick);
+                    }
+                }
+            }
 
             viewmodelTicks += Stopwatch.GetTimestamp() - sampleFrom;
 
@@ -6179,6 +6238,7 @@ public sealed class DemoTimeline
             Interpolation = interpolation,
             Clock = entities.Clock,
             ReadAFullSnapshot = entities.SignonFull,
+            ViewmodelUpdates = viewmodelUpdates,
             FogControllersSeen = fogControllersSeen,
             FogControllerProperties = fogProperties,
             IntervalPerTick = interval,
