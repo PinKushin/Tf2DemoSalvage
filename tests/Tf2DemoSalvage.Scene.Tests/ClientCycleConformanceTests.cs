@@ -111,6 +111,35 @@ public sealed class ClientCycleConformanceTests
         AssertFrame(models, prop, loops: true, frame, fraction);
     }
 
+    /// <remarks>
+    /// **A slam's fall is no seek** (B880 review 15, item 10): a player's cycle is integrated, `FrameAdvance` adding each
+    /// interval at the rate of the moment (`c_baseanimating.cpp:5493`). Drawn at curtime 0.5 s at rate 1 (cycle 0.5), then
+    /// a fall of 2 s of curtime while the run clock moved one tick, at rate 0.5: the engine adds 2 × 0.5 — cycle 1.5, a
+    /// loop's 0.5, frame 15. The control, the run clock also 2 s on (a seek): the cycle restarts from the closed form,
+    /// 2.5 × 0.5 = 1.25, frame 7.5.
+    /// </remarks>
+    [TestCase(0.515d, 15, 0f)]
+    [TestCase(2.5d, 7, 0.5f)]
+    public void Simulate_APlayersCycleAcrossASlamsFall_AddsTheIntervalAtTheCurrentRate(double runAfter, int frame, float fraction)
+    {
+        EntityModelSet models = new() { CycleSecondsFrom = static _ => 0.5d, RunSeconds = 0.5d };
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f },
+            ClientSideAnimated = true,
+        };
+        List<ModelInstance> into = [];
+
+        models.Add([prop], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
+        models.Instances([prop], into, seconds: 0.5d, frustum: default);
+
+        SceneProp slower = prop with { Pose = prop.Pose with { PlaybackRate = 0.5f } };
+        (models.CycleSecondsFrom, models.RunSeconds) = (static _ => 2.5d, runAfter);
+        models.Instances([slower], into, seconds: 2.5d, frustum: default);
+
+        AssertFrame(models, slower, loops: true, frame, fraction);
+    }
+
     private static void Posed(
         SceneProp prop, bool loops, double seconds, out EntityModelSet models, Func<int, double>? cycleSeconds = null)
     {

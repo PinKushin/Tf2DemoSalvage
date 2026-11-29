@@ -204,6 +204,7 @@ public sealed class ClientClockTests
     [TestCase(119d, 119d, 119d)]
     [TestCase(120d, 95d, 120d)]
     [TestCase(120.5d, 95.5d, 120d)]
+    [TestCase(144.9d, 119.9d, 120d)]
     [TestCase(145d, 120d, 120d)]
     [TestCase(150d, 125d, 125d)]
     [TestCase(159.5d, 134.5d, 134.5d)]
@@ -218,6 +219,22 @@ public sealed class ClientClockTests
 
         (clock.CurTickAt(tick), clock.HighestCurTickAt(tick)).ShouldBe((curtime, highest));
         clock.ClientTickAt(tick).ShouldBe(tick, "the control: the frames the client ran see no slam");
+    }
+
+    /// <summary>
+    /// **A pause and its unpause read at one tick held no frame** (B880 review 15, item 8): `ServerPausedAt` is false at
+    /// every frame, so no paused frame took an entity off the interpolation list, and the pause has no end to latch after.
+    /// The control: the same pause lifted a tick later held frame 100, and ended at 101.
+    /// </summary>
+    [TestCase(100, null)]
+    [TestCase(101, 101)]
+    public void LastPauseEndAtOrBefore_APauseLiftedOnItsOwnTick_EndsNothing(int lifted, int? end)
+    {
+        ClientClock clock = new();
+        clock.Pause(100, paused: true);
+        clock.Pause(lifted, paused: false);
+
+        clock.LastPauseEndAtOrBefore(120).ShouldBe(end);
     }
 
     private static ScenePropTrack Moving()

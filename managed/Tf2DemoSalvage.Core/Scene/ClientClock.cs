@@ -186,7 +186,12 @@ public sealed class ClientClock
 
         for (int index = 0; index < _pauseEnds.Count && _pauseEnds[index] <= frame; index++)
         {
-            end = _pauseEnds[index];
+            // **A pause and its unpause read at one tick held no frame** (B880 review 15, item 8): no paused frame ran, so
+            // nothing left the interpolation list (`ServerPausedAt` is false throughout).
+            if (_pauseEnds[index] > _pauseStarts[index])
+            {
+                end = _pauseEnds[index];
+            }
         }
 
         return end;
