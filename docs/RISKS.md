@@ -48806,7 +48806,10 @@ the item-3 presenter tests given real server pauses; the dlights tell the floor 
 pause holds the run clock, so a paused scrub inside one passed for the floor); tests for the `AnimationTimeWritten`
 gate and the trail rule's scrub half; a burst's dormancy asked at the frame drawing its step (mapped, then floored), and
 none asked of a whole tick the step does not reach — **which changed no output** (the old ask was never used; review 19,
-Sonnet).
+Sonnet). Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks with the float interval), Gemini's
+`CycleSecondsFrom` memory line (the `EntityModelSet` delegate keeps the name). Recorded, not changed: a server pause's
+first frame decays dlights by the frame before's δ, which `CL_DecayLights` would not — within review 15 item 9's
+one-frame bound. *Not verified by looking.*
 
 **Review 19** (all four seats "ready"; small items fixed inline): a played frame's last step asks the frame it draws (a
 long frame across an unpause asked 102 for 106; Sonnet, narrowed by Fable — a frame at exactly the unpause takes no step);
@@ -48826,10 +48829,8 @@ frame at a fractional moment (106.5 after 100.5) it asked 101 and 102 while the 
 20's mismatch, still open for most real frames. `DormancyChange` now also compares the step's own end (`FrameOf(to)`) and
 cuts at the last whole tick when it differs; tested on the steps taken, not the asks. The dormancy change reaching a
 frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cpp:465-475`) — not `c_particle_system.cpp:194`,
-the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. Judged not defects: Gemini's seconds rounding (0 of 200,000 ticks
-with the float interval), Gemini's `CycleSecondsFrom` memory line (the `EntityModelSet` delegate keeps the name).
-Recorded, not changed: a server pause's first frame decays dlights by the frame before's δ, which `CL_DecayLights` would
-not — within review 15 item 9's one-frame bound. *Not verified by looking.*
+the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
+verified by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 
