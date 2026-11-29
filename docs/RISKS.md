@@ -50256,7 +50256,15 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   binding in `Builder.Trim` the window drew 0.56 where the whole drew 0.6 (hidden case only); restored. Two traps on the
   way: the default `trackLookbackTicks` (`int.MaxValue`) never trims a track, and an unhide whose simulation time moves
   latches and lists the entity (`c_baseentity.cpp:2832-2835`), as the engine's does.
-- **Open, in order**: the overlay specimen above, items 7, 8, 10, 12,
+- **Item 3, the client-side overlay latch: a synthetic demo replaces the specimen** (session 5m; owner, 2026-11-29: *"can
+  you make a synthetic demo for the specimen? or no?"*, then *"ok"* to doing so under D38). The specimen only showed a
+  real recording holds such an entity, a claim about TF2 rather than our behaviour. `SyntheticAnimatingProp.OverlayDemo`
+  sends one `DT_OverlayVars` element and `m_bClientSideAnimation` 1; `LayerLatchConformanceTests
+  .LatchAnimationVariables_AnOverlayDecodedFromADemo_DrawsWhatTheStatedPropDraws` asserts `PropsAt` hands each tick the
+  wire's live weight with the flag set, and the scene latches it to exactly what the hand-stated prop draws (the echo
+  proved by arithmetic beside it), some frame drawing a weight the wire never sent. **Sabotage**: `PropsAt` dropping the
+  flag reddens this test alone (Scene 7/8); restored. The controller half is unchanged: its latch is the pose block's.
+- **Open, in order**: items 7, 8, 10, 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`

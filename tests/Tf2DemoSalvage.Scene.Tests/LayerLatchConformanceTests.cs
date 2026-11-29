@@ -147,6 +147,57 @@ public sealed class LayerLatchConformanceTests
         Run(clientSide: true, addedFrom: 0, addedUntil: 26).ShouldBe([0.4f, 0.8f, 0.45f, 0.75f], tolerance: 1e-5f);
     }
 
+    /// <summary>
+    /// **The decoded half, through a demo** (B876 item 3; replaces the real specimen no searched demo held): a
+    /// client-side-animated prop whose one overlay's weight drops from 0.8 to 0.4 at tick 25. `PropsAt` hands each tick
+    /// the wire's live weight (no interpolation; the latch is the scene's), and the scene latches it frame by frame to the
+    /// same values as a prop stated by hand with that weight — the echo `LatchAnimationVariables_AClientSidePropsOverlay_DrawsTheEcho`
+    /// proves by arithmetic. At least one frame draws a weight the wire never sent.
+    /// </summary>
+    [Test]
+    public void LatchAnimationVariables_AnOverlayDecodedFromADemo_DrawsWhatTheStatedPropDraws()
+    {
+        const string model = "models/buildables/teleporter.mdl";
+        int[] ticks = [.. System.Linq.Enumerable.Range(15, 14)];
+        float wire(int tick) => tick >= 25 ? 0.4f : 0.8f;
+        DemoTimeline timeline = DemoTimeline.Build(Core.Tests.SyntheticAnimatingProp.OverlayDemo(
+            ["", model],
+            clientSideAnimated: true,
+            [.. System.Linq.Enumerable.Select(ticks, tick => (float?)wire(tick))],
+            [.. System.Linq.Enumerable.Select(ticks, tick => (tick, 1, new[] { 0f, 0f }, (float?)null, (int?)null))]));
+        EntityModelSet decodedModels = new() { IntervalPerTick = 0.015f };
+        EntityModelSet statedModels = new() { IntervalPerTick = 0.015f };
+        List<SceneProp> decoded = [];
+        List<SceneProp> stated = [];
+        bool echoed = false;
+
+        foreach (int tick in ticks)
+        {
+            decoded.Clear();
+            timeline.PropsAt(tick, decoded);
+            SceneProp prop = decoded.ShouldHaveSingleItem();
+            prop.ClientSideAnimated.ShouldBeTrue();
+            prop.Pose.Layers.ShouldHaveSingleItem().Weight.ShouldBe(wire(tick), $"tick {tick}");
+
+            SceneAnimationLayer layer = new(Order: 0, Sequence: 1, Cycle: 0.3f, Weight: wire(tick));
+            stated.Clear();
+            stated.Add(new SceneProp(
+                prop.EntityIndex, model, SceneModelKind.Studio, prop.Pose with { LayerElements = [layer], Layers = [layer] }, null)
+            {
+                ClientSideAnimated = true,
+            });
+
+            decodedModels.LatchAnimationVariables(decoded, tick * 0.015d);
+            statedModels.LatchAnimationVariables(stated, tick * 0.015d);
+
+            float drawn = decoded[0].Pose.Layers[0].Weight;
+            drawn.ShouldBe(stated[0].Pose.Layers[0].Weight, $"tick {tick}");
+            echoed |= drawn.CompareTo(wire(tick)) != 0;
+        }
+
+        echoed.ShouldBeTrue();
+    }
+
     private static List<float> Run(bool clientSide, int addedFrom = int.MaxValue, int addedUntil = int.MaxValue, List<float>? added = null)
     {
         EntityModelSet models = new() { IntervalPerTick = 0.025f };

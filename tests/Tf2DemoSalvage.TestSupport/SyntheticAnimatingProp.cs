@@ -204,6 +204,33 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide: null, rates: null, frames, effects: effects, animationTicks: animationTicks);
 
+    /// <summary>
+    /// The prop with one overlay element whose weight each update states (B876 item 3): the decoded half of the overlay
+    /// latch, through the timeline, with `m_bClientSideAnimation` stated on every update.
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>
+    /// <param name="weights">One per frame: the overlay's weight, or null to send no overlay field.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] OverlayDemo(
+        IReadOnlyList<string> models,
+        bool clientSideAnimated,
+        IReadOnlyList<float?> weights,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(
+            models,
+            animationLag: 0,
+            kinds: null,
+            fullPackets: null,
+            [.. frames.Select(_ => (bool?)clientSideAnimated)],
+            rates: null,
+            frames,
+            timeOnlyServerSide: true,
+            overlayWeights: weights);
+
+    private const string OverlayTable = "DT_Animationlayer";
+
     private static byte[] Build(
         IReadOnlyList<string> models,
         int? animationLag,
@@ -216,7 +243,8 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<bool?>? frameResets = null,
         TfWeaponSpec? weapon = null,
         IReadOnlyList<int?>? effects = null,
-        IReadOnlyList<int?>? animationTicks = null)
+        IReadOnlyList<int?>? animationTicks = null,
+        IReadOnlyList<float?>? overlayWeights = null)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -331,6 +359,16 @@ internal static class SyntheticAnimatingProp
             if (weapon is null && clientSide?[index] is { } flag)
             {
                 properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(flag ? 1 : 0)));
+            }
+
+            if (overlayWeights?[index] is { } overlayWeight)
+            {
+                // One element: sequence 1, cycle 0.3, order 0, as `LayerLatchConformanceTests`' stated prop.
+                properties.Add(Property(flat, "lengthprop15", PropertyValue.FromInt(1)));
+                properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(1), OverlayTable));
+                properties.Add(Property(flat, "m_flCycle", PropertyValue.FromFloat(0.3f), OverlayTable));
+                properties.Add(Property(flat, "m_flWeight", PropertyValue.FromFloat(overlayWeight), OverlayTable));
+                properties.Add(Property(flat, "m_nOrder", PropertyValue.FromInt(0), OverlayTable));
             }
 
             if (effects?[index] is { } flags)
@@ -813,6 +851,28 @@ internal static class SyntheticAnimatingProp
             [
                 new SendProperty(SendPropType.Float, "m_flCycle", 1, string.Empty, 0f, 1f, 32, 0),
             ]),
+            // One overlay element in the real nested shape (`DT_OverlayVars`, `c_baseanimatingoverlay.cpp`; B876 item 3).
+            new SendTable("DT_Animationlayer", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_nSequence", 1, string.Empty, 0f, 0f, 11, 0),
+                new SendProperty(SendPropType.Float, "m_flCycle", 1, string.Empty, 0f, 1f, 32, 0),
+                new SendProperty(SendPropType.Float, "m_flWeight", 1, string.Empty, 0f, 1f, 32, 0),
+                new SendProperty(SendPropType.Int, "m_nOrder", 1, string.Empty, 0f, 0f, 5, 0),
+                new SendProperty(SendPropType.Float, "m_flPrevCycle", 1, string.Empty, 0f, 1f, 32, 0),
+            ]),
+            new SendTable("_LPT_m_AnimOverlay_15", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "lengthprop15", 1, string.Empty, 0f, 0f, 4, 0),
+            ]),
+            new SendTable("_ST_m_AnimOverlay_15", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "lengthproxy", 1, "_LPT_m_AnimOverlay_15", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "000", 1, "DT_Animationlayer", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_OverlayVars", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "m_AnimOverlay", 1, "_ST_m_AnimOverlay_15", 0f, 0f, 0, 0),
+            ]),
             new SendTable("DT_DynamicProp", NeedsDecoder: true,
             [
                 new SendProperty(SendPropType.DataTable, "AnimTimeMustBeFirst", 1, "DT_AnimTimeMustBeFirst", 0f, 0f, 0, 0),
@@ -821,6 +881,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "overlay_vars", 1, "DT_OverlayVars", 0f, 0f, 0, 0),
             ]),
             // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
             new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,
