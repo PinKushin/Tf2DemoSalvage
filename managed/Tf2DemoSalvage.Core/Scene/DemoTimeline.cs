@@ -2701,24 +2701,27 @@ public sealed class DemoTimeline
     /// its cycle at the held curtime (`c_baseviewmodel.cpp:166-210`). Only `OnLatchInterpolatedVariables` on its next update
     /// adds it back (`:2832-2834`); until then its cycle and `UpdateAnimationParity` stand.
     /// </remarks>
-    public int? ViewmodelHeldAt(int viewmodelEntity, int tick)
-    {
-        // The later of the server's last unpause and the viewer's own resume (item 7), with the frame each held at.
-        (int End, int Held)? server = Clock.LastPauseEndAtOrBefore(tick) is { } serverEnd ? (serverEnd, serverEnd - 1) : null;
-        (int End, int Held)? viewer = ViewerResumedAt is { } resumed && resumed <= tick && ViewerHeldFrame is { } paused
-            ? (resumed, paused)
-            : null;
+    public int? ViewmodelHeldAt(int viewmodelEntity, int tick) =>
+        HeldAfter(ViewmodelUpdates.GetValueOrDefault(viewmodelEntity), Clock.LastPauseEndAtOrBefore(tick, ViewerResumedAt), tick);
 
-        if ((viewer is { } v && (server is not { } s || v.End > s.End) ? viewer : server) is not { } pause)
+    /// <summary>
+    /// The frame before a pause's end, while no update has latched the entity back onto the interpolation list by a tick
+    /// (B880 review 16, item 8): the latch that counts is one from the end on.
+    /// </summary>
+    /// <param name="updates">The entity's update ticks, ascending; null for none.</param>
+    /// <param name="end">The pause's end (<see cref="ClientClock.LastPauseEndAtOrBefore(int, int?)"/>), or null for none.</param>
+    /// <param name="tick">The tick drawn.</param>
+    /// <returns>The last paused frame, <c>end − 1</c>, or null.</returns>
+    internal static int? HeldAfter(List<int>? updates, int? end, int tick)
+    {
+        if (end is not { } ended)
         {
             return null;
         }
 
-        int end = pause.End;
-
-        if (ViewmodelUpdates.TryGetValue(viewmodelEntity, out List<int>? updates))
+        if (updates is not null)
         {
-            int at = updates.BinarySearch(end);
+            int at = updates.BinarySearch(ended);
             int first = at >= 0 ? at : ~at;
 
             if (first < updates.Count && updates[first] <= tick)
@@ -2727,7 +2730,7 @@ public sealed class DemoTimeline
             }
         }
 
-        return pause.Held;
+        return ended - 1;
     }
 
     /// <summary>Whether the frame drawing a moment ran with the recording's server paused (<see cref="ClientClock.ServerPausedAt"/>).</summary>
@@ -8349,12 +8352,6 @@ public sealed class DemoTimeline
     /// on a paused frame (<c>c_baseentity.cpp:2841-2849, 2927, 3226</c>).
     /// </remarks>
     public int? ViewerResumedAt { get; set; }
-
-    /// <summary>
-    /// The whole tick the viewer's last paused frame drew (`GetTime` drops the remainder under `demo_pause`): where a
-    /// viewmodel's cycle stands until its next update after <see cref="ViewerResumedAt"/> (B880 review 15, item 7).
-    /// </summary>
-    public int? ViewerHeldFrame { get; set; }
 
     /// <summary>Serialises <see cref="PropsAt"/>, whose sample is kept between calls.</summary>
     private readonly Lock _sampling = new();

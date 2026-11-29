@@ -172,7 +172,20 @@ public readonly record struct MomentInfo(
     /// </summary>
     /// <param name="joined">The demo tick it joined (<c>ScenePose.AnimationJoinTick</c>).</param>
     /// <returns>The seconds.</returns>
-    public double CycleSecondsFrom(int joined) => Clock.HighestCurTickBetween(joined, Tick) * SecondsPerTick;
+    public double CycleSecondsFrom(int joined) => CycleSeconds(Clock, joined, Tick, SecondsPerTick);
+
+    /// <summary><see cref="CycleSecondsFrom"/>'s rule, which `MomentScene` hands the models without a moment (B880 review 16, item 8).</summary>
+    /// <param name="clock">The client's clocks.</param>
+    /// <param name="joined">The demo tick the entity joined the client-side animation list.</param>
+    /// <param name="tick">The moment drawn.</param>
+    /// <param name="secondsPerTick">Seconds per tick.</param>
+    /// <returns>The seconds.</returns>
+    public static double CycleSeconds(ClientClock clock, int joined, double tick, double secondsPerTick)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        return clock.HighestCurTickBetween(joined, tick) * secondsPerTick;
+    }
 
     /// <summary>
     /// The client's clocks (run time, curtime, the highest curtime): one object, so no consumer can take a stamp on one and

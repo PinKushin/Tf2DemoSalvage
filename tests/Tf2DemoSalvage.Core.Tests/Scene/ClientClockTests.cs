@@ -217,9 +217,42 @@ public sealed class ClientClockTests
         clock.Note(120, 995);
         clock.Note(160, 1050);
 
-        (clock.CurTickAt(tick), clock.HighestCurTickAt(tick)).ShouldBe((curtime, highest));
+        (clock.CurTickAt(tick), clock.HighestCurTickBetween(int.MinValue, tick)).ShouldBe((curtime, highest));
         clock.ClientTickAt(tick).ShouldBe(tick, "the control: the frames the client ran see no slam");
     }
+
+    /// <summary>
+    /// **One end for both pauses: the later** (B880 review 16, item 9). The server paused 3 to 7 (end 7); the viewer resumed
+    /// at 10, or at 5, or not yet by the frame (12 asked at 9), or never.
+    /// </summary>
+    [TestCase(10, 12, 10)]
+    [TestCase(5, 12, 7)]
+    [TestCase(12, 9, 7)]
+    [TestCase(null, 12, 7)]
+    [TestCase(null, 6, null)]
+    [TestCase(5, 6, 5)]
+    public void LastPauseEndAtOrBefore_AServerPauseAndAViewerResume_IsTheLaterThatHasEnded(int? viewer, int frame, int? end)
+    {
+        ClientClock clock = new();
+        clock.Pause(3, paused: true);
+        clock.Pause(7, paused: false);
+
+        clock.LastPauseEndAtOrBefore(frame, viewer).ShouldBe(end);
+    }
+
+    /// <summary>
+    /// **A viewmodel holds at the last paused frame until an update from the end on latches it** (B880 review 16, item 8;
+    /// `c_baseentity.cpp:2832-2834, 2841-2849`): a pause ending at 7 held frame 6. An update at 5, inside the pause, does
+    /// not latch it back (the next paused frame undid it); one at 7 or later, by the tick drawn, does. No end: nothing held.
+    /// </summary>
+    [TestCase(new[] { 5 }, 7, 9, 6)]
+    [TestCase(new[] { 5, 8 }, 7, 9, null)]
+    [TestCase(new[] { 7 }, 7, 9, null)]
+    [TestCase(new[] { 8 }, 7, 7, 6)]
+    [TestCase(new int[0], 7, 9, 6)]
+    [TestCase(new[] { 5 }, null, 9, null)]
+    public void HeldAfter_UpdatesAroundAPauseEnd_HoldUntilOneFromTheEndOn(int[] updates, int? end, int tick, int? held) =>
+        DemoTimeline.HeldAfter([.. updates], end, tick).ShouldBe(held);
 
     /// <summary>
     /// **A time first reached after a pause maps to the frame that reached it** (B880 review 16, item 6): paused 3 to 7, a

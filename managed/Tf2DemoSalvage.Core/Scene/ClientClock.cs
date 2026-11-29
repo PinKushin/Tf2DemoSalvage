@@ -197,6 +197,21 @@ public sealed class ClientClock
         return end;
     }
 
+    /// <summary>
+    /// The later of the server's last unpause and the viewer's own resume at or before a frame: the end of the last pause
+    /// that took entities off the interpolation list (B880 review 16, item 9 — one rule for the props and the viewmodels).
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <param name="viewerResumedAt">The tick after the viewer's last paused frame (`MomentPresenter`), or null.</param>
+    /// <returns>That end; the frame before it is the last one paused. Null when neither has ended by the frame.</returns>
+    /// <remarks>`IsPaused` (<c>0x1800a47c0</c>) is true under `demo_pause` as under `m_bPaused`, so both end a pause alike.</remarks>
+    public int? LastPauseEndAtOrBefore(int frame, int? viewerResumedAt)
+    {
+        int? viewer = viewerResumedAt <= frame ? viewerResumedAt : null;
+
+        return LastPauseEndAtOrBefore(frame) is { } server && !(viewer > server) ? server : viewer;
+    }
+
     /// <summary>The last frame at or before a whole tick that ran unpaused, so interpolated (<see cref="ServerPausedAt"/>).</summary>
     /// <param name="frame">The frame.</param>
     /// <returns>It, or the frame before the pause holding it.</returns>
@@ -272,27 +287,20 @@ public sealed class ClientClock
     public double CurTickAt(double tick) => TickAt(tick) - SlamLagAt(tick);
 
     /// <summary>
-    /// The highest <see cref="CurTickAt"/> any frame up to a moment drew: the `m_flAnimTime` a client-animated entity's
-    /// `FrameAdvance` has restamped to (B880 review 14, item 5).
+    /// The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew: the `m_flAnimTime` a
+    /// client-animated entity's `FrameAdvance` has restamped to since it joined (B880 review 14, item 5; review 15, item 4).
     /// </summary>
+    /// <param name="from">The first frame, a whole demo tick; <see cref="int.MinValue"/> for the recording's start.</param>
     /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>Curtime now, or the peak an earlier back-step left above it.</returns>
+    /// <returns>Curtime now, or the peak a back-step since <paramref name="from"/> left above it.</returns>
     /// <remarks>
     /// `C_BaseAnimating::FrameAdvance` (<c>c_baseanimating.cpp:5480-5485</c>) returns on <c>curtime − m_flAnimTime &lt;=
     /// 0.001</c> WITHOUT restamping, and otherwise adds the whole interval and stamps <c>m_flAnimTime = curtime</c>
     /// (<c>:5525</c>). So across a back-step the cycle stands until curtime passes the old stamp, and across a fall it adds the
     /// fall: the cycle's clock is the running maximum. The peak before a slam at <c>k</c> is taken as the frames before
-    /// <c>k</c> approach it — the frame at <c>k − 1</c> plus its whole tick, or that frame's whole tick if paused.
-    /// </remarks>
-    public double HighestCurTickAt(double tick) => HighestCurTickBetween(int.MinValue, tick);
-
-    /// <summary>The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew.</summary>
-    /// <param name="from">The first frame, a whole demo tick.</param>
-    /// <param name="tick">The moment, on the demo's clock.</param>
-    /// <returns>Curtime now, or the peak a back-step since <paramref name="from"/> left above it.</returns>
-    /// <remarks>
-    /// For a timer that, once curtime reaches it, acts for good — a temp entity's `die`, a client prop's death time: a
-    /// back-step after does not bring the entity back.
+    /// <c>k</c> approach it — the frame at <c>k − 1</c> plus its whole tick, or that frame's whole tick if paused. Also for
+    /// a timer that, once curtime reaches it, acts for good — a temp entity's `die`, a client prop's death time: a back-step
+    /// after does not bring the entity back.
     /// </remarks>
     // ponytail: walks every slam up to the moment; a running peak per slam if a demo with many slams ever profiles.
     public double HighestCurTickBetween(int from, double tick)

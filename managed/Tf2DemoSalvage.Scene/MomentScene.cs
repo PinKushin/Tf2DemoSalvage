@@ -1373,7 +1373,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     private void ClockTheCycles(in MomentInfo info)
     {
         (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
-        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => _cycleClock.HighestCurTickBetween(joined, _cycleTick) * _cycleInterval;
+        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
         _models.RunSeconds = info.RunSeconds;
     }
 

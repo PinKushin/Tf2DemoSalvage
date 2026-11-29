@@ -140,14 +140,11 @@ public sealed class ViewmodelCycleAdvanceTests
         /// <inheritdoc/>
         public SceneViewmodel? OffHandAt(int tick, int player) => OffHand;
 
+        /// <inheritdoc/>
         public ClientClock Clock { get; init; } = ClientClock.None;
 
         /// <summary>The frame <see cref="HeldAt"/> answers; null while the viewmodel interpolates.</summary>
         public int? Held { get; init; }
-
-        /// <inheritdoc/>
-        /// <remarks>Curtime, as the timeline's source answers it (B880 review 15, item 13).</remarks>
-        public double CurTickAt(int tick) => Clock.CurTickAt(tick);
 
         /// <inheritdoc/>
         public int? HeldAt(int? viewmodelEntity, int tick) => Held;

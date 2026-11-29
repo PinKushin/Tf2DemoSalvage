@@ -3055,16 +3055,8 @@ public sealed class ScenePropTrack
     public bool OffTheListAfterAPause(double tick, int? viewerResumedAt = null)
     {
         int frame = (int)Math.Floor(tick);
-        int? serverEnd = Clock.LastPauseEndAtOrBefore(frame);
-        int? viewerEnd = viewerResumedAt <= frame ? viewerResumedAt : null;
 
-        if ((serverEnd, viewerEnd) switch
-            {
-                ({ } server, { } viewer) => Math.Max(server, viewer),
-                ({ } server, null) => server,
-                (null, { } viewer) => viewer,
-                _ => (int?)null,
-            } is not { } end)
+        if (Clock.LastPauseEndAtOrBefore(frame, viewerResumedAt) is not { } end)
         {
             return false;
         }

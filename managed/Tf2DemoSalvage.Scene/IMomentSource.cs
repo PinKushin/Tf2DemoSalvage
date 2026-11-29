@@ -134,12 +134,13 @@ public interface IMomentSource
     public ClientClock Clock => ClientClock.None;
 
     /// <summary>
-    /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>, <c>ViewerHeldFrame</c>; B880
-    /// review 15, item 7); nothing for a source that does not interpolate.
+    /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
+    /// nothing for a source that does not interpolate.
     /// </summary>
-    /// <param name="resumedAt">The frame the viewer last resumed on, or null.</param>
-    /// <param name="heldFrame">The whole tick its last paused frame drew, or null.</param>
-    public void ViewerPause(int? resumedAt, int? heldFrame)
+    /// <param name="resumedAt">
+    /// The tick after the viewer's last paused frame, or null (review 16, item 3b): that frame is <c>resumedAt − 1</c>.
+    /// </param>
+    public void ViewerPause(int? resumedAt)
     {
     }
 
@@ -501,8 +502,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public ClientClock Clock => timeline.Clock;
 
     /// <inheritdoc />
-    public void ViewerPause(int? resumedAt, int? heldFrame) =>
-        (timeline.ViewerResumedAt, timeline.ViewerHeldFrame) = (resumedAt, heldFrame);
+    public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
 
     /// <inheritdoc/>
     /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>

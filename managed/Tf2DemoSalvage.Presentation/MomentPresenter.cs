@@ -340,7 +340,7 @@ public sealed class MomentPresenter
         }
 
         _viewerWasPaused = viewerPaused;
-        source.ViewerPause(_viewerResumedAt, _viewerHeldFrame);
+        source.ViewerPause(_viewerResumedAt);
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 

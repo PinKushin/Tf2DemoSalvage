@@ -82,13 +82,13 @@ public sealed class MomentPresenterTests
         presenter.Show(13.25, View());
         presenter.Show(14, View());
 
-        source.ViewerPauses.ShouldBe([(null, null), (null, 11), (12, 11), (12, 11)]);
+        source.ViewerPauses.ShouldBe([null, null, 12, 12]);
     }
 
     /// <remarks>
     /// **A server pause is not the viewer's** (B880 review 16, item 3a): it stops the frame's time too, so the view arrives
     /// not playing, but the source counts it already (`ClientClock.ServerPausedAt`). Paused by the server from 11 to 13:
-    /// nothing is handed as the viewer's. The control: the transport's own pause at 15.5 is.
+    /// nothing is handed as the viewer's. The control: the transport's own pause at 15.5 is, resumed as 16.
     /// </remarks>
     [Test]
     public void Show_AServerPause_IsNotHandedAsTheViewersOwn()
@@ -106,7 +106,7 @@ public sealed class MomentPresenterTests
         presenter.Show(15.5, View() with { Playing = false });
         presenter.Show(16, View());
 
-        source.ViewerPauses.ShouldBe([(null, null), (null, null), (null, null), (null, 15), (16, 15)]);
+        source.ViewerPauses.ShouldBe([null, null, null, null, 16]);
     }
 
     /// <remarks>
@@ -125,7 +125,7 @@ public sealed class MomentPresenterTests
         presenter.Show(12, View());
         presenter.Show(5, View());
 
-        source.ViewerPauses.ShouldBe([(null, null), (null, 11), (12, 11), (null, null)]);
+        source.ViewerPauses.ShouldBe([null, null, 12, null]);
     }
 
     /// <summary>
@@ -719,9 +719,9 @@ public sealed class MomentPresenterTests
         }
 
         /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
-        public List<(int? ResumedAt, int? HeldFrame)> ViewerPauses { get; } = [];
+        public List<int?> ViewerPauses { get; } = [];
 
-        public void ViewerPause(int? resumedAt, int? heldFrame) => ViewerPauses.Add((resumedAt, heldFrame));
+        public void ViewerPause(int? resumedAt) => ViewerPauses.Add(resumedAt);
 
         /// <summary>The recording's client clock, for a server pause (B880 review 16, item 3a).</summary>
         public ClientClock Clock { get; init; } = ClientClock.None;
