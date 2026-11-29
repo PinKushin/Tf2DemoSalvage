@@ -73,7 +73,8 @@ off. Never add a per-consumer `PausedTicks` subtraction again.
 - **The pause's floor is one rule, `ClientClock.HeldAtThePauseFloor`** (review 17 item 2): the viewer's pause draws the
   whole tick (5.4 → 5); a frame that does not run, at or less than a tick behind the last moment, keeps the last value
   (dlights, trails, bursts). NOT `!Playing` alone — that swallowed a scrub while paused (review 16's version): a step back
-  of a tick or more, or forward, is a seek.
+  of a tick or more, or forward, is a seek. Tell it on the DEMO tick, never the run clock: a server pause holds the run
+  clock, so a scrub inside one moves it less than a tick (review 18 item 2).
 Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass
 over a paused frame whole**: a step reaching `t` simulates `[t − 1, t)`, so `CorpsePhysics` skips where
 `ServerPausedAt(t − 1)` — `t` from S+1 through E, where `ClientTickAt` holds (review 16 item 1) — and keeps births, record
