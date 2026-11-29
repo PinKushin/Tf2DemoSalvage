@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -46,10 +47,10 @@ internal sealed class VisionRenders
     /// <summary>Whether <see cref="Plaque"/> is already this coming reload's (<see cref="TakePlaque"/>).</summary>
     private bool _plaqueTaken;
 
-    /// <summary>The recording <see cref="_grid"/> and <see cref="_checkpoints"/> were read from.</summary>
-    private LocalVisionHistory? _gridHistory;
-
-    /// <summary>A replay from the file's start, its loops' renders in order: the log a reload rebuilds up to a checkpoint.</summary>
+    /// <summary>
+    /// A replay from the file's start, its loops' renders in order: the log a reload rebuilds up to a checkpoint. Of
+    /// <see cref="_history"/>'s recording, which only a reload changes.
+    /// </summary>
     private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _grid = [];
 
     /// <summary>The step after every <see cref="CheckpointLoops"/>th loop of a replay from the file's start, never run on.</summary>
@@ -58,9 +59,21 @@ internal sealed class VisionRenders
     /// <summary>
     /// How many read loops apart a reload's checkpoints are; 0 keeps none (B873 review 13, item 2). A backward jump —
     /// reverse play (D246, above Valve) on every frame, a capture's back skip — restores the last checkpoint at or before
-    /// its target and replays only from there, which reads exactly what a replay from the file's start would.
+    /// its target and replays only from there, which reads exactly what a replay from the file's start would. Setting it
+    /// drops the checkpoints kept at the old spacing (B873 review 14, item 8).
     /// </summary>
-    internal int CheckpointLoops { get; set; } = DefaultCheckpointLoops;
+    internal int CheckpointLoops
+    {
+        get => _checkpointLoops;
+        set
+        {
+            _checkpointLoops = value;
+            _grid.Clear();
+            _checkpoints.Clear();
+        }
+    }
+
+    private int _checkpointLoops = DefaultCheckpointLoops;
 
     /// <summary>Chosen by measurement (`vision-reverse`, B873 review 13b, item 1): see RISKS B873.</summary>
     internal const int DefaultCheckpointLoops = 8;
@@ -167,6 +180,15 @@ internal sealed class VisionRenders
     /// </remarks>
     public LocalVisionFlags? PlayedBy(int updateRead)
     {
+        int first = FirstReaching(updateRead);
+
+        return first < _log.Count ? _log[first].Flags : null;
+    }
+
+    /// <summary>The index of the first logged render whose commands reach <paramref name="reads"/>; the count when none does.</summary>
+    /// <remarks>The log's counts only rise between reloads (<see cref="Render"/> logs a render only when it read on).</remarks>
+    private int FirstReaching(int reads)
+    {
         int low = 0;
         int high = _log.Count;
 
@@ -174,7 +196,7 @@ internal sealed class VisionRenders
         {
             int middle = (low + high) / 2;
 
-            if (_log[middle].Reads < updateRead)
+            if (_log[middle].Reads < reads)
             {
                 low = middle + 1;
             }
@@ -184,7 +206,7 @@ internal sealed class VisionRenders
             }
         }
 
-        return low < _log.Count ? _log[low].Flags : null;
+        return low;
     }
 
     /// <summary>
@@ -197,24 +219,9 @@ internal sealed class VisionRenders
     /// <returns>The flags, or null with no such render.</returns>
     public LocalVisionFlags? HeardAt(int start)
     {
-        int low = 0;
-        int high = _log.Count;
+        int past = FirstReaching(start + 1);
 
-        while (low < high)
-        {
-            int middle = (low + high) / 2;
-
-            if (_log[middle].Reads <= start)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-
-        return low > 0 ? _log[low - 1].Flags : null;
+        return past > 0 ? _log[past - 1].Flags : null;
     }
 
     /// <summary>
@@ -285,15 +292,9 @@ internal sealed class VisionRenders
     /// <returns>The flags, or null.</returns>
     public LocalVisionFlags? RenderedAt(int reads)
     {
-        for (int at = _log.Count - 1; at >= 0; at--)
-        {
-            if (_log[at].Reads == reads)
-            {
-                return _log[at].Flags;
-            }
-        }
+        int at = FirstReaching(reads);
 
-        return null;
+        return at < _log.Count && _log[at].Reads == reads ? _log[at].Flags : null;
     }
 
     /// <summary>
@@ -305,18 +306,18 @@ internal sealed class VisionRenders
         TakePlaque(history);
         _plaqueTaken = false;
         Reloads++;
+
+        if (!ReferenceEquals(history, _history))
+        {
+            _grid.Clear();
+            _checkpoints.Clear();
+        }
+
         _history = history;
         _open = null;
         _openLogged = false;
         _lastTick = double.NaN;
         _log.Clear();
-
-        if (!ReferenceEquals(history, _gridHistory))
-        {
-            _gridHistory = history;
-            _grid.Clear();
-            _checkpoints.Clear();
-        }
 
         // The last checkpoint at or before the target: its step, and the renders of the loops before it.
         int restored = CheckpointLoops > 0 ? Math.Min(through / LocalVisionHistory.SkipBatchCommands / CheckpointLoops, _checkpoints.Count) : 0;
@@ -326,7 +327,7 @@ internal sealed class VisionRenders
             int loops = restored * CheckpointLoops;
             _step = _checkpoints[restored - 1].Clone();
             _read = loops * LocalVisionHistory.SkipBatchCommands;
-            _log.AddRange(_grid.GetRange(0, loops));
+            _log.AddRange(CollectionsMarshal.AsSpan(_grid)[..loops]);
         }
         else
         {

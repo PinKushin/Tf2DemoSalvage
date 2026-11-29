@@ -63,11 +63,14 @@ public sealed class VisionReverseProbe : IProbe
         int[] spacings = arguments.Count > 4 ? [.. arguments.Skip(4).Select(a => int.Parse(a, CultureInfo.InvariantCulture))] : [0, 1, 2, 4, 8, 16, 32];
 
         IModelFacts facts = GameContent.Open(folder, NullLoggerFactory.Instance).ModelFacts;
-        LocalVisionHistory history = DemoTimeline.Build(File.ReadAllBytes(path), models: facts).LocalVision;
+        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(path), models: facts);
+        LocalVisionHistory history = timeline.LocalVision;
         // `last` starts at the recording's last read: a tick past it reads nothing new as it goes back.
         double start = arguments[1] == "last" ? history.TickOfRead(history.Reads) : double.Parse(arguments[1], CultureInfo.InvariantCulture);
         int frames = (int)(seconds * fps);
-        double step = 1d / fps / (1d / 66.6667d);
+
+        // A frame's ticks on the recording's own interval, not an assumed 66.67 a second (B873 review 14, item 8).
+        double step = 1d / fps / (timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : ScenePropTrack.Tf2TickInterval);
         output.WriteLine($"{Path.GetFileName(path)}: {history.Reads} reads, computed {history.Computed}; {frames} frames from {start}, {step:0.###} ticks back each");
 
         List<LocalVisionFlags>? control = null;

@@ -175,6 +175,29 @@ public sealed class DemoSkipTests
         (history.HeardInSkip(350, null, 0, playback)?.Vision).ShouldBe(VisionModels.HalloweenFlag);
     }
 
+    /// <summary>
+    /// **A new checkpoint spacing drops the old one's checkpoints** (B873 review 14, item 8): a playback kept a checkpoint
+    /// every loop jumping to 396, then took a spacing of two. Its jump to 250 restores the one checkpoint a spacing of two
+    /// names (198); the stale every-loop list would have handed loop 1's step (read 99) as 198's, missing the holiday turned
+    /// on at 150. The control: a playback that only ever had a spacing of two.
+    /// </summary>
+    [Test]
+    public void FrameAt_ACheckpointSpacingSetAfterAReplay_RestoresOnlyItsOwnCheckpoints()
+    {
+        LocalVisionHistory history = Recording(1, 1);
+        ConVarPlayback changed = new();
+        ConVarPlayback control = new();
+        changed.Renders.CheckpointLoops = 1;
+        control.Renders.CheckpointLoops = 2;
+        history.FrameAt(double.NegativeInfinity, 396d, false, changed, 396, 1);
+        changed.Renders.CheckpointLoops = 2;
+
+        int vision = history.FrameAt(double.NegativeInfinity, 250d, false, changed, 250, 2).Vision;
+
+        vision.ShouldBe(history.FrameAt(double.NegativeInfinity, 250d, false, control, 250, 1).Vision);
+        vision.ShouldBe(VisionModels.HalloweenFlag, "the holiday on at 150");
+    }
+
     private static LocalVisionHistory Recording(int ticksApart, int perTick)
     {
         // No install: the holiday is a packet effect, and nothing here asks a model or an item.
