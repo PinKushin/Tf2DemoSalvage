@@ -48647,14 +48647,21 @@ the lead inline on `fix/b880-r15`):
 - **Item 2** (`2b7fa31e1`, Fable): a frame that does not run takes no step back. The viewer's pause draws the whole tick
   (5.4 → 5); `DecayDynamicLights` returns on it (`CL_DecayLights`' frame-time return) and `ParticleEffects.Update` keeps the
   trail's last moment. The whiz and the HUD read whole ticks; the client cycles' seek is a whole-step threshold.
+  **Incomplete — corrected in review 17 item 2**: the bursts were never checked and rebuilt on the floor, and `!Playing`
+  also swallowed a scrub while paused (dlights kept across it). One rule replaced both: `ClientClock.HeldAtThePauseFloor`.
 - **Item 3** (`bcc0caab7`, Fable, Sonnet, Gemini): the viewer's pause is the transport's alone (a server pause, which also
-  stops the frame's time, is the source's already); its end is the held frame + 1; a jump clears it.
+  stops the frame's time, is the source's already); its end is the held frame + 1; a jump clears it. **The first part
+  reverted in review 17 item 3**: it left a stale resume across a scrub while paused into a server pause, and with the
+  held + 1 end a server pause's frames hand the server's own end anyway.
 - **Item 4** (`7d2134d86`, Gemini HIGH): a burst's wake stamp and sleep test in `Advance` were run age against a curtime
   sleep time; every stamp and test is now `CurAge`, the Render push included. Tested through `Advance` across a slam.
+  **Not every route** — a rebuilt burst asked `CurAge` from tick 0 until `Commit` (review 17 item 1).
 - **Items 5-7** (`087175b55`, Fable, Sonnet): a client-animated cycle runs from its first `FrameAdvance`'s
   `m_flAnimTime` — the join's curtime for a new object (`c_baseentity.cpp:1018`), the last networked anim time for one the
   server animated first (`SendProxy_ClientSideAnimation` stops sending it, `baseentity.cpp:148-157`). Item 6, a burst fired
-  inside a pause asking a tick early, was item 11's clock; pinned by a `DemoTickAt` test.
+  inside a pause asking a tick early, was item 11's clock; pinned by a `DemoTickAt` test. **Overstated**: a burst fired
+  inside a pause still asked its dormancy at the pause's frame on a fractional first step (review 17 item 7); and a
+  stamp ahead of curtime and a second takeover were left out (review 17 items 5, 6).
 - **Items 8-9** (`230c2da8b`): review 15's untested gaps closed — a HUD panel test (`TfHudWeaponAmmo`), the held search a
   tested static (`DemoTimeline.HeldAfter`), one cycle-clock formula (`MomentInfo.CycleSeconds`). One pause-end rule
   (`ClientClock.LastPauseEndAtOrBefore(frame, viewerResumedAt)`); `ViewerHeldFrame`, `HighestCurTickAt` and
@@ -48664,6 +48671,25 @@ the lead inline on `fix/b880-r15`):
 - **Still untested here**: the trail and dlight keep under a viewer pause are tested at the component, not through a
   playing presenter; review 15 item 5's collated sleep across a slam now has `Advance`'s test, not a collation one.
   *Not verified by looking.*
+
+**Review 17** (Fable, Sonnet, Gemini, GLM over `087874f2b..f7b3e1ad0`; findings verified by the lead; the fix round done by
+the lead inline on `fix/b880-r15`):
+
+- **Items 1-2** (`68c4cdf0a`, Fable M, Sonnet M, Gemini L): a rebuilt burst carries its fire tick from creation, so a
+  replay's `CurAge` is not measured from 0. The viewer pause's floor is one rule, `ClientClock.HeldAtThePauseFloor`: a
+  frame that does not run, at the last moment or less than a tick behind it, keeps the last value; a step back of a tick or
+  more, or forward, is a scrub — dlights clear or decay, bursts rebuild. Sonnet's sprite-trail finding was not a defect:
+  `EffectEntityFrame.Tick` is an `int`, so a trail's curtime never takes the floor.
+- **Items 3-4** (`1a0e03e89`, Gemini M, Sonnet L, GLM L; Fable L/M): every frame that does not run counts as paused again
+  (review 16's 3a reverted); the viewer's end counts from its held tick, so a resume part-way through it draws that tick
+  off the interpolation list as the engine does.
+- **Items 5-7** (`f3557e44c`, all four; Sonnet L, Fable L; Fable L): elapsed clamped at 0 for a client-animated cycle
+  (`FrameAdvance`'s `<= 0.001` return); a rejoin after a server spell that networked an anim time runs from it; `DemoOf`
+  never answers before the fire tick. GLM's M (an anim time in the flip's own delta) is not a defect: the proxy reads the
+  flag at send.
+- **Item 9** (`613a57985`): `ClientTickAt` one name (the private `TickAt` gone); `MomentInfo.CycleSecondsFrom` cut.
+- **Still untested here**: the pause floor is tested at each component, not through a playing presenter. *Not verified
+  by looking.*
 
 ## B897 — a client clock that steps back is not a rise to B860's pruning floor (2026-11-27) — CLOSED (B880 review 12b)
 

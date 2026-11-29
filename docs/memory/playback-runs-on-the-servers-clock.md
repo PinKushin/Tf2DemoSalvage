@@ -64,12 +64,16 @@ off. Never add a per-consumer `PausedTicks` subtraction again.
   (`CycleSecondsFrom(AnimationJoinTick)`, the restart stamp) and any timer that acts once for good (bolt `die`, a gib's
   release). **A cycle's stamp starts at the join** (review 16 items 5, 7): a new object's `m_flAnimTime` is 0, so its
   first `FrameAdvance` stamps curtime(join); one the server animated first keeps the last networked anim time
-  (`SendProxy_ClientSideAnimation` stops sending it) — `ScenePropTrack.NetworkedAnimationStamp`.
+  (`SendProxy_ClientSideAnimation` stops sending it) — `ScenePropTrack.NetworkedAnimationStamp`, taken only from an update
+  that wrote it; a rejoin after a server spell that networked one runs from it; elapsed below 0 is 0 (review 17 5-6).
 - A paused frame (server OR the viewer's `demo_pause`) takes props, players AND the viewmodel off the interpolation list
   until their next update: one end, `ClientClock.LastPauseEndAtOrBefore(frame, viewerResumedAt)`, the held frame end − 1.
-  The viewer's pause is the transport's only (not a server pause), ends at held + 1, and a jump clears it (review 16 3).
-- **A frame that does not run takes no step back** (review 16 item 2): the viewer's own pause draws the whole tick
-  (5.4 → 5), so a run-clock or demo-moment seek test reads a step back; dlight decay and trails return on `!Playing`.
+  Every frame that does not run counts (a server pause's then hands the server's own end), the end is held + 1 and
+  counts from the held tick, and a jump clears it (review 16 item 3, review 17 items 3-4).
+- **The pause's floor is one rule, `ClientClock.HeldAtThePauseFloor`** (review 17 item 2): the viewer's pause draws the
+  whole tick (5.4 → 5); a frame that does not run, at or less than a tick behind the last moment, keeps the last value
+  (dlights, trails, bursts). NOT `!Playing` alone — that swallowed a scrub while paused (review 16's version): a step back
+  of a tick or more, or forward, is a seek.
 Voice runs on `host_frametime` (`Voice_Idle`'s caller `0x1801a730e`; `Host_FilterTime` reads no pause). **Corpses pass
 over a paused frame whole**: a step reaching `t` simulates `[t − 1, t)`, so `CorpsePhysics` skips where
 `ServerPausedAt(t − 1)` — `t` from S+1 through E, where `ClientTickAt` holds (review 16 item 1) — and keeps births, record
