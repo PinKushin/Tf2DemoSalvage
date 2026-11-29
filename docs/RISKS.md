@@ -50836,7 +50836,7 @@ via `EntityStateTable.ReadAt`; on merging main, `NoteRead` and the signon stamp 
 test (exact inverse, the right test red, restored):
 
 1. **Items 1, 3, 6, 7, 8** (`366e609e7`, `bb73ad29a`, `ccfe4230b`, `06e19b309`, `6295db968`), before the merge.
-   **Item 1 re-measured** (this branch, after the merge). `vision-reverse` now gives each reverse frame its own host
+   **Item 1 re-measured** (`81be7a0a8`, whose message holds the raw lines). `vision-reverse` now gives each reverse frame its own host
    frame, as the viewer does, and prints reloads per frame and ms per reload, not only a frame mean (Fable 6). It builds
    through `ProbeInstall`. *Measured*, Release, under the lock, 3 s at 300 fps (900 frames):
    - z1800 from 40000: every frame reloads (899 of 900).
