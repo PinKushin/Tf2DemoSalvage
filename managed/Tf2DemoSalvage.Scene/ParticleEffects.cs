@@ -1334,7 +1334,8 @@ public sealed class ParticleEffects
         }
 
         // The step's own end when it is not a whole tick: the frame it is drawn at (B880 review 21, item 1). Compared only
-        // at whole ticks, a frame at 106.5 after one at 100.5 asked 101 and 102 for the cut and 106 for the step.
+        // at whole ticks, a frame at 106.5 after one at 100.5, paused 102 to 106, asked 101 and 102 for the cut and 106 for
+        // the step. Outside a pause the frame drawn is the last whole tick's own, so this repeats that ask.
         if (to > last && dormantAt(FrameOf(slot, to)) != state)
         {
             return last;

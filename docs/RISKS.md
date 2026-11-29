@@ -48824,9 +48824,10 @@ played asks; a short forward paused scrub that decays without clearing (Sonnet).
 stepped awake, is the engine's own frame-rate dependence, not ours. The dormancy cut inside a played frame stays our
 refinement (a gap shorter than the frame is not stepped over). *Not verified by looking.*
 
-**Review 21** (Sonnet important, Gemini restating review 20, GLM/Fable below): the cut compared whole ticks only, so for a
-frame at a fractional moment (106.5 after 100.5) it asked 101 and 102 while the step asked the frame drawn, 106 — review
-20's mismatch, still open for most real frames. `DormancyChange` now also compares the step's own end (`FrameOf(to)`) and
+**Review 21** (Sonnet important; Fable the same as Low; Gemini restating review 20; GLM none): the cut compared whole
+ticks only, so for a frame ending past a server pause at a fractional moment (106.5 after 100.5, paused 102 to 106) it
+asked 101 and 102 while the step asked the frame drawn, 106 — review 20's mismatch, open for any such frame. Outside a
+pause the frame drawn is the last whole tick's own, so the new comparison repeats it (Fable, review 22). `DormancyChange` now also compares the step's own end (`FrameOf(to)`) and
 cuts at the last whole tick when it differs; tested on the steps taken, not the asks. The dormancy change reaching a
 frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cpp:465-475`) — not `c_particle_system.cpp:194`,
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
