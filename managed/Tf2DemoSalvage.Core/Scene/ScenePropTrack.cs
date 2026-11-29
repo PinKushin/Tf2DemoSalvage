@@ -364,6 +364,17 @@ public readonly record struct ScenePose
     public double AnimationStartSeconds { get; init; }
 
     /// <summary>
+    /// The demo tick the entity joined the client-side animation list: from there its `FrameAdvance` restamps
+    /// `m_flAnimTime` (B880 review 15, item 4); <see cref="int.MinValue"/> for the recording's start.
+    /// </summary>
+    /// <remarks>
+    /// A new entity's `m_flAnimTime` is 0 (`c_baseentity.cpp:1018`), so its first `FrameAdvance` takes an interval of 0 and
+    /// stamps its own curtime (`c_baseanimating.cpp:5488-5491, 5525`): its clock is the highest curtime drawn since it
+    /// joined, not since the recording began — an entity made inside a slam's back-step advances from its own curtime.
+    /// </remarks>
+    public int AnimationJoinTick { get; init; } = int.MinValue;
+
+    /// <summary>
     /// `IsNoInterpolationFrame()`: the update this pose was recorded from toggled `m_ubInterpolationFrame` (B880 review 3).
     /// </summary>
     /// <remarks>
@@ -1681,6 +1692,9 @@ public sealed class ScenePropTrack
     /// ever, and after the cycle clamp was corrected, hold open for ever. One cause, two symptoms.
     /// </remarks>
     internal double AnimationStartSeconds { get; set; }
+
+    /// <summary>The demo tick the entity joined the client-side animation list (<see cref="ScenePose.AnimationJoinTick"/>).</summary>
+    internal int AnimationJoinTick { get; set; } = int.MinValue;
 
     /// <summary>The chamber's goal tube last seen, so a NEW rotation can be told from a continuing one.</summary>
     /// <remarks>
@@ -3456,6 +3470,9 @@ public sealed class ScenePropTrack
             // neither animation began at. Taking the earlier keyframe's is the same rule the
             // sequence itself follows two lines up.
             AnimationStartSeconds = from.AnimationStartSeconds,
+
+            // Discrete as the stamp is: the tick it joined the animation list (B880 review 15, item 4).
+            AnimationJoinTick = from.AnimationJoinTick,
 
             // Replaced by the newest update's in `At` (B880 review 5); `from`'s meanwhile.
             NoInterpolationFrame = from.NoInterpolationFrame,

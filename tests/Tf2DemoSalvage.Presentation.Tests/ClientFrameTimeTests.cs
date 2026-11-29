@@ -150,7 +150,8 @@ public sealed class ClientFrameTimeTests
         MomentInfo built = presenter.BuiltFor.ShouldNotBeNull();
 
         stamp.ShouldBe(10 * interval, 1e-9, "stamped at the restart's highest curtime");
-        ((built.CycleSeconds - stamp) / interval).ShouldBe(cycle, 1e-6);
+        slammed.Props.Single().Keyframes[^1].Pose.AnimationJoinTick.ShouldBe(1, "it joined the animation list at its first frame");
+        ((built.CycleSecondsFrom(1) - stamp) / interval).ShouldBe(cycle, 1e-6);
         ((built.Seconds - stamp) / interval).ShouldBe(curtime, 1e-6, "the control: curtime steps back");
     }
 

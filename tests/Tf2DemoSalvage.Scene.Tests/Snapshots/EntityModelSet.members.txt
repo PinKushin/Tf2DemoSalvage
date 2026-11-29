@@ -508,7 +508,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|Count|()|System.Int32|get=True|set=
 Tf2DemoSalvage.Scene.EntityModelSet|property|CulledByVisibility|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Culled|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|CurrentTick|()|System.Double|get=True|set=True
-Tf2DemoSalvage.Scene.EntityModelSet|property|CycleSeconds|()|System.Nullable`1[System.Double]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|CycleSecondsFrom|()|System.Func`2[System.Int32,System.Double]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|DecalLightPasses|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Decals|()|Tf2DemoSalvage.Scene.ModelDecals|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|DormantPlayers|()|System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneDormantPlayer]|get=True|set=True

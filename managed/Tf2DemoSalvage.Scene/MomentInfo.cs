@@ -158,26 +158,30 @@ public readonly record struct MomentInfo(
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
     /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
-    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s restamped
-    /// clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
+    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSecondsFrom"/>, `FrameAdvance`'s
+    /// restamped clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
     /// </remarks>
-    public double Seconds => SecondsOn(CurTickAt, Tick);
+    public double Seconds => Clock.CurTickAt(Tick) * SecondsPerTick;
 
     /// <summary>The time the client has run, in seconds: the sum of `gpGlobals->frametime`, which no slam moves (<c>ClientClock.ClientTickAt</c>).</summary>
-    public double RunSeconds => SecondsOn(ClientTickAt, Tick);
+    public double RunSeconds => Clock.ClientTickAt(Tick) * SecondsPerTick;
 
-    /// <summary>The highest curtime any frame so far drew, in seconds: `FrameAdvance`'s restamped clock (<c>ClientClock.HighestCurTickAt</c>).</summary>
-    public double CycleSeconds => SecondsOn(HighestCurTickAt, Tick);
+    /// <summary>
+    /// `FrameAdvance`'s restamped clock for an entity, in seconds: the highest curtime drawn since it joined the client-side
+    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4).
+    /// </summary>
+    /// <param name="joined">The demo tick it joined (<c>ScenePose.AnimationJoinTick</c>).</param>
+    /// <returns>The seconds.</returns>
+    public double CycleSecondsFrom(int joined) => Clock.HighestCurTickBetween(joined, Tick) * SecondsPerTick;
 
-    /// <summary>The client's running time (<c>ClientClock.ClientTickAt</c>), in ticks; null for a caller with no recorded clock, which runs on the demo's.</summary>
-    public Func<double, double>? ClientTickAt { get; init; }
+    /// <summary>
+    /// The client's clocks (run time, curtime, the highest curtime): one object, so no consumer can take a stamp on one and
+    /// "now" on another; <see cref="ClientClock.None"/> for a caller with no recorded clock, which runs on the demo's.
+    /// </summary>
+    /// <remarks>A struct's default skips initializers, so an unset clock reads as <see cref="ClientClock.None"/> here.</remarks>
+    public ClientClock Clock { get => _clock ?? ClientClock.None; init => _clock = value; }
 
-    /// <summary>`gpGlobals->curtime` in ticks (<c>ClientClock.CurTickAt</c>); null for a caller with no recorded clock.</summary>
-    public Func<double, double>? CurTickAt { get; init; }
+    private readonly ClientClock? _clock;
 
-    /// <summary>The highest curtime so far in ticks (<c>ClientClock.HighestCurTickAt</c>); null for a caller with no recorded clock.</summary>
-    public Func<double, double>? HighestCurTickAt { get; init; }
-
-    private double SecondsOn(Func<double, double>? clock, double tick) =>
-        (clock?.Invoke(tick) ?? tick) * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
-}
+    /// <summary>Seconds per tick: the demo's own, or TF2's where it gave none.</summary>
+    public double SecondsPerTick => IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;}

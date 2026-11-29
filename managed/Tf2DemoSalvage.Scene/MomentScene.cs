@@ -585,8 +585,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
         // review 14, item 5).
-        _models.CycleSeconds = info.CycleSeconds;
-        _models.RunSeconds = info.RunSeconds;
+        ClockTheCycles(info);
 
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
@@ -1165,8 +1164,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
         // review 14, item 5).
-        _models.CycleSeconds = info.CycleSeconds;
-        _models.RunSeconds = info.RunSeconds;
+        ClockTheCycles(info);
 
         // `r_framecount` for the light cache: its miss budget is per frame (`LightcacheGet`, `0x1801b9cd0`).
         Lighting.Frame++;
@@ -1365,6 +1363,24 @@ public sealed class MomentScene : IGameSystemPerFrame
             }
         }
     }
+
+    /// <summary>The models' cycle and gesture clocks for this moment: one cached delegate over the moment's clock and tick.</summary>
+    /// <param name="info">The moment.</param>
+    /// <remarks>
+    /// Per entity, from the tick it joined the client-side animation list (B880 review 15, item 4): the delegate reads the
+    /// fields this sets, so a frame allocates nothing.
+    /// </remarks>
+    private void ClockTheCycles(in MomentInfo info)
+    {
+        (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
+        _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => _cycleClock.HighestCurTickBetween(joined, _cycleTick) * _cycleInterval;
+        _models.RunSeconds = info.RunSeconds;
+    }
+
+    private ClientClock _cycleClock = ClientClock.None;
+    private double _cycleTick;
+    private double _cycleInterval;
+    private Func<int, double>? _cycleSecondsFrom;
 
     /// <summary>`CL_DecayLights` with the client's run time since the last one; a jump backwards is a seek, which clears the list.</summary>
     /// <remarks>

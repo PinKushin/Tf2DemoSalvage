@@ -407,10 +407,8 @@ public sealed class MomentPresenter
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
 
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
-            // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s.
-            ClientTickAt = _clientTickAt ??= demoTick => _dormantOf.Source.ClientTickAt(demoTick),
-            CurTickAt = _curTickAt ??= demoTick => _dormantOf.Source.CurTickAt(demoTick),
-            HighestCurTickAt = _highestCurTickAt ??= demoTick => _dormantOf.Source.HighestCurTickAt(demoTick),
+            // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
+            Clock = source.Clock,
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).
@@ -429,15 +427,6 @@ public sealed class MomentPresenter
 
     /// <summary>Any entity's dormant spell's start at <see cref="_dormantOf"/>, made once, as <see cref="_entityDormant"/>.</summary>
     private Func<int, int?>? _dormantSince;
-
-    /// <summary>The client's clock of <see cref="_dormantOf"/>'s source, made once, as <see cref="_entityDormant"/>.</summary>
-    private Func<double, double>? _clientTickAt;
-
-    /// <summary>Curtime of <see cref="_dormantOf"/>'s source, made once, as <see cref="_entityDormant"/>.</summary>
-    private Func<double, double>? _curTickAt;
-
-    /// <summary>The highest curtime so far of <see cref="_dormantOf"/>'s source, made once, as <see cref="_entityDormant"/>.</summary>
-    private Func<double, double>? _highestCurTickAt;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

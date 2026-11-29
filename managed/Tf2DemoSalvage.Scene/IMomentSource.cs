@@ -130,20 +130,8 @@ public interface IMomentSource
     /// <returns>The demo's own clock where it carries no server tick.</returns>
     public float ServerTimeAt(double tick) => (float)(tick * IntervalPerTick);
 
-    /// <summary>The client's clock at a moment, in ticks (<see cref="MomentInfo.ClientTickAt"/>).</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>The moment itself for a source with no recorded clock.</returns>
-    public double ClientTickAt(double tick) => tick;
-
-    /// <summary>`gpGlobals->curtime` at a moment, in ticks (<see cref="MomentInfo.CurTickAt"/>).</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>The moment itself for a source with no recorded clock.</returns>
-    public double CurTickAt(double tick) => tick;
-
-    /// <summary>The highest curtime any frame up to a moment drew, in ticks (<see cref="MomentInfo.HighestCurTickAt"/>).</summary>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>The moment itself for a source with no recorded clock.</returns>
-    public double HighestCurTickAt(double tick) => tick;
+    /// <summary>The client's clocks the recording's packets ran (<see cref="MomentInfo.Clock"/>); one that never lags for a source with none.</summary>
+    public ClientClock Clock => ClientClock.None;
 
     /// <summary>The players out of the PVS at a moment, which no one draws and `UpdateLookAt` still finds (B725).</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -500,13 +488,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public int? Recorder => timeline.RecorderEntityIndex;
 
     /// <inheritdoc />
-    public double ClientTickAt(double tick) => timeline.ClientTickAt(tick);
-
-    /// <inheritdoc />
-    public double CurTickAt(double tick) => timeline.CurTickAt(tick);
-
-    /// <inheritdoc />
-    public double HighestCurTickAt(double tick) => timeline.Clock.HighestCurTickAt(tick);
+    public ClientClock Clock => timeline.Clock;
 
     /// <inheritdoc/>
     /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>

@@ -214,6 +214,9 @@ public sealed class PoseCompletenessTests
         // default here would compare a default against a default and never notice the field.
         AnimationStartSeconds = 8.75d,
 
+        // Not `int.MinValue`, the default meaning "from the recording's start" (B880 review 15, item 4).
+        AnimationJoinTick = 4321,
+
         // True, since false is the default (B880 review 3).
         NoInterpolationFrame = true,
 

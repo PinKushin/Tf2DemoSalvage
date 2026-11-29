@@ -85,14 +85,36 @@ public sealed class ClientCycleConformanceTests
             FirstPerson = firstPerson,
         };
 
-        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: 0.5d);
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: static _ => 0.5d);
 
         AssertFrame(models, prop, loops: true, frame, fraction);
     }
 
-    private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models, double? cycleSeconds = null)
+    /// <remarks>
+    /// **Each entity's clock starts at its own join** (B880 review 15, item 4): a new object's `m_flAnimTime` is 0
+    /// (`c_baseentity.cpp:1018`), so its first `FrameAdvance` stamps its own curtime (`c_baseanimating.cpp:5488-5491,
+    /// 5525`). An entity that joined at 20 inside a back-step's shadow runs on the highest curtime since 20 (0.25 s here),
+    /// not the recording's peak (0.5 s): frame 7.5. The control, an entity there from the start: frame 15.
+    /// </remarks>
+    [TestCase(20, 7, 0.5f)]
+    [TestCase(int.MinValue, 15, 0f)]
+    public void Simulate_AClientCycleOfAnEntityThatJoinedLate_RunsOnItsOwnHighestCurtime(int joined, int frame, float fraction)
     {
-        models = new EntityModelSet { CycleSeconds = cycleSeconds };
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, AnimationJoinTick = joined },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: from => from == 20 ? 0.25d : 0.5d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    private static void Posed(
+        SceneProp prop, bool loops, double seconds, out EntityModelSet models, Func<int, double>? cycleSeconds = null)
+    {
+        models = new EntityModelSet { CycleSecondsFrom = cycleSeconds };
         SceneProp[] props = [prop];
         List<ModelInstance> into = [];
         Func<string, PropModels.ModelFrames> frames = loops ? ModelFramesFixture.OneSecondLoop : ModelFramesFixture.OneSecondOneShot;

@@ -7641,6 +7641,14 @@ public sealed class DemoTimeline
         if (state.ClientSideAnimation() is { } clientSide)
         {
             track.ClientSideAnimated = clientSide != 0;
+
+            // **Its `m_flAnimTime` starts here** (B880 review 15, item 4): a new object's is 0 (`c_baseentity.cpp:1018`), so
+            // its first `FrameAdvance` stamps its own curtime (`c_baseanimating.cpp:5488-5491, 5525`). Once a track: the stamp
+            // is the object's, kept across leaving and rejoining the list.
+            if (track.ClientSideAnimated && track.AnimationJoinTick == int.MinValue)
+            {
+                track.AnimationJoinTick = tick;
+            }
         }
 
         if (state.ClientSideFrameReset() is { } reset)
@@ -7661,7 +7669,7 @@ public sealed class DemoTimeline
         // 5525`), the clock `EntityModels.CycleSeconds` advances it on.
         if (restarted)
         {
-            track.AnimationStartSeconds = entities.Clock.HighestCurTickAt(tick) * interval;
+            track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * interval;
         }
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
@@ -7879,6 +7887,9 @@ public sealed class DemoTimeline
                 // **When the animation now playing began**, so `elapsed` downstream is the time
                 // since the server stamped it rather than since the recording opened.
                 AnimationStartSeconds = track.AnimationStartSeconds,
+
+                // **And where its `m_flAnimTime` began**: the cycle's clock is the highest curtime since (B880 review 15, 4).
+                AnimationJoinTick = track.AnimationJoinTick,
 
                 // **Whether this update toggled the parity**, which the transitioner reads until the next update — the
                 // cut B346 wired (B880 reviews 3 and 4).
