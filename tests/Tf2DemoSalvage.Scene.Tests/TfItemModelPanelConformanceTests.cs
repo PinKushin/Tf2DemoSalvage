@@ -495,7 +495,7 @@ public sealed class TfItemModelPanelConformanceTests
         viewport.SetState(state);
         panel.HandleGameEvent(
             new HudGameEvent(
-                new SceneGameEvent(0, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = 2 }, roster),
+                new SceneGameEvent(0, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = 2 }, roster) { Read = 0 },
                 state.CurTime, state.Players ?? [], 1, default, string.Empty, 0),
             state);
 

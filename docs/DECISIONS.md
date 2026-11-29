@@ -8503,6 +8503,11 @@ practice: learn the steps from DepotDownloader, write them ourselves, and do not
 already computes the CRC as the engine does. Valve maps keep their names across changes, so the name
 cannot choose the version and the CRC can.
 
+*Pointer (2026-11-27, B874 review 6):* the field is `MapHash`, not `MapCrc` — finding 43 measured `mapCRC` as
+`FFFFFFFF`, never filled, from 2013 on, with the map hash carrying the CRC or MD5; `MapProvider.Find`'s `checksum` takes
+`DemoTimeline.MapHash`. Before 2013, the era this decision is about, `MapCrc` is an unidentified value that matches
+nothing and `MapHash` is 4 bytes (`docs/memory/a-demo-names-a-map-version.md`). No production caller passes it yet: B894.
+
 **Steam login is the user's, through QR.** SteamKit2's QR session: the program shows a code, the user
 approves it in the Steam mobile app, and no password passes through this program. That goes a step
 beyond what the owner asked, which was only that the program need not handle credentials.
@@ -9027,6 +9032,18 @@ needs** — here `CONTENTS_SOLID`/`MASK_SOLID` (to `IvpRagdollWorld`) and the IV
 `IvpTransform.SourcePosition(Vector3)`, its B400 conformance tests retargeted) — and **port a test whose ENGINE RULE still holds**
 onto the component that now implements it (the killing blow, the twist axis and the joint anchors moved to `IvpRagdollTests`), rather
 than deleting the rule with the old code.
+
+**Addition (2026-11-27), an instrument on production code.** B873 review 9 asked whether counters and logs on code production
+runs are dead under this rule. The owner, verbatim: *"'The record's reading is that a test or probe isn't a reader, because
+testing code nothing runs proves nothing about the product.' that is correct, the GLM gemini one is correct, that sounds like it
+is testing or loggin thats getting called dead. but if the reason they are there is gone, they should be removed"*. So: a counter,
+a log, or a test seam on code production runs is not dead under D180 while its reason stands — an open question for an
+instrument; for a seam, a test that cannot observe the behaviour any other way (B873 review 10: `FramePresenter.HudEventsHeard`,
+kept while the CI install has no HUD scheme, so `VguiHud.Think` returns before any listener hears an event). Once the reason is
+gone — the measurement recorded and nothing open needs it, or the behaviour observable without the seam — it is deleted with
+its probe use and tests. Applied the same day: `VisionCallCounts` (`TfWeaponModels.Calls`,
+`DemoTimeline.VisionCalls`; B873 review 8 item 1d's measurement is in RISKS) and `ValidatedProps.Made`/`Reused`/`Held` with the
+`validated-props` probe (item 9's reuse measurement is in RISKS).
 
 Related: D172, D179.
 

@@ -18,8 +18,14 @@ namespace Tf2DemoSalvage.Core.Tests;
 /// `ScenePropTrack.At` reddens all fourteen: the hash sees the drawn origin. B876's own animation latch gate made to
 /// latch on every update leaves all fourteen green: the origin path does not read it, so "unchanged" is not luck of
 /// the specimens. The drawn-player count beside each hash is a third: a hash over no players is a constant.
+///
+/// **A diagnostic since the merge of main (B880), not a gate** (B876 session 5l, item 1): B880 moved every stamp onto the
+/// server's clock, so the drawn origins legitimately differ from `02afc0757`'s and all fourteen hashes moved. It reports
+/// each hash and count beside the old pin and asserts nothing (D38: a measurement is not a test); the origin term is held
+/// by the synthetic Core test instead.
 /// </remarks>
-public sealed class PlayerOriginCorpusTests
+[Explicit("A diagnostic: reports each era's drawn-origin hash against the pre-B876 pin (B876 session 5l, item 1)")]
+public sealed class PlayerOriginCorpusDiagnostic
 {
     [TestCase("tf2-2007-build3258-spec-pov-cp_granary", 0x25F7AAE47F1D7DA9UL, 28490)]
     [TestCase("tf2-2007-build3258-spec-stv-cp_granary", 0x4D909FC56FCD593EUL, 51515)]
@@ -58,9 +64,9 @@ public sealed class PlayerOriginCorpusTests
             }
         }
 
-        TestContext.Out.WriteLine($"{demo}: 0x{hash:X16}, {count} players drawn");
-
-        (hash, count).ShouldBe((expected, drawn));
+        TestContext.Out.WriteLine(
+            $"{demo}: 0x{hash:X16}, {count} players drawn; pre-B876 0x{expected:X16}, {drawn}; " +
+            (hash == expected && count == drawn ? "same" : "differs"));
     }
 
     private static ulong Fold(ulong hash, int value)

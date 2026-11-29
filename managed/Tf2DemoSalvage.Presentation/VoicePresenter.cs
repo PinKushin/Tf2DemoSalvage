@@ -135,7 +135,9 @@ public sealed class VoicePresenter : IDisposable
         }
 
         // The host frame time `Voice_Idle` is passed: demo time, so a stall or a step back advances nothing — nor a jump,
-        // which is one frame however far it moves, not the span it skipped.
+        // which is one frame however far it moves, not the span it skipped. **Not the client's clock** (B880 review 14):
+        // the call at engine.dll x64 PE stamp 0x6AC41507, 0x1801a730e, passes `host_frametime` (0x1807571ac), which only
+        // `Host_FilterTime` (0x1801a1920) writes, scaled and clamped with no `IsPaused` read, so a server pause runs it on.
         float frameTime = !jumped && _lastTick is { } previous && tick > previous ? (tick - previous) * Interval : 0f;
 
         if (_lastTick is not { } last || jumped || tick < last)

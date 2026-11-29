@@ -1164,7 +1164,15 @@ soundemittersystem.dll, are never rewound: a skip back keeps the deck playing le
 B504). Game events fire: `ProcessGameEvent` (FUN_1801f9510) has no skip test, and on the client side only the ragdoll
 and three menu panels ever ask `IsSkippingPlayback`. Frames render: `CDemoPlayer::ReadPacket` drops its "is this packet
 due yet" gate while skipping and caps a read loop at 99 packets instead, `_Host_RunFrame` reads packets at least once a
-frame while skipping, and `_Host_RunFrame_Render` has no skip test at all — only prediction is switched off. So every
+frame while skipping, and `_Host_RunFrame_Render` has no skip test at all — only prediction is switched off. (*Addresses
+move per build*: in the build stamped `0x6AC41507`, read 2026-11-28, `_Host_RunFrame_Render` is `0x1801a7670` and
+`SCR_UpdateScreen` `0x1800e9d40` — both anchored by their telemetry strings, host.cpp and gl_screen.cpp — which sends
+`FRAME_RENDER_START` as `FUN_18006f940(5)` only while `scr_disabled_for_loading` is clear. The `0x1800e8b40` quoted
+elsewhere for `SCR_UpdateScreen` belongs to an earlier build; here it lies inside another function. **A reload renders
+twice before going dark** (B873 review 11, item 9): `CDemoPlayer::StartPlayback` (`0x180074ed0`) calls
+`SCR_BeginLoadingPlaque` (`0x1800e9ba0`), which runs `SCR_UpdateScreen` twice with the old level still connected and
+then sets the flag; `CL_FullyConnected` (`0x18008d120`) clears it once the signon is read, inside the first skip loop.
+So a rewind's first loop hears its events after a render made with the pre-rewind local player.) So every
 99 packets or so the client simulates (animation events crossing whatever cycle jumped) and fires its queue; how many
 packets exactly depends on how long the previous host frame took. The expectation going in was the reverse — that a
 skip was a parse with nothing drawn — and the packet cap is what kills it: a skip that never rendered would not need

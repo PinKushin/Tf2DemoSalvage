@@ -64,6 +64,17 @@ public sealed class DecodedDemoTests
     private sealed class NoFacts : Tf2DemoSalvage.Core.Scene.IModelFacts
     {
         public Tf2DemoSalvage.Core.Scene.ModelFacts? FactsOf(string modelPath) => null;
+
+        public Tf2DemoSalvage.Core.Scene.WeaponModelAnswer? WeaponWorldModel(Tf2DemoSalvage.Core.Scene.WeaponModelQuestion question) => null;
+
+        public string? CreatedViewModel(Tf2DemoSalvage.Core.Scene.WeaponModelQuestion question) => null;
+
+        public string? TauntProp(int tauntItem, int playerClass) => null;
+
+        public float AttributeHook(
+            string attributeClass, float value, IReadOnlyList<Tf2DemoSalvage.Core.Scene.AttributeSource> sources) => value;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     private sealed class NoScripts : Tf2DemoSalvage.Core.Scene.IClassAnimationScripts

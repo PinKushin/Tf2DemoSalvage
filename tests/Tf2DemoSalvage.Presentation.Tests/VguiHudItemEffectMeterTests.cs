@@ -66,7 +66,7 @@ public sealed class VguiHudItemEffectMeterTests
     {
         // engine.dll's host frame (0x1801a4570): `_Host_RunFrame_Input` (0x1801a5b90) reaches `HudProcessInput` and so
         // `CHud::Think` before `_Host_RunFrame_Client` (0x1801a5860) reads this frame's packets; `FRAME_RENDER_START`
-        // comes after both, from `SCR_UpdateScreen` (0x1800e8b40) in `_Host_RunFrame_Render` (0x1801a5d30).
+        // comes after both, from `SCR_UpdateScreen` (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) in `_Host_RunFrame_Render` (0x1801a5d30).
         (VguiSurfaceHost host, VguiHud hud) = Hud();
         ScenePlayer alive = Spy(spawnCounter: 0);
         ScenePlayer dead = alive with { LifeState = 2 };

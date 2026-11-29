@@ -79,6 +79,26 @@ public sealed class TfHudWeaponAmmoConformanceTests
         Label(ammo, "AmmoInClip").Text.ShouldBe("6");
     }
 
+    /// <remarks>
+    /// **A slam's back-step of curtime is no seek; a seek is the run clock going back** (B880 review 16, item 8; review 15,
+    /// item 3). Read at curtime 1 (next think 1.1), then curtime falls to 0.5 and 0.6. Across a slam the run clock goes on,
+    /// 1.2 and 1.3: `m_flNextThink` is kept, so at 0.6 nothing is read and the label holds 6. A seek sets the run clock back
+    /// with curtime: the throttle is re-armed at 0.55, and 0.6 reads the 5.
+    /// </remarks>
+    [TestCase(1.2f, 1.3f, "6")]
+    [TestCase(0.5f, 0.6f, "5")]
+    public void Think_CurtimeBackWithTheRunClock_ReArmsTheThrottleOnlyOnASeek(float runThen, float runNext, string shown)
+    {
+        TfHudWeaponAmmo ammo = Built();
+        HudState fewer = State(Scattergun with { Clip1 = 5 });
+
+        ammo.Think(State(Scattergun) with { RunTime = 1f }, weapon: 5);
+        ammo.Think(fewer with { CurTime = 0.5f, RunTime = runThen }, weapon: 5);
+        ammo.Think(fewer with { CurTime = 0.6f, RunTime = runNext }, weapon: 5);
+
+        Label(ammo, "AmmoInClip").Text.ShouldBe(shown);
+    }
+
     [Test]
     public void ShouldDraw_NotShown_IsHidden() =>
         ((IHudElement)Built()).ShouldDraw(State(Scattergun with { Shown = false })).ShouldBeFalse();

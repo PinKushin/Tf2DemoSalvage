@@ -209,7 +209,7 @@ public sealed class TfHudCrosshairConformanceTests
     /// <summary>`restart_timer_time` fired at curtime 1.0 under a match group.</summary>
     private static HudGameEvent RestartTimer(int time, int matchGroup)
     {
-        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>());
+        SceneGameEvent restart = new(0, "restart_timer_time", new Dictionary<string, object?> { ["time"] = time }, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
         return new HudGameEvent(restart, 1f, [], 1, new SceneGameRules(false, 0, false) { MatchGroup = matchGroup }, "cp_test", 0);
     }

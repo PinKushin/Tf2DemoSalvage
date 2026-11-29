@@ -96,26 +96,18 @@ public sealed class WeaponStateOverTimeTests
     [Test]
     public void PropsAt_AWeaponReenteringThePvsWithoutRestatingItsState_IsNoLongerActive()
     {
-        // **`CL_CopyNewEntity` decodes an entering entity FROM ITS BASELINE, not from whatever the
-        // client was holding** (B245). The engine's own assert strings say so — `engine.dll`
-        // retains `CL_CopyNewEntity: GetClassBaseline(%d) failed.` beside
-        // `CL_CopyExistingEntity: missing client entity %d.` and
-        // `CL_PreserveExistingEntity`, three separate paths — so an enter-PVS update is a delta
-        // against a baseline and everything it omits comes from there rather than from before.
-        //
-        // This class has no instance baseline, which is the real case: 68 of 363 classes in
-        // `tf2-2026-pub-pov-clean` carry one and `CTFBonesaw` is not among them. So the baseline is
-        // all defaults, and `m_iState` returns to `WEAPON_NOT_CARRIED`.
-        //
-        // Left as it was, the weapon stays ACTIVE for the rest of the recording and its owner draws
-        // two weapons in one hand — measured on a real bonesaw across six thousand ticks and eight
-        // PVS transitions.
+        // **`CL_CopyNewEntity` decodes an entering entity's BASELINE INTO the object it keeps** (B245, corrected by B880
+        // reviews 7 and 8; engine.dll x64 PE stamp `0x6AC41507`, `FUN_180088f40`): what the baseline states overwrites,
+        // what it omits is kept. The real `CTFBonesaw`'s class baseline states `m_iState 1`, carried — review 7's
+        // "this class has no instance baseline, 68 of 363" was a probe that skipped the `dem_stringtables` block — so
+        // each silent re-entry restates carried, and the weapon leaves the hand. Forgetting (review 7) gave 0 here, and
+        // keeping without the baseline would give ACTIVE: both are wrong, and only the buffer's 1 is the engine's.
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticWeapon.DemoOfPvsCycle(ownerEntity: 3, active: EntityState.WeaponActive));
 
-        WeaponAt(timeline, 350 + Delay).ShouldNotBe(
-            EntityState.WeaponActive,
-            "the re-entry is a delta against a baseline that never says ACTIVE");
+        WeaponAt(timeline, 350 + Delay).ShouldBe(
+            SyntheticWeapon.WeaponCarriedByPlayer,
+            "the re-entry decodes its class baseline, which states carried, into the object it keeps");
     }
 
     [Test]

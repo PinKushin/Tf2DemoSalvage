@@ -413,7 +413,11 @@ public sealed class VguiHud
             && TfHudPlayerClass.LocalPlayerChangeDisguise(before, after) is { } disguised)
         {
             PlayerStatus.PlayerClass.HandleGameEvent(
-                new SceneGameEvent(0, "localplayer_changedisguise", new Dictionary<string, object?> { ["disguised"] = disguised }, new Dictionary<int, Core.Net.PlayerInfo>()),
+                new SceneGameEvent(0, "localplayer_changedisguise", new Dictionary<string, object?> { ["disguised"] = disguised }, new Dictionary<int, Core.Net.PlayerInfo>())
+                {
+                    // The client's own event, read from no command (`SceneGameEvent.Read`).
+                    Read = 0,
+                },
                 state);
         }
 
@@ -443,7 +447,8 @@ public sealed class VguiHud
 
         // `C_TFPlayer::ClientThink`'s `g_ItemEffectMeterManager.Update( this )` for the local player (c_tf_player.cpp:6021),
         // from `SimulateEntities` at `FRAME_RENDER_START` (cdll_client_int.cpp:2005, :2207, :2279) — which `SCR_UpdateScreen`
-        // (0x1800e8b40) raises in `_Host_RunFrame_Render` (0x1801a5d30), after the packets.
+        // (0x1800e8b40, an earlier build's; 0x1800e9d40 in PE 0x6AC41507) raises in `_Host_RunFrame_Render` (0x1801a5d30,
+        // the earlier build's), after the packets.
         ItemEffectMeters.ScoreboardVisible = showScoreboard;
         ItemEffectMeters.Update(local);
 
@@ -554,7 +559,7 @@ public sealed class VguiHud
 
     /// <summary>An event the client fires itself, with no fields — `FireEventClientSide`.</summary>
     private static SceneGameEvent ClientEvent(int tick, string name) =>
-        new(tick, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>());
+        new(tick, name, new Dictionary<string, object?>(), new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 0 };
 
     /// <summary>
     /// What the local `C_TFPlayer` does for the item effect meters as its data changes: `OnPlayerClassChange` sets the meters'

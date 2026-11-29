@@ -25,8 +25,11 @@ public sealed partial class EntityModelSet
     /// </summary>
     private readonly HashSet<int> _walked = [];
 
-    /// <summary>Each player's cycle, and the demo time it was advanced to — `m_flCycle` as the client keeps it.</summary>
-    private readonly Dictionary<int, (double Seconds, double Cycle)> _clientCycles = [];
+    /// <summary>
+    /// Each player's cycle, the curtime it was advanced to — `m_flCycle` as the client keeps it — and the run time then, which
+    /// tells a seek (B880 review 15, item 10).
+    /// </summary>
+    private readonly Dictionary<int, (double Seconds, double Cycle, double Ran)> _clientCycles = [];
 
     /// <summary>The longest step <see cref="Advance"/> integrates; past it, a seek, the cycle is recomputed.</summary>
     private const double LongestCycleStep = 1d;
@@ -48,16 +51,20 @@ public sealed partial class EntityModelSet
             return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, rate, loops);
         }
 
+        // A seek is told by the run clock: a slam's fall of curtime over a second is no seek, and `FrameAdvance` adds its
+        // interval at the current rate (B880 review 15, item 10).
+        double ran = RunSeconds ?? seconds;
+
         if (_restartCycles.Remove(prop.EntityIndex))
         {
-            _clientCycles[prop.EntityIndex] = (seconds, 0d);
+            _clientCycles[prop.EntityIndex] = (seconds, 0d, ran);
             return 0d;
         }
 
-        if (!_clientCycles.TryGetValue(prop.EntityIndex, out (double Seconds, double Cycle) last) ||
-            Math.Abs(seconds - last.Seconds) > LongestCycleStep)
+        if (!_clientCycles.TryGetValue(prop.EntityIndex, out (double Seconds, double Cycle, double Ran) last) ||
+            Math.Abs(ran - last.Ran) > LongestCycleStep)
         {
-            _clientCycles[prop.EntityIndex] = (seconds, closed);
+            _clientCycles[prop.EntityIndex] = (seconds, closed, ran);
             return closed;
         }
 
@@ -70,7 +77,7 @@ public sealed partial class EntityModelSet
 
         double cycle = last.Cycle + ((seconds - last.Seconds) * rate);
 
-        _clientCycles[prop.EntityIndex] = (seconds, cycle);
+        _clientCycles[prop.EntityIndex] = (seconds, cycle, ran);
         return cycle;
     }
 

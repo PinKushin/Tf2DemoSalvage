@@ -223,6 +223,12 @@ public sealed class ItemSchema
         /// <summary>Whether it declares a `taunt` block (tf_item_schema.cpp:1041).</summary>
         public bool HasTauntData { get; set; }
 
+        /// <summary>The taunt block's `custom_taunt_prop_per_class` (tf_item_schema.cpp:824-827), or null.</summary>
+        public PerClassBlock? TauntProps { get; set; }
+
+        /// <summary>The taunt block's `custom_taunt_prop_scene_per_class` (:828-831), or null.</summary>
+        public PerClassBlock? TauntPropScenes { get; set; }
+
         /// <summary>Visuals scalars (`skin`, `use_per_class_bodygroups`), keyed <c>block/key</c>.</summary>
         public Dictionary<string, string> VisualKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1004,6 +1010,10 @@ public sealed class ItemSchema
         ItemStyle? style = null;
         string styleBlock = string.Empty;
         PerClassBlock? perClassBlock = null;
+
+        // `taunt { custom_taunt_prop_per_class { … } custom_taunt_prop_scene_per_class { … } }` (tf_item_schema.cpp:824-830).
+        bool inTaunt = false;
+        PerClassBlock? tauntBlock = null;
         AttributeParticleSystem? particle = null;
         string attachedModel = string.Empty;
         string attachedKey = string.Empty;
@@ -1338,7 +1348,10 @@ public sealed class ItemSchema
                     inAttachedParticles = inAnyCustomParticle = false;
                     inStyles = inPoseParam = inAnimation = inReplacement = false;
 
-                    if (value is null && string.Equals(key, "taunt", StringComparison.OrdinalIgnoreCase))
+                    inTaunt = value is null && string.Equals(key, "taunt", StringComparison.OrdinalIgnoreCase);
+                    tauntBlock = null;
+
+                    if (inTaunt)
                     {
                         entry.HasTauntData = true;
                     }
@@ -1644,6 +1657,35 @@ public sealed class ItemSchema
                             entry.AttachedModels[^1] = new AttachedModel(
                                 attachedModel, attachedFlags, visualsTeam, attachedIsFestive, attachedKey);
                         }
+                    }
+
+                    break;
+
+                // `InitPerClassStringArray` replaces the array on each block it is given, as the styles' do.
+                case 4 when entry is not null && inTaunt:
+                    tauntBlock = null;
+
+                    if (value is null && key.Equals("custom_taunt_prop_per_class", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tauntBlock = new PerClassBlock();
+                        entry.TauntProps = tauntBlock;
+                    }
+                    else if (value is null && key.Equals("custom_taunt_prop_scene_per_class", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tauntBlock = new PerClassBlock();
+                        entry.TauntPropScenes = tauntBlock;
+                    }
+
+                    break;
+
+                case 5 when tauntBlock is not null && value is not null:
+                    if (key.Equals("basename", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tauntBlock.BaseName = value;
+                    }
+                    else
+                    {
+                        tauntBlock.PerClass[key] = value;
                     }
 
                     break;
@@ -2700,24 +2742,23 @@ public sealed class ItemSchema
     public int StyleCount(int definitionIndex) => StylesOf(definitionIndex)?.Count ?? 0;
 
     /// <summary>
-    /// `CEconItemView::GetPlayerDisplayModel( iClass, iTeam )` (econ_item_view.cpp:924): the style's per-class model
-    /// (`CTFStyleInfo::GetPlayerDisplayModel`, tf_item_schema.cpp:1253, blue only where set), its `model_player`, then
-    /// <see cref="ModelFor"/>.
+    /// `CEconItemView::GetPlayerDisplayModel( iClass, iTeam )` (econ_item_view.cpp:923-968): the style's per-class model
+    /// (`CTFStyleInfo::GetPlayerDisplayModel`, tf_item_schema.cpp:1253-1265, blue only where set) FIRST, then the style's
+    /// `model_player` (`GetBasePlayerDisplayModel`), then <see cref="ModelFor"/>.
     /// </summary>
     /// <param name="definitionIndex">The item.</param>
     /// <param name="playerClass">The class.</param>
     /// <param name="team">The team.</param>
     /// <param name="style">`GetItemStyle()`, or null for `INVALID_STYLE_INDEX`.</param>
     /// <returns>The path, or null.</returns>
+    /// <remarks>
+    /// **The per-class model is asked before the style's common one** (`:940-947`, B873 review 3 item 9): a style that
+    /// declares both draws its class's.
+    /// </remarks>
     public string? PlayerDisplayModel(int definitionIndex, int playerClass, int team, int? style)
     {
         if (StyleAt(definitionIndex, style) is { } picked)
         {
-            if (picked.ModelPlayer is { } common)
-            {
-                return common;
-            }
-
             if (team == BluTeam && picked.Blue is { } blue && ExpandPerClass(blue, playerClass) is { Length: > 0 } blueModel)
             {
                 return blueModel;
@@ -2727,9 +2768,67 @@ public sealed class ItemSchema
             {
                 return redModel;
             }
+
+            if (picked.ModelPlayer is { } common)
+            {
+                return common;
+            }
         }
 
         return ModelFor(definitionIndex, playerClass);
+    }
+
+    /// <summary>
+    /// A taunt item's prop for a class while it has no prop intro scene for it — `GetTauntData()->GetProp( iClass )` when
+    /// `!GetPropIntroScene( iClass )` (tf_weaponbase.cpp:3571-3578); null for no `taunt` block, an intro scene, or no prop.
+    /// </summary>
+    /// <param name="definitionIndex">The taunt item.</param>
+    /// <param name="playerClass">The taunter's class.</param>
+    /// <returns>The prop's model, or null.</returns>
+    /// <remarks>
+    /// Each array is `InitPerClassStringArray`'s (tf_item_schema.cpp:489-548): a class's own entry, else `basename`
+    /// expanded. A prefab's block merges under the item's, class by class, as `RecursiveInheritKeyValues` merges keys.
+    /// </remarks>
+    public string? TauntProp(int definitionIndex, int playerClass)
+    {
+        if (Inherited(definitionIndex, entry => entry.HasTauntData ? "1" : null) is null)
+        {
+            return null;
+        }
+
+        return TauntPerClass(definitionIndex, entry => entry.TauntPropScenes, playerClass) is not null
+            ? null
+            : TauntPerClass(definitionIndex, entry => entry.TauntProps, playerClass);
+    }
+
+    /// <summary>One of the taunt block's per-class arrays at a class, merged across the prefab chain nearest-first.</summary>
+    private string? TauntPerClass(int definitionIndex, Func<Entry, PerClassBlock?> block, int playerClass)
+    {
+        if (!_items.TryGetValue(definitionIndex, out Entry? item))
+        {
+            return null;
+        }
+
+        PerClassBlock merged = new();
+        bool any = false;
+
+        Walk(item, LongestChain, entry =>
+        {
+            if (block(entry) is not { } level)
+            {
+                return;
+            }
+
+            any = true;
+            merged.BaseName ??= level.BaseName;
+
+            foreach (KeyValuePair<string, string> perClass in level.PerClass)
+            {
+                merged.PerClass.TryAdd(perClass.Key, perClass.Value);
+            }
+        });
+
+        return any ? ExpandPerClass(merged, playerClass) : null;
     }
 
     /// <summary>

@@ -273,9 +273,104 @@ public sealed class ClientCycleConformanceTests
         return models.ShadowAnimation(prop).Item2;
     }
 
-    private static void Posed(SceneProp prop, bool loops, double seconds, out EntityModelSet models)
+    /// <remarks>
+    /// **`FrameAdvance` advances on the restamped clock, a viewmodel on curtime** (B880 review 14, item 5): with curtime at
+    /// 0.25 s after a back-step and the highest curtime drawn at 0.5 s, a client-animated loop is 0.5 in (frame 15) —
+    /// `m_flAnimTime` was never set back (`c_baseanimating.cpp:5480-5485`) — while a viewmodel, whose `Interpolate` keeps no
+    /// stamp (`c_baseviewmodel.cpp:175-195`), is 0.25 in (frame 7.5): the control.
+    /// </remarks>
+    [TestCase(false, 15, 0f)]
+    [TestCase(true, 7, 0.5f)]
+    public void Simulate_AClientCycleAfterABackStep_RunsOnTheHighestCurtimeAndAViewmodelOnCurtime(
+        bool firstPerson, int frame, float fraction)
     {
-        models = new EntityModelSet();
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = firstPerson ? null : 1f },
+            ClientSideAnimated = true,
+            FirstPerson = firstPerson,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: static _ => 0.5d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    /// <remarks>
+    /// **Each entity's clock starts at its own join** (B880 review 15, item 4): a new object's `m_flAnimTime` is 0
+    /// (`c_baseentity.cpp:1018`), so its first `FrameAdvance` stamps its own curtime (`c_baseanimating.cpp:5488-5491,
+    /// 5525`). An entity that joined at 20 inside a back-step's shadow runs on the highest curtime since 20 (0.25 s here),
+    /// not the recording's peak (0.5 s): frame 7.5. The control, an entity there from the start: frame 15.
+    /// </remarks>
+    [TestCase(20, 7, 0.5f)]
+    [TestCase(int.MinValue, 15, 0f)]
+    public void Simulate_AClientCycleOfAnEntityThatJoinedLate_RunsOnItsOwnHighestCurtime(int joined, int frame, float fraction)
+    {
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, AnimationJoinTick = joined },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: from => from == 20 ? 0.25d : 0.5d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    /// <remarks>
+    /// **A networked `m_flAnimTime` ahead of curtime holds the cycle** (B880 review 17, item 5): `FrameAdvance` returns on
+    /// <c>curtime − m_flAnimTime &lt;= 0.001</c> without restamping (`c_baseanimating.cpp:5480-5485`). Stamped at 0.5 s and
+    /// drawn at 0.25 s, a loop at its networked cycle 0.5 stands at 0.5 (frame 15), not 0.25 run backward (frame 7.5). The
+    /// control: the stamp behind the clock, 0 s — 0.75 (frame 22.5).
+    /// </remarks>
+    [TestCase(0.5d, 15, 0f)]
+    [TestCase(0d, 22, 0.5f)]
+    public void Simulate_AClientCycleStampedAheadOfTheClock_HoldsUntilTheClockPassesIt(double stamp, int frame, float fraction)
+    {
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, Cycle = 0.5f, AnimationStartSeconds = stamp },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, seconds: 0.25d, out EntityModelSet models, cycleSeconds: static _ => 0.25d);
+
+        AssertFrame(models, prop, loops: true, frame, fraction);
+    }
+
+    /// <remarks>
+    /// **A slam's fall is no seek** (B880 review 15, item 10): a player's cycle is integrated, `FrameAdvance` adding each
+    /// interval at the rate of the moment (`c_baseanimating.cpp:5493`). Drawn at curtime 0.5 s at rate 1 (cycle 0.5), then
+    /// a fall of 2 s of curtime while the run clock moved one tick, at rate 0.5: the engine adds 2 × 0.5 — cycle 1.5, a
+    /// loop's 0.5, frame 15. The control, the run clock also 2 s on (a seek): the cycle restarts from the closed form,
+    /// 2.5 × 0.5 = 1.25, frame 7.5.
+    /// </remarks>
+    [TestCase(0.515d, 15, 0f)]
+    [TestCase(2.5d, 7, 0.5f)]
+    public void Simulate_APlayersCycleAcrossASlamsFall_AddsTheIntervalAtTheCurrentRate(double runAfter, int frame, float fraction)
+    {
+        EntityModelSet models = new() { CycleSecondsFrom = static _ => 0.5d, RunSeconds = 0.5d };
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Speed = 1f, PlaybackRate = 1f },
+            ClientSideAnimated = true,
+        };
+        List<ModelInstance> into = [];
+
+        models.Add([prop], path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) });
+        models.Instances([prop], into, seconds: 0.5d, frustum: default);
+
+        SceneProp slower = prop with { Pose = prop.Pose with { PlaybackRate = 0.5f } };
+        (models.CycleSecondsFrom, models.RunSeconds) = (static _ => 2.5d, runAfter);
+        models.Instances([slower], into, seconds: 2.5d, frustum: default);
+
+        AssertFrame(models, slower, loops: true, frame, fraction);
+    }
+
+    private static void Posed(
+        SceneProp prop, bool loops, double seconds, out EntityModelSet models, Func<int, double>? cycleSeconds = null)
+    {
+        models = new EntityModelSet { CycleSecondsFrom = cycleSeconds };
         SceneProp[] props = [prop];
         List<ModelInstance> into = [];
         Func<string, PropModels.ModelFrames> frames = loops ? ModelFramesFixture.OneSecondLoop : ModelFramesFixture.OneSecondOneShot;

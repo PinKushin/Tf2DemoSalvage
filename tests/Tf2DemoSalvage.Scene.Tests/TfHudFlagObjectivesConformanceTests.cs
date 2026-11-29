@@ -135,7 +135,7 @@ public sealed class TfHudFlagObjectivesConformanceTests
         };
         Dictionary<string, object?> fields = new() { ["userid"] = userId, ["entindex"] = 51 };
 
-        panel.HandleGameEvent(new HudGameEvent(new SceneGameEvent(0, "flagstatus_update", fields, roster), 1f, [], 1, default, string.Empty, 0), state);
+        panel.HandleGameEvent(new HudGameEvent(new SceneGameEvent(0, "flagstatus_update", fields, roster) { Read = 0 }, 1f, [], 1, default, string.Empty, 0), state);
     }
 
     private static (HudViewport Viewport, TfHudFlagObjectives Panel) WithOutlineScript()

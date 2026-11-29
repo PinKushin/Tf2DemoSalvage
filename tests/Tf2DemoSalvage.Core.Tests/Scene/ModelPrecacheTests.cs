@@ -48,6 +48,28 @@ public sealed class ModelPrecacheTests
         precache.Path(0).ShouldBeNull();
     }
 
+    /// <remarks>
+    /// **`Names` answers what the tables hold NOW, without case** (B873 review 2, item 9): its set is built on the first ask,
+    /// so an entry applied after that ask — a model precached mid-match — and one replaced away must both be seen. The
+    /// control is the first ask, before either change.
+    /// </remarks>
+    [Test]
+    public void Names_AfterAnEntryIsAddedOrReplaced_AnswersTheTableAsItNowIs()
+    {
+        ModelPrecache precache = new();
+        precache.Apply([Entry(0, ""), Entry(1, "models/props/crate.mdl")]);
+
+        precache.Names("MODELS/props/crate.mdl").ShouldBeTrue("the control, asked without case");
+        precache.Names("models/props/barrel.mdl").ShouldBeFalse();
+
+        precache.Apply([Entry(2, "models/props/barrel.mdl")]);
+        precache.Names("models/props/barrel.mdl").ShouldBeTrue("added after the first ask");
+
+        precache.Replace([Entry(0, ""), Entry(1, "models/props/drum.mdl")]);
+        precache.Names("models/props/crate.mdl").ShouldBeFalse("replaced away");
+        precache.Names("models/props/drum.mdl").ShouldBeTrue();
+    }
+
     [Test]
     public void Path_ForAnIndexTheTableNeverCarried_IsNothing()
     {

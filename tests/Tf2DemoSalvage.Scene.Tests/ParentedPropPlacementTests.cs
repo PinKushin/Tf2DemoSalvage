@@ -254,6 +254,12 @@ public sealed class ParentedPropPlacementTests
                 // not the items `EconParticleItems` reads; null is "names none", which is what each of them is.
                 nameof(SceneProp.ExtraWearable),
                 nameof(SceneProp.ExtraWearableViewModel),
+
+                // **`Vision`, what `ValidateModelIndex` chooses among at every draw** (B873 review 6): only `DemoTimeline`
+                // has the entity's overrides and creation model. A player prop's are the engine's 0 (no server caller
+                // targets a player), the viewmodel's are drawn through `ViewmodelScene`, and the synthetic prop has no
+                // entity — null, "no flag changes the model", is the right answer at each.
+                nameof(SceneProp.Vision),
             ],
             ignoreOrder: true,
             "a defaulted field on SceneProp is a claim every construction site makes silently. "

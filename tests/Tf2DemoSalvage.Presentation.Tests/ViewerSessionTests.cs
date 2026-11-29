@@ -2030,6 +2030,29 @@ public sealed class ViewerSessionTests
 
     // ---- startup ----
 
+    /// <remarks>
+    /// **An autoexec's `tf_spectate_pyrovision` is in the watcher's store** (B873 review 5, item 6; D69): it was undeclared
+    /// and a config's set was refused. Since review 6 nothing decodes it — the view reads it each frame (item 3) — so the
+    /// store is what is asked. The control: an autoexec that sets something else, and the store holds the default.
+    /// </remarks>
+    /// <param name="autoexec">The autoexec's text.</param>
+    /// <param name="expected">The value the store holds.</param>
+    /// <returns>The test.</returns>
+    [TestCase("tf_spectate_pyrovision 1", "1")]
+    [TestCase("cl_drawhud 1", null)]
+    public async Task WindowShown_AnAutoexecsSpectatePyrovision_ReachesTheWatchersStore(string autoexec, string? expected)
+    {
+        string demo = WriteDemo("autoexec-cvar", ticks: 2000);
+        using Rig rig = BuildWithAutoexec(autoexec, demo);
+
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        DemoLoadResult result = await rig.Session.Loading.ConfigureAwait(false);
+
+        result.Loaded.ShouldBeTrue(result.Message);
+        rig.Session.ClientConVar("tf_spectate_pyrovision").ShouldBe(expected);
+    }
+
     [Test]
     public async Task WindowShown_WithOneDemoNamed_OpensItAndKeepsTheLoad()
     {

@@ -1,5 +1,9 @@
+- [[playback-runs-on-the-servers-clock]] (B880 r10-16) — client clock slams only >10 ticks off (correction ON in playdemo, live); stamps at ONE offset; signon net_Tick via `EntityStateTable.ReadAt`; B897 closed (back-step re-arms a listed entity); server pause = no interpolation, frametime 0; TWO client clocks: `ClientTickAt` run time = the held client tick, monotone (r15's whole-tick sum fell and was reverted) and `CurTickAt` curtime (slams move it), `HighestCurTickBetween(join, …)` for `FrameAdvance` (stamped at the join) and once-for-good timers, each consumer on its engine line's, now and stamps alike; corpses skip steps whose `t − 1` is paused; demo_pause draws the whole tick, and a frame that does not run takes no step back; a pause takes entities off the interp list until their next latch; a delta before the first full is dropped (r14 item 7).
 - [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
-- [[handoff-2026-11-26]] READ FIRST — B860, B870, B871 merged (B871 `56dff0058`); B878 merged `ffbbbe2d9`; B874, B873 with implementers; open B873-B877, B879-B881, B862-B869; API credits empty.
+- [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs, OnDataChanged once per render; weapon takes its update's render's flags; ValidateModelIndex at every DRAW, wire fallback; parity key DT_AttributeContainer.
+- [[handoff-2026-11-29]] READ FIRST — B880 merged `e2bdcbae3`; B873 merged `185628094`; next B876, then B879+prune-floor; lead inline (owner 2026-11-28).
+- [[handoff-2026-11-27]] — B874 merged `1f02be003`; B879 (+ prune-floor follow-up), B880, B873, B876 in fix rounds; Codex briefs need exact paths + PowerShell.
+- [[handoff-2026-11-26]] — B860, B870, B871 merged (B871 `56dff0058`); B878 merged `ffbbbe2d9`; B874, B873 with implementers; open B873-B877, B879-B881, B862-B869; API credits empty.
 - [[handoff-2026-11-25]] — B834-B841, B843, B844, B848 merged (B844 `e01aa2987`); next B860; open B842, B845-B847, B850-B855, B857-B861 (B845 owner decision); Codex is the third reviewer.
 - [[handoff-2026-11-17]] — through B773 closed (`b35241abe`, D262); B766, B544, B768 merged; next open RISKS by priority.
 - [[handoff-2026-11-16]] — B744-B761 merged, B754 war paints (`82224742d`); next B752, B746, B741; LSP rename uses stale offsets.
@@ -33,7 +37,7 @@
 - [[never-use-fable]] — Fable reviews: queue first while it has money, also local reviewer subagent; never implementer; [[use-bash-not-powershell-tool]]; [[debug-is-what-the-owner-runs]] (D176); [[defaults-are-highest-quality]]; [[unread-by-production-is-dead]] (D180).
 - [[american-english-for-new-text]] (D158); [[keep-packages-current]] (D191); [[international-names-are-required]]; [[nunit-over-xunit-never-deprecated-packages]]; [[nunit-shared-fixture-is-the-standard]]; [[an-assembly-attribute-does-not-travel-with-its-tests]] (D213).
 - [[test-naming-convention]]; [[no-unit-test-opens-a-real-demo]] (D213); [[read-the-trx-total-not-the-console]]; [[nullable-pattern-on-a-struct-is-dead-code]]; [[lifted-equality-matches-two-nulls]] (B746); [[no-hardcoded-controls-ever]] (D101); [[users-never-touch-environment-variables]] (D210).
-- [[local-ui-flakes-are-the-owner]] (D262) — one local UI failure that clears on the next run is the owner; never soak, never file.
+- [[local-ui-flakes-are-the-owner]] (D262) — one local UI failure that clears on the next run is the owner; never soak, never file; a map-fetch failure is never him: check the mirror, then the branch; [[a-repeated-ui-failure-is-the-branch]] — read the test first; run a presenter change's UI tests in its round.
 - [[ui-tests-run-every-time]]; [[a-uia-expanded-menu-eats-later-keys]]; [[ui-tests-use-no-real-input-unless-forced]]; [[a-test-can-outlive-its-design]].
 - [[a-with-switch-expression-can-hang-the-compiler]]; [[the-jit-picks-the-nan-destination]]; [[silence-about-a-missing-feature-is-not-a-preference]].
 - [[ci-is-the-machine-without-tf2]]; [[ci-gates-are-soft-for-now]] (D195); [[runner-migration-notices-are-not-defects]]; [[one-place-or-it-drifts]]; [[key-a-lookup-on-the-question]].
@@ -84,3 +88,4 @@
 - [[a-removed-worktree-folder-is-deleted-after]] — `worktree remove` "Permission denied" leaves an empty folder; `Remove-Item` it later, never hand it to the owner.
 - [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[sticking-friction-is-out-of-scope]] (D175).
 - [[a-float-tick-time-misses-a-double-read]] (B876) — `DemoTimeline`'s `interval` is float; a stored `tick * interval` misses a double `now × IntervalPerTick` read at its own tick.
+- [[a-reentry-keeps-what-its-buffer-omits]] (B895, B896 closed) — forget only for a new object or a full packet; probes take the timeline's route.

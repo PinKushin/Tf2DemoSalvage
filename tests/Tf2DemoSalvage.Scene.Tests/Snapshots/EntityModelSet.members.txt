@@ -136,11 +136,11 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_barrelSeconds|Private|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|field|_barrelSpin|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Single,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_boneFrames|Private readonly|Tf2DemoSalvage.Animation.Animating.BoneFrameCounter
 Tf2DemoSalvage.Scene.EntityModelSet|field|_byModel|Private readonly|System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.List`1[System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.WorldBatch]]]
-Tf2DemoSalvage.Scene.EntityModelSet|field|_clientCycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Double,System.Double]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_clientCycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Double,System.Double,System.Double]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_colourMeshOrigins|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Single,System.Single,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_controllerLatches|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_corpseRequests|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.CorpseRequest]
-Tf2DemoSalvage.Scene.EntityModelSet|field|_currentSequence|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Int32,System.Single,System.Double,System.Double,System.Double]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_currentSequence|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Int32,System.Single,System.Double,System.Int32,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_cycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.String,System.Int32,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_decalLights|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.DecalLighting]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_delays|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Single[],System.Double]]
@@ -553,6 +553,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|Count|()|System.Int32|get=True|set=
 Tf2DemoSalvage.Scene.EntityModelSet|property|CulledByVisibility|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Culled|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|CurrentTick|()|System.Double|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|CycleSecondsFrom|()|System.Func`2[System.Int32,System.Double]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|DecalLightPasses|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Decals|()|Tf2DemoSalvage.Scene.ModelDecals|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|DormantPlayers|()|System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneDormantPlayer]|get=True|set=True
@@ -620,6 +621,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|Relinked|()|System.Int32|get=True|s
 Tf2DemoSalvage.Scene.EntityModelSet|property|ReportLogTicks|()|System.Int64|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|ReportTicks|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ResolutionsHeld|()|System.Int32|get=True|set=False
+Tf2DemoSalvage.Scene.EntityModelSet|property|RunSeconds|()|System.Nullable`1[System.Double]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ScreenView|()|System.Nullable`1[Tf2DemoSalvage.Core.Scene.ScreenFadeView]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|SequenceChangesSeen|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|SequenceEra|()|System.String|get=True|set=True

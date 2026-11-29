@@ -139,22 +139,28 @@ public static class BoltImpacts
     /// <param name="tick">The tick drawn.</param>
     /// <param name="intervalPerTick">Seconds per tick.</param>
     /// <param name="into">The frame's props.</param>
+    /// <param name="clock">The client's clock the life is counted on; null for one that never pauses.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// Standing from its tick until `die = curtime + life`, and gone after — `FTENT_NONE` has no fade.
     /// ponytail: a scan over every arrow per frame, and indices reused every 1,024; an interval index if a demo ever
     /// carries tens of thousands.
     /// </remarks>
-    public static void Fill(IReadOnlyList<StuckArrow> arrows, double tick, float intervalPerTick, ICollection<SceneProp> into)
+    public static void Fill(
+        IReadOnlyList<StuckArrow> arrows, double tick, float intervalPerTick, ICollection<SceneProp> into, ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(arrows);
         ArgumentNullException.ThrowIfNull(into);
 
+        // `die` against `gpGlobals->curtime`, the client's curtime a server pause holds and a slam moves (B880 review 14,
+        // items 1 and 5).
+        clock ??= ClientClock.None;
+        // Freed the first frame curtime reaches `die`, and never back: the highest curtime since it stuck (item 5).
         foreach (StuckArrow arrow in arrows)
         {
-            double age = (tick - arrow.Tick) * intervalPerTick;
+            double age = (clock.HighestCurTickBetween(arrow.Tick, tick) - clock.CurTickAt(arrow.Tick)) * intervalPerTick;
 
-            if (age < 0d || age >= arrow.Life)
+            if (tick < arrow.Tick || age >= arrow.Life)
             {
                 continue;
             }

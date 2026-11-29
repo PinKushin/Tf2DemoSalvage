@@ -14,9 +14,11 @@ public sealed class SkipFramesUiTests
         System.TimeSpan.FromSeconds(1));
 
     /// <remarks>
-    /// `ReadPacket` caps a read loop at 99 packets and `_Host_RunFrame` renders after its loops, one per tick accumulated and at most
-    /// `Host_FilterTime`'s 0.1 s of them. So a walk from the start to the opening tick takes about tick / 99 batches, over more
-    /// than one drawn frame, and never more batches in a frame than the cap allows. Counts carried from the walk's own line.
+    /// `ReadPacket` caps a read loop at 99 commands and `_Host_RunFrame` renders after its loops, one per tick accumulated and at
+    /// most `Host_FilterTime`'s 0.1 s of them. So a walk from the start to the opening tick takes one batch per loop end the demo's
+    /// own command grid lists before it (`DemoSkip.Frames`, B873 review 11 item 5: loops are counted in COMMANDS, which a SourceTV
+    /// demo writes far fewer of than ticks — about 50 loops to tick 20000 on z1800, not 202), over more than one drawn frame,
+    /// and never more batches in a frame than the cap allows. Counts carried from the walk's own line.
     /// </remarks>
     [Test]
     public void OpeningSeek_OnTheSessionsDemo_ReadsInBatchesOverDrawnFrames()
@@ -38,10 +40,9 @@ public sealed class SkipFramesUiTests
             return;
         }
 
-        // One batch per 99 ticks, and the empty one that ends them; the range is the demo's first tick, which is not zero.
-        (batches - 1).ShouldBeInRange(
-            (ViewerSession.OpeningTick / DemoSkip.PacketsPerFrame) - 1,
-            ViewerSession.OpeningTick / DemoSkip.PacketsPerFrame);
+        // One batch per loop end the demo's own grid lists before the opening tick, and the empty one that ends them.
+        Tf2DemoSalvage.Core.Scene.DemoTimeline timeline = Tf2DemoSalvage.Core.Scene.DemoTimeline.Build(System.IO.File.ReadAllBytes(ViewerSession.DemoPath));
+        (batches - 1).ShouldBe(DemoSkip.Frames(timeline.LocalVision, null, ViewerSession.OpeningTick).Count);
         frames.ShouldBeGreaterThan(1, "the frames are drawn, not run in one call");
         int.Parse(landed.Groups["most"].Value, CultureInfo.InvariantCulture)
             .ShouldBeLessThanOrEqualTo(DemoSkip.BatchesThisFrame(double.MaxValue, 0.015f), "no frame reads more than `Host_FilterTime`'s 0.1 s of batches");

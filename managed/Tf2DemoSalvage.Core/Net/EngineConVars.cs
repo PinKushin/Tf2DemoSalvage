@@ -154,6 +154,11 @@ public static class EngineConVars
         new("snd_gain", "1", Replicated: false, Cheat: true),
         new("snd_gain_min", "0.01", Replicated: false, Cheat: true),
 
+        // **The watcher's spectator Pyrovision** (B873 review 5, item 6): `c_tf_player.cpp:218`, "0", `FCVAR_ARCHIVE`, a
+        // client cvar the decode reads (`GetVisionFilterFlags`, `:8083`). Undeclared, a config's set of it was refused as no
+        // client ConVar and never reached the decode.
+        new("tf_spectate_pyrovision", "0", Replicated: false, Cheat: false),
+
         // **The watcher's own mix**, all `archive`: TF2's `help name`, 2026-10-14 (MixerConVarConformanceTests).
         new("volume", "1.0", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
         new("snd_musicvolume", "1.0", Replicated: false, Cheat: false, Min: 0f, Max: 1f),

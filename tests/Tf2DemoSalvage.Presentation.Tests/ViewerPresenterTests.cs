@@ -85,15 +85,19 @@ public sealed class ViewerPresenterTests
         Loader(new SettingsPresenter(NullLoggerFactory.Instance, settings ?? new ViewerSettings(), Path.Combine(_folder, "settings.cfg")), spectateWho);
 
     private (ViewerPresenter Loader, FakeLoadView View, FakePlaybackView Transport) Loader(
-        SettingsPresenter settingsOwner, string? spectateWho = null, Microsoft.Extensions.Logging.ILoggerFactory? loggers = null)
+        SettingsPresenter settingsOwner,
+        string? spectateWho = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggers = null,
+        Func<MapDownloader>? downloader = null,
+        Func<string, string?>? clientConVars = null)
     {
         FakeLoadView view = new();
         FakePlaybackView transport = new();
-#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here fetches one.
+#pragma warning disable CA2000 // The provider opens nothing until a map is fetched, and no test here downloads one.
         MapProvider maps = new(
             Path.Combine(_folder, "no-steam-library.vdf"),
             Path.Combine(_folder, "maps"),
-            static () => throw new InvalidOperationException("no test here downloads a map"),
+            downloader ?? (static () => throw new InvalidOperationException("no test here downloads a map")),
             gameFolder: static () => null);
 #pragma warning restore CA2000
 
@@ -106,7 +110,7 @@ public sealed class ViewerPresenterTests
             maps,
             settingsOwner,
             new PlaybackPresenter(transport, new FakeElapsedTime()),
-            static _ => null,
+            clientConVars ?? (static _ => null),
             CancellationToken.None);
 
         view.Reading = () => loader.ReadingMap;
@@ -308,6 +312,140 @@ public sealed class ViewerPresenterTests
             ]);
             loader.LoadsInFlight.ShouldBe(0);
         }
+    }
+
+    /// <remarks>
+    /// **A map being fetched says so before the decode starts** (B873 review 2, item 8): the decode waits for the map, so the
+    /// overlay reads "Fetching the map" after the load's first report and before any of the decode's own. The fetch here
+    /// fails at once — the downloader cannot be built — and the load carries on mapless (D224). The control is the
+    /// installed-map load above, whose calls hold no fetch.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_AMapThatIsFetched_ReportsTheFetchBeforeTheDecode()
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        // **Posted, as the window's thread would run it** (review 3, item 13): a context that runs each post where it is
+        // posted keeps the order observable here, as the window's one message queue keeps it in the viewer.
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throwOnFirstPost: false));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("fetched")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+
+                List<string> reports = [.. view.Names.Where(name => name.StartsWith("Report: ", StringComparison.Ordinal))];
+
+                reports.Take(2).ShouldBe(["Report: " + FakeLoadView.Decoding, "Report: " + ViewerPresenter.LoadingFetch]);
+                reports.Skip(2).ShouldNotContain("Report: " + ViewerPresenter.LoadingFetch, "reported once, before the decode");
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **A fetch report that cannot be posted ends nothing** (review 3, item 13): a closing window's queue throws
+    /// `InvalidOperationException` or `ObjectDisposedException`, which the map's task does not catch, so a report thrown
+    /// through it failed the whole load. Now it is logged and dropped, and the load carries on — never marshalled with
+    /// `Invoke` from the pool thread, which threw for a closing form and ran inline against a form with no handle. The
+    /// control posts normally and reports the fetch.
+    /// </remarks>
+    /// <param name="throws">Whether the first post — the fetch report — throws.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LoadDemoAsync_AFetchReportThatCannotBePosted_StillLoads(bool throws)
+    {
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlineContext(throws));
+
+        try
+        {
+            using (loader)
+            {
+                DemoLoadResult result = await loader.LoadDemoAsync(WriteDemo("closing")).ConfigureAwait(false);
+
+                result.Loaded.ShouldBeTrue(result.Message);
+                view.Names.Contains("Report: " + ViewerPresenter.LoadingFetch).ShouldBe(!throws);
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    /// <remarks>
+    /// **The synchronous load reads the installed map's pakfile too** (B873 review 2, item 12; review 3, item 12): its decode
+    /// is handed `ModelFactsAt( installed map )`, not the install's own facts. Seen through the facts the demo was read
+    /// with: a map packing a model gives facts of its own; the control, a map packing nothing, is the install's. Compared by
+    /// the READER the facts open files through, since the decode's facts carry the watcher's cvars on top (review 4, item 7).
+    /// </remarks>
+    /// <param name="packs">Whether the installed map packs a model.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LoadDemo_AnInstalledMapThatPacksAModel_DecodesWithTheMapsFacts(bool packs)
+    {
+        File.WriteAllBytes(
+            Path.Combine(_folder, "maps", Map + ".bsp"),
+            SyntheticBsp.Build(packs ? new Dictionary<int, byte[]> { [40] = Packing("models/packed.mdl") } : []));
+
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("packed")).Loaded.ShouldBeTrue();
+
+            bool installs = ReferenceEquals(
+                loader.DecodedWith.ShouldBeOfType<Tf2DemoSalvage.Content.Assets.StudioModelFacts>().Reader,
+                loader.Game.ShouldNotBeNull().ModelFacts.Reader);
+
+            installs.ShouldBe(!packs);
+        }
+    }
+
+    /// <summary>A zip storing one file, as a BSP's pakfile lump holds it.</summary>
+    private static byte[] Packing(string path)
+    {
+        using MemoryStream zip = new();
+
+        using (System.IO.Compression.ZipArchive archive = new(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream entry = archive.CreateEntry(path, System.IO.Compression.CompressionLevel.NoCompression).Open();
+            entry.Write([1, 2, 3, 4]);
+        }
+
+        return zip.ToArray();
+    }
+
+    /// <summary>Runs each post where it is posted; optionally throws on the first, as a closing window's queue does.</summary>
+    private sealed class InlineContext(bool throwOnFirstPost) : SynchronizationContext
+    {
+        private int _posts;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            if (throwOnFirstPost && Interlocked.Increment(ref _posts) == 1)
+            {
+                throw new InvalidOperationException("the window is closing");
+            }
+
+            d(state);
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
     }
 
     /// <remarks>
@@ -954,19 +1092,45 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The older load is HELD at its first marshal until both are counted** (B873 review 7, item 5). The flake: the
+    /// older's 111-tick decode could finish, marshal and count itself down (`ViewerPresenter.cs` `finally`) before the second
+    /// call counted itself up — writing the newer demo between the two calls widened that window — so `LoadsInFlight` read
+    /// 1, and the older, still current, could open. Both demos are written first, and every marshal waits on a gate the
+    /// test opens after the count: no load can reach its count-down, or its supersede check's result, before then. *Read*
+    /// from the code; one failure observed in review 6, none reproduced by timing.
+    /// </remarks>
     [Test]
     public async Task LoadDemoAsync_ANewerLoad_SupersedesTheOlderAndTakesTheProgressDownOnce()
     {
         WriteMap();
         (ViewerPresenter loader, FakeLoadView view, _) = Loader();
         view.Loads = 2;
+        string olderPath = WriteDemo("older", ticks: 111);
+        string newerPath = WriteDemo("newer", ticks: 222);
+        using ManualResetEventSlim held = new(initialState: false);
+
+        // Only the OLDER load's marshals wait (B873 review 8, item 11): `OnUi` runs in the calling load's async flow, which
+        // carries this marker from the call that started it; the newer load's flow never sees it set.
+        AsyncLocal<bool> olderLoad = new();
+        view.Marshalling = () =>
+        {
+            if (olderLoad.Value && !held.Wait(TimeSpan.FromMinutes(1)))
+            {
+                throw new TimeoutException("the test never opened the marshal gate");
+            }
+        };
 
         using (loader)
         {
-            Task<DemoLoadResult> older = loader.LoadDemoAsync(WriteDemo("older", ticks: 111));
-            Task<DemoLoadResult> newer = loader.LoadDemoAsync(WriteDemo("newer", ticks: 222));
+            olderLoad.Value = true;
+            Task<DemoLoadResult> older = loader.LoadDemoAsync(olderPath);
+            olderLoad.Value = false;
+            Task<DemoLoadResult> newer = loader.LoadDemoAsync(newerPath);
 
-            loader.LoadsInFlight.ShouldBe(2);
+            int counted = loader.LoadsInFlight;
+            held.Set();
+            counted.ShouldBe(2);
 
             DemoLoadResult overtaken = await older.ConfigureAwait(false);
             DemoLoadResult shown = await newer.ConfigureAwait(false);

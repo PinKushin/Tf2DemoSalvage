@@ -28,7 +28,7 @@ public sealed class Protocol15AssemblyTests
     public void RoundTrip_AProtocol15DemoWrittenAtSixBits_ReproducesItsBytes()
     {
         ServerInfoMessage info = Info();
-        byte[] demo = SyntheticDemo.From(
+        byte[] demo = SyntheticDemo.AsRecorded(
             Protocol,
             SyntheticDemo.SixBitPacket(
                 null, 0, info, new NetTickMessage(4242, 7, 8),

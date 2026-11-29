@@ -58,12 +58,14 @@ public sealed class LoadingOverlayUiTests
                 {
                     stage = viewer.Exists(MainForm.LoadingStageId) ? viewer.Find(MainForm.LoadingStageId).Name : stage;
 
-                    return stage?.StartsWith("Loading the map", StringComparison.Ordinal) == true;
+                    return stage?.StartsWith(ViewerPresenter.LoadingFetch, StringComparison.Ordinal) == true;
                 },
                 TimeSpan.FromSeconds(180));
 
+            // A held download is "Fetching the map" since B873 review 2: the decode waits for it, so the overlay says so rather
+            // than "decoding 0" for the whole download.
             stage.ShouldNotBeNull("the overlay was not on screen while the map was being fetched");
-            stage.ShouldStartWith("Loading the map");
+            stage.ShouldStartWith(ViewerPresenter.LoadingFetch);
             held.SetResult();
         }
         finally

@@ -217,10 +217,15 @@ public sealed class PlayerGestureFeed
     /// not read: the first is this feed's own <see cref="InAirWalk"/>, which is anim-state memory rather than
     /// anything on the player, and the second is the event's own <c>m_nData</c>.
     /// </param>
+    /// <param name="curSeconds">
+    /// `gpGlobals->curtime` when it arrived, which the jump timer and the deployed-pose hold are stamped on
+    /// (multiplayer_animstate.cpp:288, tf_playeranimstate.cpp:1028); <paramref name="seconds"/>, the run clock a gesture's
+    /// `frametime` cycle starts on, when omitted. The two part at a slam (B880 review 14, item 5).
+    /// </param>
     /// <returns>Whether this effect was a gesture event.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="effect"/> is null.</exception>
     public bool Record(
-        string className, DecodedTempEntity effect, double seconds, GestureContext context)
+        string className, DecodedTempEntity effect, double seconds, GestureContext context, double? curSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(effect);
 
@@ -273,7 +278,7 @@ public sealed class PlayerGestureFeed
             // **The jump drives the main sequence, not a layer**: `DoAnimationEvent( PLAYERANIMEVENT_JUMP )` sets
             // `m_bJumping` and `m_flJumpStartTime` (`multiplayer_animstate.cpp:288`), which HandleJumping then reads.
             case PlayerAnimEvent.Jump:
-                _jumpStarted[who] = seconds;
+                _jumpStarted[who] = curSeconds ?? seconds;
                 break;
 
             // **The air dash is a jump when none is in force, and it forces the air walk off**
@@ -281,14 +286,14 @@ public sealed class PlayerGestureFeed
             // `m_bInAirWalk = false` unconditionally — so a scout who walks off a ledge and dashes plays the jump
             // phases, and a reload after the dash stands even while he is still in the air.
             case PlayerAnimEvent.DoubleJump:
-                _jumpStarted.TryAdd(who, seconds);
+                _jumpStarted.TryAdd(who, curSeconds ?? seconds);
                 _inAirWalk.Remove(who);
                 break;
 
             // **A zoomed sniper's shot holds the deployed pose two seconds** (`tf_playeranimstate.cpp:1013-1028`), the
             // `else if` after the minigun — the same test the gesture's own DEPLOYED activity is chosen by.
             case PlayerAnimEvent.AttackPrimary when posture.IsSniperZoomed && !posture.IsMinigun:
-                _holdDeployedUntil[who] = seconds + HoldDeployedSeconds;
+                _holdDeployedUntil[who] = (curSeconds ?? seconds) + HoldDeployedSeconds;
                 break;
 
             // **A respawn clears the animation state** (`multiplayer_animstate.cpp:310-313`).
@@ -411,9 +416,10 @@ public sealed class PlayerGestureFeed
     /// <param name="waistDeep">`GetWaterLevel() &gt;= WL_Waist`.</param>
     /// <param name="grappling">`GetGrapplingHookTarget() != NULL`.</param>
     /// <param name="firingHeavy">A heavy under `TF_COND_AIMING`, for whom the function returns first.</param>
-    /// <param name="seconds">Demo time now, which a landing starts at.</param>
+    /// <param name="seconds">`gpGlobals->curtime` now, which the jump is timed on.</param>
     /// <param name="script">The player's class script: `bValidAirWalkClass` and `bNewJump`.</param>
     /// <param name="modelCrouchWalks">`SelectWeightedSequence( TranslateActivity( ACT_MP_CROUCHWALK ) ) &gt;= 0`.</param>
+    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>
     /// The activity it leaves in `idealActivity` when it returns true, or null when it returns false and
     /// `CalcMainActivity` goes on to the duck, the swim and the run.
@@ -446,12 +452,17 @@ public sealed class PlayerGestureFeed
         bool firingHeavy,
         double seconds,
         ClassAnimationScript script,
-        bool modelCrouchWalks = true)
+        bool modelCrouchWalks = true,
+        double? gestureSeconds = null)
     {
         if (firingHeavy)
         {
             return null;
         }
+
+        // The jump timer reads curtime (`seconds`); a landing gesture's cycle steps `frametime` from its start
+        // (multiplayer_animstate.cpp:1289), so it starts on the run clock — the two part at a slam (B880 review 14, item 5).
+        double landedAt = gestureSeconds ?? seconds;
 
         bool onGround = (flags & PlayerActivityState.OnGround) != 0;
         bool inDuck = (flags & PlayerActivityState.Ducking) != 0 && modelCrouchWalks;
@@ -464,7 +475,7 @@ public sealed class PlayerGestureFeed
             // The landing (:1449-1453) and the water (:1455-1458) both clear, and both are asked before the air.
             if (onGround && _inAirWalk.Remove(entityIndex))
             {
-                Land(entityIndex, seconds);
+                Land(entityIndex, landedAt);
             }
             else if (waistDeep)
             {
@@ -476,7 +487,7 @@ public sealed class PlayerGestureFeed
                 _inAirWalk.Add(entityIndex);
             }
         }
-        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script) is { } jumping)
+        else if (Jumping(entityIndex, seconds, onGround, waistDeep, script, landedAt) is { } jumping)
         {
             ideal = PhaseOf(jumping, script);
         }
@@ -558,9 +569,15 @@ public sealed class PlayerGestureFeed
     /// <param name="onGround">`FL_ONGROUND`.</param>
     /// <param name="waistDeep">`GetWaterLevel() >= WL_Waist`.</param>
     /// <param name="script">The class script, whose `bNewJump` gates the landing gesture; the engine's default when omitted.</param>
+    /// <param name="gestureSeconds">The run clock a landing gesture starts on; <paramref name="seconds"/> when omitted.</param>
     /// <returns>Seconds since the jump event, or null.</returns>
     public double? Jumping(
-        int entityIndex, double seconds, bool onGround, bool waistDeep, ClassAnimationScript script = default)
+        int entityIndex,
+        double seconds,
+        bool onGround,
+        bool waistDeep,
+        ClassAnimationScript script = default,
+        double? gestureSeconds = null)
     {
         if (!_jumpStarted.TryGetValue(entityIndex, out double started))
         {
@@ -582,7 +599,7 @@ public sealed class PlayerGestureFeed
 
             if (!script.DontDoNewJump)
             {
-                Land(entityIndex, seconds);
+                Land(entityIndex, gestureSeconds ?? seconds);
             }
 
             return null;

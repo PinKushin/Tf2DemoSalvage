@@ -102,7 +102,7 @@ public sealed class TfHudTimeStatusConformanceTests
     private static TfHudTimeStatus Updated(HudState state)
     {
         TfHudTimeStatus panel = Thought(state).TimePanel;
-        SceneGameEvent update = new(0, "teamplay_update_timer", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>());
+        SceneGameEvent update = new(0, "teamplay_update_timer", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
         panel.HandleGameEvent(new HudGameEvent(update, 10f, [], 1, state.Rules, "cp_test", 0));
         return panel;
@@ -166,7 +166,7 @@ public sealed class TfHudTimeStatusConformanceTests
 
         foreach (int one in seconds)
         {
-            SceneGameEvent added = new(0, "teamplay_timer_time_added", new Dictionary<string, object?> { ["timer"] = 42, ["seconds_added"] = one }, new Dictionary<int, PlayerInfo>());
+            SceneGameEvent added = new(0, "teamplay_timer_time_added", new Dictionary<string, object?> { ["timer"] = 42, ["seconds_added"] = one }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
             status.TimePanel.HandleGameEvent(new HudGameEvent(added, 10f, [], 1, Rules(), "cp_test", 0));
         }

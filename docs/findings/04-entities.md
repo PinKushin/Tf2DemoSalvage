@@ -698,7 +698,7 @@ grep -rlE "\.${name}\(" managed/ --include=*.cs | grep -v Scene/EntityState.cs
 | `Attachment` | dead — replaced by `AttachmentHandle`, which checks the handle's serial |
 | `RenderColor` | `m_clrRender`, decoded and never applied |
 | `ViewmodelMuzzleFlashParity` | known gap, documented at the declaration |
-| `ViewmodelNewSequenceParity` | known gap; the `DT_BaseAnimating` twin is now consumed |
+| `ViewmodelNewSequenceParity` | consumed since B880: carried to the viewmodel's pose for the transitioner |
 | `ViewmodelResetEventsParity` | known gap — this viewer dispatches no animation events |
 
 **It caught a divergence introduced an hour earlier.** `ClientSideAnimation` appeared on that list

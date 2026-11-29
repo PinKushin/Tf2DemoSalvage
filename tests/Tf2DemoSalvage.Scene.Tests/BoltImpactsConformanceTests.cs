@@ -94,6 +94,51 @@ public sealed class BoltImpactsConformanceTests
         gone.ShouldBeEmpty();
     }
 
+    /// <remarks>
+    /// `die = curtime + life` against `gpGlobals->curtime` (c_tf_projectile_arrow.cpp:91-119), which a server pause holds
+    /// (B880 review 14, item 1): a pause of 100 ticks keeps the arrow 100 demo ticks longer; the control has none.
+    /// </remarks>
+    [TestCase(true, 2109, true)]
+    [TestCase(true, 2111, false)]
+    [TestCase(false, 2009, true)]
+    [TestCase(false, 2011, false)]
+    public void Fill_AnArrowAcrossAServerPause_LivesOnTheClientsClock(bool paused, int tick, bool standing)
+    {
+        StuckArrow arrow = new(0, 10, "a.mdl", (0f, 0f, 0f), 0f, 0f, 0, 1f, 30f);
+        List<SceneProp> into = [];
+
+        BoltImpacts.Fill([arrow], tick, 0.015f, into, paused ? PausedClock.From(500, 600) : null);
+
+        into.Count.ShouldBe(standing ? 1 : 0);
+    }
+
+    /// <remarks>
+    /// **Freed the first frame curtime reaches `die`, never back** (B880 review 14, item 5): curtime is the client tick,
+    /// which a slam moves (offset −1000, then −975: 25 ticks back). A back-step at 1000, before the arrow's 2,000 ticks
+    /// are up, keeps it 25 demo ticks longer (2034 standing, 2036 gone); one at 2020, after it went, does not bring it
+    /// back. The control has no slam: gone by 2034.
+    /// </remarks>
+    [TestCase(1000, 2034, true)]
+    [TestCase(1000, 2036, false)]
+    [TestCase(2020, 2020, false)]
+    [TestCase(null, 2034, false)]
+    public void Fill_AnArrowAcrossASlam_DiesWhenCurtimeFirstReachesItsTime(int? slam, int tick, bool standing)
+    {
+        StuckArrow arrow = new(0, 10, "a.mdl", (0f, 0f, 0f), 0f, 0f, 0, 1f, 30f);
+        List<SceneProp> into = [];
+        ClientClock clock = new();
+        clock.Note(10, 1010);
+
+        if (slam is { } at)
+        {
+            clock.Note(at, at + 975);
+        }
+
+        BoltImpacts.Fill([arrow], tick, 0.015f, into, clock);
+
+        into.Count.ShouldBe(standing ? 1 : 0);
+    }
+
     private static string? Names(int index) => index switch
     {
         0 => "TFBoltImpact",

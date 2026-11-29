@@ -132,6 +132,20 @@ public sealed class ModelResetConformanceTests
     private sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
     {
         public ModelFacts? FactsOf(string modelPath) => facts.GetValueOrDefault(modelPath);
+
+        /// <summary>No weapons here: the no-install answer.</summary>
+        public WeaponModelAnswer? WeaponWorldModel(WeaponModelQuestion question) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public string? CreatedViewModel(WeaponModelQuestion question) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public string? TauntProp(int tauntItem, int playerClass) => null;
+
+        /// <summary>The no-install answer.</summary>
+        public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value;
+
+        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
     }
 
     /// <summary>
@@ -201,9 +215,10 @@ public sealed class ModelResetConformanceTests
 
     /// <summary>The same, each update also stating a cycle and a new-sequence parity when given.</summary>
     /// <remarks>
-    /// **Each update states an animation time on its own tick**, as a server-animated prop does: these tests' subject is
-    /// what a latch and a model reset leave, and an entity stating no time never latches (B876 review 2), which before
-    /// review 2 this fixture relied on the packet tick for.
+    /// **Each update states its animation time on its own tick**, as a server-animated prop does whenever it animates
+    /// (`StudioFrameAdvance` sets `m_flAnimTime`, `SendProxy_AnimTime` sends it). Without one the engine's
+    /// `animTimeChanged` (`c_baseentity.cpp:2570`) is a zeroed 0 against 0 and nothing animation-latched ever blends —
+    /// which this fixture leaned on the packet-tick fallback to hide until B880 review 9 (and B876 review 2).
     /// </remarks>
     private static byte[] Demo(params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         SyntheticAnimatingProp.Demo(

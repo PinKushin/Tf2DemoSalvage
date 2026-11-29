@@ -134,11 +134,16 @@ public sealed class EntityCensusProbe : IProbe
                 : $"{suffix}={value}";
         }));
 
-        foreach (DemoCommand command in commands.Where(
-            command => command.Type is DemoCommandType.Packet or DemoCommandType.Signon))
+        // The timeline's route, the `dem_stringtables` block included (B452, B880 review 9).
+        foreach (DemoCommand command in commands)
         {
-            foreach (INetMessage message in NetMessageReader.Read(command.Payload.Span, state).Messages)
+            foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
             {
+                if (BaselineBuilder.Route(message, state, decoder))
+                {
+                    continue;
+                }
+
                 switch (message)
                 {
                     case CreateStringTableMessage { Name: ModelPrecache.TableName } models:
@@ -148,15 +153,6 @@ public sealed class EntityCensusProbe : IProbe
                     case UpdateStringTableMessage update
                         when state.StringTableName(update.TableId) == ModelPrecache.TableName:
                         precache.Apply(update.Entries);
-                        break;
-
-                    case CreateStringTableMessage { Name: BaselineBuilder.TableName } create:
-                        BaselineBuilder.Replace(create.Entries, decoder);
-                        break;
-
-                    case UpdateStringTableMessage update
-                        when state.StringTableName(update.TableId) == BaselineBuilder.TableName:
-                        BaselineBuilder.Apply(update.Entries, decoder);
                         break;
 
                     case TempEntitiesMessage temp when temp.BodyBits > 0:
@@ -184,14 +180,15 @@ public sealed class EntityCensusProbe : IProbe
 
                         break;
 
+                    // The SERVER tick, from `net_Tick` (B880 review 10): this set the demo tick, which decodes every
+                    // tick-encoded time against the wrong base on a recording whose two clocks differ.
+                    case NetTickMessage or SetPauseMessage:
+                        entities.NoteClock(message, command.Type, command.Tick);
+                        break;
+
                     case PacketEntitiesMessage snapshot when snapshot.LengthBits > 0:
-                        entities.PacketTick = command.Tick;
-
-                        foreach (DecodedEntity entity in
-                            decoder.Decode(snapshot.Body.Span, snapshot, snapshot.LengthBits))
+                        foreach (DecodedEntity entity in EntityWalk.ApplySnapshot(snapshot, decoder, entities))
                         {
-                            entities.Apply(entity);
-
                             if (!entities.TryGet(entity.EntityIndex, out EntityState? live) ||
                                 live.ClassName is null)
                             {

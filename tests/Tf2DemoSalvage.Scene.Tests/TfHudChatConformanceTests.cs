@@ -123,7 +123,7 @@ public sealed class TfHudChatConformanceTests
     public void HltvChat_TheEvent_IsTheLocalPlayersSourceTvLine()
     {
         TfHudChat chat = Built();
-        SceneGameEvent said = new(0, "hltv_chat", new Dictionary<string, object?> { ["text"] = "caster" }, new Dictionary<int, PlayerInfo>());
+        SceneGameEvent said = new(0, "hltv_chat", new Dictionary<string, object?> { ["text"] = "caster" }, new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
         chat.HandleGameEvent(said, State());
 

@@ -36,7 +36,7 @@ public sealed class VguiHudFlagObjectivesTests
         Dictionary<int, PlayerInfo> roster = new() { [1] = new PlayerInfo("Me", 101, string.Empty, 1, false, false) };
         Dictionary<string, object?> fields = new() { ["userid"] = userId, ["entindex"] = 51 };
 
-        return new HudGameEvent(new SceneGameEvent(0, "flagstatus_update", fields, roster), 1f, [], 1, default, string.Empty, 0);
+        return new HudGameEvent(new SceneGameEvent(0, "flagstatus_update", fields, roster) { Read = 0 }, 1f, [], 1, default, string.Empty, 0);
     }
 
     private static (VguiSurfaceHost Host, VguiHud Hud) Hud()

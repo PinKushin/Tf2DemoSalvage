@@ -1,3 +1,5 @@
+using System.Linq;
+
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -27,6 +29,24 @@ public sealed class ModelPathsStringTablesBlockTests
         timeline.ModelPaths().ShouldContain(Bird);
     }
 
+    /// <summary>
+    /// **An entity with no model is drawn by nothing, so it gets no track** (B880 review 12b, item 6): `C_BaseEntity::
+    /// ShouldDraw` (<c>c_baseentity.cpp:1437-1451</c>) returns <c>(model != 0) &amp;&amp; …</c>, and <c>m_nModelIndex 0</c>
+    /// names no model, so the engine never adds it to the leaf system. `RecordProp` returns before making a track for it —
+    /// neither a prop nor a player track. Control: the same entity at index 1, the precached prop, is a prop.
+    /// </summary>
+    [Test]
+    public void Build_AnEntityWithModelIndexZero_MakesNoTrack()
+    {
+        foreach (int index in new[] { 0, 1 })
+        {
+            DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(index, block: null));
+
+            timeline.Props.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(index, $"index {index}");
+            timeline.PlayerTracks.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(0, $"index {index}");
+        }
+    }
+
     [Test]
     public void ModelPaths_TheSameDemoWithoutTheBlock_LeavesItOut()
     {
@@ -34,6 +54,57 @@ public sealed class ModelPathsStringTablesBlockTests
         DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(BlockOnlyIndex, block: null));
 
         timeline.ModelPaths().ShouldNotContain(Bird);
+    }
+
+    /// <summary>
+    /// **A class baseline only the block carries is the buffer the entity decodes from** (B452, B880 review 8): the
+    /// timeline's route (`DemoStringTables.MessagesOf`, `BaselineBuilder.Route`) hands the block's
+    /// <c>instancebaseline</c> to the decoder, as the engine rebuilds every table from it. The prop's wire omits its
+    /// model; the block's baseline states the bird. The control is the same block without the baseline. The
+    /// `reentry-fields` probe skipped this route until review 8 and reported 295 of 363 classes of a real recording
+    /// without a baseline the timeline held all along (B896).
+    /// </summary>
+    [Test]
+    public void ModelPaths_AModelOnlyTheBlocksClassBaselineStates_IncludesIt()
+    {
+        string classId = SyntheticProp.PropClassId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        (string Text, byte[]? Data)[] precache = [(string.Empty, null), (SyntheticProp.ModelPath, null), (Bird, null)];
+        (string Text, byte[]? Data)[] baseline = [(classId, SyntheticProp.Baseline("m_nModelIndex", BlockOnlyIndex))];
+
+        DemoTimeline withBaseline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+            modelIndex: null,
+            Net.DemoStringTablesTests.Block(
+                (Name: ModelPrecache.TableName, Entries: precache),
+                (Name: Core.Schema.BaselineBuilder.TableName, Entries: baseline))));
+        DemoTimeline without = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+            modelIndex: null, Net.DemoStringTablesTests.Block((Name: ModelPrecache.TableName, Entries: precache))));
+
+        without.ModelPaths().ShouldNotContain(Bird, "the control: without the baseline nothing names the bird");
+        withBaseline.ModelPaths().ShouldContain(Bird);
+    }
+
+    /// <summary>
+    /// **The timeline takes the one snapshot route, so a refused `Enter` draws nothing** (B880 review 13, item 3): the
+    /// block creates <c>instancebaseline</c> with a baseline for another class only, so the prop's `Enter` finds no buffer
+    /// and `CL_CopyNewEntity` would end in its fatal <c>Error</c> (engine.dll x64 PE stamp `0x6AC41507`,
+    /// `FUN_180088f40`); `EntityStateTable.ApplySnapshot` leaves it out and the timeline observes nothing of it. Control:
+    /// the same block with the prop class's baseline makes the prop.
+    /// </summary>
+    [Test]
+    public void Build_AnEnterWithNoBuffer_MakesNoTrack()
+    {
+        foreach (bool holds in new[] { false, true })
+        {
+            int classId = SyntheticProp.PropClassId + (holds ? 0 : 1);
+            (string Text, byte[]? Data)[] baseline =
+                [(classId.ToString(System.Globalization.CultureInfo.InvariantCulture), SyntheticProp.Baseline("m_nModelIndex", 1))];
+
+            DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoAfterABlock(
+                modelIndex: 1,
+                Net.DemoStringTablesTests.Block((Name: Core.Schema.BaselineBuilder.TableName, Entries: baseline))));
+
+            timeline.Props.Count(track => track.EntityIndex == SyntheticProp.PropEntityIndex).ShouldBe(holds ? 1 : 0, $"buffer {holds}");
+        }
     }
 
     /// <summary>A block whose <c>modelprecache</c> is the signon's two entries and one more.</summary>

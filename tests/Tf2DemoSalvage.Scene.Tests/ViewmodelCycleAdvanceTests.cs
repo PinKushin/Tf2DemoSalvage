@@ -139,5 +139,82 @@ public sealed class ViewmodelCycleAdvanceTests
 
         /// <inheritdoc/>
         public SceneViewmodel? OffHandAt(int tick, int player) => OffHand;
+
+        /// <inheritdoc/>
+        public ClientClock Clock { get; init; } = ClientClock.None;
+
+        /// <summary>The frame <see cref="HeldAt"/> answers; null while the viewmodel interpolates.</summary>
+        public int? Held { get; init; }
+
+        /// <inheritdoc/>
+        public int? HeldAt(int? viewmodelEntity, int tick) => Held;
+    }
+
+    /// <remarks>
+    /// **Off the interpolation list after a pause, a viewmodel's cycle stands until its next update** (B880 review 15, item
+    /// 6): a paused frame's `INTERPOLATE_STOP` comes before the `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` exemption
+    /// (`c_baseentity.cpp:2841-2849, 2869`), so it leaves the list after its last `Interpolate` at the held curtime. Pause
+    /// 120-170, restarted at 100, drawn at 200 (curtime 150): held at the last paused frame, 169 (curtime 120), it has run 20
+    /// ticks — the start is 130; the control, latched again, has run 50 — the start is 100.
+    /// </remarks>
+    [TestCase(169, 130)]
+    [TestCase(null, 100)]
+    public void Build_AViewmodelNotUpdatedSinceAPause_HoldsItsCycleAtThePausedFrame(int? held, int start)
+    {
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels
+            {
+                MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with
+                {
+                    OwnerEntityIndex = Player,
+                    AnimationStartTick = 100,
+                },
+                Clock = PausedClock.From(120, 170),
+                Held = held,
+            },
+            200,
+            Player,
+            At,
+            hands: null,
+            heldWeapon: null,
+            seconds: 150 * 0.015,
+            intervalPerTick: 0.015f);
+
+        scene.Props[0].Pose.AnimationStartSeconds.ShouldBe(start * 0.015, 1e-6);
+    }
+
+    /// <remarks>
+    /// **The cycle's elapsed time is the client's** (B880 review 14, item 1): `C_BaseViewModel::Interpolate` and
+    /// `StudioFrameAdvance` read `gpGlobals->curtime` (c_baseviewmodel.cpp:175-183, c_baseanimating.cpp:5340-5353), which
+    /// a server pause from 120 to 170 holds. Restarted at 100 and drawn at 200 with curtime on the client's clock (150
+    /// ticks), the start is the restart's own client time, 100 ticks; the control without the pause is the same 100.
+    /// Before, the span was the demo's 100 ticks against client seconds, a start of 50.
+    /// </remarks>
+    [TestCase(true, 150)]
+    [TestCase(false, 200)]
+    public void Build_AViewmodelAcrossAServerPause_StartsOnTheClientsClock(bool paused, int clientNow)
+    {
+        ClientClock clock = paused ? PausedClock.From(120, 170) : ClientClock.None;
+
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels
+            {
+                MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with
+                {
+                    OwnerEntityIndex = Player,
+                    AnimationStartTick = 100,
+                },
+                Clock = clock,
+            },
+            200,
+            Player,
+            At,
+            hands: null,
+            heldWeapon: null,
+            seconds: clientNow * 0.015,
+            intervalPerTick: 0.015f);
+
+        // Within the float interval's rounding (0.015f is 0.01500000059604645), far inside the 0.75 s the demo span missed by.
+        scene.Props[0].Pose.AnimationStartSeconds.ShouldBe(100 * 0.015, 1e-6);
     }
 }

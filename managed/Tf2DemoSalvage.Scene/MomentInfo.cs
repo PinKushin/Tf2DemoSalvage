@@ -154,13 +154,49 @@ public readonly record struct MomentInfo(
     /// </summary>
     public Func<int, int?>? DormantSince { get; init; }
 
-    /// <summary>How far into the demo this moment is, in seconds.</summary>
+    /// <summary>
+    /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
+    /// item 2); null for a caller with no recording, which validates nothing.
+    /// </summary>
+    public VisionFrame? Vision { get; init; }
+
+    /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
-    /// **Demo time, from the demo's own tick interval rather than an assumed 66.67.** The cycle of
-    /// an animation is advanced by elapsed time, the way the client advances it in
-    /// <c>C_BaseAnimating::FrameAdvance</c> — the server never sends one, so a viewer replaying only
-    /// what was networked leaves every health pack frozen on its first frame.
+    /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):
+    /// a server pause holds it, and a slam moves it — curtime is the client tick, which `SetServerTick` sets (item 5,
+    /// <c>ClientClock.CurTickAt</c>). A client-animated cycle runs on <see cref="CycleSeconds"/>, `FrameAdvance`'s
+    /// restamped clock; the stamps it is measured from (<c>m_flAnimTime = curtime</c>, `DemoTimeline`'s `RecordProp`) on the same.
     /// </remarks>
-    public double Seconds =>
-        Tick * (IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
-}
+    public double Seconds => Clock.CurTickAt(Tick) * SecondsPerTick;
+
+    /// <summary>The time the client has run, in seconds: the sum of `gpGlobals->frametime`, which no slam moves (<c>ClientClock.ClientTickAt</c>).</summary>
+    public double RunSeconds => Clock.ClientTickAt(Tick) * SecondsPerTick;
+
+    /// <summary>
+    /// `FrameAdvance`'s restamped clock for an entity, in seconds: the highest curtime drawn since it joined the client-side
+    /// animation list (<c>ClientClock.HighestCurTickBetween</c>, B880 review 15, item 4) — the rule `MomentScene` hands the
+    /// models as a delegate (B880 review 16, item 8; review 17, item 9 cut the instance form only tests read).
+    /// </summary>
+    /// <param name="clock">The client's clocks.</param>
+    /// <param name="joined">The demo tick the entity joined the client-side animation list.</param>
+    /// <param name="tick">The moment drawn.</param>
+    /// <param name="secondsPerTick">Seconds per tick.</param>
+    /// <returns>The seconds.</returns>
+    public static double CycleSeconds(ClientClock clock, int joined, double tick, double secondsPerTick)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        return clock.HighestCurTickBetween(joined, tick) * secondsPerTick;
+    }
+
+    /// <summary>
+    /// The client's clocks (run time, curtime, the highest curtime): one object, so no consumer can take a stamp on one and
+    /// "now" on another; <see cref="ClientClock.None"/> for a caller with no recorded clock, which runs on the demo's.
+    /// </summary>
+    /// <remarks>A struct's default skips initializers, so an unset clock reads as <see cref="ClientClock.None"/> here.</remarks>
+    public ClientClock Clock { get => _clock ?? ClientClock.None; init => _clock = value; }
+
+    private readonly ClientClock? _clock;
+
+    /// <summary>Seconds per tick: the demo's own, or TF2's where it gave none.</summary>
+    public double SecondsPerTick => IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;}

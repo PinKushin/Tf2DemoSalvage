@@ -275,6 +275,10 @@ public sealed class DemoSystems
                 Gibs = Gibs,
                 Arrows = () => Arrows?.Invoke(),
 
+                // **The watcher's cvars, read per frame as `GetVisionFilterFlags` reads `tf_spectate_pyrovision`** (B873 review
+                // 6, item 3): through the property, so a store attached later is the one read.
+                WatcherConVar = name => ClientConVars?.Invoke(name),
+
                 // **The corpse's own bodygroups** (B395). `_moment.Appearance` is replaced when the
                 // archives open — `PlayerAppearances` fills it on the first moment that can answer
                 // — so this reads the property per call rather than capturing today's value, which

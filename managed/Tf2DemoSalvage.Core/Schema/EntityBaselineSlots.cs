@@ -52,8 +52,7 @@ internal sealed class EntityBaselineSlots
     /// state through exactly the door <c>EntityStateTable</c> already closed for serials.
     /// </param>
     /// <param name="Properties">Its full state, baseline and update already merged.</param>
-    private readonly record struct Stored(
-        int ClassId, IReadOnlyList<DecodedProperty> Properties);
+    internal readonly record struct Stored(int ClassId, IReadOnlyList<DecodedProperty> Properties);
 
     /// <summary>Slot 0 and slot 1, each keyed by entity index.</summary>
     private readonly Dictionary<int, Stored>[] _slots = [[], []];
@@ -73,7 +72,7 @@ internal sealed class EntityBaselineSlots
     /// however much this holds. Honouring a stored baseline there would merge state the server has
     /// already assumed the client discarded.
     /// </remarks>
-    public IReadOnlyList<DecodedProperty>? For(
+    public Stored? For(
         bool slot, int entityIndex, int classId, bool isDelta)
     {
         if (!isDelta || !_slots[slot ? 1 : 0].TryGetValue(entityIndex, out Stored stored))
@@ -81,7 +80,7 @@ internal sealed class EntityBaselineSlots
             return null;
         }
 
-        return stored.ClassId == classId ? stored.Properties : null;
+        return stored.ClassId == classId ? stored : null;
     }
 
     /// <summary>Rebuilds the other array from this snapshot, as <c>update_baseline</c> asks.</summary>
