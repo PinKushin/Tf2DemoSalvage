@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -281,5 +283,127 @@ public sealed class AnimationReview6ConformanceTests
 
         crate.OffTheListAfterAPause(25).ShouldBeTrue("the instrument: no latch since the unpause");
         props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(cycle, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A parent's latch walks a higher-index child as of the parent's own packet** (R9's child-walk half, Fable 8):
+    /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes one packet — its `PostDataUpdate`s, then its
+    /// `NotifyShouldTransmit`s — before the next is read, and inside a packet a higher index has decoded only its draw flag
+    /// when a lower one latches. A `kRenderNone` mover at 5 and a crate at 6 hanging from it, `EF_NODRAW` at 10; at 40 the
+    /// first packet moves the mover (its latch asks `ShouldInterpolate`, <c>c_baseentity.cpp:2829</c>) and a second shows
+    /// the crate. The mover's latch saw the crate still hidden: not listed. Walked as the tick's newest update left it, the
+    /// crate was visible and listed the mover. The control shows the crate in the first packet: listed. **And a lower index
+    /// the same** (mover at 7): its later packet's update has not been read at the mover's latch, which read it as the
+    /// tick's newest.
+    /// </summary>
+    [TestCase(5, true, false)]
+    [TestCase(5, false, true)]
+    [TestCase(7, true, false)]
+    [TestCase(7, false, true)]
+    public void OnTheListAt_AChildShownInALaterPacketOfTheParentsTick_IsWalkedAsThePacketBefore(int moverSlot, bool shownLater, bool listed)
+    {
+        const int NoDraw = 0x020;
+        byte[] demo = Siblings(
+            moverSlot,
+            (10, 0f, 2f, NoDraw),
+            (40, 10f, shownLater ? null : 2f, 0),
+            (40, null, shownLater ? 2f : null, 0),
+            (60, null, null, 0));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack mover = timeline.Props.Single(track => track.EntityIndex == moverSlot);
+
+        timeline.LocalVision.ReadsThrough(40).ShouldBe(timeline.LocalVision.ReadsThrough(39) + 2, "the instrument: two packets at 40");
+        mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
+    }
+
+    /// <summary>
+    /// A `kRenderNone` mover at <paramref name="mover"/> and a crate at 6 parented to it, one packet per frame — two frames
+    /// may share a tick: each frame the mover's X and the crate's X (null leaves either out) and the crate's `m_fEffects`.
+    /// </summary>
+    private static byte[] Siblings(int mover, params (int Tick, float? MoverX, float? CrateX, int CrateEffects)[] frames)
+    {
+        const int Crate = 6;
+        DemoSchema schema = new(
+            [
+                new SendTable("DT_BaseEntity", NeedsDecoder: true,
+                [
+                    new SendProperty(SendPropType.Int, "m_nModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                    new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
+                    new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
+                    new SendProperty(SendPropType.Int, "moveparent", 1, string.Empty, 0f, 0f, 21, 0),
+                    new SendProperty(SendPropType.Int, "m_nRenderMode", 1, string.Empty, 0f, 0f, 8, 0),
+                    new SendProperty(SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
+                ]),
+                new SendTable("DT_DynamicProp", NeedsDecoder: true,
+                    [new SendProperty(SendPropType.DataTable, "baseentity", 1, "DT_BaseEntity", 0f, 0f, 0, 0)]),
+            ],
+            [new ServerClass(0, "CDynamicProp", "DT_DynamicProp")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(1));
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(0);
+        const int Serial = 3;
+        const int NoParent = (1 << 21) - 1;
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0,
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/a.mdl"], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < frames.Length; index++)
+        {
+            bool entering = index == 0;
+
+            DecodedEntity Prop(int slot, float x, int parent, int renderMode, int effects) => new(
+                slot,
+                0,
+                SerialNumber: Serial,
+                entering ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                [
+                    .. new (string Name, PropertyValue Value)[]
+                    {
+                        ("m_nModelIndex", PropertyValue.FromInt(1)),
+                        ("m_vecOrigin", PropertyValue.FromVectorXY(x, 0f)),
+                        ("m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
+                        ("moveparent", PropertyValue.FromInt(parent)),
+                        ("m_nRenderMode", PropertyValue.FromInt(renderMode)),
+                        ("m_fEffects", PropertyValue.FromInt(effects)),
+                    }
+                    .Select(property =>
+                    {
+                        int at = flat.ToList().FindIndex(candidate => candidate.Property.Name == property.Name);
+                        return new DecodedProperty(at, flat[at], property.Value);
+                    })
+                    .OrderBy(property => property.Index),
+                ]);
+
+            List<DecodedEntity> entities = [];
+
+            if (frames[index].MoverX is { } moverX)
+            {
+                entities.Add(Prop(mover, moverX, NoParent, RenderModes.None, 0));
+            }
+
+            if (frames[index].CrateX is { } crateX)
+            {
+                entities.Add(Prop(Crate, crateX, mover | (Serial << 11), RenderModes.Normal, frames[index].CrateEffects));
+            }
+
+            // A packet lists its entities in index order.
+            entities.Sort((left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
+
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, frames[index].Tick, new PacketEntitiesMessage(
+                MaxEntries: 64,
+                IsDelta: index > 0,
+                DeltaFromTick: index > 0 ? frames[index - 1].Tick : null,
+                BaselineIndex: false,
+                UpdatedEntries: entities.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 }

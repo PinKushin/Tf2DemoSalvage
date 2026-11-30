@@ -2333,11 +2333,11 @@ public sealed class ScenePropTrack
 
     /// <summary>A flip to client-side animation (B876 review 3, item 8(a)).</summary>
     /// <param name="Tick">The update that carried it.</param>
-    /// <param name="Seconds">That update's time, from which the integral of later rates runs.</param>
     /// <param name="ClockFrom">`m_flAnimTime` as the flip found it (B876 review 4, item 5(a)): the last time the server sent,
     /// or the flip's own time where none was ever sent.</param>
     /// <param name="Prior">The entity's update before the flip and the `m_flCycle` it left (<see cref="ScenePose.FlipPrior"/>).</param>
-    private sealed record ClientSideFlip(int Tick, double Seconds, double ClockFrom, (int Tick, float Cycle)? Prior)
+    /// <remarks>Its own time is <see cref="FlipSeconds"/>, evaluated on the frame's clock (R8); none is kept.</remarks>
+    private sealed record ClientSideFlip(int Tick, double ClockFrom, (int Tick, float Cycle)? Prior)
     {
         /// <summary>The cycle drawn the frame before the flip, once sampled, and the client clock it was sampled on.</summary>
         /// <remarks>
@@ -2361,7 +2361,7 @@ public sealed class ScenePropTrack
         /// </summary>
         public float? Primed { get; set; }
 
-        /// <summary>The join its stamp counts from: <see cref="Seconds"/>'s input (C1).</summary>
+        /// <summary>The join its stamp counts from: <see cref="FlipSeconds"/>'s input (C1).</summary>
         public int Join { get; init; }
 
         /// <summary><see cref="ClockFrom"/>'s inputs when it is the client's own stamp (<see cref="AnimationStartStamp"/>); null if networked.</summary>
@@ -2741,7 +2741,6 @@ public sealed class ScenePropTrack
     internal void NoteFlip(int tick, double interval) =>
         _flips.Add(new ClientSideFlip(
             tick,
-            StampAt(tick, AnimationJoinTick, interval),
             AnimationStartSeconds,
             _lastCycleUpdate)
         {
@@ -3739,7 +3738,7 @@ public sealed class ScenePropTrack
         // update before its `Add` starts from the time the update itself carried.
         if (carried && _flips.Count > 0 && _flips[^1].Tick == tick)
         {
-            _flips[^1] = _flips[^1] with { ClockFrom = _flips[^1].Seconds, CarriedItsOwn = true };
+            _flips[^1] = _flips[^1] with { CarriedItsOwn = true };
         }
 
         _clientSideWritten |= clientSideWrite;
@@ -4105,6 +4104,9 @@ public sealed class ScenePropTrack
         _listings.RemoveRange(0, listingsBefore);
         _listings.TrimIfSparse();
         ForgetListedAnswers();
+
+        // A parent's latch after the cut walks this track's packets at its tick (R9); the one at or before is carried.
+        DropKeysBefore(_updatesInBursts, cut);
 
         // A layer watcher removed before the cut answers nothing from it on (B876). No lambda and no empty list per slot
         // (review 1): this runs before every checkpoint for every track.
@@ -6536,8 +6538,12 @@ public sealed class ScenePropTrack
     /// inside `SetModelPointer` after the new model is set and before its `UpdateVisibility` (<c>c_baseentity.cpp:1782-1791</c>),
     /// so the model clause reads <paramref name="AfterFacts"/> and `IsVisible()` still the state before.
     /// </param>
+    /// <param name="Read">
+    /// The commands read through the update's packet (<see cref="LocalVisionHistory.Reads"/>), 0 with no grid: which packet
+    /// of a tick it came in, so a parent's latch walks a child as of that packet (B876 review 6, R9).
+    /// </param>
     internal readonly record struct ListingLatch(
-        int Before, int After, ScenePropFacts? BeforeFacts = null, ScenePropFacts? AfterFacts = null, bool NewModel = false);
+        int Before, int After, ScenePropFacts? BeforeFacts = null, ScenePropFacts? AfterFacts = null, bool NewModel = false, int Read = 0);
 
     /// <summary>The track's last update: its arrival, its latch's states, and whether it listed.</summary>
     private (int At, ListingLatch Latch, bool Listed) _lastUpdate = (int.MinValue, default, false);
@@ -6559,7 +6565,23 @@ public sealed class ScenePropTrack
     {
         // The timeline stamps the facts before the update's `Add`, so the tick's newest are this update's (C5).
         ListingLatch latch = new(
-            before, after, _lastUpdate.At == int.MinValue ? null : _lastUpdate.Latch.AfterFacts, _facts.Count > 0 ? FactsAt(arrived) : null);
+            before, after, _lastUpdate.At == int.MinValue ? null : _lastUpdate.Latch.AfterFacts, _facts.Count > 0 ? FactsAt(arrived) : null,
+            Read: Grid?.Reads ?? 0);
+
+        // **Each update's packet, where a tick has several** (R9): kept for a second update of the track at the tick, or for
+        // one not in the tick's first packet; an update with none kept came in the first (<see cref="UpdatesAt"/>).
+        if (_lastUpdate.At == arrived || (Grid is { } grid && latch.Read > FirstReadAt(grid, arrived)))
+        {
+            Dictionary<int, List<ListingLatch>> bursts = _updatesInBursts ??= [];
+
+            if (!bursts.TryGetValue(arrived, out List<ListingLatch>? updates))
+            {
+                updates = _lastUpdate.At == arrived ? [_lastUpdate.Latch] : [];
+                bursts[arrived] = updates;
+            }
+
+            updates.Add(latch);
+        }
 
         if (_lastUpdate.At == arrived)
         {
@@ -6589,6 +6611,32 @@ public sealed class ScenePropTrack
         }
 
         _lastUpdate = (arrived, latch, listed);
+    }
+
+    /// <summary>Every update of a tick that held more than one packet's, by arrival, in packet order (R9); made on the first.</summary>
+    private Dictionary<int, List<ListingLatch>>? _updatesInBursts;
+
+    /// <summary>The read of a tick's first command on <paramref name="grid"/>.</summary>
+    internal static int FirstReadAt(LocalVisionHistory grid, int tick) => grid.ReadsThrough(tick - 1) + 1;
+
+    /// <summary>
+    /// This track's updates at <paramref name="at"/> in packet order, each with its packet's read (R9): the kept ones, or
+    /// the one update of the tick, which came in its first packet (<paramref name="first"/>) — its latch null, the
+    /// tick's newest. Empty with no update there.
+    /// </summary>
+    internal IEnumerable<(int Read, ListingLatch? Latch)> UpdatesAt(int at, int first)
+    {
+        if (_updatesInBursts?.TryGetValue(at, out List<ListingLatch>? updates) == true)
+        {
+            foreach (ListingLatch update in updates)
+            {
+                yield return (update.Read, update);
+            }
+        }
+        else if (UpdatedAt(at))
+        {
+            yield return (first, null);
+        }
     }
 
     /// <summary>A keyframe's tick and pose by absolute index, or null for one dropped or none (A5).</summary>

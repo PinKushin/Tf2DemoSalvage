@@ -9911,6 +9911,17 @@ public sealed class DemoTimeline
 
         HashSet<int> walked = [asked.EntityIndex];
 
+        // **At a tick of several packets, each child as of the parent's packet** (B876 review 6, R9): the packets before it
+        // whole, and in it a lower index post-updated, a higher one decoded only.
+        int? read = null;
+        int first = 0;
+
+        if (asked.Grid is { } grid && grid.ReadsThrough(at) - grid.ReadsThrough(at - 1) > 1)
+        {
+            first = ScenePropTrack.FirstReadAt(grid, at);
+            read = latch?.Read ?? asked.UpdatesAt(at, first).Select(update => update.Read).LastOrDefault(first);
+        }
+
         while (pending.TryDequeue(out (int Child, int Parent) next))
         {
             int child = next.Child;
@@ -9923,35 +9934,9 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
-            // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
-            // in entity order, so a higher index has decoded (its draw flag reached the leaf system) but not yet linked its
-            // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
-            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = AtTheLatch(hanging, at);
-
-            // **A dormant child is unlinked** (B876 review 5, B5): `SHOULDTRANSMIT_END` calls `UnlinkFromHierarchy`
-            // (`c_baseentity.cpp:2116-2122`), and only its own `PostDataUpdate`'s `HierarchySetParent` links it again — still
-            // dormant, since `SHOULDTRANSMIT_START` comes after every `PostDataUpdate` (engine.dll `0x180089550`).
-            (int Tick, ScenePose Pose)? before = hanging.StatedBeforeUpdateAt(at);
-            bool dormant = before is { } stood && Dormant(stood.Pose);
-            bool relinked = child < asked.EntityIndex && hanging.UpdatedAt(at);
-
-            if (dormant && !relinked)
-            {
-                continue;
-            }
-
-            // **A child leaving in this packet is still linked and visible** (B876 review 6, R4): a leave carries no data,
-            // so no `PostDataUpdate`, and its `SHOULDTRANSMIT_END` comes after every `PostDataUpdate` (engine.dll
-            // `0x180089550`): the latch sees it as the packet before left it.
-            if (!dormant && before is { } kept && hanging.UpdatedAt(at) && hanging.StatedAt(at) is { } left && Dormant(left))
-            {
-                seen = (kept.Pose, at - 1d, hanging.FactsAt(at - 1d));
-            }
-            else if (child < asked.EntityIndex)
-            {
-                seen = hanging.StatedAt(at) is { } done ? (done with { Hidden = done.Hidden || dormant }, at, hanging.FactsAt(at)) : null;
-            }
+            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
+                ? SeenAtRead(hanging, at, packet, first, child < asked.EntityIndex)
+                : SeenAtTheLatch(hanging, at, child < asked.EntityIndex);
 
             if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
             {
@@ -9976,6 +9961,98 @@ public sealed class DemoTimeline
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A child as its parent's latch sees it in a tick of one packet, or null where it is not linked (B548, B5, R4).
+    /// </summary>
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(ScenePropTrack hanging, int at, bool lower)
+    {
+        // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
+        // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
+        // in entity order, so a higher index has decoded (its draw flag reached the leaf system) but not yet linked its
+        // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
+        (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = AtTheLatch(hanging, at);
+
+        // **A dormant child is unlinked** (B876 review 5, B5): `SHOULDTRANSMIT_END` calls `UnlinkFromHierarchy`
+        // (`c_baseentity.cpp:2116-2122`), and only its own `PostDataUpdate`'s `HierarchySetParent` links it again — still
+        // dormant, since `SHOULDTRANSMIT_START` comes after every `PostDataUpdate` (engine.dll `0x180089550`).
+        (int Tick, ScenePose Pose)? before = hanging.StatedBeforeUpdateAt(at);
+        bool dormant = before is { } stood && Dormant(stood.Pose);
+        bool relinked = lower && hanging.UpdatedAt(at);
+
+        if (dormant && !relinked)
+        {
+            return null;
+        }
+
+        // **A child leaving in this packet is still linked and visible** (B876 review 6, R4): a leave carries no data,
+        // so no `PostDataUpdate`, and its `SHOULDTRANSMIT_END` comes after every `PostDataUpdate` (engine.dll
+        // `0x180089550`): the latch sees it as the packet before left it.
+        if (!dormant && before is { } kept && hanging.UpdatedAt(at) && hanging.StatedAt(at) is { } left && Dormant(left))
+        {
+            return (kept.Pose, at - 1d, hanging.FactsAt(at - 1d));
+        }
+
+        if (lower)
+        {
+            return hanging.StatedAt(at) is { } done ? (done with { Hidden = done.Hidden || dormant }, at, hanging.FactsAt(at)) : null;
+        }
+
+        return seen;
+    }
+
+    /// <summary>
+    /// A child as its parent's latch in the packet read through <paramref name="read"/> sees it, in a tick of several
+    /// packets; null where it is not linked (B876 review 6, R9).
+    /// </summary>
+    /// <param name="hanging">The child.</param>
+    /// <param name="at">The tick.</param>
+    /// <param name="read">The parent's packet's read.</param>
+    /// <param name="first">The tick's first read (<see cref="ScenePropTrack.UpdatesAt"/>).</param>
+    /// <param name="lower">Whether the child's index is below the parent's.</param>
+    /// <remarks>
+    /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes a packet — every `PostDataUpdate`, then every
+    /// `NotifyShouldTransmit` — before the next is read, so an earlier packet's update, leave or re-entry stands whole by
+    /// the parent's. In the parent's own packet the rules of one packet (<see cref="SeenAtTheLatch"/>): a lower index has
+    /// post-updated (a re-entry relinked, still dormant), a higher one has only decoded its draw flag, a leave is still
+    /// linked. A later packet has not been read.
+    /// </remarks>
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtRead(
+        ScenePropTrack hanging, int at, int read, int first, bool lower)
+    {
+        (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen =
+            hanging.StatedAt(at - 1d) is { } before ? (before, at - 1d, hanging.FactsAt(at - 1d)) : null;
+        bool dormant = seen is { } was && Dormant(was.Pose);
+
+        foreach ((int Read, ScenePropTrack.ListingLatch? Latch) update in hanging.UpdatesAt(at, first))
+        {
+            ScenePose? pose = update.Latch is { } own ? hanging.KeyframeAt(own.After)?.Pose : hanging.StatedAt(at);
+
+            if (pose is not { } stated || update.Read > read || (update.Read == read && Dormant(stated)))
+            {
+                continue;
+            }
+
+            ScenePropFacts facts = update.Latch?.AfterFacts ?? hanging.FactsAt(at);
+
+            if (update.Read < read)
+            {
+                seen = (stated, at, facts);
+                dormant = Dormant(stated);
+            }
+            else if (lower)
+            {
+                seen = (stated with { Hidden = stated.Hidden || dormant }, at, facts);
+                dormant = false;
+            }
+            else if (!dormant)
+            {
+                seen = AtTheLatch(hanging, at, update.Latch);
+            }
+        }
+
+        return dormant ? null : seen;
     }
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
