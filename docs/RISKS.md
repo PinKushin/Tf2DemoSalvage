@@ -50489,7 +50489,14 @@ reading (`ClientClock`) and B873 review 3 item 10's.
   `PreDataUpdate`'s restore keeps V1 (the last networked) — V2 is never drawn, and the wire's next change is drawn on
   time. A server-animated entity latches in `PostDataUpdate`, before the interpolation, so V2 is drawn. To build: the
   scene's seek path replays that latch over the grid frames for client-side-animated entities.
-- **Open**: (a); (b) to build as settled above; the skip-frame curtime question in 5(e).
+- **The skip-frame curtime, read by the lead** (session 5m, *disassembly as recorded in B880*): `CL_ReadPackets`
+  advances the client tick once per frame (`0x18008e4f0`) while a skip frame reads up to 99 packets, so the server tick
+  runs ~98 ahead and `CClockDriftMgr::SetServerTick` (`0x180165fa0`) slams the client tick to it — a skip frame's curtime is
+  its last packet's server tick, lag 0. `ScenePropTrack.StampAt` reads `ClientClock.HighestCurTickBetween(joined, f)`,
+  which carries the normal-playback slam lag at `f` (under 10 ticks): wrong by that lag on a grid frame. To build: a grid
+  frame's stamp is the frame's server tick on the curtime axis (`CurTickAt` with that frame's lag zeroed), still under
+  the running maximum since the join.
+- **Open**: (a); (b) to build as settled above; the skip-frame stamp above.
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
