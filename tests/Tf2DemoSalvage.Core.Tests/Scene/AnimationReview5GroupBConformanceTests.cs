@@ -357,6 +357,40 @@ public sealed class AnimationReview5GroupBConformanceTests
     }
 
     /// <summary>
+    /// **An entity a pause took off the list draws its live members, not the wire's** (B2, Sonnet 3, Gemini 5): a crate's
+    /// cycle 0 at 0 and 0.5 at 10; the server pauses at 12 and resumes at 20. Frame 11, the last interpolated one, aims at
+    /// 3: 0.15. Each paused frame calls `MoveToLastReceivedPosition` (origin and angles only) and answers
+    /// `INTERPOLATE_STOP` (<c>c_baseentity.cpp:2841-2849</c>), which leaves `m_flCycle` as frame 11 set it and takes the
+    /// crate off the list (<c>:2927</c>) until its next latch. So at 25, with no latch since, it draws 0.15. Drawn from the
+    /// stated pose it was the wire's 0.5. The control is frame 11 itself.
+    /// </summary>
+    [TestCase(11d, 0.15f)]
+    [TestCase(25d, 0.15f)]
+    public void PropsAt_AfterAPauseOffTheList_DrawsTheCycleTheLastInterpolatedFrameLeft(double at, float cycle)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Pause(12, paused: true);
+        clock.Pause(20, paused: false);
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], Interval),
+            Clock = clock,
+        };
+
+        crate.Add(0, new ScenePose { Cycle = 0f }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        crate.ResetLatched(0);
+        crate.Add(10, new ScenePose { Cycle = 0.5f }, 10, 10, 10, AnimationSent.Everything, predictable: false);
+
+        List<SceneProp> props = [];
+        DemoTimeline.ForTracks([crate]).PropsAt(at, props);
+
+        crate.At(11)!.Value.Cycle.ShouldBe(0.15f, 1e-4f, "the instrument: the cycle interpolates");
+        crate.OffTheListAfterAPause(25).ShouldBeTrue("the instrument: the pause took it off the list");
+        props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(cycle, 1e-4f);
+    }
+
+    /// <summary>
     /// **Two latches sharing one simulation time keep only the second** (C4): `NoteChanged` calls
     /// <c>AddToHead( changetime, m_pValue, true )</c> (<c>interpolatedvar.h:649</c>), whose flush removes every head entry
     /// with <c>changetime + 0.0001 &gt; changeTime</c> (<c>:701-712</c>) — the first latch's entry at 14 included. So the

@@ -4576,6 +4576,33 @@ public sealed class ScenePropTrack
         return true;
     }
 
+    /// <summary>
+    /// The last frame that interpolated an entity a pause has taken off the list (B876 review 5, B2): the frame before the
+    /// pause's first paused one; null when <see cref="OffTheListAfterAPause"/> does not hold.
+    /// </summary>
+    /// <remarks>
+    /// A paused frame's `BaseInterpolatePart1` moves only the origin and angles (`MoveToLastReceivedPosition`) before
+    /// `INTERPOLATE_STOP` (<c>c_baseentity.cpp:2841-2849</c>), so every other interpolated member keeps what that frame set
+    /// until a latch lists the entity again. *Ceiling*: the viewer's own pause is taken as held from its whole tick.
+    /// </remarks>
+    internal int? LastInterpolatedBeforeAPause(double tick, int? viewerResumedAt) =>
+        OffTheListAfterAPause(tick, viewerResumedAt) && Clock.LastPauseEndAtOrBefore((int)Math.Floor(tick), viewerResumedAt) is { } end
+            ? Clock.LastUnpausedAtOrBefore(end - 1)
+            : null;
+
+    /// <summary>
+    /// <paramref name="stated"/> with the interpolated animation members <paramref name="interpolated"/> left (B2): a
+    /// client-side cycle is the client's own, which `FrameAdvance` runs every frame, so it stays.
+    /// </summary>
+    internal ScenePose WithMembersOf(in ScenePose stated, in ScenePose interpolated, double tick) => stated with
+    {
+        Cycle = CycleExcludedAt(tick) ? stated.Cycle : interpolated.Cycle,
+        PoseParameters = interpolated.PoseParameters,
+        Layers = interpolated.Layers,
+        LayerElements = interpolated.LayerElements,
+        BoneControllers = interpolated.BoneControllers,
+    };
+
     /// <summary>The first frame from a tick on the entity is on the interpolation list: a latch, or a variable still listed.</summary>
     private int? NextEntityListedFrame(int from, InterpolationSchedule schedule)
     {

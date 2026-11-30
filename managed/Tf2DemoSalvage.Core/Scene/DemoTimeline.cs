@@ -9652,7 +9652,8 @@ public sealed class DemoTimeline
         // ends with `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), and a pause leaves it off the list until its
         // next latch (B880 review 14, item 4).
         double revisit = double.PositiveInfinity;
-        bool interpolates = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick, _sampledResumed);
+        int? heldSince = interpolating && stated?.Beam is null ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
+        bool interpolates = interpolating && stated?.Beam is null && heldSince is null;
         bool blend = interpolates &&
             (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
 
@@ -9684,6 +9685,13 @@ public sealed class DemoTimeline
                 X = received.X, Y = received.Y, Z = received.Z,
                 Pitch = received.Pitch, Yaw = received.Yaw, Roll = received.Roll,
             };
+        }
+        else if (heldSince is { } since && stated is { } state &&
+            SampleAt(track, since, ScheduleFor(track, since, ScenePropTrack.UnannouncedRead(since))) is { } last)
+        {
+            // **Off the list since a pause, the live members are what the last interpolated frame left** (B876 review 5,
+            // B2): the paused frames moved only the origin and angles to the last received (`c_baseentity.cpp:2841-2849`).
+            sampled = track.WithMembersOf(state, last, tick);
         }
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
