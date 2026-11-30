@@ -4460,6 +4460,7 @@ public sealed class DemoTimeline
                 }
 
                 weaponModels.Vision.NoteRead(readTick);
+                entities.Clock.NoteRead();
             }
 
             bool moved = false;
@@ -8040,8 +8041,7 @@ public sealed class DemoTimeline
             if (frameReset)
             {
                 int before = Math.Max(track.AnimationJoinTick, (int)track.FrameBefore(tick));
-                track.NoteFrameReset(
-                    track.AnimationStartSeconds, entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, before) * (double)interval);
+                track.NoteFrameReset(track.AnimationStartSeconds, track.StampAt(before, track.AnimationJoinTick, interval));
             }
         }
 

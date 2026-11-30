@@ -222,6 +222,35 @@ public sealed class ClientClockTests
     }
 
     /// <summary>
+    /// **A skip frame's curtime is the drift test over its read loop, ending at its last slam** (B876 session 5m;
+    /// `CL_ReadPackets`, <c>0x18008e4f0</c>, advances the client tick once per frame before its packets; `SetServerTick`,
+    /// <c>0x180165fa0</c>, slams past 10). Hand-computed: a command a demo tick, 0 to 197, server 1000 + demo (first offset
+    /// −1000). Loop 1 (demo 0-98): the first net_Tick slams to 1000, then 1011, 1022 … 1088 (1099 is past its last packet,
+    /// 1098): 88. Loop 2 starts at 1089: 1099 is 10 off, 1100 slams, then every 11 to 1188: 188. A pause open at the loop's
+    /// end holds the advance: it starts at 1088, 1099 slams, 1187. The control: played, each packet's frame ends at it.
+    /// </summary>
+    [TestCase(false, 188d)]
+    [TestCase(true, 187d)]
+    public void SkipCurTickAfter_ReadLoopsOfAPacketATick_EndAtTheirLastSlamNotTheirLastPacket(bool pausedAtTheEnd, double second)
+    {
+        ClientClock clock = new();
+
+        for (int demo = 0; demo < 198; demo++)
+        {
+            if (demo == 99 && pausedAtTheEnd)
+            {
+                clock.Pause(98, paused: true);
+            }
+
+            clock.NoteRead();
+            clock.Note(demo, 1000 + demo);
+        }
+
+        (clock.SkipCurTickAfter(99), clock.SkipCurTickAfter(198), clock.SkipCurTickAfter(297)).ShouldBe((88d, second, (double?)null));
+        clock.CurTickAt(98).ShouldBe(98d, "the control: played, the frame reading 98 ends at it");
+    }
+
+    /// <summary>
     /// **One end for both pauses: the later** (B880 review 16, item 9). The server paused 3 to 7 (end 7); the viewer resumed
     /// at 10, or at 5, or not yet by the frame (12 asked at 9), or never. A resume of 12 counts from its held tick, 11
     /// (review 17, item 4).

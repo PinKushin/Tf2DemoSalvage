@@ -284,6 +284,9 @@ public sealed class PoseCompletenessTests
         ClockStart = ClientClockStart.FrameReset,
         ClockStartSeconds = 1.75d,
         FlipPrior = (7, 0.375f),
+
+        // Not 0, the default and the "no time ever sent" answer a stepped flip frame would span back from (B876).
+        FlipAnimTimeSeconds = 1.625d,
         Hidden = true,
         Effects = 0x31,
 

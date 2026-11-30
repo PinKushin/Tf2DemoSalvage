@@ -422,6 +422,14 @@ public readonly record struct ScenePose
     /// </remarks>
     public (int Tick, float Cycle)? FlipPrior { get; init; }
 
+    /// <summary>For a flip, `m_flAnimTime` as it found it, in seconds on curtime: what its first `FrameAdvance` spans back to.</summary>
+    /// <remarks>
+    /// The last time the server sent, or the flip's own curtime where none was (B876 review 4, item 5(a)). **A stepped flip
+    /// frame is one `FrameAdvance`**: `( curtime − m_flAnimTime ) × cyclerate × m_flPlaybackRate` at that frame's sequence
+    /// and rate (`c_baseanimating.cpp:5480-5493`), however the track split the span (B876 session 5m).
+    /// </remarks>
+    public double FlipAnimTimeSeconds { get; init; }
+
     /// <summary>
     /// The demo tick the entity joined the client-side animation list: from there its `FrameAdvance` restamps
     /// `m_flAnimTime` (B880 review 15, item 4); <see cref="int.MinValue"/> for the recording's start.
@@ -2254,9 +2262,44 @@ public sealed class ScenePropTrack
     /// The `m_flAnimTime` a `FrameAdvance` at frame <paramref name="frame"/> stamps, in seconds: the highest curtime drawn
     /// since the entity joined the client-side list (<see cref="ClientClock.HighestCurTickBetween"/>, B880 review 15 item 4),
     /// the axis every stamp of the client's clock is on (item 5(e)). Positive infinity, a frame after the file's end, stays.
+    /// **A skip grid frame stamps its own curtime** (session 5m): the drift test over its read loop
+    /// (<see cref="ClientClock.SkipCurTickAfter"/>), still the highest of the grid frames drawn since the join.
     /// </summary>
-    private double StampAt(double frame, int joined, double interval) =>
-        double.IsPositiveInfinity(frame) ? frame : Clock.HighestCurTickBetween(joined, frame) * interval;
+    internal double StampAt(double frame, int joined, double interval) =>
+        double.IsPositiveInfinity(frame) ? frame : (GridCurTickAt(frame, joined) ?? Clock.HighestCurTickBetween(joined, frame)) * interval;
+
+    /// <summary>
+    /// The highest skip-frame curtime from the join through grid frame <paramref name="frame"/>, in ticks; null when
+    /// <paramref name="frame"/> is not a loop's end (the last loop ending at that tick) or the clock kept no skip frames.
+    /// </summary>
+    // ponytail: walks every grid frame back to the join; a running peak per loop if a long-lived prop ever profiles.
+    private double? GridCurTickAt(double frame, int joined)
+    {
+        if (Grid is not { Reads: > 0 } grid)
+        {
+            return null;
+        }
+
+        int reads = grid.ReadsThrough(frame);
+        int end = reads - (reads % LocalVisionHistory.SkipBatchCommands);
+
+        // A loop's end is a whole tick, compared by its bits.
+        if (end <= 0 || BitConverter.DoubleToInt64Bits(grid.TickOfRead(end)) != BitConverter.DoubleToInt64Bits(frame)
+            || Clock.SkipCurTickAfter(end) is not { } highest)
+        {
+            return null;
+        }
+
+        for (end -= LocalVisionHistory.SkipBatchCommands; end > 0 && grid.TickOfRead(end) > joined; end -= LocalVisionHistory.SkipBatchCommands)
+        {
+            if (Clock.SkipCurTickAfter(end) is { } earlier && earlier > highest)
+            {
+                highest = earlier;
+            }
+        }
+
+        return highest;
+    }
 
     /// <summary>The integral of the received playback rate from 0 to <paramref name="seconds"/>, from the changes read by <paramref name="now"/>.</summary>
     private double PlayedTo(double seconds, int now)
@@ -2318,6 +2361,7 @@ public sealed class ScenePropTrack
         float cycle = 0f;
         double clock = stated.AnimationStartSeconds;
         double lead = 0d;
+        double flipFrom = 0d;
 
         // The timeline stamps the start at the creating update (the track's first: its join, curtime there) and at each frame
         // reset (session 5e).
@@ -2346,6 +2390,7 @@ public sealed class ScenePropTrack
             clock = flip.Seconds;
             from = clock;
             start = ClientClockStart.Flip;
+            flipFrom = flip.ClockFrom;
 
             // The flip frame's one advance spans back to `m_flAnimTime` at the rate then in force (item 5(a), `:5492-5493`).
             lead = (flip.Seconds - flip.ClockFrom) * RateAt(flip.Seconds, now);
@@ -2357,6 +2402,7 @@ public sealed class ScenePropTrack
             return stated with
             {
                 Cycle = cycle, PlayedSeconds = 0d, PlayedAtSeconds = from, ClockStart = start, ClockStartSeconds = clock, FlipPrior = prior,
+                FlipAnimTimeSeconds = flipFrom,
             };
         }
 
@@ -2415,6 +2461,7 @@ public sealed class ScenePropTrack
             ClockStart = start,
             ClockStartSeconds = clock,
             FlipPrior = prior,
+            FlipAnimTimeSeconds = flipFrom,
         };
     }
 
@@ -4641,6 +4688,7 @@ public sealed class ScenePropTrack
         ClientClockStart clockStart = from.ClockStart;
         double clockStartSeconds = from.ClockStartSeconds;
         (int Tick, float Cycle)? flipPrior = from.FlipPrior;
+        double flipAnimTime = from.FlipAnimTimeSeconds;
 
         if (CycleExcludedAt(tick))
         {
@@ -4652,6 +4700,7 @@ public sealed class ScenePropTrack
             clockStart = clocked.ClockStart;
             clockStartSeconds = clocked.ClockStartSeconds;
             flipPrior = clocked.FlipPrior;
+            flipAnimTime = clocked.FlipAnimTimeSeconds;
         }
         else
         {
@@ -4705,6 +4754,7 @@ public sealed class ScenePropTrack
             ClockStart = clockStart,
             ClockStartSeconds = clockStartSeconds,
             FlipPrior = flipPrior,
+            FlipAnimTimeSeconds = flipAnimTime,
 
             // Discrete as the stamp is: the tick it joined the animation list (B880 review 15, item 4).
             AnimationJoinTick = from.AnimationJoinTick,

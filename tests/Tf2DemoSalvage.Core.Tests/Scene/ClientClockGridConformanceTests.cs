@@ -47,15 +47,22 @@ public sealed class ClientClockGridConformanceTests
     /// and 99 each later one.
     /// At 350: 196 stamps; 295 reads rate 2 over 99 ticks, 198; 350 reads 0.5 over 55, 27.5 — 225.5 ticks of clock. The
     /// closed form, which integrates each rate from its own update and starts at the creation tick, says 120 + 200 + 15 = 335.
+    /// **Each skip frame's curtime is its read loop's last slam** (session 5m, `ClientClock.NoteRead`): the first net_Tick
+    /// (100) slams, then every 11 server ticks — 188 at 196; the next loop starts at 189 and slams at 200, … 288 at 295; 388
+    /// at 394. So at 350: 196 stamps 188, 295 reads rate 2 over 100 ticks, 200; 350 (played, curtime 350) reads 0.5 over 62,
+    /// 31: 231, where a frame's tick taken as its curtime gave 225.5. At 300: 200 + 2 × 12 = 224 (208); at 400: 200 + 0.5 ×
+    /// 100 + 0.5 × 12 = 256 (250.5).
     /// </summary>
-    [TestCase(300, 208d)]
-    [TestCase(350, 225.5d)]
-    [TestCase(400, 250.5d)]
+    [TestCase(300, 224d)]
+    [TestCase(350, 231d)]
+    [TestCase(400, 256d)]
     public void At_AColdSeekAcrossRateChanges_IsTheSteppedWalkOnTheGrid(int target, double ticks)
     {
         DemoTimeline timeline = DemoTimeline.Build(Demo(rate: tick => tick switch { >= 320 => 0.5f, >= 220 => 2f, _ => 1f }), models: Facts);
 
         Frames(timeline, 400).ShouldBe([196, 295, 394, 400], "the instrument: the grid this fixture's numbers are written on");
+        (timeline.Clock.SkipCurTickAfter(99), timeline.Clock.SkipCurTickAfter(198), timeline.Clock.SkipCurTickAfter(297))
+            .ShouldBe((188d, 288d, 388d), "the instrument: each skip frame's curtime");
         double walked = Walk(timeline, target, resetAt: null);
 
         walked.ShouldBe(ticks * DemoInterval, 1e-9, "the reference: the per-frame rule over the grid");
@@ -64,7 +71,8 @@ public sealed class ClientClockGridConformanceTests
 
     /// <summary>
     /// **A frame reset integrates from the frame before it** (session 5d, frame reset): created at 100, the reset bit toggled
-    /// at 250. 295 zeroes the cycle and advances from 196, 99 ticks; 350 adds 55: 154. The closed form starts at 250: 100.
+    /// at 250. 295 zeroes the cycle and advances from 196, 100 ticks on the skip frames' curtimes (188 to 288, the first
+    /// test's); 350 adds 62: 162. The closed form starts at 250: 100.
     /// </summary>
     [Test]
     public void At_AColdSeekAfterAFrameReset_IntegratesFromTheGridFrameBeforeIt()
@@ -73,15 +81,16 @@ public sealed class ClientClockGridConformanceTests
 
         double walked = Walk(timeline, 350, resetAt: 250);
 
-        walked.ShouldBe(154 * DemoInterval, 1e-9);
+        walked.ShouldBe(162 * DemoInterval, 1e-9);
         Cold(timeline, 350).ShouldBe(walked, 1e-6);
     }
 
     /// <summary>
     /// **A sequence change applies to the whole interval of the first frame that reads it, at that sequence's cycle rate**
     /// (item 5(d), `ModelFacts.SequenceCycleRate`): created at 100 on sequence 0 (1 cycle a second), 1 from 220 (2), 2 from
-    /// 320 (4). 295 reads sequence 1 over 99 ticks, 198 cycle-ticks; 350 reads sequence 2 over 55, 220: 418. The closed form
-    /// multiplied the whole clock by the current sequence's rate: 250 × 4 = 1000.
+    /// 320 (4). On the skip frames' curtimes (the first test's), 295 reads sequence 1 over 100 ticks, 200 cycle-ticks; 350
+    /// reads sequence 2 over 62, 248: 448. The closed form multiplied the whole clock by the current sequence's rate: 250 × 4
+    /// = 1000.
     /// </summary>
     [Test]
     public void At_AColdSeekAcrossSequenceChanges_AdvancesEachIntervalAtItsFramesSequence()
@@ -90,7 +99,7 @@ public sealed class ClientClockGridConformanceTests
 
         double walked = Walk(timeline, 350, resetAt: null);
 
-        walked.ShouldBe(418 * DemoInterval, 1e-9);
+        walked.ShouldBe(448 * DemoInterval, 1e-9);
         Cold(timeline, 350).ShouldBe(walked, 1e-6);
     }
 
@@ -146,10 +155,13 @@ public sealed class ClientClockGridConformanceTests
     /// loop's frame, 196 stamps at 226, 295 reads rate 2 over 99 ticks, 350 (curtime 380) reads 0.5 over 55: 225.5 — the
     /// unslammed number, the clock shifted whole; on demo ticks the creation stamps at 196 and the last change at 295,
     /// 198 + 0.5 × (380 − 295) = 240.5. At 250, between two frames: 295's interval is 129, 258 + 27.5 = 285.5, where demo
-    /// ticks give 240.5 again.
+    /// ticks give 240.5 again. **Each skip frame on its read loop's last slam** (session 5m): at 150, loop 1 slams 100, 111,
+    /// 122, 133, 144, then 180 (tick 150), … 224; loop 2 starts at 225 and slams 236 … 324. 295 reads rate 2 over 100, 200;
+    /// 350 (380) 0.5 over 56, 28: 228. At 250, loop 1 is the unslammed 188; loop 2 slams 200 … 244, 280 (tick 250), … 324:
+    /// 272 + 28 = 300.
     /// </summary>
-    [TestCase(150, 225.5d)]
-    [TestCase(250, 285.5d)]
+    [TestCase(150, 228d)]
+    [TestCase(250, 300d)]
     public void At_AColdSeekAcrossASlam_RunsEachGridFrameOnCurtime(int slamAt, double ticks)
     {
         DemoTimeline timeline = DemoTimeline.Build(
@@ -161,6 +173,26 @@ public sealed class ClientClockGridConformanceTests
 
         walked.ShouldBe(ticks * DemoInterval, 1e-9, "the reference: the per-frame rule over the grid, on curtime");
         Cold(timeline, 350).ShouldBe(walked, 1e-6);
+    }
+
+    /// <summary>
+    /// **A skip frame whose curtime stepped back stamps nothing** (session 5m; `FrameAdvance` returns on `curtime −
+    /// m_flAnimTime &lt;= 0.001` without restamping, `c_baseanimating.cpp:5480-5485`): the server 120 ticks behind from
+    /// 300. Loop 3 starts at 289; 296-299 are within 10, 300 (server 180) slams back, then every 11 to 268 — below 295's
+    /// 288. A frame reset at 396 is read by the target, 400, whose played curtime is the peak before the back-step, 300: the
+    /// cycle restarts and advances from `m_flAnimTime`, still 288, 12 ticks. Stamped from 394's own 268 it advances 32.
+    /// </summary>
+    [Test]
+    public void At_AColdSeekPastASkipFrameThatSteppedBack_IntegratesFromTheHighestStampSinceTheJoin()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            Demo(reset: tick => tick >= 396, serverTick: tick => tick >= 300 ? tick - 120 : tick), models: Facts);
+
+        timeline.Clock.SkipCurTickAfter(297).ShouldBe(268d, "the instrument: the skip frame at 394 stepped back");
+        double walked = Walk(timeline, 400, resetAt: 396);
+
+        walked.ShouldBe(12 * DemoInterval, 1e-9, "the reference: the per-frame rule over the grid");
+        Cold(timeline, 400).ShouldBe(walked, 1e-6);
     }
 
     /// <summary>
@@ -186,24 +218,27 @@ public sealed class ClientClockGridConformanceTests
         pose.ClockStart.ShouldBe(ClientClockStart.Flip);
         pose.ClockStartSeconds.ShouldBe(stamp * DemoInterval, 1e-9);
         pose.PlayedSeconds!.Value.ShouldBe(span * DemoInterval, 1e-9);
+        pose.FlipAnimTimeSeconds.ShouldBe(100 * DemoInterval, 1e-9, "the stepped flip frame's span starts here (session 5m)");
     }
 
     /// <summary>
     /// **Each frame clamps or wraps by the sequence it played** (`FrameAdvance`, `c_baseanimating.cpp:5533-5544`): a
     /// non-looping sequence's cycle stops at 1 at the end of the frame that passed it, so what a later sequence adds starts
-    /// from 1. Created at 100 on sequence 2 (4 cycles a second), non-looping; sequence 0 (1, looping) from 320. 295 plays 2
-    /// for 99 ticks, 5.94, clamped to 1; 350 plays 0 for 55, 0.825: 1.825, wrapped to 0.825. Summed unclamped it is 6.765,
-    /// 0.765 wrapped. The control makes sequence 2 loop: 5.94 wraps to 0.94, then 1.765 wraps to 0.765 — the sum's answer.
+    /// from 1. Created at 100 on sequence 0 (1 cycle a second), non-looping; sequence 1 (2, looping) from 320. On the skip
+    /// frames' curtimes (the first test's), 295 plays 0 for 100 ticks, 1.5, clamped to 1; 350 plays 1 for 62, 1.86: 2.86,
+    /// wrapped to 0.86. Summed unclamped it is 3.36, 0.36 wrapped. The control makes sequence 0 loop: 1.5 wraps to 0.5, then
+    /// 2.36 wraps to 0.36 — the sum's answer. (Session 5m moved it off sequence 2, whose 100 ticks are a whole 6 cycles and
+    /// clamp and wrap alike.)
     /// </summary>
-    [TestCase(false, 0.825d)]
-    [TestCase(true, 0.765d)]
+    [TestCase(false, 0.86d)]
+    [TestCase(true, 0.36d)]
     public void At_AColdSeekPastANonLoopingSequencesEnd_ClampsBeforeTheNextSequenceAdds(bool twoLoops, double cycle)
     {
         ModelResetConformanceTests.FixedFacts facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
         {
-            [Locker] = Facts.FactsOf(Locker)! with { SequenceLooping = sequence => twoLoops || sequence != 2 },
+            [Locker] = Facts.FactsOf(Locker)! with { SequenceLooping = sequence => twoLoops || sequence != 0 },
         });
-        DemoTimeline timeline = DemoTimeline.Build(Demo(sequence: tick => tick >= 320 ? 0 : 2), models: facts);
+        DemoTimeline timeline = DemoTimeline.Build(Demo(sequence: tick => tick >= 320 ? 1 : 0), models: facts);
 
         double walked = Walk(timeline, 350, resetAt: null, facts.FactsOf(Locker)!.SequenceLooping);
 
@@ -311,15 +346,19 @@ public sealed class ClientClockGridConformanceTests
         double cycle = 0d;
         int previous = int.MinValue;
 
-        foreach (int frame in Frames(timeline, target))
+        foreach ((int frame, int? reads) in GridFrames(timeline, target))
         {
             if (track.StatedAt(frame) is not { } stated)
             {
                 continue;
             }
 
-            // The frame's `m_flAnimTime` stamp: the highest curtime since the entity joined (B880 review 15, item 4).
-            double curtime = timeline.Clock.HighestCurTickBetween(track.AnimationJoinTick, frame) * DemoInterval;
+            // The frame's curtime: a skip frame's is the drift test over its read loop (session 5m); the target's, the
+            // played clock's highest since the join (B880 review 15, item 4). A curtime at or below the stamp does not
+            // restamp (below), which is the running maximum.
+            double curtime = (reads is { } read
+                ? timeline.Clock.SkipCurTickAfter(read)!.Value
+                : timeline.Clock.HighestCurTickBetween(track.AnimationJoinTick, frame)) * DemoInterval;
 
             if (resetAt is { } reset && previous < reset && reset <= frame)
             {
@@ -350,17 +389,20 @@ public sealed class ClientClockGridConformanceTests
     }
 
     /// <summary>The frames a backwards `demo_gototick` to <paramref name="target"/> renders: each read loop's end, then the target.</summary>
-    private static List<int> Frames(DemoTimeline timeline, int target)
+    private static List<int> Frames(DemoTimeline timeline, int target) => [.. GridFrames(timeline, target).Select(frame => frame.Tick)];
+
+    /// <summary><see cref="Frames"/> with the commands each loop's frame had read; null for the target.</summary>
+    private static List<(int Tick, int? Reads)> GridFrames(DemoTimeline timeline, int target)
     {
         LocalVisionHistory grid = timeline.LocalVision;
-        List<int> frames = [];
+        List<(int, int?)> frames = [];
 
         for (int read = 0; grid.LoopEndAfter(read) is { } through && through < target; read += LocalVisionHistory.SkipBatchCommands)
         {
-            frames.Add(through);
+            frames.Add((through, read + LocalVisionHistory.SkipBatchCommands));
         }
 
-        frames.Add(target);
+        frames.Add((target, null));
         return frames;
     }
 

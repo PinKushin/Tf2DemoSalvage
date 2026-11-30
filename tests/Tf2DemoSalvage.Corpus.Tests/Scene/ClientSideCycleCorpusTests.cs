@@ -92,14 +92,14 @@ public sealed class ClientSideCycleCorpusTests
         DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("z1800")));
         double interval = timeline.IntervalPerTick;
         int target = timeline.FirstTick + Window;
-        List<int> frames = [];
+        List<(int Tick, int? Reads)> frames = [];
 
         for (int read = 0; timeline.LocalVision.LoopEndAfter(read) is { } through && through < target; read += LocalVisionHistory.SkipBatchCommands)
         {
-            frames.Add(through);
+            frames.Add((through, read + LocalVisionHistory.SkipBatchCommands));
         }
 
-        frames.Add(target);
+        frames.Add((target, null));
 
         List<SceneProp> props = [];
         timeline.PropsAt(target, props);
@@ -114,15 +114,19 @@ public sealed class ClientSideCycleCorpusTests
             double? stamp = null;
             double walked = 0d;
 
-            foreach (int frame in frames.Where(frame => frame >= track.FirstTick))
+            foreach ((int frame, int? reads) in frames.Where(frame => frame.Tick >= track.FirstTick))
             {
                 if (track.StatedAt(frame) is not { } stated)
                 {
                     continue;
                 }
 
-                // The frame's stamp is curtime, the highest since the join (B876 item 5(e), B880 review 15 item 4).
-                double curtime = timeline.Clock.HighestCurTickBetween(prop.Pose.AnimationJoinTick, frame) * interval;
+                // The frame's stamp is curtime (B876 item 5(e)): a skip frame's, the drift test over its read loop (session
+                // 5m); the target's, the played clock's highest since the join (B880 review 15 item 4). One at or below the
+                // stamp does not restamp (below): the running maximum.
+                double curtime = (reads is { } read
+                    ? timeline.Clock.SkipCurTickAfter(read)!.Value
+                    : timeline.Clock.HighestCurTickBetween(prop.Pose.AnimationJoinTick, frame)) * interval;
 
                 if (stamp is not { } animationTime)
                 {

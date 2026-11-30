@@ -50539,6 +50539,50 @@ an unseen B878 reset, both built.** Engine read this session (SDK): `C_BaseAnima
   its frame check inverted reddens the later-pass test.
 - **Open**: (b) of the grid step, and 5(e)'s skip-frame curtime question, as above. *Not verified by looking.*
 
+**Session 5m, the last three parts (2026-11-29, `fix/b876-r5m-last` from `827855fcc`).** Engine read this session: B880's
+recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::SetServerTick` (`0x180165fa0`), as
+`ClientClock`'s remarks hold it; `C_BaseAnimating::FrameAdvance` (`c_baseanimating.cpp:5476-5546`, SDK).
+- **The skip-frame stamp, built — and not "lag 0"** (*read*, the recorded disassembly; *arithmetic*): the client tick
+  advances once per frame (unless paused) BEFORE the frame's packets, and each packet's `net_Tick` slams only past the
+  drift limit (10 ticks at 66.67 Hz) — `ClientClock.Note`'s own rule, which its remarks already say holds within a burst:
+  "each compares against the tick the last slam left". A read loop of 99 packets spans ~98 server ticks, so the frame
+  slams every time a packet is more than 10 past the last slam and ENDS AT THE LAST SLAM, up to 10 ticks behind its last
+  packet — not at the last packet's server tick, which the lead's note ("lag 0") reads. One packet a tick from server
+  1000: loop 1 slams 1000, 1011 … 1088 (its last packet is 1098); loop 2 starts at 1089 and slams 1100 … 1188.
+  `ClientClock.NoteRead` (called beside `LocalVisionHistory.NoteRead`, the same commands) runs that test over each loop of
+  a skip from the file's start and keeps one client tick per loop; `SkipCurTickAfter(reads)` answers it on the stamp axis
+  (server tick + the first offset, `CurTickAt`'s). `ScenePropTrack.StampAt` takes it for a frame that is a loop's end (the
+  last loop ending at that tick), the highest over the grid frames since the join — `FrameAdvance` does not restamp at or
+  below `m_flAnimTime` (`:5480-5485`); any other moment keeps `HighestCurTickBetween`. The frame reset's cold `from`
+  (`DemoTimeline`, `NoteFrameReset`) now goes through `StampAt` too.
+- **Tested** (*tested*, synthetic, D38): `ClientClockTests.SkipCurTickAfter_ReadLoopsOfAPacketATick_EndAtTheirLastSlamNotTheirLastPacket`
+  (88 and 188 above; a pause open at the loop's end holds the advance: 187). `ClientClockGridConformanceTests`, numbers
+  re-derived by hand on the skip frames' curtimes (188, 288, 388 asserted as the instrument): rates 224/231/256 (was
+  208/225.5/250.5), reset 162 (154), sequences 448 (418), slams 228/300 (225.5/285.5); the clamp test moved to sequence 0
+  then 1 (0.86, control 0.36), since 100 ticks of sequence 2 are a whole 6 cycles and clamp and wrap alike. New:
+  `At_AColdSeekPastASkipFrameThatSteppedBack_IntegratesFromTheHighestStampSinceTheJoin` (server 120 behind from 300:
+  394's skip curtime 268 is below 295's 288; a reset read at 400 advances 12 from 288, 32 from 268). Each reference walk
+  takes the skip frame's curtime and restamps only above the stamp. z1800's grid assertion takes the same, and holds.
+  **Sabotaged, each restored by inverse edit**: no per-frame advance reddens the unit test (false case) and eight grid
+  cases; the lead's "lag 0" (every packet slams) reddens all twelve affected, both unit cases included; the grid stamp
+  ignored reddens ten; the running maximum dropped reddens only the step-back test; the frame reset's `from` back on
+  `HighestCurTickBetween` reddens the reset test; the pause not holding reddens the paused unit case.
+- **Open from it**: the TARGET frame of a seek — the frame that reads from the last loop's end up to the target — is also
+  a skip frame by this rule and still stamps `HighestCurTickBetween`; and after a seek the played clock continues from
+  that frame's tick, not from the playthrough's slams. Neither is built. *Interpolated*: the per-frame advance assumes
+  `simTicksThisFrame` constant across the skip (the slam formula's terms cancel only then).
+- **(3) The flip seed's shortcut, replaced** (*read*, `:5480-5493`): a stepped flip frame is ONE `FrameAdvance`, `( curtime
+  − m_flAnimTime ) × GetSequenceCycleRate( GetSequence() ) × m_flPlaybackRate` at THIS frame's sequence and rate, back to
+  the server's last `m_flAnimTime`; at or below 0.001 s it neither advances nor restamps. `closed − pose.Cycle` took the
+  track's split of that span, which drops the runs the track folds into its seed when a sequence changed (5(d)) and
+  weighs the lead at the flip's rate. The pose now carries `FlipAnimTimeSeconds` (the flip's `ClockFrom`), carried through
+  `At`'s rebuild; `AdvanceProp` seeds as before and adds `( seconds − FlipAnimTimeSeconds ) × rate`, or holds and keeps
+  that stamp. **Tested**: `ClientCycleConformanceTests.Simulate_AFlipFrameWhoseTrackFoldedARun_AdvancesItsWholeIntervalAtTheFramesSequence`
+  (0.35 whether the track left 0.1 s played or folded 0.07 and left 0.03 — the old code drew 0.28, observed before the
+  fix), `Simulate_AFlipFrameBeforeTheNetworkedAnimTime_HoldsTheSeedAndCountsFromThatTime` (sent 0.25: 0.2 then 0.25;
+  restamping at 0.2 reddens it), the slam flip test asserts `FlipAnimTimeSeconds` (dropping it in `WithClientClock`
+  reddens both cases), and `PoseCompletenessTests` caught the field missing from `At`'s rebuild. *Not verified by looking.*
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

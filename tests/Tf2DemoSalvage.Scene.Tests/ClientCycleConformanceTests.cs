@@ -209,9 +209,52 @@ public sealed class ClientCycleConformanceTests
         Step(models, server, 0.1d);
 
         SceneProp flipped = Clocked(1f, 0.1d, 0.15d, ClientClockStart.Flip, 0.15d, seed: 0.6f);
-        flipped = flipped with { Pose = flipped.Pose with { FlipPrior = (priorTick, 0.2f) } };
+        flipped = flipped with { Pose = flipped.Pose with { FlipPrior = (priorTick, 0.2f), FlipAnimTimeSeconds = 0.05d } };
         Step(models, flipped, 0.2d).ShouldBe(first, tolerance: 1e-5f);
         Step(models, flipped, 0.3d).ShouldBe(second, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **A stepped flip's first frame is ONE `FrameAdvance`** (B876 session 5m; `c_baseanimating.cpp:5480-5493`): `(
+    /// curtime − m_flAnimTime ) × GetSequenceCycleRate( GetSequence() ) × m_flPlaybackRate` at THIS frame's sequence and
+    /// rate, back to the server's last `m_flAnimTime` (0.05 s), then `m_flAnimTime = curtime`. The fixture of the test
+    /// above, seed 0.2: 0.2 + 0.15 = 0.35 however the track split the span. The control is the track's split all on the
+    /// clock (0.1 s played); a sequence change between the flip and the frame folded 0.07 of another sequence's run into the
+    /// track's cycle and left 0.03 played, which `closed − pose.Cycle` drew as 0.28.
+    /// </remarks>
+    [TestCase(0.1d, 0f)]
+    [TestCase(0.03d, 0.07f)]
+    public void Simulate_AFlipFrameWhoseTrackFoldedARun_AdvancesItsWholeIntervalAtTheFramesSequence(double played, float folded)
+    {
+        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.4f } };
+        EntityModelSet models = Stepped(server);
+
+        Step(models, server, 0d);
+        Step(models, server, 0.1d);
+
+        SceneProp flipped = Clocked(1f, played, 0.15d, ClientClockStart.Flip, 0.15d, seed: 0.6f + folded);
+        flipped = flipped with { Pose = flipped.Pose with { FlipPrior = (10, 0.2f), FlipAnimTimeSeconds = 0.05d } };
+        Step(models, flipped, 0.2d).ShouldBe(0.35f, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **A flip frame at or before the networked `m_flAnimTime` holds and keeps that stamp** (`c_baseanimating.cpp:5480-5485`
+    /// returns before `m_flAnimTime = curtime`): sent 0.25, the frame at 0.2 keeps the seed 0.2, and the frame at 0.3 adds
+    /// 0.05 from it — 0.25. Restamped at 0.2 it adds 0.1.
+    /// </remarks>
+    [Test]
+    public void Simulate_AFlipFrameBeforeTheNetworkedAnimTime_HoldsTheSeedAndCountsFromThatTime()
+    {
+        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.4f } };
+        EntityModelSet models = Stepped(server);
+
+        Step(models, server, 0d);
+        Step(models, server, 0.1d);
+
+        SceneProp flipped = Clocked(1f, 0d, 0.15d, ClientClockStart.Flip, 0.15d, seed: 0.6f);
+        flipped = flipped with { Pose = flipped.Pose with { FlipPrior = (10, 0.2f), FlipAnimTimeSeconds = 0.25d } };
+        Step(models, flipped, 0.2d).ShouldBe(0.2f, tolerance: 1e-5f);
+        Step(models, flipped, 0.3d).ShouldBe(0.25f, tolerance: 1e-5f);
     }
 
     /// <remarks>
@@ -231,6 +274,7 @@ public sealed class ClientCycleConformanceTests
         Step(models, server with { Pose = server.Pose with { Cycle = 0.4f } }, 0.1d).ShouldBe(0.4f, "the control: the world pass wrote 0.4");
 
         SceneProp flipped = Clocked(1f, 0d, 0.1d, ClientClockStart.Flip, 0.1d, seed: 0.6f);
+        flipped = flipped with { Pose = flipped.Pose with { FlipAnimTimeSeconds = 0.1d } };
         models.Instances([flipped], [], seconds: 0.11d, pass: "viewmodel");
         models.ShadowAnimation(flipped).Item2.ShouldBe(0.31f, tolerance: 1e-5f);
     }

@@ -148,15 +148,19 @@ public sealed partial class EntityModelSet
         // saves `GetCycle()` (`c_baseanimating.cpp:4648`), which between frames only the entity's updates write — restored,
         // then unpacked (`c_baseentity.cpp:2164-2167`). So the update before the flip when this frame read it, else the cycle
         // the frame before drew: read before this frame's first pass rewrote it (`DrawnBefore`). A B878 reset the view had
-        // not seen is already in that drawn value (item 8). The track's advance from the seed is kept: the flip's first
-        // `FrameAdvance` spans back to the server's last `m_flAnimTime` (item 5(a)).
-        // ponytail: `closed − pose.Cycle` drops the track's folded runs (item 5(d)) when a sequence changed between the flip
-        // and this frame; one frame's interval, so take the frame's sequence for the whole span if it ever matters.
+        // not seen is already in that drawn value (item 8). **The flip's frame is one `FrameAdvance`** (item 5(a); session
+        // 5m): `curtime − m_flAnimTime`, back to the server's last time, at THIS frame's sequence and rate (`:5480-5493`) —
+        // not the track's split of that span by the sequences its updates stated. At or below 0.001 s it neither advances
+        // nor restamps (`:5480-5485`).
         if (pose.ClockStart == ClientClockStart.Flip && _barrelSeconds - _previousFrameSeconds is >= 0d and <= LongestCycleStep &&
             DrawnBefore(prop.EntityIndex) is { } drawn)
         {
             float seed = pose.FlipPrior is { } prior && prior.Tick * (double)IntervalPerTick > _previousFrameSeconds ? prior.Cycle : drawn;
-            return Stamp(prop.EntityIndex, seconds, seed + (closed - pose.Cycle), start, loops);
+            double span = seconds - pose.FlipAnimTimeSeconds;
+
+            return span <= ShortestFrameAdvance
+                ? Stamp(prop.EntityIndex, pose.FlipAnimTimeSeconds, seed, start, loops)
+                : Stamp(prop.EntityIndex, seconds, seed + (span * rate), start, loops);
         }
 
         // Whether a packet this frame read created it: on the DEMO's clock (`_barrelSeconds` is this frame's), since `start`

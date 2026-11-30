@@ -81,6 +81,12 @@ public sealed class ClientClock
 
         FirstOffset ??= offset;
 
+        // The same test on a skip frame's client tick, which no packet advances (`NoteRead`).
+        if (_skipClient is not { } skip || Math.Abs(serverTick - skip) > maxDriftTicks)
+        {
+            _skipClient = serverTick;
+        }
+
         // The client's offset now: what the last slam left, plus every frame a pause held its tick since.
         if (_offset is { } held && Math.Abs(offset - (held + paused)) <= maxDriftTicks)
         {
@@ -108,6 +114,66 @@ public sealed class ClientClock
             _ticks.Add(at);
             _lags.Add(lag);
         }
+    }
+
+    /// <summary>The client tick of each skip frame from the file's start, on the server's axis, one per read loop closed.</summary>
+    private readonly ChunkedList<int> _skipClients = new();
+
+    /// <summary>The client tick of the skip frame now reading, on the server's axis; null before the first <c>net_Tick</c>.</summary>
+    private int? _skipClient;
+
+    /// <summary>Commands read in the skip frame now reading.</summary>
+    private int _loopReads;
+
+    /// <summary>
+    /// One `ReadPacket` of a skip from the file's start (<see cref="LocalVisionHistory.NoteRead"/>, the same commands): the
+    /// 100th call ends the read loop, and the next frame advances the client tick once before reading its packets.
+    /// </summary>
+    /// <remarks>
+    /// **A skip frame's curtime is the drift test run over its whole read loop** (B876 session 5m; engine.dll x64 PE stamp
+    /// <c>0x6AC41507</c>, as B880 recorded it): `CL_ReadPackets` (<c>0x18008e4f0</c>) advances the client tick once per
+    /// frame, unless paused, before the frame's packets, and each packet's <c>net_Tick</c> runs `SetServerTick`
+    /// (<c>0x180165fa0</c>), which slams only past the drift limit (<see cref="Note"/>). A read loop of 99 packets spans ~98
+    /// server ticks, so the frame slams each time a packet is more than the limit past the last slam, and ends at the last
+    /// slam's tick — not its last packet's: up to the limit behind it. Kept per loop (one entry per 99 commands).
+    /// </remarks>
+    internal void NoteRead()
+    {
+        if (_loopReads == LocalVisionHistory.SkipBatchCommands)
+        {
+            _skipClients.Add(_skipClient ?? int.MinValue);
+            _loopReads = 0;
+
+            bool paused = _pauseEnds.Count > 0 && _pauseEnds[^1] == int.MaxValue;
+
+            if (!paused && _skipClient is { } client)
+            {
+                _skipClient = client + 1;
+            }
+        }
+
+        _loopReads++;
+    }
+
+    /// <summary>`gpGlobals->curtime` in ticks at the skip frame that rendered after <paramref name="reads"/> commands (<see cref="NoteRead"/>).</summary>
+    /// <param name="reads">The commands read through the frame: a positive multiple of 99.</param>
+    /// <returns>Its curtime on the stamp axis (<see cref="CurTickAt"/>'s); null for no such frame, or none before a <c>net_Tick</c>.</returns>
+    internal double? SkipCurTickAfter(int reads)
+    {
+        int loop = (reads / LocalVisionHistory.SkipBatchCommands) - 1;
+        int? client = null;
+
+        if (loop >= 0 && loop < _skipClients.Count)
+        {
+            client = _skipClients[loop];
+        }
+        else if (loop == _skipClients.Count && _loopReads == LocalVisionHistory.SkipBatchCommands)
+        {
+            // The last loop, which no later command has closed.
+            client = _skipClient;
+        }
+
+        return client is { } server && server != int.MinValue && FirstOffset is { } first ? server + (double)first : null;
     }
 
     /// <summary>The lag in ticks for the frame drawing a moment: the clock as the packets at or before its whole tick left it.</summary>
