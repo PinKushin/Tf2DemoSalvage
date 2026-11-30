@@ -1392,6 +1392,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
         _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
         _models.RunSeconds = info.RunSeconds;
+
+        // What a seek replays each client-side entity's per-frame animation latch over (B876 session 5m, (b)).
+        _models.SkipLatchFrames = info.SkipLatchFrames;
     }
 
     private ClientClock _cycleClock = ClientClock.None;

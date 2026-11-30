@@ -8971,7 +8971,29 @@ public sealed class DemoTimeline
             ? mode is ObserverModes.None or ObserverModes.InEye
             : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
     }
+    }
 
+    /// <summary>
+    /// The frames a backwards skip to <paramref name="tick"/> renders for an entity's latest track, before it, with the wire
+    /// pose each read loop left (<see cref="ScenePropTrack.SkipLatchFrames"/>; B876 session 5m, (b)); empty for none.
+    /// </summary>
+    /// <param name="entityIndex">The entity.</param>
+    /// <param name="tick">The moment the seek draws.</param>
+    /// <returns>The frames, in order.</returns>
+    // ponytail: scans every prop track per call; only a seek's latching entities ask, so an index if a seek ever profiles.
+    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFrames(int entityIndex, double tick)
+    {
+        ScenePropTrack? track = null;
+
+        foreach (ScenePropTrack candidate in _props)
+        {
+            if (candidate.EntityIndex == entityIndex && candidate.FirstTick <= tick && (track is null || candidate.FirstTick > track.FirstTick))
+            {
+                track = candidate;
+            }
+        }
+
+        return track?.SkipLatchFrames(tick, IntervalPerTick) ?? [];
     }
 
     /// <summary>Every model that existed at a tick, with the pose it held then.</summary>

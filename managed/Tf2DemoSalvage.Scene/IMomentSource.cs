@@ -188,6 +188,12 @@ public interface IMomentSource
     /// <returns>Null for a source that keeps no dormancy.</returns>
     public int? DormantSinceAt(int entity, double tick) => null;
 
+    /// <summary>The frames a backwards skip to a moment renders for an entity, before it (B876 session 5m, (b)).</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="tick">The moment being shown.</param>
+    /// <returns>Each frame's curtime and the wire pose its read loop left; empty for a source with no recording.</returns>
+    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFramesAt(int entity, double tick) => [];
+
     /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
     /// <param name="entityIndex">The entity whose model has been resolved.</param>
     /// <param name="looping">Which of its pose parameters wrap, by index.</param>
@@ -561,6 +567,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public int? DormantSinceAt(int entity, double tick) => timeline.Dormancy.DormantSince(entity, (int)Math.Floor(tick));
+
+    /// <inheritdoc />
+    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFramesAt(int entity, double tick) => timeline.SkipLatchFrames(entity, tick);
 
     /// <inheritdoc />
     public int? Recorder => timeline.RecorderEntityIndex;

@@ -139,6 +139,66 @@ public sealed class PoseLatchConformanceTests
     }
 
     /// <remarks>
+    /// **A seek replays the per-frame latch over the frames a backwards skip renders** (B876 session 5m, (b), settled by the
+    /// lead; `UpdateClientSideAnimation`, `c_baseanimating.cpp:5134-5146`, latches after `InterpolateServerEntities`).
+    /// Skip frames at 1.0, 2.5 and 4.0 s stating 0.2, 0.8 and <paramref name="third"/>, then the seek's frame at 5.5 stating
+    /// 0.5. 1.0 seeds 0.2. 2.5: the wire writes 0.8, nothing is armed, the latch arms. 4.0: the wire writes 0.5, but the
+    /// armed variable's target (3.875) is past its newest entry, so the interpolation writes 0.8 over it and disarms; the
+    /// latch reads 0.8. 5.5: the wire is unchanged, nothing writes: 0.8 — the second change is never drawn. The control
+    /// states 0.8 at 4.0 (no second change in the next loop): 5.5's wire change to 0.5 is drawn on time. Starting from the
+    /// wire draws 0.5 for both.
+    /// </remarks>
+    [TestCase(0.5f, 0.8f)]
+    [TestCase(0.8f, 0.5f)]
+    public void LatchAnimationVariables_ASeekPastChangesInConsecutiveSkipLoops_NeverDrawsTheSecond(float third, float drawn)
+    {
+        EntityModelSet models = Models();
+        models.SkipLatchFrames = entity => entity == 7
+            ? [(1.0d, Prop(0.2f).Pose), (2.5d, Prop(0.8f).Pose), (4.0d, Prop(third).Pose)]
+            : [];
+        List<SceneProp> props = [Prop(0.5f)];
+
+        models.LatchAnimationVariables(props, 5.5d);
+
+        props[0].Pose.PoseParameters[0].ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// **The output: a seek into a recording draws what its skip frames latched** (B876 session 5m, (b)). A client-side prop
+    /// stating every tick 100-400, pose parameter 0.2, then 0.8 from 220 and 0.5 from 300; a backwards skip to 400 renders
+    /// 196, 295 and 394 (skip curtimes 188, 288, 388 ticks), which read 0.2, 0.8 and 0.5 — two consecutive loops' changes —
+    /// so 394's latch reads 0.8 and 400, whose wire is unchanged, draws 0.8. The control is the scene with no recording to
+    /// replay, which starts from the wire's 0.5.
+    /// </remarks>
+    [TestCase(true, 0.8f)]
+    [TestCase(false, 0.5f)]
+    public void LatchAnimationVariables_ASeekIntoARecording_DrawsWhatItsSkipFramesLatched(bool replays, float drawn)
+    {
+        int[] ticks = [.. System.Linq.Enumerable.Range(100, 301)];
+        DemoTimeline timeline = DemoTimeline.Build(Core.Tests.SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. System.Linq.Enumerable.Select(ticks, _ => (bool?)true)],
+            [.. System.Linq.Enumerable.Select(ticks, _ => (float?)1f)],
+            [.. System.Linq.Enumerable.Select(ticks, _ => (bool?)false)],
+            [.. System.Linq.Enumerable.Select(ticks, _ => (int?)0)],
+            [.. System.Linq.Enumerable.Select(ticks, tick => (tick, 1, new[] { tick switch { >= 300 => 0.5f, >= 220 => 0.8f, _ => 0.2f } }, (float?)null, (int?)null))]));
+        EntityModelSet models = new() { IntervalPerTick = timeline.IntervalPerTick };
+        List<SceneProp> props = [];
+
+        if (replays)
+        {
+            models.SkipLatchFrames = entity => timeline.SkipLatchFrames(entity, 400);
+        }
+
+        timeline.PropsAt(400, props);
+        props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(0.5f, "the instrument: the wire states 0.5 at 400");
+        models.LatchAnimationVariables(props, timeline.Clock.CurTickAt(400) * timeline.IntervalPerTick);
+
+        props[0].Pose.PoseParameters[0].ShouldBe(drawn);
+    }
+
+    /// <remarks>
     /// **A player's pose parameters, B876 session 5j** (*arithmetic*, the scene fixture above): the anim state writes
     /// `body_pitch` (normalised over 0..1, so the eye pitch −0.8 is 0.8) after the frame-start interpolation and before the
     /// latch (`c_tf_player.cpp:4275-4303`). Alive, it writes every frame, so 0.8 is drawn throughout. Control-stunned from

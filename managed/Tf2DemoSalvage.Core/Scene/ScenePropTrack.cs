@@ -2269,6 +2269,37 @@ public sealed class ScenePropTrack
         double.IsPositiveInfinity(frame) ? frame : (GridCurTickAt(frame, joined) ?? Clock.HighestCurTickBetween(joined, frame)) * interval;
 
     /// <summary>
+    /// The frames a backwards skip to <paramref name="tick"/> renders before it while the entity is on the client-side
+    /// animation list: each one's curtime in seconds (<see cref="ClientClock.SkipCurTickAfter"/>) and the pose the wire had
+    /// left by then — what each frame's `LATCH_ANIMATION_VAR` latch reads (B876 session 5m, (b)). Empty with no grid.
+    /// </summary>
+    /// <param name="tick">The moment the seek draws.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>The frames, in order.</returns>
+    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFrames(double tick, double interval)
+    {
+        List<(double Seconds, ScenePose Stated)> frames = [];
+
+        if (Grid is not { Reads: > 0 } grid || StatedAt(tick) is not { } now)
+        {
+            return frames;
+        }
+
+        int from = Math.Max(FirstTick, now.AnimationJoinTick);
+
+        for (int read = 0; grid.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            if (through >= from && StatedAt(through) is { } stated &&
+                Clock.SkipCurTickAfter(read + LocalVisionHistory.SkipBatchCommands) is { } curtime)
+            {
+                frames.Add((curtime * interval, stated));
+            }
+        }
+
+        return frames;
+    }
+
+    /// <summary>
     /// The highest skip-frame curtime from the join through grid frame <paramref name="frame"/>, in ticks; null when
     /// <paramref name="frame"/> is not a loop's end (the last loop ending at that tick) or the clock kept no skip frames.
     /// </summary>

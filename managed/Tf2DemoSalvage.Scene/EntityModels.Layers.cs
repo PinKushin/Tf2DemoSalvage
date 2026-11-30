@@ -217,6 +217,7 @@ public sealed partial class EntityModelSet
         ArgumentNullException.ThrowIfNull(props);
 
         InterpolationSchedule schedule = Faces?.Interpolation ?? InterpolationSchedule.Constant(IntervalPerTick);
+        bool seek = LatchFrameIsASeek(seconds);
 
         for (int index = 0; index < props.Count; index++)
         {
@@ -228,40 +229,108 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            IReadOnlyList<float> stated = prop.Pose.PoseParameters;
-            bool latches = LatchesEveryFrame(prop, seconds);
+            // **A seek replays the latch over the frames a backwards skip renders** (B876 session 5m, (b)): a client-side
+            // entity latches after `InterpolateServerEntities` (`c_baseanimating.cpp:5134-5146`), so a variable the wire
+            // changed in two consecutive read loops is interpolated back to the first value before the latch reads the
+            // second, which is never drawn. Starting from the wire draws it.
+            bool replayed = seek && SkipLatchFrames?.Invoke(prop.EntityIndex) is { Count: > 0 } frames &&
+                ReplaySkipLatch(prop, frames, schedule);
 
-            if (latches)
-            {
-                LatchLayers(props, index, seconds, schedule);
-                prop = props[index];
-                stated = prop.Pose.PoseParameters;
-            }
-            else
-            {
-                _layerLatches.Remove(prop.EntityIndex);
-            }
+            LatchProp(props, index, seconds, schedule, continuing: replayed);
+        }
+    }
 
-            // `m_iv_flEncodedController`: the same latch, spline, never looping (`c_baseanimating.cpp:889`).
-            if (Latch(_controllerLatches, prop, latches, prop.Pose.BoneControllers, loopsFrom: null, seconds, schedule) is { } controllers)
-            {
-                ReplaceProp(props, index, prop with { Pose = prop.Pose with { BoneControllers = controllers } });
-                prop = props[index];
-            }
+    /// <summary>
+    /// The frames a backwards skip to this moment renders for an entity, before it: each frame's curtime and the wire's pose
+    /// its read loop left (<c>DemoTimeline.SkipLatchFrames</c>); null for a caller with no recording.
+    /// </summary>
+    public Func<int, IReadOnlyList<(double Seconds, ScenePose Stated)>>? SkipLatchFrames { get; set; }
 
-            if (Latch(_poseLatches, prop, latches, stated, loopsFrom: prop, seconds, schedule) is { } poses)
-            {
-                ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = poses } });
-            }
+    /// <summary>The bits of the last frame <see cref="LatchAnimationVariables"/> ran, and whether it was a seek; NaN before the first.</summary>
+    private (long Seconds, bool Seek) _latchFrame = (BitConverter.DoubleToInt64Bits(double.NaN), false);
 
-            if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latched) && latched.History.NeedsToInterpolate)
-            {
-                _latchListed.Add(prop.EntityIndex);
-            }
-            else
-            {
-                _latchListed.Remove(prop.EntityIndex);
-            }
+    /// <summary>The last frame's curtime the latch ran at, NaN before the first.</summary>
+    private double _latchPrevious = double.NaN;
+
+    /// <summary>
+    /// Whether this frame is a seek for the latch: the first, backwards, or more than <see cref="LongestCycleStep"/> past the
+    /// last frame — each pass of one frame answers alike.
+    /// </summary>
+    private bool LatchFrameIsASeek(double seconds)
+    {
+        long bits = BitConverter.DoubleToInt64Bits(seconds);
+
+        if (bits == _latchFrame.Seconds)
+        {
+            return _latchFrame.Seek;
+        }
+
+        // A first frame too: opening part-way skips from the file's start as a backwards jump does.
+        bool seek = double.IsNaN(_latchPrevious) || seconds < _latchPrevious || seconds - _latchPrevious > LongestCycleStep;
+        _latchPrevious = seconds;
+        _latchFrame = (bits, seek);
+        return seek;
+    }
+
+    /// <summary>The per-frame latch run over a seek's skip frames, so this frame continues their histories.</summary>
+    /// <returns>True: this frame continues them.</returns>
+    private bool ReplaySkipLatch(SceneProp prop, IReadOnlyList<(double Seconds, ScenePose Stated)> frames, InterpolationSchedule schedule)
+    {
+        _poseLatches.Remove(prop.EntityIndex);
+        _controllerLatches.Remove(prop.EntityIndex);
+        _layerLatches.Remove(prop.EntityIndex);
+
+        List<SceneProp> one = [prop];
+
+        for (int frame = 0; frame < frames.Count; frame++)
+        {
+            one[0] = prop with { Pose = frames[frame].Stated };
+            LatchProp(one, 0, frames[frame].Seconds, schedule, continuing: true);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// One prop's per-frame latch, its layers, controllers and pose parameters; <paramref name="continuing"/> keeps a
+    /// history from an earlier frame however far back it is (a seek's replay).
+    /// </summary>
+    private void LatchProp(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
+    {
+        SceneProp prop = props[index];
+        IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+        bool latches = LatchesEveryFrame(prop, seconds);
+
+        if (latches)
+        {
+            LatchLayers(props, index, seconds, schedule, continuing);
+            prop = props[index];
+            stated = prop.Pose.PoseParameters;
+        }
+        else
+        {
+            _layerLatches.Remove(prop.EntityIndex);
+        }
+
+        // `m_iv_flEncodedController`: the same latch, spline, never looping (`c_baseanimating.cpp:889`).
+        if (Latch(_controllerLatches, prop, latches, prop.Pose.BoneControllers, loopsFrom: null, seconds, schedule, continuing) is { } controllers)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { BoneControllers = controllers } });
+            prop = props[index];
+        }
+
+        if (Latch(_poseLatches, prop, latches, stated, loopsFrom: prop, seconds, schedule, continuing) is { } poses)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = poses } });
+        }
+
+        if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latched) && latched.History.NeedsToInterpolate)
+        {
+            _latchListed.Add(prop.EntityIndex);
+        }
+        else
+        {
+            _latchListed.Remove(prop.EntityIndex);
         }
     }
 
@@ -366,10 +435,11 @@ public sealed partial class EntityModelSet
     /// <param name="loopsFrom">The entity whose model's pose parameters say which components wrap; null for none.</param>
     /// <param name="seconds">The frame's `curtime`.</param>
     /// <param name="schedule">The interpolation schedule.</param>
+    /// <param name="continuing">Whether a kept history continues however far back its last frame is (a seek's replay).</param>
     /// <returns>The drawn values when they differ from the wire's; null otherwise.</returns>
     private float[]? Latch(
         Dictionary<int, PoseLatch> store, SceneProp prop, bool latches, IReadOnlyList<float> stated, SceneProp? loopsFrom,
-        double seconds, InterpolationSchedule schedule)
+        double seconds, InterpolationSchedule schedule, bool continuing)
     {
         int entity = prop.EntityIndex;
 
@@ -380,7 +450,7 @@ public sealed partial class EntityModelSet
         }
 
         if (!store.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != stated.Count ||
-            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
         {
             float[] seed = [.. stated];
             bool[] loops = loopsFrom is null ? [] : PoseLoops(loopsFrom, stated.Count);
@@ -424,7 +494,7 @@ public sealed partial class EntityModelSet
     /// field before the latch, and a 3000-frame echo never settled, session 5j), but it is the engine's shape. A change in
     /// the element count, a seek or a first frame starts every element from the wire.
     /// </remarks>
-    private void LatchLayers(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
+    private void LatchLayers(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
     {
         SceneProp prop = props[index];
         IReadOnlyList<SceneAnimationLayer> stated = prop.Pose.LayerElements;
@@ -436,7 +506,7 @@ public sealed partial class EntityModelSet
         }
 
         if (!_layerLatches.TryGetValue(prop.EntityIndex, out LayerLatch? latch) ||
-            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
         {
             FrameLatchedArray[] histories = new FrameLatchedArray[stated.Count];
             float[][] seeded = new float[stated.Count][];

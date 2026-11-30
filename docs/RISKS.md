@@ -50582,6 +50582,32 @@ recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::Se
   fix), `Simulate_AFlipFrameBeforeTheNetworkedAnimTime_HoldsTheSeedAndCountsFromThatTime` (sent 0.25: 0.2 then 0.25;
   restamping at 0.2 reddens it), the slam flip test asserts `FlipAnimTimeSeconds` (dropping it in `WithClientClock`
   reddens both cases), and `PoseCompletenessTests` caught the field missing from `At`'s rebuild. *Not verified by looking.*
+- **(1) (b) built as the lead settled it** (*read*, `c_baseanimating.cpp:5134-5146`; the scene's own latch is the
+  engine's interpolate-then-latch, `FrameLatchedArray`): a seek no longer starts a client-side entity's per-frame latch from
+  the wire. `EntityModelSet.LatchAnimationVariables` tells a seek once per frame (the first frame, backwards, or more than
+  `LongestCycleStep` on) and, for each non-player prop, runs the same per-prop latch (`LatchProp`: layers, controllers,
+  pose parameters) over the frames a backwards skip renders before the moment, then this frame, continuing those histories
+  across the 99-command gaps rather than reseeding (`continuing`). The frames come from
+  `ScenePropTrack.SkipLatchFrames` — each loop's end from the entity's creation or client-side join, its skip curtime
+  (`SkipCurTickAfter`) and `StatedAt` — through `DemoTimeline.SkipLatchFrames`, `IMomentSource.SkipLatchFramesAt`,
+  `MomentInfo.SkipLatchFrames` (the presenter's cached delegate) and `MomentScene.ClockTheCycles`. So a variable changed in
+  two consecutive loops is interpolated back to the first value before the latch reads the second, which is never drawn;
+  a later change is drawn on time; a target frame just past a loop's end blends over the replayed history as the engine's
+  does. A server-animated entity is untouched (it latches in `PostDataUpdate`, and `LatchesEveryFrame` is false).
+- **Tested** (*tested*, synthetic, D38): `PoseLatchConformanceTests.LatchAnimationVariables_ASeekPastChangesInConsecutiveSkipLoops_NeverDrawsTheSecond`
+  (frames 1.0/2.5/4.0 s stating 0.2/0.8/0.5, seek at 5.5 stating 0.5: 0.8; control 0.2/0.8/0.8: 0.5) and the output
+  through a recording, `LatchAnimationVariables_ASeekIntoARecording_DrawsWhatItsSkipFramesLatched` (`DemoTimeline` of a
+  prop at 0.2, 0.8 from 220, 0.5 from 300; seek to 400: 0.8; no recording: 0.5); `ClientClockGridConformanceTests.SkipLatchFrames_ASeekAcrossTwoWireChanges_IsEachSkipFrameAtItsCurtimeWithTheWiresPose`
+  (188/288/388 with 0.2/0.8/0.5; to 250, one frame). **Sabotaged, each restored by inverse edit**: the replay never run
+  reddens the 0.8 case (drew the wire's 0.5); the replay reseeding at each 1.5 s gap reddens it too; the frames' times
+  on demo ticks instead of skip curtimes reddens the `SkipLatchFrames` test. **Untested**: the delegate's route from the
+  presenter (`MomentInfo.SkipLatchFrames`, `MomentScene.ClockTheCycles`) — no test drives a seek through `MomentScene`.
+- **Open from (1)**: a player's pose parameters (`LatchPlayerPose`, the anim state's writes) are not replayed — the same
+  latch order applies, but the anim state's per-frame writes need the player's state at each skip frame. The layers' and
+  controllers' replay runs the same code as the pose parameters' and has no test of its own. The replay uses the
+  current prop's class and model for every skip frame (`LatchesEveryFrame`'s `C_DynamicProp` flags then read the skip
+  frame's sequence and pose, but not an earlier model). A forward jump does not reload in the engine (`SkipToTick`), so its
+  loops count from the position, not the file's start; both are replayed from the file's start here, as the cold clock is.
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

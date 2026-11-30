@@ -176,6 +176,24 @@ public sealed class ClientClockGridConformanceTests
     }
 
     /// <summary>
+    /// **What a seek replays the per-frame animation latch over** (session 5m, (b)): each frame a backwards skip to 400
+    /// renders before it, at its skip curtime (188, 288, 388, the first test's), with the wire pose its read loop left —
+    /// pose parameter 0.2 until 220, 0.8 from 220 (read by 295), 0.5 from 300 (read by 394).
+    /// </summary>
+    [Test]
+    public void SkipLatchFrames_ASeekAcrossTwoWireChanges_IsEachSkipFrameAtItsCurtimeWithTheWiresPose()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(Demo(pose: tick => tick switch { >= 300 => 0.5f, >= 220 => 0.8f, _ => 0.2f }), models: Facts);
+
+        int entity = timeline.Props.ShouldHaveSingleItem().EntityIndex;
+        IReadOnlyList<(double Seconds, ScenePose Stated)> frames = timeline.SkipLatchFrames(entity, 400);
+
+        frames.Select(frame => (frame.Seconds, frame.Stated.PoseParameters[0])).ShouldBe(
+            [(188 * DemoInterval, 0.2f), (288 * DemoInterval, 0.8f), (388 * DemoInterval, 0.5f)]);
+        timeline.SkipLatchFrames(entity, 250).Count.ShouldBe(1, "the control: a seek to 250 renders only 196 before it");
+    }
+
+    /// <summary>
     /// **A skip frame whose curtime stepped back stamps nothing** (session 5m; `FrameAdvance` returns on `curtime −
     /// m_flAnimTime &lt;= 0.001` without restamping, `c_baseanimating.cpp:5480-5485`): the server 120 ticks behind from
     /// 300. Loop 3 starts at 289; 296-299 are within 10, 300 (server 180) slams back, then every 11 to 268 — below 295's
@@ -321,7 +339,11 @@ public sealed class ClientClockGridConformanceTests
 
     /// <summary>A client-side prop stating every tick 100 to 400.</summary>
     private static byte[] Demo(
-        Func<int, float>? rate = null, Func<int, bool>? reset = null, Func<int, int>? sequence = null, Func<int, int>? serverTick = null)
+        Func<int, float>? rate = null,
+        Func<int, bool>? reset = null,
+        Func<int, int>? sequence = null,
+        Func<int, int>? serverTick = null,
+        Func<int, float>? pose = null)
     {
         int[] ticks = [.. Enumerable.Range(100, 301)];
 
@@ -332,7 +354,7 @@ public sealed class ClientClockGridConformanceTests
             [.. ticks.Select(tick => (float?)(rate?.Invoke(tick) ?? 1f))],
             [.. ticks.Select(tick => (bool?)(reset?.Invoke(tick) ?? false))],
             [.. ticks.Select(tick => (int?)(sequence?.Invoke(tick) ?? 0))],
-            [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)null, (int?)null))]);
+            [.. ticks.Select(tick => (tick, 1, pose is null ? Array.Empty<float>() : [pose(tick)], (float?)null, (int?)null))]);
     }
 
     /// <summary>
