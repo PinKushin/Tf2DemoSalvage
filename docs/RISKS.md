@@ -50891,6 +50891,66 @@ paths (`tf_playeranimstate.cpp:325-504`, `:780-953`); `C_BaseEntity::EstimateAbs
   three, but the activity scan (`ActivityBegan`) and every activity choice move with it, which is beyond the feet; not
   built here. (b) The two `ComputeSequences` divergences above. (c) B899 (the taunt's and the kart's per-frame state).
 
+**Session 5m, part 2, the players' last three (2026-11-30, `fix/b876-r5m-players3` from `2b023b404`; the lead decided all
+three go here, the engine's way).** Base counts measured on `2b023b404` (trx counters): Core 4045/4085, Scene 5628/5628,
+Animation 5454/5455, Presentation 2455/2456. Engine read this session (SDK): `GetOuterAbsVelocity`, `GetOuterXYSpeed`,
+`CalcMovementSpeed`, `EstimateYaw`, `ComputePoseParam_MoveYaw`, `HandleMoving`, `HandleDucking`
+(`multiplayer_animstate.cpp:845-860`, `:931-943`, `:1048-1062`, `:1566-1684`, `:1837-1862`; `tf_playeranimstate.cpp:1297-1365`),
+every caller of `GetOuterAbsVelocity` (clangd: `:1052`, `:1658`, `:1706`, `:1862`, and the two debug printers),
+`RestartMainSequence` (`:787-795`), `UpdateGestureLayer` (`:1275-1317`).
+- **Open (a) built — one `EstimateAbsVelocity` for every reader** (*read*): the feet, the activity (`HandleMoving`,
+  `HandleDucking`: `GetOuterXYSpeed`, the XY length) and the movement blend (`ComputePoseParam_MoveYaw`: `m_flEstimateYaw` is
+  the velocity's direction while `CalcMovementSpeed`'s `Length2D` is over 0.5, else `move_x`/`move_y` are 0) all read
+  `GetOuterAbsVelocity`. `DemoTimeline.Sampled` takes one `SmoothVelocityAt` a player a frame for all three, so playback,
+  the seek scan (`PlayerAt`, which `ActivityBegan` walks) and every skip frame's `PlayersAt` read the same velocity, under
+  the frame's clock. The 0.1 s motion window (`SpeedOf`, the old `HeadingOf`, `MotionWindowSeconds`) is deleted, and with
+  it its term in `WindowReach` — nothing reads the track further back than the delay now (15 → 8 track ticks at the
+  defaults). **Path-independent** (the velocity is a function of the packets read and the frame's clock), so held as an
+  equality: `SmoothVelocityConformanceTests.PlayersAt_ARunnerWhoStops_ReadsSpeedAndMoveFromTheSmoothedVelocity` (runner
+  along X, eyes 90, stops at 280; every tick 250-300 in playback, the seek scan, a reload and a forward skip: `Speed` is the
+  smoothed XY length, `move_x` 0, `move_y` 1 while over 0.5 else 0; the control: some tick after the stop is still
+  running by the 0.1 s difference). Failed first on `Speed`, 266.26 where the velocity says 150.03 at 289. **Sabotaged**,
+  each restored by inverse edit: the velocity sampled 7 ticks early reddens it and the feet's playback test; the heading's
+  threshold at zero reddens it. **Untested**: `Length2D` against the 3D length (the synthetic player has no Z motion).
+- **Divergence (b) built — a jump, landing, air-walk or swim edge restarts the cycle on the first frame that sees it**
+  (*read*: the anim state runs once a frame however many ticks its read loop covered). `MainSequence` restarts whenever
+  the player's anim state continues from a frame before — any earlier frame on the same model, not a step back, not a
+  reload's frame (`FrameReadFrom` negative infinity: new anim states) — and the activity changed across an edge; before,
+  only within four ticks or a held stretch, so a skip's read loop, its landing, and a played frame after a gap (a low rate)
+  added none. **Path-dependent by the engine's own rule**: which frame first sees an edge differs between a playthrough and
+  a skip, and the cycle runs on curtime from there. **Tested**: `SkipFrameAnimStateConformanceTests` —
+  `UpdateClientSideAnimations_AJumpFirstSeenOnASkipFrame_RestartsTheCycle` and `…AfterAPlayedGap…` (standing at 100 and
+  101, in the air at 200 with the run clock a tick on: cycle 0, where it was 1); `…OnAReloadsFirstFrame_RestartsNothing`
+  (passes before and after: the guard). **Sabotaged**: the restart only within four ticks reddens both restart cases; the
+  reload guard inverted (`IsPositiveInfinity`) reddens the reload case. *New edge, not measured*: a player who died
+  airborne and respawns standing now restarts on his first frame back, where the engine's `ClearAnimationState` ends the
+  jump without `RestartMainSequence`; the activity-name test (`RestartsTheCycle`) cannot tell that edge from a landing.
+- **Divergence (a) built — a gesture advances by its frames' frame times** (*read*: `flCycle += rate × frametime`, `:1289`).
+  The closed form on the run clock stands for a played frame (its frame time is its run step). A skip's frame — a read loop
+  or its landing — takes D267's frame time instead (`MomentInfo.SkipFrameSeconds`: the same real-time step
+  `IMomentSource.FrameTime` hands the feet, null on a played frame): each gesture keeps how far its frame-time clock is
+  behind the run clock (`EntityModelSet.GestureBehind`, per player and slot, once a bone frame), so a gesture playing
+  through a forward skip barely moves, and one first seen on a skip frame is that frame's time in. **A reload's frame**
+  runs each new anim state's gesture over the grid frames before it that read it (`DemoTimeline.SkipFramesSince`: grid
+  frames whose run time is at or past the gesture's start — *interpolated*, the playthrough's run time at each loop's last
+  tick), each by this frame's time, as the feet's replay is. Never ahead of the run clock. **Path-dependent by the engine's
+  own rule** (D267: how long each skip frame took), so each path is held to its own answer, not to a playthrough:
+  `LayersOf_AGesturePlayingThroughAForwardSkip_AdvancesByEachSkipFramesTime` (0.05 at the played frame, 0.062 after three
+  4 ms skip frames where the run clock says 0.095, 0.077 a played frame on), `…StartedDuringASkip…` (0.004 at its first
+  frame, 0.012 at the landing), `…OnAReloadsFrame…` (two grid frames and the landing: 0.012; the control with no frame time
+  ended it on the run clock); `SkipFrameFeetConformanceTests.SkipFramesSince_AGestureStart_CountsTheGridFramesBeforeTheFrameThatReadIt`;
+  `MomentPresenterTests.PoseNow_ASkipsFrameThenAPlayedOne_HandsTheModelsTheSkipFrameTimeAndTheSkipFrames` (the route: the
+  feet's step carried, null on the played frame, the source's count over the shown tick). **Sabotaged**, each restored by
+  inverse edit: a skip frame adding its run step reddens the forward and started-during cases; the reload ignoring the
+  grid frames, and the reload keeping the clocks from before it, each redden the reload case; `>` for `>=` in the count
+  reddens its test; the presenter handing the step on every frame reddens the route test.
+- **Not changed, named**: the voice command's `IsGestureSlotActive` test (`ActiveAt`) still reads the holder's closed form
+  at the command's start; a taunt's VCD layer keeps the scene's own clock; a player not posed on a skip frame does not
+  advance his gestures' clocks that frame (the anim state would); the rewind's per-tick pre-roll frames take the real step
+  between them (zero within a host frame) until its landing's reload replaces them.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4047/4087, Scene 5634/5634, Animation
+  5454/5455, Presentation 2456/2457; build warnings 0. *Not verified by looking.*
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

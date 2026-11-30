@@ -183,6 +183,19 @@ interpolated position and differencing two adjacent samples measures the interpo
 interpolate their own ground speed over `flGroundSpeedInterval = 0.1`, which was arrived at here
 independently.
 
+**That window was the wrong instrument, and the right one was the engine's own** (B876 part 2,
+2026-11-30; read from published source). Deriving the speed was right; differencing a window was not.
+The client derives it too: `GetOuterAbsVelocity` is `EstimateAbsVelocity`, the origin history's
+smoothed derivative at the drawn target (the last section below), and every anim-state reader takes
+that one velocity — the feet, `HandleMoving` and `HandleDucking` through `GetOuterXYSpeed`, and the
+movement blend through `EstimateYaw`'s direction and `CalcMovementSpeed`'s `Length2D`. The window
+answered for the tenth of a second ending at the frame, not for the frame, so a runner who stopped
+kept running legs for 6.7 ticks after the history said he stood. And `flGroundSpeedInterval`, the
+coincidence that seemed to vouch for it, belongs to the ground-speed interpolator, which nothing in
+TF2's hierarchy reads for the main sequence. Now the feet, the activity and the blend read one
+`SmoothVelocityAt` a frame, and the window — with the extra track reach checkpoints kept for it — is
+gone.
+
 ## What is implemented, and what is not
 
 Standing against running, which is `HandleMoving` comparing horizontal speed against
@@ -435,3 +448,25 @@ the runner; how often a real demo's history ends under a moving player is not me
 
 *Evidence class: read from published source; the arithmetic is held by `SkipFrameFeetConformanceTests` and
 `SmoothVelocityConformanceTests`.*
+
+## A skip frame is a frame, however many ticks it read (B876 part 2, 2026-11-30)
+
+The feet were not the only thing a skip's frames carry. `ComputeSequences` runs once a frame too, and two
+of its pieces turned out to have been modelled on ticks rather than frames. **The main sequence's restart**:
+`RestartMainSequence` (`multiplayer_animstate.cpp:787-795`: `SetCycle( 0 )`) fires on the first frame that
+sees a jump, landing, air-walk or swim edge. This project restarted only when the frame before was within
+four ticks, a rule borrowed from the seek recovery of the activity's roll (D233) — so a skip frame 99 ticks
+on, its landing, or a played frame at a low rate never restarted, and the cycle ran on through the edge.
+The rule is now the anim state's own: any frame continuing the one before, not a reload's, whose anim
+states are new. **The gestures' cycle**: `UpdateGestureLayer` adds `rate × gpGlobals->frametime` (`:1289`),
+and on a played frame that is the run clock's step, which is why the closed form on the run clock was
+right for playback and stayed. On a skip frame it is the host's frame time (D267), so a reload started
+just before a forward skip is barely further on when it lands — in the test's arithmetic, three 4 ms frames
+for one and a half seconds of demo — where the closed form had already finished it. A reload's landing runs each new anim
+state's gestures over the grid frames that read them, as the feet's replay does.
+
+**Neither answer equals playing through, and that is the engine's, not a defect.** Which frame first sees
+an edge, and how long each skip frame took, both depend on the path; only the velocity, a function of the
+packets read, is path-independent, and only it is held to a seek-equals-playthrough equality.
+
+*Evidence class: read from published source; held by `SkipFrameAnimStateConformanceTests`.*
