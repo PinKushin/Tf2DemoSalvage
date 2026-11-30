@@ -71,6 +71,27 @@ public sealed class EveryPathConformanceTests
         AllPathsAgree(demo, 43, 59, lookback: 1, clocksDiffer: false);
     }
 
+    /// <summary>
+    /// A client-side locker whose frame-reset toggle flips at 205 and back at 215, then server-animated from 225 and
+    /// toggled at 230 before flipping client-side again at 235: two toggles one skip frame can hold, and a toggle while
+    /// server-animated before a flip (B876 review 6, R10) — which resets exist is each clock's own.
+    /// </summary>
+    [Test]
+    public void EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsOneAnswerPerClock()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 161)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            server => server,
+            Models,
+            [.. ticks.Select(tick => (bool?)(tick is < 225 or >= 235))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(tick => (bool?)(tick is (>= 205 and < 215) or >= 230))],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
+
+        AllPathsAgree(demo, 180, 250);
+    }
+
     private static byte[] Flip(int at, Func<int, int> serverTick)
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];

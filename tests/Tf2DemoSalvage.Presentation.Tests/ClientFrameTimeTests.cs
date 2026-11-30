@@ -140,7 +140,8 @@ public sealed class ClientFrameTimeTests
 
         PlayTo(presenter, ClientFrameTime.Of(restarted, playing: true, 10, 0.015).Tick, 10);
 
-        double stamp = restarted.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;
+        // As drawn (B876 review 6, R10): a client-side frame reset is the drawing clock's, no longer on the stored keyframe.
+        double stamp = restarted.Props.Single().Held(10)!.Value.AnimationStartSeconds;
         stamp.ShouldBe(5 * restarted.IntervalPerTick, 1e-9, "stamped at the restart's client tick");
         (presenter.BuiltFor.ShouldNotBeNull().Seconds - stamp).ShouldBe(restarted.IntervalPerTick, 1e-9);
     }
@@ -301,7 +302,8 @@ public sealed class ClientFrameTimeTests
         PlayTo(presenter, tick, tick);
 
         double interval = slammed.IntervalPerTick;
-        double stamp = slammed.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;
+        // As drawn (B876 review 6, R10): a client-side frame reset is the drawing clock's, no longer on the stored keyframe.
+        double stamp = slammed.Props.Single().Held(tick)!.Value.AnimationStartSeconds;
         MomentInfo built = presenter.BuiltFor.ShouldNotBeNull();
 
         stamp.ShouldBe(10 * interval, 1e-9, "stamped at the restart's highest curtime");

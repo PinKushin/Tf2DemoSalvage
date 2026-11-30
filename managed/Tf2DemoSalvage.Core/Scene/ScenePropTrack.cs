@@ -2164,62 +2164,115 @@ public sealed class ScenePropTrack
     internal int? LastFrameReset { get; set; }
 
     /// <summary>
-    /// `m_bLastClientSideFrameReset`: the toggle as it stood before the first update of the frame <see cref="FrameResetFrame"/>
-    /// (`OnPreDataChanged`, <c>c_baseanimating.cpp:4756-4761</c>; B876 review 6, R10).
+    /// Every update that changed the frame-reset toggle or `m_bClientSideAnimation`, with its packet's read and the join
+    /// in force: what a frame's `OnDataChanged` compares (B876 review 6, R10). The first is the entity's creation.
     /// </summary>
-    internal int? FrameResetBefore { get; set; }
+    private readonly List<(int Tick, int Read, int? Toggle, bool ClientSide, int Join)> _toggles = [];
 
-    /// <summary>The frame (demo tick) whose first update set <see cref="FrameResetBefore"/>.</summary>
-    internal int FrameResetFrame { get; set; } = int.MinValue;
-
-    /// <summary>Whether that frame's reset has been noted, so a second packet of it notes none.</summary>
-    internal bool FrameResetNoted { get; set; }
-
-    /// <summary>
-    /// What the frame's noted reset replaced — the clock's start, and a flip of the same update it kept from being noted —
-    /// so a later packet of the frame toggling back undoes it (B876 review 6, R10's ceiling).
-    /// </summary>
-    private (double Seconds, (int From, int At)? Stamp, ClientSideFlip? Flip)? _frameResetReplaced;
-
-    /// <summary>Holds what a frame reset about to be applied replaces; with <paramref name="flips"/>, the flip it suppresses.</summary>
-    /// <param name="tick">The update.</param>
-    /// <param name="interval">Seconds per tick.</param>
-    /// <param name="flips">Whether the update also flipped the entity client-side (the reset owns the clock, the flip waits).</param>
-    internal void HoldBeforeFrameReset(int tick, double interval, bool flips)
+    /// <summary>Records the toggle and the animation mode an update left, where either changed.</summary>
+    /// <param name="tick">The update's tick.</param>
+    internal void NoteToggle(int tick)
     {
-        ClientSideFlip? flip = null;
-
-        if (flips)
-        {
-            NoteFlip(tick, interval);
-            flip = _flips[^1];
-            _flips.RemoveAt(_flips.Count - 1);
-        }
-
-        _frameResetReplaced = (AnimationStartSeconds, AnimationStartStamp, flip);
-    }
-
-    /// <summary>
-    /// Undoes the frame's noted reset (`OnDataChanged` compares only the frame's last toggle, <c>c_baseanimating.cpp:5021-5028</c>):
-    /// the clock's start back, the reset's record gone, and a flip it suppressed noted.
-    /// </summary>
-    internal void UndoFrameReset()
-    {
-        if (_frameResetReplaced is not { } replaced)
+        if (_toggles.Count > 0 && _toggles[^1].Toggle == LastFrameReset && _toggles[^1].ClientSide == ClientSideAnimated)
         {
             return;
         }
 
-        AnimationStartSeconds = replaced.Seconds;
-        AnimationStartStamp = replaced.Stamp;
-        _frameResets.RemoveAt(_frameResets.Count - 1);
+        _toggles.Add((tick, Grid?.Reads ?? 0, LastFrameReset, ClientSideAnimated, AnimationJoinTick));
+        Volatile.Write(ref _clockResets, null);
+    }
 
-        if (replaced.Flip is { } flip)
+    /// <summary>
+    /// A frame reset on one clock: the frame's tick, the join it stamps from, the last command the frame read (its tick
+    /// with no grid), and whether the frame was one of the recording's read loops (<see cref="ClientClock.FrameOf"/>).
+    /// </summary>
+    private readonly record struct ClockReset(int At, int Join, int Through, bool GridLoop);
+
+    /// <summary>The resets of the last clock asked, published whole (two samplers may ask at once).</summary>
+    private StrongBox<(ClientClock Clock, int Toggles, List<ClockReset> Resets)>? _clockResets;
+
+    /// <summary>
+    /// The frame resets the frame's clock runs (B876 review 6, R10): `OnPreDataChanged` saves the toggle at a frame's first
+    /// update (<c>c_baseentity.cpp:2153-2157</c>, <c>c_baseanimating.cpp:4760</c>) and the deferred `OnDataChanged`
+    /// (`ProcessOnDataChangedEvents`, <c>cdll_client_int.cpp:2052-2067</c>) resets when the frame's last value differs
+    /// under the frame-end `m_bClientSideAnimation` (<c>c_baseanimating.cpp:5022-5028</c>). A frame is the clock's: a tick
+    /// played, a read loop or landing of a skip (<see cref="ClientClock.FrameOf"/>). A first sighting is no reset.
+    /// </summary>
+    private List<ClockReset> ResetsOnClock()
+    {
+        ClientClock clock = Clock;
+
+        if (Volatile.Read(ref _clockResets) is { } kept && ReferenceEquals(kept.Value.Clock, clock) && kept.Value.Toggles == _toggles.Count)
         {
-            _flips.Add(flip);
+            return kept.Value.Resets;
         }
 
-        _frameResetReplaced = null;
+        List<ClockReset> resets = [];
+        bool reads = Grid is { Reads: > 0 };
+
+        for (int index = 0; index < _toggles.Count;)
+        {
+            // Without a grid a frame is a tick, counted in ticks.
+            (int through, bool loop, int at) = (_toggles[index].Tick, false, _toggles[index].Tick);
+
+            if (reads)
+            {
+                (_, through, loop) = clock.FrameOf(Grid!, _toggles[index].Read);
+                at = (int)Grid!.TickOfRead(through);
+            }
+
+            int last = index;
+
+            while (last + 1 < _toggles.Count && (reads ? _toggles[last + 1].Read : _toggles[last + 1].Tick) <= through)
+            {
+                last++;
+            }
+
+            // The toggle before the frame is the last change before its first; the frame's end, its last change.
+            if (index > 0 && _toggles[index - 1].Toggle is { } before && _toggles[last].Toggle != before && _toggles[last].ClientSide)
+            {
+                resets.Add(new ClockReset(at, _toggles[last].Join, through, loop));
+            }
+
+            index = last + 1;
+        }
+
+        Volatile.Write(ref _clockResets, new StrongBox<(ClientClock, int, List<ClockReset>)>((clock, _toggles.Count, resets)));
+        return resets;
+    }
+
+    /// <summary>The latest frame reset the frame's clock ran by tick <paramref name="now"/>, or null.</summary>
+    private ClockReset? ResetBy(int now)
+    {
+        List<ClockReset> resets = ResetsOnClock();
+
+        for (int index = resets.Count - 1; index >= 0; index--)
+        {
+            if (resets[index].At <= now)
+            {
+                return resets[index];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The reset that owns <paramref name="pose"/>'s clock start by <paramref name="now"/> on the frame's clock: the latest
+    /// at or after the start the pose was built with (a join or a server-side restart); null for none.
+    /// </summary>
+    private ClockReset? StartResetAt(in ScenePose pose, int now) =>
+        ResetBy(now) is { } reset && reset.At >= (pose.AnimationStartStamp?.At ?? pose.AnimationJoinTick) ? reset : null;
+
+    /// <summary>
+    /// A reset's `m_flAnimTime` stamp: its frame's curtime, the highest since the join — a read loop's its skip frame's
+    /// (<see cref="GridCurTickThrough"/>); a played or landing frame's the clock's at its tick. *Interpolated*: a forward
+    /// skip's loops before its landing read the landing's lag, as every moment before a landing does (`AfterReload`).
+    /// </summary>
+    private double ResetSeconds(ClockReset reset, double interval)
+    {
+        double? skip = reset.GridLoop && Grid is { } grid ? GridCurTickThrough(grid, reset.Through, reset.Join) : null;
+        return (skip ?? Clock.HighestCurTickBetween(reset.Join, reset.At)) * interval;
     }
 
     /// <summary>Whether an update has written an animation field into this entity while it animated client-side.</summary>
@@ -2280,11 +2333,24 @@ public sealed class ScenePropTrack
     private double StartSecondsOnClock(double built, (int From, int At)? stamp, double interval) =>
         stamp is { } inputs && !ReferenceEquals(Clock, _clock) ? Clock.HighestCurTickBetween(inputs.From, inputs.At) * interval : built;
 
-    /// <summary>The pose's <see cref="ScenePose.AnimationStartSeconds"/> on the frame's clock.</summary>
-    private ScenePose StartOnClock(in ScenePose pose) =>
-        pose.AnimationStartStamp is not null && !ReferenceEquals(Clock, _clock)
-            ? pose with { AnimationStartSeconds = StartSecondsOnClock(pose.AnimationStartSeconds, pose.AnimationStartStamp, Interpolation.IntervalPerTick) }
+    /// <summary>
+    /// The pose's clock start on the frame's clock: the latest frame reset that clock ran by <paramref name="now"/> where
+    /// it is at or after the start the pose was built with (<see cref="StartResetAt"/>, R10), else that start evaluated on
+    /// the frame's clock (C1).
+    /// </summary>
+    private ScenePose StartOnClock(in ScenePose pose, int now)
+    {
+        double interval = Interpolation.IntervalPerTick;
+
+        if (StartResetAt(pose, now) is { } reset)
+        {
+            return pose with { AnimationStartSeconds = ResetSeconds(reset, interval), AnimationStartStamp = (reset.Join, reset.At) };
+        }
+
+        return pose.AnimationStartStamp is not null && !ReferenceEquals(Clock, _clock)
+            ? pose with { AnimationStartSeconds = StartSecondsOnClock(pose.AnimationStartSeconds, pose.AnimationStartStamp, interval) }
             : pose;
+    }
 
     /// <summary>
     /// Each update whose playback rate or sequence differed from the one before: its tick, the grid frame from which a cold
@@ -2522,8 +2588,15 @@ public sealed class ScenePropTrack
         int end = reads - (reads % LocalVisionHistory.SkipBatchCommands);
 
         // A loop's end is a whole tick, compared by its bits.
-        if (end <= 0 || BitConverter.DoubleToInt64Bits(grid.TickOfRead(end)) != BitConverter.DoubleToInt64Bits(frame)
-            || Clock.SkipCurTickAfter(end) is not { } highest)
+        return end <= 0 || BitConverter.DoubleToInt64Bits(grid.TickOfRead(end)) != BitConverter.DoubleToInt64Bits(frame)
+            ? null
+            : GridCurTickThrough(grid, end, joined);
+    }
+
+    /// <summary>The highest skip-frame curtime from the join through the read loop ending at read <paramref name="end"/>; null for none.</summary>
+    private double? GridCurTickThrough(LocalVisionHistory grid, int end, int joined)
+    {
+        if (Clock.SkipCurTickAfter(end) is not { } highest)
         {
             return null;
         }
@@ -2598,15 +2671,17 @@ public sealed class ScenePropTrack
     {
         (int Tick, float Cycle)? prior = null;
         float cycle = 0f;
-        // Every stamp on the frame's own clock (B876 review 5, C1): the creation test below compares two of them.
-        stated = StartOnClock(stated);
+        // Every stamp on the frame's own clock (B876 review 5, C1): the creation test below compares two of them. A frame
+        // reset is the clock's own (R10): the frames that ran it are that clock's.
+        ClockReset? reset = StartResetAt(stated, now);
+        stated = StartOnClock(stated, now);
         double clock = stated.AnimationStartSeconds;
         double lead = 0d;
         double flipFrom = 0d;
 
-        // The timeline stamps the start at the creating update (the track's first: its join, curtime there) and at each frame
-        // reset (session 5e).
-        ClientClockStart start = _keyframes.Count > 0 &&
+        // The timeline stamps the start at the creating update (the track's first: its join, curtime there); a frame reset
+        // on this clock stamps its frame (session 5e).
+        ClientClockStart start = reset is null && _keyframes.Count > 0 &&
             BitConverter.DoubleToInt64Bits(clock) == BitConverter.DoubleToInt64Bits(Clock.CurTickAt(_keyframes.FirstTick) * interval)
             ? ClientClockStart.Creation
             : ClientClockStart.FrameReset;
@@ -2620,15 +2695,18 @@ public sealed class ScenePropTrack
         double from = start switch
         {
             ClientClockStart.Creation => StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval),
-            _ when _keyframes.Count > 0 => Math.Max(ResetFrom(stated, clock, interval), StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval)),
+            _ when _keyframes.Count > 0 => Math.Max(
+                reset is { } own ? ResetFrom(own, interval) : clock,
+                StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval)),
             _ => clock,
         };
 
         // **The newer of the flip and the start owns the clock, by the update that made it** (C1): a networked `m_flAnimTime`
         // may stand ahead of the flip frame's curtime on a lagging clock, and the flip still seeds (`c_baseanimating.cpp:
         // 4689-4692`); its first `FrameAdvance` then waits for curtime to pass it (`:5480-5485`), which the negative lead
-        // below is. A restart is never noted at a flip's update (`DemoTimeline`), so the two never share a tick.
-        if (FlipAtOrBefore(now) is { } flip && flip.Tick >= (stated.AnimationStartStamp?.At ?? stated.AnimationJoinTick)
+        // below is. **A frame reset in the flip's own frame owns it** (R10): `OnDataChanged` runs after every
+        // `PostDataUpdate` of the frame, so `ResetClientsideFrame` zeroes the cycle the flip put back.
+        if (FlipAtOrBefore(now) is { } flip && FlipOwns(flip, reset, stated)
             && FlipSeconds(flip, interval) is var flipSeconds)
         {
             cycle = FlipSeed(flip, setup);
@@ -2742,34 +2820,23 @@ public sealed class ScenePropTrack
     private float RateAt(double seconds, int now) => _rates.Count == 0 ? 1f : _rates[RateIndexAt(seconds, now)].Rate;
 
     /// <summary>
-    /// Each frame reset's stamp inputs (<see cref="AnimationStartStamp"/>), the grid frame before the one reading it, and the
-    /// cold seek's `m_flAnimTime` for it on the build's clock.
+    /// The cold `m_flAnimTime` a frame reset's frame integrates from, on the frame's clock: `SetCycle( 0 )` alone
+    /// (`c_baseanimating.h:348`), so the frame reading it advances from the grid frame before (<see cref="FrameBefore"/>),
+    /// not before the join.
     /// </summary>
-    private readonly List<((int From, int At) Stamp, double Before, double From)> _frameResets = [];
-
-    /// <summary>Records a frame reset: its stamp, and the moment a cold seek's frame reading it integrates from.</summary>
-    /// <param name="stamp">The stamp the reset set, as its inputs (<see cref="AnimationStartStamp"/>).</param>
-    /// <param name="before">The grid frame before the one that reads it (<see cref="FrameBefore"/>), whose stamp it integrates from.</param>
-    /// <param name="interval">Seconds per tick.</param>
-    internal void NoteFrameReset((int From, int At) stamp, double before, double interval) =>
-        _frameResets.Add((stamp, before, StampAt(before, stamp.From, interval)));
+    private double ResetFrom(ClockReset reset, double interval) =>
+        StampAt(Math.Max(reset.Join, (int)FrameBefore(reset.At)), reset.Join, interval);
 
     /// <summary>
-    /// The cold `m_flAnimTime` of the frame reset that stamped <paramref name="stated"/>'s start, on the frame's clock (C1);
-    /// <paramref name="stamp"/>, the start on that clock, for none noted.
+    /// Whether <paramref name="flip"/> owns the clock over the start: by the update that made each (C1); a frame reset on the
+    /// frame's clock owns a flip its frame read (`OnDataChanged` after every `PostDataUpdate`, R10).
     /// </summary>
-    private double ResetFrom(in ScenePose stated, double stamp, double interval)
+    private bool FlipOwns(ClientSideFlip flip, ClockReset? reset, in ScenePose stated) => reset switch
     {
-        for (int index = _frameResets.Count - 1; stated.AnimationStartStamp is { } inputs && index >= 0; index--)
-        {
-            if (_frameResets[index].Stamp == inputs)
-            {
-                return ReferenceEquals(Clock, _clock) ? _frameResets[index].From : StampAt(_frameResets[index].Before, inputs.From, interval);
-            }
-        }
-
-        return stamp;
-    }
+        { } own when Grid is { Reads: > 0 } => flip.Read > own.Through,
+        { } own => flip.Tick > own.At,
+        _ => flip.Tick >= (stated.AnimationStartStamp?.At ?? stated.AnimationJoinTick),
+    };
 
     /// <summary>Records an update that flipped the entity to client-side animation without restarting its cycle.</summary>
     /// <param name="tick">The update.</param>
@@ -2804,8 +2871,18 @@ public sealed class ScenePropTrack
     private double FlipSeconds(ClientSideFlip flip, double interval) => StampAt(flip.Tick, flip.Join, interval);
 
     /// <summary>`m_flAnimTime` as a flip found it, on the frame's clock (C1): its own stamp where its update carried a time.</summary>
-    private double FlipClockFrom(ClientSideFlip flip, double interval) =>
-        flip.CarriedItsOwn ? FlipSeconds(flip, interval) : StartSecondsOnClock(flip.ClockFrom, flip.StartStamp, interval);
+    /// <remarks>A frame reset on the frame's clock since the client's own stamp stamped it last (R10).</remarks>
+    private double FlipClockFrom(ClientSideFlip flip, double interval)
+    {
+        if (flip.CarriedItsOwn)
+        {
+            return FlipSeconds(flip, interval);
+        }
+
+        return flip.StartStamp is { } own && ResetBy(flip.Tick - 1) is { } reset && reset.At >= own.At
+            ? ResetSeconds(reset, interval)
+            : StartSecondsOnClock(flip.ClockFrom, flip.StartStamp, interval);
+    }
 
     /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
     private ClientSideFlip? FlipAtOrBefore(int now)
@@ -4886,7 +4963,7 @@ public sealed class ScenePropTrack
     private ScenePose WithUpdateFlag(in ScenePose pose, int tick)
     {
         bool flagged = NoInterpolationFrameAt(tick);
-        ScenePose clocked = StartOnClock(pose);
+        ScenePose clocked = StartOnClock(pose, tick);
 
         return clocked.NoInterpolationFrame == flagged ? clocked : clocked with { NoInterpolationFrame = flagged };
     }

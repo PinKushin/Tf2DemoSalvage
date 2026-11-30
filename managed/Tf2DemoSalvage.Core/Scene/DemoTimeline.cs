@@ -8099,41 +8099,21 @@ public sealed class DemoTimeline
         // not at the recording's start. A track's first update is the client's creation of the entity. **Its stamp is the
         // join's** (above, curtime at the creating update; item 5(e)): the demo tick it was before parted from every other
         // stamp of the clock wherever a slam or a pause had moved curtime.
-        bool frameReset = false;
-
         // The recording's skip grid, which the cold clock runs on (B876, the grid step): read as noted through this update.
         track.Grid ??= weaponModels.Vision;
 
-        // **Asked once per frame, after its packets** (B876 review 6, R10): `OnPreDataChanged` saves the toggle at the frame's
-        // first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4756-4761`) and the deferred `OnDataChanged`
-        // (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2051-2067`) compares the frame's last value under its last
-        // `m_bClientSideAnimation` — so a toggle read while server-animated still resets if a later packet of the frame
-        // flips the entity client-side. Each update answers as if the frame ended there; a reset is noted once a frame, and
-        // a later packet of the frame that answers no undoes it (R10's ceiling): only the frame's last values are compared.
+        // **Asked once per frame, after its packets, and a frame is the CLOCK's** (B876 review 6, R10): `OnPreDataChanged`
+        // saves the toggle at the frame's first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4760`) and the
+        // deferred `OnDataChanged` (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2052-2067`) compares the frame's last
+        // value under its last `m_bClientSideAnimation` (`c_baseanimating.cpp:5022-5028`). A played frame is a tick, a
+        // seek's a read loop, so which resets exist differs by clock: the track keeps each change with its read and every
+        // clock finds its own (`ScenePropTrack.ResetsOnClock`), where the start is put on it.
         if (state.ClientSideFrameReset() is { } reset)
         {
-            if (track.FrameResetFrame != tick)
-            {
-                track.FrameResetBefore = track.LastFrameReset;
-                track.FrameResetFrame = tick;
-                track.FrameResetNoted = false;
-            }
-
-            bool resets = track.FrameResetBefore is not null
-                && reset != track.FrameResetBefore
-                && state.ClientSideAnimation() is not 0 and not null;
-
-            if (track.FrameResetNoted && !resets)
-            {
-                track.UndoFrameReset();
-            }
-
-            frameReset = resets && !track.FrameResetNoted;
-            track.FrameResetNoted = resets;
-            restarted |= frameReset;
-
             track.LastFrameReset = reset;
         }
+
+        track.NoteToggle(tick);
 
         // `gpGlobals->curtime` for the client's stamps below: the client's clock, which every frame drawing them reads
         // (`ClientClock.CurTickAt`, B880 review 14 items 1 and 5).
@@ -8147,29 +8127,16 @@ public sealed class DemoTimeline
         // **A restart's cycle counts from `m_flAnimTime`, which `FrameAdvance` never sets back** (B880 review 14, item 5): the
         // restart zeroes the cycle and leaves the stamp at the highest curtime drawn (`c_baseanimating.cpp:5480-5485,
         // 5525`), the clock `EntityModels.CycleSeconds` advances it on.
-        if (track.ClientSideAnimated ? frameReset : restarted)
+        // A client-side frame reset is the frame's clock's (above), stamped where the start is put on it.
+        if (!track.ClientSideAnimated && restarted)
         {
-            // What a later packet of the frame toggling back restores, a flip of this update included (R10).
-            if (frameReset)
-            {
-                track.HoldBeforeFrameReset(tick, interval, flips: !fresh && !wasClientSide);
-            }
-
             track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * (double)interval;
             track.AnimationStartStamp = (track.AnimationJoinTick, tick);
-
-            // **A cold seek's frame reading the reset integrates from the grid frame before it** (B876, the grid step):
-            // `SetCycle( 0 )` alone (`c_baseanimating.h:348`), and that frame's `m_flAnimTime` is the frame before's stamp.
-            if (frameReset)
-            {
-                int before = Math.Max(track.AnimationJoinTick, (int)track.FrameBefore(tick));
-                track.NoteFrameReset((track.AnimationJoinTick, tick), before, interval);
-            }
         }
 
         // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
         // `m_flOldCycle` back (`c_baseanimating.cpp:4689-4692`) and joins the list; the track samples the seed lazily. A
-        // frame reset in the same update zeroes the cycle after it (`:5021-5028`), so that flip seeds nothing.
+        // frame reset in the flip's frame zeroes the cycle after it (`:5021-5028`): on each clock, where the start is put.
         else if (!fresh && !wasClientSide && track.ClientSideAnimated)
         {
             track.NoteFlip(tick, interval);

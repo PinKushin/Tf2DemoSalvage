@@ -88,14 +88,22 @@ public sealed class ClientClockSeekConformanceTests
         timeline.Clock.CurTickAt(target).ShouldBe(target, "the control: playing through");
     }
 
-    /// <summary>A reload to a moment whose landing clock is the playthrough's is the playthrough's clock: one instance.</summary>
+    /// <summary>
+    /// A reload to a moment whose landing clock is the playthrough's runs the playthrough's time. **Not one instance any
+    /// more** (B876 review 6, R10): its landing frame read the header's commands and 100's together, where playing through
+    /// drew them as two frames, and which frame resets exist is the frames' — so the clock carries its skip.
+    /// </summary>
     [Test]
-    public void ClockAfter_AReloadThatLandsOnThePlaythroughsClock_IsThePlaythroughsClock()
+    public void ClockAfter_AReloadThatLandsOnThePlaythroughsClock_RunsThePlaythroughsTimeOnItsOwnFrames()
     {
         DemoTimeline timeline = Build(server => server);
 
         // Loop 1's last slam is 188, at its last packet 196 it is 8 behind; at 100 the first net_Tick slams to 100 itself.
-        timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 100, skipping: true).ShouldBeSameAs(timeline.Clock);
+        ClientClock reloaded = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 100, skipping: true);
+
+        Enumerable.Range(100, 301).Select(tick => reloaded.CurTickAt(tick))
+            .ShouldBe(Enumerable.Range(100, 301).Select(tick => timeline.Clock.CurTickAt(tick)));
+        reloaded.Skips.ShouldHaveSingleItem();
     }
 
     /// <summary>

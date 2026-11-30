@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -307,8 +308,90 @@ public sealed class ClientClock
         }
 
         int? client = loop == 0 || _recording._loopStarts[loop - 1] == int.MinValue ? null : _recording._loopStarts[loop - 1];
+        int after = loop * LocalVisionHistory.SkipBatchCommands;
 
-        return _recording.Landed(client, loop * LocalVisionHistory.SkipBatchCommands, reads, (int)Math.Floor(tick), _recording);
+        return _recording.Landed(client, after, reads, (int)Math.Floor(tick), _recording).Skipped([], (0, after, reads), grid);
+    }
+
+    /// <summary>
+    /// The skips this clock's frames ran before it played on, oldest first: each its origin (the commands read before it),
+    /// the commands read before its landing frame, and through it (B876 review 6, R10). Empty for a playthrough. A
+    /// reload's is one from the file's start; a forward skip adds one to the clock it skipped from.
+    /// </summary>
+    internal IReadOnlyList<(int Origin, int After, int Reads)> Skips { get; private set; } = [];
+
+    /// <summary>
+    /// The frame of this clock that read command <paramref name="read"/>, as the reads before it and through it: a skip's
+    /// read loop or landing (<see cref="Skips"/>), else the tick's — a played frame draws a tick once all its commands
+    /// are read.
+    /// </summary>
+    /// <param name="grid">The commands' ticks.</param>
+    /// <param name="read">The command's ordinal.</param>
+    /// <returns>
+    /// The frame's bounds, and whether it is one of the recording's read loops from the file's start, whose curtime is
+    /// <see cref="SkipCurTickAfter"/> on every clock.
+    /// </returns>
+    internal (int After, int Through, bool GridLoop) FrameOf(LocalVisionHistory grid, int read)
+    {
+        for (int index = Skips.Count - 1; index >= 0; index--)
+        {
+            (int origin, int after, int reads) = Skips[index];
+
+            if (read > origin && read <= reads)
+            {
+                if (read > after)
+                {
+                    return (after, reads, false);
+                }
+
+                int start = LocalVisionHistory.LoopStart(read, origin);
+                return (start, start + LocalVisionHistory.SkipBatchCommands, origin == 0);
+            }
+        }
+
+        double tick = grid.TickOfRead(read);
+        return (grid.ReadsThrough(tick - 1d), grid.ReadsThrough(tick), false);
+    }
+
+    /// <summary>
+    /// This clock with <paramref name="skip"/> after <paramref name="before"/>: the same instance where every frame of the
+    /// skip reads one whole tick, as a played frame does (a skip of one tick), else a copy carrying them — a reload whose
+    /// landing leaves the client where playing through would still grouped its commands differently.
+    /// </summary>
+    private ClientClock Skipped(IReadOnlyList<(int Origin, int After, int Reads)> before, (int Origin, int After, int Reads) skip, LocalVisionHistory grid) =>
+        Carrying(OneTickFrames(skip, grid) ? before : [.. before, skip]);
+
+    /// <summary>This clock carrying <paramref name="skips"/>: itself when it already does or is new, else a copy.</summary>
+    private ClientClock Carrying(IReadOnlyList<(int Origin, int After, int Reads)> skips)
+    {
+        if (Skips.SequenceEqual(skips))
+        {
+            return this;
+        }
+
+        // A clock already handed out (the playthrough's, or the one the frame before ran on) is never changed.
+        ClientClock copy = (ClientClock)MemberwiseClone();
+        copy.Skips = skips;
+        return copy;
+    }
+
+    /// <summary>Whether every frame of a skip reads exactly one tick's commands.</summary>
+    private static bool OneTickFrames((int Origin, int After, int Reads) skip, LocalVisionHistory grid)
+    {
+        for (int start = skip.Origin; start < skip.Reads;)
+        {
+            int through = start >= skip.After ? skip.Reads : start + LocalVisionHistory.SkipBatchCommands;
+            double tick = grid.TickOfRead(through);
+
+            if (grid.ReadsThrough(tick - 1d) != start || grid.ReadsThrough(tick) != through)
+            {
+                return false;
+            }
+
+            start = through;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -333,6 +416,7 @@ public sealed class ClientClock
         }
 
         int client = (int)Math.Floor(CurTickAt(Math.Floor(frameRead))) - first;
+        int origin = start;
 
         // Each whole loop is a frame of its own; the landing reads the rest.
         for (; reads - start > LocalVisionHistory.SkipBatchCommands; start += LocalVisionHistory.SkipBatchCommands)
@@ -340,7 +424,7 @@ public sealed class ClientClock
             client = SkipDrift(Advanced(client, grid, start), start, start + LocalVisionHistory.SkipBatchCommands) ?? client;
         }
 
-        return _recording.Landed(Advanced(client, grid, start), start, reads, (int)Math.Floor(tick), this);
+        return _recording.Landed(Advanced(client, grid, start), start, reads, (int)Math.Floor(tick), this).Skipped(Skips, (origin, start, reads), grid);
     }
 
     /// <summary>A frame's one advance of the client tick before its packets, held while a pause read by then is open.</summary>

@@ -51366,12 +51366,39 @@ measured on `eb65ea9b3`: Core 4113/4153. Tests appended to `AnimationReview6Conf
   `c_baseanimating.cpp:5021-5028`, deferred, `cdll_client_int.cpp:2052-2067`): a later packet of the frame answering no
   undoes a noted reset — the clock's start restored, the record dropped, and a flip of the same update, which the reset
   had kept from being noted, noted (`UndoFrameReset`). Tested: `PropsAt_AFrameResetToggledAndBackInOneFrame_DoesNotReset`.
-  **Open: the cold seek's frame.** A skip frame reads 100 commands across many ticks and runs `OnDataChanged` once, so
-  on a seek's clock two toggles in one loop are none, and a toggle while server-animated followed in the same loop by a
-  flip resets — the set of resets differs by clock. Ours decides each reset once, per tick, at the build, and bakes it
-  into the stated pose's `AnimationStartStamp`. The fix is reset existence per clock (each toggle kept with its read,
-  the latest reset on the frame's clock found where the start is put on it); not built: it is `StartOnClock`, which the
-  lead was reworking inline in this round.
+  **Superseded by the per-clock rule below** (`fix/b876-fix6c`): the undo is gone with the build-time reset it undid.
+- **R10, reset existence per clock, done** (`fix/b876-fix6c`; *read* by the lead: `PreDataUpdate` calls
+  `OnPreDataChanged` only at the frame's first `AddDataChangeEvent`, `c_baseentity.cpp:2153-2157`, saving
+  `m_bLastClientSideFrameReset`, `c_baseanimating.cpp:4760`; the deferred `OnDataChanged` compares the frame's last
+  value under the frame-end `m_bClientSideAnimation`, `:5022-5028`). On any clock: a reset iff the toggle after the
+  frame's last packet differs from before its first, client-side at the frame's end, stamped at that frame's curtime.
+  **Frames are the clock's**: `ClientClock.Skips` carries each skip the clock ran (a reload's from the file's start, a
+  forward skip's appended to the clock it left), and `FrameOf` answers a read loop, a landing or a played tick. A clock
+  a landing leaves where playing through would is now a copy carrying its skip, unless every skip frame read exactly one
+  tick (a one-tick skip stays the same instance). The build no longer stamps a client-side reset: the track keeps every
+  change of the toggle or the mode with its read (`NoteToggle`), and `ResetsOnClock` finds the frame's clock's resets
+  (cached per clock); `StartOnClock` puts the latest at or after the pose's built start on it, `ResetFrom` integrates from
+  the grid frame before, a read loop's stamp is its skip frame's curtime (`GridCurTickThrough`), and a reset owns a flip
+  its frame read (`FlipOwns`: by read; a flip found by `FlipClockFrom` after a reset stamps from it). `_frameResets`,
+  `NoteFrameReset`, the build's frame-reset fields and the undo are gone. Tested on every path at once (D269):
+  `FrameResetPerClockConformanceTests` — two toggles in one skip frame (two resets played, none on a reload, a rewind, a
+  forward skip or a window, each equal to the toggle-free control on its clock), a toggle while server-animated then a
+  flip in one skip frame (a flip played, a reset on every seek, stamped at the loop's `SkipCurTickAfter`), a toggle at
+  the landing (a reset on every clock at its curtime); and the lead's harness,
+  `EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsOneAnswerPerClock` (fresh, stepped and windowed on four clocks).
+  *Interpolated*: a forward skip's read loops before its landing stamp the clock's time at their tick, the landing's lag,
+  as every moment before a landing reads (`AfterReload`); its frames are not the recording's loops, whose curtime is kept.
+  **Tests changed, with the reason**: `SequenceParityConformanceTests` and two `ClientFrameTimeTests` read the stored
+  keyframe's `AnimationStartSeconds`, which no longer carries a client-side reset — they read the drawn pose (`Held`);
+  `ClockAfter_AReloadThatLandsOnThePlaythroughsClock_IsThePlaythroughsClock` asserted one instance, and is now
+  `…_RunsThePlaythroughsTimeOnItsOwnFrames` (the same curtime at every tick, its skip carried), since that landing frame
+  read the header's commands with 100's. Sabotaged, each restored by inverse edit: the reset cache ignoring the clock
+  reddens the every-path R10 case and the two skip-frame cases; every frame taken per tick reddens the two skip-frame
+  cases alone (the harness checks consistency, not value); the flip owning over a reset in its frame reddens the
+  server-animated-then-flip case and both R10 cases of review 6 that flip; a read loop stamped on the clock's tick
+  reddens that case's seconds; the mode read at the frame's first change reddens it and review 6's flip-in-one-frame case.
+  **Observed** (*measured*, gcor, console): Core 4129/4169 (the lead's harness, four cases, plus four new), Scene
+  5651/5651, Animation 5454/5455, Presentation 2461/2461; build warnings 0. *Not verified by looking.*
 - **R6, confirmed: no production caller asks past `through + 1`.** The one production reader of a window is
   `WindowCheck` (`WindowCache.At` → `WindowEquivalence.Start` → `TimelineAnswers.At`), which asks at the seek's own tick —
   inside the window that `TimelineWindows.IndexAt` chose — on the playthrough clock; `ClockAfter`'s only production
