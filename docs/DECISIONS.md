@@ -11816,7 +11816,9 @@ viewer's own seek takes per skip frame; tests inject the frame time rather than 
 updated while moving swings his lower body round from yaw 0 at 720°/s (`:1759`) over his first frames. The viewer plants
 the feet under the eyes at once (B450/B750). The change is one the owner can see, so the lead asked (B876 part 2).
 
-**The owner chose "Keep planting"** (2026-11-30, offered against "Match TF2"). No reason was given beyond the choice.
+**The owner chose "Keep planting"** (2026-11-30, offered against "Match TF2"), and then, on applying it: *"i think above
+valve at least, if you dont do shit right, right now, you are going to fuck up seeking"* — an above-Valve rule must hold
+on every path at once, or a seek draws feet a playthrough to the same tick does not.
 
 **Why it follows.** It is a visible behaviour above the engine, so it stands only on the owner's word, and it is listed in
 `docs/ABOVE-VALVE.md` with its test.
