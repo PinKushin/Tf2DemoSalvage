@@ -422,7 +422,7 @@ public sealed class ReentryPreservesStateTests
     private static DecodedProperty Property(string name, int value) => Property("DT_BaseEntity", name, value);
 
     private static DecodedProperty Property(string table, string name, int value) =>
-        new(name.GetHashCode(System.StringComparison.Ordinal) & 0xFF,
+        new(StablePropertyIndex.Of(name),
             new FlatProperty(
                 new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0),
                 table,

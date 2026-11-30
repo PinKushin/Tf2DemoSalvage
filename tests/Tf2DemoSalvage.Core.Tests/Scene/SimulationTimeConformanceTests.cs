@@ -437,7 +437,7 @@ public sealed class SimulationTimeConformanceTests
     }
 
     private static DecodedProperty Int(string table, string name, int value) =>
-        new(name.GetHashCode(StringComparison.Ordinal) & 0xFF,
+        new(StablePropertyIndex.Of(name),
             new FlatProperty(new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0), table, null),
             PropertyValue.FromInt(value));
 
