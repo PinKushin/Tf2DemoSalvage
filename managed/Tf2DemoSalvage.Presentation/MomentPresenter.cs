@@ -391,6 +391,9 @@ public sealed class MomentPresenter
         // same rule but moves nothing a drawn frame reads after it (B873 review 11, item 1).
         double frameRead = _frameRead;
 
+        // `gpGlobals->frametime` of a skip's frame, which the feet and the gesture layers take (D267); null for a played one.
+        float? skipFrameSeconds = null;
+
         if (_hostFrameRead is { } hostRead)
         {
             frameRead = hostRead;
@@ -432,11 +435,10 @@ public sealed class MomentPresenter
 
             // **The frame time is the host's: the real time since the frame before** (B876 part 2, D267), so a skip's frame
             // turns the players' feet by how long the viewer's own frame took, as TF2's by its machine's.
-            source.FrameTime(
-                double.IsNegativeInfinity(frameRead),
-                ShowsSkipFrames,
-                view.RealTime is { } now && _realTimeAt is { } before ? (float)(now - before) : null);
+            float? realStep = view.RealTime is { } now && _realTimeAt is { } before ? (float)(now - before) : null;
+            source.FrameTime(double.IsNegativeInfinity(frameRead), ShowsSkipFrames, realStep);
             _realTimeAt = view.RealTime ?? _realTimeAt;
+            skipFrameSeconds = ShowsSkipFrames ? realStep : null;
 
             // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
             if (double.IsNegativeInfinity(frameRead))
@@ -568,6 +570,8 @@ public sealed class MomentPresenter
             SkipLatchFrames = _skipLatchFrames ??= entity => _dormantOf.Source.SkipLatchFramesAt(entity, _dormantOf.Tick),
             // A reload replays the skip frames; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
+            SkipFrameSeconds = skipFrameSeconds,
+            SkipFramesSince = _skipFramesSince ??= startedRun => _dormantOf.Source.SkipFramesSinceAt(startedRun, _dormantOf.Tick),
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
             Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
@@ -648,6 +652,9 @@ public sealed class MomentPresenter
 
     /// <summary>Any entity's skip frames before <see cref="_dormantOf"/> (B876 session 5m, (b)), made once, as <see cref="_entityDormant"/>.</summary>
     private Func<int, IReadOnlyList<SkipLatchFrame>>? _skipLatchFrames;
+
+    /// <summary>A reload's skip frames that read a gesture, before <see cref="_dormantOf"/> (B876 part 2), made once.</summary>
+    private Func<double, int>? _skipFramesSince;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

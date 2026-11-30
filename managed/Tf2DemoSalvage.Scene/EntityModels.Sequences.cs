@@ -503,11 +503,23 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private int MainSequence(SceneProp prop, PropModels.SkinnedModel skinned, int desired, bool roll)
     {
-        bool cached = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, bool Recovered) last) &&
+        // **The anim state the frame before ran**: not on a reload's frame, whose anim states are new (`SkipToTick`), nor a
+        // step back. However many ticks its read loop covered, this frame's update is the next after it (B876 part 2).
+        bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, bool Recovered) last) &&
             CurrentTick >= last.Tick &&
             string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal) &&
-            (last.Recovered || SimulatesOnly);
+            !(FrameReadFrom is { } from && double.IsNegativeInfinity(from));
+        bool cached = continues && (last.Recovered || SimulatesOnly);
         string wanted = skinned.ActivityOf(desired);
+
+        // **`RestartMainSequence` — `SetCycle( 0 )` — at every jump, landing and swim edge** (`tf_playeranimstate.cpp`
+        // 1189, 1452, 1459, 1487, 1494, 1503), on the first frame that sees it: a skip's read loop or its landing too, and
+        // a played frame after a gap (B876 part 2). Everywhere else the cycle runs on through a sequence change.
+        if (continues && !SameActivity(skinned, last.Sequence, desired, wanted) &&
+            (RestartsTheCycle(skinned.ActivityOf(last.Sequence)) || RestartsTheCycle(wanted)))
+        {
+            _restartCycles.Add(prop.EntityIndex);
+        }
 
         // **A skip's frames scan nothing** (B504's 99-packet frames, never drawn): they hold across any gap and roll on
         // their own tick, and what they write is marked unrecovered, so the landing frame recovers every player once.
@@ -517,22 +529,10 @@ public sealed partial class EntityModelSet
                     (SimulatesOnly || HoldsAcross(prop, skinned, desired, wanted, last.Tick))));
         int current = held ? last.Sequence : -1;
 
-        if (held)
+        if (held && SameActivity(skinned, current, desired, wanted))
         {
-            string was = skinned.ActivityOf(current);
-
-            if (SameActivity(skinned, current, desired, wanted))
-            {
-                _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly);
-                return current;
-            }
-
-            // **`RestartMainSequence` — `SetCycle( 0 )` — at every jump, landing and swim edge** (`tf_playeranimstate.cpp`
-            // 1189, 1452, 1459, 1487, 1494, 1503). Everywhere else the cycle runs on through a sequence change.
-            if (RestartsTheCycle(was) || RestartsTheCycle(wanted))
-            {
-                _restartCycles.Add(prop.EntityIndex);
-            }
+            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly);
+            return current;
         }
 
         if (roll && wanted.Length > 0)

@@ -218,6 +218,12 @@ public interface IMomentSource
     /// <returns>Each frame's curtime and the wire pose its read loop left; empty for a source with no recording.</returns>
     public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick) => [];
 
+    /// <summary>How many of a reload's skip frames before a moment read a gesture started at a run time (B876 part 2).</summary>
+    /// <param name="startedRun">The gesture's start, on the run clock.</param>
+    /// <param name="tick">The moment being shown.</param>
+    /// <returns>Zero for a source with no recording.</returns>
+    public int SkipFramesSinceAt(double startedRun, double tick) => 0;
+
     /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
     /// <param name="entityIndex">The entity whose model has been resolved.</param>
     /// <param name="looping">Which of its pose parameters wrap, by index.</param>
@@ -604,6 +610,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc />
     public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick) => timeline.SkipLatchFrames(entity, tick);
+
+    /// <inheritdoc />
+    public int SkipFramesSinceAt(double startedRun, double tick) => timeline.SkipFramesSince(startedRun, tick);
 
     /// <inheritdoc />
     public int? Recorder => timeline.RecorderEntityIndex;

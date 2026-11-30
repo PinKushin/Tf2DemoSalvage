@@ -168,6 +168,18 @@ public readonly record struct MomentInfo(
     public double? ReadFrom { get; init; }
 
     /// <summary>
+    /// `gpGlobals->frametime` of a skip's frame — a read loop or its landing — the real time since the frame before (D267),
+    /// which the players' gesture layers advance by (B876 part 2); null for a played frame or a caller with no wall clock.
+    /// </summary>
+    public float? SkipFrameSeconds { get; init; }
+
+    /// <summary>
+    /// How many of a reload's skip frames before this moment read a gesture started at a run time, so the frame runs each new
+    /// anim state over them (B876 part 2); null for a caller with no recording.
+    /// </summary>
+    public Func<double, int>? SkipFramesSince { get; init; }
+
+    /// <summary>
     /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
     /// item 2); null for a caller with no recording, which validates nothing.
     /// </summary>

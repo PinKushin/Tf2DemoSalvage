@@ -169,6 +169,28 @@ public sealed class SkipFrameFeetConformanceTests
     }
 
     /// <summary>
+    /// **Which of a reload's skip frames read a gesture** (B876 part 2): one started at a run time is read by every grid frame
+    /// before the landing whose run time is at or past it, the first being the loop that read its event. The grid before 350
+    /// is 196 and 295 (the instrument); a start at 196's run time is read by both, one just after it by 295 alone, one after
+    /// 295 by neither, and a landing at 296 sees both.
+    /// </summary>
+    [Test]
+    public void SkipFramesSince_AGestureStart_CountsTheGridFramesBeforeTheFrameThatReadIt()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfEyesOverTicks(
+            Interval, [.. Enumerable.Range(100, 301).Select(tick => (tick, 0f, 0f, 0f))]));
+        double first = timeline.ClientTickAt(196d) * Interval;
+        double second = timeline.ClientTickAt(295d) * Interval;
+        second.ShouldBeGreaterThan(first, "the instrument: the run clock moves between the grid frames");
+
+        timeline.SkipFramesSince(first, 350d).ShouldBe(2);
+        timeline.SkipFramesSince(first + 0.001d, 350d).ShouldBe(1);
+        timeline.SkipFramesSince(second + 0.001d, 350d).ShouldBe(0);
+        timeline.SkipFramesSince(first, 296d).ShouldBe(2);
+        timeline.SkipFramesSince(first, 295d).ShouldBe(1, "a frame is never before itself");
+    }
+
+    /// <summary>
     /// **A point-of-view recorder's skip frames are the local player's** (`c_tf_player.cpp:4279-4284`,
     /// `c_baseentity.cpp:5854-5858`): his anim state is handed `EyeAngles()`, the recorded local view yaw (0.5 a tick from
     /// 0 at 100), and `GetAbsVelocity()`, his networked velocity (zero, so he stands), where his track says eyes 0 and

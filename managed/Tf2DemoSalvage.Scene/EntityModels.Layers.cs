@@ -31,6 +31,63 @@ public sealed partial class EntityModelSet
     /// </summary>
     private readonly Dictionary<int, (double Seconds, double Cycle, double Ran)> _clientCycles = [];
 
+    /// <summary>
+    /// `gpGlobals->frametime` of a skip's frame — one of its read loops or its landing — the viewer's own (D267); null for a
+    /// played frame, or a caller with no wall clock, whose gestures run on the run clock.
+    /// </summary>
+    public float? SkipFrameSeconds { get; set; }
+
+    /// <summary>
+    /// For a reload's frame: how many of the skip frames before it read a gesture that started at a run time, so each new
+    /// anim state is run over them (B876 part 2); null for a caller with no recording.
+    /// </summary>
+    public Func<double, int>? SkipFramesSince { get; set; }
+
+    /// <summary>
+    /// Each player's gesture in each slot: its start (bits), how far its frame-time clock has fallen behind the run clock, the
+    /// run time and the bone frame it was last advanced in.
+    /// </summary>
+    private readonly Dictionary<(int Entity, GestureSlot Slot), (long Started, double Behind, double Run, long Frame)> _gestureClocks = [];
+
+    /// <summary>
+    /// How far a gesture's `UpdateGestureLayer` clock is behind the run clock: its cycle is `(run − started − behind) × rate`.
+    /// </summary>
+    /// <remarks>
+    /// **`flCycle += rate × gpGlobals->frametime` every frame the anim state updates** (`multiplayer_animstate.cpp:1287-1289`).
+    /// A played frame's frame time is its run step, so the closed form on the run clock stands; a skip's frame — a read loop
+    /// or its landing — takes its own, <see cref="SkipFrameSeconds"/> (D267), so a gesture playing through a skip, or started
+    /// in one, falls behind the run clock by each such frame's run step less its frame time (B876 part 2). A gesture first
+    /// seen on a skip frame started in its read loop: one frame's time in. **A reload's frame** (<see cref="FrameReadFrom"/>
+    /// negative infinity) has new anim states: each gesture is run over the skip frames before it that read it
+    /// (<see cref="SkipFramesSince"/>), each by this frame's time, as the feet's replay is. Never ahead of the run clock.
+    /// Once per bone frame, whichever pass asks first.
+    /// </remarks>
+    private double GestureBehind(int entity, SceneGesture gesture, double run)
+    {
+        long started = BitConverter.DoubleToInt64Bits(gesture.StartedSeconds);
+        long frame = _boneFrames.Frame;
+        bool reload = FrameReadFrom is { } from && double.IsNegativeInfinity(from);
+        bool known = _gestureClocks.TryGetValue((entity, gesture.Slot), out (long Started, double Behind, double Run, long Frame) clock) &&
+            clock.Started == started && (clock.Frame == frame || !reload);
+
+        if (known && clock.Frame == frame)
+        {
+            return clock.Behind;
+        }
+
+        double behind = (known, SkipFrameSeconds) switch
+        {
+            (true, { } step) => clock.Behind + (run - clock.Run) - step,
+            (true, null) => clock.Behind,
+            (false, { } step) => run - gesture.StartedSeconds - ((1 + (reload ? SkipFramesSince?.Invoke(gesture.StartedSeconds) ?? 0 : 0)) * (double)step),
+            (false, null) => 0d,
+        };
+
+        behind = Math.Max(0d, behind);
+        _gestureClocks[(entity, gesture.Slot)] = (started, behind, run, frame);
+        return behind;
+    }
+
     /// <summary>The longest step <see cref="Advance"/> integrates; past it, a seek, the cycle is recomputed.</summary>
     private const double LongestCycleStep = 1d;
 
@@ -866,7 +923,7 @@ public sealed partial class EntityModelSet
 
             if (holder is { } playing)
             {
-                Layer(layers, skinned, playing.Sequence, playing.Gesture, seconds, values);
+                Layer(layers, skinned, playing.Sequence, playing.Gesture, seconds, values, GestureBehind(prop.EntityIndex, playing.Gesture, seconds));
                 holder = null;
             }
 
@@ -894,7 +951,8 @@ public sealed partial class EntityModelSet
                         skinned.Find(staged.Gesture.Sequence),
                         gesture with { StartedSeconds = seconds - staged.Elapsed },
                         seconds,
-                        values);
+                        values,
+                        behind: 0d);
                 }
 
                 continue;
@@ -976,12 +1034,12 @@ public sealed partial class EntityModelSet
             // this model does not have, rather than substituting one. That still holds for every
             // other slot, and for a flinch on a model carrying no flinch at all: the substitution
             // above reaches this same check with the chest activity and is abandoned on it.
-            Layer(layers, skinned, sequence, gesture, seconds, values);
+            Layer(layers, skinned, sequence, gesture, seconds, values, GestureBehind(prop.EntityIndex, gesture, seconds));
         }
 
         if (holder is { } last)
         {
-            Layer(layers, skinned, last.Sequence, last.Gesture, seconds, values);
+            Layer(layers, skinned, last.Sequence, last.Gesture, seconds, values, GestureBehind(prop.EntityIndex, last.Gesture, seconds));
         }
     }
 
@@ -1039,6 +1097,7 @@ public sealed partial class EntityModelSet
     /// <param name="gesture">The gesture, for its start and its auto-kill.</param>
     /// <param name="seconds">Demo time now.</param>
     /// <param name="values">The pose parameters in force, for the gesture's own autolayers (B624).</param>
+    /// <param name="behind">How far the gesture's frame-time clock is behind <paramref name="seconds"/> (<see cref="GestureBehind"/>).</param>
     /// <remarks>
     /// **Shared by the activity path and the VCD path because everything after the lookup is
     /// identical.** The engine's own split is the same shape: `AddToGestureSlot` and
@@ -1053,7 +1112,8 @@ public sealed partial class EntityModelSet
         int sequence,
         SceneGesture gesture,
         double seconds,
-        IReadOnlyList<float> values)
+        IReadOnlyList<float> values,
+        double behind)
     {
         // `if ( iGestureSequence <= 0 ) return;` — the engine abandons a gesture the model does not
         // have rather than substituting one.
@@ -1066,7 +1126,7 @@ public sealed partial class EntityModelSet
 
         // A sequence with no rate has one frame and nothing to advance through; the engine's
         // cycle would stay at zero, which is that single frame.
-        double cycle = rate > 0f ? (seconds - gesture.StartedSeconds) * rate : 0d;
+        double cycle = rate > 0f ? (seconds - behind - gesture.StartedSeconds) * rate : 0d;
 
         if (cycle < 0d)
         {

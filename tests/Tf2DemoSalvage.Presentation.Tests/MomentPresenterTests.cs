@@ -381,6 +381,37 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
+    /// **The skip frame time and a reload's skip frames reach the gesture layers** (B876 part 2): the models take the same
+    /// real-time step `FrameTime` hands the feet on a skip's frame, and none on a played one; and the source's count of skip
+    /// frames over the shown tick.
+    /// </summary>
+    [Test]
+    public void PoseNow_ASkipsFrameThenAPlayedOne_HandsTheModelsTheSkipFrameTimeAndTheSkipFrames()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        StubSource source = new();
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = source };
+
+        presenter.Show(10d, View() with { RealTime = 1d });
+        presenter.PoseNow();
+        presenter.ShowsSkipFrames = true;
+        presenter.Show(109d, View() with { RealTime = 1.004d });
+        presenter.PoseNow();
+
+        models.SkipFrameSeconds.ShouldNotBeNull().ShouldBe(0.004f, 1e-6f);
+        source.FrameTimes[^1].Seconds.ShouldBe(models.SkipFrameSeconds, "the feet's frame time, carried");
+        models.SkipFramesSince.ShouldNotBeNull()(1.5d).ShouldBe(7);
+        source.GestureFramesAsked.ShouldBe([109d]);
+
+        presenter.ShowsSkipFrames = false;
+        presenter.Show(110d, View() with { RealTime = 1.02d });
+        presenter.PoseNow();
+
+        models.SkipFrameSeconds.ShouldBeNull("a played frame's gestures run on the run clock");
+    }
+
+    /// <summary>
     /// **A posed frame's bone setups are reported at the next frame, before its sample** (B878): the engine's frame
     /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
     /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
@@ -1382,6 +1413,16 @@ public sealed class MomentPresenterTests
             SkipFramesAsked.Add((entity, tick));
             return SkipFrames;
         }
+
+        /// <summary>Seven skip frames before a moment for a gesture started at 1.5 on the run clock, else none; ticks recorded.</summary>
+        public int SkipFramesSinceAt(double startedRun, double tick)
+        {
+            GestureFramesAsked.Add(tick);
+            return startedRun <= 1.5d ? 7 : 0;
+        }
+
+        /// <summary>Each tick the gesture skip frames were asked at.</summary>
+        public List<double> GestureFramesAsked { get; } = [];
 
         /// <summary>What the presenter passed as <c>IsInterpolationEnabled()</c> (B399).</summary>
         /// <remarks>

@@ -10494,6 +10494,26 @@ public sealed class DemoTimeline
         return frames;
     }
 
+    /// <summary>
+    /// How many of a reload's skip frames before <paramref name="tick"/> read a gesture that started at run time
+    /// <paramref name="startedRun"/>: the grid frames whose run time is at or past it (B876 part 2).
+    /// </summary>
+    /// <param name="startedRun">The gesture's start on the run clock, as `PlayerGestureFeed` stamps it.</param>
+    /// <param name="tick">The reload's frame.</param>
+    /// <returns>The frames, each of which runs the new anim state's `UpdateGestureLayer` once (`multiplayer_animstate.cpp:1287-1289`).</returns>
+    /// <remarks>*Interpolated*: the run time of a grid frame is the playthrough's at its loop's last tick.</remarks>
+    public int SkipFramesSince(double startedRun, double tick)
+    {
+        int frames = 0;
+
+        for (int read = 0; LocalVision.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            frames += ClientTickAt(through) * IntervalPerTick >= startedRun ? 1 : 0;
+        }
+
+        return frames;
+    }
+
     /// <summary>The round the game rules were in, or <c>null</c> when the demo does not say.</summary>
     /// <param name="tick">The moment being shown.</param>
     /// <returns><c>m_iRoundState</c>; <c>GR_STATE_TEAM_WIN</c> is 5.</returns>
