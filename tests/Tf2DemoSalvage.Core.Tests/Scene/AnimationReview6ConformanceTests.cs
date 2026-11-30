@@ -153,6 +153,36 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A TF weapon's `OnNewModel` question reads the state before its update** (R9, Fable 8; C5): `CTFWeaponBase::
+    /// PostDataUpdate` runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelPointer` asks
+    /// `OnNewModel`'s `ShouldInterpolate` with the new model set and before its own `UpdateVisibility`
+    /// (<c>c_baseentity.cpp:1782-1791</c>, <c>c_baseanimating.cpp:1156-1158</c>) — so `IsVisible()` is still the update
+    /// before's. A weapon drawn at 0 takes a new model before its latch at 14 and turns `kRenderNone` there: the latch,
+    /// after that `UpdateVisibility`, refuses; `OnNewModel` found it visible and listed it. Asked of this update's pose it
+    /// refused too. The control is `kRenderNone` at 0 as well: neither lists.
+    /// </summary>
+    [TestCase(RenderModes.Normal, true)]
+    [TestCase(RenderModes.None, false)]
+    public void OnTheListAt_AWeaponsNewModelBeforeItsLatch_IsAskedOfTheStateBefore(int modeAtZero, bool listed)
+    {
+        const string Before = "models/weapons/w_models/w_rocketlauncher.mdl";
+        const string After = "models/weapons/w_models/w_shotgun.mdl";
+        ScenePropTrack weapon = new(3, Before);
+
+        weapon.Stamp(0);
+        weapon.Add(0, new ScenePose { X = 0f, RenderMode = modeAtZero });
+        weapon.Follow(After);
+        weapon.Stamp(14);
+        weapon.ModelSetBeforeLatch(14);
+        weapon.OnNewModel([], 14, staticPropModel: false);
+        weapon.Add(14, new ScenePose { X = 100f, RenderMode = RenderModes.None }, 14);
+
+        _ = DemoTimeline.ForTracks([weapon]);
+
+        weapon.OnTheListAt(14, weapon.Interpolation).ShouldBe(listed);
+    }
+
+    /// <summary>
     /// **A window's grid answers past its own decode end** (R6, Fable 4): a window's reads are the whole recording's
     /// (B876 "Window vs whole"), but its inputs and its clock's loop starts are its own, so a reload landing past the
     /// window's last command, or a vision replay reading past it, indexed past them. The reload's clock is then the walk's,

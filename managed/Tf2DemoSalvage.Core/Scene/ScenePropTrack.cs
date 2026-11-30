@@ -6577,10 +6577,12 @@ public sealed class ScenePropTrack
             ForgetListedAnswers();
         }
 
-        // A model set before this update's latch (a TF weapon's, B876 item 7) asked its `OnNewModel` question first.
-        if (listed && _newModelListings is { } models && models.TryGetValue(arrived, out (ListingLatch? Latch, bool LatchListed) asked))
+        // A model set before this update's latch (a TF weapon's, B876 item 7) asked its `OnNewModel` question first — under
+        // this update's states, the one before for `IsVisible()` (B876 review 6, R9; C5), which only now are known.
+        if (_newModelListings is { } models && models.TryGetValue(arrived, out (ListingLatch? Latch, bool LatchListed) asked)
+            && (listed || asked.Latch is null))
         {
-            models[arrived] = asked with { LatchListed = true };
+            models[arrived] = (asked.Latch ?? latch with { NewModel = true }, asked.LatchListed || listed);
             ForgetListedAnswers();
         }
 

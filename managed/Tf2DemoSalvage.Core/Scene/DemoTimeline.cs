@@ -10062,7 +10062,9 @@ public sealed class DemoTimeline
         // weapon's model, its creation included, latches under this update's pose and model.
         // Only where `UpdateModelIndex` actually set a new pointer: a weapon whose wire already names the model it wants
         // (another player's world model) sets none before the latch, and is asked as any entity (review 5, Sonnet 1).
-        if (track.ModelWasSetBeforeLatchAt(at))
+        // Not for `OnNewModel`'s own question, asked inside that `SetModelPointer` before its `UpdateVisibility` (B876
+        // review 6, R9): `IsVisible()` is still the update before's.
+        if (track.ModelWasSetBeforeLatchAt(at) && latch is not { NewModel: true })
         {
             return (now, at, latch?.AfterFacts ?? track.FactsAt(at));
         }
