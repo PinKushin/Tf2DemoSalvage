@@ -99,6 +99,35 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A window's grid answers past its own decode end** (R6, Fable 4): a window's reads are the whole recording's
+    /// (B876 "Window vs whole"), but its inputs and its clock's loop starts are its own, so a reload landing past the
+    /// window's last command, or a vision replay reading past it, indexed past them. The reload's clock is then the walk's,
+    /// whose answer the whole timeline's is; inputs the window never decoded are none. The control is the whole timeline.
+    /// </summary>
+    [Test]
+    public void ClockAfter_AReloadPastTheWindowsDecodeEnd_IsTheWholeTimelines()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 400)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            tick => tick < 300 ? tick : tick + 30,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)0.5f, (int?)0))]);
+
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!.Window(150, 151);
+        ClientClock expected = whole.ClockAfter(whole.Clock, double.NegativeInfinity, 450, skipping: true);
+        ClientClock reloaded = window.ClockAfter(window.Clock, double.NegativeInfinity, 450, skipping: true);
+
+        window.LocalVision.ReadsThrough(450).ShouldBeGreaterThan(window.LocalVision.Reads, "the instrument: past the window's own reads");
+        window.LocalVision.InputsOf(window.LocalVision.Reads + 5).Length.ShouldBe(0);
+        reloaded.CurTickAt(450).ShouldBe(expected.CurTickAt(450));
+    }
+
+    /// <summary>
     /// **A frame-reset toggle is asked once per frame, after every packet of it** (R10, GLM F1): `OnPreDataChanged` saves
     /// `m_bLastClientSideFrameReset` at the frame's first update (`PreDataUpdate` registers the event once,
     /// <c>c_baseentity.cpp:2153-2157</c>; <c>c_baseanimating.cpp:4756-4761</c>) and `OnDataChanged` runs from

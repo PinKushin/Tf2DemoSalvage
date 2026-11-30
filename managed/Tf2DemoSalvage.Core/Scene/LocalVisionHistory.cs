@@ -75,6 +75,12 @@ public sealed class LocalVisionHistory
     /// <returns>Its span of inputs.</returns>
     internal ReadOnlySpan<VisionInput> InputsOf(int read)
     {
+        // A window's grid reads the recording's commands; one past its own decode it holds no inputs of (B876 review 6, R6).
+        if (read >= _commandInputs.Count && read > 0)
+        {
+            return [];
+        }
+
         int start = read == 0 ? 0 : _commandInputs[read];
         int end = read + 1 < _commandInputs.Count ? _commandInputs[read + 1] : _inputs.Count;
 

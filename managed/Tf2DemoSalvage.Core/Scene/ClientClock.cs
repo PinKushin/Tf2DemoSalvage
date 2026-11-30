@@ -299,6 +299,13 @@ public sealed class ClientClock
         }
 
         int loop = (reads - 1) / LocalVisionHistory.SkipBatchCommands;
+
+        // A window's reads are the recording's (B876 "Window vs whole"): a landing past its own decode is the walk's (review 6, R6).
+        if (_recording._whole is { } whole && (loop > _recording._loopStarts.Count || reads > _recording._reads))
+        {
+            return whole.AfterReload(grid, tick);
+        }
+
         int? client = loop == 0 || _recording._loopStarts[loop - 1] == int.MinValue ? null : _recording._loopStarts[loop - 1];
 
         return _recording.Landed(client, loop * LocalVisionHistory.SkipBatchCommands, reads, (int)Math.Floor(tick), _recording);
