@@ -9156,10 +9156,9 @@ public sealed class DemoTimeline
     {
         bool newSetups = !ReferenceEquals(setups, _sampledSetups);
 
-        // **A new clock is a new sample** (B876 session 5m): each track's wake is named on the clock it was sampled under,
-        // and a seek's lag is not the playthrough's.
-        bool newClock = !ReferenceEquals(clock, _sampledClock);
-
+        // **A new clock needs no rebuild of its own** (B876 session 5m): as with a clock step, a track whose answer the clock
+        // can move is re-sampled every frame by `Motion` (below), so a seek's clock reaches it on the frame it is passed —
+        // `PropsAt_SteppedOntoASeeksClock_MatchesAFreshSampleOnIt`. A guard rebuilding on it reddened nothing when removed.
         _sampledSetups = setups;
         _sampledClock = clock;
 
@@ -9218,7 +9217,7 @@ public sealed class DemoTimeline
         _sampledResumed = resumed;
 
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume || newClock)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }

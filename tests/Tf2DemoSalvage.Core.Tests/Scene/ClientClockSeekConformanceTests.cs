@@ -123,6 +123,32 @@ public sealed class ClientClockSeekConformanceTests
         props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(140 / 300f, 1e-5f, "the kept sample is rebuilt for the playthrough again");
     }
 
+    /// <summary>
+    /// **A kept sample is rebuilt when the frame's clock changes** (B876 session 5m): stepped from 251 on the playthrough to
+    /// 252 on the reload's clock, the settled track has no wake at 252, so only the clock's change re-derives it; it must
+    /// draw what a fresh timeline draws at 252 on that clock (138 / 300, target 238).
+    /// </summary>
+    [Test]
+    public void PropsAt_SteppedOntoASeeksClock_MatchesAFreshSampleOnIt()
+    {
+        static DemoTimeline Scene() => Build(server => server, pose: tick => (Math.Min(tick, 240) - 100) / 300f);
+
+        DemoTimeline fresh = Scene();
+        ClientClock seek = fresh.ClockAfter(fresh.Clock, double.NegativeInfinity, 250, skipping: true);
+        List<SceneProp> props = [];
+        fresh.PropsAt(252, props, clock: seek);
+        float cold = props.ShouldHaveSingleItem().Pose.PoseParameters[0];
+
+        DemoTimeline stepped = Scene();
+        props.Clear();
+        stepped.PropsAt(251, props);
+        props.Clear();
+        stepped.PropsAt(252, props, clock: stepped.ClockAfter(stepped.Clock, double.NegativeInfinity, 250, skipping: true));
+
+        cold.ShouldBe(138 / 300f, 1e-5f, "the control: the seek's clock draws the delayed target");
+        props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(cold);
+    }
+
     private static readonly ModelResetConformanceTests.FixedFacts Facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
     {
         [Models[1]] = new([false], StaticProp: false, SequenceLoops: null),
