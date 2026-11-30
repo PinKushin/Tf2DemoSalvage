@@ -682,6 +682,13 @@ public readonly record struct ScenePose
     /// </remarks>
     public bool Hidden { get; init; }
 
+    /// <summary>Whether the entity was out of the PVS — dormant on the client — at this moment (B876 review 6, R7).</summary>
+    /// <remarks>
+    /// Carried apart from <see cref="Hidden"/>, which ORs it with `EF_NODRAW`: a holstered weapon that leaves keeps its flag,
+    /// so dormancy read as hidden-without-the-flag missed it (`IsDormant`, `NotifyShouldTransmit`).
+    /// </remarks>
+    public bool OutOfPvs { get; init; }
+
     /// <summary>
     /// The raw <c>m_fEffects</c> the update left: any change runs `SetEffects`'s `UpdateVisibility` during decode
     /// (`baseentity_shared.cpp:219-225`), which a latch sees (B876 item 7c).
@@ -5232,6 +5239,7 @@ public sealed class ScenePropTrack
             // Discrete, so it takes the earlier keyframe's value rather than being blended.
             // Half-hidden is not a state the engine has.
             Hidden = from.Hidden,
+            OutOfPvs = from.OutOfPvs,
             Effects = from.Effects,
 
             // **Discrete for the same reason, and missing for a whole session.** m_nBody selects

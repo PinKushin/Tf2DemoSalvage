@@ -311,6 +311,31 @@ public sealed class AnimationReview5GroupBConformanceTests
         mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
     }
 
+    /// <summary>
+    /// **A holstered entity re-entering the PVS is still dormant at its latch** (B876 review 6, R7, Fable 5): dormancy is
+    /// the PVS (`SetDormant`, `NotifyShouldTransmit`), not `!IsDrawn` without `EF_NODRAW`. The crate at 6 is `EF_NODRAW` at
+    /// 10, leaves the PVS at 30 and re-enters at 40 with the flag cleared; its re-entry latch runs before
+    /// `SHOULDTRANSMIT_START` (engine.dll <c>0x180089550</c>), so `IsVisible()` is false and, with nothing hanging from it,
+    /// it is not listed. Read off `Hidden` and the flag, the left pose kept `EF_NODRAW` and was taken as drawn-off rather
+    /// than dormant: listed. The control stays in the PVS at 30 and clears the flag at 40: visible at the latch, listed.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void OnTheListAt_AHolsteredEntityReenteringThePvs_IsAskedWhileDormant(bool leaves, bool listed)
+    {
+        const int NoDraw = 0x020;
+        byte[] demo = Family(
+            grandchild: false,
+            (10, 0f, 2f, NoDraw, false),
+            (30, null, leaves ? null : 2f, NoDraw, leaves),
+            (40, null, 3f, 0, false),
+            (60, null, null, 0, false));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack crate = timeline.Props.Single(track => track.EntityIndex == CrateSlot);
+
+        crate.OnTheListAt(41, crate.Interpolation).ShouldBe(listed);
+    }
+
     private const int MoverSlot = 7;
 
     private const int CrateSlot = 6;

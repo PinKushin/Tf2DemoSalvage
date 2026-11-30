@@ -8698,6 +8698,7 @@ public sealed class DemoTimeline
                 // EF_NODRAW, or gone from the visible set. A taken health pack is hidden rather
                 // than deleted because it respawns, so this is a property of the moment.
                 Hidden = !state.IsDrawn,
+                OutOfPvs = !state.IsVisible,
                 Effects = state.Effects(),
             },
             // **The time itself, on the stamp axis** (B880 review 10): `GetLastChangeTime` returns the kept
@@ -10086,14 +10087,8 @@ public sealed class DemoTimeline
         return (before.Pose with { Hidden = hidden, RenderMode = renderMode }, asOf, latch?.BeforeFacts ?? track.FactsAt(asOf));
     }
 
-    /// <summary>`EF_NODRAW` (<c>const.h</c>).</summary>
-    private const int NoDrawEffect = 0x020;
-
-    /// <summary>
-    /// Whether a stated pose is a dormant entity's: hidden without `EF_NODRAW`, which is out of the PVS (`Hidden` is
-    /// <c>!state.IsDrawn</c>, the PVS and the flag; B5).
-    /// </summary>
-    private static bool Dormant(in ScenePose pose) => pose.Hidden && (pose.Effects & NoDrawEffect) == 0;
+    /// <summary>Whether a stated pose is a dormant entity's: out of the PVS (B5; carried apart from `Hidden` since review 6, R7).</summary>
+    private static bool Dormant(in ScenePose pose) => pose.OutOfPvs;
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>

@@ -288,6 +288,7 @@ public sealed class PoseCompletenessTests
         // Not 0, the default and the "no time ever sent" answer a stepped flip frame would span back from (B876).
         FlipAnimTimeSeconds = 1.625d,
         Hidden = true,
+        OutOfPvs = true,
         Effects = 0x31,
 
         // A reload in the slot it belongs to. Null is the default, and a pose that lost its
