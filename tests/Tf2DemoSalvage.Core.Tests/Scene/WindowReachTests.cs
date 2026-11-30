@@ -18,20 +18,19 @@ public sealed class WindowReachTests
 
     /// <remarks>
     /// **At TF2's defaults**: tracks reach back the interpolation delay — `cl_interp` 0.1 s, (int)(0.5 + 0.1/0.015) + 1 = 8
-    /// ticks — plus the 0.1 s a player's speed and heading are differenced over, 6.67 rounded up to 7: 15. The output lists
-    /// reach the longest HUD feed, `hud_saytext_time` 12 s = 800 ticks.
+    /// ticks; a player's speed and heading are the same history's derivative at the same target (B876 part 2), so they add
+    /// nothing. The output lists reach the longest HUD feed, `hud_saytext_time` 12 s = 800 ticks.
     /// </remarks>
     [Test]
-    public void For_TheDefaults_IsTheInterpDelayAndMotionAndTheChatFeed()
+    public void For_TheDefaults_IsTheInterpDelayAndTheChatFeed()
     {
         WindowReach reach = WindowReach.For(new WindowSettings(), new ServerConVars(), Interval);
 
-        (reach.TrackTicks, reach.OutputTicks).ShouldBe((15, 800));
+        (reach.TrackTicks, reach.OutputTicks).ShouldBe((8, 800));
     }
 
     /// <remarks>
-    /// **Each setting moves its own reader's reach**: `cl_interp` 0.5 s is (int)(0.5 + 33.3) + 1 = 34 ticks of delay, 41
-    /// with the motion window; a kill feed of 20 s lasts 40 s for the local player (`GetExpiryTime` doubles it,
+    /// **Each setting moves its own reader's reach**: `cl_interp` 0.5 s is (int)(0.5 + 33.3) + 1 = 34 ticks of delay; a kill feed of 20 s lasts 40 s for the local player (`GetExpiryTime` doubles it,
     /// hud_basedeathnotice.cpp:929), outlasting the chat's 12: 2,667 output ticks (2,666.7 rounded up).
     /// </remarks>
     [Test]
@@ -41,7 +40,7 @@ public sealed class WindowReachTests
 
         WindowReach reach = WindowReach.For(settings, new ServerConVars(), Interval);
 
-        (reach.TrackTicks, reach.OutputTicks).ShouldBe((41, 2667));
+        (reach.TrackTicks, reach.OutputTicks).ShouldBe((34, 2667));
     }
 
     /// <remarks>
@@ -113,8 +112,8 @@ public sealed class WindowReachTests
     /// <remarks>
     /// **The delay is the server's bounds AT each tick, and the reach covers the widest** (B849): 0.1 s is
     /// (int)(0.5 + 0.1/0.015) + 1 = 8 ticks before 40 and after 60, and 0.5 s is (int)(0.5 + 0.5/0.015) + 1 = 34 between.
-    /// The recording ends on the defaults, so a reach from the END bounds (15) would not walk again; the widest needs 34 +
-    /// 7 = 41. A window inside the raised span answers as the whole build.
+    /// The recording ends on the defaults, so a reach from the END bounds (8) would not walk again; the widest needs 34. A
+    /// window inside the raised span answers as the whole build.
     /// </remarks>
     [Test]
     public void Walk_BoundsRaisedMidRecordingThenLowered_DelaysByTickAndReachesTheWidest()
@@ -125,11 +124,11 @@ public sealed class WindowReachTests
         DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, new WindowSettings())!;
 
         (whole.Interpolation.TicksAt(30), whole.Interpolation.TicksAt(50), whole.Interpolation.TicksAt(70)).ShouldBe((8, 34, 8));
-        WindowReach.For(new WindowSettings(), whole.ServerConVars, Interval).TrackTicks.ShouldBe(15, "the control: the end bounds reach 15");
-        checkpoints.Reach.TrackTicks.ShouldBe(41);
+        WindowReach.For(new WindowSettings(), whole.ServerConVars, Interval).TrackTicks.ShouldBe(8, "the control: the end bounds reach 8");
+        checkpoints.Reach.TrackTicks.ShouldBe(34);
 
         // `Covers` asks the same widest reach (B848 review 2, Fable): a walk kept to 20 track ticks covers the end bounds'
-        // 15 but not the raised span's 41.
+        // 8 but not the raised span's 34.
         DemoTimeline.Checkpoints.Walk(demo, 2, lookbackTicks: 1000, trackLookbackTicks: 20)!.Covers(new WindowSettings()).ShouldBeFalse();
 
         foreach (int tick in new[] { 45, 55, 65 })
@@ -140,8 +139,8 @@ public sealed class WindowReachTests
     }
 
     /// <remarks>
-    /// **The END bounds force a second walk**: (int)(0.5 + 0.5/0.015) + 1 + 7 = 41 track ticks are needed, past the 15 the
-    /// first walk kept; the walk returned must keep 41, and a window must answer as the whole build — the moving player
+    /// **The END bounds force a second walk**: (int)(0.5 + 0.5/0.015) + 1 = 34 track ticks are needed, past the 8 the
+    /// first walk kept; the walk returned must keep 34, and a window must answer as the whole build — the moving player
     /// is what makes a short reach visible to that comparison.
     /// </remarks>
     [Test]
@@ -152,7 +151,7 @@ public sealed class WindowReachTests
 
         DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, new WindowSettings())!;
 
-        WindowReach.For(new WindowSettings(), whole.ServerConVars, Interval).TrackTicks.ShouldBe(41, "the control: the end bound reaches further");
+        WindowReach.For(new WindowSettings(), whole.ServerConVars, Interval).TrackTicks.ShouldBe(34, "the control: the end bound reaches further");
 
         foreach (int tick in new[] { 50, 65, 79 })
         {
@@ -160,7 +159,7 @@ public sealed class WindowReachTests
                 .ShouldBe(TimelineFingerprint.OfAnswer(TimelineAnswers.At(whole, tick)).Hash, $"at {tick}");
         }
 
-        checkpoints.Reach.TrackTicks.ShouldBe(41);
+        checkpoints.Reach.TrackTicks.ShouldBe(34);
     }
 
     /// <remarks>**What a second walk creates is counted once**: the same as one walk at the reach it settled on.</remarks>
@@ -172,7 +171,7 @@ public sealed class WindowReachTests
         Dictionary<Type, (long Objects, long Elements)> once = [];
 
         DemoTimeline.Checkpoints.Walk(demo, 2, new WindowSettings(), twice);
-        DemoTimeline.Checkpoints.Walk(demo, 2, lookbackTicks: 800, trackLookbackTicks: 41, created: once);
+        DemoTimeline.Checkpoints.Walk(demo, 2, lookbackTicks: 800, trackLookbackTicks: 34, created: once);
 
         twice.ShouldNotBeEmpty("the control: something is created");
         twice.OrderBy(entry => entry.Key.FullName).ShouldBe(once.OrderBy(entry => entry.Key.FullName));

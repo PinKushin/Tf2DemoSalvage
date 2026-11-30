@@ -10383,12 +10383,17 @@ public sealed class DemoTimeline
 
         // Stryker restore all
 
-        ScenePose? was = now is null ? null : PlayerPoseAt(track, Math.Max(0d, tick - MotionWindowTicks));
+        // **One `EstimateAbsVelocity` for every reader of the anim state** (B876 part 2): `GetOuterAbsVelocity`
+        // (`multiplayer_animstate.cpp:1837-1843`) is what the feet test (`:1709`), what `HandleMoving` and `HandleDucking`
+        // read as `GetOuterXYSpeed()` (`:1859`; `tf_playeranimstate.cpp:1299`, `:1351`), and what `ComputePoseParam_MoveYaw`
+        // takes its direction and `CalcMovementSpeed`'s `Length2D` from (`:1575-1638`, `:1650-1684`, `:1048-1062`).
+        (float X, float Y, float Z) velocity = track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+        float speed = XySpeed(velocity);
 
         // The eyes the anim state is handed: `m_angEyeAngles` as the interpolator left it (B749), or the angles where
         // the demo sends no eyes, as the frame's own facing reads them.
         float eyeYaw = pose.EyeYaw ?? Normalize(pose.Yaw);
-        (float moveX, float moveY) = MoveParameters(HeadingOf(now, was), eyeYaw);
+        (float moveX, float moveY) = MoveParameters(HeadingOf(velocity, speed), eyeYaw);
 
         // **The body is drawn at the FEET, turned once a frame from the drawn eyes** (B750): `UpdateClientSideAnimation`
         // hands a non-local player's anim state `m_angEyeAngles` every frame (`c_tf_player.cpp:4287`), and
@@ -10399,7 +10404,7 @@ public sealed class DemoTimeline
         bool custom = player.CustomAngles != CustomRenderAngles.None;
         float feetYaw = custom
             ? CustomModelYaw(player, tick, eyeYaw, playerFeet)
-            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, EstimatedTravel(track, tick), player.Yaw, IntervalPerTick, player.SerialNumber)
+            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, Length(velocity), player.Yaw, IntervalPerTick, player.SerialNumber)
                 ?? player.Yaw;
 
         return player with
@@ -10415,7 +10420,7 @@ public sealed class DemoTimeline
             // and the twist were given, so the three agree where the demo sends no eyes (B750 review).
             EyePitch = pose.EyePitch ?? player.EyePitch,
             EyeYaw = eyeYaw,
-            Speed = SpeedOf(now, was),
+            Speed = speed,
             MoveX = moveX,
             MoveY = moveY,
         };
@@ -10476,9 +10481,7 @@ public sealed class DemoTimeline
             }
             else if (local && RecordedViewAt(through) is { } view)
             {
-                (float X, float Y, float Z) velocity = updated.Velocity ?? default;
-                frames.Add((Normalize(view.LocalAngles.Yaw),
-                    MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z))));
+                frames.Add((Normalize(view.LocalAngles.Yaw), Length(updated.Velocity ?? default)));
             }
             else
             {
@@ -10656,96 +10659,24 @@ public sealed class DemoTimeline
     public IReadOnlyList<ScenePropTrack> TracksFor(int entityIndex) =>
         [.. _props.Concat(_playerTracks).Where(track => track.EntityIndex == entityIndex)];
 
-    /// <summary>How fast a track is moving horizontally at a moment.</summary>
-    /// <remarks>
-    /// **Differenced from the positions, because velocity is networked only to its owner.**
-    /// <c>m_vecVelocity[0..2]</c> sit inside <c>DT_LocalPlayerExclusive</c>
-    /// (<c>server/player.cpp:8117</c>), sent through <c>SendProxy_SendLocalDataTable</c> — so a
-    /// SourceTV recording carries nobody's velocity at all, because SourceTV is not any of the
-    /// players, and a point-of-view recording carries only the recorder's.
-    ///
-    /// That makes differencing the only thing that works generally rather than a workaround: it is
-    /// the sole option for every player in an STV demo and for eleven of twelve in a POV one. The
-    /// recorder's own velocity IS available in a POV demo and would be exact; using it is a refinement
-    /// this does not make yet.
-    ///
-    /// An animation state needs speed to tell standing from running — <c>MOVING_MINIMUM_SPEED</c>
-    /// is 0.5 units a second in <c>base_playeranimstate.h</c>.
-    ///
-    /// Sampled over a tenth of a second rather than one tick. A single tick is 15 milliseconds and
-    /// the positions are interpolated, so differencing two adjacent samples measures the
-    /// interpolator's noise as much as the player's motion; a tenth of a second is long enough to
-    /// be a speed and short enough to still be this moment's.
-    ///
-    /// Vertical motion is left out, which is what <c>GetOuterXYSpeed</c> does — a falling player is
-    /// not running.
-    /// </remarks>
-    /// <summary>
-    /// The seconds a player's speed and heading are differenced over — this project's choice, not an engine setting, and
-    /// a reader of the track that far before the tick, which a window's reach must cover (D220).
-    /// </summary>
-    internal const double MotionWindowSeconds = 0.1d;
-
-    /// <summary>The motion window in ticks, at the 0.015 s tick it has always been differenced at — as a float, bit for bit.</summary>
-    private const double MotionWindowTicks = MotionWindowSeconds / (double)0.015f;
-
-    /// <summary>The horizontal speed between the track's pose now and <see cref="MotionWindowTicks"/> before.</summary>
-    private static float SpeedOf(ScenePose? now, ScenePose? was)
-    {
-        // Stryker disable once : a mutant that empties the guard body leaves the poses unassigned below (CS0165), and Safe
-        // Mode then drops every mutation in this method — B410.
-        if (now is not { } at || was is not { } before)
-        {
-            return 0f;
-        }
-
-        float across = at.X - before.X;
-        float along = at.Y - before.Y;
-
-        return MathF.Sqrt((across * across) + (along * along)) / (float)MotionWindowSeconds;
-    }
-
     /// <summary>
     /// `vecVelocity.Length()`, which the feet test against 1 (`multiplayer_animstate.cpp:1709`, B750), of
     /// `EstimateAbsVelocity` for a player who is not the local one (<see cref="ScenePropTrack.SmoothVelocityAt"/>, B876 part 2),
     /// under the schedule his pose is drawn with.
     /// </summary>
-    private float EstimatedTravel(ScenePropTrack track, double tick)
-    {
-        (float x, float y, float z) = track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+    private float EstimatedTravel(ScenePropTrack track, double tick) =>
+        Length(track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick))));
 
-        return MathF.Sqrt((x * x) + (y * y) + (z * z));
-    }
+    /// <summary>A velocity's three-dimensional length.</summary>
+    private static float Length((float X, float Y, float Z) v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
 
-    /// <summary>Which way a track is travelling, in degrees, or null when it is still.</summary>
-    /// <remarks>
-    /// Differenced over the same pair as <see cref="SpeedOf"/> and for the same reason: velocity
-    /// is inside <c>DT_LocalPlayerExclusive</c>, so a SourceTV demo carries nobody's.
-    ///
-    /// Null rather than zero when stationary, because zero degrees is due east and a player
-    /// standing still is not facing east — it is a different question with no answer, and
-    /// answering it anyway makes every idle player run on the spot toward the same corner of the
-    /// map.
-    /// </remarks>
-    private static float? HeadingOf(ScenePose? now, ScenePose? was)
-    {
-        // Stryker disable once : a mutant that empties the guard body leaves the poses unassigned below (CS0165), and Safe
-        // Mode then drops every mutation in this method — B410.
-        if (now is not { } at || was is not { } before)
-        {
-            return null;
-        }
-
-        float across = at.X - before.X;
-        float along = at.Y - before.Y;
-
-        // Below this the direction is numerical noise in the position rather than movement:
-        // MOVING_MINIMUM_SPEED is 0.5 units a second (base_playeranimstate.h), which over a tenth
-        // of a second is 0.05 units.
-        return ((across * across) + (along * along)) < 0.0025f
-            ? null
-            : MathF.Atan2(along, across) * (180f / MathF.PI);
-    }
+    /// <summary>
+    /// `m_flEstimateYaw` as `ComputePoseParam_MoveYaw` reads it: the velocity's direction in degrees while `CalcMovementSpeed`
+    /// says moving, `Length2D` over `MOVING_MINIMUM_SPEED` (`multiplayer_animstate.cpp:1048-1062`, `:1678-1682`); null else,
+    /// where `move_x` and `move_y` are zero and the carried estimate is never read (`:1633-1638`).
+    /// </summary>
+    private static float? HeadingOf((float X, float Y, float Z) velocity, float xySpeed) =>
+        xySpeed > MovingMinimumSpeed ? MathF.Atan2(velocity.Y, velocity.X) * (180f / MathF.PI) : null;
 
     /// <summary>The local player as <c>InterpolateViewpoint</c> left him, animated as the client animates him (B56).</summary>
     /// <remarks>
@@ -10773,18 +10704,13 @@ public sealed class DemoTimeline
         (float X, float Y, float Z) velocity = predictedVelocity ?? player.Velocity ?? default;
 
         // `vecVelocity.Length() > 1.0f` (:1709): the three-dimensional length, unlike the XY speed below.
-        float length = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z));
         bool custom = player.CustomAngles != CustomRenderAngles.None;
         float feetYaw = custom
             ? CustomModelYaw(player, tick, eyeYaw, feet)
-            : feet.Advance(player.EntityIndex, tick, eyeYaw, length, player.Yaw, IntervalPerTick, player.SerialNumber);
+            : feet.Advance(player.EntityIndex, tick, eyeYaw, Length(velocity), player.Yaw, IntervalPerTick, player.SerialNumber);
 
         float speed = XySpeed(velocity);
-        float? heading = speed > MovingMinimumSpeed
-            ? MathF.Atan2(velocity.Y, velocity.X) * (180f / MathF.PI)
-            : null;
-
-        (float moveX, float moveY) = MoveParameters(heading, eyeYaw);
+        (float moveX, float moveY) = MoveParameters(HeadingOf(velocity, speed), eyeYaw);
 
         return player with
         {

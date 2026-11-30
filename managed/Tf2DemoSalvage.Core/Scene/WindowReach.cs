@@ -41,9 +41,9 @@ public sealed record WindowSettings(ClientInterp? Client = null, double DeathNot
 ///   (cdll_bounded_cvars.cpp:126) under the server's ratio bounds — so <c>cl_interp</c>, <c>cl_interp_ratio</c>,
 ///   <c>cl_updaterate</c>, <c>sv_client_min/max_interp_ratio</c>. The spline's older samples are a COUNT of entries,
 ///   which <c>ScenePropTrack.TrimBefore</c> keeps beyond the cut whatever the reach.
-/// - **A player's speed and heading** (<c>SpeedAt</c>, <c>HeadingAt</c>): the track pose a further
-///   <see cref="DemoTimeline.MotionWindowSeconds"/> back — fixed, this project's own differencing window. Missed in the
-///   first version and found by the windows probe on rgl-pug (<c>Speed</c> differed at 2 of 120 seeks).
+/// - **A player's speed and heading**: `EstimateAbsVelocity`'s derivative of the same origin history at the same target
+///   (<c>ScenePropTrack.SmoothVelocityAt</c>), so nothing beyond the track pose's reach. Until B876 part 2 they differenced
+///   the pose a further 0.1 s back, a reach of its own that the windows probe found on rgl-pug.
 /// - **Kill feed and chat** (<c>HudEventFeed</c>, replaying <c>GameEvents</c> and <c>UserMessages</c> after a seek):
 ///   <see cref="WindowSettings.FeedSeconds"/> — <c>hud_deathnotice_time</c> × 2 and <c>hud_saytext_time</c>.
 /// - **Frames, by the same feed**: <c>HudEventFeed.Resolve</c> reads the players and rules at each replayed event's own
@@ -72,12 +72,7 @@ public sealed record WindowReach(int TrackTicks, int OutputTicks)
 
         double interval = intervalPerTick > 0d ? intervalPerTick : ScenePropTrack.Tf2TickInterval;
 
-        // SpeedAt and HeadingAt sample the track a fixed 0.1 s before the tick, converted at 0.015 s per tick as they
-        // convert it, whatever the demo's own interval.
-        return new WindowReach(
-            ScenePropTrack.DelayTicksFor(interval, settings.Interp.Amount(server))
-                + (int)Math.Ceiling(DemoTimeline.MotionWindowSeconds / 0.015d),
-            FeedTicks(settings, interval));
+        return new WindowReach(ScenePropTrack.DelayTicksFor(interval, settings.Interp.Amount(server)), FeedTicks(settings, interval));
     }
 
     /// <summary>The HUD feed span in ticks — the one conversion, read by this reach and by the feed that replays it.</summary>

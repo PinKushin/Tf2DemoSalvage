@@ -125,6 +125,51 @@ public sealed class SmoothVelocityConformanceTests
         landed.Yaw.ShouldBe(expected.Current, 0.001f);
     }
 
+    /// <summary>
+    /// **The activity and the movement blend read the same velocity as the feet** (`GetOuterAbsVelocity`,
+    /// `multiplayer_animstate.cpp:1837-1843`): `HandleMoving` and `HandleDucking` test `GetOuterXYSpeed()` (`:1859`;
+    /// `tf_playeranimstate.cpp:1299`, `:1351`) and `ComputePoseParam_MoveYaw` takes `m_flEstimateYaw` from its direction
+    /// and `CalcMovementSpeed`'s `Length2D` (`:1575-1638`, `:1650-1684`, `:1048-1062`). A runner along X with his eyes at 90
+    /// stops at 280: each frame's speed is the smoothed velocity's XY length and his `move_x`, `move_y` are (0, 1) while it
+    /// is over 0.5, else zero — in playback, in the seek scan's side-effect-free read, and on a reload's and a forward
+    /// skip's frames. The control: some frame after the stop is still running by the 0.1 s difference.
+    /// </summary>
+    [Test]
+    public void PlayersAt_ARunnerWhoStops_ReadsSpeedAndMoveFromTheSmoothedVelocity()
+    {
+        DemoTimeline timeline = Runner(Enumerable.Range(100, 301).Select(tick => (tick, Stopping(tick, 280), 90f)));
+        ScenePropTrack track = timeline.TrackFor(1, 300d).ShouldNotBeNull();
+        bool parted = false;
+
+        for (int tick = 250; tick <= 300; tick++)
+        {
+            (float X, float Y, float Z) velocity = Velocity(track, tick);
+            float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y));
+            bool moving = speed > 0.5f;
+            parted |= !moving && Differenced(track, tick) > 0.5f;
+
+            PlayerFeet reload = new();
+            reload.NoteFrame(reload: true, skipping: true, realSeconds: 0.004f);
+            PlayerFeet skipped = new();
+            Drawn(timeline, 100d, skipped);
+            skipped.NoteFrame(reload: false, skipping: true, realSeconds: 0.004f);
+
+            foreach ((string path, ScenePlayer drawn) in (ReadOnlySpan<(string, ScenePlayer)>)[
+                ("playback", Drawn(timeline, tick, new PlayerFeet())),
+                ("the seek scan", timeline.PlayerAt(tick, 1).ShouldNotBeNull()),
+                ("a reload", Drawn(timeline, tick, reload)),
+                ("a forward skip", Drawn(timeline, tick, skipped))])
+            {
+                drawn.Speed.ShouldBe(speed, 0.01f, $"{path} at {tick}");
+                // Eyes drawn at 90 within the angle encoding's step, so `move_x` within a thousandth of 0.
+                drawn.MoveX.ShouldBe(0f, 0.001f, $"{path} at {tick}");
+                drawn.MoveY.ShouldBe(moving ? 1f : 0f, 0.001f, $"{path} at {tick}");
+            }
+        }
+
+        parted.ShouldBeTrue("the control: after the stop the 0.1 s difference still says moving where the velocity does not");
+    }
+
     private static DemoTimeline Runner(IEnumerable<(int Tick, float X, float EyeYaw)> snapshots) =>
         DemoTimeline.Build(SyntheticPlayer.DemoOfEyesOverTicks(
             Interval, [.. snapshots.Select(snapshot => (snapshot.Tick, snapshot.X, snapshot.EyeYaw, 0f))]));
