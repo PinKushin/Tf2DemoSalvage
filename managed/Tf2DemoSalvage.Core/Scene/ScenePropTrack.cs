@@ -4354,10 +4354,15 @@ public sealed class ScenePropTrack
     /// <summary>
     /// Whether the frame at a tick interpolated a variable: a latch that changed it re-armed it, and no frame since settled it.
     /// </summary>
+    /// <remarks>
+    /// **From the first listing at or after the latch** (B876 review 5, B1): a latch `ShouldInterpolate` refused arms the
+    /// variable without listing the entity, and nothing interpolates — or prunes — it until something lists it.
+    /// </remarks>
     private bool Listed(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable)
     {
         return history.LatestChange(frame, variable.First, variable.Count) is { } changed &&
-            SettleFrame(history, changed, frame - 1, schedule, variable) is null;
+            EffectiveArm(null, changed, frame, schedule) is { } from &&
+            SettleFrame(history, from, frame - 1, schedule, variable) is null;
     }
 
     /// <summary>
@@ -6338,10 +6343,10 @@ public sealed class ScenePropTrack
     /// <param name="armed">The arming.</param>
     /// <param name="now">The tick being played.</param>
     /// <param name="schedule">The schedule the frames run under.</param>
-    private int? EffectiveArm(LiveValue writes, int armed, int now, InterpolationSchedule schedule)
+    private int? EffectiveArm(LiveValue? writes, int armed, int now, InterpolationSchedule schedule)
     {
         // The carry holds for every prefix of the track's own schedule, which is what `At` samples under (review 4, item 2).
-        if (writes.Carried is { } carried && carried.Arm == armed && ReferenceEquals(schedule.Family, Interpolation.Family))
+        if (writes?.Carried is { } carried && carried.Arm == armed && ReferenceEquals(schedule.Family, Interpolation.Family))
         {
             if (carried.Effective is { } before)
             {
@@ -6651,11 +6656,13 @@ public sealed class ScenePropTrack
             return false;
         }
 
-        // `m_iv_vecOrigin` and `m_iv_angRotation`: armed only by a latch that changed them, which lists.
+        // `m_iv_vecOrigin` and `m_iv_angRotation`: armed only by a latch that changed them — interpolated from the first
+        // listing at or after it (B876 review 5, B1: a refused latch arms without listing, item 7).
         foreach (HistoryVariable variable in (ReadOnlySpan<HistoryVariable>)[OriginVariable, AnglesVariable])
         {
             if (_simulation.LatestChange(frame, variable.First, variable.Count) is { } changed &&
-                SettleFrame(_simulation, changed, frame, schedule, variable) is null)
+                EffectiveArm(null, changed, frame, schedule) is { } from &&
+                SettleFrame(_simulation, from, frame, schedule, variable) is null)
             {
                 return true;
             }

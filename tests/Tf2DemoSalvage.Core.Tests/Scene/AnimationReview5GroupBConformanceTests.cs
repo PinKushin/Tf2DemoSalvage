@@ -326,6 +326,37 @@ public sealed class AnimationReview5GroupBConformanceTests
     }
 
     /// <summary>
+    /// **An origin a refused latch changed is armed, not interpolated** (B1, Fable 2): `Interp_Interpolate` runs only for
+    /// a listed entity (`ProcessInterpolatedList`), and a latch whose `ShouldInterpolate` refuses lists nothing
+    /// (<c>c_baseentity.cpp:2829</c>). A sentry visible at 0, moved at 10 (listed, and turned `kRenderNone` by that
+    /// update), moved again at 60 — a latch asked under 10's `kRenderNone`, refused — then resized at 62 by a refused
+    /// latch too. The resize asks whether anything still interpolated on frame 61 (<c>:2925-2928</c>): the origin's 60
+    /// change was never interpolated and 10's has long settled, so nothing did — element 0 keeps its live 0.8. Counted as
+    /// interpolating from its change, the origin kept the sentry listed and the reset's 0.4 drew. The control leaves 10
+    /// visible: 60 lists, the origin interpolates on 61, 0.4.
+    /// </summary>
+    [TestCase(RenderModes.None, 0.8f)]
+    [TestCase(RenderModes.Normal, 0.4f)]
+    public void At_AnOriginARefusedLatchChanged_DoesNotKeepTheEntityListed(int modeFromTen, float weight)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent sent = new(0, System.UInt128.One << 3);
+
+        track.Add(0, AnimationReview3ConformanceTests.Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, AnimationReview3ConformanceTests.Layered(first) with { X = 1f, RenderMode = modeFromTen }, 10, 10, null, sent, predictable: false);
+        track.Add(60, AnimationReview3ConformanceTests.Layered(first) with { X = 2f, RenderMode = modeFromTen }, 60, 10, null, sent, predictable: false);
+        track.Add(
+            62,
+            AnimationReview3ConformanceTests.Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = 2f, RenderMode = modeFromTen },
+            60, 62, null, sent, predictable: false);
+        _ = DemoTimeline.ForTracks([track]);
+
+        track.At(62)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(weight);
+    }
+
+    /// <summary>
     /// **Two latches sharing one simulation time keep only the second** (C4): `NoteChanged` calls
     /// <c>AddToHead( changetime, m_pValue, true )</c> (<c>interpolatedvar.h:649</c>), whose flush removes every head entry
     /// with <c>changetime + 0.0001 &gt; changeTime</c> (<c>:701-712</c>) — the first latch's entry at 14 included. So the

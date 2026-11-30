@@ -494,8 +494,8 @@ public sealed class AnimationReview3ConformanceTests
     /// grows on every tick from 20 to 31 with nothing moving, so no resize lists. Whether the entity is still listed at each
     /// resize asks whether anything interpolated on the frame before — every element re-armed by the previous resize, each
     /// asking the same of the frame before that. Nothing ever was, so the live 0.8 draws. The only listing any level asks
-    /// about is the first (every level's `FirstListing`; no listing follows an arm), so `ShouldInterpolate` is asked once,
-    /// at 0, however long the chain. Unmemoised, this chain took 8 min 31 s and asked it more than 2^31 times.
+    /// about is the first (every level's `FirstListing`; no listing follows an arm) and the origin's latch at 10 (B876
+    /// review 5, B1), so `ShouldInterpolate` is asked once at each, however long the chain. Unmemoised, this chain took 8 min 31 s and asked it more than 2^31 times.
     /// </summary>
     [Test]
     public void At_AChainOfUnlistedResizes_AsksEachListingOnce()
@@ -523,7 +523,9 @@ public sealed class AnimationReview3ConformanceTests
         };
 
         track.At(31d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.8f);
-        asked.ShouldBe([0]);
+
+        // And 10, once: the origin 10 changed is interpolated only if 10's latch listed it (B876 review 5, B1).
+        asked.ShouldBe([0, 10]);
     }
 
     /// <summary>
