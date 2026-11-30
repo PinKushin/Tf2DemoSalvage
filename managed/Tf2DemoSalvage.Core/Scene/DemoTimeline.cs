@@ -8104,11 +8104,26 @@ public sealed class DemoTimeline
         // The recording's skip grid, which the cold clock runs on (B876, the grid step): read as noted through this update.
         track.Grid ??= weaponModels.Vision;
 
+        // **Asked once per frame, after its packets** (B876 review 6, R10): `OnPreDataChanged` saves the toggle at the frame's
+        // first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4756-4761`) and the deferred `OnDataChanged`
+        // (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2051-2067`) compares the frame's last value under its last
+        // `m_bClientSideAnimation` — so a toggle read while server-animated still resets if a later packet of the frame
+        // flips the entity client-side. Each update answers as if the frame ended there; a reset is noted once a frame.
+        // *Ceiling*: a later packet of the frame toggling back cannot undo a reset already noted.
         if (state.ClientSideFrameReset() is { } reset)
         {
-            frameReset = track.LastFrameReset is not null
-                && reset != track.LastFrameReset
+            if (track.FrameResetFrame != tick)
+            {
+                track.FrameResetBefore = track.LastFrameReset;
+                track.FrameResetFrame = tick;
+                track.FrameResetNoted = false;
+            }
+
+            frameReset = !track.FrameResetNoted
+                && track.FrameResetBefore is not null
+                && reset != track.FrameResetBefore
                 && state.ClientSideAnimation() is not 0 and not null;
+            track.FrameResetNoted |= frameReset;
             restarted |= frameReset;
 
             track.LastFrameReset = reset;

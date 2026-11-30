@@ -2156,6 +2156,18 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal int? LastFrameReset { get; set; }
 
+    /// <summary>
+    /// `m_bLastClientSideFrameReset`: the toggle as it stood before the first update of the frame <see cref="FrameResetFrame"/>
+    /// (`OnPreDataChanged`, <c>c_baseanimating.cpp:4756-4761</c>; B876 review 6, R10).
+    /// </summary>
+    internal int? FrameResetBefore { get; set; }
+
+    /// <summary>The frame (demo tick) whose first update set <see cref="FrameResetBefore"/>.</summary>
+    internal int FrameResetFrame { get; set; } = int.MinValue;
+
+    /// <summary>Whether that frame's reset has been noted, so a second packet of it notes none.</summary>
+    internal bool FrameResetNoted { get; set; }
+
     /// <summary>Whether an update has written an animation field into this entity while it animated client-side.</summary>
     private bool _clientSideWritten;
 

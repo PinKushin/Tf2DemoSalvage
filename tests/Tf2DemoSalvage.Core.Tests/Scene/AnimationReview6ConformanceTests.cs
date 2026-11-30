@@ -99,6 +99,39 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A frame-reset toggle is asked once per frame, after every packet of it** (R10, GLM F1): `OnPreDataChanged` saves
+    /// `m_bLastClientSideFrameReset` at the frame's first update (`PreDataUpdate` registers the event once,
+    /// <c>c_baseentity.cpp:2153-2157</c>; <c>c_baseanimating.cpp:4756-4761</c>) and `OnDataChanged` runs from
+    /// `ProcessOnDataChangedEvents` once the frame's packets are read (<c>cdll_client_int.cpp:2051-2067</c>, <c>:2194</c>),
+    /// so it tests the frame's last `m_bClientSideAnimation` and toggle against the value before the frame
+    /// (<c>c_baseanimating.cpp:5021-5028</c>). A locker server-animated at 100 (0.3); at 120 one packet toggles
+    /// `m_bClientSideFrameReset` while still server-animated (0.6), a second flips it client-side. `ResetClientsideFrame`
+    /// zeroes the cycle after the second's `SetCycle( m_flOldCycle )`: the clock is the reset's, from 0. Consumed by the
+    /// first packet, the toggle was lost and the flip seeded 0.6. The control toggles nothing: a flip, 0.6.
+    /// </summary>
+    [TestCase(true, ClientClockStart.FrameReset, 0f)]
+    [TestCase(false, ClientClockStart.Flip, 0.6f)]
+    public void PropsAt_AFrameResetToggledWhileServerAnimatedThenFlippedInOneFrame_Resets(
+        bool toggles, ClientClockStart start, float cycle)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.ServerFaithfulDemo(
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [false, false, true],
+            [1f, 1f, 1f],
+            [false, toggles, toggles],
+            (100, 1, [], 0.3f, null),
+            (120, 1, [], 0.6f, null),
+            (120, 1, [], null, null)));
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(120, props);
+        ScenePose pose = props.ShouldHaveSingleItem().Pose;
+
+        pose.ClockStart.ShouldBe(start);
+        pose.Cycle.ShouldBe(cycle, 1e-4f);
+    }
+
+    /// <summary>
     /// **An update landing on a paused frame makes the members the wire's** (R5, Fable 3): `PreDataUpdate` restores every
     /// interpolated member to its last networked value (`Interp_RestoreToLastNetworked`, <c>c_baseentity.cpp:2164-2167</c>)
     /// and the update unpacks over it; the paused frames after it only move the origin and angles
