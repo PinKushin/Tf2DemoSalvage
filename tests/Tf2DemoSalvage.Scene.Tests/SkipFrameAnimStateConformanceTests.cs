@@ -267,6 +267,22 @@ public sealed class SkipFrameAnimStateConformanceTests
         return models.LayersOf(4) ?? [];
     }
 
+    /// <summary>
+    /// **A skip frame longer than its run step advances by its frame time** (B876 review 5, B4, Fable 9): `UpdateGestureLayer`
+    /// adds `rate × gpGlobals->frametime` (<c>multiplayer_animstate.cpp:1287-1289</c>) with no bound against any other clock,
+    /// so a frame that took 0.02 s over a 0.015 s step puts the gesture ahead of the run clock: 0.05 + 0.02 = 0.07, where a
+    /// clamp at the run clock drew 0.065. The control is a frame shorter than its step, behind as before.
+    /// </summary>
+    [TestCase(0.02f, 0.07f)]
+    [TestCase(0.01f, 0.06f)]
+    public void Gesture_ASkipFrameLongerThanItsRunStep_AdvancesByItsFrameTime(float frameSeconds, float cycle)
+    {
+        EntityModelSet models = new();
+
+        Gesture(models, startedRun: 1.5d, run: 1.55d, skipSeconds: null).ShouldNotBeNull().ShouldBe(0.05f, 1e-4f, "the control: played");
+        Gesture(models, 1.5d, run: 1.565d, frameSeconds).ShouldNotBeNull().ShouldBe(cycle, 1e-4f);
+    }
+
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>
     private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run)
     {

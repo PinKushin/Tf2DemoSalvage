@@ -59,8 +59,9 @@ public sealed partial class EntityModelSet
     /// in one, falls behind the run clock by each such frame's run step less its frame time (B876 part 2). A gesture first
     /// seen on a skip frame started in its read loop: one frame's time in. **A reload's frame** (<see cref="FrameReadFrom"/>
     /// negative infinity) has new anim states: each gesture is run over the skip frames before it that read it
-    /// (<see cref="SkipFramesSince"/>), each by this frame's time, as the feet's replay is. Never ahead of the run clock.
-    /// Once per bone frame, whichever pass asks first.
+    /// (<see cref="SkipFramesSince"/>), each by this frame's time, as the feet's replay is. **Ahead of the run clock where a
+    /// frame took longer than its step** (B876 review 5, B4): the add is the frame time, bounded by nothing else. Once per
+    /// bone frame, whichever pass asks first.
     /// </remarks>
     private double GestureBehind(int entity, SceneGesture gesture, double run)
     {
@@ -83,7 +84,6 @@ public sealed partial class EntityModelSet
             (false, null) => 0d,
         };
 
-        behind = Math.Max(0d, behind);
         _gestureClocks[(entity, gesture.Slot)] = (started, behind, run, frame);
         return behind;
     }
