@@ -3575,7 +3575,7 @@ public sealed class DemoTimeline
                     WindowReach reach = reachAt(builder);
                     least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
                     int trackCut = Cut(tick, reach.TrackTicks);
-                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut);
+                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut, builder.HistoryCut(trackCut, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
                 }
@@ -6174,6 +6174,35 @@ public sealed class DemoTimeline
         }
 
         /// <summary>
+        /// Where a checkpoint cuts its track histories (B876 review 5, C2, C3; restored by review 6, R3): the track cut,
+        /// moved back to the grid frame before it less the track reach — up to one read loop (99 packets) more than the reach.
+        /// </summary>
+        /// <param name="trackCut">The track cut: the checkpoint's tick less <paramref name="reach"/>.</param>
+        /// <param name="reach">The track reach, in ticks.</param>
+        /// <returns>The history cut, at or before <paramref name="trackCut"/>.</returns>
+        /// <remarks>
+        /// **A flip after the cut seeds from the grid frame before it** (<c>c_baseanimating.cpp:4648</c>; `FlipSeed`), up to a
+        /// read loop before the flip, sampled at `curtime − lerp` on the frame's own clock — so a seek's clock samples it on
+        /// its own lag and needs the history there; a seed primed at the trim is the build's clock's.
+        /// `Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline` (0.44 for 0.41 cut at the reach).
+        /// Memory is not a reason to diverge (standing decision); the cost (+168.5 MB retained on z1800) is in RISKS B876.
+        /// </remarks>
+        public int HistoryCut(int trackCut, int reach)
+        {
+            if (weaponModels.Vision is not { Reads: > 0 } grid)
+            {
+                return trackCut;
+            }
+
+            // A flip after the cut whose loop started before it seeds from a grid frame at or after the cut — the earliest
+            // frame any flip still answered seeds from is that one or the one before the cut, so both less the reach.
+            double before = grid.SkipReadBefore(trackCut);
+            double earliest = double.IsNegativeInfinity(before) ? trackCut : Math.Min(trackCut, Math.Floor(before));
+
+            return (int)Math.Max(int.MinValue, earliest - reach);
+        }
+
+        /// <summary>
         /// Drops every piece of output no question at or after <paramref name="cut"/> can read (D217 step 3): track
         /// histories, tracks that ended before it, and the front of the tick-ordered output lists.
         /// </summary>
@@ -6195,10 +6224,11 @@ public sealed class DemoTimeline
         /// the spline's older samples). Measured on f12, histories kept for a 4 s lookback were most of what every
         /// checkpoint copied afresh, because every moving track's histories change between two checkpoints.
         /// </param>
-        public void Trim(int cut, int trackCut)
+        /// <param name="historyCut">Where the track histories are cut, at or before <paramref name="trackCut"/> (<see cref="HistoryCut"/>); null for there.</param>
+        public void Trim(int cut, int trackCut, int? historyCut = null)
         {
             lease.Refuse("trim");
-            int tracksFrom = trackCut;
+            int tracksFrom = Math.Min(trackCut, historyCut ?? trackCut);
 
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
@@ -9665,8 +9695,9 @@ public sealed class DemoTimeline
         // ends with `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), and a pause leaves it off the list until its
         // next latch (B880 review 14, item 4).
         double revisit = double.PositiveInfinity;
-        int? heldSince = interpolating && stated?.Beam is null ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
-        bool interpolates = interpolating && stated?.Beam is null && heldSince is null;
+        bool offAfterAPause = interpolating && stated?.Beam is null && track.OffTheListAfterAPause(tick, _sampledResumed);
+        int? heldSince = offAfterAPause ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
+        bool interpolates = interpolating && stated?.Beam is null && !offAfterAPause;
         bool blend = interpolates &&
             (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
 
@@ -9885,7 +9916,8 @@ public sealed class DemoTimeline
             // **A dormant child is unlinked** (B876 review 5, B5): `SHOULDTRANSMIT_END` calls `UnlinkFromHierarchy`
             // (`c_baseentity.cpp:2116-2122`), and only its own `PostDataUpdate`'s `HierarchySetParent` links it again — still
             // dormant, since `SHOULDTRANSMIT_START` comes after every `PostDataUpdate` (engine.dll `0x180089550`).
-            bool dormant = hanging.StatedBeforeUpdateAt(at) is { } before && Dormant(before.Pose);
+            (int Tick, ScenePose Pose)? before = hanging.StatedBeforeUpdateAt(at);
+            bool dormant = before is { } stood && Dormant(stood.Pose);
             bool relinked = child < asked.EntityIndex && hanging.UpdatedAt(at);
 
             if (dormant && !relinked)
@@ -9893,7 +9925,14 @@ public sealed class DemoTimeline
                 continue;
             }
 
-            if (child < asked.EntityIndex)
+            // **A child leaving in this packet is still linked and visible** (B876 review 6, R4): a leave carries no data,
+            // so no `PostDataUpdate`, and its `SHOULDTRANSMIT_END` comes after every `PostDataUpdate` (engine.dll
+            // `0x180089550`): the latch sees it as the packet before left it.
+            if (!dormant && before is { } kept && hanging.UpdatedAt(at) && hanging.StatedAt(at) is { } left && Dormant(left))
+            {
+                seen = (kept.Pose, at - 1d, hanging.FactsAt(at - 1d));
+            }
+            else if (child < asked.EntityIndex)
             {
                 seen = hanging.StatedAt(at) is { } done ? (done with { Hidden = done.Hidden || dormant }, at, hanging.FactsAt(at)) : null;
             }

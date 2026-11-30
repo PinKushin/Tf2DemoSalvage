@@ -2566,12 +2566,15 @@ public sealed class ScenePropTrack
             cycle = FlipSeed(flip, setup);
             prior = flip.Prior;
             clock = flipSeconds;
-            from = clock;
             start = ClientClockStart.Flip;
             flipFrom = FlipClockFrom(flip, interval);
 
             // The flip frame's one advance spans back to `m_flAnimTime` at the rate then in force (item 5(a), `:5492-5493`).
-            lead = (flipSeconds - flipFrom) * RateAt(flipSeconds, now);
+            // **A networked `m_flAnimTime` ahead of the flip frame holds the seed** (B876 review 6, R2): `FrameAdvance`
+            // returns without advancing or restamping while `curtime − m_flAnimTime <= 0.001` (`:5480-5485`), so the clock
+            // runs from that time, at whatever rate the first frame past it reads — never a negative lead.
+            from = Math.Max(clock, flipFrom);
+            lead = Math.Max(0d, flipSeconds - flipFrom) * RateAt(flipSeconds, now);
         }
 
         if (double.IsPositiveInfinity(from))
@@ -2797,6 +2800,9 @@ public sealed class ScenePropTrack
     /// later flip's frame before is that one or not before the cut. Null when none was kept.
     /// </summary>
     private (double At, float Cycle)? _keptFlipSample;
+
+    /// <summary>Whether a trim at <paramref name="cut"/> drops history a sample at <paramref name="frame"/> reads: its target is behind the cut.</summary>
+    private bool SampleReachedBy(double frame, int cut) => frame - Interpolation.TicksAt(frame) < cut;
 
     /// <summary>The kept sample, when <paramref name="moment"/> is its frame.</summary>
     private float? KeptSampleAt(double moment) =>
@@ -3969,17 +3975,30 @@ public sealed class ScenePropTrack
         // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) — for
         // every flip whose frame before is behind the cut, one after it included (B876 review 5, A3), and for the one grid
         // frame before the cut a flip the build has not reached yet can seed from: the last read loop's end so far, since
-        // every later loop ends at or after the newest command. **Every flip and that frame, whatever the cut** (C2): the
-        // untrimmed track's answer is right for every cut, so each is primed before the history goes.
+        // every later loop ends at or after the newest command. **Only a frame whose sample the cut reaches** (B876 review 6,
+        // R1): a primed seed is the build's clock's and every clock takes it, so a frame the kept history still answers —
+        // its target, the interpolation delay behind it, at or after the cut — stays each clock's own sample
+        // (`c_baseanimating.cpp:4648`, the target `curtime − lerp` on that clock).
         foreach (ClientSideFlip flip in _flips)
         {
-            flip.Primed ??= FlipSeed(flip);
+            if (SampleReachedBy(FlipSampleAt(flip.Tick), cut))
+            {
+                flip.Primed ??= FlipSeed(flip);
+            }
         }
 
         if (Grid is { Reads: > 0 } grid && grid.TickOfRead(LocalVisionHistory.LoopStart(grid.Reads + 1, 0)) is var next &&
-            !double.IsNegativeInfinity(next))
+            !double.IsNegativeInfinity(next) && SampleReachedBy(next, cut))
         {
-            _keptFlipSample = (next, CycleDrawnAt(next, null));
+            // Sampled once, while its history is still whole: a later trim's cut is no earlier.
+            if (KeptSampleAt(next) is null)
+            {
+                _keptFlipSample = (next, CycleDrawnAt(next, null));
+            }
+        }
+        else
+        {
+            _keptFlipSample = null;
         }
 
         int keep = Math.Max(_keyframes.Dropped, KeyframeAtOrBefore(cut) - 1);
@@ -4586,11 +4605,29 @@ public sealed class ScenePropTrack
     /// A paused frame's `BaseInterpolatePart1` moves only the origin and angles (`MoveToLastReceivedPosition`) before
     /// `INTERPOLATE_STOP` (<c>c_baseentity.cpp:2841-2849</c>), so every other interpolated member keeps what that frame set
     /// until a latch lists the entity again. *Ceiling*: the viewer's own pause is taken as held from its whole tick.
+    /// **Null after an update on a paused frame** (B876 review 6, R5): its `PreDataUpdate` restored every member to the last
+    /// networked value and the update unpacked over it (`Interp_RestoreToLastNetworked`, <c>c_baseentity.cpp:2164-2167</c>),
+    /// so the members are the wire's — the stated pose.
     /// </remarks>
-    internal int? LastInterpolatedBeforeAPause(double tick, int? viewerResumedAt) =>
-        OffTheListAfterAPause(tick, viewerResumedAt) && Clock.LastPauseEndAtOrBefore((int)Math.Floor(tick), viewerResumedAt) is { } end
-            ? Clock.LastUnpausedAtOrBefore(end - 1)
-            : null;
+    internal int? LastInterpolatedBeforeAPause(double tick, int? viewerResumedAt)
+    {
+        if (!OffTheListAfterAPause(tick, viewerResumedAt) || Clock.LastPauseEndAtOrBefore((int)Math.Floor(tick), viewerResumedAt) is not { } end)
+        {
+            return null;
+        }
+
+        int last = Clock.LastUnpausedAtOrBefore(end - 1);
+
+        foreach ((InterpolatedHistory history, HistoryVariable _) in VarMap)
+        {
+            if (history.LatestArrival(end - 1) is { } arrived && arrived > last)
+            {
+                return null;
+            }
+        }
+
+        return last;
+    }
 
     /// <summary>
     /// <paramref name="stated"/> with the interpolated animation members <paramref name="interpolated"/> left (B2): a

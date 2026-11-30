@@ -3057,8 +3057,10 @@ internal static class SyntheticPlayer
                 UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
             };
 
+            // A later snapshot stating nothing leaves the player out of its packet (B876 review 6, R5).
+            DecodedEntity[] updated = index > 0 && stated.Count == 0 ? [] : [player];
             byte[] body = decoder.EncodeEntities(
-                [player], [], isDelta: index > 0, 0, out int bits);
+                updated, [], isDelta: index > 0, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
@@ -3070,7 +3072,7 @@ internal static class SyntheticPlayer
                         IsDelta: index > 0,
                         DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
                         BaselineIndex: false,
-                        UpdatedEntries: 1,
+                        UpdatedEntries: updated.Length,
                         LengthBits: bits,
                         UpdateBaseline: false,
                         Body: body),
@@ -3118,8 +3120,8 @@ internal static class SyntheticPlayer
     /// leaves of `m_angEyeAngles`, an interpolated member `MoveToLastReceivedPosition` does not move.
     /// </summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
-    /// <param name="snapshots">Demo tick, the server's tick, the player's X and eye yaw, and the pause message's
-    /// <c>m_bPaused</c>, or null for none.</param>
+    /// <param name="snapshots">Demo tick, the server's tick, the player's X (NaN leaves him out of that packet) and eye
+    /// yaw, and the pause message's <c>m_bPaused</c>, or null for none.</param>
     /// <returns>A demo's bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
     public static byte[] DemoOfAServerPauseWithEyes(
@@ -3131,14 +3133,15 @@ internal static class SyntheticPlayer
             Schema(),
             intervalPerTick,
             [
-                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)
-                    new Dictionary<string, PropertyValue>
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)(float.IsNaN(snapshot.X)
+                    ? new Dictionary<string, PropertyValue>()
+                    : new Dictionary<string, PropertyValue>
                     {
                         ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
                         ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                         ["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f),
                         ["m_angEyeAngles[1]"] = PropertyValue.FromFloat(snapshot.EyeYaw),
-                    })),
+                    }))),
             ],
             preludes:
             [

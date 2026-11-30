@@ -1,0 +1,139 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// B876 review 6: a window answers on a seek's clock as the whole timeline does; the cases the four seats found on
+/// <c>0291f6108</c>.
+/// </summary>
+public sealed class AnimationReview6ConformanceTests
+{
+    /// <summary>
+    /// **A window primes only the flips whose seed frame the trim drops** (R1, Sonnet 1, Fable 1, GLM F3): the scene of
+    /// <see cref="AnimationReview5GroupAConformanceTests.PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn"/>
+    /// — server-animated every tick 100 to 260, flipped at 197, seeded at the grid frame 196 (`c_baseanimating.cpp:4648`,
+    /// `:4689-4692`) — drawn through a window whose track history reaches back past 196 by more than the interpolation's
+    /// reach. The seek's clock lags the packets by 6, so its seed is its own sample of 196, which the window still holds; a
+    /// trim that primed every flip handed it the playthrough's.
+    /// </summary>
+    [Test]
+    public void Window_AFlipSeedFrameTheTrimKept_SeedsOnTheSeeksClockAsTheWholeTimeline() =>
+        WindowFlipOnASeeksClock(80);
+
+    /// <summary>
+    /// **A checkpoint keeps the history back to the grid frame a flip after its cut seeds from** (R3, all four seats): the
+    /// scene above through a window whose track reach (16) puts its cut at 236, forty ticks after the flip's grid frame
+    /// 196, with an update every tick between — far more than the trim's eight-entry tail. The seek's clock samples 196 on
+    /// its own lag (`c_baseanimating.cpp:4648`, the target `curtime − lerp` on that clock), so the window must keep what
+    /// that sample reads; cut at the track reach, it can only hand the playthrough's primed seed.
+    /// </summary>
+    [Test]
+    public void Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline() =>
+        WindowFlipOnASeeksClock(16);
+
+    private static void WindowFlipOnASeeksClock(int lookback)
+    {
+        int[] ticks = [.. Enumerable.Range(100, 161)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(tick => (bool?)(tick >= 197))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
+
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        List<SceneProp> props = [];
+        whole.PropsAt(252, props, clock: whole.ClockAfter(whole.Clock, double.NegativeInfinity, 250, skipping: true));
+        float expected = props.ShouldHaveSingleItem().Pose.Cycle;
+        whole.PropsAt(252, props);
+        float played = props.ShouldHaveSingleItem().Pose.Cycle;
+
+        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, lookback)!.Window(252, 253);
+        window.PropsAt(252, props, clock: window.ClockAfter(window.Clock, double.NegativeInfinity, 250, skipping: true));
+
+        System.Math.Abs(expected - played).ShouldBeGreaterThan(1e-4f, "the control: the two clocks seed differently");
+        props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **A flip whose networked `m_flAnimTime` is ahead of its frame's curtime holds the seed until curtime passes it**
+    /// (R2, Sonnet 2, Gemini, Fable 6): `FrameAdvance` returns before advancing or restamping while
+    /// <c>curtime − m_flAnimTime &lt;= 0.001</c> (<c>c_baseanimating.cpp:5480-5485</c>), so the first advance runs from
+    /// `m_flAnimTime`, not from the flip. Server-animated 100 to 149 (each update stating its own time), flipped at 150; on
+    /// a reload to 250 the clock lags 6, so the flip's frame is at curtime 144 and the last networked time is 149. The cold
+    /// pose must play nothing before 149: its integral 0, measured to 149, so a frame landing in [144, 149] draws the seed
+    /// (the scene extends the integral by <c>max(0, curtime − PlayedAtSeconds)</c>). A negative lead drew seed − 5 ticks
+    /// there. The control is the playthrough, with no gap: measured from the flip.
+    /// </summary>
+    [Test]
+    public void PropsAt_AFlipBehindTheNetworkedAnimTimeOnASeeksClock_HoldsTheSeedUntilThatTime()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 161)];
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(tick => (bool?)(tick >= 150))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]));
+        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(252, props);
+        ScenePose played = props.ShouldHaveSingleItem().Pose;
+        timeline.PropsAt(252, props, clock: seek);
+        ScenePose pose = props.ShouldHaveSingleItem().Pose;
+
+        played.FlipAnimTimeSeconds.ShouldBeLessThan(played.ClockStartSeconds, "the control: no gap on the playthrough");
+        played.PlayedAtSeconds.ShouldBe(played.ClockStartSeconds, "the control: measured from the flip");
+        pose.ClockStartSeconds.ShouldBeLessThan(pose.FlipAnimTimeSeconds, "the instrument: the flip frame is behind the networked time");
+        pose.PlayedSeconds!.Value.ShouldBe(0d);
+        pose.PlayedAtSeconds.ShouldBe(pose.FlipAnimTimeSeconds);
+    }
+
+    /// <summary>
+    /// **An update landing on a paused frame makes the members the wire's** (R5, Fable 3): `PreDataUpdate` restores every
+    /// interpolated member to its last networked value (`Interp_RestoreToLastNetworked`, <c>c_baseentity.cpp:2164-2167</c>)
+    /// and the update unpacks over it; the paused frames after it only move the origin and angles
+    /// (<c>:2841-2849</c>). The crate of
+    /// <see cref="AnimationReview5GroupBConformanceTests.PropsAt_AfterAPauseOffTheList_DrawsTheCycleTheLastInterpolatedFrameLeft"/>
+    /// — 0 at 0, 0.5 at 10, paused 12 to 20 — with an update at 15 stating 0.7: at 25, still off the list (no latch since
+    /// the unpause), it draws 0.7, not frame 11's 0.15. The control has no update in the pause: frame 11's 0.15.
+    /// </summary>
+    [TestCase(15, 0.7f)]
+    [TestCase(null, 0.15f)]
+    public void PropsAt_AnUpdateOnAPausedFrame_DrawsTheWiresMembers(int? arrival, float cycle)
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Pause(12, paused: true);
+        clock.Pause(20, paused: false);
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], ScenePropTrack.Tf2TickInterval),
+            Clock = clock,
+        };
+
+        crate.Add(0, new ScenePose { Cycle = 0f }, 0, 0, 0, AnimationSent.Everything, predictable: false);
+        crate.ResetLatched(0);
+        crate.Add(10, new ScenePose { Cycle = 0.5f }, 10, 10, 10, AnimationSent.Everything, predictable: false);
+
+        if (arrival is { } at)
+        {
+            crate.Add(at, new ScenePose { Cycle = 0.7f }, at, at, at, AnimationSent.Everything, predictable: false);
+        }
+
+        List<SceneProp> props = [];
+        DemoTimeline.ForTracks([crate]).PropsAt(25d, props);
+
+        crate.OffTheListAfterAPause(25).ShouldBeTrue("the instrument: no latch since the unpause");
+        props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(cycle, 1e-4f);
+    }
+}

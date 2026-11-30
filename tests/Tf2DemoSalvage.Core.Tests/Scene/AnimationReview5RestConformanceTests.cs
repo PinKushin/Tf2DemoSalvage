@@ -46,19 +46,26 @@ public sealed class AnimationReview5RestConformanceTests
     /// frame's `MoveToLastReceivedPosition` moves only the origin and angles before `INTERPOLATE_STOP`
     /// (<c>c_baseentity.cpp:2841-2849</c>), and `m_angEyeAngles` is an interpolated member of its own
     /// (`m_iv_angEyeAngles`), so it keeps what frame 19 — the last before the pause read at 20 — set, until a latch lists
-    /// the player again. Eyes turn 4.5 a tick to 19, the paused packet at 20 states 90, the unpause at 60 states nothing
-    /// new. At 65 he is drawn at the received X and frame 19's eyes; the control is frame 19 itself, and the stated 90.
+    /// the player again. Eyes turn 4.5 a tick to 19, the pause is read at 20 and ended at 60 in packets without him, and
+    /// nothing he states after changes. At 65 he is drawn at the received X and frame 19's eyes; the control is frame 19 itself.
+    /// **With him in the paused packet the eyes are the wire's** (B876 review 6, R5): that update's `PreDataUpdate`
+    /// restores every member to the last networked value and unpacks over it (`Interp_RestoreToLastNetworked`,
+    /// <c>c_baseentity.cpp:2164-2167</c>), so 90 — what this test asserted otherwise until review 6.
     /// </summary>
-    [Test]
-    public void PlayersAt_AfterAPauseOffTheList_KeepsTheEyesTheLastInterpolatedFrameLeft()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PlayersAt_AfterAPauseOffTheList_KeepsTheEyesTheLastInterpolatedFrameLeft(bool inThePausedPacket)
     {
+        // Out of the paused packet, nothing of his changes after 19, so no later packet is an arrival either.
+        float x = inThePausedPacket ? 20f : 19f;
+        float yaw = inThePausedPacket ? 90f : 19 * 4.5f;
         DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPauseWithEyes(
             0.015f,
             [
                 .. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (float)tick, tick * 4.5f, (bool?)null)),
-                (20, 1020, 20f, 90f, true),
-                (60, 1021, 20f, 90f, false),
-                .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, 20f, 90f, (bool?)null)),
+                (20, 1020, inThePausedPacket ? x : float.NaN, yaw, true),
+                (60, 1021, inThePausedPacket ? x : float.NaN, yaw, false),
+                .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, x, yaw, (bool?)null)),
             ]));
         ScenePropTrack player = timeline.PlayerTracks.Single();
         float lastInterpolated = Drawn(timeline, 19).EyeYaw.ShouldNotBeNull();
@@ -67,8 +74,9 @@ public sealed class AnimationReview5RestConformanceTests
         lastInterpolated.ShouldBeLessThan(85f, "the control: frame 19 interpolates behind the stated eyes");
         ScenePlayer drawn = Drawn(timeline, 65);
 
-        drawn.X.ShouldBe(20f);
-        drawn.EyeYaw.ShouldNotBeNull().ShouldBe(lastInterpolated, 1e-3f);
+        drawn.X.ShouldBe(x);
+        // The wire's 90 is an encoded angle: 89.978.
+        drawn.EyeYaw.ShouldNotBeNull().ShouldBe(inThePausedPacket ? 90f : lastInterpolated, inThePausedPacket ? 0.05f : 1e-3f);
     }
 
     /// <summary>

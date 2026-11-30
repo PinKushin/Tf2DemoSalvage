@@ -286,6 +286,31 @@ public sealed class AnimationReview5GroupBConformanceTests
         mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
     }
 
+    /// <summary>
+    /// **A child leaving the PVS in the parent's own packet is still linked and visible at the parent's latch** (B876
+    /// review 6, R4, Sonnet 4): `CL_ProcessPacketEntities` (engine.dll x64, PE stamp <c>0x6AC41507</c>,
+    /// <c>0x180089550</c>) runs every `PostDataUpdate` before the loop that calls `NotifyShouldTransmit(
+    /// SHOULDTRANSMIT_END )`, where `SetDormant( true )` hides the child and `UnlinkFromHierarchy` unlinks it
+    /// (<c>c_baseentity.cpp:2116-2122</c>); a leaving entity carries no data, so it gets no `PostDataUpdate` of its own. A
+    /// `kRenderNone` mover at 7 latches at 40 while the visible crate at 6 hanging from it leaves in that packet: the walk
+    /// reaches the crate as 10 left it, visible — listed. The control is the crate leaving at 30, a packet before: unlinked.
+    /// </summary>
+    [TestCase(40, true)]
+    [TestCase(30, false)]
+    public void OnTheListAt_AChildLeavingInTheParentsPacket_IsWalkedAsItWas(int leaves, bool listed)
+    {
+        byte[] demo = Family(
+            grandchild: false,
+            (10, 0f, 2f, 0, false),
+            (30, null, leaves == 30 ? null : 2f, 0, leaves == 30),
+            (40, 10f, null, 0, leaves == 40),
+            (60, null, null, 0, false));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack mover = timeline.Props.Single(track => track.EntityIndex == MoverSlot);
+
+        mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
+    }
+
     private const int MoverSlot = 7;
 
     private const int CrateSlot = 6;
