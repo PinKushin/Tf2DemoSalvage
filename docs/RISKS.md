@@ -49852,9 +49852,18 @@ Addresses belong to that build only.
   terms (no model, no sequences, client-created); `GetViewEntity()==index` (`c_baseentity.cpp:3031`, still assumed null
   for these props — `BindShouldInterpolate`); `cl_interp_all`'s on-change callback (`:62-77`); the backwards-clock re-arm
   (`:863-871`) — record, with the read, that the seek path replaces it with a cold recompute.
-- **Item 10**, cost: memoise `ListedAt`/`FirstListing`/`NextListingAfter`, bound the `EffectiveArm` ↔
-  `InterpolatingThrough` recursion and test a chain of unlisted layer resizes. (`Interpolates`' move-child map is now built
-  once per `TrackSlots` through `Lazy`; the walk's `Queue`/`HashSet` still allocate.)
+- **Item 10**, cost — **done** (`fix/b876-r5m-item10`): `ShouldInterpolate` at each listing arrival is asked once and kept
+  in a per-track `ConcurrentDictionary` made on first use (`ListingCounts`), dropped when the predicate is rebound (every
+  `Builder.Trim` rebinds), when `List` inserts and in `TrimBefore`; `ListedAt`, `FirstListing` and `NextListingAfter` all
+  read it. `InterpolatingThrough` answers each (track, frame, schedule) once per outermost call through a thread-static
+  memo cleared at depth 0, so a chain of unlisted resizes no longer branches once per element per level; the depth is
+  still the chain's length (frames strictly fall). *Measured*: `At_AChainOfUnlistedResizes_AsksEachListingOnce` (twelve
+  resizes at 20-31, nothing moving) took 8 min 31 s before the change and asked the predicate more than 2^31 times (the
+  int counter wrapped to −523,726,715); after, 107 ms and once, at arrival 0 (both durations observed as the NUnit
+  console's per-test time, not kept as a file) — every level's `FirstListing`, no listing
+  following any arm. `At_ARebindingThatRefusesTheListing_DrawsTheLiveValue` holds the invalidation: with the forget made
+  a no-op it reddened (0.4, the first predicate's answer, where 0.8 was due). (`Interpolates`' move-child map is built once
+  per `TrackSlots` through `Lazy`; the walk's `Queue`/`HashSet` still allocate.)
 - **Item 11, second half**: `PlayerOriginCorpusTests` to a recorded number or an `[Explicit]` diagnostic per D38, keeping
   a gate-level control that can fail for B876.
 - **Item 12**, ownership: one named predicate each in `ScenePropTrack` for the client-side flip re-arm, the client-side

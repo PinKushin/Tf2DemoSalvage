@@ -483,6 +483,70 @@ public sealed class AnimationReview3ConformanceTests
     }
 
     /// <summary>
+    /// **A chain of unlisted resizes asks each listing once** (item 10, cost): listed at 0 and 10, then the layer vector
+    /// grows on every tick from 20 to 31 with nothing moving, so no resize lists. Whether the entity is still listed at each
+    /// resize asks whether anything interpolated on the frame before — every element re-armed by the previous resize, each
+    /// asking the same of the frame before that. Nothing ever was, so the live 0.8 draws. The only listing any level asks
+    /// about is the first (every level's `FirstListing`; no listing follows an arm), so `ShouldInterpolate` is asked once,
+    /// at 0, however long the chain. Unmemoised, this chain took 8 min 31 s and asked it more than 2^31 times.
+    /// </summary>
+    [Test]
+    public void At_AChainOfUnlistedResizes_AsksEachListingOnce()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3);
+        List<SceneAnimationLayer> elements = [first];
+        List<int> asked = [];
+
+        track.Add(0, Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, Layered(first) with { X = 1f }, 10, 10, null, weight, predictable: false);
+
+        for (int tick = 20; tick < 32; tick++)
+        {
+            elements.Add(new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: elements.Count));
+            track.Add(tick, Layered([.. elements]) with { X = 1f }, 10, tick, null, weight, predictable: false);
+        }
+
+        track.ShouldInterpolateAt = at =>
+        {
+            asked.Add(at);
+            return true;
+        };
+
+        track.At(31d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.8f);
+        asked.ShouldBe([0]);
+    }
+
+    /// <summary>
+    /// **A rebound `ShouldInterpolate` forgets the answers of the last** (item 10): the resize at 20 of
+    /// <see cref="At_AResizeOfASettledLayer_InterpolatesOnlyIfTheEntityIsListed"/>, moved, so its latch lists it and the
+    /// reset's 0.4 interpolates. Rebound to refuse every listing, the same sample draws the live 0.8: a memo kept across the
+    /// rebinding would answer from the first predicate.
+    /// </summary>
+    [Test]
+    public void At_ARebindingThatRefusesTheListing_DrawsTheLiveValue()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl");
+        SceneAnimationLayer first = new(0, 3, 0.2f, 0.8f, Element: 0);
+        AnimationSent weight = new(0, UInt128.One << 3);
+
+        track.Add(0, Layered(first with { Weight = 0.4f }), 0, 0, null, AnimationSent.Everything, predictable: false);
+        track.ResetLatched(0);
+        track.Add(10, Layered(first) with { X = 1f }, 10, 10, null, weight, predictable: false);
+        track.Add(
+            20, Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = 2f }, 20, 20, null, weight,
+            predictable: false);
+
+        track.ShouldInterpolateAt = _ => true;
+        track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.4f);
+
+        track.ShouldInterpolateAt = _ => false;
+        track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.8f);
+    }
+
+    /// <summary>
     /// **A latch lists only under `ShouldInterpolate()`** (item 5; `c_baseentity.cpp:2832-2835`, `:3029-3053`): pose 0.2 at 0,
     /// and at 40 a new animation time latching 0.6 on an update that leaves the entity `EF_NODRAW` — not in the leaf system, so
     /// `IsVisible()` is false and nothing lists it. At 41 it is drawn again, restating the same time and position, so nothing

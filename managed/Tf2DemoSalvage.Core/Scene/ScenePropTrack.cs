@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -3512,6 +3513,7 @@ public sealed class ScenePropTrack
 
         _listings.RemoveRange(0, listingsBefore);
         _listings.TrimIfSparse();
+        ForgetListedAnswers();
 
         // A layer watcher removed before the cut answers nothing from it on (B876). No lambda and no empty list per slot
         // (review 1): this runs before every checkpoint for every track.
@@ -5629,6 +5631,7 @@ public sealed class ScenePropTrack
         if (index < 0)
         {
             _listings.Insert(~index, at);
+            ForgetListedAnswers();
         }
     }
 
@@ -5679,11 +5682,49 @@ public sealed class ScenePropTrack
     /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
     /// null — a track sampled on its own — takes it as true.
     /// </summary>
-    internal Func<int, bool>? ShouldInterpolateAt { get; set; }
+    internal Func<int, bool>? ShouldInterpolateAt
+    {
+        get => _shouldInterpolateAt;
+        set
+        {
+            _shouldInterpolateAt = value;
+            ForgetListedAnswers();
+        }
+    }
+
+    private Func<int, bool>? _shouldInterpolateAt;
+
+    /// <summary>
+    /// `ShouldInterpolate()` at each listing arrival, asked once (B876 item 10): the timeline's answer walks the move
+    /// children, and a chain of unlisted arms asks it again at every level. Fixed once bound; forgotten when the predicate,
+    /// the listings or a trim change. Concurrent because two threads may sample one track; made on first use and dropped
+    /// to forget, so a track never asked — and every checkpoint copy taken after a trim — carries none.
+    /// </summary>
+    private ConcurrentDictionary<int, bool>? _listedAnswers;
+
+    private void ForgetListedAnswers() => Volatile.Write(ref _listedAnswers, null);
+
+    /// <summary>`ShouldInterpolate()` at a listing arrival, memoised; unbound, true.</summary>
+    private bool ListingCounts(int at)
+    {
+        if (_shouldInterpolateAt is not { } asked)
+        {
+            return true;
+        }
+
+        ConcurrentDictionary<int, bool>? answers = Volatile.Read(ref _listedAnswers);
+
+        if (answers is null)
+        {
+            ConcurrentDictionary<int, bool> made = new();
+            answers = Interlocked.CompareExchange(ref _listedAnswers, made, null) ?? made;
+        }
+
+        return answers.GetOrAdd(at, asked);
+    }
 
     /// <summary>Whether an `AddToInterpolationList` call at an arrival listed the entity: it was made, under `ShouldInterpolate`.</summary>
-    private bool ListedAt(int at) =>
-        _listings.BinarySearch(at) >= 0 && (ShouldInterpolateAt?.Invoke(at) ?? true);
+    private bool ListedAt(int at) => _listings.BinarySearch(at) >= 0 && ListingCounts(at);
 
     /// <summary>
     /// Whether the entity is on `g_InterpolationList` on the frame at a tick (B876 item 7): the newest latch at or before
@@ -5709,7 +5750,7 @@ public sealed class ScenePropTrack
 
         for (index = index < 0 ? ~index : index; index < _listings.Count; index++)
         {
-            if (ShouldInterpolateAt?.Invoke(_listings[index]) ?? true)
+            if (ListingCounts(_listings[index]))
             {
                 return _listings[index];
             }
@@ -5722,7 +5763,55 @@ public sealed class ScenePropTrack
     /// Whether any variable in the var map was still being interpolated on the frame at <paramref name="frame"/> — so the
     /// entity was still on the list after it (review 3, item 7).
     /// </summary>
-    private bool InterpolatingThrough(int frame, InterpolationSchedule schedule)
+    /// <remarks>
+    /// **Each frame answered once per question** (B876 item 10): every variable an unlisted arm re-armed asks the same
+    /// of the frame before it, so a chain of unlisted resizes branched once per element per level. Kept per thread for one
+    /// outermost call, so nothing it holds outlives a change to the track. The frames strictly fall, so the depth is the
+    /// chain's length. ponytail: recursion depth = unlisted chain length; an explicit stack if a real chain ever nears it.
+    /// </remarks>
+    private bool InterpolatingThrough(int frame, InterpolationSchedule schedule) => ThroughMemo.Answer(this, frame, schedule);
+
+    /// <summary><see cref="InterpolatingThrough"/>'s per-thread memo, cleared at each outermost call.</summary>
+    private static class ThroughMemo
+    {
+        [ThreadStatic]
+        private static Dictionary<(ScenePropTrack, int, InterpolationSchedule), bool>? t_answers;
+
+        [ThreadStatic]
+        private static int t_depth;
+
+        public static bool Answer(ScenePropTrack track, int frame, InterpolationSchedule schedule)
+        {
+            Dictionary<(ScenePropTrack, int, InterpolationSchedule), bool> memo = t_answers ??= [];
+
+            if (t_depth == 0)
+            {
+                memo.Clear();
+            }
+
+            if (memo.TryGetValue((track, frame, schedule), out bool known))
+            {
+                return known;
+            }
+
+            t_depth++;
+
+            try
+            {
+                known = track.InterpolatingThroughOnce(frame, schedule);
+            }
+            finally
+            {
+                t_depth--;
+            }
+
+            memo[(track, frame, schedule)] = known;
+
+            return known;
+        }
+    }
+
+    private bool InterpolatingThroughOnce(int frame, InterpolationSchedule schedule)
     {
         if (FirstListing() is not { } first || first > frame)
         {
