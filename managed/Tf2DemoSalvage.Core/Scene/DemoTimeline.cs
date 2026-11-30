@@ -8108,8 +8108,8 @@ public sealed class DemoTimeline
         // first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4756-4761`) and the deferred `OnDataChanged`
         // (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2051-2067`) compares the frame's last value under its last
         // `m_bClientSideAnimation` — so a toggle read while server-animated still resets if a later packet of the frame
-        // flips the entity client-side. Each update answers as if the frame ended there; a reset is noted once a frame.
-        // *Ceiling*: a later packet of the frame toggling back cannot undo a reset already noted.
+        // flips the entity client-side. Each update answers as if the frame ended there; a reset is noted once a frame, and
+        // a later packet of the frame that answers no undoes it (R10's ceiling): only the frame's last values are compared.
         if (state.ClientSideFrameReset() is { } reset)
         {
             if (track.FrameResetFrame != tick)
@@ -8119,11 +8119,17 @@ public sealed class DemoTimeline
                 track.FrameResetNoted = false;
             }
 
-            frameReset = !track.FrameResetNoted
-                && track.FrameResetBefore is not null
+            bool resets = track.FrameResetBefore is not null
                 && reset != track.FrameResetBefore
                 && state.ClientSideAnimation() is not 0 and not null;
-            track.FrameResetNoted |= frameReset;
+
+            if (track.FrameResetNoted && !resets)
+            {
+                track.UndoFrameReset();
+            }
+
+            frameReset = resets && !track.FrameResetNoted;
+            track.FrameResetNoted = resets;
             restarted |= frameReset;
 
             track.LastFrameReset = reset;
@@ -8143,6 +8149,12 @@ public sealed class DemoTimeline
         // 5525`), the clock `EntityModels.CycleSeconds` advances it on.
         if (track.ClientSideAnimated ? frameReset : restarted)
         {
+            // What a later packet of the frame toggling back restores, a flip of this update included (R10).
+            if (frameReset)
+            {
+                track.HoldBeforeFrameReset(tick, interval, flips: !fresh && !wasClientSide);
+            }
+
             track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * (double)interval;
             track.AnimationStartStamp = (track.AnimationJoinTick, tick);
 

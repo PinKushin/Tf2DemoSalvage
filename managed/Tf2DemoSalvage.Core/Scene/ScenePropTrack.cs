@@ -2175,6 +2175,53 @@ public sealed class ScenePropTrack
     /// <summary>Whether that frame's reset has been noted, so a second packet of it notes none.</summary>
     internal bool FrameResetNoted { get; set; }
 
+    /// <summary>
+    /// What the frame's noted reset replaced — the clock's start, and a flip of the same update it kept from being noted —
+    /// so a later packet of the frame toggling back undoes it (B876 review 6, R10's ceiling).
+    /// </summary>
+    private (double Seconds, (int From, int At)? Stamp, ClientSideFlip? Flip)? _frameResetReplaced;
+
+    /// <summary>Holds what a frame reset about to be applied replaces; with <paramref name="flips"/>, the flip it suppresses.</summary>
+    /// <param name="tick">The update.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <param name="flips">Whether the update also flipped the entity client-side (the reset owns the clock, the flip waits).</param>
+    internal void HoldBeforeFrameReset(int tick, double interval, bool flips)
+    {
+        ClientSideFlip? flip = null;
+
+        if (flips)
+        {
+            NoteFlip(tick, interval);
+            flip = _flips[^1];
+            _flips.RemoveAt(_flips.Count - 1);
+        }
+
+        _frameResetReplaced = (AnimationStartSeconds, AnimationStartStamp, flip);
+    }
+
+    /// <summary>
+    /// Undoes the frame's noted reset (`OnDataChanged` compares only the frame's last toggle, <c>c_baseanimating.cpp:5021-5028</c>):
+    /// the clock's start back, the reset's record gone, and a flip it suppressed noted.
+    /// </summary>
+    internal void UndoFrameReset()
+    {
+        if (_frameResetReplaced is not { } replaced)
+        {
+            return;
+        }
+
+        AnimationStartSeconds = replaced.Seconds;
+        AnimationStartStamp = replaced.Stamp;
+        _frameResets.RemoveAt(_frameResets.Count - 1);
+
+        if (replaced.Flip is { } flip)
+        {
+            _flips.Add(flip);
+        }
+
+        _frameResetReplaced = null;
+    }
+
     /// <summary>Whether an update has written an animation field into this entity while it animated client-side.</summary>
     private bool _clientSideWritten;
 

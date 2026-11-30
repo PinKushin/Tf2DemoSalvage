@@ -247,6 +247,43 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A later packet of the frame toggling back undoes the reset** (R10's ceiling, GLM F1): `OnDataChanged` runs once,
+    /// after the frame's packets, and compares the frame's LAST `m_bClientSideFrameReset` against the value saved at its
+    /// first `PreDataUpdate` (<c>c_baseanimating.cpp:5021-5028</c>, <c>:4756-4761</c>; <c>cdll_client_int.cpp:2052-2067</c>),
+    /// so two toggles in one frame are none. A locker at 100, then two packets at 120: the first toggles, the second
+    /// toggles back. Client-side throughout, the clock is the creation's; flipped client-side by the first packet, the flip
+    /// seeds as if nothing toggled. Noted at the first packet, the reset stood and owned the clock. The control toggles
+    /// nothing; the instrument leaves the toggle standing: a reset.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PropsAt_AFrameResetToggledAndBackInOneFrame_DoesNotReset(bool clientSideBefore)
+    {
+        ScenePose Drawn(bool first, bool second)
+        {
+            DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.ServerFaithfulDemo(
+                ["", "models/props_gameplay/resupply_locker.mdl"],
+                [clientSideBefore, true, true],
+                [1f, 1f, 1f],
+                [false, first, second],
+                (100, 1, [], 0.3f, null),
+                (120, 1, [], 0.6f, null),
+                (120, 1, [], null, null)));
+            List<SceneProp> props = [];
+            timeline.PropsAt(130, props);
+            return props.ShouldHaveSingleItem().Pose;
+        }
+
+        ScenePose control = Drawn(first: false, second: false);
+        ScenePose back = Drawn(first: true, second: false);
+
+        Drawn(first: true, second: true).ClockStart.ShouldBe(ClientClockStart.FrameReset, "the instrument: a toggle that stands resets");
+        back.ClockStart.ShouldBe(control.ClockStart);
+        back.ClockStartSeconds.ShouldBe(control.ClockStartSeconds);
+        back.Cycle.ShouldBe(control.Cycle);
+    }
+
+    /// <summary>
     /// **An update landing on a paused frame makes the members the wire's** (R5, Fable 3): `PreDataUpdate` restores every
     /// interpolated member to its last networked value (`Interp_RestoreToLastNetworked`, <c>c_baseentity.cpp:2164-2167</c>)
     /// and the update unpacks over it; the paused frames after it only move the origin and angles
