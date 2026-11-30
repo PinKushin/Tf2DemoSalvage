@@ -64,18 +64,6 @@ public record struct FeetYaw
     /// <returns>Feet whose goal and current yaw are both <paramref name="yaw"/>.</returns>
     public static FeetYaw Planted(float yaw) => new() { _started = true, Goal = yaw, Current = yaw };
 
-    /// <summary>A new anim state's feet, which the engine starts at zero and plants only at a standing update (B876).</summary>
-    /// <remarks>
-    /// The constructor zeroes `m_flGoalFeetYaw` and `m_flCurrentFeetYaw` (`multiplayer_animstate.cpp:63-64`), and the plant
-    /// runs only in the standing branch while `m_PoseParameterData.m_flLastAimTurnTime` is still 0 (`:1726-1731`): an update
-    /// while moving sets the goal to the eyes and converges from 0. <c>default</c> keeps the timeline's older rule, a plant
-    /// at the first update whatever the speed.
-    /// </remarks>
-    public static FeetYaw Spawned => new() { _spawned = true };
-
-    /// <summary>Whether this state started as the engine's does (<see cref="Spawned"/>).</summary>
-    private bool _spawned;
-
     /// <summary>Advances the feet one step.</summary>
     /// <param name="eyeYaw">Where the player is looking, in degrees.</param>
     /// <param name="speed">How fast they are moving, in units a second, in three dimensions.</param>
@@ -86,10 +74,12 @@ public record struct FeetYaw
     /// </remarks>
     public void Advance(float eyeYaw, float speed, float deltaSeconds)
     {
-        if (!_started && !(_spawned && speed > MovingSpeed))
+        if (!_started)
         {
             // `if ( m_PoseParameterData.m_flLastAimTurnTime <= 0.0f )` — the feet start under the
             // eyes rather than at zero, so a player who has never moved is not drawn facing east.
+            // **At the first update moving or not, above Valve** (D268): the engine plants only in the standing branch
+            // (`multiplayer_animstate.cpp:1726-1731`), so a player first updated moving turns round from its zeroed feet.
             Goal = eyeYaw;
             Current = eyeYaw;
             _started = true;

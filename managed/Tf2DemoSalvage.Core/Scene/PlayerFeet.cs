@@ -20,13 +20,13 @@ namespace Tf2DemoSalvage.Core.Scene;
 ///
 /// **One per playing viewer, never on the timeline**, for <see cref="DemoPlayer"/>'s reason: it is per-client state.
 /// **A reload's anim states are new and run once per skip frame** (B876 part 2): with a frame time from
-/// <see cref="NoteFrame"/> — the viewer's own, D267 — a reload (or a move back) runs each player's
-/// <see cref="FeetYaw.Spawned"/> state over the skip frames before the frame (<see cref="Replay"/>), and a skip's frames
-/// turn by that time rather than the ticks they jump.
-/// **Departures:** without a frame time a player starts from the timeline's feet the first frame he is asked for and every
-/// player's restarts after a backward move, a start planting goal and feet together; a player first asked for during
-/// play (created, or the first frame a custom model's branch leaves) is planted so too, where the engine's new anim state
-/// starts at zero and converges while he moves (B876 part 2, open).
+/// <see cref="NoteFrame"/> — the viewer's own, D267 — a reload (or a move back) runs each player's new anim state over the
+/// skip frames before the frame (<see cref="Replay"/>), and a skip's frames turn by that time rather than the ticks they jump.
+/// **Above Valve (D268): every new anim state starts with its feet under the eyes**, where the engine's starts at zero
+/// and, first updated moving, turns round at 720 a second (`:63-64`, `:1726-1731`, `:1759`): a player first asked for —
+/// created, the first frame a custom model's branch leaves, after a backward move with no frame time — is planted at the
+/// timeline's feet (which plant him under his eyes when he is created), and a reload's replay plants him at its first
+/// update. So a seek draws the feet playing through drew (`docs/ABOVE-VALVE.md`).
 /// Keyed on the entity index and checked against the serial, so a new player in a reused slot starts afresh, as a new
 /// anim state does (B765 review).
 /// </remarks>
@@ -154,7 +154,10 @@ public sealed class PlayerFeet
     /// </param>
     internal void Replay(int entityIndex, int serial, IReadOnlyList<(float EyeYaw, float Travel)?> frames)
     {
-        FeetYaw feet = FeetYaw.Spawned;
+        // **Planted under the eyes at its first update, moving or not** (D268, above Valve): TF2's starts at 0 and turns
+        // round at 720 a second while he moves (`multiplayer_animstate.cpp:63-64`, `:1726-1731`), so a seek would draw
+        // other feet than playing through, which plants him on first sight.
+        FeetYaw feet = default;
 
         foreach ((float EyeYaw, float Travel)? frame in frames)
         {

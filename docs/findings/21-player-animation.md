@@ -410,4 +410,12 @@ due east at 720 degrees a second; the plant waits for his first standing update.
 always planted at the first update, moving or not — right for a player first seen standing, which is most of
 them, and the reason it went unnoticed.
 
+**And it stays that way, on purpose** (D268, the owner, 2026-11-30). Matching TF2 here meant building the
+engine's start into the seek's replay first, while playback kept planting — and for a few hours the two
+disagreed: a player first seen running drew his feet under his eyes when played through to a tick and about
+nine degrees from due east when sought to it, the replay's two skip frames and the landing having turned him
+only 720 × 0.004 s × 3 = 8.64 degrees. The owner chose the plant on every path, above Valve, so a seek draws
+what playing through drew; `PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet` holds the
+equality over a reload, a forward skip and a rewind, with and without a frame time.
+
 *Evidence class: read from published source; the arithmetic is held by `SkipFrameFeetConformanceTests`.*

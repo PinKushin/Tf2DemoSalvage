@@ -49056,6 +49056,30 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN
+
+Found in B876 part 2 (session 5m), *read* in the SDK, *not measured*, not built (out of B876's scope). Three pieces of
+`CTFPlayerAnimState` state step by `gpGlobals->frametime` and carry from frame to frame; the viewer has none of them, in
+playback or on a seek:
+
+- **A moving taunt's movement parameters** — `Taunt_ComputePoseParam_MoveX` (`tf_playeranimstate.cpp:821-860`) integrates
+  `m_flTauntMoveX` toward ±1 from `IN_FORWARD`/`IN_BACK` in `m_nButtons` by `frametime / GetTauntMoveAcceleration()`
+  (1 a frame when that is 0), decays it to 0 by the same step when no button is held, zeroes it outside a taunt that
+  `CanMoveDuringTaunt`, and writes `move_x` as `Sign( x ) * SimpleSpline( |x| )`. `Taunt_ComputePoseParam_MoveY` (`:866-901`)
+  does the same for `m_flTauntMoveY` from the sign of `GetTauntYaw() - GetPrevTauntYaw()` by `frametime /
+  GetTauntTurnAccelerationTime()`. The viewer writes `move_x`/`move_y` from the velocity in a taunt.
+- **The kart's lean** — `Vehicle_LeanAccel` (`:933-944`) is a damped spring: `accel = 0.1 × (in − pos) − 1.5 × vel`,
+  `vel += accel × frametime`, `pos += vel × frametime`, then `pos −= 0.1 × pos` and a clamp to ±1;
+  `Vehicle_ComputePoseParam_AccelLean` writes `m_flVehicleLeanPos` to `move_x` (`:928-931`). Its caller and input (`flInAccel`)
+  are not read here.
+- **The kart's ground smoothing** — in a kart, `m_vecSmoothedUp` approaches the ground normal under a 64-unit trace
+  (or straight up) by `0.2 × frametime` a component (`Approach`, `:447-458`), and the drawn angles are built from it
+  (`:460` on, not read past `:464`).
+
+Each is per-frame state, so once it exists the seek replay (`PlayerFeet`'s skip frames, D267) carries it: a reload runs it
+from its constructor's zeros once a skip frame. Fix shape: a conformance test per integrator from a hand-driven oracle
+(the buttons, the taunt yaw, the lean input), then the state beside `PlayerFeet`, then the seek replay. *Not fixed*.
+
 ## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
 
 Found in B873 review 16 (Fable), *read*: `Interp_Interpolate` skips a variable whose `m_bNeedsToInterpolate` is false
@@ -50792,6 +50816,21 @@ paths (`tf_playeranimstate.cpp:325-504`, `:780-953`); `C_BaseEntity::EstimateAbs
      landing's lag).
   5. `ComputeSequences` (the main sequence and the gesture layers) also runs per frame by the frame time; not a pose
      parameter, outside this part, unaudited for the seek.
+
+**Session 5m, part 2 continued (2026-11-30, `fix/b876-r5m-players2` from `8851d54fe`).** Base counts measured on
+`8851d54fe` (trx counters): Core 4034/4074, Scene 5628/5628, Animation 5454/5455, Presentation 2455/2456.
+- **D268 built — the feet start under the eyes on every path** (*above Valve*, the owner's choice; `docs/ABOVE-VALVE.md`).
+  `FeetYaw.Spawned` is gone (nothing else used it): `PlayerFeet.Replay` starts each new anim state from `default`, which
+  plants goal and feet under the eyes at its first update, moving or not, as the timeline's feet and a first-sight
+  `Advance` already did. So open item 1 above closes as the plant, and a seek draws what playing through drew. **Tested**
+  (*tested*, synthetic): `SkipFrameFeetConformanceTests.PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet` — a
+  runner at 300 units a second, eyes at 90 from his creation at 100, drawn at 350 by a play-through (the control: under his
+  eyes, 89.978 as decoded), a reload with a frame time (8.64 before the fix: 0, then 720 × 0.004 three times), a reload
+  without one, a forward skip and a rewind, each equal to the play-through within 0.001;
+  `Replay_ANewAnimStateFirstUpdatedMoving_StartsUnderTheEyes` replaces the spawned-state test (14.4 before). **Sabotaged**,
+  each restored by inverse edit: the plant only when standing reddens both; the replay starting at a planted 0 reddens both
+  and both `PlayersAt_AReload_…` cases; a first-sight plant at 0 reddens the equality test and six others (the timeline-feet
+  plants).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

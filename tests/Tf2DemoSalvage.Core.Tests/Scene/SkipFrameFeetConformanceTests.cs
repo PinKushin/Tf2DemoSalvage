@@ -7,7 +7,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// B876 part 2: on a seek a player's anim state runs once per skip frame, converging the feet by the viewer's own skip-frame
-/// time (D267), from the state a new anim state starts in.
+/// time (D267), from feet planted under the eyes at the first update (D268, above Valve).
 /// </summary>
 /// <remarks>
 /// Engine read (SDK): `CMultiPlayerAnimState`'s constructor zeroes `m_flGoalFeetYaw` and `m_flCurrentFeetYaw`
@@ -25,21 +25,70 @@ public sealed class SkipFrameFeetConformanceTests
 
     private const float SkipSeconds = 0.004f;
 
+    /// <summary>
+    /// **Above Valve, D268**: TF2's new anim state starts its feet at 0 and, first updated moving, turns them 720 × 0.01 ×
+    /// clamp(90 / 60) = 7.2 toward eyes at 90 (`:63-64`, `:1759`). The viewer's starts them under the eyes at the first
+    /// update, moving or not, on every path; a seek's replay included (<see cref="PlayerFeet.Replay"/>).
+    /// </summary>
     [Test]
-    public void Advance_ANewAnimStateFirstUpdatedMoving_ConvergesFromZeroThenPlantsWhenStill()
+    public void Replay_ANewAnimStateFirstUpdatedMoving_StartsUnderTheEyes()
     {
-        // Moving at 90 by 0.01 s: 720 × 0.01 × clamp(90 / 60) = 7.2 from 0. Standing at the next update, the plant has never
-        // run (`m_flLastAimTurnTime` is still 0), so goal and feet go under the eyes.
-        FeetYaw feet = FeetYaw.Spawned;
-        feet.Advance(90f, speed: 300f, deltaSeconds: 0.01f);
-        feet.Current.ShouldBe(7.2f, 0.0001f);
+        PlayerFeet feet = new();
+        feet.NoteFrame(reload: true, skipping: true, realSeconds: 0.01f);
+        feet.ReplaysAt(1, 350d, Interval).ShouldBeTrue();
+        feet.Replay(1, 0, [(90f, 300f)]);
 
-        feet.Advance(80f, speed: 0f, deltaSeconds: 0.01f);
-        feet.Current.ShouldBe(80f);
+        feet.Advance(1, 350d, 90f, 300f, timelineFeet: 30f, Interval).ShouldBe(90f);
+    }
 
-        FeetYaw planted = default;
-        planted.Advance(90f, speed: 300f, deltaSeconds: 0.01f);
-        planted.Current.ShouldBe(90f, "the control: the timeline's feet plant at the first update, moving or not");
+    /// <summary>
+    /// **D268's equality, the owner's reason for it** ("if you dont do shit right, right now, you are going to fuck up
+    /// seeking"): a seek to a tick draws the feet that playing through to it drew — a reload, a forward skip and a rewind,
+    /// with and without a frame time — for a player first seen moving, running along X at 300 units a second with his eyes
+    /// at 90 from his creation at 100. The control: playing through draws him under his eyes.
+    /// </summary>
+    [Test]
+    public void PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfEyesOverTicks(
+            Interval, [.. Enumerable.Range(100, 301).Select(tick => (tick, (tick - 100) * 4.5f, 90f, 0f))]));
+        const double Target = 350d;
+
+        PlayerFeet played = new();
+        ScenePlayer last = Drawn(timeline, 100d, played);
+
+        for (int tick = 101; tick <= Target; tick++)
+        {
+            last = Drawn(timeline, tick, played);
+        }
+
+        float playedThrough = last.Yaw;
+        playedThrough.ShouldBe(last.EyeYaw.ShouldNotBeNull(), 0.001f, "the control: playing through draws a runner's feet under his eyes");
+        playedThrough.ShouldBe(90f, 0.1f, "the instrument: his eyes, at 90 as sent");
+
+        PlayerFeet reload = new();
+        reload.NoteFrame(reload: true, skipping: true, realSeconds: SkipSeconds);
+        Drawn(timeline, Target, reload).Yaw.ShouldBe(playedThrough, 0.001f, "a reload");
+
+        PlayerFeet unsaid = new();
+        unsaid.NoteFrame(reload: true, skipping: true, realSeconds: null);
+        Drawn(timeline, Target, unsaid).Yaw.ShouldBe(playedThrough, 0.001f, "a reload with no frame time");
+
+        PlayerFeet forward = new();
+        Drawn(timeline, 100d, forward);
+
+        foreach (double skipFrame in (double[])[199d, 298d, Target])
+        {
+            forward.NoteFrame(reload: false, skipping: true, realSeconds: SkipSeconds);
+            Drawn(timeline, skipFrame, forward);
+        }
+
+        Drawn(timeline, Target, forward).Yaw.ShouldBe(playedThrough, 0.001f, "a forward skip");
+
+        PlayerFeet rewound = new();
+        Drawn(timeline, 400d, rewound);
+        rewound.NoteFrame(reload: false, skipping: true, realSeconds: SkipSeconds);
+        Drawn(timeline, Target, rewound).Yaw.ShouldBe(playedThrough, 0.001f, "a rewind");
     }
 
     [Test]
@@ -70,7 +119,7 @@ public sealed class SkipFrameFeetConformanceTests
 
         // Planted at 0; a frame not updated (dead, say) keeps the feet; 90 steps the goal to 45 and turns 2.16; the landing
         // holds the goal (twist 45) and turns 720 × 0.004 × 42.84 / 60.
-        landed.ShouldBe(Spawned(SkipSeconds, (0f, 0f), (90f, 0f), (90f, 0f)), 0.0001f);
+        landed.ShouldBe(Replayed(SkipSeconds, (0f, 0f), (90f, 0f), (90f, 0f)), 0.0001f);
         feet.ReplaysAt(1, 350d, Interval).ShouldBeFalse("replayed once a frame");
     }
 
@@ -112,7 +161,7 @@ public sealed class SkipFrameFeetConformanceTests
         feet.NoteFrame(reload: true, skipping: true, realSeconds: skipSeconds);
         ScenePlayer landed = Drawn(timeline, 350d, feet);
 
-        landed.Yaw.ShouldBe(Spawned(skipSeconds, (eyes[0], 0f), (eyes[1], 0f), (landed.EyeYaw.ShouldNotBeNull(), 0f)), 0.001f);
+        landed.Yaw.ShouldBe(Replayed(skipSeconds, (eyes[0], 0f), (eyes[1], 0f), (landed.EyeYaw.ShouldNotBeNull(), 0f)), 0.001f);
 
         PlayerFeet unsaid = new();
         Drawn(timeline, 350d, unsaid).Yaw.ShouldBe(
@@ -127,10 +176,10 @@ public sealed class SkipFrameFeetConformanceTests
         return players.ShouldHaveSingleItem();
     }
 
-    /// <summary>A new anim state run over each frame's eyes and travel by one frame time.</summary>
-    private static float Spawned(float seconds, params (float Eyes, float Travel)[] frames)
+    /// <summary>A new anim state, planted under the eyes at its first update (D268), run over each frame by one frame time.</summary>
+    private static float Replayed(float seconds, params (float Eyes, float Travel)[] frames)
     {
-        FeetYaw expected = FeetYaw.Spawned;
+        FeetYaw expected = default;
 
         foreach ((float eyes, float travel) in frames)
         {
