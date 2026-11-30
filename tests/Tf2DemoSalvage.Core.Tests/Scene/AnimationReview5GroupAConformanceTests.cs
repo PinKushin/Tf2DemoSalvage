@@ -156,6 +156,63 @@ public sealed class AnimationReview5GroupAConformanceTests
         drawn.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// **Two latches at one tick are two `ShouldInterpolate` questions** (A5, Sonnet 7, Gemini 3, Fable 6): a crate at 0,
+    /// then two packets at 14 — the first moving it to 100 and turning it `kRenderNone`, the second moving it to 200 and
+    /// back to `kRenderNormal`. Each `PostDataUpdate` latches (`c_baseentity.cpp:2579-2591`) and asks
+    /// `ShouldInterpolate` under the membership the update before it left (`:2829`, `:2647-2656`): the first under 0's
+    /// visible state, which lists it; the second under the first's `kRenderNone`, which refuses — and a refusal removes
+    /// nothing (`AddToInterpolationList` only adds). So the entity is listed and blends. The first packet's simulation time
+    /// is 13, so its origin history holds 0@0, 100@13, 200@14 (no tie for `GetInterpolationInfo` to break); at 14 the
+    /// target is 6, bracketing 0@0 and 100@13: 100 × 6/13. Asked once as the second latch, it held 200. The control turns
+    /// the first packet visible too: still listed, the same blend.
+    /// </summary>
+    [TestCase(RenderModes.None)]
+    [TestCase(RenderModes.Normal)]
+    public void PropsAt_TwoLatchesAtOneTickTheFirstListing_Blends(int firstMode)
+    {
+        ScenePropTrack track = new(3, "models/props/crate.mdl");
+
+        track.Add(0, new ScenePose { X = 0f });
+        track.Add(14, new ScenePose { X = 100f, RenderMode = firstMode }, 13);
+        track.Add(14, new ScenePose { X = 200f });
+
+        List<SceneProp> props = [];
+        DemoTimeline.ForTracks([track]).PropsAt(14d, props);
+
+        props.ShouldHaveSingleItem().Pose.X.ShouldBe(100f * 6f / 13f, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A trim keeps what its oldest listing's question needs** (A4, Gemini 1): a sentry 0.2 at 10, latched 0.6 at 40 (a
+    /// new time, so listed under 10's visible state), then 42 and 44 writing the pose without a new time — keyframes, no
+    /// latch. The checkpoint at 44 trims one tick of track history: it keeps the keyframes from 40 and the listing at 40,
+    /// and drops 10, the state 40's question reads (`StatedBeforeUpdateAt`). The window's track must be on the list at 45
+    /// as the whole's is; re-asked when the window rebinds, it fell off. *Not output-level*: this prop's origin never moves
+    /// and the settle carry already draws its pose, so nothing drawn differs here — the listing is the observable.
+    /// </summary>
+    [Test]
+    public void Window_AListingWhosePredecessorTheTrimDropped_StaysListed()
+    {
+        byte[] demo = SyntheticAnimatingProp.EffectsDemo(
+            ["", "models/buildables/sentry1.mdl"],
+            [0, 0, 0, 0, 0],
+            [null, null, 40, 40, 40],
+            (10, 1, [0.2f, 0f], null, null),
+            (40, 1, [0.6f, 0f], null, null),
+            (42, 1, [0.7f, 0f], null, null),
+            (44, 1, [0.8f, 0f], null, null),
+            (60, 1, [0.8f, 0f], null, null));
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 1)!;
+        ScenePropTrack wholeTrack = whole.Props.ShouldHaveSingleItem();
+        ScenePropTrack windowed = checkpoints.Window(45, 46).Props.ShouldHaveSingleItem();
+
+        windowed.Keyframes.Count.ShouldBe(3, "the instrument: the trim dropped 10");
+        wholeTrack.OnTheListAt(45, wholeTrack.Interpolation).ShouldBeTrue("the control: listed at 40");
+        windowed.OnTheListAt(45, windowed.Interpolation).ShouldBeTrue();
+    }
+
     /// <summary>A clock whose every frame lags the stamps by <paramref name="lag"/>: one slam past the drift limit.</summary>
     internal static ClientClock Lagged(int lag)
     {

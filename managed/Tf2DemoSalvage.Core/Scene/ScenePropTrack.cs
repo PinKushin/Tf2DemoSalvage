@@ -3508,6 +3508,10 @@ public sealed class ScenePropTrack
         // **`PreDataUpdate` restores, then the unpack writes what was sent** (B876): before the latch below.
         bool created = previous is null;
 
+        // The state this update's latch asks `ShouldInterpolate` under, and whether it listed (B876 review 5, A5).
+        int stateBefore = _keyframes.Count - 1;
+        bool listed = false;
+
         // A track's first update is a creation, which writes every field — or a track begun on an entity the client already
         // held, whose fields are all the state's.
         sent = created ? AnimationSent.Everything : sent;
@@ -3658,6 +3662,7 @@ public sealed class ScenePropTrack
             if (!predictable)
             {
                 List(arrived);
+                listed = true;
             }
         }
 
@@ -3667,6 +3672,7 @@ public sealed class ScenePropTrack
         if (animationTimeChanged)
         {
             List(arrived);
+            listed = true;
             LatchAnimation(animationAppliedAt, tick, arrived);
             LatchControllers(animationAppliedAt, tick, arrived);
             LatchLayers(animationAppliedAt, tick, arrived);
@@ -3701,6 +3707,7 @@ public sealed class ScenePropTrack
             // reason for ten seconds, and then, on the way back, sinking below its own frame into
             // the floor.
             _heldUntil[^1] = appliedAt;
+            NoteUpdateLatch(arrived, stateBefore, stateBefore, listed);
             return new AnimationLatch(
                 animationTimeChanged, carried, clientSideWrite, firstClientSideWrite, ticksAfterWrite, clientSideCarried);
         }
@@ -3712,6 +3719,7 @@ public sealed class ScenePropTrack
         _heldUntil.Add(appliedAt);
         _appliedAt.Add(appliedAt);
         _animationAppliedAt.Add(animationAppliedAt);
+        NoteUpdateLatch(arrived, stateBefore, _keyframes.Count - 1, listed);
 
         return new AnimationLatch(
             animationTimeChanged, carried, clientSideWrite, firstClientSideWrite, ticksAfterWrite, clientSideCarried);
@@ -3842,6 +3850,7 @@ public sealed class ScenePropTrack
         // **What the kept arms answer, from the untrimmed track** (review 3, item 5, B438): an arm older than the entries
         // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
         List<SettleCarry> carries = CarriesAt(cut);
+        CarryListingAt(cut);
 
         // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) — for
         // every flip whose frame before is behind the cut, one after it included (B876 review 5, A3), and for the one grid
@@ -3902,9 +3911,18 @@ public sealed class ScenePropTrack
         _removals.RemoveRange(0, removalsBefore);
         _removals.TrimIfSparse();
 
-        // The listings from the last at or before the cut on: an arm before the cut asks only whether it was listed then.
+        // The listings from the last at or before the cut on: an arm before the cut asks only whether it was listed then —
+        // answered now, as its question reads states the keyframe drop above removed (A4; `Builder.Trim` asks first).
         int listingIndex = _listings.BinarySearch(cut);
         int listingsBefore = listingIndex >= 0 ? listingIndex : Math.Max(0, ~listingIndex - 1);
+
+        if (listingsBefore < _listings.Count)
+        {
+            int oldestKept = _listings[listingsBefore];
+
+            DropKeysBefore(_carriedListings, oldestKept);
+            DropKeysBefore(_latchesAtOneTick, oldestKept);
+        }
 
         _listings.RemoveRange(0, listingsBefore);
         _listings.TrimIfSparse();
@@ -3944,6 +3962,23 @@ public sealed class ScenePropTrack
             if (carry.Effective is { } from)
             {
                 carry.History.PrimeSettle(Interpolation, carry.Variable.First, carry.Variable.Count, from, cut, carry.SettledAt);
+            }
+        }
+    }
+
+    /// <summary>Removes every tick key below <paramref name="tick"/> (removal while enumerating a dictionary is allowed).</summary>
+    private static void DropKeysBefore<T>(Dictionary<int, T>? byTick, int tick)
+    {
+        if (byTick is null)
+        {
+            return;
+        }
+
+        foreach (int key in byTick.Keys)
+        {
+            if (key < tick)
+            {
+                byTick.Remove(key);
             }
         }
     }
@@ -6207,9 +6242,11 @@ public sealed class ScenePropTrack
 
     /// <summary>
     /// `ShouldInterpolate()` at an arrival, which the timeline answers once every track is built (B876 review 3, item 5);
-    /// null — a track sampled on its own — takes it as true.
+    /// null — a track sampled on its own — takes it as true. **Per latch where one tick has several updates** (B876 review
+    /// 5, A5): each `PostDataUpdate` asks under the state the update before it left, so the second argument names the
+    /// latch's states (<see cref="ListingLatch"/>); null asks of the tick's newest update, as one update a tick is.
     /// </summary>
-    internal Func<int, bool>? ShouldInterpolateAt
+    internal Func<int, ListingLatch?, bool>? ShouldInterpolateAt
     {
         get => _shouldInterpolateAt;
         set
@@ -6219,7 +6256,72 @@ public sealed class ScenePropTrack
         }
     }
 
-    private Func<int, bool>? _shouldInterpolateAt;
+    private Func<int, ListingLatch?, bool>? _shouldInterpolateAt;
+
+    /// <summary>One latch's states, by absolute keyframe index: the one it asks under, and its own (B876 review 5, A5).</summary>
+    /// <param name="Before">The keyframe the update before left, or −1 for none.</param>
+    /// <param name="After">The keyframe holding this update's state (<paramref name="Before"/> when it restated it).</param>
+    internal readonly record struct ListingLatch(int Before, int After);
+
+    /// <summary>The track's last update: its arrival, its latch's states, and whether it listed.</summary>
+    private (int At, ListingLatch Latch, bool Listed) _lastUpdate = (int.MinValue, default, false);
+
+    /// <summary>
+    /// The listing latches of each arrival that held more than one update (A5), made on the first such tick: two
+    /// `AddToInterpolationList` questions there, each under its own previous state, and a refusal removes nothing.
+    /// </summary>
+    private Dictionary<int, List<ListingLatch>>? _latchesAtOneTick;
+
+    /// <summary>Records an update's latch, splitting a tick that holds a second update into its latches.</summary>
+    private void NoteUpdateLatch(int arrived, int before, int after, bool listed)
+    {
+        ListingLatch latch = new(before, after);
+
+        if (_lastUpdate.At == arrived)
+        {
+            Dictionary<int, List<ListingLatch>> ticks = _latchesAtOneTick ??= [];
+
+            if (!ticks.TryGetValue(arrived, out List<ListingLatch>? latches))
+            {
+                latches = _lastUpdate.Listed ? [_lastUpdate.Latch] : [];
+                ticks[arrived] = latches;
+            }
+
+            if (listed)
+            {
+                latches.Add(latch);
+            }
+
+            ForgetListedAnswers();
+        }
+
+        _lastUpdate = (arrived, latch, listed);
+    }
+
+    /// <summary>A keyframe's tick and pose by absolute index, or null for one dropped or none (A5).</summary>
+    internal (int Tick, ScenePose Pose)? KeyframeAt(int index) =>
+        index >= _keyframes.Dropped && index < _keyframes.Count ? _keyframes[index] : null;
+
+    /// <summary>
+    /// The answers a trim carried for the listing at or before its cut (A4, Gemini 1), whose question reads states the trim
+    /// drops; never forgotten by a rebind, since nothing after the trim can ask it again.
+    /// </summary>
+    private Dictionary<int, bool>? _carriedListings;
+
+    /// <summary>
+    /// Answers the newest listing at or before <paramref name="cut"/> while every track still holds what it reads (A4):
+    /// `Builder.Trim` calls this for every track before trimming any, since the question walks the move children.
+    /// </summary>
+    internal void CarryListingAt(int cut)
+    {
+        int index = _listings.BinarySearch(cut);
+        index = index >= 0 ? index : ~index - 1;
+
+        if (index >= 0 && _shouldInterpolateAt is not null && _carriedListings?.ContainsKey(_listings[index]) != true)
+        {
+            (_carriedListings ??= [])[_listings[index]] = ListingCounts(_listings[index]);
+        }
+    }
 
     /// <summary>
     /// `ShouldInterpolate()` at each listing arrival, asked once (B876 item 10): the timeline's answer walks the move
@@ -6231,12 +6333,20 @@ public sealed class ScenePropTrack
 
     private void ForgetListedAnswers() => Volatile.Write(ref _listedAnswers, null);
 
-    /// <summary>`ShouldInterpolate()` at a listing arrival, memoised; unbound, true.</summary>
+    /// <summary>
+    /// `ShouldInterpolate()` at a listing arrival, memoised; unbound, true. At a tick of several updates, any latch that
+    /// listed lists (A5); a trim's carried answer stands (A4).
+    /// </summary>
     private bool ListingCounts(int at)
     {
         if (_shouldInterpolateAt is not { } asked)
         {
             return true;
+        }
+
+        if (_carriedListings is { } carried && carried.TryGetValue(at, out bool kept))
+        {
+            return kept;
         }
 
         ConcurrentDictionary<int, bool>? answers = Volatile.Read(ref _listedAnswers);
@@ -6247,7 +6357,26 @@ public sealed class ScenePropTrack
             answers = Interlocked.CompareExchange(ref _listedAnswers, made, null) ?? made;
         }
 
-        return answers.GetOrAdd(at, asked);
+        return answers.GetOrAdd(at, AskedAt, (asked, _latchesAtOneTick));
+
+        static bool AskedAt(int tick, (Func<int, ListingLatch?, bool> Asked, Dictionary<int, List<ListingLatch>>? Split) state)
+        {
+            if (state.Split is null || !state.Split.TryGetValue(tick, out List<ListingLatch>? latches))
+            {
+                return state.Asked(tick, null);
+            }
+
+            foreach (ListingLatch latch in latches)
+            {
+                if (state.Asked(tick, latch))
+                {
+                    return true;
+                }
+            }
+
+            // Only an `OnNewModel` listed here (no latch did): asked of the tick, as before.
+            return latches.Count == 0 && state.Asked(tick, null);
+        }
     }
 
     /// <summary>Whether an `AddToInterpolationList` call at an arrival listed the entity: it was made, under `ShouldInterpolate`.</summary>

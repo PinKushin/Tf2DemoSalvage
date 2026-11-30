@@ -516,7 +516,7 @@ public sealed class AnimationReview3ConformanceTests
             track.Add(tick, Layered([.. elements]) with { X = 1f }, 10, tick, null, weight, predictable: false);
         }
 
-        track.ShouldInterpolateAt = at =>
+        track.ShouldInterpolateAt = (at, _) =>
         {
             asked.Add(at);
             return true;
@@ -546,10 +546,10 @@ public sealed class AnimationReview3ConformanceTests
             20, Layered(first, new SceneAnimationLayer(1, 5, 0f, 0.5f, Element: 1)) with { X = 2f }, 20, 20, null, weight,
             predictable: false);
 
-        track.ShouldInterpolateAt = _ => true;
+        track.ShouldInterpolateAt = (_, _) => true;
         track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.4f);
 
-        track.ShouldInterpolateAt = _ => false;
+        track.ShouldInterpolateAt = (_, _) => false;
         track.At(20d)!.Value.Layers.Single(layer => layer.Element == 0).Weight.ShouldBe(0.8f);
     }
 

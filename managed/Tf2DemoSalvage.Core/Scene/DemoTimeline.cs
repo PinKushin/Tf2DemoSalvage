@@ -6203,6 +6203,13 @@ public sealed class DemoTimeline
             // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
             BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)));
 
+            // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
+            // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
+            foreach (ScenePropTrack track in props)
+            {
+                track.CarryListingAt(trackCut);
+            }
+
             foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
                 track.TrimBefore(trackCut);
@@ -9754,6 +9761,9 @@ public sealed class DemoTimeline
     /// <param name="slots">Every track by slot and every move child (<see cref="TrackSlots"/>).</param>
     /// <param name="asked">The track being asked about.</param>
     /// <param name="at">The arrival whose latch asks.</param>
+    /// <param name="latch">
+    /// Which update's latch, where the arrival held several (B876 review 5, A5); null for the arrival's newest update.
+    /// </param>
     /// <returns>Whether the latch lists it. The view clause is the window's, per frame (<see cref="ViewHangsFrom"/>).</returns>
     /// <remarks>
     /// **The engine's, in its order** (`c_baseentity.cpp:3029`):
@@ -9793,11 +9803,11 @@ public sealed class DemoTimeline
     /// and a cycle down a recursive walk is a hang rather than a wrong answer.
     /// </remarks>
     private static bool Interpolates(
-        TrackSlots slots, ScenePropTrack asked, int at)
+        TrackSlots slots, ScenePropTrack asked, int at, ScenePropTrack.ListingLatch? latch = null)
     {
         // `if ( index == 0 || !GetModel() ) return false;` BEFORE the child walk (`c_baseentity.cpp:3034`; review 5, Fable 5):
         // a creating update, or one still holding no model, lists nothing whatever hangs from it.
-        if (AtTheLatch(asked, at) is not { } own || !HoldsAModel(asked, own.AsOf))
+        if (AtTheLatch(asked, at, latch) is not { } own || !HoldsAModel(asked, own.AsOf))
         {
             return false;
         }
@@ -9919,7 +9929,7 @@ public sealed class DemoTimeline
     {
         foreach (ScenePropTrack track in props)
         {
-            track.ShouldInterpolateAt = at => Interpolates(slots, track, at);
+            track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
         }
     }
 
@@ -9935,16 +9945,20 @@ public sealed class DemoTimeline
     ///
     /// **The facts are read the tick before**, not at the previous keyframe's: a restated pose adds no keyframe, so a
     /// parent change carried by one would be missed. A second packet at one tick reads that tick's facts (they are kept
-    /// per tick).
+    /// per tick: *ceiling*, a model or parent change by the second packet is seen by the first's question too).
+    ///
+    /// **Each latch of a tick under its own previous state** (B876 review 5, A5): with several updates at one arrival, the
+    /// track names each latch's states (<see cref="ScenePropTrack.ListingLatch"/>), so the first asks under the state before
+    /// the tick and the second under the first's.
     /// </remarks>
-    private static (ScenePose Pose, double AsOf)? AtTheLatch(ScenePropTrack track, int at)
+    private static (ScenePose Pose, double AsOf)? AtTheLatch(ScenePropTrack track, int at, ScenePropTrack.ListingLatch? latch = null)
     {
-        if (track.StatedAt(at) is not { } now)
+        if ((latch is { } own ? track.KeyframeAt(own.After)?.Pose : track.StatedAt(at)) is not { } now)
         {
             return null;
         }
 
-        (int Tick, ScenePose Pose)? previous = track.StatedBeforeUpdateAt(at);
+        (int Tick, ScenePose Pose)? previous = latch is { } asked ? track.KeyframeAt(asked.Before) : track.StatedBeforeUpdateAt(at);
 
         // **A TF weapon takes its model BEFORE the latch** (B876 item 7): `CTFWeaponBase::PostDataUpdate` runs
         // `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelIndex` → `SetModelPointer` ends in
