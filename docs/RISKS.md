@@ -51187,10 +51187,12 @@ accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/
 open). Base counts measured on `945db0229`: Core 4085/4125, Scene 5645/5645, Animation 5454/5455, Presentation 2460/2461.
 Tests in `AnimationReview5RestConformanceTests` (Core, new), one appended to `SmoothVelocityConformanceTests` and
 `AnimationReview5GroupBConformanceTests`, three to `SkipFrameAnimStateConformanceTests` (Scene); synthetic (D38).
-- **C2 + C3: REMOVED by the lead after this entry** (2026-11-30). The extension cost +168.5 MB and 8 % of the walk on
-  z1800 and no test reddens without it — the window-vs-whole seed test holds with or without (the trim's eight-entry tail
-  keeps the reset update), and the 18-of-40 z1800 window mismatches are identical with and without it. An extension with no
-  shown divergence is cost, not parity; the flip priming of every flip stays. What it was, as built:
+- **C2 + C3: removed by the lead, then RESTORED (review 6, R3) — the removal was the lead's mistake.** The lead cut the
+  extension (+168.5 MB, 8 % of the walk on z1800) because no test reddened without it; review 6 (all four seats) showed
+  every instrument consulted was blind to its case — `TimelineWindowsProbe` has no `ClockAfter`, and the window tests sampled
+  on the playthrough clock. R3's window-vs-whole test on a seek clock (track reach 16) seeded 0.44 against the whole's 0.41
+  without it, so `HistoryCut` is back, reshaped (one reach before the earlier of the track cut and the grid frame). Lesson:
+  "no test reddens" proves nothing until a test can reach the case. What it was, as first built:
 - **C2 + C3, the extra history per checkpoint, built; no fixture shows it is needed.** `Builder.HistoryCut` moves each
   checkpoint's track-history cut back to the grid frame before the track cut, less the track reach — up to one read loop
   (99 packets) more than the reach — so a flip after the cut samples its frame before, and a seek's clock settles and
