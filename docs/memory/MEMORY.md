@@ -3,6 +3,7 @@
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs, OnDataChanged once per render; weapon takes its update's render's flags; ValidateModelIndex at every DRAW, wire fallback; parity key DT_AttributeContainer.
 - [[handoff-2026-11-29]] READ FIRST — B880 merged `e2bdcbae3`; B873 merged `185628094`; next B876, then B879+prune-floor; lead inline (owner 2026-11-28).
 - Older handoffs, newest first: [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57).
+- [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once; seek to T = playthrough to T.
 - [[a-coverage-gap-found-is-tested-before-merge]] — an untested path found on a branch gets its test there, not a follow-up B.
 - [[an-open-list-is-not-a-stopping-point]] (D249) — never end a turn on in-scope filed gaps; finish them, readers in parallel.
 - [[a-filed-part-is-not-split-off-to-merge]] (D261) — every part a bug's entry names finishes on its branch.
