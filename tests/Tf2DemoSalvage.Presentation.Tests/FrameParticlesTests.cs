@@ -123,6 +123,24 @@ public sealed class FrameParticlesTests
     }
 
     /// <remarks>
+    /// **The trails step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
+    /// skip left, so a frame handed one hands it to the effects; with none, the timeline's own stands.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TrailsOver_AFrameHandedASeeksClock_StepsTheEffectsOnIt(bool handed)
+    {
+        ParticleEffects particles = new();
+        FrameParticles frame = new(particles, new RecordingLogger());
+        ParticleFrame shown = Frame(110, DrawnAt(110));
+        ClientClock seek = new();
+
+        frame.TrailsOver(handed ? shown with { Clock = seek } : shown, Map()).ShouldBeTrue();
+
+        particles.Clock.ShouldBeSameAs(handed ? seek : shown.Timeline!.Clock);
+    }
+
+    /// <remarks>
     /// **A rocket's track is found once, as its trail is created once** (B588): `CTFBaseRocket::CreateTrails` runs from
     /// `OnDataChanged( DATA_UPDATE_CREATED )`. The timeline is walked for the first frame that draws the rocket and not
     /// again while the track found still covers the tick; the count is the walk's own (B243).

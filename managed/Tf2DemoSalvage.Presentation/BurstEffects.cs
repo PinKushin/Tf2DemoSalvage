@@ -535,6 +535,10 @@ public sealed class BurstEffects
         _played = !frame.Seeked && tick >= _offeredTick;
         _offeredTick = tick;
 
+        // The frame's clock, a seek's own after one (B876 session 5m): the moment source's, else the timeline's — set before
+        // any offerer runs, so the heal beams' fade reads it too.
+        _particles.Clock = frame.Source?.Clock ?? timeline.Clock;
+
         if (!ReferenceEquals(timeline, _lastOffersOf))
         {
             _lastOffersOf = timeline;
@@ -574,8 +578,6 @@ public sealed class BurstEffects
         SearchTicks += steppingAt - searchingAt;
         Searches++;
 
-        // The frame's clock, a seek's own after one (B876 session 5m): the moment source's, else the timeline's.
-        _particles.Clock = frame.Source?.Clock ?? timeline.Clock;
         _particles.Bursts(
             _burstsNow,
             timeline.IntervalPerTick,
@@ -978,7 +980,7 @@ public sealed class BurstEffects
                     timeline.ViewmodelAt(tick, owner) is { } held &&
                     string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
                     held.WeaponItem == beam.Item,
-            _frame.Source?.Clock ?? timeline.Clock);
+            _particles.Clock);
     }
 
     /// <summary>The same over the demo's beams as data, which a test can supply (D214).</summary>
