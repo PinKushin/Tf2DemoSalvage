@@ -247,6 +247,53 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A window answers a seek's clock as the whole timeline does with the arm behind its cut** (R3, the settle half): a
+    /// sentry's pose parameter 0.2, latched 0.6 at <paramref name="arm"/> (the arming) and unchanged every tick after, then
+    /// 0.9 written without a new time at <paramref name="write"/>. The checkpoint's track reach is 7 ticks — the
+    /// interpolation delay `WindowReach` gives a 0.1 s `cl_interp` — so the trim drops the arm's keyframe and carries its
+    /// settle (`ScenePropTrack.TrimBefore`). A reload just before <paramref name="write"/> runs on a lagging clock (the
+    /// skip frames' curtime), whose target has not reached the arm: 0.2, where the playthrough draws 0.6. The window must
+    /// draw the seek's answer. **It is the history tail that answers it, not the carry**: priming removed, still green; the
+    /// tail cut from 8 entries to 2, both cases draw the playthrough's side. A sweep of every arm 150-210 and write 2-22
+    /// ticks after it at reaches 7, 8 and 10 found no case where the live write lands between the two clocks' settle frames
+    /// with the arm already behind the kept history — the one a playthrough-clock carry could answer wrongly.
+    /// </summary>
+    [TestCase(150, 166)]
+    [TestCase(162, 178)]
+    public void Window_AnArmBehindTheCut_DrawsOnASeeksClockAsTheWholeTimeline(int arm, int write)
+    {
+        int[] ticks = [.. Enumerable.Range(100, write - 94)];
+        byte[] demo = SyntheticAnimatingProp.EffectsDemo(
+            ["", "models/buildables/sentry1.mdl"],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (int?)(tick == write ? write - 1 : tick))],
+            [.. ticks.Select(tick => (tick, 1, new[] { Stated(tick), 0f }, (float?)null, (int?)null))]);
+
+        float Stated(int tick)
+        {
+            if (tick < arm)
+            {
+                return 0.2f;
+            }
+
+            return tick < write ? 0.6f : 0.9f;
+        }
+
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 7)!.Window(write, write + 1);
+        List<SceneProp> props = [];
+        whole.PropsAt(write, props);
+        float played = props.ShouldHaveSingleItem().Pose.PoseParameters[0];
+        whole.PropsAt(write, props, clock: whole.ClockAfter(whole.Clock, double.NegativeInfinity, write - 2, skipping: true));
+        float expected = props.ShouldHaveSingleItem().Pose.PoseParameters[0];
+        window.PropsAt(write, props, clock: window.ClockAfter(window.Clock, double.NegativeInfinity, write - 2, skipping: true));
+
+        window.Props.ShouldHaveSingleItem().Keyframes.Min(keyframe => keyframe.Tick).ShouldBeGreaterThan(arm, "the instrument: the arm is behind the cut");
+        played.ShouldNotBe(expected, "the control: the two clocks draw differently");
+        props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
+    }
+
+    /// <summary>
     /// **A later packet of the frame toggling back undoes the reset** (R10's ceiling, GLM F1): `OnDataChanged` runs once,
     /// after the frame's packets, and compares the frame's LAST `m_bClientSideFrameReset` against the value saved at its
     /// first `PreDataUpdate` (<c>c_baseanimating.cpp:5021-5028</c>, <c>:4756-4761</c>; <c>cdll_client_int.cpp:2052-2067</c>),
