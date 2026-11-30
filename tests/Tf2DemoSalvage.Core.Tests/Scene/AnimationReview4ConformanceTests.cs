@@ -28,6 +28,12 @@ public sealed class AnimationReview4ConformanceTests
 
     private static readonly string[] Models = ["", "models/props_gameplay/resupply_locker.mdl"];
 
+    /// <summary>
+    /// Empty packets before a fixture's first update that end the skip grid's first read loop at it (B876, the grid step):
+    /// two counted commands precede them, so the creating update is the 99th.
+    /// </summary>
+    internal const int CreationClosesTheFirstLoop = 96;
+
     /// <summary>The rate-weighted clock a frame at <paramref name="seconds"/> plays, as the scene extends it.</summary>
     /// <param name="pose">A client-side-animated pose.</param>
     /// <param name="seconds">The frame's time.</param>
@@ -39,13 +45,16 @@ public sealed class AnimationReview4ConformanceTests
     /// **A settled client-side prop keeps playing between wakes** (item 1, Fable): created at 100 with no later update, a
     /// timeline stepped a tick at a time and a cold one built for each tick hand the same clock, and at 166 it has played
     /// 66 ticks. Stamped at the sampled tick, the stepped timeline served its last wake's clock — 0 at 166 where the engine
-    /// and a cold seek had played 66 ticks.
+    /// and a cold seek had played 66 ticks. **On the skip grid** (B876, the grid step): the padding ends the first read loop
+    /// at the creating update, so the cold seek's frame there stamps and every later moment runs from it.
     /// </summary>
     [Test]
     public void PropsAt_ASettledClientSidePropSteppedForward_PlaysAsAColdSeekDoes()
     {
-        byte[] demo = SyntheticAnimatingProp.Demo(Models, clientSideAnimated: true, (100, 1, [], 0.3f, null));
+        byte[] demo = SyntheticAnimatingProp.PaddedDemo(
+            CreationClosesTheFirstLoop, null, Models, [true], null, (100, 1, [], 0.3f, null));
         DemoTimeline stepped = DemoTimeline.Build(demo);
+        stepped.LocalVision.LoopEndAfter(0).ShouldBe(100, "the instrument: the first loop ends at the creation");
 
         for (int tick = 100; tick <= 166; tick++)
         {
@@ -70,8 +79,9 @@ public sealed class AnimationReview4ConformanceTests
     [TestCase(false)]
     public void Held_AClientSideAnimatedProp_HandsTheSameClockAsAt(bool clientSide)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
-            Models, clientSideAnimated: clientSide, (100, 1, [], 0.3f, null), (110, 1, [], 0.5f, null)));
+        // Padded so the cold clock runs from the creation (B876, the grid step).
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.PaddedDemo(
+            CreationClosesTheFirstLoop, null, Models, clientSide ? [true, true] : null, null, (100, 1, [], 0.3f, null), (110, 1, [], 0.5f, null)));
         ScenePropTrack track = timeline.Props.ShouldHaveSingleItem();
 
         ScenePose held = track.Held(130d)!.Value;
@@ -162,8 +172,9 @@ public sealed class AnimationReview4ConformanceTests
     [TestCase(false, 110)]
     public void PropsAt_AParityChangeWithoutAFrameReset_KeepsTheClientSideClock(bool clientSide, int clockTick)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
-            Models, [clientSide, clientSide], [null, null], (100, 1, [], 0.3f, 0), (110, 1, [], 0.3f, 1)));
+        // Padded so the cold clock runs from the creation (B876, the grid step).
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.PaddedDemo(
+            CreationClosesTheFirstLoop, 0, Models, [clientSide, clientSide], [null, null], (100, 1, [], 0.3f, 0), (110, 1, [], 0.3f, 1)));
 
         ScenePose drawn = Drawn(timeline, 115);
 

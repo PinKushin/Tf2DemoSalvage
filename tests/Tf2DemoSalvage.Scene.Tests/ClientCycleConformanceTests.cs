@@ -73,10 +73,14 @@ public sealed class ClientCycleConformanceTests
     /// a loop at one cycle a second whose track says 0.3 rate-weighted seconds have played from a seed of 0.1 is at
     /// 0.1 + 0.3 = 0.4, though its rate now is 2. The control has no integral and keeps the closed form: 0.1 + 0.5 × 2 =
     /// 1.1, truncated to 0.1. **The integral is measured to a moment and the frame's time extends it** (review 4, item 1):
-    /// measured to 0.4 s, the frame at 0.5 adds 0.1 × 2, so 0.1 + 0.3 + 0.2 = 0.6.
+    /// measured to 0.4 s, the frame at 0.5 adds 0.1 × 2, so 0.1 + 0.3 + 0.2 = 0.6. **Measured to a moment after the frame
+    /// plays nothing** (B876, the grid step): a cold seek landing in the read loop that created the prop draws its first
+    /// `FrameAdvance`, which stamps only (`:5487-5490`), and the track measures to that loop's end, 0.6 — so the seed, 0.1,
+    /// where an unclamped frame would subtract 0.1 × 2 and wrap to 0.9.
     /// </remarks>
     [TestCase(0.3d, 0.5d, 0.4f)]
     [TestCase(0.3d, 0.4d, 0.6f)]
+    [TestCase(0d, 0.6d, 0.1f)]
     [TestCase(null, 0d, 0.1f)]
     public void Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(double? played, double playedAt, float key)
     {

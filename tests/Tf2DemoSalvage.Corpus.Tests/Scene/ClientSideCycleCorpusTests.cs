@@ -59,14 +59,90 @@ public sealed class ClientSideCycleCorpusTests
                     (coldPose.Cycle, coldPose.PlayedSeconds, coldPose.PlayedAtSeconds),
                     $"entity {prop.EntityIndex} at {tick}");
 
+                // The clock the frame plays, as the scene extends it: on the skip grid (B876) the track measures from the
+                // grid frame its creation stamped at, so `PlayedSeconds` alone is 0 until a later change.
+                double clock = prop.Pose.PlayedSeconds!.Value +
+                    (System.Math.Max(0d, (tick * (double)stepped.IntervalPerTick) - prop.Pose.PlayedAtSeconds) * prop.Pose.PlaybackRate);
+
                 compared++;
-                played += prop.Pose.PlayedSeconds > 0d ? 1 : 0;
+                played += clock > 0d ? 1 : 0;
             }
         }
 
         TestContext.Out.WriteLine($"B876 z1800: {compared} client-side props compared, {played} with a played clock");
 
         compared.ShouldBeGreaterThan(0, "the control: the window draws client-side-animated props");
+        played.ShouldBeGreaterThan(0, "the control: some has played its clock");
+    }
+
+    /// <summary>
+    /// **A cold seek into a real match plays each client-side prop's clock over the skip grid's frames** (B876, the grid
+    /// step): a backwards `demo_gototick` renders a frame after every 99 `Packet`/`Signon` commands from the file's start
+    /// (`CDemoPlayer::ReadPacket`, engine.dll `0x1800741e0`), and each runs `FrameAdvance` once (`c_baseanimating.cpp:5476-5546`):
+    /// the first frame after a creation stamps, each later one adds its interval at the rate it reads. Every prop drawn at
+    /// the window's end whose clock its creation started is compared with that walk, run here over z1800's own grid. Only
+    /// the real file holds the grid's real spacing — its signon, its packets per tick — which no synthetic fixture copies.
+    /// The control: such props are drawn, and some has played a clock.
+    /// </summary>
+    [Test]
+    public void PropsAt_AColdSeekIntoARealMatch_PlaysEachCreatedClientSidePropOverTheGrid()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(Corpus.Demo("z1800")));
+        double interval = timeline.IntervalPerTick;
+        int target = timeline.FirstTick + Window;
+        List<int> frames = [];
+
+        for (int read = 0; timeline.LocalVision.LoopEndAfter(read) is { } through && through < target; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            frames.Add(through);
+        }
+
+        frames.Add(target);
+
+        List<SceneProp> props = [];
+        timeline.PropsAt(target, props);
+        int compared = 0;
+        int played = 0;
+
+        foreach (SceneProp prop in props.Where(prop => prop.Pose is { PlayedSeconds: not null, ClockStart: ClientClockStart.Creation }))
+        {
+            ScenePropTrack track = timeline.Props
+                .Where(candidate => candidate.EntityIndex == prop.EntityIndex && candidate.FirstTick <= target)
+                .MaxBy(candidate => candidate.FirstTick)!;
+            double? stamp = null;
+            double walked = 0d;
+
+            foreach (int frame in frames.Where(frame => frame >= track.FirstTick))
+            {
+                if (track.StatedAt(frame) is not { } stated)
+                {
+                    continue;
+                }
+
+                if (stamp is not { } animationTime)
+                {
+                    stamp = frame * interval;
+                    continue;
+                }
+
+                if ((frame * interval) - animationTime > 0.001d)
+                {
+                    walked += ((frame * interval) - animationTime) * stated.PlaybackRate;
+                    stamp = frame * interval;
+                }
+            }
+
+            ScenePose pose = prop.Pose;
+            double cold = pose.PlayedSeconds!.Value + (System.Math.Max(0d, (target * interval) - pose.PlayedAtSeconds) * pose.PlaybackRate);
+            cold.ShouldBe(walked, 1e-6, $"entity {prop.EntityIndex}, created at {track.FirstTick}");
+
+            compared++;
+            played += walked > 0d ? 1 : 0;
+        }
+
+        TestContext.Out.WriteLine($"B876 z1800 grid: {frames.Count} frames to {target}, {compared} created client-side props compared, {played} played");
+
+        compared.ShouldBeGreaterThan(0, "the control: the seek draws client-side props its creation clocked");
         played.ShouldBeGreaterThan(0, "the control: some has played its clock");
     }
 }

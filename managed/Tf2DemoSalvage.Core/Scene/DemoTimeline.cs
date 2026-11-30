@@ -8013,6 +8013,9 @@ public sealed class DemoTimeline
 
         bool frameReset = false;
 
+        // The recording's skip grid, which the cold clock runs on (B876, the grid step): read as noted through this update.
+        track.Grid ??= weaponModels.Vision;
+
         if (state.ClientSideFrameReset() is { } reset)
         {
             frameReset = track.LastFrameReset is not null
@@ -8038,6 +8041,15 @@ public sealed class DemoTimeline
         if (track.ClientSideAnimated ? frameReset : restarted)
         {
             track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * (double)interval;
+
+            // **A cold seek's frame reading the reset integrates from the grid frame before it** (B876, the grid step):
+            // `SetCycle( 0 )` alone (`c_baseanimating.h:348`), and that frame's `m_flAnimTime` is the frame before's stamp.
+            if (frameReset)
+            {
+                int before = Math.Max(track.AnimationJoinTick, (int)track.FrameBefore(tick));
+                track.NoteFrameReset(
+                    track.AnimationStartSeconds, entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, before) * (double)interval);
+            }
         }
 
         // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
@@ -8049,7 +8061,9 @@ public sealed class DemoTimeline
         }
 
         // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`).
-        track.NoteRate(tick, interval, state.PlaybackRate() ?? 1f);
+        // ponytail: the wire's sequence, not a TF weapon's client-chosen one (`ClientSequence`); a weapon's cold segments
+        // before its current sequence take the wire's number until that matters.
+        track.NoteRate(tick, interval, state.PlaybackRate() ?? 1f, state.AnimationSequence() ?? 0, state.PoseParameters());
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
         // `restarted`** (B346). They gate different things: a restart says the animation began

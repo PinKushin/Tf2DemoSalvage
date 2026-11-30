@@ -129,7 +129,7 @@ public sealed class ModelResetConformanceTests
         [OneParameter] = new([false], StaticProp: false, SequenceLoops: null),
     });
 
-    private sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
+    internal sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
     {
         public ModelFacts? FactsOf(string modelPath) => facts.GetValueOrDefault(modelPath);
 

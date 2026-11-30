@@ -49778,8 +49778,9 @@ Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage
   `animationLag`: flip at 120 with `AnimatedAtTick` 117 → engine 8 ticks at 125, ours 5; rate 2 at 110, lag 3, read at
   115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**. Item 5(a)'s
   `ClockFrom` and 5(b)'s rewind both move onto it then.
-- **Items 4, 5(d), 5(f)** — the frame-model question is now settled by the engine (session 5c, Part A, below); the
-  build itself is open.
+- **Items 4, 5(d), 5(f)** — the frame-model question is now settled by the engine (session 5c, Part A, below). *Built
+  on B873's grid in session 5m's grid step (below): 5(d) and 5(f) in the cold clock; item 4 holds by the scene's seek
+  rule, with one reasoned divergence recorded there.*
 
 **Session 5c (2026-11-27, `fix/b876-r5c` from `a6a65359a`; `fix/b876-r5b` was checked out in another worktree) — Part
 A, what TF2 does on a demo seek.** The demo player is closed engine code, so this is a *disassembly/decompile read* of
@@ -50079,7 +50080,8 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   0 to 0.01, the wire's sequence 1 at 0.02 gives 0.11, then 0.12 (without the reset 0.21; control, sequence 0: 0.02,
   0.03); a prop created on a missing sequence advances at sequence 0's rate from its first frame (the 5f test's 0.1 there
   was the divergence). Sabotaged (no reset recorded): those three cases redden.
-- **The seek grid is B873's, not built here.** B873 (merging before B876) builds the engine's skip grid
+- **The seek grid is B873's, not built here** — *done in session 5m's grid step (below): the cold path, its conformance
+  test, the z1800 assertion; B860's batch was already on it.* B873 (merging before B876) builds the engine's skip grid
   (`LocalVisionHistory`, keyed by packet ordinal; `DemoSkip` reads it; B873 fix-11 item 5). After merging main with B873,
   this branch: uses that grid for the client-side cold path, adds the conformance test (a cold seek to T equals a stepped
   walk on the grid), the z1800 `PropsAt` output-level assertion, and folds B860's `SkipBatchPackets = 100` onto it.
@@ -50364,11 +50366,70 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
 - **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
+**Session 5m, the grid step (2026-11-29, `fix/b876-r5m-grid` from `2c64938de`) — the client-side cold path on B873's
+grid; items 5(d), 5(f) built, item 4 holds by the seek rule.** No engine read this session: the rules are session 5c Part
+A and 5d's design, all *read* there (engine.dll PE `0x6ac41507`).
+- **The cold clock is the per-frame rule over the skip grid** (`ScenePropTrack.WithClientClock`; the track holds
+  `LocalVision` as `Grid`, set in `RecordProp`). Not a second walk: the closed form with every event placed where the
+  grid's frames see it, which is exact because between two updates nothing the rule reads changes, so the frames inside
+  an interval add up linearly. Creation: the clock runs from `FrameAtOrAfter(creation)`, the end of the read loop that
+  read it (that frame stamps only), or positive infinity when the file ends first — the pose then says `PlayedAtSeconds
+  = ∞` and the scene clamps `seconds − PlayedAtSeconds` at 0 (`EntityModels.Simulation`), so a seek landing in the
+  creating loop has played nothing. Rate and sequence changes (5(f), 5(d)): `NoteRate` places each at `FrameBefore(u)`
+  (`SkipReadBefore`, the grid as noted through the update's own command), so the frame reading it applies it to its
+  whole interval; lookups take only changes whose update tick is at or before `now`, since a later update in the same
+  loop is placed before moments an earlier frame draws. Frame reset: `NoteFrameReset` keeps the client clock at the grid
+  frame before the reset (`HighestCurTickBetween(join, FrameBefore(r))`), and `WithClientClock` integrates from it (or
+  from the creating loop's end, if later); `AnimationStartSeconds` stays the reset's own stamp, which the scene's stepped
+  rule (`AdvanceProp`) keys on. 5(d): an interval played on a sequence other than the one now stated moves off the
+  clock into the seed at `ModelFacts.SequenceCycleRate` with the pose parameters then stated (the track keeps it from
+  `OnNewModel`); with no facts it stays on the clock, as before. No grid (`ForTracks`, no commands): every placement is
+  the update's own moment, the old closed form.
+- **Tested** (*tested*, synthetic first, D38): `ClientClockGridConformanceTests` — the reference is `FrameAdvance` run in
+  the test over the grid's frames (`LoopEndAfter` every 99 commands, then the target), at each frame's stated rate and
+  sequence: rates 1/2/0.5 at 100/220/320, frames 196, 295, 394 (asserted: two counted commands precede the first
+  packet) — 208, 225.5 and 250.5 ticks at 300, 350, 400, closed form 335 at 350; a frame reset at 250 — 154 (closed
+  form 100); sequences 0/1/2 at 1/2/4 cycles a second — 418 cycle-ticks (closed form 1000); a seek landing in the
+  creating loop — 0; a flip, then a later rate change in the same loop — 11, not 31. Scene: a pose measured past its
+  frame plays nothing (`Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(0, 0.6)`). **Sabotaged, each
+  restored by inverse edit**: creation off the grid reddens the three rate cases, the sequence case and the
+  creating-loop case; rate changes unplaced reddens those four and `PropsAt_ARateChangeMidSequence…(2, 30)`; no
+  read-by-`now` filter reddens only the flip case `(3)` (it was a survivor until that case was written); reset from its
+  stamp reddens the reset case; no sequence split reddens the sequence case; no clamp in the scene reddens its new case.
+- **Existing tests moved onto the grid, and why.** Four review-3/4 fixtures had one packet per update, so the whole demo
+  is one read loop and every cold seek lands in the creating loop: 0 played, where they asserted the closed form. Each now
+  pads 96 empty packets before the creation (`SyntheticAnimatingProp.PaddedDemo`) so the first loop ends AT the creation
+  (`LoopEndAfter(0) == 100`, asserted) and their numbers stand — except `PropsAt_ARateChangeMidSequence_IntegratesTheRateThatWasInForce`,
+  whose rate 2 at 110 is read by the frame drawing 115 with the whole interval from 100: 30, not 20 (20 is what a viewer
+  stepping a frame a tick draws, the scene's `AdvanceProp`).
+- **The output-level assertion, z1800** (*measured*, gcor): `PropsAt_AColdSeekIntoARealMatch_PlaysEachCreatedClientSidePropOverTheGrid`
+  — a cold `PropsAt` at tick 3000 against the same walk over z1800's own grid: 8 frames to 3000 (z1800 averages about
+  four ticks a packet), 116 creation-clocked client-side props compared, 19 with a nonzero clock. Sabotage (creation off
+  the grid) reddens it at entity 168, created at 0; restored. The existing stepped-vs-cold z1800 test still holds (1,414 compared); its control
+  counted `PlayedSeconds > 0`, which on the grid is 0 until a later change, so it now counts the clock the frame plays
+  (216 nonzero).
+- **Item 4 under the grid, read against the scene and not built**: `LatchAnimationVariables` treats a step over
+  `LongestCycleStep` (1 s) as a seek and starts from the wire's value; a skip frame is 99 commands — 1.485 s at one packet
+  a tick, about 5.6 s on z1800 — so every skip frame draws the latest network value, the design's reasoned answer.
+  *Reasoned divergence, not tested*: the engine runs the real latch on each skip frame, and a variable still armed from
+  the frame before (it changed in the previous loop) is overwritten by its interpolation, whose target lies past the
+  newest entry, before the latch reads it — so a second change in the very next loop is not drawn until a later one.
+  The seek rule draws it at once.
+- **B860's `SkipBatchPackets`**: already on the grid (B873 review 11, `FrameStart` reads `LocalVision.SkipReadBefore`);
+  nothing to fold.
+- **Open from this step**: a flip's seed — the cold seek's frame before a flip is the grid frame `FrameBefore(f)`, but
+  `FlipSeed` samples the moment before the flip, which is the stepped viewer's; making it the grid's needs the scene's
+  stepped flip to seed from its own previous frame (`_cycles`) first. A TF weapon's cold sequence segments take the
+  wire's sequence, not `ClientSequence` (`ponytail:` in `RecordProp`). A non-looping sequence that clamps at 1 before a
+  sequence change is summed unclamped across it (the engine clamps each frame). The clock axes still mix (the creation
+  and grid on demo ticks, a reset on `HighestCurTickBetween`'s curtime): 5(e).
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
 `SkipBatchPackets` (100 frames back, B860) was a third count of the same loop; B873 review 11 moved it onto the grid
-(`LocalVision.SkipReadBefore`), so B876 has no grid of its own left to delete beyond the one it records here.
+(`LocalVision.SkipReadBefore`), so B876 has no grid of its own left to delete beyond the one it records here. **The
+client-side cold clock reads it too** (session 5m, the grid step, above): `ScenePropTrack.Grid`.
 
 **Overlap with B880 review 9, recorded there**: a client-side-animated entity's animation clock is the client's —
 `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame at `GetAnimTime()` and `FrameAdvance` then sets

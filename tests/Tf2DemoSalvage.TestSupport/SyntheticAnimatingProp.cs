@@ -189,6 +189,66 @@ internal static class SyntheticAnimatingProp
         Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets);
 
     /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, IReadOnlyList{bool?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each update also stating `m_nSequence` (B876, the skip grid's item 5(d)).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="sequences">One per frame: the sequence stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        IReadOnlyList<int?> sequences,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences);
+
+    /// <summary>
+    /// The prop as <see cref="Demo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// writes it, preceded by <paramref name="emptyPacketsBefore"/> empty packets, one a tick up to the first frame's: they
+    /// count toward the skip grid's read loops (B876, the grid step), so a fixture can end the first loop at its creating
+    /// update and a cold seek past it runs the client's clock from there.
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame.</param>
+    /// <param name="animationLag">How far `m_flAnimTime` trails the packet tick; null for none.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none; null for a demo that never states it.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedDemo(
+        int emptyPacketsBefore,
+        int? animationLag,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?>? clientSide,
+        IReadOnlyList<float?>? rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag, kinds: null, fullPackets: null, clientSide, rates, frames, emptyPacketsBefore: emptyPacketsBefore);
+
+    /// <summary>
+    /// <see cref="PaddedDemo"/> as <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// writes it: an update stating the entity client-side animated carries no `m_flAnimTime`.
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedServerFaithfulDemo(
+        int emptyPacketsBefore,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, emptyPacketsBefore: emptyPacketsBefore);
+
+    /// <summary>
     /// The same server-animated prop, each update stating `m_fEffects` as given (B876 item 3): an update stating
     /// `EF_NODRAW` latches without listing the entity (<c>c_baseentity.cpp:2832-2835</c>).
     /// </summary>
@@ -244,7 +304,9 @@ internal static class SyntheticAnimatingProp
         TfWeaponSpec? weapon = null,
         IReadOnlyList<int?>? effects = null,
         IReadOnlyList<int?>? animationTicks = null,
-        IReadOnlyList<float?>? overlayWeights = null)
+        IReadOnlyList<float?>? overlayWeights = null,
+        IReadOnlyList<int?>? sequences = null,
+        int emptyPacketsBefore = 0)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -303,6 +365,13 @@ internal static class SyntheticAnimatingProp
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [.. signon]),
             SyntheticDemo.DataTables(schema),
         ];
+
+        for (int empty = frames[0].Tick - emptyPacketsBefore; empty < frames[0].Tick; empty++)
+        {
+            commands.Add(serverInfo is not null
+                ? SyntheticDemo.PacketAfter(serverInfo, empty)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, empty));
+        }
 
         for (int index = 0; index < frames.Length; index++)
         {
@@ -384,6 +453,11 @@ internal static class SyntheticAnimatingProp
             if (rates?[index] is { } rate)
             {
                 properties.Add(Property(flat, "m_flPlaybackRate", PropertyValue.FromFloat(rate)));
+            }
+
+            if (sequences?[index] is { } sequence)
+            {
+                properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(sequence)));
             }
 
             if (weapon is not null && classId != ClassId)

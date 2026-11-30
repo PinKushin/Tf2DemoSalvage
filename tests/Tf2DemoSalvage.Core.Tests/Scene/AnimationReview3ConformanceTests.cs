@@ -380,14 +380,18 @@ public sealed class AnimationReview3ConformanceTests
     /// <summary>
     /// **A playback-rate change mid-sequence bends the cycle where it arrived** (item 8(b)): client-side animated from 100
     /// at rate 1, rate 2 stated at 110. `FrameAdvance` adds `flInterval * cyclerate * m_flPlaybackRate` per frame with the
-    /// rate last received (<c>c_baseanimating.cpp:5492-5493</c>), so by 115 the engine has played 10 ticks at 1 and 5 at 2:
-    /// 20 rate-weighted ticks, computed here by hand. The closed form gave 15 × 2 = 30. The control keeps rate 1: 15.
+    /// rate last received (<c>c_baseanimating.cpp:5492-5493</c>). **This is the cold seek's clock, so its frames are the skip
+    /// grid's** (B876, the grid step): the padding ends the first read loop at 100, where the frame stamps; the frame drawing
+    /// 115 reads the change and applies rate 2 to its whole interval: 30 rate-weighted ticks. A viewer stepping a frame a
+    /// tick plays 10 at 1 and 5 at 2, 20 — the scene's per-frame rule, not this. The control keeps rate 1: 15.
     /// </summary>
-    [TestCase(2f, 20)]
+    [TestCase(2f, 30)]
     [TestCase(1f, 15)]
     public void PropsAt_ARateChangeMidSequence_IntegratesTheRateThatWasInForce(float later, int playedTicks)
     {
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.PaddedDemo(
+            AnimationReview4ConformanceTests.CreationClosesTheFirstLoop,
+            0,
             ["", "models/props_gameplay/resupply_locker.mdl"],
             [true, true],
             [1f, later],
