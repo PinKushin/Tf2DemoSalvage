@@ -9177,9 +9177,12 @@ public sealed class DemoTimeline
     {
         bool newSetups = !ReferenceEquals(setups, _sampledSetups);
 
-        // **A new clock needs no rebuild of its own** (B876 session 5m): as with a clock step, a track whose answer the clock
-        // can move is re-sampled every frame by `Motion` (below), so a seek's clock reaches it on the frame it is passed —
-        // `PropsAt_SteppedOntoASeeksClock_MatchesAFreshSampleOnIt`. A guard rebuilding on it reddened nothing when removed.
+        // **A new clock rebuilds** (B876 review 5, A1, reversing session 5m's `f4c6913af`): `Motion` re-samples a track whose
+        // INTERPOLATION the clock moves, but a client-side prop's flip seed is drawn on the clock too and its kept prop names no
+        // wake for it — `PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn`. A seek makes the new clock,
+        // so this costs one rebuild per seek; a played frame keeps the instance.
+        bool newClock = !ReferenceEquals(clock, _sampledClock);
+
         _sampledSetups = setups;
         _sampledClock = clock;
 
@@ -9238,7 +9241,7 @@ public sealed class DemoTimeline
         _sampledResumed = resumed;
 
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume || newClock)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }

@@ -1299,8 +1299,12 @@ public sealed class ScenePropTrack
     /// <summary>`m_iv_flCycle`'s `m_bNeedsToInterpolate` and live writes (B876 review 2).</summary>
     private readonly LiveValue _cycleWrites = new();
 
-    /// <summary>The last two updates' arrivals and the `m_flCycle` each left (restored, then unpacked), for a flip's seed.</summary>
-    private ((int Tick, float Cycle)? Before, (int Tick, float Cycle)? Last) _cycleUpdates;
+    /// <summary>
+    /// The last update's arrival and the `m_flCycle` it left (restored, then unpacked), for a flip's seed: the timeline notes
+    /// a flip before adding its own update, so this is always the update read before it — one at the flip's own tick
+    /// included (B876 review 5, A6).
+    /// </summary>
+    private (int Tick, float Cycle)? _lastCycleUpdate;
 
     /// <summary>How many controllers the model declares, or null before the install has said (B876 review 1).</summary>
     /// <remarks>Zero skips the history: nothing reads `m_flEncodedController` on a model with no controller.</remarks>
@@ -2247,19 +2251,27 @@ public sealed class ScenePropTrack
     /// <param name="Prior">The entity's update before the flip and the `m_flCycle` it left (<see cref="ScenePose.FlipPrior"/>).</param>
     private sealed record ClientSideFlip(int Tick, double Seconds, double ClockFrom, (int Tick, float Cycle)? Prior)
     {
-        /// <summary>The cycle drawn the frame before the flip, once sampled.</summary>
+        /// <summary>The cycle drawn the frame before the flip, once sampled, and the client clock it was sampled on.</summary>
         /// <remarks>
         /// **Published through one reference, never a <c>float?</c> field** (B876 review 4, item 9): two readers on two
         /// threads may sample it at once, and an eight-byte nullable can be read torn. A boxed value is written whole by
         /// <see cref="Volatile.Write{T}(ref T, T)"/>; two racing samplers compute the same value, so either write stands.
+        /// **Per clock** (B876 review 5, A1): the sample's target lags by the frame's clock, so a seek's clock samples its own.
         /// </remarks>
-        private StrongBox<float>? _seed;
+        private StrongBox<(ClientClock Clock, float Seed)>? _seed;
 
-        /// <summary>The seed once sampled, or null.</summary>
-        public StrongBox<float>? Seed => Volatile.Read(ref _seed);
+        /// <summary>The seed sampled on <paramref name="clock"/>, or null.</summary>
+        public float? SeedOn(ClientClock clock) =>
+            Volatile.Read(ref _seed) is { } box && ReferenceEquals(box.Value.Clock, clock) ? box.Value.Seed : null;
 
-        /// <summary>Publishes the sampled seed.</summary>
-        public void Publish(float seed) => Volatile.Write(ref _seed, new StrongBox<float>(seed));
+        /// <summary>Publishes a seed sampled on <paramref name="clock"/>.</summary>
+        public void Publish(ClientClock clock, float seed) => Volatile.Write(ref _seed, new StrongBox<(ClientClock, float)>((clock, seed)));
+
+        /// <summary>
+        /// The seed a trim read from the untrimmed track because the frame it samples is gone (A3), on the build's clock —
+        /// every clock takes it, the entries its own sample would read having been dropped (*ceiling*, as the settle carry).
+        /// </summary>
+        public float? Primed { get; set; }
     }
 
     /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
@@ -2603,7 +2615,7 @@ public sealed class ScenePropTrack
             tick,
             StampAt(tick, AnimationJoinTick, interval),
             AnimationStartSeconds,
-            _cycleUpdates.Last is { } last && last.Tick < tick ? last : _cycleUpdates.Before));
+            _lastCycleUpdate));
 
     /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
     private ClientSideFlip? FlipAtOrBefore(int now)
@@ -2636,32 +2648,45 @@ public sealed class ScenePropTrack
     /// </remarks>
     private float FlipSeed(ClientSideFlip flip, BoneSetup? setup = null)
     {
-        double before = Math.BitDecrement((double)flip.Tick);
+        double before = FlipSampleAt(flip.Tick);
 
-        if (Grid is { Reads: > 0 } grid)
+        if (Grid is { Reads: > 0 } && flip.Prior is { } prior && prior.Tick > before)
         {
-            before = grid.SkipReadBefore(flip.Tick);
-
-            if (flip.Prior is { } prior && prior.Tick > before)
-            {
-                return prior.Cycle;
-            }
+            return prior.Cycle;
         }
 
         if (setup is { } seen && UnseenResetAt((int)Math.Floor(before), seen) is not null)
         {
-            return At(before, Interpolation.AsOf(UnannouncedRead(before)), setup)?.Cycle ?? 0f;
+            return CycleDrawnAt(before, setup);
         }
 
-        if (flip.Seed is { } seed)
+        if ((flip.SeedOn(Clock) ?? flip.Primed ?? KeptSampleAt(before)) is { } seed)
         {
-            return seed.Value;
+            return seed;
         }
 
-        float sampled = At(before, Interpolation.AsOf(UnannouncedRead(before)), null)?.Cycle ?? 0f;
-        flip.Publish(sampled);
+        float sampled = CycleDrawnAt(before, null);
+        flip.Publish(Clock, sampled);
         return sampled;
     }
+
+    /// <summary>The moment a flip at <paramref name="tick"/> seeds from: the grid frame before it, or the moment before.</summary>
+    private double FlipSampleAt(int tick) =>
+        Grid is { Reads: > 0 } grid ? grid.SkipReadBefore(tick) : Math.BitDecrement((double)tick);
+
+    /// <summary>The cycle drawn at a moment, under the schedule a frame there ran (null when nothing is drawn: 0).</summary>
+    private float CycleDrawnAt(double moment, BoneSetup? setup) =>
+        At(moment, Interpolation.AsOf(UnannouncedRead(moment)), setup)?.Cycle ?? 0f;
+
+    /// <summary>
+    /// The cycle a trim read at the one grid frame before its cut that a flip noted after it can seed from (A3): every
+    /// later flip's frame before is that one or not before the cut. Null when none was kept.
+    /// </summary>
+    private (double At, float Cycle)? _keptFlipSample;
+
+    /// <summary>The kept sample, when <paramref name="moment"/> is its frame.</summary>
+    private float? KeptSampleAt(double moment) =>
+        _keptFlipSample is { } kept && BitConverter.DoubleToInt64Bits(kept.At) == BitConverter.DoubleToInt64Bits(moment) ? kept.Cycle : null;
 
     /// <summary>The demo tick the entity joined the client-side animation list (<see cref="ScenePose.AnimationJoinTick"/>).</summary>
     internal int AnimationJoinTick { get; set; } = int.MinValue;
@@ -3497,7 +3522,7 @@ public sealed class ScenePropTrack
         ReceiveControllers(pose.BoneControllers, created, sent);
         ReceiveLayers(pose.LayerElements, arrived, created, sent);
         ReceiveAnimation(pose, created, sent);
-        _cycleUpdates = (_cycleUpdates.Last, (arrived, _cycleLive[0]));
+        _lastCycleUpdate = (arrived, _cycleLive[0]);
 
         // **`AddVar` at construction arms every variable** (`c_baseentity.cpp:6404`), and `Reset` never does.
         if (created)
@@ -3818,13 +3843,21 @@ public sealed class ScenePropTrack
         // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
         List<SettleCarry> carries = CarriesAt(cut);
 
-        // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)).
+        // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) — for
+        // every flip whose frame before is behind the cut, one after it included (B876 review 5, A3), and for the one grid
+        // frame before the cut a flip the build has not reached yet can seed from: the last read loop's end so far, since
+        // every later loop ends at or after the newest command.
         foreach (ClientSideFlip flip in _flips)
         {
-            if (flip.Tick <= cut)
+            if (FlipSampleAt(flip.Tick) < cut)
             {
-                _ = FlipSeed(flip);
+                flip.Primed = FlipSeed(flip);
             }
+        }
+
+        if (Grid is { Reads: > 0 } grid && grid.TickOfRead(LocalVisionHistory.LoopStart(grid.Reads + 1, 0)) is var next && next < cut)
+        {
+            _keptFlipSample = (next, CycleDrawnAt(next, null));
         }
 
         int keep = Math.Max(_keyframes.Dropped, KeyframeAtOrBefore(cut) - 1);
@@ -4190,6 +4223,7 @@ public sealed class ScenePropTrack
         // every call (B860 merge review).
         => history.SettleFrame(
             schedule,
+            Clock,
             variable.First,
             variable.Count,
             changed,
@@ -7333,6 +7367,7 @@ public sealed class ScenePropTrack
         // Each frame at its own frame start, with no view: every frame sets the bones up (B887).
         return history.SettleFrame(
             schedule,
+            Clock,
             LayerVariable.First,
             LayerVariable.Count,
             changed,

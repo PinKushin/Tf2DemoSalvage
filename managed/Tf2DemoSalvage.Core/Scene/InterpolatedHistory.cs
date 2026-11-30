@@ -1275,19 +1275,36 @@ public sealed class InterpolatedHistory
         /// <summary>For each variable, the stretches of entries examined, ascending and disjoint.</summary>
         public Dictionary<(int First, int Count), List<Stretch>> ChangeOf { get; } = [];
 
-        /// <summary>Scan cursors, keyed by what the scan depends on.</summary>
+        /// <summary>Scan cursors, keyed by what the scan depends on: first the client clock the frames' targets lag by.</summary>
         /// <remarks>
         /// One per schedule, variable and re-arming tick, freed only by a trim: for a variable that changes every tick, one
         /// per frame a rise window examined — bounded by the windows' frames (*reasoned*, review 27, Fable).
+        /// **Per clock, weakly** (B876 review 5, A1): a frame's target is `f − delay − lag(f)`, so the frame that settles moves
+        /// with the clock, and a seek makes a clock of its own; a cursor kept for a clock nobody holds any more is freed with it.
+        /// Made by the first scan, so the memos a trim leaves — only <see cref="Primed"/> — copy into a checkpoint as plain data.
         /// </remarks>
-        public Dictionary<(object Schedule, int First, int Count, int Changed), (int Through, int? Settled)> Settles { get; } = [];
+        public System.Runtime.CompilerServices.ConditionalWeakTable<object, Dictionary<SettleKey, (int Through, int? Settled)>>? Settles { get; set; }
+
+        /// <summary>
+        /// The cursors a trim carried from the untrimmed history (<see cref="PrimeSettle"/>), which a clock with none of its
+        /// own starts from: computed on the clock the build ran, the playthrough's.
+        /// </summary>
+        /// <remarks>
+        /// *Ceiling, not the engine*: a seek's clock in a trimmed window takes the playthrough's answer for an arm older than
+        /// the cut, since the entries its own scan would read are gone. Its lag differs by at most the drift limit.
+        /// </remarks>
+        public Dictionary<SettleKey, (int Through, int? Settled)> Primed { get; } = [];
     }
+
+    /// <summary>A settle cursor's key apart from the clock.</summary>
+    private readonly record struct SettleKey(object Schedule, int First, int Count, int Changed);
 
     /// <summary>
     /// The first frame from <paramref name="changed"/> through <paramref name="last"/> at which
     /// <paramref name="settles"/> holds, memoized (B860 merge review).
     /// </summary>
     /// <param name="schedule">The schedule the frames' targets come from: part of the key, since another gives other frames.</param>
+    /// <param name="clock">The client clock the frames' targets lag by: part of the key, by identity (B876 review 5, A1).</param>
     /// <param name="first">The variable's first component.</param>
     /// <param name="count">Its component count.</param>
     /// <param name="changed">The re-arming latch's tick, where the scan starts.</param>
@@ -1306,15 +1323,17 @@ public sealed class InterpolatedHistory
     /// an incremental build would have to clear the memos on such an append.
     /// </remarks>
     internal int? SettleFrame<TState>(
-        object schedule, int first, int count, int changed, int last, TState state, Func<int, TState, bool> settles)
+        object schedule, object clock, int first, int count, int changed, int last, TState state, Func<int, TState, bool> settles)
     {
         ArgumentNullException.ThrowIfNull(settles);
 
         lock (_memoLock)
         {
             Memos memos = _memos ??= new Memos();
-            (object, int, int, int) key = (KeyOf(schedule), first, count, changed);
-            (int through, int? settled) = memos.Settles.TryGetValue(key, out (int Through, int? Settled) known)
+            SettleKey key = new(KeyOf(schedule), first, count, changed);
+            Dictionary<SettleKey, (int Through, int? Settled)> cursors = (memos.Settles ??= new()).GetValue(clock, static _ => []);
+            (int through, int? settled) = cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
+                memos.Primed.TryGetValue(key, out known)
                 ? known
                 : (changed - 1, null);
 
@@ -1327,14 +1346,14 @@ public sealed class InterpolatedHistory
             {
                 if (settles(frame, state))
                 {
-                    memos.Settles[key] = (frame, frame);
+                    cursors[key] = (frame, frame);
                     return frame;
                 }
             }
 
             if (last > through)
             {
-                memos.Settles[key] = (last, null);
+                cursors[key] = (last, null);
             }
 
             return null;
@@ -1351,11 +1370,12 @@ public sealed class InterpolatedHistory
     /// <param name="changed">The arming tick the scan starts at.</param>
     /// <param name="through">The last frame the scan asked.</param>
     /// <param name="settled">The settle frame it found, or null.</param>
+    /// <remarks>Every clock starts from it (<see cref="Memos.Primed"/>): the trim ran on the playthrough's.</remarks>
     internal void PrimeSettle(InterpolationSchedule schedule, int first, int count, int changed, int through, int? settled)
     {
         lock (_memoLock)
         {
-            (_memos ??= new Memos()).Settles[(KeyOf(schedule), first, count, changed)] = (through, settled);
+            (_memos ??= new Memos()).Primed[new SettleKey(KeyOf(schedule), first, count, changed)] = (through, settled);
         }
     }
 
