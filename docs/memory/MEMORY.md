@@ -9,13 +9,13 @@
 - [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — no merge with same-bug parts open; hook `tf2-merge-closes-its-bug` refuses.
 - [[index-notes]] — D numbers formerly beside links.
 - [[split-a-composite-by-fitting-its-alpha]] (B688) — a red golden over a translucent panel: HUD on and off at both builds, one `1-a` per pixel; [[predict-a-translucent-pixel-before-calling-it-wrong]] (B709).
-- [[implement-inline-on-opus-or-fable]] (D245) — no implementer agents while lead is Opus or Fable; reviews stay.
+- [[implement-inline-on-opus-or-fable]] (D245) — lead implements inline; owner 2026-11-29: plus ONE implementer sub in parallel, two parts at a time (see [[handoff-2026-11-29]]); reviews stay.
 - [[mcp-tools-first]] — an installed MCP tool before any hand script.
 - [[cheat-engine-is-for-live-tf2]] — attack live TF2 with it when disassembly stops answering; no ask.
 - [[credits-queue]] — API-credit jobs: JSON in `F:\credits-queue\pending`, owner runs the runner; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
 - [[never-cancel-a-running-review]] — never cancel a running review/trial model; the free account's limits end runs.
 - [[three-reviews-every-merge]] (D263) — three models not the lead's, same brief, no shared findings, parallel; then the lead's integration pass; all four again on every fix.
-- [[review-before-gate]] — review, fix, THEN one gate; never beside the review; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] — `git branch -d`, never `-D`; [[a-gate-that-waits-says-what-it-waits-on]] (B520) — one implementer until UI runs beside phase 1.
+- [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
 - [[the-lead-publishes-releases]] (D227); [[the-lead-does-not-decide-to-drop-an-item]]; [[when-to-call-the-advisor]] — after the first plan and on the changes.
 - [[how-to-prioritize-the-work]] — bugs, then measured fps/memory wins, then parity, housekeeping in the gaps.
 - [[parity-and-fps-gains-need-no-ask]]; [[parity-includes-how-the-engine-schedules-work]] — audits cover threads/queues/pools, not only what is drawn.
