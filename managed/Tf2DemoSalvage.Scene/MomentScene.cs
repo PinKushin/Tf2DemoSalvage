@@ -1381,6 +1381,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
+    /// <summary>A players-only build — the seek's decal replay — held on the models, where it guards the main-sequence cache (B876).</summary>
+    public bool PlayersOnly
+    {
+        get => _models.PlayersOnly;
+        set => _models.PlayersOnly = value;
+    }
+
     /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
     public ClientClock? FrameClock { get; private set; }
 

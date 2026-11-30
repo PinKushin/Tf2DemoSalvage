@@ -269,9 +269,15 @@ public sealed class MomentPresenter
     /// <summary>
     /// While true, a moment is built from the players alone — no world prop, projectile, building or worn item. For a
     /// seek's model-decal replay, which needs only the struck player's bones: his body comes from the player, and his
-    /// sequence from the timeline, so nothing it poses depends on a prop.
+    /// sequence from the timeline, so nothing it poses depends on a prop. **The models hear it too** (B876 review 6): the
+    /// one flag reaches <c>EntityModelSet.PlayersOnly</c> through <see cref="MomentScene.PlayersOnly"/>, so a replay that
+    /// sets it cannot leave the main-sequence cache writable.
     /// </summary>
-    public bool PlayersOnly { get; set; }
+    public bool PlayersOnly
+    {
+        get => _moment.PlayersOnly;
+        set => _moment.PlayersOnly = value;
+    }
 
     /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
     /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>

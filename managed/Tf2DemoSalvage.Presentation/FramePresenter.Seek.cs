@@ -944,7 +944,6 @@ public sealed partial class FramePresenter
         Replaying = true;
         _models.HoldsCorpses = true;
         _moments.PlayersOnly = true;
-        _models.PlayersOnly = true;
 
         // Ours, not the engine's: its poses must not move the animation-event walk (B504).
         _models.WalksEvents = false;
@@ -976,7 +975,6 @@ public sealed partial class FramePresenter
             Replaying = false;
             _models.HoldsCorpses = holds;
             _moments.PlayersOnly = false;
-            _models.PlayersOnly = false;
             _models.WalksEvents = walks;
         }
 

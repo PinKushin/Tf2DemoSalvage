@@ -1288,6 +1288,23 @@ public sealed class MomentPresenterTests
         (since(40), since(41)).ShouldBe((5, null));
     }
 
+    /// <remarks>
+    /// **One players-only flag** (B876 review 6): the seek's decal replay sets the presenter's, and the models' — which keeps
+    /// the replay from writing the main-sequence cache — follows it both ways, so no path can set one and leave the other.
+    /// </remarks>
+    [Test]
+    public void PlayersOnly_SetOnThePresenter_ReachesTheModels()
+    {
+        EntityModelSet models = new();
+        MomentPresenter moments = new(new MomentScene(models, new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance);
+
+        moments.PlayersOnly = true;
+        models.PlayersOnly.ShouldBeTrue();
+
+        moments.PlayersOnly = false;
+        models.PlayersOnly.ShouldBeFalse();
+    }
+
     private static MomentPresenter Presenter(out FrameLedger ledger) =>
         Presenter(out ledger, out MomentScene _);
 
