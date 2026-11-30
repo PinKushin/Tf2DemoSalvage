@@ -51284,6 +51284,72 @@ which change no other test): Core 4093 passed of 4133, Scene 5648, Animation 545
   window tests 3 of 3; solution build 0 warnings, 0 errors. *Not verified by looking.*
 - **Open**: B3's flag set by the replay is untested (above); the gate (two phases) is the lead's.
 
+**Review 6 fixes** (2026-11-30, `fix/b876-fix6` from `0291f6108`; the lead's accepted list from the four seats, R1-R10;
+the LEAD items are the lead's, inline). Base counts measured on `0291f6108`: Core 4097/4137, Scene 5651/5651, Animation
+5454/5455, Presentation 2460/2460. Tests in `AnimationReview6ConformanceTests` (Core, new), three appended to
+`AnimationReview5GroupBConformanceTests`; synthetic (D38).
+- **R1, a trim primes only the flips whose seed sample it cuts, done** (*read*: the seed is the cycle drawn at the grid
+  frame before, at `curtime − lerp` on the frame's own clock, `c_baseanimating.cpp:4648`): a flip is primed, and the
+  unread flips' kept sample taken, only when the frame less its interpolation delay is behind the cut — a primed seed
+  is the build's clock's, so a frame the window still answers stays each clock's own sample. The kept sample is taken
+  once, while its history is whole. Tested: `Window_AFlipSeedFrameTheTrimKept_SeedsOnTheSeeksClockAsTheWholeTimeline`
+  (reach 80; 0.44, the playthrough's, for the seek's 0.41 first).
+- **R3, `Builder.HistoryCut` restored — a window test on a seek's clock reddens without it** (standing decision: its cost
+  is accepted). `Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline`: track reach 16, cut
+  236, the flip's grid frame 196 with an update every tick between — the window handed the primed 0.44 for 0.41. **The
+  `4bc6ddab1` shape did not fix it**: with no loop ended before the cut it returned the track cut, so a checkpoint at
+  212 (cut 196) dropped what the flip at 197 — whose grid frame is 196, at the cut — samples, and later cuts never bring
+  it back. It now keeps the reach before the earlier of the cut and the grid frame before it. **The window-vs-whole
+  instruments were blind to it, as the brief said**: `TimelineWindowsProbe` has no `ClockAfter`, and every earlier
+  window test sampled on the playthrough's clock. *Not measured*: the retained-heap cost of this shape on z1800 (the old
+  shape's was +168.5 MB); not written: a seek-clock settle carry on an arm older than the cut.
+- **R2, the negative lead, done** (*read*: `FrameAdvance` returns without advancing or restamping while
+  `curtime − m_flAnimTime <= 0.001`, `c_baseanimating.cpp:5480-5485`): with the networked time ahead of the flip
+  frame's curtime the clock runs from that time, its first advance at the rate then read; the lead is never negative.
+  Tested: `PropsAt_AFlipBehindTheNetworkedAnimTimeOnASeeksClock_HoldsTheSeedUntilThatTime` (integral −0.075 s, five
+  ticks, first). The scene's stepped flip frame already held (`Simulate_AFlipFrameBeforeTheNetworkedAnimTime_…`).
+- **R4, a child leaving in its parent's packet, done** (*disassembly*, `CL_ProcessPacketEntities` `0x180089550`: every
+  `PostDataUpdate` before `NotifyShouldTransmit(END)`; a leave carries no data, so no `PostDataUpdate`): the walk sees the
+  leaving child as the packet before left it. Tested: `OnTheListAt_AChildLeavingInTheParentsPacket_IsWalkedAsItWas`.
+- **R5, an update on a paused frame, done** (*read*: `Interp_RestoreToLastNetworked` then the unpack,
+  `c_baseentity.cpp:2164-2167`): an arrival in [pause start, end) leaves the wire's members — the stated pose, a
+  player's stated eyes. Tested: `PropsAt_AnUpdateOnAPausedFrame_DrawsTheWiresMembers`. **Review 5's eyes test asserted the
+  opposite** — its pause packet carried the player — and now takes the pause in packets without him
+  (`SyntheticPlayer.DemoOfAServerPauseWithEyes`: an X of NaN leaves him out), with him as a second case (the wire's 90).
+- **R10, the frame-reset toggle per frame, done** (*read*: `OnPreDataChanged` saves the toggle at the frame's first
+  update, `c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4756-4761`; `OnDataChanged` deferred to
+  `ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2051-2067`, `:2194`): compared against the value before the frame,
+  under the frame's latest `m_bClientSideAnimation`, noted once a frame. Tested:
+  `PropsAt_AFrameResetToggledWhileServerAnimatedThenFlippedInOneFrame_Resets`. *Ceilings*: a frame is a demo tick (a
+  cold seek's loop-sized frame is not split this way); a later packet of the frame toggling back cannot undo a reset
+  already noted.
+- **R6, a window's grid past its decode end, made total**: a reload landing past the window's last command is the walk's
+  clock's (`ClientClock.AfterReload`, which threw); a vision replay past it reads no inputs (`InputsOf`, which threw).
+  Tested: `ClockAfter_AReloadPastTheWindowsDecodeEnd_IsTheWholeTimelines`. **Not confirmed** whether any production
+  caller asks past `through + 1`; the empty inputs are a wrong answer if one does.
+- **R7, dormancy carried as the PVS bit, done**: `ScenePose.OutOfPvs` (`!IsVisible`), kept by the pose rebuild; B5's
+  `Hidden && !EF_NODRAW` inference is gone, and with it `DemoTimeline`'s private `EF_NODRAW` constant (**overlaps the
+  lead's `NoDrawEffect` item**). Tested: `OnTheListAt_AHolsteredEntityReenteringThePvs_IsAskedWhileDormant`.
+- **R8, a flip's stamp and seed frame by its packet, done**: a flip keeps its packet's read; its seed frame is the end of
+  the loop before that read's (below its tick), its stamp evaluated with every command at the tick on every clock.
+  **Found writing the test**: with a loop ending inside the flip's tick after its packet, the seed frame by tick was the
+  flip's own tick, and the sample met the flip and recursed until the test host's stack overflowed — a crash any
+  recording with such a burst would hit. Tested: `PropsAt_AFlipInABurstALoopEndsInside_StampsTheSameOnEveryClock`.
+  *Ceiling*: a loop ending in the tick before the packet leaves the frame at the tick, sampled a hair below it.
+- **R9, the weapon half done; the child-walk half open.** A TF weapon's pre-latch `OnNewModel` question now asks the
+  state before (`IsVisible()` before `SetModelPointer`'s `UpdateVisibility`, C5); tested:
+  `OnTheListAt_AWeaponsNewModelBeforeItsLatch_IsAskedOfTheStateBefore`. **Open**: the parent's first latch of a two-packet
+  tick still sees a higher-index child after the child's first packet — it needs each update's packet read carried per
+  track (the parent's latch read, the child's updates at the tick by read), not built.
+- **Sabotaged, each restored by inverse edit**: priming every flip reddens R1's test alone; the delay term dropped from
+  the prime test reddens `Window_AFlipAfterACheckpoint_SeedsWhatTheWholeTimelineSeeds(230,1,232)` alone; the history cut
+  at the track cut, and `4bc6ddab1`'s first-loop branch, each redden R3's test alone; the negative lead, the leave
+  branch, the pause arrival check each redden their own test (and R5's the eyes case); the toggle against the last
+  packet's value reddens R10's case alone; the `InputsOf` guard removed throws in R6's test; the old dormancy inference
+  reddens R7's leaving case and the rebuild without the field `EveryFieldOfAPose_SurvivesInterpolation`; the build's own
+  flip stamp reddens R8's test (2.25 for 2.16); the before-latch shortcut for every question reddens R9's listing case.
+- **Observed** (*measured*, gcor, console): Core 4113/4153 (sixteen new cases), Scene 5651/5651, Animation 5454/5455, Presentation 2460/2460; build warnings 0. *Not verified by looking.*
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
