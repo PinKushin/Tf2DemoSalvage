@@ -574,7 +574,8 @@ public sealed class BurstEffects
         SearchTicks += steppingAt - searchingAt;
         Searches++;
 
-        _particles.Clock = timeline.Clock;
+        // The frame's clock, a seek's own after one (B876 session 5m): the moment source's, else the timeline's.
+        _particles.Clock = frame.Source?.Clock ?? timeline.Clock;
         _particles.Bursts(
             _burstsNow,
             timeline.IntervalPerTick,
@@ -977,7 +978,7 @@ public sealed class BurstEffects
                     timeline.ViewmodelAt(tick, owner) is { } held &&
                     string.Equals(held.WeaponClassName, HealBeamFeed.MedigunClassName, StringComparison.Ordinal) &&
                     held.WeaponItem == beam.Item,
-            timeline.Clock);
+            _frame.Source?.Clock ?? timeline.Clock);
     }
 
     /// <summary>The same over the demo's beams as data, which a test can supply (D214).</summary>

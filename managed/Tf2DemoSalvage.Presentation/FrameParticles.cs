@@ -26,6 +26,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision — a transport jump, never a long frame (`FrameSkip`, D221).</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
+/// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the timeline's.</param>
 public readonly record struct ParticleFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -38,7 +39,8 @@ public readonly record struct ParticleFrame(
     double? ShownTick = null,
     bool Seeked = false,
     CollationView? View = null,
-    bool Playing = true);
+    bool Playing = true,
+    ClientClock? Clock = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
@@ -683,7 +685,7 @@ public sealed class FrameParticles
             }
         }
 
-        _particles.Clock = frame.Timeline?.Clock ?? ClientClock.None;
+        _particles.Clock = frame.Clock ?? frame.Timeline?.Clock ?? ClientClock.None;
         _particles.Update(
             _projectilesNow,
             trail,

@@ -1381,6 +1381,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
+    /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
+    public ClientClock? FrameClock { get; private set; }
+
     /// <summary>The models' cycle and gesture clocks for this moment: one cached delegate over the moment's clock and tick.</summary>
     /// <param name="info">The moment.</param>
     /// <remarks>
@@ -1389,7 +1392,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     private void ClockTheCycles(in MomentInfo info)
     {
+        // The frame's clock for the effects drawn after the moment (B876 session 5m): a seek's own after one.
         (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
+        FrameClock = info.SetClock;
         _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
         _models.RunSeconds = info.RunSeconds;
 

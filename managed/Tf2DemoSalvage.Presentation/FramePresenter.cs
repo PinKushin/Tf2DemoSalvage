@@ -634,7 +634,8 @@ public sealed partial class FramePresenter
             _frame.ShownTick,
             seeked,
             _models.WorldView,
-            _frame.Playing);
+            _frame.Playing,
+            _moment.FrameClock);
 
         bool trails = _frameParticles.Trails(particles);
 
