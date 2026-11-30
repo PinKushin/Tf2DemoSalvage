@@ -6406,15 +6406,37 @@ public sealed class ScenePropTrack
     /// </summary>
     internal Func<int, ListingLatch?, bool>? ShouldInterpolateAt
     {
-        get => _shouldInterpolateAt;
-        set
-        {
-            _shouldInterpolateAt = value;
-            ForgetListedAnswers();
-        }
+        get => Volatile.Read(ref _listingAnswers)?.Asked;
+        set => Volatile.Write(ref _listingAnswers, value is null ? null : new ListingAnswers(value));
     }
 
-    private Func<int, ListingLatch?, bool>? _shouldInterpolateAt;
+    /// <summary>
+    /// The predicate and its answers as ONE object (B876 review 5, B7, Sonnet 8): a rebind or a forget replaces both at
+    /// once, so a sampler that read one never pairs it with the other's — an old predicate's answer under a new binding.
+    /// </summary>
+    private ListingAnswers? _listingAnswers;
+
+    /// <summary>`ShouldInterpolate()` and its answers by arrival, made on first use (a track never asked carries none).</summary>
+    private sealed class ListingAnswers(Func<int, ListingLatch?, bool> asked)
+    {
+        private ConcurrentDictionary<int, bool>? _answers;
+
+        public Func<int, ListingLatch?, bool> Asked { get; } = asked;
+
+        public ConcurrentDictionary<int, bool> Answers
+        {
+            get
+            {
+                if (Volatile.Read(ref _answers) is { } answers)
+                {
+                    return answers;
+                }
+
+                ConcurrentDictionary<int, bool> made = new();
+                return Interlocked.CompareExchange(ref _answers, made, null) ?? made;
+            }
+        }
+    }
 
     /// <summary>One latch's states, by absolute keyframe index: the one it asks under, and its own (B876 review 5, A5).</summary>
     /// <param name="Before">The keyframe the update before left, or −1 for none.</param>
@@ -6501,7 +6523,7 @@ public sealed class ScenePropTrack
         int index = _listings.BinarySearch(cut);
         index = index >= 0 ? index : ~index - 1;
 
-        if (index >= 0 && _shouldInterpolateAt is not null && _carriedListings?.ContainsKey(_listings[index]) != true)
+        if (index >= 0 && ShouldInterpolateAt is not null && _carriedListings?.ContainsKey(_listings[index]) != true)
         {
             (_carriedListings ??= [])[_listings[index]] = ListingCounts(_listings[index]);
         }
@@ -6513,9 +6535,13 @@ public sealed class ScenePropTrack
     /// the listings or a trim change. Concurrent because two threads may sample one track; made on first use and dropped
     /// to forget, so a track never asked — and every checkpoint copy taken after a trim — carries none.
     /// </summary>
-    private ConcurrentDictionary<int, bool>? _listedAnswers;
-
-    private void ForgetListedAnswers() => Volatile.Write(ref _listedAnswers, null);
+    private void ForgetListedAnswers()
+    {
+        if (Volatile.Read(ref _listingAnswers) is { } bound)
+        {
+            Volatile.Write(ref _listingAnswers, new ListingAnswers(bound.Asked));
+        }
+    }
 
     /// <summary>
     /// `ShouldInterpolate()` at a listing arrival, memoised; unbound, true. At a tick of several updates, any latch that
@@ -6523,7 +6549,8 @@ public sealed class ScenePropTrack
     /// </summary>
     private bool ListingCounts(int at)
     {
-        if (_shouldInterpolateAt is not { } asked)
+        // One read: the predicate and the answers it made (B7).
+        if (Volatile.Read(ref _listingAnswers) is not { } bound)
         {
             return true;
         }
@@ -6533,15 +6560,7 @@ public sealed class ScenePropTrack
             return kept;
         }
 
-        ConcurrentDictionary<int, bool>? answers = Volatile.Read(ref _listedAnswers);
-
-        if (answers is null)
-        {
-            ConcurrentDictionary<int, bool> made = new();
-            answers = Interlocked.CompareExchange(ref _listedAnswers, made, null) ?? made;
-        }
-
-        return answers.GetOrAdd(at, AskedAt, (asked, _latchesAtOneTick, _newModelListings));
+        return bound.Answers.GetOrAdd(at, AskedAt, (bound.Asked, _latchesAtOneTick, _newModelListings));
 
         static bool AskedAt(
             int tick,
