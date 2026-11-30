@@ -107,7 +107,8 @@ public sealed class AnimationReview5RestConformanceTests
     /// up has every update reset its cycle history (B878), so the seed is sampled under that view's setup, which a trim
     /// cannot answer ahead. The checkpoint at 292 trims to 16 ticks of track reach, 276. The control is the view-less draw.
     /// **An equality, not a proof of the extra history**: the seed under the reset is 196's own update, which a trim's
-    /// eight-entry tail keeps, so this holds with `Builder.HistoryCut` or without it (sabotaged: green).
+    /// eight-entry tail keeps — which is why the extra checkpoint history built for this (+168.5 MB on z1800) was removed by
+    /// the lead: with it or without it this holds (B876 review 5, the rest).
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]

@@ -3575,7 +3575,7 @@ public sealed class DemoTimeline
                     WindowReach reach = reachAt(builder);
                     least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
                     int trackCut = Cut(tick, reach.TrackTicks);
-                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut, builder.HistoryCut(trackCut, reach.TrackTicks));
+                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut);
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
                 }
@@ -6174,34 +6174,6 @@ public sealed class DemoTimeline
         }
 
         /// <summary>
-        /// Where a checkpoint cuts its track histories (B876 review 5, C2, C3): the track cut, moved back to the grid frame
-        /// before it less the track reach — up to one read loop (99 packets) more than the reach.
-        /// </summary>
-        /// <param name="trackCut">The track cut: the checkpoint's tick less <paramref name="reach"/>.</param>
-        /// <param name="reach">The track reach, in ticks.</param>
-        /// <returns>The history cut, at or before <paramref name="trackCut"/>.</returns>
-        /// <remarks>
-        /// **A flip after the cut seeds from the grid frame before it** (<c>c_baseanimating.cpp:4648</c>; `FlipSeed`), up to a
-        /// read loop before the flip, and under a view's unseen B878 reset that seed is sampled under the view's setup, which
-        /// no trim can answer ahead for every setup — so the history the sample reads is kept. A seek's clock settles and
-        /// seeds over the same span, its lag bounded by the drift limit, inside one loop. Memory is not a reason to diverge
-        /// (standing decision); the cost is measured in RISKS B876.
-        /// </remarks>
-        public int HistoryCut(int trackCut, int reach)
-        {
-            if (weaponModels.Vision is not { Reads: > 0 } grid)
-            {
-                return trackCut;
-            }
-
-            double before = grid.SkipReadBefore(trackCut);
-
-            return double.IsNegativeInfinity(before)
-                ? trackCut
-                : (int)Math.Min(trackCut, Math.Max(int.MinValue, Math.Floor(before) - reach));
-        }
-
-        /// <summary>
         /// Drops every piece of output no question at or after <paramref name="cut"/> can read (D217 step 3): track
         /// histories, tracks that ended before it, and the front of the tick-ordered output lists.
         /// </summary>
@@ -6223,11 +6195,10 @@ public sealed class DemoTimeline
         /// the spline's older samples). Measured on f12, histories kept for a 4 s lookback were most of what every
         /// checkpoint copied afresh, because every moving track's histories change between two checkpoints.
         /// </param>
-        /// <param name="historyCut">Where the track histories are cut, at or before <paramref name="trackCut"/>; null for there.</param>
-        public void Trim(int cut, int trackCut, int? historyCut = null)
+        public void Trim(int cut, int trackCut)
         {
             lease.Refuse("trim");
-            int tracksFrom = Math.Min(trackCut, historyCut ?? trackCut);
+            int tracksFrom = trackCut;
 
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The

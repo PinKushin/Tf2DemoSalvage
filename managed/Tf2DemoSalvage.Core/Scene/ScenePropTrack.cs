@@ -3969,9 +3969,8 @@ public sealed class ScenePropTrack
         // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) — for
         // every flip whose frame before is behind the cut, one after it included (B876 review 5, A3), and for the one grid
         // frame before the cut a flip the build has not reached yet can seed from: the last read loop's end so far, since
-        // every later loop ends at or after the newest command. **Every flip and that frame, whatever the cut** (C2): a
-        // checkpoint keeps history back to that frame less the track reach (`Builder.HistoryCut`), which a caller's reach
-        // shorter than the interpolation's own does not cover; the untrimmed track's answer is right for every cut.
+        // every later loop ends at or after the newest command. **Every flip and that frame, whatever the cut** (C2): the
+        // untrimmed track's answer is right for every cut, so each is primed before the history goes.
         foreach (ClientSideFlip flip in _flips)
         {
             flip.Primed ??= FlipSeed(flip);
