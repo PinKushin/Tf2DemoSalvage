@@ -50358,11 +50358,15 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   replaces it with a cold recompute — every arm is derived from the history at the tick asked, so a backwards frame is a
   cold sample, which is what that re-arm produces. (3) **`GetViewEntity() == index`** (`:3031`): now asked per frame of the
   window (`ViewHangsFrom`, item 7), the camera being the viewer's choice; at a latch the engine's view entity is the
-  recorder, a player, which is not a prop track. **Still open in item 8**: the flip seed under an unseen B878 reset; the
-  `UpdateRelevantInterpolatedVars` removal terms (`c_baseanimating.cpp:872-884`) — called from `OnNewModel` with a header
-  (`:1186`) and on client-side list flips (`:6326`, `:6362`), so a flip on an entity holding no model pointer, or a model
-  whose include models give no `SequencesAvailable`, removes the animation variables; client-created and marked-for-
-  deletion never apply to a demo entity's track.
+  recorder, a player, which is not a prop track. **The removal terms, built** (`UpdateRelevantInterpolatedVars`,
+  `c_baseanimating.cpp:872-884`, called from `SetPredictable`, `OnNewModel` with a header `:1186`, and client-side list
+  flips `:6326`/`:6362`): `ScenePropTrack.Relevant` takes the variables out when predicted or holding no model pointer
+  (`HeldModel` set empty by the build) and `OnNewModel` puts them back armed; `Predict` makes no call on an unchanged
+  prediction. Tests `At_AFlipOnAnEntityHoldingNoModel_RemovesTheCycleAndDrawsLive`, `At_AModelSetAfterANoModelFlip_
+  ReArmsTheCycle`; sabotages (no-model never true; no re-add) redden each alone, restored. `SequencesAvailable` is false
+  only when a model's include models fail to load, which the install's facts cannot say; client-created and
+  marked-for-deletion never apply to a demo entity's track. **Still open in item 8**: the flip seed under an unseen B878
+  reset.
 - **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 

@@ -185,6 +185,52 @@ public sealed class AnimationLatchConformanceTests
     }
 
     /// <summary>
+    /// **A flip on an entity holding no model removes the animation variables instead** (B876 item 8):
+    /// `UpdateRelevantInterpolatedVars` adds them only while `GetModelPtr()` answers (`c_baseanimating.cpp:872-884`), else
+    /// `RemoveBaseAnimatingInterpolatedVars` takes them out of the map — so the cycle is not interpolated and the live 0.9
+    /// draws, where the same flip holding a model re-arms and draws 0.2 (the test above).
+    /// </summary>
+    [Test]
+    public void At_AFlipOnAnEntityHoldingNoModel_RemovesTheCycleAndDrawsLive()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl") { ClientSideAnimated = true };
+
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, 0, AnimationSent.Everything, false);
+        track.Stamp(0);
+        track.HeldModel = string.Empty;
+        track.ClientSideAnimated = false;
+        track.Add(20, new ScenePose { X = 1f, Cycle = 0.9f }, 20, 0, 0, new AnimationSent(0, UInt128.Zero) { Cycle = true }, false);
+        track.Stamp(20);
+
+        track.At(20d)!.Value.Cycle.ShouldBe(0.9f);
+    }
+
+    /// <summary>
+    /// **A model with a header puts them back, armed** (B876 item 8): `OnNewModel` ends in `UpdateRelevantInterpolatedVars`
+    /// (`c_baseanimating.cpp:1186`), whose `AddVar` re-adds each with `m_bNeedsToInterpolate = true`
+    /// (`c_baseentity.cpp:6396-6404`). Removed by the no-model flip at 20, the model set at 30 re-arms the cycle, so the
+    /// update's unlatched 0.5 is overwritten by the history's 0.2 — where left out of the map, the live 0.5 would draw.
+    /// </summary>
+    [Test]
+    public void At_AModelSetAfterANoModelFlip_ReArmsTheCycle()
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl") { ClientSideAnimated = true };
+
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, 0, AnimationSent.Everything, false);
+        track.Stamp(0);
+        track.HeldModel = string.Empty;
+        track.ClientSideAnimated = false;
+        track.Add(20, new ScenePose { X = 1f, Cycle = 0.9f }, 20, 0, 0, new AnimationSent(0, UInt128.Zero) { Cycle = true }, false);
+        track.Stamp(20);
+        track.HeldModel = "models/buildables/sentry1.mdl";
+        track.OnNewModel(new ModelFacts([], StaticProp: false, SequenceLoops: null), 30);
+        track.Add(30, new ScenePose { X = 2f, Cycle = 0.5f }, 30, 0, 0, new AnimationSent(0, UInt128.Zero) { Cycle = true }, false);
+        track.Stamp(30);
+
+        track.At(30d)!.Value.Cycle.ShouldBe(0.2f);
+    }
+
+    /// <summary>
     /// **The layers likewise**: weight 0.4 latched at 0 and 0.6 at 10, settled; 0.9 carried unlatched at 30 draws at 30.
     /// The control is a twin whose update at 30 is not yet settled — sent at 12, where the history still interpolates
     /// toward 10 — and draws the interpolated weight.

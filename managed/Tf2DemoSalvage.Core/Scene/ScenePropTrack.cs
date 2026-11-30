@@ -3303,7 +3303,15 @@ public sealed class ScenePropTrack
 
         if (ClientSideFlipReArms(created, clientSide))
         {
-            _cycleWrites.Armed(arrived);
+            // Holding no model pointer, `UpdateRelevantInterpolatedVars` removes the variables instead (`:872-884`, item 8).
+            if (HoldsNoModel)
+            {
+                Relevant(removed: true, arrived);
+            }
+            else
+            {
+                _cycleWrites.Armed(arrived);
+            }
         }
 
         // `animTimeChanged` (`c_baseentity.cpp:2570`) under `!bPredictable` (`:2579`): the one animation latch (review 2),
@@ -5368,6 +5376,10 @@ public sealed class ScenePropTrack
         // "If we didn't have a model before, then we might need to go in the interpolation list now" (`:1156-1157`).
         List(at);
 
+        // `UpdateRelevantInterpolatedVars` ends `OnNewModel` for a model with a header (`:1186`): back in the map, armed, if a
+        // NULL pointer had taken them out and nothing predicts the entity (B876 item 8).
+        Relevant(_predicted, at);
+
         // A TF weapon's model is set BEFORE its update's latch (`CTFWeaponBase::PostDataUpdate`, `tf_weaponbase.cpp:3455-3460`,
         // B873), when the unpack has already written `m_pValue`: the values just unpacked, `arriving`, are the live array
         // the resize seeds from, ahead of the keyframe that latch adds.
@@ -6063,14 +6075,40 @@ public sealed class ScenePropTrack
         }
     }
 
-    /// <summary><see cref="SetPredictable"/> at an arrival.</summary>
+    /// <summary><see cref="SetPredictable"/> at an arrival: `UpdateRelevantInterpolatedVars` under the new prediction.</summary>
     private void Predict(bool predictable, int at)
     {
-        if (predictable == Removed)
+        // An unchanged prediction is no `SetPredictable` call (review 3), so nothing re-asks the model either.
+        if (predictable == _predicted)
         {
             return;
         }
 
+        _predicted = predictable;
+        Relevant(predictable || HoldsNoModel, at);
+    }
+
+    /// <summary>`GetPredictable()` as the last <see cref="Predict"/> left it.</summary>
+    private bool _predicted;
+
+    /// <summary>
+    /// Whether the client holds the NULL model pointer: <see cref="HeldModel"/> set empty by the build. Null — never set, a
+    /// track sampled on its own — is a model held (B876 item 8).
+    /// </summary>
+    private bool HoldsNoModel => HeldModel is { Length: 0 };
+
+    /// <summary>
+    /// `UpdateRelevantInterpolatedVars` (`c_baseanimating.cpp:872-884`): the cycle, pose parameters and controllers out of
+    /// the var map when predicted or holding no model, else in it — re-added armed by `AddVar` when they were out.
+    /// </summary>
+    private void Relevant(bool removed, int at)
+    {
+        if (removed == Removed)
+        {
+            return;
+        }
+
+        bool predictable = removed;
         _removals.Add((at, predictable));
 
         if (predictable)
