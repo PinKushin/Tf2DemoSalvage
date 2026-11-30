@@ -150,6 +150,7 @@ public sealed class ViewmodelScene
     /// model, the weapon is a second model and <paramref name="heldWeapon"/> supplies it.
     /// </param>
     /// <param name="heldWeapon">The weapon's own viewmodel, for the two-model scheme.</param>
+    /// <param name="clock">The frame's clock — a seek's own after one — or null for the source's.</param>
     /// <returns>The props to draw, and whether this differs from the last tick asked about.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="viewmodels"/> is null.</exception>
     /// <remarks>
@@ -196,9 +197,14 @@ public sealed class ViewmodelScene
         Func<int, int?>? teamOf = null,
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
-        IReadOnlyList<SceneProp>? wearables = null)
+        IReadOnlyList<SceneProp>? wearables = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
+
+        // **The frame's clock** (B876 session 5m): after a seek, curtime runs on the clock the skip left, not the
+        // playthrough's; the source's own clock otherwise.
+        ClientClock curtime = clock ?? viewmodels.Clock;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -241,8 +247,8 @@ public sealed class ViewmodelScene
         // **Off the interpolation list after a pause until its next update, its cycle stands** at the last paused frame's
         // (B880 review 15, item 6; `IViewmodelSource.HeldAt`).
         double started = seconds -
-            ((viewmodels.Clock.CurTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
-                - viewmodels.Clock.CurTickAt(weapon.AnimationStartTick)) * intervalPerTick);
+            ((curtime.CurTickAt(viewmodels.HeldAt(weapon.EntityIndex, tick) ?? tick)
+                - curtime.CurTickAt(weapon.AnimationStartTick)) * intervalPerTick);
 
         // **The skin family, from the WEAPON'S OWNER** — `CEconItemView::GetSkin( iTeam, … )` takes
         // `pOwner->GetTeamNumber()`. Family 0 is RED on every two-family `c_` model, measured:
@@ -384,8 +390,8 @@ public sealed class ViewmodelScene
             // with its own `m_nAnimationParity`, so a spy's watch restarts when the watch restarts —
             // borrowing the weapon's start would tie two independent animations together.
             double offHandStarted = seconds -
-                ((viewmodels.Clock.CurTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
-                    - viewmodels.Clock.CurTickAt(offHand.AnimationStartTick)) * intervalPerTick);
+                ((curtime.CurTickAt(viewmodels.HeldAt(offHand.EntityIndex, tick) ?? tick)
+                    - curtime.CurTickAt(offHand.AnimationStartTick)) * intervalPerTick);
 
             props.Add(new SceneProp(
                 OffHandEntityIndex,

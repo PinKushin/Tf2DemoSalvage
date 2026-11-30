@@ -211,5 +211,8 @@ public readonly record struct MomentInfo(
 
     private readonly ClientClock? _clock;
 
+    /// <summary>The clock a caller set, or null when none was — so a consumer with a clock of its own keeps it (B876).</summary>
+    public ClientClock? SetClock => _clock;
+
     /// <summary>Seconds per tick: the demo's own, or TF2's where it gave none.</summary>
     public double SecondsPerTick => IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;}

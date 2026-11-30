@@ -217,4 +217,35 @@ public sealed class ViewmodelCycleAdvanceTests
         // Within the float interval's rounding (0.015f is 0.01500000059604645), far inside the 0.75 s the demo span missed by.
         scene.Props[0].Pose.AnimationStartSeconds.ShouldBe(100 * 0.015, 1e-6);
     }
+
+    /// <remarks>
+    /// **The frame's clock wins over the source's** (B876 session 5m): after a seek, curtime runs on the clock the skip left.
+    /// The source holds the paused clock of the test above; handed the plain clock for the frame, the span is the demo's,
+    /// as with no pause (start 100 at curtime 200). Handed nothing, the source's paused clock stands (start 100 at 150).
+    /// </remarks>
+    [TestCase(true, 200)]
+    [TestCase(false, 150)]
+    public void Build_HandedTheFramesClock_ReadsItRatherThanTheSources(bool handed, int clientNow)
+    {
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels
+            {
+                MainHand = Weapon("models/weapons/v_rocketlauncher.mdl") with
+                {
+                    OwnerEntityIndex = Player,
+                    AnimationStartTick = 100,
+                },
+                Clock = PausedClock.From(120, 170),
+            },
+            200,
+            Player,
+            At,
+            hands: null,
+            heldWeapon: null,
+            seconds: clientNow * 0.015,
+            intervalPerTick: 0.015f,
+            clock: handed ? ClientClock.None : null);
+
+        scene.Props[0].Pose.AnimationStartSeconds.ShouldBe(100 * 0.015, 1e-6);
+    }
 }
