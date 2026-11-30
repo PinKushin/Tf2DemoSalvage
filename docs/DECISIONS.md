@@ -11825,3 +11825,38 @@ on every path at once, or a seek draws feet a playthrough to the same tick does 
 
 **How to apply.** Every new player animation state starts with its feet under its eyes — on first sight in playback and
 on a seek's replay of the skip frames (`FeetYaw.Spawned`'s yaw-0 start is not used for a player), so the two paths agree.
+
+## D269 — a fifth review round is a symptom: stop and find why the reviews are not coming back clean (2026-11-30)
+
+**The question.** B876 reached review round 7, and the owner noted this had been happening on other bugs too. Each round's
+seats found real defects, so the rounds were not wasted, but the count itself says the work arriving at review was not done.
+
+**The owner** (2026-11-30): *"damn these reviews have been finding a lot, why is the code so bad it needs 7 fucking
+reviews"*, then *"if we are hitting more than 3-4 review rounds before the reviews start coming back clean, theres
+something going wrong"*, and *"at least IMO, some things obviously could take longer, but it shouldnt be happening every
+time"*.
+
+**What the lead found when asked why.** Two causes, both on B876:
+
+- **Structure.** The engine is one forward-running client whose rules read a field (the state before this update,
+  `curtime` now). This project samples a built timeline on five paths (playback, reload seek, forward skip, rewind, a
+  checkpoint window), each able to run on its own client clock, so every rule is a query over history that must agree on
+  all of them. Each round found another path or clock where a rule's re-expression differed, because the fix's test
+  covered only the path the finding named.
+- **The lead's own errors.** Code removed because no test reddened, when no test could reach its case (the `newClock`
+  resync, `Builder.HistoryCut`: both restored by later rounds), and fix rounds that introduced new defects (a stack
+  overflow, a respawn-restart regression, an `int.MinValue` overflow).
+
+**How to apply.**
+
+- **Round 5 is a signal, not a cap.** At a fifth round the lead names why rounds 1–4 did not come back clean, and
+  changes how the remaining fixes are made, not only what they fix. Some bugs will need more rounds; it must not be the
+  usual case.
+- **The hook reminds and nothing more** (`.claude/hooks/tf2-review-round-five-names-its-cause.ps1`, PostToolUse on a
+  `*-review-N.md` brief, N ≥ 5). The lead first drafted it to deny a brief without a cause section; the owner corrected
+  that: *"hook should remind, not ask, not deny, just act as a memory which pops up when reviews go crazy"*.
+- **A rule the timeline re-expresses is tested on every path at once** (playback, reload seek, forward skip, rewind,
+  window, and a seek clock) when it is written, not path by path as reviews find the siblings
+  (`docs/memory/an-above-valve-rule-holds-on-every-path.md` says the rule; this makes it the test's shape).
+- **No removal without a reaching test**: before deleting code as redundant, write the case it exists for and show it
+  reddens with the code gone.
