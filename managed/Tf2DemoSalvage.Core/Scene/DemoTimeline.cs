@@ -220,6 +220,16 @@ public readonly record struct ScenePlayer(
     /// <summary>What TF's `HandleDucking` and `HandleMoving` ask beyond the flags (B437); the scene adds the model's half.</summary>
     public TfPosture Posture { get => D.Posture; init => _detail = ScenePlayerDetail.Normal(D with { Posture = value }); }
 
+    /// <summary>
+    /// How many times the player's anim state has called `RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) by
+    /// this tick: a jump's event, first frame and landing, an air walk's end, a swim's first frame (B876 part 2).
+    /// </summary>
+    /// <remarks>
+    /// The scene restarts his main cycle on a frame that sees it move, so the restart follows the anim state's own
+    /// flags rather than the activities' names: `ClearAnimationState` ends a jump at death without one.
+    /// </remarks>
+    public int MainRestarts { get => D.MainRestarts; init => _detail = ScenePlayerDetail.Normal(D with { MainRestarts = value }); }
+
     /// <summary>`GetMaxHealth()` — the player resource's `m_iMaxHealth`, which `C_TFPlayer` reads; null when not sent.</summary>
     /// <remarks>A full heal to it clears the player's model decals (`C_TFPlayer::OnDataChanged`, B415).</remarks>
     public int? MaxHealth { get => D.MaxHealth; init => _detail = ScenePlayerDetail.Normal(D with { MaxHealth = value }); }
@@ -3856,9 +3866,11 @@ public sealed class DemoTimeline
         /// The client's run time at a demo tick, in seconds (<see cref="ClientClock.ClientTickAt"/>): the clock a stamp is
         /// taken on when what it times steps by `gpGlobals->frametime` — a scene's `m_flCurrentTime`
         /// (c_sceneentity.cpp:992), a gesture's cycle (multiplayer_animstate.cpp:1289) — held by a server pause (B880 review
-        /// 14, item 1), not moved by a slam (item 5).
+        /// 14, item 1), not moved by a slam (item 5). **A double, on the route an event's stamp takes** (`FireGestures`):
+        /// a reload's skip-frame count orders a gesture's start against the grid frames' run times, so a landing rounded to a
+        /// float sorted after the frame that made it at about half of all ticks (B876 part 2).
         /// </summary>
-        private float ClientSeconds(int tick) => (float)(entities.Clock.ClientTickAt(tick) * interval);
+        private double ClientSeconds(int tick) => entities.Clock.ClientTickAt(tick) * interval;
 
         /// <summary>
         /// `gpGlobals->curtime` at a demo tick, in seconds (<see cref="ClientClock.CurTickAt"/>): the clock a stamp compared
@@ -5492,13 +5504,16 @@ public sealed class DemoTimeline
                     // **`HandleMoving` runs only when nothing before it answered** (`CalcMainActivity`,
                     // `multiplayer_animstate.cpp:955-965`), and only then does moving cancel the deployed hold
                     // (`tf_playeranimstate.cpp:1301-1305`). The duck asked is the class model's, as above.
-                    PlayerActivity reached = PlayerActivityState.For(
-                        stateFlags,
-                        horizontal,
-                        player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel,
-                        alive,
-                        answered,
-                        posture with { LacksCrouchWalk = !ModelCrouchWalks(player, entities, classes, activityTable) });
+                    TfPosture ducking = posture with { LacksCrouchWalk = !ModelCrouchWalks(player, entities, classes, activityTable) };
+                    bool waistDeep = player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel;
+                    PlayerActivity reached = PlayerActivityState.For(stateFlags, horizontal, waistDeep, alive, answered, ducking);
+
+                    // **`HandleSwimming` only when the jump and the duck did not answer**, and its first frame waist deep
+                    // restarts the main sequence (`multiplayer_animstate.cpp:869-895`, `:955-958`; B876 part 2).
+                    if (answered is null && !PlayerActivityState.Ducks(stateFlags, horizontal, ducking))
+                    {
+                        gestures.HandleSwimming(player.EntityIndex, waistDeep);
+                    }
 
                     if (answered is null && PlayerActivityState.IsMoving(reached))
                     {
@@ -5758,6 +5773,9 @@ public sealed class DemoTimeline
                     StunFlags = player.StunFlags(),
                     StunIndex = player.StunIndex(),
                     DesiredPlayerClass = player.Integer("DT_TFPlayerShared.m_iDesiredPlayerClass"),
+
+                    // The anim state's `RestartMainSequence` count, which the scene restarts the cycle on (B876 part 2).
+                    MainRestarts = gestures.MainRestarts(player.EntityIndex),
                     IsCoaching = IsCoaching(player),
                     Student = Student(entities, player),
                     IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,

@@ -191,6 +191,92 @@ public sealed class SkipFrameFeetConformanceTests
     }
 
     /// <summary>
+    /// **A landing on a grid frame's own tick is read by that frame** (B876 part 2, task 5): the engine counts the frames by
+    /// which read loop took the gesture, not by any clock, so the run time is only an order key and every gesture's start
+    /// must be stamped on the route the count reads — `ClientTickAt × interval` in double, as an event's is. A landing's was
+    /// rounded to a float (*measured* here: 2.93999982 at 196, where the double is 2.93999993); about half of all ticks round
+    /// above instead, and a landing on such a grid tick looked later than the frame that made it, so the count lost that
+    /// frame (`docs/memory/a-float-tick-time-misses-a-double-read.md`).
+    /// </summary>
+    [Test]
+    public void SkipFramesSince_ALandingOnAGridFramesOwnTick_CountsThatFrame()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+            Interval,
+            SceneTeams.Red,
+            SyntheticPlayer.ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            [
+                new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+                new SyntheticPlayer.GestureSnapshot(101, 1f, 0) { Events = [PlayerAnimEvent.Jump] },
+                .. Enumerable.Range(102, 93).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 10f, 0)),
+
+                // On the ground from 195: the landing is made a tick on, at 196.
+                .. Enumerable.Range(195, 206).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)),
+            ]));
+        timeline.LocalVision.LoopEndAfter(0).ShouldBe(196, "the instrument: the first grid frame is the landing's tick");
+
+        SceneGesture landing = timeline.PlayersAt(200).ShouldHaveSingleItem().Gestures.ShouldNotBeNull()
+            .Single(gesture => gesture.Slot == GestureSlot.Jump);
+
+        landing.StartedSeconds.ShouldBe(timeline.ClientTickAt(196d) * Interval);
+        timeline.SkipFramesSince(landing.StartedSeconds, 350d).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// **The timeline runs `HandleSwimming` where `CalcMainActivity` reaches it** (`multiplayer_animstate.cpp:869-895`,
+    /// `:955-958`): waist deep from 110 restarts once, out at 120 re-arms, in again at 130 restarts again.
+    /// </summary>
+    [Test]
+    public void PlayersAt_InAndOutOfWaistDeepWater_CountsARestartAtEachEntry()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+            Interval,
+            SceneTeams.Red,
+            SyntheticPlayer.ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            [
+                .. Enumerable.Range(100, 40).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)
+                {
+                    WaterLevel = tick is >= 110 and < 120 or >= 130 ? 2 : 0,
+                }),
+            ]));
+
+        int[] restarts = [.. new[] { 105, 115, 125, 135 }.Select(tick => timeline.PlayersAt(tick).ShouldHaveSingleItem().MainRestarts)];
+        restarts.ShouldBe([0, 1, 1, 2]);
+    }
+
+    /// <summary>
+    /// **The timeline's players carry the anim state's `RestartMainSequence` count** (B876 part 2): none standing at 100, the
+    /// jump's event and first frame in the air at 150 (`multiplayer_animstate.cpp:288-295`, `tf_playeranimstate.cpp:1484-1488`),
+    /// the landing's third at 200 (`:1500-1503`) — the jump of the landing test above.
+    /// </summary>
+    [Test]
+    public void PlayersAt_AJumpAndItsLanding_CarriesTheAnimStatesRestartCount()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfGestures(
+            Interval,
+            SceneTeams.Red,
+            SyntheticPlayer.ScoutClass,
+            rules: null,
+            alwaysLoser: false,
+            [
+                new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+                new SyntheticPlayer.GestureSnapshot(101, 1f, 0) { Events = [PlayerAnimEvent.Jump] },
+                // Held at one unit: a rise past 300 units a second would air-walk instead (`:1446`), whose block shuts the jump's
+                // first frame out until it ends — measured at first, (0, 1, 4).
+                .. Enumerable.Range(102, 93).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 1f, 0)),
+                .. Enumerable.Range(195, 10).Select(tick => new SyntheticPlayer.GestureSnapshot(tick, 0f, PlayerActivityState.OnGround)),
+            ]));
+
+        (timeline.PlayersAt(100).ShouldHaveSingleItem().MainRestarts,
+            timeline.PlayersAt(150).ShouldHaveSingleItem().MainRestarts,
+            timeline.PlayersAt(200).ShouldHaveSingleItem().MainRestarts).ShouldBe((0, 2, 3));
+    }
+
+    /// <summary>
     /// **A point-of-view recorder's skip frames are the local player's** (`c_tf_player.cpp:4279-4284`,
     /// `c_baseentity.cpp:5854-5858`): his anim state is handed `EyeAngles()`, the recorded local view yaw (0.5 a tick from
     /// 0 at 100), and `GetAbsVelocity()`, his networked velocity (zero, so he stands), where his track says eyes 0 and

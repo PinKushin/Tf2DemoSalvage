@@ -470,3 +470,44 @@ an edge, and how long each skip frame took, both depend on the path; only the ve
 packets read, is path-independent, and only it is held to a seek-equals-playthrough equality.
 
 *Evidence class: read from published source; held by `SkipFrameAnimStateConformanceTests`.*
+
+## The restart is the anim state's call, not an edge between two names (B876 part 2, 2026-11-30)
+
+The restart rule above decided by the activities' names — a `_JUMP`, `_AIRWALK` or `_SWIM` on either side of a change —
+and that was a guess at the anim state's flags dressed as a reading of them. The flags are what call
+`RestartMainSequence`, and they disagree with the names in three places, all read in the SDK:
+
+- **A death ends a jump without a restart.** `Update` runs `ClearAnimationState` on every frame the player is dead
+  (`multiplayer_animstate.cpp:1337-1342`), and at the respawn event (`:310-313`); it sets `m_bJumping = false` and
+  calls nothing (`:136-146`, TF's override adds `m_bInAirWalk = false`, `tf_playeranimstate.cpp:112-117`). A player
+  who died in the air came back standing, the names saw a jump end, and his cycle restarted on his first frame back.
+  It was found as a new edge of the frame rule above, before anyone saw it.
+- **Entering an air walk restarts nothing**; only its end does, on the ground or waist deep (`:1449-1460`). The names
+  restarted at both ends.
+- **Leaving water restarts nothing**; only the first frame `HandleSwimming` finds the player waist deep does
+  (`m_bFirstSwimFrame`, true from construction, `multiplayer_animstate.cpp:74`, `:871-892`), and `HandleSwimming` is
+  reached only when the jump and the duck did not answer (`:955-958`). The names restarted both ways.
+
+A jump calls it up to three times — the event (`:288-295`; the air dash's when no jump was in force,
+`tf_playeranimstate.cpp:1184-1190`), its first frame (`:1484-1488`) and the landing or the water (`:1491-1503`).
+The timeline's anim state (`PlayerGestureFeed`) now counts the calls, the count rides each player's frame to the
+scene (`ScenePose.MainRestarts`), and the scene restarts the cycle on the first frame that sees it move. A reload's
+frame still restarts nothing: its anim states are new.
+
+**The gestures' clock is stepped by the anim state, not by the bones.** `C_BaseAnimating::UpdateClientSideAnimations`
+walks every entity on the client-side animation list each frame (`c_baseanimating.cpp:6368-6381`), drawn or not, and
+the player's update runs `ComputeGestureSequence` (`c_tf_player.cpp:4275-4288`, `multiplayer_animstate.cpp:1257-1270`).
+This project stepped a gesture's frame-time clock only when its layer was built, which happens when bones are — so on a
+skip's frames, which build none, the clocks did not move and a gesture caught up with the run clock at the landing.
+The step now runs in the simulation pass, for every animated player. **A taunt's scene runs on frame time too**:
+`C_SceneEntity::DoThink` adds `gpGlobals->frametime` to `m_flCurrentTime` (`c_sceneentity.cpp:986-992`) and the layer
+`StartGestureSceneEvent` starts from it steps the same way, so a taunt falls behind on a skip as a reload does.
+*Interpolated*: the server's `m_flForceClientTime` resync (`:49`) is not modelled.
+
+**A voice command's "is the slot busy" is asked once, of the last frame's update.** `DoAnimationEvent` drops the
+command when `IsGestureSlotActive` (`tf_playeranimstate.cpp:1053-1060`), and `m_bActive` is cleared only when the
+holder's frame-time cycle passes one in `UpdateGestureLayer` (`multiplayer_animstate.cpp:1294-1301`). The closed form
+on the run clock said a reload held through a skip had ended; on its real clock it had not, and the command is dropped.
+
+*Evidence class: read from published source; held by `PlayerGestureFeedTests.MainRestarts_*`,
+`…HandleSwimming_EnteringStayingLeavingAndReentering_CountsEachEntry` and `SkipFrameAnimStateConformanceTests`.*

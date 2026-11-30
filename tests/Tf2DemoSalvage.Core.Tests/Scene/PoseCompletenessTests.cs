@@ -364,6 +364,9 @@ public sealed class PoseCompletenessTests
         // HandleJumping's answer, and not null — a pose that dropped it would draw a rocket jump as a run.
         JumpActivity = PlayerActivity.Airwalk,
 
+        // Non-zero, so a pose that dropped it would restart no cycle (B876 part 2).
+        MainRestarts = 3,
+
         // Neither at its default, so a pose that dropped either draws the winner's ordinary body (B437).
         ActivityOverride = PlayerActivityOverride.LoserState,
         CompetitiveWinnerClass = 8,

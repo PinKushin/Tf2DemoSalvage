@@ -393,6 +393,15 @@ public sealed partial class EntityModelSet
             // hands it to every blend-grid corner's `CalcAnimation` (`bone_setup.cpp:1993-2010`, `:913-917`).
             posed.Cycle = phase;
 
+            // **Every animated player's gesture clocks, stepped whether or not his bones are built** (B876 part 2): the anim
+            // state's `ComputeGestureSequence` runs for every entity on the client-side animation list each frame, drawn,
+            // culled or on a skip's frame alike (`c_baseanimating.cpp:6368-6381`, `c_tf_player.cpp:4275-4288`,
+            // `multiplayer_animstate.cpp:1257-1270`). The layers built on demand later read the same clocks.
+            if (prop.Pose.Speed is not null && prop.Pose.Gestures is { Count: > 0 } stepped)
+            {
+                StepGestureClocks(prop, skinned, stepped, seconds);
+            }
+
             // **A frame that draws nothing stops here** (B504): what follows — layers, transitions, IK, the barrel, the duck
             // jump — is `SetupBones`' input, and the engine builds bones only for what it draws. `C_BaseAnimating::Simulate`
             // advances the cycle and walks the events, which is all a skip's frame needs.

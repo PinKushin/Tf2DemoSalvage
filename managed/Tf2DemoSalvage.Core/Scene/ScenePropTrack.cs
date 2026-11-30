@@ -541,6 +541,10 @@ public readonly record struct ScenePose
     /// </remarks>
     public PlayerActivity? JumpActivity { get; init; }
 
+    /// <summary>The anim state's `RestartMainSequence` count, <see cref="ScenePlayer.MainRestarts"/> (B876 part 2).</summary>
+    /// <remarks>Discrete, like <see cref="JumpActivity"/>: the scene restarts the cycle on a frame that sees it move.</remarks>
+    public int MainRestarts { get; init; }
+
     /// <summary>The player's own activity table, walked before the weapon's (B437).</summary>
     public PlayerActivityOverride ActivityOverride { get; init; }
 
@@ -5085,6 +5089,7 @@ public sealed class ScenePropTrack
 
             Slot = from.Slot,
             JumpActivity = from.JumpActivity,
+            MainRestarts = from.MainRestarts,
             ActivityOverride = from.ActivityOverride,
             CompetitiveWinnerClass = from.CompetitiveWinnerClass,
             ItemActivities = from.ItemActivities,

@@ -50956,7 +50956,96 @@ every caller of `GetOuterAbsVelocity` (clangd: `:1052`, `:1658`, `:1706`, `:1862
 - **Observed** (*measured*, gcor, trx counters, against the base above): Core 4047/4087, Scene 5634/5634, Animation
   5454/5455, Presentation 2456/2457; build warnings 0. *Not verified by looking.*
 
-**The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
+**Session 5m, part 2, the players' last named four (2026-11-30, `fix/b876-r5m-players4` from `30f82db22`).** Base counts
+measured on `30f82db22` (trx counters): Core 4047/4087, Scene 5636/5636, Animation 5454/5455, Presentation 2460/2461.
+Engine read this session (SDK): `CMultiPlayerAnimState`'s constructor, `ClearAnimationState`, `DoAnimationEvent`'s jump and
+spawn, `RestartMainSequence`, `HandleSwimming`, `HandleDying`, `CalcMainActivity`, `ComputeMainSequence`,
+`ComputeGestureSequence`, `UpdateGestureLayer`, `AddVCDSequenceToGestureSlot`, `Update`, `ShouldUpdateAnimState`,
+`OnNewModel` (`multiplayer_animstate.cpp:45-146`, `:288-313`, `:693-795`, `:869-980`, `:1125-1200`, `:1257-1395`,
+`:2146-2151`); `CTFPlayerAnimState::ClearAnimationState`, `Update`, `ShouldUpdateAnimState`, `CalcMainActivity`, the air
+dash and the voice command in `DoAnimationEvent`, `HandleJumping` (`tf_playeranimstate.cpp:97-117`, `:274-374`, `:722-763`,
+`:1053-1060`, `:1180-1204`, `:1427-1538`); `C_TFPlayer::UpdateClientSideAnimation`, `CleanUpAnimationOnSpawn`,
+`StartGestureSceneEvent`, `StopGestureSceneEvent` (`c_tf_player.cpp:4275-4303`, `:6778-6797`, `:9453-9508`);
+`C_BaseAnimating::UpdateClientSideAnimations`, `PostDataUpdate`'s list membership, `UpdateOnRemove`
+(`c_baseanimating.cpp:6368-6381`, `:4685-4697`, `:2299-2304`); `C_SceneEntity::DoThink`, `SetCurrentTime`, the
+`m_flForceClientTime` recv prop (`c_sceneentity.cpp:969-993`, `:1046-1050`, `:49`).
+- **The regression, fixed — the restart follows the anim state's calls, not the activities' names** (*read*). The edge the
+  last session named: a player who died in the air restarted his main cycle on his first frame back, where
+  `ClearAnimationState` (every dead frame, `:1337-1342`, and the spawn event, `:310-313`) ends the jump with no
+  `RestartMainSequence`. The names disagreed with the flags twice more: entering an air walk restarts nothing (only its end,
+  `:1449-1460`), and leaving water restarts nothing (only `HandleSwimming`'s first frame waist deep, `m_bFirstSwimFrame`,
+  `:74`, `:871-892`, reached only when the jump and the duck did not answer, `:955-958`). **Built**: `PlayerGestureFeed` counts
+  the anim state's calls — the jump event (`:288-295`), the air dash when no jump was in force (`:1184-1190`),
+  `m_bFirstJumpFrame` (`:1484-1488`, set by both, cleared only by the jump block), the jump's water and landing (`:1491-1503`),
+  the air walk's landing and water (`:1449-1460`), `HandleSwimming` (the timeline calls it where `CalcMainActivity` reaches it,
+  `PlayerActivityState.Ducks`); a new occupant's anim state starts with `m_bFirstJumpFrame` false and `m_bFirstSwimFrame`
+  true (`Forget`). `ScenePlayer.MainRestarts` → `ScenePose.MainRestarts`, and `EntityModels.MainSequence` restarts when the
+  count moved since the frame before (`_mainSequences` keeps the count seen); `RestartsTheCycle` is deleted. A reload's frame
+  still restarts nothing. **The air walk shuts out the jump's first frame**, and the engine's own: a jump whose rise passes
+  300 units a second air-walks from its first frame, so `m_bFirstJumpFrame` waits until the air walk lands — measured on the
+  fixture, the count read (0, 1, 4) at standing, in the air and landed, where a slow rise reads (0, 2, 3).
+  **Tested**: `PlayerGestureFeedTests` — `MainRestarts_AJumpAndItsLanding_CountsTheEventTheFirstFrameAndTheLanding` (1, 2, 2, 3),
+  `…ADeathInTheAirAndARespawnStanding_CountsNothingAfterTheJump` (2 throughout), `…AnAirWalk_CountsOnlyItsEnd` (0 airborne, 1
+  landed; 1 in the water), `HandleSwimming_EnteringStayingLeavingAndReentering_CountsEachEntry` (1, 1, 1, 2);
+  `SkipFrameFeetConformanceTests.PlayersAt_AJumpAndItsLanding_CarriesTheAnimStatesRestartCount` (0, 2, 3 through the timeline)
+  and `…InAndOutOfWaistDeepWater_CountsARestartAtEachEntry` (0, 1, 1, 2); `SkipFrameAnimStateConformanceTests` —
+  `UpdateClientSideAnimations_ARespawnAfterAMidAirDeath_RestartsNothing` (the count unmoved: integrates on, held at the
+  one-shot's end, 1; failed first at 0) and its control `…ALandingAfterTheSameGap_RestartsTheCycle` (0); the two jump-gap
+  cases now hand the count. The completeness tests carry the field (`PoseCompletenessTests`, `PlayerCompletenessTests`,
+  `PlayerPoseWiringCompletenessTests`). **Sabotaged**, each restored by inverse edit: `ClearAnimationState` restarting a jump
+  in force reddens the death case; the timeline handing `HandleSwimming` dry water reddens the water case; the first jump
+  frame not restarting reddens the jump, the death (its instrument) and the timeline jump cases; the scene restarting on an
+  UNmoved count reddens all four restart cases and `Pose_ForAClientSideAnimatedPlayer_AdvancesTheFrameOverTime`.
+- **(2) Built — the voice command's slot check on the holder's real clock** (*read*: `DoAnimationEvent` drops the command
+  while `IsGestureSlotActive`, `tf_playeranimstate.cpp:1053-1060`; `m_bActive` clears only when `UpdateGestureLayer`'s
+  frame-time cycle passes one, `:1294-1301`). `EntityModels.SlotActive` asks once per command (kept by player and command
+  start; a reload's new anim states ask again) and reads the holder's frame-time clock as the last frame's update left it
+  (`_gestureClocks`), or this frame's clock at the command's arrival when the holder has none from an earlier frame. The
+  holder choice is one function (`Holder`), for the layers and the clock step. **Tested**:
+  `LayersOf_AVoiceCommandOverAReloadBehindTheRunClock_IsDropped` (a reload held through skip frames at 2, 2.5 and 3 is 0.058
+  in after 2.5's update; a command at 2.9 is dropped, the reload plays on at 0.062; failed first at 0.004, the command's).
+  **Sabotaged**: the last frame's clock read as the closed form reddens it. **Untested**: the fallback branch (no earlier
+  clock) and the keep across frames.
+- **(3) Built — every animated player's gesture clocks step every frame, drawn, culled or on a skip's frame** (*read*:
+  `UpdateClientSideAnimations` walks the whole client-side animation list, `c_baseanimating.cpp:6368-6381`, which an entity
+  joins at its first update and leaves only when removed or no longer client-animated, `:4689-4697`, `:2301`; the player's
+  update runs `ComputeGestureSequence` while `ShouldUpdateAnimState` holds). The step was taken only when a layer was built,
+  which happens with the bones, so a skip frame — which builds none — never stepped a clock. `Simulate` now calls
+  `StepGestureClocks` for each player with gestures before a skip frame stops. **Tested**:
+  `LayersOf_AGestureThroughSkipFramesThatPoseNothing_AdvancesByEachSkipFramesTime` (0.077; failed first at 0.11).
+  **Sabotaged**: the step gated off reddens it and the taunt case.
+- **(4) Not changed, and why — a rewind's pre-roll is replaced by its landing's reload** (*read*: `SkipToTick` reloads for a
+  target behind, session 5c Part A). The pre-roll is this viewer's own posing (D246), draws nothing, and its landing is a
+  jump (`MomentPresenter.Jump`, negative infinity): every frame-time state it stepped is rebuilt there — the feet's replay,
+  each gesture's clock over the grid frames (`SkipFramesSince` × the landing's frame time), the main sequences (no restart),
+  the slot checks. So the zero step inside one host frame reaches nothing drawn. **Making the pre-roll's frames the engine's**
+  would mean running the file-start grid instead of D246's per-tick window — a change to the pre-roll's purpose (what it
+  rebuilds for the corpses, the events and the barrel) that is the owner's, not this branch's; both readings are in the
+  report. **Tested**: `LayersOf_ARewindsLanding_DiscardsWhatItsPreRollStepped` (three zero-step pre-roll frames, then the
+  landing: 0.012, the reload case's). **Sabotaged**: the reload keeping a clock from an earlier frame reddens it and the
+  reload case.
+- **(5) Not changed to the seek's clock, and why — the count is by read loop, so the run time is only an order key** (*read*:
+  the frames a new anim state's gesture runs over are the grid frames whose loop read its event, session 5c Part A; no clock
+  enters). The gesture's start and each loop end are both on the playthrough's run clock, which is monotone, so the
+  comparison orders them as the reads do; the seek's clock would compare a start on one clock with loop ends on another.
+  *Interpolated*: where the run clock holds (a server pause) between a loop's end and a later event at the same run time, the
+  count includes a loop that did not read it. **Fixed on the way — one route for every start**: a landing gesture's start was
+  `(float)(ClientTickAt × interval)` (`DemoTimeline.ClientSeconds`) where an event's is the double product, so a landing on a
+  grid frame's own tick could sort after the frame that made it (about half of all ticks round up,
+  `docs/memory/a-float-tick-time-misses-a-double-read.md`). `ClientSeconds` is the double now (scenes and landings alike).
+  **Tested**: `SkipFramesSince_ALandingOnAGridFramesOwnTick_CountsThatFrame` (the landing at 196 starts at
+  `ClientTickAt(196) × interval` exactly and is counted by both grid frames; failed first at 2.93999982 against 2.93999993).
+  **Sabotaged**: `ClientSeconds` back to the float reddens it.
+- **Taunts, built — the scene's clock runs on frame time** (*read*: `DoThink` adds `gpGlobals->frametime` to
+  `m_flCurrentTime`, `c_sceneentity.cpp:986-992`; `StartGestureSceneEvent` takes the layer's cycle from that scene time and
+  `UpdateGestureLayer` steps it by frame time). The scene's time is the run clock's less the VCD slot's frame-time lag
+  (`GestureBehind`), the layer within it as before, so a taunt falls behind on a skip as a reload does; on played frames it
+  is unchanged. **Tested**: `LayersOf_ATauntThroughSkipFrames_AdvancesByEachSkipFramesTime` (0.077; failed first at 0.11).
+  **Sabotaged**: the lag dropped from the scene's time reddens it. *Interpolated*, not modelled: the server's resync
+  (`m_flForceClientTime`, `SetCurrentTime`), which would pull a lagging scene back to the server's time.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4054/4094, Scene 5642/5642, Animation
+  5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
+ (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
 `SkipBatchPackets` (100 frames back, B860) was a third count of the same loop; B873 review 11 moved it onto the grid

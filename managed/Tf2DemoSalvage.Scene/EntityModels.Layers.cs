@@ -88,6 +88,24 @@ public sealed partial class EntityModelSet
         return behind;
     }
 
+    /// <summary>`ComputeGestureSequence`'s step of every slot this frame (and a taunt's scene, `DoThink`): the holder of the
+    /// attack-and-reload slot and each other gesture.</summary>
+    private void StepGestureClocks(SceneProp prop, PropModels.SkinnedModel skinned, IReadOnlyList<SceneGesture> gestures, double seconds)
+    {
+        foreach (SceneGesture gesture in gestures)
+        {
+            if (gesture.Slot != GestureSlot.AttackAndReload)
+            {
+                GestureBehind(prop.EntityIndex, gesture, seconds);
+            }
+        }
+
+        if (Holder(prop, skinned, gestures, seconds) is { } holder)
+        {
+            GestureBehind(prop.EntityIndex, holder.Gesture, seconds);
+        }
+    }
+
     /// <summary>The longest step <see cref="Advance"/> integrates; past it, a seek, the cycle is recomputed.</summary>
     private const double LongestCycleStep = 1d;
 
@@ -898,26 +916,14 @@ public sealed partial class EntityModelSet
             return;
         }
 
-        // **The attack-and-reload slot's holder, decided before it is drawn** (B437): a voice command waiting behind it
-        // takes the slot only if the holder is no longer active when the command arrives. Drawn when the walk moves past
-        // the slot, so the layer keeps its place in slot order.
-        (SceneGesture Gesture, int Sequence)? holder = null;
+        // **The attack-and-reload slot's holder, decided before it is drawn** (B437, <see cref="Holder"/>). Drawn when the
+        // walk moves past the slot, so the layer keeps its place in slot order.
+        (SceneGesture Gesture, int Sequence)? holder = Holder(prop, skinned, gestures, seconds);
 
         foreach (SceneGesture gesture in gestures)
         {
             if (gesture.Slot == GestureSlot.AttackAndReload)
             {
-                int resolved = gesture.ActivityName is { Length: > 0 } asked
-                    ? GestureSequence(prop, skinned, TranslateGesture(prop, skinned, asked, gesture.Translation), gesture)
-                    : 0;
-
-                if (!gesture.OnlyIfSlotIdle ||
-                    holder is not { } held ||
-                    !ActiveAt(skinned, held.Sequence, held.Gesture, gesture.StartedSeconds))
-                {
-                    holder = (gesture, resolved);
-                }
-
                 continue;
             }
 
@@ -940,8 +946,10 @@ public sealed partial class EntityModelSet
                 // how far into it we are.** `DispatchProcessLoop` sets the scene's time back to the
                 // loop's parameter (`c_sceneentity.cpp:594`), so a press-and-hold taunt crosses its
                 // gesture event again and `StartGestureSceneEvent` restarts the layer — which in
-                // closed form is folding the elapsed time into the loop's window.
-                float scene = taunt.TimeAt((float)(seconds - gesture.StartedSeconds));
+                // closed form is folding the elapsed time into the loop's window. **On frame time, as every gesture is**
+                // (B876 part 2): `DoThink` adds `gpGlobals->frametime` to the scene's clock (`c_sceneentity.cpp:986-992`)
+                // and `UpdateGestureLayer` the same to the layer started from it, so both fall behind the run clock alike.
+                float scene = taunt.TimeAt((float)(seconds - GestureBehind(prop.EntityIndex, gesture, seconds) - gesture.StartedSeconds));
 
                 if (taunt.At(scene) is { } staged)
                 {
@@ -1072,22 +1080,79 @@ public sealed partial class EntityModelSet
             atStart is { } c ? c.ItemActivities : prop.Pose.ItemActivities,
             name => skinned.ForActivity(name) >= 0);
 
-    /// <summary>`IsGestureSlotActive`: whether a gesture still holds its slot at a moment (B437).</summary>
-    /// <remarks>
-    /// `m_bActive` is set when `AddToGestureSlot` finds a sequence and cleared only when an auto-kill gesture's cycle
-    /// passes one (`UpdateGestureLayer`'s `ResetGestureSlot`); one that does not auto-kill holds until replaced. A
-    /// gesture whose activity resolved to nothing never became active.
-    /// </remarks>
-    private static bool ActiveAt(PropModels.SkinnedModel skinned, int sequence, SceneGesture gesture, double seconds)
+    /// <summary>The attack-and-reload slot's holder: a voice command waiting behind it takes the slot only if the holder is
+    /// no longer active when the command arrives (B437).</summary>
+    private (SceneGesture Gesture, int Sequence)? Holder(
+        SceneProp prop, PropModels.SkinnedModel skinned, IReadOnlyList<SceneGesture> gestures, double seconds)
     {
-        if (sequence <= 0)
+        (SceneGesture Gesture, int Sequence)? holder = null;
+
+        foreach (SceneGesture gesture in gestures)
         {
-            return false;
+            if (gesture.Slot != GestureSlot.AttackAndReload)
+            {
+                continue;
+            }
+
+            int resolved = gesture.ActivityName is { Length: > 0 } asked
+                ? GestureSequence(prop, skinned, TranslateGesture(prop, skinned, asked, gesture.Translation), gesture)
+                : 0;
+
+            if (!gesture.OnlyIfSlotIdle || holder is not { } held || !SlotActive(prop.EntityIndex, skinned, held, gesture, seconds))
+            {
+                holder = (gesture, resolved);
+            }
         }
 
-        float rate = skinned.CyclesPerSecond(sequence);
+        return holder;
+    }
 
-        return !gesture.AutoKill || (rate > 0f ? (seconds - gesture.StartedSeconds) * rate : 0d) <= 1d;
+    /// <summary>Each waiting voice command's `IsGestureSlotActive` answer, by player and command start: asked once.</summary>
+    private readonly Dictionary<(int Entity, long Command), bool> _slotChecks = [];
+
+    /// <summary>The bone frame of the reload whose new anim states last emptied <see cref="_slotChecks"/>.</summary>
+    private long _slotChecksReload = -1;
+
+    /// <summary>`IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD )` as a voice command's `DoAnimationEvent` asks it.</summary>
+    /// <remarks>
+    /// **Asked once, on the first frame that sees the command** (`tf_playeranimstate.cpp:1053-1060`: a busy slot drops it),
+    /// and the answer kept; a reload's new anim states ask again. `m_bActive` is set when `AddToGestureSlot` finds a sequence
+    /// and cleared only when an auto-kill gesture's cycle passes one in `UpdateGestureLayer`
+    /// (`multiplayer_animstate.cpp:1287-1301`); one that does not auto-kill holds until replaced, and one whose activity
+    /// resolved to nothing never became active. **The cycle is the gesture's frame-time clock** (<see cref="GestureBehind"/>,
+    /// B876 part 2) as the last frame's update left it; a holder with no clock from an earlier frame — first seen with the
+    /// command, or on a reload's frame — is read on this frame's clock at the command's arrival.
+    /// </remarks>
+    private bool SlotActive(
+        int entity, PropModels.SkinnedModel skinned, (SceneGesture Gesture, int Sequence) held, SceneGesture command, double seconds)
+    {
+        long frame = _boneFrames.Frame;
+        bool reload = FrameReadFrom is { } from && double.IsNegativeInfinity(from);
+
+        if (reload && _slotChecksReload != frame)
+        {
+            _slotChecks.Clear();
+            _slotChecksReload = frame;
+        }
+
+        (int, long) key = (entity, BitConverter.DoubleToInt64Bits(command.StartedSeconds));
+
+        if (_slotChecks.TryGetValue(key, out bool active))
+        {
+            return active;
+        }
+
+        float rate = held.Sequence > 0 ? skinned.CyclesPerSecond(held.Sequence) : 0f;
+        double started = held.Gesture.StartedSeconds;
+        double elapsed = !reload &&
+            _gestureClocks.TryGetValue((entity, GestureSlot.AttackAndReload), out (long Started, double Behind, double Run, long Frame) clock) &&
+            clock.Started == BitConverter.DoubleToInt64Bits(started) && clock.Frame != frame
+                ? clock.Run - started - clock.Behind
+                : command.StartedSeconds - started - GestureBehind(entity, held.Gesture, seconds);
+
+        active = held.Sequence > 0 && (!held.Gesture.AutoKill || (rate > 0f ? elapsed * rate : 0d) <= 1d);
+        _slotChecks[key] = active;
+        return active;
     }
 
     /// <summary>Turns one resolved gesture sequence into a pose layer, or into nothing.</summary>

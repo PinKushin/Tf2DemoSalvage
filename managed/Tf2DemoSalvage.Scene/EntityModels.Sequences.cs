@@ -360,8 +360,11 @@ public sealed partial class EntityModelSet
     /// back, jumped forward past <see cref="ContinuityTicks"/>, or the model changed. So a seek and a play-through run the
     /// same code and land on the same variant.
     /// </remarks>
-    /// <remarks>`Recovered` is false for what a skip's frame wrote without scanning (<see cref="SimulatesOnly"/>).</remarks>
-    private readonly Dictionary<int, (int Sequence, double Tick, string Model, bool Recovered)> _mainSequences = [];
+    /// <remarks>
+    /// `Recovered` is false for what a skip's frame wrote without scanning (<see cref="SimulatesOnly"/>); `Restarts` is the
+    /// anim state's `RestartMainSequence` count that frame saw.
+    /// </remarks>
+    private readonly Dictionary<int, (int Sequence, double Tick, string Model, bool Recovered, int Restarts)> _mainSequences = [];
 
     /// <summary>The player's prop as it would be drawn at an earlier whole tick, or null when he was not drawn then (D233).</summary>
     /// <remarks>
@@ -477,12 +480,6 @@ public sealed partial class EntityModelSet
     /// <summary>Players whose next <see cref="Advance"/> starts the cycle at zero.</summary>
     private readonly HashSet<int> _restartCycles = [];
 
-    /// <summary>The activities the animstate enters or leaves through `RestartMainSequence`: jumping, air-walking, swimming.</summary>
-    private static bool RestartsTheCycle(string activity) =>
-        activity.Contains("_JUMP", StringComparison.OrdinalIgnoreCase) ||
-        activity.Contains("_AIRWALK", StringComparison.OrdinalIgnoreCase) ||
-        activity.Contains("_SWIM", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>`CMultiPlayerAnimState::ComputeMainSequence`'s keep: the current sequence stays while its activity is the one wanted.</summary>
     /// <remarks>
     /// <code>
@@ -505,18 +502,19 @@ public sealed partial class EntityModelSet
     {
         // **The anim state the frame before ran**: not on a reload's frame, whose anim states are new (`SkipToTick`), nor a
         // step back. However many ticks its read loop covered, this frame's update is the next after it (B876 part 2).
-        bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, bool Recovered) last) &&
+        bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, bool Recovered, int Restarts) last) &&
             CurrentTick >= last.Tick &&
             string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal) &&
             !(FrameReadFrom is { } from && double.IsNegativeInfinity(from));
         bool cached = continues && (last.Recovered || SimulatesOnly);
         string wanted = skinned.ActivityOf(desired);
 
-        // **`RestartMainSequence` — `SetCycle( 0 )` — at every jump, landing and swim edge** (`tf_playeranimstate.cpp`
-        // 1189, 1452, 1459, 1487, 1494, 1503), on the first frame that sees it: a skip's read loop or its landing too, and
-        // a played frame after a gap (B876 part 2). Everywhere else the cycle runs on through a sequence change.
-        if (continues && !SameActivity(skinned, last.Sequence, desired, wanted) &&
-            (RestartsTheCycle(skinned.ActivityOf(last.Sequence)) || RestartsTheCycle(wanted)))
+        // **`RestartMainSequence` — `SetCycle( 0 )` — whenever the anim state calls it** (`multiplayer_animstate.cpp:288-295`,
+        // `:871-878`; `tf_playeranimstate.cpp` 1189, 1452, 1459, 1487, 1494, 1503), counted by the timeline's anim state
+        // (`ScenePose.MainRestarts`), on the first frame that sees the count move: a skip's read loop or its landing too, and
+        // a played frame after a gap. By the count and not the activities' names: `ClearAnimationState` ends a jump at death
+        // without one, and entering an air walk calls none (B876 part 2). Everywhere else the cycle runs on through a change.
+        if (continues && prop.Pose.MainRestarts != last.Restarts)
         {
             _restartCycles.Add(prop.EntityIndex);
         }
@@ -531,7 +529,7 @@ public sealed partial class EntityModelSet
 
         if (held && SameActivity(skinned, current, desired, wanted))
         {
-            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly);
+            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly, prop.Pose.MainRestarts);
             return current;
         }
 
@@ -546,7 +544,7 @@ public sealed partial class EntityModelSet
                     SimulatesOnly ? (long)Math.Floor(CurrentTick) : ActivityBegan(prop, skinned, desired, wanted)));
         }
 
-        _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, !SimulatesOnly);
+        _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, !SimulatesOnly, prop.Pose.MainRestarts);
         return desired;
     }
 

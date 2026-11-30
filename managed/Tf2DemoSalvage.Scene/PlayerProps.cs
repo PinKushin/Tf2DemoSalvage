@@ -471,6 +471,7 @@ public static class PlayerProps
                     // each the other's table without it.
                     Slot = translation.Slot,
                     JumpActivity = player.JumpActivity,
+                    MainRestarts = player.MainRestarts,
                     ActivityOverride = translation.ActivityOverride,
                     CompetitiveWinnerClass = translation.CompetitiveWinnerClass,
                     Posture = player.Posture,

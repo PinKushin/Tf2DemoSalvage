@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -42,10 +43,33 @@ public sealed class SkipFrameAnimStateConformanceTests
         before.ShouldNotBe(0f, "the instrument: standing, the cycle runs");
 
         models.SimulatesOnly = skipFrame;
-        (int sequence, float cycle) = Frame(models, Player(PlayerActivity.Jump), 200d, run: 1.53d);
+        (int sequence, float cycle) = Frame(models, Player(PlayerActivity.Jump, restarts: 2), 200d, run: 1.53d);
 
         sequence.ShouldBe(JumpSequence, "the instrument: in the air at 200");
         cycle.ShouldBe(0f);
+    }
+
+    /// <summary>
+    /// **A death in the air and a respawn standing restart nothing** (B876 part 2's new edge): `ClearAnimationState` ends
+    /// the jump without `RestartMainSequence` (`multiplayer_animstate.cpp:136-146`), so the anim state's count does not
+    /// move, and the first frame back integrates on — 4.485 s of curtime at one cycle a second past the last frame alive,
+    /// which holds the one-shot at its end.
+    /// The control: the same frame with the count moved, a landing, restarts.
+    /// </summary>
+    [TestCase(2, TestName = "UpdateClientSideAnimations_ARespawnAfterAMidAirDeath_RestartsNothing")]
+    [TestCase(3, TestName = "UpdateClientSideAnimations_ALandingAfterTheSameGap_RestartsTheCycle")]
+    public void UpdateClientSideAnimations_TheFirstFrameStandingAfterAJump_RestartsOnlyOnTheAnimStatesCount(int restarts)
+    {
+        EntityModelSet models = new();
+
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 100d, run: 1.5d);
+        float before = Frame(models, Player(PlayerActivity.Jump, restarts: 2), 101d, run: 1.515d).Cycle;
+
+        (int sequence, float cycle) = Frame(models, Player(jump: null, restarts), 400d, run: 1.53d);
+
+        sequence.ShouldBe(StandSequence, "the instrument: standing at 400");
+        // The synthetic sequences do not loop, so `FrameAdvance` holds a one-shot at ONE (`c_baseanimating.cpp:5533-5544`).
+        cycle.ShouldBe(restarts == 2 ? MathF.Min(before + 4.485f, 1f) : 0f, 1e-4f);
     }
 
     /// <summary>
@@ -61,7 +85,7 @@ public sealed class SkipFrameAnimStateConformanceTests
         models.FrameReadFrom = double.NegativeInfinity;
         models.SimulatesOnly = true;
 
-        Frame(models, Player(PlayerActivity.Jump), 200d, run: 1.53d).Cycle.ShouldNotBe(0f);
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 200d, run: 1.53d).Cycle.ShouldNotBe(0f);
     }
 
     /// <summary>
@@ -116,6 +140,118 @@ public sealed class SkipFrameAnimStateConformanceTests
         Gesture(models, 1.5d, run: 3d, SkipSeconds).ShouldNotBeNull().ShouldBe(3f * SkipSeconds, 1e-4f);
     }
 
+    /// <summary>
+    /// **A skip frame that builds no bones still runs the anim state** (`C_BaseAnimating::UpdateClientSideAnimations` walks
+    /// every entity on the list, drawn or not, `c_baseanimating.cpp:6368-6381`; `C_TFPlayer::UpdateClientSideAnimation`
+    /// updates the anim state, `c_tf_player.cpp:4275-4288`, whose `ComputeGestureSequence` steps every active slot,
+    /// `multiplayer_animstate.cpp:1257-1292`): the forward skip of the test above with its three skip frames simulating
+    /// only, as production's do — 0.077 a played frame on, where a clock the skip frames never stepped says 0.11.
+    /// </summary>
+    [Test]
+    public void LayersOf_AGestureThroughSkipFramesThatPoseNothing_AdvancesByEachSkipFramesTime()
+    {
+        EntityModelSet models = new();
+        SceneGesture reload = Reload(1.5d);
+
+        Layers(models, [reload], run: 1.55d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.05f, 1e-4f, "the control");
+        models.SimulatesOnly = true;
+        Layers(models, [reload], run: 1.565d, SkipSeconds);
+        Layers(models, [reload], run: 1.58d, SkipSeconds);
+        Layers(models, [reload], run: 1.595d, SkipSeconds);
+        models.SimulatesOnly = false;
+
+        Layers(models, [reload], run: 1.61d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.077f, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A voice command asks `IsGestureSlotActive` of the slot as the anim state's last update left it** (`DoAnimationEvent`,
+    /// `tf_playeranimstate.cpp:1053-1060`; `m_bActive` cleared only when `UpdateGestureLayer`'s frame-time cycle passes one,
+    /// `multiplayer_animstate.cpp:1287-1301`). A reload started at run 1.5 falls behind over three skip frames of 4 ms at runs
+    /// 2, 2.5 and 3, so after the one at 2.5 its cycle is 0.058; a command arriving at 2.9, first seen at 3, finds the slot
+    /// busy and is dropped — the reload plays on at 0.062. The closed form at 2.9 said 1.4, ended, and the command took the
+    /// slot at 0.004.
+    /// </summary>
+    [Test]
+    public void LayersOf_AVoiceCommandOverAReloadBehindTheRunClock_IsDropped()
+    {
+        EntityModelSet models = new();
+        SceneGesture reload = Reload(1.5d);
+
+        Layers(models, [reload], run: 1.55d, skipSeconds: null);
+        Layers(models, [reload], run: 2d, SkipSeconds);
+        Layers(models, [reload], run: 2.5d, SkipSeconds);
+
+        SceneGesture command = Reload(2.9d) with { OnlyIfSlotIdle = true };
+
+        Layers(models, [reload, command], run: 3d, SkipSeconds).ShouldHaveSingleItem().Cycle.ShouldBe(0.062f, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A taunt's scene and its layer both run on frame time** (`C_SceneEntity::DoThink`: `m_flCurrentTime +=
+    /// gpGlobals->frametime`, `c_sceneentity.cpp:986-992`; `StartGestureSceneEvent` sets the layer's cycle from that scene
+    /// time, `c_tf_player.cpp:9461-9478`, and `UpdateGestureLayer` steps it by frame time, `multiplayer_animstate.cpp:1287-1289`),
+    /// so a taunt playing through a forward skip falls behind the run clock as any gesture does: the skip of the reload
+    /// test above, 0.077 a played frame on, where the run clock says 0.11.
+    /// </summary>
+    [Test]
+    public void LayersOf_ATauntThroughSkipFrames_AdvancesByEachSkipFramesTime()
+    {
+        EntityModelSet models = new();
+        SceneGesture taunt = new(GestureSlot.Vcd, null, null, AutoKill: true, 1.5d)
+        {
+            Taunt = new SceneTaunt([new SceneTauntGesture(0f, "ACT_MP_RELOAD_STAND_PRIMARY")], LoopsFrom: -1f, LoopsAt: -1f),
+        };
+
+        Layers(models, [taunt], run: 1.55d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.05f, 1e-4f, "the control");
+        models.SimulatesOnly = true;
+        Layers(models, [taunt], run: 1.565d, SkipSeconds);
+        Layers(models, [taunt], run: 1.58d, SkipSeconds);
+        Layers(models, [taunt], run: 1.595d, SkipSeconds);
+        models.SimulatesOnly = false;
+
+        Layers(models, [taunt], run: 1.61d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.077f, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A rewind's landing is a reload, whatever its pre-roll stepped** (`SkipToTick` reloads for a target behind,
+    /// engine.dll `0x180074e10`; the pre-roll is this viewer's own posing, D246, and draws nothing): pre-roll frames inside
+    /// one host frame (a zero frame time) leave the gesture's clock far behind, and the landing's new anim state runs over
+    /// the grid frames by its own frame time all the same — the reload test's 0.012.
+    /// </summary>
+    [Test]
+    public void LayersOf_ARewindsLanding_DiscardsWhatItsPreRollStepped()
+    {
+        EntityModelSet models = new() { SkipFramesSince = started => started <= 1.5d ? 2 : 0 };
+        SceneGesture reload = Reload(1.5d);
+
+        models.FrameReadFrom = double.NegativeInfinity;
+        models.SimulatesOnly = true;
+        Layers(models, [reload], run: 1.6d, skipSeconds: 0f);
+        models.FrameReadFrom = 100d;
+        Layers(models, [reload], run: 1.615d, skipSeconds: 0f);
+        Layers(models, [reload], run: 1.63d, skipSeconds: 0f);
+
+        models.FrameReadFrom = double.NegativeInfinity;
+        models.SimulatesOnly = false;
+        Layers(models, [reload], run: 3d, SkipSeconds).ShouldHaveSingleItem().Cycle.ShouldBe(3f * SkipSeconds, 1e-4f);
+    }
+
+    private static SceneGesture Reload(double startedRun) =>
+        new(GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, startedRun);
+
+    /// <summary>One frame of a player holding <paramref name="gestures"/>; his gesture layers.</summary>
+    private static IReadOnlyList<PoseLayer> Layers(EntityModelSet models, IReadOnlyList<SceneGesture> gestures, double run, float? skipSeconds)
+    {
+        SceneProp player = Player(jump: null) with { Pose = Player(jump: null).Pose with { Gestures = gestures } };
+        List<SceneProp> drawn = [player];
+        models.Add(drawn, _ => Frames());
+        models.RunSeconds = run;
+        models.SkipFrameSeconds = skipSeconds;
+        models.Instances(drawn, [], seconds: run);
+
+        return models.LayersOf(4) ?? [];
+    }
+
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>
     private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run)
     {
@@ -152,7 +288,9 @@ public sealed class SkipFrameAnimStateConformanceTests
 
     private const int JumpSequence = 3;
 
-    private static SceneProp Player(PlayerActivity? jump) =>
+    private const int StandSequence = 2;
+
+    private static SceneProp Player(PlayerActivity? jump, int restarts = 0) =>
         new(
             4,
             "models/player/scout.mdl",
@@ -164,6 +302,7 @@ public sealed class SkipFrameAnimStateConformanceTests
                 Flags = jump is null ? PlayerActivityState.OnGround : 0,
                 Slot = "PRIMARY",
                 JumpActivity = jump,
+                MainRestarts = restarts,
             },
             null,
             ClientSideAnimated: true);
