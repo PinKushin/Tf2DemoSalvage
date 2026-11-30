@@ -11808,3 +11808,18 @@ the choice, is that a seek's result is not repeatable across runs or machines.
 
 **How to apply.** The scene's seek replay runs the player animation state once per skip frame with the frame time the
 viewer's own seek takes per skip frame; tests inject the frame time rather than read a clock.
+
+## D268 — a player's feet start under his eyes, above Valve (2026-11-30)
+
+**The question.** TF2's `CMultiPlayerAnimState` constructor zeroes the goal and current feet yaw
+(`multiplayer_animstate.cpp:63-64`); only a standing update sets them under the eyes (`:1726-1731`), so a player first
+updated while moving swings his lower body round from yaw 0 at 720°/s (`:1759`) over his first frames. The viewer plants
+the feet under the eyes at once (B450/B750). The change is one the owner can see, so the lead asked (B876 part 2).
+
+**The owner chose "Keep planting"** (2026-11-30, offered against "Match TF2"). No reason was given beyond the choice.
+
+**Why it follows.** It is a visible behaviour above the engine, so it stands only on the owner's word, and it is listed in
+`docs/ABOVE-VALVE.md` with its test.
+
+**How to apply.** Every new player animation state starts with its feet under its eyes — on first sight in playback and
+on a seek's replay of the skip frames (`FeetYaw.Spawned`'s yaw-0 start is not used for a player), so the two paths agree.
