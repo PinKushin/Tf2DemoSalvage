@@ -1,21 +1,12 @@
-- [[playback-runs-on-the-servers-clock]] (B880 r10-16) — client clock slams only >10 ticks off (correction ON in playdemo, live); stamps at ONE offset; signon net_Tick via `EntityStateTable.ReadAt`; B897 closed (back-step re-arms a listed entity); server pause = no interpolation, frametime 0; TWO client clocks: `ClientTickAt` run time = the held client tick, monotone (r15's whole-tick sum fell and was reverted) and `CurTickAt` curtime (slams move it), `HighestCurTickBetween(join, …)` for `FrameAdvance` (stamped at the join) and once-for-good timers, each consumer on its engine line's, now and stamps alike; corpses skip steps whose `t − 1` is paused; demo_pause draws the whole tick, and a frame that does not run takes no step back; a pause takes entities off the interp list until their next latch; a delta before the first full is dropped (r14 item 7).
+- [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; two client clocks (`ClientTickAt` run time, `CurTickAt` curtime; `HighestCurTickBetween(join, …)` for `FrameAdvance`), each consumer on its engine line's; pause = no interpolation, off the interp list till next latch.
 - [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs, OnDataChanged once per render; weapon takes its update's render's flags; ValidateModelIndex at every DRAW, wire fallback; parity key DT_AttributeContainer.
 - [[handoff-2026-11-29]] READ FIRST — B880 merged `e2bdcbae3`; B873 merged `185628094`; next B876, then B879+prune-floor; lead inline (owner 2026-11-28).
-- [[handoff-2026-11-27]] — B874 merged `1f02be003`; B879 (+ prune-floor follow-up), B880, B873, B876 in fix rounds; Codex briefs need exact paths + PowerShell.
-- [[handoff-2026-11-26]] — B860, B870, B871 merged (B871 `56dff0058`); B878 merged `ffbbbe2d9`; B874, B873 with implementers; open B873-B877, B879-B881, B862-B869; API credits empty.
-- [[handoff-2026-11-25]] — B834-B841, B843, B844, B848 merged (B844 `e01aa2987`); next B860; open B842, B845-B847, B850-B855, B857-B861 (B845 owner decision); Codex is the third reviewer.
-- [[handoff-2026-11-17]] — through B773 closed (`b35241abe`, D262); B766, B544, B768 merged; next open RISKS by priority.
-- [[handoff-2026-11-16]] — B744-B761 merged, B754 war paints (`82224742d`); next B752, B746, B741; LSP rename uses stale offsets.
-- [[handoff-2026-11-14]] — B724 review, B730-B732, B230, B556, B613, B546 merged; Fable implementer A/B and map label in flight; next the f12 decode.
-- [[handoff-2026-11-13]] — B726-B729, B720 parts 4-5, rewind rebuild over frames (D257); B724 headphone pan, per-ear sources, every channel per frame, model radius.
-- [[handoff-2026-11-11]] — B559 only the HUD portrait is nonlinear (it animates); B680 A/B; B721-B724.
-- [[handoff-2026-11-08]] — B702 open list closed, B711, B712; how to pair a frame with TF2.
+- Older handoffs, newest first: [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57).
 - [[a-coverage-gap-found-is-tested-before-merge]] — an untested path found on a branch gets its test there, not a follow-up B.
 - [[an-open-list-is-not-a-stopping-point]] (D249) — never end a turn on in-scope filed gaps; finish them, readers in parallel.
 - [[a-filed-part-is-not-split-off-to-merge]] (D261) — every part a bug's entry names finishes on its branch.
 - [[a-bug-branch-merges-when-the-bug-is-done]] (D258) — no merge with same-bug parts open; hook `tf2-merge-closes-its-bug` refuses.
-- [[handoff-2026-10-31]] — beta.57 PUBLISHED, tag on `d3e008fe`; supersedes [[handoff-2026-10-29]], which supersedes [[handoff-2026-10-28]].
 - [[index-notes]] — D numbers formerly beside links.
 - [[split-a-composite-by-fitting-its-alpha]] (B688) — a red golden over a translucent panel: HUD on and off at both builds, one `1-a` per pixel; [[predict-a-translucent-pixel-before-calling-it-wrong]] (B709).
 - [[implement-inline-on-opus-or-fable]] (D245) — no implementer agents while lead is Opus or Fable; reviews stay.
