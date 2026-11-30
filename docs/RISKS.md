@@ -51052,6 +51052,70 @@ dash and the voice command in `DoAnimationEvent`, `HandleJumping` (`tf_playerani
   (`m_flForceClientTime`, `SetCurrentTime`), which would pull a lagging scene back to the server's time.
 - **Observed** (*measured*, gcor, trx counters, against the base above): Core 4054/4094, Scene 5642/5642, Animation
   5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
+
+**Review 5 fixes, group A** (2026-11-30, `fix/b876-fix5a` from `6e78ecb94`; the four seats on `247ac05cc`, the lead's
+accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/5643, Animation 5454/5455, Presentation
+2460/2461. Tests in `AnimationReview5GroupAConformanceTests`, synthetic (D38).
+- **A1, settle cursors and flip seeds per client clock, done** (*read*: a frame's target is `curtime − lerp` on the
+  client's own clock, B880 review 10; `BaseInterpolatePart1`, `c_baseentity.cpp:2838-2873`). `InterpolatedHistory`'s
+  settle cursors are keyed by the frame's clock (the newest four clocks keep theirs; a `ConditionalWeakTable` first tried
+  broke when a checkpoint copied it by reflection — `At_SeededHistories_MatchMainsFingerprintBitForBit` and the long-walk
+  window case threw), which
+  `Listed`, `InterpolatingThroughOnce` and `LastListedTarget` all read through `SettleFrame`; a flip's seed is published
+  per clock. **The timeline resyncs its kept sample on a new clock**, reversing `f4c6913af`'s removal: a client-side
+  prop's flip seed is drawn on the clock and its kept prop names no wake for it
+  (`PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn`, 0.44 for 0.41 without it); one rebuild per
+  seek. *Ceiling, not the engine*: a trim's carried settle cursors and flip seeds were computed on the playthrough's clock,
+  and a seek's clock in a trimmed window starts from them for an arm or a seed older than the cut, the entries its own
+  scan would read being gone; the lag differs by at most the drift limit. `LiveValue.Carried` (the effective arm) is the
+  same. Tested: `At_ASettleAnsweredOnThePlaythroughThenAskedOnALaggedClock_IsTheLaggedClocksOwn` (0.8 for 0.4 first),
+  the flip-seed test, and `InterpolatedHistoryTests`' key-part case for the clock.
+- **A2, the build-time stamps on the playthrough's clock: NOT built (stopped).** `NoteRate`'s seconds and played prefix,
+  `NoteFlip`'s `Seconds` and `ClockFrom`, `NoteFrameReset`'s `From`, and `ScenePose.AnimationStartSeconds` (the
+  timeline's join and restart stamps, read by the scene's cycle clock) are all taken at build on the recording's clock;
+  `WithClientClock`'s creation test compares the latter with `Clock.CurTickAt` on the frame's, so under a seek's clock it
+  can also misname a creation as a frame reset (*reasoned*, not tested). The fix is one representation change: store
+  each stamp's inputs (frame, join) and evaluate `StampAt` on the frame's clock at sample, with the rate prefix per clock.
+  The open question for the lead: a stamp before the landing — on the grid `GridCurTickAt` already gives the skip
+  frame's curtime on both clocks; off the grid, the seek clock reads the landing's lag there (session 5m's *our choice*).
+  The *our choice* paragraph under the seek's clock above is a divergence under D89, as the review says.
+- **A3, a flip's seed across a trim, done (no-view half)** (*read*: `c_baseanimating.cpp:4648`, `:4689-4692`). A trim
+  primes every flip whose frame before is behind the cut (one after the cut included), and keeps the cycle drawn at the
+  one grid frame before the cut a flip the build has not reached can seed from (the last read loop's end so far: every
+  later loop ends at or after the newest command). Tested: `Window_AFlipAfterACheckpoint_SeedsWhatTheWholeTimelineSeeds`
+  (230 read after the checkpoint, 230 read before the trim but after its cut, control 150; 0.445 for 0.44). **The view's
+  half is not built**: under an unseen B878 reset the seed is sampled under the view's setup, which no trim can prime for
+  every setup; the window reads what the trim kept (the existing ceiling). The complete fix keeps a track's history back
+  to that grid frame, up to one read loop (~99 ticks) more than the track reach (8) per track per checkpoint — a memory
+  cost for the owner to weigh, not taken here.
+- **A4, a trim's oldest listing, done** (*read*: `OnLatchInterpolatedVariables`, `:2829-2835`). The newest listing at or
+  before the cut is answered before any track is trimmed (`CarryListingAt`, from `Builder.Trim` over every prop track,
+  since the question walks the move children) and kept across rebinds. Tested:
+  `Window_AListingWhosePredecessorTheTrimDropped_StaysListed` — listing-level: that fixture's origin never moves and the
+  settle carry already draws its pose, so no drawn value differs. Builder.Trim's pre-pass (a child's dropped state under
+  a parent's question) reddens no test.
+- **A5, two latches at one tick, done** (*read*: each `PostDataUpdate` asks `ShouldInterpolate` under the state the update
+  before it left, `:2647-2656`; `AddToInterpolationList` only adds). A track records each update's latch states by
+  keyframe index on a tick of several updates (`ListingLatch`), `ListingCounts` ORs the tick's latches, `AtTheLatch` takes
+  them when named. Tested: `PropsAt_TwoLatchesAtOneTickTheFirstListing_Blends` (held 200 for 100 × 6/13). *Ceilings,
+  named in code*: facts are per tick, so a model or parent change by the second packet is seen by the first latch's
+  question; an `OnNewModel` listing at a tick a latch listed is not asked on its own. **Overlap with the lead**:
+  `AtTheLatch`'s previous-state lookup now takes the latch; the weapon branch's condition (`previous is null || …`) and
+  the child walk are unchanged and read that previous state.
+- **A6, a packet at the flip's own tick, done.** `NoteFlip` runs before the flip's own `Add`, so the prior is always
+  the last update read — one at the flip's tick included; the two-update tuple is one field. Tested:
+  `PropsAt_AFlipAfterAPacketAtItsOwnTick_SeedsThatPacketsCycle` (0.3 for 0.7 first; control a tick later).
+- **Found on the way, not fixed** (*read*, `interpolatedvar.h:799-879`, `:649`): `AddToHead` keeps two entries of one
+  changetime, and `GetInterpolationInfo` walking from the head brackets the OLDER of the two at a target before them;
+  our bracket takes the newer (two latches at 14 with simulation time 14 drew 200 × 6/14 where the engine's walk gives
+  100 × 6/14). Arises only for two latching packets at one tick with one simulation time.
+- **Sabotaged, each restored by inverse edit**: the settle key without the clock reddens the settle test, the key-part
+  case and the flip-seed test; the seed without its clock reddens the flip-seed test alone; no resync on a new clock
+  reddens the flip-seed test alone; no kept sample at the cut reddens (230, 1) alone; priming only flips at or before the
+  cut reddens (230, 5) alone; the old prior condition reddens the 120 case alone; no latch split reddens the
+  `kRenderNone` case alone; the carried listing ignored reddens the window listing case alone.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4064/4104 (ten new cases), Scene 5643/5643,
+  Animation 5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
  (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

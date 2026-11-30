@@ -1279,11 +1279,36 @@ public sealed class InterpolatedHistory
         /// <remarks>
         /// One per schedule, variable and re-arming tick, freed only by a trim: for a variable that changes every tick, one
         /// per frame a rise window examined — bounded by the windows' frames (*reasoned*, review 27, Fable).
-        /// **Per clock, weakly** (B876 review 5, A1): a frame's target is `f − delay − lag(f)`, so the frame that settles moves
-        /// with the clock, and a seek makes a clock of its own; a cursor kept for a clock nobody holds any more is freed with it.
-        /// Made by the first scan, so the memos a trim leaves — only <see cref="Primed"/> — copy into a checkpoint as plain data.
+        /// **Per clock** (B876 review 5, A1): a frame's target is `f − delay − lag(f)`, so the frame that settles moves with the
+        /// clock, and a seek makes a clock of its own. The newest <see cref="ClocksKept"/> clocks keep theirs, oldest dropped
+        /// first, so seeking all session holds no clock alive; plain data, since a checkpoint copies the memos by reflection
+        /// (a weak table copied that way broke). ponytail: linear search over a handful; a dictionary if many clocks alternate.
         /// </remarks>
-        public System.Runtime.CompilerServices.ConditionalWeakTable<object, Dictionary<SettleKey, (int Through, int? Settled)>>? Settles { get; set; }
+        private readonly List<(object Clock, Dictionary<SettleKey, (int Through, int? Settled)> Cursors)> _byClock = [];
+
+        /// <summary>How many clocks keep cursors: the playthrough's, a seek's, and room for a reload between two.</summary>
+        private const int ClocksKept = 4;
+
+        /// <summary>The cursors kept for <paramref name="clock"/>, made empty for a clock not seen (dropping the oldest).</summary>
+        public Dictionary<SettleKey, (int Through, int? Settled)> CursorsOn(object clock)
+        {
+            foreach ((object kept, Dictionary<SettleKey, (int Through, int? Settled)> cursors) in _byClock)
+            {
+                if (ReferenceEquals(kept, clock))
+                {
+                    return cursors;
+                }
+            }
+
+            if (_byClock.Count == ClocksKept)
+            {
+                _byClock.RemoveAt(0);
+            }
+
+            Dictionary<SettleKey, (int Through, int? Settled)> made = [];
+            _byClock.Add((clock, made));
+            return made;
+        }
 
         /// <summary>
         /// The cursors a trim carried from the untrimmed history (<see cref="PrimeSettle"/>), which a clock with none of its
@@ -1331,7 +1356,7 @@ public sealed class InterpolatedHistory
         {
             Memos memos = _memos ??= new Memos();
             SettleKey key = new(KeyOf(schedule), first, count, changed);
-            Dictionary<SettleKey, (int Through, int? Settled)> cursors = (memos.Settles ??= new()).GetValue(clock, static _ => []);
+            Dictionary<SettleKey, (int Through, int? Settled)> cursors = memos.CursorsOn(clock);
             (int through, int? settled) = cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
                 memos.Primed.TryGetValue(key, out known)
                 ? known
