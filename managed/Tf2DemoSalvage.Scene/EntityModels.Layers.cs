@@ -1108,7 +1108,7 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>Each waiting voice command's `IsGestureSlotActive` answer, by player and command start: asked once.</summary>
-    private readonly Dictionary<(int Entity, long Command), bool> _slotChecks = [];
+    private readonly Dictionary<int, (long Command, bool Active)> _slotChecks = [];
 
     /// <summary>The bone frame of the reload whose new anim states last emptied <see cref="_slotChecks"/>.</summary>
     private long _slotChecksReload = -1;
@@ -1135,11 +1135,13 @@ public sealed partial class EntityModelSet
             _slotChecksReload = frame;
         }
 
-        (int, long) key = (entity, BitConverter.DoubleToInt64Bits(command.StartedSeconds));
+        long asked = BitConverter.DoubleToInt64Bits(command.StartedSeconds);
 
-        if (_slotChecks.TryGetValue(key, out bool active))
+        // One answer per player, his newest command's (review 5, Fable 10): an older command is never offered again, so the
+        // store no longer grows by one entry per command for the session.
+        if (_slotChecks.TryGetValue(entity, out (long Command, bool Active) kept) && kept.Command == asked)
         {
-            return active;
+            return kept.Active;
         }
 
         float rate = held.Sequence > 0 ? skinned.CyclesPerSecond(held.Sequence) : 0f;
@@ -1150,8 +1152,8 @@ public sealed partial class EntityModelSet
                 ? clock.Run - started - clock.Behind
                 : command.StartedSeconds - started - GestureBehind(entity, held.Gesture, seconds);
 
-        active = held.Sequence > 0 && (!held.Gesture.AutoKill || (rate > 0f ? elapsed * rate : 0d) <= 1d);
-        _slotChecks[key] = active;
+        bool active = held.Sequence > 0 && (!held.Gesture.AutoKill || (rate > 0f ? elapsed * rate : 0d) <= 1d);
+        _slotChecks[entity] = (asked, active);
         return active;
     }
 

@@ -8387,6 +8387,9 @@ public sealed class DemoTimeline
                 // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
                 // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
                 SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+
+                // `SetModelPointer`'s `UpdateVisibility`, before this update's latch (B876 review 5, Sonnet 1): only here.
+                track.ModelSetBeforeLatch(tick);
             }
         }
 
@@ -9692,6 +9695,9 @@ public sealed class DemoTimeline
         }
     }
 
+    /// <summary>`MAX_EDICTS` (`const.h`): no parent chain is longer, so a walk past it is a stated cycle.</summary>
+    private const int MaxEdicts = 2048;
+
     /// <summary>
     /// Whether the view entity is <paramref name="track"/> or hangs from it at a tick — `ShouldInterpolate`'s first clause,
     /// directly or through the fourth (`c_baseentity.cpp:3031-3050`).
@@ -9716,10 +9722,9 @@ public sealed class DemoTimeline
 
         revisit = hanging.HeldChangesAfter(tick);
 
-        // Up the chain with a visited set: a demo can state any parent it likes (a cycle is a hang, not an answer).
-        HashSet<int> walked = [view];
-
-        while (hanging.FactsAt(tick).AttachedTo is { } parent && walked.Add(parent))
+        // Up the chain, bounded by the entity table's size: a demo can state any parent it likes, and a cycle must end as a
+        // "no", not a hang — without a set allocated per frame (review 5, Sonnet 9).
+        for (int steps = 0; steps < MaxEdicts && hanging.FactsAt(tick).AttachedTo is { } parent && parent != view; steps++)
         {
             if (parent == track.EntityIndex)
             {
@@ -9787,7 +9792,14 @@ public sealed class DemoTimeline
     private static bool Interpolates(
         TrackSlots slots, ScenePropTrack asked, int at)
     {
-        if (AtTheLatch(asked, at) is { } own && Visible(asked, own.Pose, own.AsOf))
+        // `if ( index == 0 || !GetModel() ) return false;` BEFORE the child walk (`c_baseentity.cpp:3034`; review 5, Fable 5):
+        // a creating update, or one still holding no model, lists nothing whatever hangs from it.
+        if (AtTheLatch(asked, at) is not { } own || !HoldsAModel(asked, own.AsOf))
+        {
+            return false;
+        }
+
+        if (Visible(asked, own.Pose, own.AsOf))
         {
             return true;
         }
@@ -9845,7 +9857,8 @@ public sealed class DemoTimeline
                 return true;
             }
 
-            if (moveChildren.TryGetValue(child, out List<int>? theirs))
+            // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
+            if (HoldsAModel(hanging, state.AsOf) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
                 foreach (int grandchild in theirs)
                 {
@@ -9856,6 +9869,10 @@ public sealed class DemoTimeline
 
         return false;
     }
+
+    /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
+    private static bool HoldsAModel(ScenePropTrack track, double tick) =>
+        track.EntityIndex != 0 && track.FactsAt(tick).ModelPath.Length > 0;
 
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
@@ -9930,8 +9947,9 @@ public sealed class DemoTimeline
         // `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelIndex` → `SetModelPointer` ends in
         // `UpdateVisibility` on the whole current state (`c_baseentity.cpp:1782-1790`) — so an update that changed the
         // weapon's model, its creation included, latches under this update's pose and model.
-        if (now.WeaponState is not null &&
-            (previous is null || !string.Equals(track.FactsAt(at - 1d).ModelPath, track.FactsAt(at).ModelPath, StringComparison.Ordinal)))
+        // Only where `UpdateModelIndex` actually set a new pointer: a weapon whose wire already names the model it wants
+        // (another player's world model) sets none before the latch, and is asked as any entity (review 5, Sonnet 1).
+        if (track.ModelWasSetBeforeLatchAt(at))
         {
             return (now, at);
         }

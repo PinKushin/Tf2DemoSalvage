@@ -176,6 +176,26 @@ public sealed class InterpolationListTests
     }
 
     /// <remarks>
+    /// **No model returns before the child walk** (`c_baseentity.cpp:3034`; B876 review 5, Fable 5): a mover holding no model
+    /// is never listed, whatever draws beneath it — and a modelless CHILD's own `ShouldInterpolate` returns there too, so a
+    /// drawing grandchild beneath it lists nothing. Both hold at 200.
+    /// </remarks>
+    [Test]
+    public void PropsAt_ForAModellessParentOrChildAboveADrawingProp_HoldsItsLastStatedPose()
+    {
+        ScenePropTrack modelless = new(entityIndex: 3, string.Empty);
+        modelless.Add(0, new ScenePose { X = 0f });
+        modelless.Add(14, new ScenePose { X = 200f });
+
+        DrawnX(3, [modelless, Hanging(4, 3)]).ShouldBe(200f, "a modelless parent");
+
+        ScenePropTrack nameless = new(entityIndex: 4, string.Empty) { AttachedTo = 3 };
+        nameless.Add(0, new ScenePose { X = 0f, Y = -1f, Z = 5f });
+
+        DrawnX(3, [Invisible(3), nameless, Hanging(5, 4)]).ShouldBe(200f, "a modelless child above a drawing grandchild");
+    }
+
+    /// <remarks>
     /// **The child is asked about the parent it has AT the tick** (B548). It hangs on 9 until tick 20 and on the
     /// invisible mover 3 from then — the demo's end — so at tick 14 it forces nothing on 3. Keyed by the last parent,
     /// the walk visited it under 3 at every tick.
@@ -405,17 +425,29 @@ public sealed class InterpolationListTests
     /// (`c_baseentity.cpp:1782-1790`). So the weapon's creating update is listed — where any other entity's is not
     /// (`PropsAt_TheUpdateBringingTheFirstModel_HoldsItsStatedPose`) — and the frame at 14 blends: 6/14 of 200.
     /// </remarks>
-    [Test]
-    public void PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatch()
+    /// <remarks>
+    /// The control (review 5, Sonnet 1): `UpdateModelIndex` sets the pointer only when the wanted index differs from the
+    /// client's `m_nModelIndex` (`tf_weaponbase.cpp:3480`) — another player's weapon, whose wire names the world model it
+    /// wants, sets none before the latch and is asked as any entity: no model yet, so it holds its stated 200.
+    /// </remarks>
+    [TestCase(true, 85.71429f)]
+    [TestCase(false, 200f)]
+    public void PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatchOnlyIfSetBeforeIt(bool setBeforeLatch, float drawn)
     {
         ScenePropTrack weapon = new(3, string.Empty);
         weapon.Add(0, new ScenePose { X = 0f, WeaponState = 2 });
         weapon.Stamp(0);
         weapon.Follow("models/weapons/w_models/w_rocketlauncher.mdl");
+
+        if (setBeforeLatch)
+        {
+            weapon.ModelSetBeforeLatch(14);
+        }
+
         weapon.Add(14, new ScenePose { X = 200f, WeaponState = 2 });
         weapon.Stamp(14);
 
-        DrawnX(3, [weapon]).ShouldBe(85.71429f);
+        DrawnX(3, [weapon]).ShouldBe(drawn);
     }
 
     /// <summary>A mover drawn under <paramref name="before"/> at tick 0 and <paramref name="after"/> at tick 14.</summary>

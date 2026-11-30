@@ -5159,6 +5159,26 @@ public sealed class ScenePropTrack
     internal ScenePose? StatedAt(double tick) => AtKeyframe((int)Math.Floor(tick));
 
     /// <summary>
+    /// The arrivals at which a TF weapon's `UpdateModelIndex` set a new model pointer before the update's latch
+    /// (`CTFWeaponBase::PostDataUpdate`, `tf_weaponbase.cpp:3455-3484`): only where the wanted index differed from the
+    /// client's `m_nModelIndex` and the pointer changed — so its `UpdateVisibility` ran before `ShouldInterpolate` was asked
+    /// (B876 review 5).
+    /// </summary>
+    private readonly List<int> _modelsSetBeforeLatch = [];
+
+    /// <summary>Notes that the update arriving at <paramref name="at"/> set the model pointer before its latch.</summary>
+    internal void ModelSetBeforeLatch(int at)
+    {
+        if (_modelsSetBeforeLatch.Count == 0 || _modelsSetBeforeLatch[^1] != at)
+        {
+            _modelsSetBeforeLatch.Add(at);
+        }
+    }
+
+    /// <summary>Whether the update arriving at <paramref name="at"/> set the model pointer before its latch.</summary>
+    internal bool ModelWasSetBeforeLatchAt(int at) => _modelsSetBeforeLatch.BinarySearch(at) >= 0;
+
+    /// <summary>
     /// The pose as it stood before an update at <paramref name="at"/> — the previous keyframe, a second packet at one tick
     /// included — or the newest when nothing arrived at <paramref name="at"/>; null before the first update (B876 item 7).
     /// </summary>
@@ -6278,7 +6298,16 @@ public sealed class ScenePropTrack
                 t_depth--;
             }
 
-            memo[(track, frame, schedule)] = known;
+            // Cleared as the outermost call returns, not at the next one (review 5, Fable 4): a sampling thread kept every
+            // track of a closed demo alive through its last memo.
+            if (t_depth == 0)
+            {
+                memo.Clear();
+            }
+            else
+            {
+                memo[(track, frame, schedule)] = known;
+            }
 
             return known;
         }
