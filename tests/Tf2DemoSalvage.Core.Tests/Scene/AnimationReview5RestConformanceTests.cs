@@ -92,6 +92,73 @@ public sealed class AnimationReview5RestConformanceTests
         seek.SkipCurTickAfter(198).ShouldBe(recording);
     }
 
+    /// <summary>
+    /// **A refused latch's change prunes only on the frame that reads it** (B1's prune walk): `Interpolate` prunes a listed
+    /// variable (<c>interpolatedvar.h:1057</c>), and a latch `ShouldInterpolate` refuses lists nothing
+    /// (<c>c_baseentity.cpp:2829</c>), so until a later latch lists the crate only `NoteChanged` at the latch prunes it
+    /// (<c>interpolatedvar.h:667</c>). The crate slides one tick at a time to 400 at 40, where it also turns `kRenderNone`;
+    /// the latch at 49 moves it to 490 under that mode, refused; 55 restores the mode (refused too), 56 lists it. The delay
+    /// rises from 8 to 34 at 50. The furthest prune is frame 49's, aiming at 41: cut at 41 − 3.33, keeping 37, 36, 35, so
+    /// frame 60, aiming at 26, draws 35: 350. Counted listed from its change, frame 50 (still on the old delay) pruned at 42
+    /// and drew 36: 360 — the control, a visible crate whose 49 latch lists it.
+    /// </summary>
+    [TestCase(RenderModes.None, 350f)]
+    [TestCase(RenderModes.Normal, 360f)]
+    public void At_ARiseAfterARefusedLatchMovedASettledCrate_PrunesOnlyAtTheLatch(int modeFromForty, float x)
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl")
+        {
+            Interpolation = InterpolationRiseConformanceTests.RiseAtFifty(),
+        };
+
+        for (int tick = 0; tick < 40; tick++)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        crate.Add(40, new ScenePose { X = 400f, RenderMode = modeFromForty });
+        crate.Add(49, new ScenePose { X = 490f, RenderMode = modeFromForty });
+        crate.Add(55, new ScenePose { X = 490f });
+        crate.Add(56, new ScenePose { X = 490f });
+        _ = DemoTimeline.ForTracks([crate]);
+
+        crate.At(60)!.Value.X.ShouldBe(x);
+    }
+
+    /// <summary>
+    /// **A window answers a creation's clock as the whole timeline does** (B876 "Window vs whole"; z1800's entity 656): a
+    /// client-side prop created at 100 is first advanced by the frame ending the read loop that reads it
+    /// (<c>c_baseanimating.cpp:5487-5490</c> on the skip grid), which has not been read at 102. The whole timeline knows that
+    /// loop's end (tick 188, 2.82 s) from the commands after 102; a window decoded to 103 said +∞, "the file ends first".
+    /// The walk read the whole file, so its windows take the whole recording's loop ends. (A rule keyed on the moment asked
+    /// was tried and refused: the clock is fixed from one update to the next, and `ClientSideCycleCorpusTests` caught a
+    /// stepped timeline answering differently from a cold one.)
+    /// </summary>
+    [Test]
+    public void Window_ACreationWhoseLoopEndsAfterTheMoment_AnswersTheClockAsTheWholeTimeline()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 201)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(_ => (bool?)true)],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]);
+
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!;
+        List<SceneProp> drawn = [];
+
+        whole.PropsAt(102.37, drawn);
+        ScenePose expected = drawn.ShouldHaveSingleItem().Pose;
+        checkpoints.Window(102, 103).PropsAt(102.37, drawn);
+
+        double.IsFinite(expected.PlayedAtSeconds).ShouldBeTrue("the instrument: the whole timeline knows the loop's end");
+        drawn.ShouldHaveSingleItem().Pose.PlayedAtSeconds.ShouldBe(expected.PlayedAtSeconds);
+    }
+
     private static ScenePlayer Drawn(DemoTimeline timeline, double moment)
     {
         List<ScenePlayer> players = [];

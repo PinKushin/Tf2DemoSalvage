@@ -1237,6 +1237,6 @@ public sealed class FramePresenterSeekTests
         seek.Render.Count("posing 0 of them").ShouldBe(1);
         seek.Frames.Replaying.ShouldBeFalse();
         seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the moment itself is shown with nothing held");
-        (seek.Models.HoldsCorpses, seek.Moments.PlayersOnly, seek.Models.WalksEvents).ShouldBe((false, false, true));
+        (seek.Models.HoldsCorpses, seek.Moments.PlayersOnly, seek.Models.PlayersOnly, seek.Models.WalksEvents).ShouldBe((false, false, false, true));
     }
 }

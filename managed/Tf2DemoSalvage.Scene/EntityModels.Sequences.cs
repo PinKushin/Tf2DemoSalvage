@@ -477,6 +477,12 @@ public sealed partial class EntityModelSet
         return z;
     }
 
+    /// <summary>
+    /// Whether this build is a seek's decal replay — a players-only show at a tick it jumps to, no frame the engine renders
+    /// (B876 review 5, B3): it moves no anim state a drawn frame reads after it.
+    /// </summary>
+    public bool PlayersOnly { get; set; }
+
     /// <summary>Players whose next <see cref="Advance"/> starts the cycle at zero.</summary>
     private readonly HashSet<int> _restartCycles = [];
 
@@ -529,7 +535,11 @@ public sealed partial class EntityModelSet
 
         if (held && SameActivity(skinned, current, desired, wanted))
         {
-            _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly, prop.Pose.MainRestarts);
+            if (!PlayersOnly)
+            {
+                _mainSequences[prop.EntityIndex] = (current, CurrentTick, prop.ModelPath, last.Recovered && !SimulatesOnly, prop.Pose.MainRestarts);
+            }
+
             return current;
         }
 
@@ -544,7 +554,13 @@ public sealed partial class EntityModelSet
                     SimulatesOnly ? (long)Math.Floor(CurrentTick) : ActivityBegan(prop, skinned, desired, wanted)));
         }
 
-        _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, !SimulatesOnly, prop.Pose.MainRestarts);
+        // A decal replay's show is no frame (B3): what a drawn frame compares with — the tick, the restart count — stays the
+        // last drawn frame's, or a replay behind a restart already consumed hands it to the next frame again.
+        if (!PlayersOnly)
+        {
+            _mainSequences[prop.EntityIndex] = (desired, CurrentTick, prop.ModelPath, !SimulatesOnly, prop.Pose.MainRestarts);
+        }
+
         return desired;
     }
 

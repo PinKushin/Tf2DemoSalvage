@@ -116,20 +116,22 @@ public sealed class LocalVisionHistory
             return 0;
         }
 
+        IReadOnlyList<int> ticks = Ticks;
+
         if (tick >= int.MaxValue)
         {
-            return _readTicks.Count;
+            return ticks.Count;
         }
 
         int floor = (int)Math.Floor(tick);
         int low = 0;
-        int high = _readTicks.Count;
+        int high = ticks.Count;
 
         while (low < high)
         {
             int middle = (low + high) / 2;
 
-            if (_readTicks[middle] <= floor)
+            if (ticks[middle] <= floor)
             {
                 low = middle + 1;
             }
@@ -142,17 +144,37 @@ public sealed class LocalVisionHistory
         return low;
     }
 
+    /// <summary>Every read noted, in order: what a walk hands its windows (B876 "Window vs whole").</summary>
+    internal IReadOnlyList<int> ReadTicks => _readTicks;
+
+    /// <summary>The whole recording's reads, for a window decoded short of the file's end; null for a whole build.</summary>
+    private IReadOnlyList<int>? _recordingReads;
+
+    /// <summary>Hands a window the whole recording's reads, of which its own are the first (B876 "Window vs whole").</summary>
+    /// <param name="reads">The walk's <see cref="ReadTicks"/>, final.</param>
+    internal void KnowRecording(IReadOnlyList<int> reads) => _recordingReads = reads;
+
+    /// <summary>
+    /// The grid's reads: the whole recording's in a window, so a loop its decode stops inside ends, and is counted, where the
+    /// whole recording's does; this history's own otherwise. Equal through the window's last command.
+    /// </summary>
+    private IReadOnlyList<int> Ticks => _recordingReads ?? _readTicks;
+
     /// <summary>The tick the read loop starting after <paramref name="read"/> commands ends at; null when the file ends first.</summary>
     /// <param name="read">The commands read before the loop.</param>
     /// <returns>The tick of its 99th command.</returns>
-    public int? LoopEndAfter(int read) =>
-        read >= 0 && read + SkipBatchCommands <= _readTicks.Count ? _readTicks[read + SkipBatchCommands - 1] : null;
+    public int? LoopEndAfter(int read)
+    {
+        IReadOnlyList<int> ticks = Ticks;
+
+        return read >= 0 && read + SkipBatchCommands <= ticks.Count ? ticks[read + SkipBatchCommands - 1] : null;
+    }
 
     /// <summary>How many commands were read before the loop that reads command <paramref name="read"/>, in a skip from <paramref name="origin"/>.</summary>
     internal static int LoopStart(int read, int origin) => origin + (Math.Max(read - origin, 1) - 1) / SkipBatchCommands * SkipBatchCommands;
 
     /// <summary>The tick of the last command among the first <paramref name="read"/>; negative infinity for none.</summary>
-    internal double TickOfRead(int read) => read > 0 ? _readTicks[Math.Min(read, _readTicks.Count) - 1] : double.NegativeInfinity;
+    internal double TickOfRead(int read) => read > 0 ? Ticks[Math.Min(read, Ticks.Count) - 1] : double.NegativeInfinity;
 
     /// <summary>
     /// The tick the read loop before the one that reads a tick ended at, in a skip from <paramref name="from"/>; negative

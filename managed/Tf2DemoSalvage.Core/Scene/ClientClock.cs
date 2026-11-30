@@ -158,6 +158,12 @@ public sealed class ClientClock
         {
             client = _skipClients[loop];
         }
+        else if (loop >= 0 && _recording._whole is { } whole)
+        {
+            // A window decoded short of the file's end: the loop closes where the whole recording closes it (B876 "Window vs
+            // whole").
+            return whole.SkipCurTickAfter(reads);
+        }
         else if (loop == _skipClients.Count && _recording._loopReads == LocalVisionHistory.SkipBatchCommands)
         {
             // The last loop, which no later command has closed: the recording's, which a seek's clock shares (B876 review
@@ -233,6 +239,13 @@ public sealed class ClientClock
 
     /// <summary>The playthrough's clock a seek's is made from; this one for a playthrough.</summary>
     private readonly ClientClock _recording;
+
+    /// <summary>The walk's clock over the whole file, for a window's playthrough clock (B876 "Window vs whole"); null otherwise.</summary>
+    private ClientClock? _whole;
+
+    /// <summary>Hands a window's clock the walk's, finished, for the skip frames past the window's last command.</summary>
+    /// <param name="whole">The walk's clock.</param>
+    internal void KnowRecording(ClientClock whole) => _whole = whole;
 
     /// <summary>A playthrough's clock, empty until its recording's packets are noted.</summary>
     public ClientClock()

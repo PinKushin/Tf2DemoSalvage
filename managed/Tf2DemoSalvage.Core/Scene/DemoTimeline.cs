@@ -6285,8 +6285,11 @@ public sealed class DemoTimeline
         /// <param name="FirstStated">Each player's first stated team and class, the final frame observed.</param>
         /// <param name="Everyone">Everyone who played, by user id.</param>
         /// <param name="WidestBounds">The server ConVars that delayed interpolation the most at any tick (B849).</param>
+        /// <param name="ReadTicks">The skip grid's every read, to the file's end (B876 "Window vs whole").</param>
+        /// <param name="Clock">The client clock over the whole file, whose skip frames a window's last loops end on.</param>
         internal sealed record EndFacts(
-            ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds);
+            ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds,
+            IReadOnlyList<int> ReadTicks, ClientClock Clock);
 
         /// <summary>This pass's end facts, once its last command has run: its final frame is observed here, being final.</summary>
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
@@ -6300,7 +6303,7 @@ public sealed class DemoTimeline
                 firstStated.Observe(frames[^1]);
             }
 
-            return new EndFacts(serverConVars, firstStated, everyone, widestBounds);
+            return new EndFacts(serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock);
         }
 
         /// <summary>The first frame's tick, kept when a trim drops that frame: the demo's start, for a walk's windows.</summary>
@@ -6418,6 +6421,14 @@ public sealed class DemoTimeline
         EndFrame();
         lease.HandOut();
         EndFacts end = whole ?? End();
+
+        // A window decoded short of the file's end closes its last read loops where the whole recording does (B876 "Window
+        // vs whole"): a client-side creation's first frame is the end of the loop that reads it, which may lie past the window.
+        if (whole is not null)
+        {
+            weaponModels.Vision.KnowRecording(whole.ReadTicks);
+            entities.Clock.KnowRecording(whole.Clock);
+        }
 
         // **The signon's sounds are the ambience already playing, and its clock is not the
         // recording's.** Measured on movement-test-pov-cp_process: six )ambient/machine_hum.wav

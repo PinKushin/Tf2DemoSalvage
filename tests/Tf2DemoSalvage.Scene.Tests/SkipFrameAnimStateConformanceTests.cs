@@ -353,6 +353,59 @@ public sealed class SkipFrameAnimStateConformanceTests
         cycle.ShouldBe(10f * Interval, 1e-4f);
     }
 
+    /// <summary>
+    /// **A decal replay's players-only show at an earlier tick moves no anim state** (B876 review 5, B3's open half): the
+    /// replay is no frame the engine renders (`MomentPresenter`'s players-only show; the engine runs `UpdateClientSideAnimations`
+    /// once per rendered frame, <c>c_baseanimating.cpp:6368-6381</c>), so the restart the culled frame at 130 consumed is
+    /// not seen again. A replay at 125 (restart count 2, a reload's read) between 130 and 140: 140 still draws ten ticks
+    /// from the restart, 0.15. Kept as the replay's tick and count, the frame at 140 saw the count move and restarted
+    /// again: 0. The control is no replay.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UpdateClientSideAnimations_ADecalReplayBehindACulledLanding_RestartsOnlyAtTheLanding(bool replay)
+    {
+        EntityModelSet models = new();
+
+        Frame(models, Player(jump: null), 100d, run: 1.5d);
+        Frame(models, Player(jump: null), 101d, run: 1.515d);
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 120d, run: 1.8d, culled: true);
+        Frame(models, Player(jump: null, restarts: 3), 130d, run: 1.95d, culled: true);
+
+        if (replay)
+        {
+            models.PlayersOnly = true;
+            models.FrameReadFrom = double.NegativeInfinity;
+            Frame(models, Player(PlayerActivity.Jump, restarts: 2), 125d, run: 1.875d, culled: true);
+            models.PlayersOnly = false;
+            models.FrameReadFrom = 130d;
+        }
+
+        Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d).Cycle.ShouldBe(10f * Interval, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A decal replay ahead of the last drawn frame leaves the restart to the next one** (B3, as above): the replay at 123,
+    /// reading on from 120 and seeing the landing's count, is no frame, so the culled frame at 130 is the first to run the
+    /// restart and 140 draws 0.15. Kept as the replay's, 130 saw no change and 140 drew from 123: 0.255.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_ADecalReplayAheadOfTheLanding_LeavesTheRestartToTheNextFrame()
+    {
+        EntityModelSet models = new();
+
+        Frame(models, Player(jump: null), 100d, run: 1.5d);
+        Frame(models, Player(jump: null), 101d, run: 1.515d);
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 120d, run: 1.8d, culled: true);
+        models.PlayersOnly = true;
+        models.FrameReadFrom = 120d;
+        Frame(models, Player(PlayerActivity.Jump, restarts: 3), 123d, run: 1.845d, culled: true);
+        models.PlayersOnly = false;
+        Frame(models, Player(jump: null, restarts: 3), 130d, run: 1.95d, culled: true);
+
+        Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d).Cycle.ShouldBe(10f * Interval, 1e-4f);
+    }
+
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>
     private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run, bool culled = false)
     {

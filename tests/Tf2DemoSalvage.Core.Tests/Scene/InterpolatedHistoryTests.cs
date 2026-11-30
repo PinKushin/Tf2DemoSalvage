@@ -640,6 +640,21 @@ public sealed class InterpolatedHistoryTests
     }
 
     /// <remarks>
+    /// **A cut at <c>int.MinValue</c> drops nothing** (B876 review 5, C2's "first loop keeps everything" cut): no entry is
+    /// received before it. Read as <c>cut − 1</c> it wrapped to <c>int.MaxValue</c> and dropped all but the tail of 8 —
+    /// the window answer that moved (X 36 for 26 at 45 in <c>Walk_BoundsRaisedMidRecordingThenLowered</c>).
+    /// </remarks>
+    [Test]
+    public void DropReceivedBefore_CutAtIntMinValue_KeepsEveryEntry()
+    {
+        InterpolatedHistory history = Twenty();
+
+        history.DropReceivedBefore(int.MinValue, 8);
+
+        (history.Count, history.ChangeTimeAt(0)).ShouldBe((20, 1));
+    }
+
+    /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
     /// 1,000 and cut to its last 2 must copy four int lists of 2 and two float lists of 2 (the values, and the changetimes —
     /// floats since B876 session 5g), not of 1,024.

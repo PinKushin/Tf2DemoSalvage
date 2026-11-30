@@ -51240,6 +51240,50 @@ Tests in `AnimationReview5RestConformanceTests` (Core, new), one appended to `Sm
   `EntityModelSet` member snapshot updated for the per-command store), Animation 5454/5455, Presentation 2460/2461;
   build warnings 0. *Not verified by looking.*
 
+**Window vs whole** (2026-11-30, `fix/b876-windows` from `cbcef2ffa`; the lead removed `Builder.HistoryCut` in its own
+tree, and nothing here reintroduces or needs it). Base counts (console; the new tests subtracted from this branch's runs,
+which change no other test): Core 4093 passed of 4133, Scene 5648, Animation 5454 of 5455, Presentation 2460 of 2460.
+- **The 18 of 40 window seeks that differ on z1800 are B876's, and fixed** (*measured*, `timeline-windows z1800 2 20`,
+  Release): `main` (`3319eb77c`, scratch worktree) 0 of 40, IDENTICAL; `cbcef2ffa` 18 of 40 (`props Pose` and `tracks`,
+  entity 656's `PlayedAtSeconds` 760.21 s in the whole timeline, ∞ in the window at 50355.75); this branch 0 of 40,
+  IDENTICAL, "two windows leave their checkpoint unchanged", retained heap 2,221.4 MB as before. Cause (*read*, ours): the
+  grid step's creation clock (`WithClientClock`) stamps at the end of the read loop that reads the creating update
+  (`FrameAtOrAfter`, `StampAt` → `GridCurTickAt` → `ClientClock.SkipCurTickAfter`), and that loop can end past a window's
+  last command: the window's grid answered "the file ends first" (∞) and, given the loop's end, its clock had not seen
+  the loop's slams. The walk read the whole file, so it now hands every window the recording's read ticks and its clock
+  (`EndFacts.ReadTicks`, `EndFacts.Clock`): a window's `LoopEndAfter`, `ReadsThrough` and `TickOfRead` read the
+  recording's ticks (equal through its own last command), and its playthrough clock asks the walk's for a skip frame
+  past its own loops. **Tried first and refused**: an answer keyed on the moment asked (a loop end after `now` taken as
+  ∞) — the client clock is fixed from one update to the next, and `ClientSideCycleCorpusTests` caught a stepped timeline
+  answering differently from a cold one (entity 592 at 499). Tested:
+  `Window_ACreationWhoseLoopEndsAfterTheMoment_AnswersTheClockAsTheWholeTimeline` (whole 2.82 s; window ∞ before, 2.94 s
+  with the reads alone). Sabotaged: the window keeping its own reads, and the clock's hand-off disabled, each redden it
+  alone.
+- **`TrimBefore( int.MinValue )`, the cause found**: `InterpolatedHistory.DropReceivedBefore` read `cut − 1`, which wraps
+  to `int.MaxValue` and dropped every entry but the tail of 8. A cut of `int.MinValue` now drops nothing. Tested:
+  `DropReceivedBefore_CutAtIntMinValue_KeepsEveryEntry` ((8, 13) before, (20, 1) after). With the first loop's cut put
+  back to `int.MinValue`, `Walk_BoundsRaisedMidRecordingThenLowered` is green with the fix and red at 45 without it.
+- **B1's prune walk, tested**: `At_ARiseAfterARefusedLatchMovedASettledCrate_PrunesOnlyAtTheLatch` — a crate turned
+  `kRenderNone` at 40 is moved at 49 by a refused latch, listed again at 56, the delay rising 8 → 34 at 50: the furthest
+  prune is frame 49's own (`NoteChanged`, target 41), so 60 draws the oldest kept entry 35, 350; the control, visible,
+  prunes on frame 50 (target 42) and draws 360. Sabotaged (`Listed` arming from the change, not the first listing):
+  the `kRenderNone` case alone reddens.
+- **B3's open half, a decal replay's build with no frame of its own, a defect, fixed** (*read*): the replay
+  (`FramePresenter.StepDecalWalk`) shows and poses players at ticks behind the last drawn frame, a reload's read; its
+  `MainSequence` wrote `_mainSequences` with its own tick and restart count, so the next drawn frame compared against the
+  replay's count and ran a restart the culled landing had already consumed (cycle 0 at 140, where the engine, which
+  renders no replay frame, draws 0.15). A replay ahead of the last frame recorded the landing's count instead, and the
+  next frame never restarted (0.255). `EntityModelSet.PlayersOnly` (set with `MomentPresenter.PlayersOnly` around the
+  replay) leaves `_mainSequences` alone; the replay's own pose still consumes a restart it sees, and the next drawn frame
+  runs it again from the last drawn frame's count. Tested: `UpdateClientSideAnimations_ADecalReplayBehindACulledLanding_
+  RestartsOnlyAtTheLanding` and `…_ADecalReplayAheadOfTheLanding_LeavesTheRestartToTheNextFrame`. Sabotaged: the held
+  path's write reddens the "ahead" test alone, the roll path's the "behind" test alone. **Not tested**: that the replay
+  sets the flag (a seek test with no map poses no tick; only the restore is asserted).
+- **Observed** (*measured*, gcor, console): Core 4097 of 4137 (four new cases), Scene 5651 (three new; the member
+  snapshot gains `PlayersOnly`), Animation 5454 of 5455, Presentation 2460; `ClientSideCycleCorpusTests` and the corpus
+  window tests 3 of 3; solution build 0 warnings, 0 errors. *Not verified by looking.*
+- **Open**: B3's flag set by the replay is untested (above); the gate (two phases) is the lead's.
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

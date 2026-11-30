@@ -618,6 +618,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|PlaceTicks|()|System.Int64|get=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerAlive|()|System.Func`2[System.Int32,System.Nullable`1[System.Boolean]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerOrigin|()|System.Func`2[System.Int32,System.Nullable`1[System.ValueTuple`3[System.Single,System.Single,System.Single]]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerPropAt|()|System.Func`3[System.Double,System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|PlayersOnly|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PortalWindowsFaded|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PoseHalf|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Posed|()|System.Int32|get=True|set=True

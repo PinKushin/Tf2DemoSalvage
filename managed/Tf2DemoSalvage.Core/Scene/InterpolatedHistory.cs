@@ -286,7 +286,8 @@ public sealed class InterpolatedHistory
     /// </remarks>
     internal void DropReceivedBefore(int cut, int tail)
     {
-        int drop = Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
+        // Nothing is received before `int.MinValue`, and `cut − 1` would wrap to `int.MaxValue` and drop all but the tail.
+        int drop = cut == int.MinValue ? 0 : Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
 
         if (drop > 0)
         {
