@@ -138,12 +138,98 @@ public sealed class ClientClockGridConformanceTests
         AnimationReview4ConformanceTests.PlayedBy(pose, 111 * DemoInterval).ShouldBe(11 * DemoInterval, 1e-9);
     }
 
+    /// <summary>
+    /// **Every stamp is on curtime** (item 5(e), after B880): `FrameAdvance` measures `curtime − m_flAnimTime`
+    /// (`c_baseanimating.cpp:5480-5481`), so a slam that moves the client's clock moves each grid frame's interval with it.
+    /// The rates of the first test, the server jumping 30 ticks ahead at <paramref name="slamAt"/> (past the drift limit of
+    /// 10, so the clock follows): each frame's curtime is its tick plus 30 from the slam on. At 150, before the creating
+    /// loop's frame, 196 stamps at 226, 295 reads rate 2 over 99 ticks, 350 (curtime 380) reads 0.5 over 55: 225.5 — the
+    /// unslammed number, the clock shifted whole; on demo ticks the creation stamps at 196 and the last change at 295,
+    /// 198 + 0.5 × (380 − 295) = 240.5. At 250, between two frames: 295's interval is 129, 258 + 27.5 = 285.5, where demo
+    /// ticks give 240.5 again.
+    /// </summary>
+    [TestCase(150, 225.5d)]
+    [TestCase(250, 285.5d)]
+    public void At_AColdSeekAcrossASlam_RunsEachGridFrameOnCurtime(int slamAt, double ticks)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            Demo(rate: tick => tick switch { >= 320 => 0.5f, >= 220 => 2f, _ => 1f }, serverTick: tick => tick >= slamAt ? tick + 30 : tick),
+            models: Facts);
+
+        timeline.Clock.CurTickAt(350).ShouldBe(380d, "the instrument: the slam moved curtime");
+        double walked = Walk(timeline, 350, resetAt: null);
+
+        walked.ShouldBe(ticks * DemoInterval, 1e-9, "the reference: the per-frame rule over the grid, on curtime");
+        Cold(timeline, 350).ShouldBe(walked, 1e-6);
+    }
+
+    /// <summary>
+    /// **A flip's first frame stamps curtime and spans back to the networked `m_flAnimTime`** (items 5(a), 5(e)):
+    /// `flInterval = curtime − m_flAnimTime`, then `m_flAnimTime = curtime` (`c_baseanimating.cpp:5480-5481`, `:5525`).
+    /// Server-animated at 100, sending anim time 100; the server 30 ticks ahead from 105, so the flip at 110 is read at
+    /// curtime 140: the clock starts at 140 and its first advance is 40 ticks. On demo ticks it started at 110 and spanned
+    /// 10. The control has no slam: 110 and 10.
+    /// </summary>
+    [TestCase(30, 140, 40)]
+    [TestCase(0, 110, 10)]
+    public void At_AFlipAfterASlam_StampsCurtimeAndSpansBackToTheNetworkedTime(int ahead, int stamp, int span)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticAnimatingProp.SlammedDemo(
+                tick => tick >= 105 ? tick + ahead : tick,
+                Models, [false, true, true], [1f, 1f, 1f], [false, false, false], [0, 0, 0],
+                (100, 1, [], 0.3f, null), (110, 1, [], 0.3f, null), (120, 1, [], 0.3f, null)),
+            models: Facts);
+
+        ScenePose pose = timeline.Props.ShouldHaveSingleItem().At(111)!.Value;
+
+        pose.ClockStart.ShouldBe(ClientClockStart.Flip);
+        pose.ClockStartSeconds.ShouldBe(stamp * DemoInterval, 1e-9);
+        pose.PlayedSeconds!.Value.ShouldBe(span * DemoInterval, 1e-9);
+    }
+
+    /// <summary>
+    /// **Each frame clamps or wraps by the sequence it played** (`FrameAdvance`, `c_baseanimating.cpp:5533-5544`): a
+    /// non-looping sequence's cycle stops at 1 at the end of the frame that passed it, so what a later sequence adds starts
+    /// from 1. Created at 100 on sequence 2 (4 cycles a second), non-looping; sequence 0 (1, looping) from 320. 295 plays 2
+    /// for 99 ticks, 5.94, clamped to 1; 350 plays 0 for 55, 0.825: 1.825, wrapped to 0.825. Summed unclamped it is 6.765,
+    /// 0.765 wrapped. The control makes sequence 2 loop: 5.94 wraps to 0.94, then 1.765 wraps to 0.765 — the sum's answer.
+    /// </summary>
+    [TestCase(false, 0.825d)]
+    [TestCase(true, 0.765d)]
+    public void At_AColdSeekPastANonLoopingSequencesEnd_ClampsBeforeTheNextSequenceAdds(bool twoLoops, double cycle)
+    {
+        ModelResetConformanceTests.FixedFacts facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)
+        {
+            [Locker] = Facts.FactsOf(Locker)! with { SequenceLooping = sequence => twoLoops || sequence != 2 },
+        });
+        DemoTimeline timeline = DemoTimeline.Build(Demo(sequence: tick => tick >= 320 ? 0 : 2), models: facts);
+
+        double walked = Walk(timeline, 350, resetAt: null, facts.FactsOf(Locker)!.SequenceLooping);
+
+        walked.ShouldBe(cycle, 1e-5, "the reference: the per-frame rule over the grid, each frame clamped or wrapped");
+        Wrapped(Cold(timeline, 350), looping: true).ShouldBe(walked, 1e-5);
+    }
+
+    /// <summary>`FrameAdvance`'s end: a looping cycle wraps by truncation, any other clamps to [0, 1] (`:5533-5544`).</summary>
+    private static double Wrapped(double cycle, bool looping)
+    {
+        if (cycle is >= 0d and < 1d)
+        {
+            return cycle;
+        }
+
+        return looping ? cycle - (int)cycle : Math.Clamp(cycle, 0d, 1d);
+    }
+
     /// <summary>A client-side prop stating every tick 100 to 400.</summary>
-    private static byte[] Demo(Func<int, float>? rate = null, Func<int, bool>? reset = null, Func<int, int>? sequence = null)
+    private static byte[] Demo(
+        Func<int, float>? rate = null, Func<int, bool>? reset = null, Func<int, int>? sequence = null, Func<int, int>? serverTick = null)
     {
         int[] ticks = [.. Enumerable.Range(100, 301)];
 
-        return SyntheticAnimatingProp.ServerFaithfulDemo(
+        return SyntheticAnimatingProp.SlammedDemo(
+            serverTick ?? (tick => tick),
             Models,
             [.. ticks.Select(_ => (bool?)true)],
             [.. ticks.Select(tick => (float?)(rate?.Invoke(tick) ?? 1f))],
@@ -156,7 +242,7 @@ public sealed class ClientClockGridConformanceTests
     /// The reference: `FrameAdvance` once per frame a backwards `demo_gototick` to <paramref name="target"/> renders, in
     /// cycles, each frame at the sequence and rate the updates it has read state.
     /// </summary>
-    private static double Walk(DemoTimeline timeline, int target, int? resetAt)
+    private static double Walk(DemoTimeline timeline, int target, int? resetAt, Func<int, bool>? looping = null)
     {
         ScenePropTrack track = timeline.Props.ShouldHaveSingleItem();
         double? animationTime = null;
@@ -170,7 +256,8 @@ public sealed class ClientClockGridConformanceTests
                 continue;
             }
 
-            double curtime = frame * DemoInterval;
+            // The frame's `m_flAnimTime` stamp: the highest curtime since the entity joined (B880 review 15, item 4).
+            double curtime = timeline.Clock.HighestCurTickBetween(track.AnimationJoinTick, frame) * DemoInterval;
 
             if (resetAt is { } reset && previous < reset && reset <= frame)
             {
@@ -193,6 +280,7 @@ public sealed class ClientClockGridConformanceTests
             }
 
             cycle += interval * CyclesPerSecond(stated.Sequence) * stated.PlaybackRate;
+            cycle = looping is null ? cycle : Wrapped(cycle, looping(stated.Sequence));
             animationTime = curtime;
         }
 
@@ -218,7 +306,8 @@ public sealed class ClientClockGridConformanceTests
     private static double Cold(DemoTimeline timeline, int target)
     {
         ScenePose pose = timeline.Props.ShouldHaveSingleItem().At(target)!.Value;
-        double played = pose.PlayedSeconds!.Value + (Math.Max(0d, (target * DemoInterval) - pose.PlayedAtSeconds) * pose.PlaybackRate);
+        double clock = timeline.Clock.HighestCurTickBetween(pose.AnimationJoinTick, target) * DemoInterval;
+        double played = pose.PlayedSeconds!.Value + (Math.Max(0d, clock - pose.PlayedAtSeconds) * pose.PlaybackRate);
 
         return pose.Cycle + (played * CyclesPerSecond(pose.Sequence));
     }

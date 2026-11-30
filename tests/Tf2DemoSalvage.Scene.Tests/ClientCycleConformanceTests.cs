@@ -99,6 +99,27 @@ public sealed class ClientCycleConformanceTests
     }
 
     /// <remarks>
+    /// **The integral extends on the entity's curtime, not the demo's** (B876 item 5(e)): the track measures to a stamp on
+    /// the restamped clock, so the frame adds `curtime − m_flAnimTime` (`c_baseanimating.cpp:5480-5481`). Measured to 0.4 s
+    /// at rate 2 from 0.1 + 0.3, drawn at demo 0.5 where a slam put curtime at 0.6: 0.1 + 0.3 + 0.2 × 2 = 0.8. The control,
+    /// curtime on the demo's 0.5: 0.6.
+    /// </remarks>
+    [TestCase(0.6d, 0.8f)]
+    [TestCase(0.5d, 0.6f)]
+    public void Simulate_APropWhoseClockASlamMoved_ExtendsItsIntegralOnCurtime(double curtime, float key)
+    {
+        SceneProp prop = Prop() with
+        {
+            Pose = new ScenePose { X = 100f, Cycle = 0.1f, PlaybackRate = 2f, PlayedSeconds = 0.3d, PlayedAtSeconds = 0.4d },
+            ClientSideAnimated = true,
+        };
+
+        Posed(prop, loops: true, 0.5d, out EntityModelSet models, cycleSeconds: _ => curtime);
+
+        models.ShadowAnimation(prop).Item2.ShouldBe(key, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
     /// **Items 5(d), 5(f): a change applies to the whole interval of the first frame that reads it** (`FrameAdvance`,
     /// `c_baseanimating.cpp:5476-5546`). Seed 0, one cycle a second, rate 1 until 0.5 s then 2, frames every 0.1 s: four
     /// frames at 1, the 0.5 frame's whole 0.1 s at 2, four more at 2 — 1.4, stored truncated to 0.4. The track's closed
@@ -124,13 +145,17 @@ public sealed class ClientCycleConformanceTests
     /// sent for a client-side entity (`baseentity.cpp:148-157`), so it is 0 and the interval is zeroed
     /// (`c_baseanimating.cpp:5487-5490`). Created at 0.05 with a frame at 0 before it: 0 at 0.1 and 0.1 at 0.2. The control
     /// has no frame before the creation, which is a first frame or a seek, so the track's cold value stands: 0.05, then
-    /// 0.15 (*the cold value moves to the grid with step 3*).
+    /// 0.15 (*the cold value moves to the grid with step 3*). **Created is told on the demo's clock** (item 5(e)): the
+    /// creating update's tick, its join, is 3 (0.045 s at 66 Hz), between the frames; its stamp is curtime's. A slam that
+    /// put the stamp at 0.25, past the frame at 0.1, is still a creation between 0 and 0.1.
     /// </remarks>
-    [TestCase(true, 0f, 0.1f)]
-    [TestCase(false, 0.05f, 0.15f)]
-    public void Simulate_APropCreatedBetweenTwoFrames_StartsItsClockAtTheFirstFrameAfter(bool framed, float first, float second)
+    [TestCase(true, 0.05d, 0f, 0.1f)]
+    [TestCase(false, 0.05d, 0.05f, 0.15f)]
+    [TestCase(true, 0.25d, 0f, 0.1f)]
+    public void Simulate_APropCreatedBetweenTwoFrames_StartsItsClockAtTheFirstFrameAfter(bool framed, double stamp, float first, float second)
     {
-        SceneProp prop = Clocked(1f, 0d, 0.05d, ClientClockStart.Creation, 0.05d);
+        SceneProp prop = Clocked(1f, 0d, 0.05d, ClientClockStart.Creation, stamp);
+        prop = prop with { Pose = prop.Pose with { AnimationJoinTick = 3 } };
         EntityModelSet models = Stepped(prop);
 
         if (framed)

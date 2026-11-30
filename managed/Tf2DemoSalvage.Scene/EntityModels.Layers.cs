@@ -144,8 +144,11 @@ public sealed partial class EntityModelSet
             }
         }
 
+        // Whether a packet this frame read created it: on the DEMO's clock (`_barrelSeconds` is this frame's), since `start`
+        // is the creation's curtime stamp (item 5(e)) and the creating update's tick is its join.
+        double created = pose.AnimationJoinTick * (double)IntervalPerTick;
         bool createdSinceLastFrame = pose.ClockStart == ClientClockStart.Creation &&
-            _previousFrameSeconds < start && start <= seconds && seconds - _previousFrameSeconds <= LongestCycleStep;
+            _previousFrameSeconds < created && created <= _barrelSeconds && _barrelSeconds - _previousFrameSeconds <= LongestCycleStep;
 
         return Stamp(prop.EntityIndex, seconds, createdSinceLastFrame ? pose.Cycle : closed, start, loops);
     }

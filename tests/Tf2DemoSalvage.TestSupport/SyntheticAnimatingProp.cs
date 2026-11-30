@@ -289,6 +289,29 @@ internal static class SyntheticAnimatingProp
             timeOnlyServerSide: true,
             overlayWeights: weights);
 
+    /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, IReadOnlyList{bool?}, IReadOnlyList{int?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each packet's `net_Tick` carrying <paramref name="serverTick"/> of its demo tick (B876 item 5(e)): a jump past
+    /// the drift limit slams the client's clock (`ClientClock.Note`), so curtime parts from the demo's tick.
+    /// </summary>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="sequences">One per frame: the sequence stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SlammedDemo(
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        IReadOnlyList<int?> sequences,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences, serverTick: serverTick);
+
     private const string OverlayTable = "DT_Animationlayer";
 
     private static byte[] Build(
@@ -306,7 +329,8 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<int?>? animationTicks = null,
         IReadOnlyList<float?>? overlayWeights = null,
         IReadOnlyList<int?>? sequences = null,
-        int emptyPacketsBefore = 0)
+        int emptyPacketsBefore = 0,
+        Func<int, int>? serverTick = null)
     {
         // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
         bool clientSideAnimated = clientSide is not null;
@@ -640,7 +664,7 @@ internal static class SyntheticAnimatingProp
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
             List<INetMessage> messages = animationLag is null
                 ? [entities]
-                : [new NetTickMessage(tick, 0, 0), entities];
+                : [new NetTickMessage(serverTick?.Invoke(tick) ?? tick, 0, 0), entities];
 
             // A model precached mid-recording: the whole table restated with it appended, before this frame's entities.
             if (weapon?.PrecachedAt is { } added && added.Frame == index)

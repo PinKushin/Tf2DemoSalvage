@@ -306,9 +306,10 @@ public sealed partial class EntityModelSet
             // so a settled pose served unchanged still plays, as `FrameAdvance` does every frame (`:5134-5146`).
             // **Nothing before the clock's first frame** (B876, the grid step): a cold seek landing in the loop that created
             // the prop draws its first `FrameAdvance`, which stamps only (`c_baseanimating.cpp:5487-5490`); the track says so
-            // by measuring to that loop's end, or to infinity where the file ends first.
+            // by measuring to that loop's end, or to infinity where the file ends first. **On the entity's restamped curtime**
+            // (item 5(e)), the axis the track measured to: `FrameAdvance`'s `curtime − m_flAnimTime` (`:5480-5481`).
             double played = where.PlayedSeconds is { } integral
-                ? integral + (Math.Max(0d, seconds - where.PlayedAtSeconds) * where.PlaybackRate)
+                ? integral + (Math.Max(0d, cycleClock - where.PlayedAtSeconds) * where.PlaybackRate)
                 : elapsed * where.PlaybackRate;
             // **A client-side entity's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`** (B876 sessions 5f and
             // 5g, `c_baseanimating.cpp:5492`) — a prop's and a player's alike, since both run `FrameAdvance`: the networked

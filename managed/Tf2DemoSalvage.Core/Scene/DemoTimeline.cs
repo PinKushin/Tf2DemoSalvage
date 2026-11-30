@@ -8001,16 +8001,9 @@ public sealed class DemoTimeline
         // **A client-side-animated entity's cycle runs from its creation** (B876 review 3, item 8): the client constructs
         // `m_flCycle` at 0 (`c_baseanimating.cpp:746-747`), keeps it over every update (`:4648`, `:4689-4692`) and
         // `FrameAdvance` advances it from its first frame (`:5476-5546`), so its clock starts at the update that created it,
-        // not at the recording's start. A track's first update is the client's creation of the entity.
-        //
-        // **Every stamp below is a double product** (B876 session 5c), as `NoteRate`'s and the clock's read
-        // (`now × IntervalPerTick`) are: `tick * interval` with a float interval rounds either side of the double, and at
-        // 103 below it, so the rate change noted by the same update landed after the start and the clock played the gap.
-        if (fresh && track.ClientSideAnimated)
-        {
-            track.AnimationStartSeconds = tick * (double)interval;
-        }
-
+        // not at the recording's start. A track's first update is the client's creation of the entity. **Its stamp is the
+        // join's** (above, curtime at the creating update; item 5(e)): the demo tick it was before parted from every other
+        // stamp of the clock wherever a slam or a pause had moved curtime.
         bool frameReset = false;
 
         // The recording's skip grid, which the cold clock runs on (B876, the grid step): read as noted through this update.
@@ -8059,11 +8052,6 @@ public sealed class DemoTimeline
         {
             track.NoteFlip(tick, interval);
         }
-
-        // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`).
-        // ponytail: the wire's sequence, not a TF weapon's client-chosen one (`ClientSequence`); a weapon's cold segments
-        // before its current sequence take the wire's number until that matters.
-        track.NoteRate(tick, interval, state.PlaybackRate() ?? 1f, state.AnimationSequence() ?? 0, state.PoseParameters());
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
         // `restarted`** (B346). They gate different things: a restart says the animation began
@@ -8378,6 +8366,11 @@ public sealed class DemoTimeline
                 track.ClientSequence = 0;
             }
         }
+
+        // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`), with the sequence
+        // `FrameAdvance` reads: `GetSequence()`, a TF weapon's client-chosen one (`SetSequence( 0 )` above; B876 grid step).
+        track.NoteRate(
+            tick, interval, state.PlaybackRate() ?? 1f, tfWeapon ? track.ClientSequence : state.AnimationSequence() ?? 0, state.PoseParameters());
 
         // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
         // client's (`ClientClock`), carried by the recording's one offset.

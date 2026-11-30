@@ -50428,6 +50428,62 @@ A and 5d's design, all *read* there (engine.dll PE `0x6ac41507`).
   sequence change is summed unclamped across it (the engine clamps each frame). The clock axes still mix (the creation
   and grid on demo ticks, a reset on `HighestCurTickBetween`'s curtime): 5(e).
 
+**Session 5m, item 5(e) and the grid step's open parts (2026-11-29, `fix/b876-r5m-5e` from `222eca738`).** Engine read
+this session: `C_BaseAnimating::FrameAdvance` (`c_baseanimating.cpp:5476-5546`, SDK) for the clamp; the rest is B880's
+reading (`ClientClock`) and B873 review 3 item 10's.
+- **5(e) built: every stamp of the client-side clock is on curtime** (*read*: `FrameAdvance`'s `curtime − m_flAnimTime`,
+  `:5480-5481`, then `m_flAnimTime = curtime`, `:5525`). `ScenePropTrack.StampAt` is a frame's stamp,
+  `HighestCurTickBetween(join, frame)` — the creation's first grid frame, each rate or sequence change's `FrameBefore`, a
+  flip's frame. A flip's `ClockFrom` is the join's stamp (`AnimationStartSeconds`: the last networked `m_flAnimTime`, or
+  the flip's curtime), which replaces the demo tick of the last update that carried one. `DemoTimeline` no longer
+  overwrites the creation's join stamp with the demo tick; the track tells a creation by that curtime stamp. The scene
+  extends the integral on the entity's clock (`cycleClock`, not the demo's `seconds`), and tells "created since the last
+  frame" on the demo's clock from the join tick (`_previousFrameSeconds`, `_barrelSeconds`), since the stamp is now
+  curtime. *Assumed, not read*: a skip frame's curtime is `HighestCurTickBetween` at its tick, as the lead specified; a
+  skip frame reads 99 packets, so the drift test (`SetServerTick`) likely slams it to its last packet's server tick each
+  frame, which differs only by a lag under the 10-tick limit — not settled.
+- **Tested** (*tested*, synthetic, D38): `SyntheticAnimatingProp.SlammedDemo` (a `net_Tick` server tick per demo tick).
+  `ClientClockGridConformanceTests.At_AColdSeekAcrossASlam_RunsEachGridFrameOnCurtime` — rates 1/2/0.5 at 100/220/320,
+  the server 30 ticks ahead from 150 (225.5 ticks, demo axis 240.5) or 250 (285.5, demo 240.5); the reference walk now
+  stamps each frame on curtime. `At_AFlipAfterASlam_StampsCurtimeAndSpansBackToTheNetworkedTime` — flip at 110 read at
+  curtime 140: clock 140, first advance 40 (demo axis 110, 10); control without the slam. Scene:
+  `Simulate_APropWhoseClockASlamMoved_ExtendsItsIntegralOnCurtime` (0.8, demo 0.6) and a third case of
+  `Simulate_APropCreatedBetweenTwoFrames_…` (stamp 0.25 past the frame at 0.1, still created). z1800's two corpus
+  assertions moved onto curtime and hold. **Sabotaged, each restored by inverse edit**: creation `from` on demo ticks
+  reddens the slam-150 case; `NoteRate` on demo ticks both slam cases; the flip's stamp on demo ticks the flip's slam
+  case; the scene extending on `seconds` the scene curtime case; "created" on the curtime stamp the 0.25 case.
+  **Untested**: dropping the demo-tick creation stamp — no fixture creates the entity after the first `net_Tick` has
+  slammed (the synthetic prop is created at the first packet, where the lag is 0 by definition).
+- **(c) built: a TF weapon's cold sequence is the client's** (*read*, B873 review 3 item 10: `SetSequence( 0 )`,
+  `tf_weaponbase.cpp:3474-3477`; `FrameAdvance` reads `GetSequence()`, `:5492`). `NoteRate` moved after
+  `ClientSequence` is set and takes it for a TF weapon; the `ponytail:` is gone.
+  `WeaponItemModelResetConformanceTests.At_AWorldModelWeaponAfterWireSequenceChanges_AdvancesOnTheClientsSequence`: a
+  world-model weapon whose wire sends 5, 6, 7 keeps seed 0 (the wire's numbers moved 99 ticks of 6 into it, 10.395);
+  control, the recorder's first-person weapon, moves it. Sabotage (the wire's sequence) reddens the world case.
+- **(d) built: each earlier run clamps or wraps by its sequence** (*read*, `:5533-5544`). `WithClientClock` moves every
+  run before the current sequence's trailing run into the seed IN ORDER (a flip's first advance with the run it fell in),
+  applying `FrameAdvance`'s end per run when the model's looping is known; unknown, nothing clamps, as before. Per run is
+  per frame: within one sequence the cycle is monotone at a non-negative rate, and a wrap is modular.
+  `At_AColdSeekPastANonLoopingSequencesEnd_ClampsBeforeTheNextSequenceAdds`: non-looping 2 for 99 ticks (5.94 → 1), then
+  looping 0 for 55 (0.825): 0.825, where the unordered sum gives 0.765; control, 2 looping, 0.765 both ways. Sabotage (no
+  clamp) reddens the non-looping case.
+- **(a) not built — the flip seed on the grid** (*read*, `c_baseanimating.cpp:4648`, `:4689-4692`; reasoned): the seed is
+  `m_flCycle` when the flip's `PreDataUpdate` runs, which on a skip frame is the LAST wire cycle an earlier packet of the
+  same read loop wrote, else the cycle the grid frame before (`FrameBefore`) interpolated. The scene's stepped flip must
+  first seed from its own previous frame's drawn cycle (`_cycles`, set per pass, so a second pass of the same frame has
+  already overwritten it — the read must be taken before the frame's first pass). Not attempted this session for that
+  reason; `FlipSeed` still samples the moment before the flip.
+- **(b) stopped, the engine reading is ambiguous against the brief**: the brief says a pose parameter changing in two
+  consecutive skip loops shows "a loop late". Reasoned from the latch order (packets, then `InterpolateServerEntities`,
+  then `UpdateClientSideAnimation`'s latch, `c_baseanimating.cpp:5134-5146`): at the frame after a change the variable is
+  armed, the frame's target (curtime − lerp) lies past the newest entry (skip frames are 99 ticks apart), so its
+  interpolation writes the newest entry, V1, over the packet's V2, and finds no more changes; the latch reads V1 and
+  disarms. The next frame's packet writes nothing for an unchanged field, so V2 is NEVER drawn — V1 holds until the wire
+  changes again, which is then drawn on time. That is "not drawn until a later one" (the grid step's entry above), not "a
+  loop late". Which the owner/lead means needs settling before a test; building it also needs the scene's seek path to
+  replay the latch over the grid frames, and `PoseKeyframes` is off-limits this session.
+- **Open**: (a), (b) as above; the skip-frame curtime question in 5(e).
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

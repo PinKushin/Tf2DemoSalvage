@@ -61,8 +61,10 @@ public sealed class ClientSideCycleCorpusTests
 
                 // The clock the frame plays, as the scene extends it: on the skip grid (B876) the track measures from the
                 // grid frame its creation stamped at, so `PlayedSeconds` alone is 0 until a later change.
+                // On curtime, as the scene extends it (item 5(e)).
+                double now = stepped.Clock.HighestCurTickBetween(prop.Pose.AnimationJoinTick, tick) * (double)stepped.IntervalPerTick;
                 double clock = prop.Pose.PlayedSeconds!.Value +
-                    (System.Math.Max(0d, (tick * (double)stepped.IntervalPerTick) - prop.Pose.PlayedAtSeconds) * prop.Pose.PlaybackRate);
+                    (System.Math.Max(0d, now - prop.Pose.PlayedAtSeconds) * prop.Pose.PlaybackRate);
 
                 compared++;
                 played += clock > 0d ? 1 : 0;
@@ -119,21 +121,25 @@ public sealed class ClientSideCycleCorpusTests
                     continue;
                 }
 
+                // The frame's stamp is curtime, the highest since the join (B876 item 5(e), B880 review 15 item 4).
+                double curtime = timeline.Clock.HighestCurTickBetween(prop.Pose.AnimationJoinTick, frame) * interval;
+
                 if (stamp is not { } animationTime)
                 {
-                    stamp = frame * interval;
+                    stamp = curtime;
                     continue;
                 }
 
-                if ((frame * interval) - animationTime > 0.001d)
+                if (curtime - animationTime > 0.001d)
                 {
-                    walked += ((frame * interval) - animationTime) * stated.PlaybackRate;
-                    stamp = frame * interval;
+                    walked += (curtime - animationTime) * stated.PlaybackRate;
+                    stamp = curtime;
                 }
             }
 
             ScenePose pose = prop.Pose;
-            double cold = pose.PlayedSeconds!.Value + (System.Math.Max(0d, (target * interval) - pose.PlayedAtSeconds) * pose.PlaybackRate);
+            double now = timeline.Clock.HighestCurTickBetween(pose.AnimationJoinTick, target) * interval;
+            double cold = pose.PlayedSeconds!.Value + (System.Math.Max(0d, now - pose.PlayedAtSeconds) * pose.PlaybackRate);
             cold.ShouldBe(walked, 1e-6, $"entity {prop.EntityIndex}, created at {track.FirstTick}");
 
             compared++;
