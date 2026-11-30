@@ -250,7 +250,7 @@ public sealed partial class EntityModelSet
     /// <summary>Stores a prop's advanced cycle with `FrameAdvance`'s loop or clamp, and returns it.</summary>
     private float Stamp(int entity, double seconds, double cycle, double start, bool loops)
     {
-        float stored = StudioSequences.FrameAdvanceCycle((float)cycle, loops);
+        float stored = ScenePropTrack.FrameAdvanceCycle((float)cycle, loops);
         _propClocks[entity] = (seconds, stored, start);
         return stored;
     }

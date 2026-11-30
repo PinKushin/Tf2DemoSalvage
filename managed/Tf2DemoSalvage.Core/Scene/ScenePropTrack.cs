@@ -2236,11 +2236,8 @@ public sealed class ScenePropTrack
     /// <summary>The pose's <see cref="ScenePose.AnimationStartSeconds"/> on the frame's clock.</summary>
     private ScenePose StartOnClock(in ScenePose pose) =>
         pose.AnimationStartStamp is not null && !ReferenceEquals(Clock, _clock)
-            ? pose with { AnimationStartSeconds = StartSecondsOnClock(pose.AnimationStartSeconds, pose.AnimationStartStamp, _stampInterval) }
+            ? pose with { AnimationStartSeconds = StartSecondsOnClock(pose.AnimationStartSeconds, pose.AnimationStartStamp, Interpolation.IntervalPerTick) }
             : pose;
-
-    /// <summary>The seconds per tick the build stamped with, which a stamp evaluated on another clock multiplies by.</summary>
-    private double _stampInterval = Tf2TickInterval;
 
     /// <summary>
     /// Each update whose playback rate or sequence differed from the one before: its tick, the grid frame from which a cold
@@ -2279,7 +2276,7 @@ public sealed class ScenePropTrack
 
             for (int change = 0; change < _rates.Count; change++)
             {
-                seconds[change] = StampAt(_rates[change].Frame, _rates[change].Join, _stampInterval);
+                seconds[change] = StampAt(_rates[change].Frame, _rates[change].Join, Interpolation.IntervalPerTick);
 
                 if (change > 0)
                 {
@@ -2397,7 +2394,6 @@ public sealed class ScenePropTrack
     internal void NoteRate(int tick, double interval, float rate, int sequence = 0, IReadOnlyList<float>? pose = null)
     {
         // **In double** (B876 review 4, item 6): a float `tick * interval` rounds either side of the clock's double reads.
-        _stampInterval = interval;
         double frame = FrameBefore(tick);
         double seconds = StampAt(frame, AnimationJoinTick, interval);
 
@@ -2673,7 +2669,9 @@ public sealed class ScenePropTrack
 
     /// <summary>
     /// `FrameAdvance`'s end (`c_baseanimating.cpp:5533-5544`): out of [0, 1) a looping cycle loses its whole part, any other
-    /// clamps to 0 or 1. The one implementation: `StudioSequences.FrameAdvanceCycle` forwards here (review 5, Fable).
+    /// clamps to 0 or 1 (B726). The one implementation (review 5, Fable). A finished one-shot ends at ONE and a loop played
+    /// backwards stays NEGATIVE — truncation toward zero with no `+1`, not `StudioSequences.ClampCycle`; the bones bring it
+    /// into range themselves (`StudioSequences.FrameAt`).
     /// </summary>
     /// <param name="cycle">The advanced cycle.</param>
     /// <param name="loops">Whether the sequence loops.</param>
@@ -4013,7 +4011,6 @@ public sealed class ScenePropTrack
         // **What the kept arms answer, from the untrimmed track** (review 3, item 5, B438): an arm older than the entries
         // kept would otherwise be rescanned against a history missing them, and settle — or list — on another frame.
         List<SettleCarry> carries = CarriesAt(cut);
-        CarryListingAt(cut);
 
         // A flip's seed reads the frame before it, which the trim may drop: read from the untrimmed track (item 8(a)) — for
         // every flip whose frame before is behind the cut, one after it included (B876 review 5, A3), and for the one grid
@@ -4098,6 +4095,11 @@ public sealed class ScenePropTrack
             DropKeysBefore(_carriedListings, oldestKept);
             DropKeysBefore(_latchesAtOneTick, oldestKept);
             DropKeysBefore(_newModelListings, oldestKept);
+
+            // A model set before a latch is asked only at a latch the kept listings still answer (B876 review 6, lead).
+            int setIndex = _modelsSetBeforeLatch.BinarySearch(oldestKept);
+            _modelsSetBeforeLatch.RemoveRange(0, setIndex >= 0 ? setIndex : ~setIndex);
+            _modelsSetBeforeLatch.TrimIfSparse();
         }
 
         _listings.RemoveRange(0, listingsBefore);

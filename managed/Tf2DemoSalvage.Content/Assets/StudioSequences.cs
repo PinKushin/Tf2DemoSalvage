@@ -568,28 +568,6 @@ public static class StudioSequences
         return wrapped < 0f ? wrapped + 1f : wrapped;
     }
 
-    /// <summary>Where <c>C_BaseAnimating::FrameAdvance</c> leaves an advanced cycle (B726).</summary>
-    /// <param name="cycle">The cycle after the advance, possibly out of range.</param>
-    /// <param name="loops">Whether the sequence loops, from <c>STUDIO_LOOPING</c>.</param>
-    /// <returns>The cycle <c>SetCycle</c> stores.</returns>
-    /// <remarks>
-    /// **`c_baseanimating.cpp:5533-5544`, not <see cref="ClampCycle"/>:**
-    ///
-    /// <code>
-    /// if ( (flNewCycle &lt; 0.0f) || (flNewCycle &gt;= 1.0f) )
-    /// {
-    ///     if ( IsSequenceLooping( hdr, GetSequence() ) )
-    ///         flNewCycle -= (int)(flNewCycle);
-    ///     else
-    ///         flNewCycle = (flNewCycle &lt; 0.0f) ? 0.0f : 1.0f;
-    /// }
-    /// </code>
-    ///
-    /// A finished one-shot ends at ONE, and a loop played backwards stays NEGATIVE: truncation toward zero with no
-    /// <c>+1</c>. The bones bring it into range themselves (<see cref="FrameAt"/>).
-    /// </remarks>
-    public static float FrameAdvanceCycle(float cycle, bool loops) => Core.Scene.ScenePropTrack.FrameAdvanceCycle(cycle, loops);
-
     /// <summary>Where <c>C_BaseViewModel::Interpolate</c> leaves a viewmodel's cycle (B726).</summary>
     /// <param name="dt">Elapsed time (already clamped at zero) × cycle rate × playback rate.</param>
     /// <param name="loops">Whether the sequence loops, from <c>STUDIO_LOOPING</c>.</param>

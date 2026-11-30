@@ -370,7 +370,7 @@ public sealed partial class EntityModelSet
                 // anything else by `FrameAdvance` (a one-shot at ONE, a loop truncated toward zero, `c_baseanimating.cpp:5533-5544`).
                 cycle = prop.FirstPerson
                     ? StudioSequences.ViewmodelCycle((float)advanced, skinned.Loops(sequence))
-                    : StudioSequences.FrameAdvanceCycle((float)advanced, skinned.Loops(sequence));
+                    : ScenePropTrack.FrameAdvanceCycle((float)advanced, skinned.Loops(sequence));
             }
 
             float phase = still ? cycle : SampledCycle(skinned, sequence, cycle, seconds, poseValues);

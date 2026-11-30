@@ -3805,7 +3805,7 @@ public static class PropModels
             // (`bone_setup.cpp:1977-1988`) — not `ClampCycle`, whose 0.999 stops a one-shot short of its last frame.
             float held = received
                 ? cycle
-                : StudioSequences.FrameAdvanceCycle((float)(cycle + (elapsed * where.CyclesPerSecond * playbackRate)), loops);
+                : ScenePropTrack.FrameAdvanceCycle((float)(cycle + (elapsed * where.CyclesPerSecond * playbackRate)), loops);
 
             // **Wrapped only if the sequence LOOPS** (`CalcPoseSingle`'s rule, inside `FrameAt`). This was once
             // `advanced - Math.Floor(advanced)`, the looping branch applied to everything, so a one-shot sequence that

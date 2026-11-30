@@ -6228,7 +6228,7 @@ public sealed class DemoTimeline
         public void Trim(int cut, int trackCut, int? historyCut = null)
         {
             lease.Refuse("trim");
-            int tracksFrom = Math.Min(trackCut, historyCut ?? trackCut);
+            int tracksFrom = historyCut ?? trackCut;
 
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
