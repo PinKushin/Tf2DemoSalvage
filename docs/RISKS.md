@@ -50289,6 +50289,11 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   `m_fEffects`; an update changing any bit latches under its own render mode (the decode-time `UpdateVisibility` after
   `m_nRenderMode`), else the previous one. `InterpolationListTests.PropsAt_AnUpdateTurningAMoverVisibleWithAnEffectBit_
   Blends`; sabotage inverting the test reddens it and both flip tests, restored. Item 7 closed.
+- **Item 8, nested floats by bits, done** (session 5m): `PoseKeyframes.SameValues` is the record's equality plus
+  `Bits<ScenePose>`, a comparer compiled per type that recurses into this assembly's records, value tuples, nullables and
+  lists (element equality, then bits), so the sprite, beam, trail, rope and gesture floats compare by bits; a type hiding a
+  float the builder cannot reach throws (`PoseKeyframesBitsTests`, four tests). Sabotage: the nested member check skipped
+  reddens the sprite test; the list bit check skipped reddens the gesture test and two existing −0 tests; restored.
 - **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
