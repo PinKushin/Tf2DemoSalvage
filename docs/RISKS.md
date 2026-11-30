@@ -50762,6 +50762,13 @@ tick advances once a host frame unless `cl.IsPaused()`, before the frame's packe
   computed live per frame in `RagdollProps.Fill`, which `TimelineMoments` already hands the frame's clock. And a reload's
   corpses alive at the landing were all born inside the skip, where TF2 makes none (D250, above Valve) — so no corpse the
   engine would draw is aged on the wrong clock. No divergence.
+- **The voice-command slot check's two untested paths** (session 5m, the lead): the fallback for a holder with no earlier
+  clock is now held by `LayersOf_AVoiceCommandFirstSeenWithItsHolder_ReadsTheHolderAtTheCommandsArrival` (0.1; its
+  sabotage — reading the holder at the frame, not the command's arrival — reddens it alone). **The stored answer
+  (`_slotChecks`) is still untested**: a fixture of a busy holder that ends while a non-auto-kill command waits passes with
+  and without the store (once the holder ends, `LayersOf` finds no holder and never consults the store), so whether a
+  dropped command is ever drawn later — the engine asks `IsGestureSlotActive` once, at the event — needs reading against
+  that holder-less branch. Open for the fix round.
 - **Open from it**: consumers that hold the recording's clock rather than the frame's still read the playthrough's — the
   particles' trail sleep (`BurstEffects`, `FrameParticles` set `ParticleEffects.Clock` from the timeline), the heal beam's
   fade, the viewmodels (`TimelineViewmodels.Clock`), the face scenes (`DemoAppearance`), and the corpse record

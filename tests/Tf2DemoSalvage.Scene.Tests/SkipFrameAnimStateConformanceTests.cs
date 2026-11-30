@@ -187,6 +187,21 @@ public sealed class SkipFrameAnimStateConformanceTests
     }
 
     /// <summary>
+    /// **A holder with no clock from an earlier frame is read at the command's arrival** (the fallback in
+    /// `EntityModelSet.SlotActive`): the reload (1 cycle a second, started at 1.5) and the command (2.9) are first seen
+    /// together on a played frame at 3, so the reload is 1.4 cycles in at 2.9 — ended, auto-kill — and the command takes the
+    /// slot, drawn at (3 − 2.9) × 1 = 0.1.
+    /// </summary>
+    [Test]
+    public void LayersOf_AVoiceCommandFirstSeenWithItsHolder_ReadsTheHolderAtTheCommandsArrival()
+    {
+        EntityModelSet models = new();
+        SceneGesture command = Reload(2.9d) with { OnlyIfSlotIdle = true };
+
+        Layers(models, [Reload(1.5d), command], run: 3d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.1f, 1e-4f);
+    }
+
+    /// <summary>
     /// **A taunt's scene and its layer both run on frame time** (`C_SceneEntity::DoThink`: `m_flCurrentTime +=
     /// gpGlobals->frametime`, `c_sceneentity.cpp:986-992`; `StartGestureSceneEvent` sets the layer's cycle from that scene
     /// time, `c_tf_player.cpp:9461-9478`, and `UpdateGestureLayer` steps it by frame time, `multiplayer_animstate.cpp:1287-1289`),
