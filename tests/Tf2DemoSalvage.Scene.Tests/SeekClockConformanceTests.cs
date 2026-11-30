@@ -58,4 +58,31 @@ public sealed class SeekClockConformanceTests
         (moments.Clock.CurTickAt(250), moments.Clock.CurTickAt(251)).ShouldBe((258d, 259d), "the instrument: the seek's clock");
         asked.ShouldBe(replays);
     }
+
+    /// <remarks>
+    /// **The source hands the frame time to its carried feet** (B876 part 2, D267): a still player looking at 0 from 100 and at
+    /// 90 from 200; a reload drawing 350 with a 4 ms frame time runs his new anim state over the grid frames before it
+    /// (`SkipFrameFeetConformanceTests` holds the arithmetic: about 4 degrees), where the control, with no frame time, plants
+    /// the timeline's per-tick feet, long since turned to 45.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlayersAt_AReloadsFrameTime_TurnsTheCarriedFeetOverTheSkipFrames(bool handed)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(Core.Tests.SyntheticPlayer.DemoOfEyesOverTicks(
+            0.015f, [.. Enumerable.Range(100, 301).Select(tick => (tick, 0f, tick >= 200 ? 90f : 0f, 0f))]));
+        TimelineMoments moments = new(timeline);
+        List<ScenePlayer> players = [];
+        float planted = timeline.PlayersAt(350).ShouldHaveSingleItem().Yaw;
+        planted.ShouldBe(45f, 1f, "the instrument: the timeline's feet");
+
+        if (handed)
+        {
+            moments.FrameTime(reload: true, skipping: true, realSeconds: 0.004f);
+        }
+
+        moments.PlayersAt(350, players);
+
+        players.ShouldHaveSingleItem().Yaw.ShouldBe(handed ? 4.2f : planted, handed ? 0.5f : 0f);
+    }
 }

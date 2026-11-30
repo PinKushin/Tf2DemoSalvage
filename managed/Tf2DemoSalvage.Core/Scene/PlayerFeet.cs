@@ -19,9 +19,14 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// sounds, the bullets — reads the feet that frame turned, where advancing again would step the 45-degree goal again.
 ///
 /// **One per playing viewer, never on the timeline**, for <see cref="DemoPlayer"/>'s reason: it is per-client state.
-/// **Departures:** the engine's state runs from spawn; a player's here starts from the timeline's feet the first frame he
-/// is asked for, and every player's restarts after a backward move, as a backward move restarts
-/// <see cref="DemoPlayer"/>'s reader. A start plants goal and feet together, where the timeline's goal may differ.
+/// **A reload's anim states are new and run once per skip frame** (B876 part 2): with a frame time from
+/// <see cref="NoteFrame"/> — the viewer's own, D267 — a reload (or a move back) runs each player's
+/// <see cref="FeetYaw.Spawned"/> state over the skip frames before the frame (<see cref="Replay"/>), and a skip's frames
+/// turn by that time rather than the ticks they jump.
+/// **Departures:** without a frame time a player starts from the timeline's feet the first frame he is asked for and every
+/// player's restarts after a backward move, a start planting goal and feet together; a player first asked for during
+/// play (created, or the first frame a custom model's branch leaves) is planted so too, where the engine's new anim state
+/// starts at zero and converges while he moves (B876 part 2, open).
 /// Keyed on the entity index and checked against the serial, so a new player in a reused slot starts afresh, as a new
 /// anim state does (B765 review).
 /// </remarks>
@@ -104,6 +109,65 @@ public sealed class PlayerFeet
         return rendered;
     }
 
+    /// <summary>
+    /// The frame about to be sampled (B876 part 2, D267): whether it reloads, whether it is a skip's, and the wall seconds
+    /// since the frame before — `gpGlobals->frametime` for a skip's frame, the viewer's own as TF2's is its machine's.
+    /// </summary>
+    /// <param name="reload">The frame reads from the file's start: every anim state is new (`SkipToTick`, `0x180074e10`).</param>
+    /// <param name="skipping">The frame is one of a skip's read loops, or its landing.</param>
+    /// <param name="realSeconds">The wall seconds since the frame before; null for none, which keeps the tick rule below.</param>
+    /// <remarks>
+    /// Read by the next frame <see cref="Advance"/> or <see cref="ReplaysAt"/> starts. A skip's or a reload's frame turns by
+    /// <paramref name="realSeconds"/>; a reload with it also replays each player's new anim state over the skip frames
+    /// before (<see cref="Replay"/>). With no seconds, or for a played frame, the frame time is the ticks it advanced.
+    /// </remarks>
+    public void NoteFrame(bool reload, bool skipping, float? realSeconds) => _pending = (reload, skipping, realSeconds);
+
+    /// <summary>What <see cref="NoteFrame"/> said of the next frame, until it starts; a move back is a reload whatever it says.</summary>
+    private (bool Reload, bool Skipping, float? Seconds) _pending;
+
+    /// <summary>Whether the current frame is a reload with a frame time, whose players' anim states are replayed.</summary>
+    private bool _replays;
+
+    /// <summary>Whether a player's new anim state must be run over the skip frames before this frame first.</summary>
+    /// <param name="entityIndex">The player.</param>
+    /// <param name="tick">The fractional tick this frame shows.</param>
+    /// <param name="intervalPerTick">Seconds a tick.</param>
+    /// <returns>True once per player in a reload's frame: <see cref="Replay"/> him before <see cref="Advance"/>.</returns>
+    internal bool ReplaysAt(int entityIndex, double tick, float intervalPerTick)
+    {
+        BeginFrame(tick, intervalPerTick);
+
+        return _replays && !_players.ContainsKey(entityIndex);
+    }
+
+    /// <summary>
+    /// A new anim state run over a reload's skip frames, each by this frame's time (D267); the frame's own
+    /// <see cref="Advance"/> then turns it once more.
+    /// </summary>
+    /// <param name="entityIndex">The player.</param>
+    /// <param name="serial">Which object in the slot he is.</param>
+    /// <param name="frames">
+    /// Each skip frame since he was created: the eye yaw and the three-dimensional speed it hands the anim state, or null
+    /// where it does not update him (dead, or a custom model's branch), which leaves the feet as they stood
+    /// (`ShouldUpdateAnimState`, `multiplayer_animstate.cpp:1381-1395`; `ClearAnimationState` does not touch them).
+    /// </param>
+    internal void Replay(int entityIndex, int serial, IReadOnlyList<(float EyeYaw, float Travel)?> frames)
+    {
+        FeetYaw feet = FeetYaw.Spawned;
+
+        foreach ((float EyeYaw, float Travel)? frame in frames)
+        {
+            if (frame is { } updated)
+            {
+                feet.Advance(updated.EyeYaw, updated.Travel, _frameSeconds);
+            }
+        }
+
+        // NaN: no frame, so this frame's `Advance` turns him.
+        _players[entityIndex] = (feet, double.NaN, feet.Current, serial);
+    }
+
     /// <summary>Starts <paramref name="tick"/>'s frame, once: every consumer of one frame asks at the same tick.</summary>
     private void BeginFrame(double tick, float intervalPerTick)
     {
@@ -112,17 +176,20 @@ public sealed class PlayerFeet
             return;
         }
 
-        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone.
-        if (!(tick >= _frame))
+        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone, as a reload does.
+        bool back = !(tick >= _frame);
+        (bool reload, bool skipping, float? real) = _pending;
+        _pending = default;
+        reload |= back;
+        float? seconds = reload || skipping ? real : null;
+        _replays = reload && seconds is not null;
+
+        if (back || _replays)
         {
             _players.Clear();
-            _frameSeconds = 0f;
-        }
-        else
-        {
-            _frameSeconds = (float)(tick - _frame) * intervalPerTick;
         }
 
+        _frameSeconds = seconds ?? (back ? 0f : (float)(tick - _frame) * intervalPerTick);
         _frame = tick;
     }
 

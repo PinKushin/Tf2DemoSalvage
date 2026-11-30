@@ -390,3 +390,24 @@ animation reads `EyeAngles()` — `pl.v_angle`, the engine's view angles (`c_tf_
 
 *Evidence class: read from published source (the one member, the local-player branch), measured on the
 corpus (the frozen yaw, the table counts, the control at a29a63c5), arithmetic (the move values).*
+
+## Only the feet remember (B876 part 2, 2026-11-30)
+
+A seek asked which of the anim state's pose writes depend on the frames before, because a backwards
+`demo_gototick` reloads — every player's anim state is new — and then runs one host frame per 99 commands.
+The reading (`multiplayer_animstate.cpp:1566-1844`, SDK): **only the feet carry.** `body_pitch` is the
+frame's eye pitch. `move_x` and `move_y` are the frame's velocity against the frame's eye yaw; `EstimateYaw`
+does keep `m_flEstimateYaw` between frames, but a moving frame overwrites it from the velocity and a still
+one writes zeros to both parameters, so the carried value never reaches one. The velocity is
+`GetDerivative_SmoothVelocity` of the origin history at curtime (`c_baseentity.cpp:5861-5863`), a function of
+the packets read rather than of the frames that read them. The feet step by `gpGlobals->frametime` — the
+host's real frame length, so after a seek they depend on how fast the machine skipped (D267).
+
+**A new anim state does not start under the eyes.** The constructor zeroes the goal and the feet (`:63-64`),
+and the plant under the eyes sits only in the standing branch, gated by `m_PoseParameterData.m_flLastAimTurnTime`,
+which nothing but that branch sets (`:1726-1731`). A player first updated while moving turns his feet from
+due east at 720 degrees a second; the plant waits for his first standing update. This project's feet had
+always planted at the first update, moving or not — right for a player first seen standing, which is most of
+them, and the reason it went unnoticed.
+
+*Evidence class: read from published source; the arithmetic is held by `SkipFrameFeetConformanceTests`.*

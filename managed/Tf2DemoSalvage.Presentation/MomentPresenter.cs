@@ -238,6 +238,9 @@ public sealed class MomentPresenter
     /// <summary>The tick this frame's <c>FRAME_START</c> had read through (B860).</summary>
     private double _frameRead;
 
+    /// <summary>The last frame's `gpGlobals->realtime`, for the next frame's frame time (B876 part 2); null before one.</summary>
+    private double? _realTimeAt;
+
     /// <summary>Where the players' appearance comes from, or null when nothing can build one.</summary>
     /// <remarks>
     /// **This was `MainForm.EnsureWeaponRoles`** (B188, D90): one line in the window, called every
@@ -426,6 +429,14 @@ public sealed class MomentPresenter
             // tick once for its whole read loop, so a seek leaves a lag of its own, which every consumer below reads through
             // `source.Clock` — the samples, and `MomentInfo.Clock`.
             source.FrameClock(frameRead, tick, ShowsSkipFrames);
+
+            // **The frame time is the host's: the real time since the frame before** (B876 part 2, D267), so a skip's frame
+            // turns the players' feet by how long the viewer's own frame took, as TF2's by its machine's.
+            source.FrameTime(
+                double.IsNegativeInfinity(frameRead),
+                ShowsSkipFrames,
+                view.RealTime is { } now && _realTimeAt is { } before ? (float)(now - before) : null);
+            _realTimeAt = view.RealTime ?? _realTimeAt;
 
             // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
             if (double.IsNegativeInfinity(frameRead))

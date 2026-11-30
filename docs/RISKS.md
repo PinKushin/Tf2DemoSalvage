@@ -50653,7 +50653,8 @@ recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::Se
   the playthrough's lag until the next slam either side, for B876's consumers only (the latch and the cycle clock),
   leaving interpolation targets on the playthrough's clock. (A) is the engine; (B) is smaller and leaves a known
   divergence everywhere else.
-- **(2) Stopped — a player's pose parameters on a seek; the engine's inputs are per frame, not per tick** (*read*,
+- **(2) Stopped — a player's pose parameters on a seek; the engine's inputs are per frame, not per tick** (*built as (b),
+  session 5m part 2, below; the frame time is D267's*) (*read*,
   `multiplayer_animstate.cpp:1702-1844`): the anim state's writes the latch reads come from `ConvergeYawAngles` stepped by
   `gpGlobals->frametime` (`:1759`, 720°/s scaled by the remaining turn) and `GetOuterAbsVelocity` → `EstimateAbsVelocity`
   (`:1837-1844`), the origin's change over the frame. On a skip frame both span 99 commands, so the feet yaw converges in
@@ -50728,6 +50729,69 @@ tick advances once a host frame unless `cl.IsPaused()`, before the frame's packe
   (`CorpsePhysics.Clock`, a recording simulated once on a background thread, so per-seek it cannot be). The run-time
   readers (`ClientTickAt`) are unaffected: a slam does not move it, and the pauses are shared. A forward jump the presenter
   shows without `ShowsSkipFrames` runs on per tick. *Interpolated*: as before, `simTicksThisFrame` constant across a skip.
+
+**Session 5m, part 2 — (2) above, players' pose parameters on a seek, built as reading (b) (2026-11-30,
+`fix/b876-r5m-players` from `bdd59b363`; the frame time is D267's).** Engine read this session (SDK):
+`CMultiPlayerAnimState`'s constructor, `ClearAnimationState`, `Update`, `ShouldUpdateAnimState`, `ComputePoseParam_MoveYaw`,
+`EstimateYaw`, `ComputePoseParam_AimPitch`, `ComputePoseParam_AimYaw`, `ConvergeYawAngles`, `GetOuterAbsVelocity`
+(`multiplayer_animstate.cpp:45-146`, `:1327-1395`, `:1566-1844`); `CTFPlayerAnimState::Update` and its taunt and kart pose
+paths (`tf_playeranimstate.cpp:325-504`, `:780-953`); `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`).
+- **Which anim-state writes carry state from frame to frame** (*read*): only the feet. `body_pitch` is the frame's eye pitch;
+  `move_x`/`move_y` are the frame's velocity against its eye yaw (`m_flEstimateYaw` is carried, but a moving frame
+  overwrites it from the velocity and a still one writes zeros, so it never reaches a parameter); the velocity is
+  `GetDerivative_SmoothVelocity` of the origin history at curtime, a function of the packets read, not of the frames. The
+  feet (`m_flGoalFeetYaw`, `m_flCurrentFeetYaw`, `body_yaw` and the drawn yaw) step by `gpGlobals->frametime` and carry.
+- **Normal playback was already per frame** (*read*): `PlayerFeet` (B450, B750) turns each drawn player's feet once a
+  rendered frame by that frame's time. What diverged was the seek: a move back planted every player at the timeline's
+  per-tick feet, and a skip's frames turned by the 99 ticks each jumps (1.5 s, so the feet converged in one frame).
+- **Built**: a reload's frame (`−∞`, or any move back) with a frame time runs each player's NEW anim state
+  (`FeetYaw.Spawned`: feet and goal at 0, `:63-64`; moving updates set the goal and converge from 0, the plant waits for a
+  standing update because only that branch sets `m_PoseParameterData.m_flLastAimTurnTime`, `:1726-1731`) once per grid
+  frame before it, from the frame that created him, at his eyes and three-dimensional speed then, by the frame time
+  (`PlayerFeet.Replay`, `DemoTimeline.SkipFeetFrames`); a frame where he is dead or drawn by a custom model's branch does
+  not turn the feet. Then the frame's own update. A skip's frames (`ShowsSkipFrames`: a forward skip's batches, a walk's,
+  the pre-roll and the landing) turn by the frame time, not the ticks between. **The frame time is the real time since the
+  frame before** (D267: `gpGlobals->frametime` is the host's, so a skip frame's is how long the viewer's own frame took):
+  `MomentPresenter` hands `MomentView.RealTime`'s step to `IMomentSource.FrameTime`, which `TimelineMoments` gives its
+  `PlayerFeet`. **The replayed frames, which the viewer never runs, each take the landing frame's step** (*our choice*:
+  the only measure of this seek's frame the viewer has). With no real time (a caller without one) everything is as before.
+- **Tested** (*tested*, synthetic, D38): `SkipFrameFeetConformanceTests` — a new anim state moving at 90 by 0.01 s turns to
+  7.2 from 0, then plants at 80 standing (control: `default` plants at 90 at once); a skip frame turns by 4 ms, not 99
+  ticks (control: a played frame); a reload replays frames (0), dead, (90) and its own (90) by 4 ms (oracle: `FeetYaw`
+  by hand), once a frame; with no frame time it plants the timeline's 30 as before; `PlayersAt` over a still player looking
+  at 0 then 90 from 200, reloading at 350 by 4 ms and 8 ms, runs the grid frames 196 and 295 at his eyes then (the
+  instrument: 0 and 90) — about 4 degrees, where the control (no frame time) plants the timeline's 45.
+  `SeekClockConformanceTests.PlayersAt_AReloadsFrameTime_TurnsTheCarriedFeetOverTheSkipFrames` (the source's route);
+  `MomentPresenterTests.Show_ASkipsFramesThenAPlayedOne_HandsEachFramesRealTimeStep` (a reload with no frame before, skip
+  frames 4 and 6 ms, a players-only replay no frame, the played frame 20 ms after the last frame).
+  **Sabotaged, each restored by inverse edit**: the spawned state planting while moving reddens the spawn case; the frame
+  time taken only on a reload reddens the skip-frame case; the replay gate inverted reddens both reload cases, the
+  no-frame-time case, both `PlayersAt` reload cases and two `OtherPlayersFeetConformanceTests` (a move back with no time
+  replaying); the grid frames handing no inputs reddens both `PlayersAt` reload cases; the source dropping the frame time
+  reddens the route test's handed case; the presenter keeping the first real time reddens the presenter test.
+  **Untested guard**: `SkipFeetFrames`' check that a grid frame's occupant of the slot is this player's track (a reused
+  slot's earlier player would otherwise lend his frames); its creation bound is redundant with the frame's player list.
+- **Observed** (*measured*, gcor, against `bdd59b363`'s Core 4027/4067, Scene 5624/5624, Animation 5454/5455,
+  Presentation 2454/2455): Core 4033/4073, Scene 5626/5626, Animation 5454/5455, Presentation 2455/2456 (trx counters;
+  build warnings 0). *Not verified by looking.*
+- **Open from it, each a divergence the engine is clear on, not built here**:
+  1. **A player first asked for during play is planted at the timeline's feet** (`PlayerFeet.Advance`, the class's
+     departure note), where a new anim state — a player created, or the first frame after a custom model's branch — starts
+     at 0 and converges while he moves. Building it moves every existing `PlayerFeet` test's first frame (each plants at
+     the timeline's 0 under eyes at 100), so it is a separate change. The timeline's own per-tick feet keep the plant too.
+  2. **The taunt's `move_x`/`move_y` and the kart's lean are not implemented at all**: `Taunt_ComputePoseParam_MoveX/Y`
+     integrate `m_flTauntMoveX/Y` by `gpGlobals->frametime` from the buttons and the taunt yaw (`tf_playeranimstate.cpp:821-901`),
+     `Vehicle_LeanAccel` integrates the lean (`:933-944`) and the kart smooths `m_angRender` toward the ground normal
+     (`:456-458`); this viewer writes the movement parameters from the velocity in a taunt. Per-frame state, so the seek
+     replay would carry it once it exists.
+  3. **The viewed recorder's skip frames are read on his networked track** (eyes and speed), where the engine hands him
+     `EyeAngles()` and `GetAbsVelocity()` (`c_tf_player.cpp:4279-4284`, `c_baseentity.cpp:5854-5858`); his played frames
+     keep the view's.
+  4. *Interpolated*, as before: the speed is the motion window's difference, not `GetDerivative_SmoothVelocity`; each skip
+     frame is sampled at its loop's last tick under the frame's clock (the seek's, which before the landing reads the
+     landing's lag).
+  5. `ComputeSequences` (the main sequence and the gesture layers) also runs per frame by the frame time; not a pose
+     parameter, outside this part, unaudited for the seek.
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

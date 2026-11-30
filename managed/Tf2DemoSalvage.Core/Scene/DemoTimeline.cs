@@ -10348,6 +10348,13 @@ public sealed class DemoTimeline
             return player;
         }
 
+        // **A reload's anim states are new, and run once per skip frame first** (B876 part 2, D267).
+        if (playerFeet is not null && player.CustomAngles == CustomRenderAngles.None &&
+            TrackFor(player.EntityIndex, tick) is { } occupant && playerFeet.ReplaysAt(player.EntityIndex, tick, IntervalPerTick))
+        {
+            playerFeet.Replay(player.EntityIndex, player.SerialNumber, SkipFeetFrames(occupant, tick));
+        }
+
         // **The local player is where the demo player's view put him** (B56): his origin is SetViewOrigin's.
         if (viewpoint is { } local && player.EntityIndex == RecorderEntityIndex)
         {
@@ -10366,7 +10373,7 @@ public sealed class DemoTimeline
         // **One pair of samples for the speed and the heading**, where each asked for the same two: they are the
         // same differencing over the same window, and `At` is three of a frame's five track reads per player.
         // A point-of-view recorder no view placed is still the local player, predicted when `cl_predict` is on (B860).
-        ScenePose? now = track.At(tick, PlayerSchedule(player.EntityIndex, track, FrameRead(tick)));
+        ScenePose? now = PlayerPoseAt(track, tick);
 
         // A pause leaves him off the interpolation list until his next latch (B880 review 14, item 4).
         if ((interpolating && !track.OffTheListAfterAPause(tick, ViewerResumedAt) ? now : track.Held(tick)) is not { } pose)
@@ -10376,8 +10383,7 @@ public sealed class DemoTimeline
 
         // Stryker restore all
 
-        double earlier = Math.Max(0d, tick - MotionWindowTicks);
-        ScenePose? was = now is null ? null : track.At(earlier, PlayerSchedule(player.EntityIndex, track, FrameRead(earlier)));
+        ScenePose? was = now is null ? null : PlayerPoseAt(track, Math.Max(0d, tick - MotionWindowTicks));
 
         // The eyes the anim state is handed: `m_angEyeAngles` as the interpolator left it (B749), or the angles where
         // the demo sends no eyes, as the frame's own facing reads them.
@@ -10414,6 +10420,51 @@ public sealed class DemoTimeline
             MoveX = moveX,
             MoveY = moveY,
         };
+    }
+
+    /// <summary>A player's track sampled as the frame draws him, under the frame's clock.</summary>
+    private ScenePose? PlayerPoseAt(ScenePropTrack track, double tick) =>
+        track.At(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+
+    /// <summary>
+    /// What each frame of a reload's skip before <paramref name="tick"/> hands this player's anim state, from the frame that
+    /// created him: his drawn eyes and three-dimensional speed, or null where it does not update him (B876 part 2).
+    /// </summary>
+    /// <remarks>
+    /// The frames are the grid's (`ScenePropTrack.SkipLatchFrames`' loop ends): one host frame per 99 commands, each running
+    /// `UpdateClientSideAnimation` with `m_angEyeAngles` and `EstimateAbsVelocity` at its own moment
+    /// (`multiplayer_animstate.cpp:1702-1709`, `c_baseentity.cpp:5852-5864`). A frame where he is dead or drawn by a custom
+    /// model's branch does not turn the feet (`:1381-1395`; `tf_playeranimstate.cpp:340-366`). *Interpolated*: each frame is
+    /// sampled at its loop's last tick under this frame's clock, as `PlayersAt` samples, and the speed is the motion
+    /// window's difference — the viewed recorder's too, whose skip frames are read on his networked track, not the view.
+    /// </remarks>
+    // ponytail: two track samples per player per grid frame on each reload; a per-loop cache if a long demo's seek profiles.
+    private List<(float EyeYaw, float Travel)?> SkipFeetFrames(ScenePropTrack track, double tick)
+    {
+        List<(float EyeYaw, float Travel)?> frames = [];
+
+        for (int read = 0; LocalVision.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            if (through < track.FirstTick || !ReferenceEquals(TrackFor(track.EntityIndex, through), track))
+            {
+                continue;
+            }
+
+            ScenePlayer? stated = null;
+            IReadOnlyList<ScenePlayer> listed = PlayersAt(through);
+
+            for (int at = 0; at < listed.Count && stated is null; at++)
+            {
+                stated = listed[at].EntityIndex == track.EntityIndex ? listed[at] : null;
+            }
+
+            ScenePose? now = stated is { IsAlive: true, CustomAngles: CustomRenderAngles.None } ? PlayerPoseAt(track, through) : null;
+            frames.Add(now is { } pose
+                ? (pose.EyeYaw ?? Normalize(pose.Yaw), TravelOf(now, PlayerPoseAt(track, Math.Max(0d, through - MotionWindowTicks))))
+                : null);
+        }
+
+        return frames;
     }
 
     /// <summary>The round the game rules were in, or <c>null</c> when the demo does not say.</summary>

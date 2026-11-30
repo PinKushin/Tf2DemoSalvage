@@ -352,6 +352,35 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
+    /// **Each frame hands the players' anim states its frame time: the real time since the frame before** (B876 part 2,
+    /// D267): `gpGlobals->frametime` is the host's, so a skip's frame turns the feet by how long the viewer's own frame took.
+    /// The first frame is a reload with no frame before; two skip frames 4 and 6 ms apart; a players-only replay is no frame;
+    /// the played frame after is 20 ms after the last frame.
+    /// </summary>
+    [Test]
+    public void Show_ASkipsFramesThenAPlayedOne_HandsEachFramesRealTimeStep()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10d, View() with { RealTime = 1d });
+        presenter.ShowsSkipFrames = true;
+        presenter.Show(109d, View() with { RealTime = 1.004d });
+        presenter.Show(150d, View() with { RealTime = 1.010d });
+        presenter.ShowsSkipFrames = false;
+        presenter.PlayersOnly = true;
+        presenter.Show(120d, View() with { RealTime = 1.02d });
+        presenter.PlayersOnly = false;
+        presenter.Show(151d, View() with { RealTime = 1.03d });
+
+        source.FrameTimes.Select(frame => (frame.Reload, frame.Skipping, frame.Seconds is null))
+            .ShouldBe([(true, false, true), (false, true, false), (false, true, false), (false, false, false)]);
+        source.FrameTimes.Skip(1).Select(frame => frame.Seconds.ShouldNotBeNull())
+            .ShouldBe([0.004f, 0.006f, 0.02f], tolerance: 1e-6f);
+    }
+
+    /// <summary>
     /// **A posed frame's bone setups are reported at the next frame, before its sample** (B878): the engine's frame
     /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
     /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
@@ -1381,6 +1410,11 @@ public sealed class MomentPresenterTests
         public List<(double LastRead, double Tick, bool Skipping)> FrameClocks { get; } = [];
 
         public void FrameClock(double lastRead, double frameTick, bool skipping) => FrameClocks.Add((lastRead, frameTick, skipping));
+
+        /// <summary>Every frame's anim-state frame time the presenter handed, in order (B876 part 2).</summary>
+        public List<(bool Reload, bool Skipping, float? Seconds)> FrameTimes { get; } = [];
+
+        public void FrameTime(bool reload, bool skipping, float? realSeconds) => FrameTimes.Add((reload, skipping, realSeconds));
 
         /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
         public List<int?> ViewerPauses { get; } = [];

@@ -76,6 +76,18 @@ public interface IMomentSource
     {
     }
 
+    /// <summary>
+    /// The frame about to be sampled, for the players' anim states (B876 part 2, D267): a skip's frame turns the feet by the
+    /// viewer's own frame time, and a reload runs each new anim state over the skip frames before it first.
+    /// </summary>
+    /// <param name="reload">The frame reads from the file's start.</param>
+    /// <param name="skipping">The frame is one of a skip's read loops, or its landing.</param>
+    /// <param name="realSeconds">The wall seconds since the frame before (`gpGlobals->realtime`'s step); null for none.</param>
+    /// <remarks>A source with no carried anim states has nothing to do.</remarks>
+    public void FrameTime(bool reload, bool skipping, float? realSeconds)
+    {
+    }
+
     /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="into">The buffer to fill; cleared first.</param>
@@ -422,6 +434,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc/>
     public void FrameClock(double lastRead, double frameTick, bool skipping) =>
         _frameClock = timeline.ClockAfter(Clock, lastRead, frameTick, skipping);
+
+    /// <inheritdoc/>
+    public void FrameTime(bool reload, bool skipping, float? realSeconds) => _playerFeet.NoteFrame(reload, skipping, realSeconds);
 
     /// <summary>The clock this view's frames run on since its last seek (<see cref="FrameClock"/>); null before its first frame.</summary>
     private ClientClock? _frameClock;
