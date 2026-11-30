@@ -154,13 +154,100 @@ public sealed class PoseLatchConformanceTests
     {
         EntityModelSet models = Models();
         models.SkipLatchFrames = entity => entity == 7
-            ? [(1.0d, Prop(0.2f).Pose), (2.5d, Prop(0.8f).Pose), (4.0d, Prop(third).Pose)]
+            ? [new(1.0d, Prop(0.2f).Pose, null), new(2.5d, Prop(0.8f).Pose, null), new(4.0d, Prop(third).Pose, null)]
             : [];
         List<SceneProp> props = [Prop(0.5f)];
 
         models.LatchAnimationVariables(props, 5.5d);
 
         props[0].Pose.PoseParameters[0].ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// **The controllers and the overlay take the same replay** (B876 session 5m, item 5): `m_iv_flEncodedController` and
+    /// `m_iv_AnimOverlay` are `LATCH_ANIMATION_VAR` too (`c_baseanimating.cpp:889`, `:878`), latched by the same
+    /// `UpdateClientSideAnimation`. The pose fixture above, with the value in the one controller and the one overlay's weight:
+    /// 0.2, 0.8, <paramref name="third"/> at the skip frames, 0.5 at the seek's — 0.8 when the second change fell in the next
+    /// loop, the wire's 0.5 otherwise.
+    /// </remarks>
+    [TestCase(0.5f, 0.8f)]
+    [TestCase(0.8f, 0.5f)]
+    public void LatchAnimationVariables_ASeekPastControllerAndOverlayChangesInConsecutiveSkipLoops_NeverDrawsTheSecond(float third, float drawn)
+    {
+        EntityModelSet models = Models();
+        models.SkipLatchFrames = entity => entity == 7
+            ? [new(1.0d, Animated(0.2f).Pose, null), new(2.5d, Animated(0.8f).Pose, null), new(4.0d, Animated(third).Pose, null)]
+            : [];
+        List<SceneProp> props = [Animated(0.5f)];
+
+        models.LatchAnimationVariables(props, 5.5d);
+
+        props[0].Pose.BoneControllers[0].ShouldBe(drawn);
+        props[0].Pose.Layers[0].Weight.ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// **Each skip frame latches as the model it held then** (B876 session 5m, item 4): a `CDynamicProp` latches only while its
+    /// sequence has a cycle rate (`C_DynamicProp::ComputeClientSideAnimationFlags`, `c_props.cpp:104-117`), which is its
+    /// model's. The fixture above with sequence 0 throughout; the frame at 2.5 held a model whose sequence 0 is still, so it
+    /// did not latch and dropped the history, and 4.0 restarts from its wire's 0.5 — the seek's frame draws 0.5. The same
+    /// frames under the seek moment's model draw 0.8.
+    /// </remarks>
+    [TestCase("models/still.mdl", 0.5f)]
+    [TestCase(null, 0.8f)]
+    public void LatchAnimationVariables_ASkipFrameUnderAnEarlierModel_LatchesAsThatModelDid(string? earlier, float drawn)
+    {
+        EntityModelSet models = Models();
+        SceneProp Dynamic(float pose) => Prop(pose) with { ClassName = "CDynamicProp" };
+
+        models.Add([Dynamic(0.2f), Dynamic(0.2f) with { ModelPath = "models/still.mdl" }], path => path == "models/still.mdl"
+            ? StillFirst(path)
+            : ModelFramesFixture.LoopAndStill(path));
+        models.SkipLatchFrames = entity =>
+            [new(1.0d, Dynamic(0.2f).Pose, null), new(2.5d, Dynamic(0.8f).Pose, earlier), new(4.0d, Dynamic(0.5f).Pose, null)];
+        List<SceneProp> props = [Dynamic(0.5f)];
+
+        models.LatchAnimationVariables(props, 5.5d);
+
+        props[0].Pose.PoseParameters[0].ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// **A forward skip reads on from where playback is** (B876 session 5m, item 3): `SkipToTick` reloads only for a target
+    /// behind the current tick (engine.dll `0x180074e10`, session 5c Part A), and this viewer draws each forward read loop,
+    /// so those frames continue the histories across the 99-command gaps — the consecutive-loop fixture above, played frame by
+    /// frame: 1.0, 2.5, 4.0 each reading on, then 5.5 draws 0.8, and no replay from the file's start is asked for. A caller
+    /// that does not say where its frames read from reseeds at each gap past a second (0.5); a reload at 5.5 replays.
+    /// </remarks>
+    [TestCase(4d, 0.8f, 0)]
+    [TestCase(null, 0.5f, 1)]
+    [TestCase(double.NegativeInfinity, 0.5f, 1)]
+    public void LatchAnimationVariables_AForwardSkipsReadLoops_ContinueTheHistoriesWithoutAReplay(double? readFrom, float drawn, int replays)
+    {
+        EntityModelSet models = Models();
+        int asked = 0;
+        models.SkipLatchFrames = _ =>
+        {
+            asked++;
+            return [];
+        };
+        List<SceneProp> props = [];
+
+        foreach ((double seconds, float pose, double from) in new[] { (1.0d, 0.2f, double.NegativeInfinity), (2.5d, 0.8f, 1d), (4.0d, 0.5f, 2.5d) })
+        {
+            models.FrameReadFrom = from;
+            props.Clear();
+            props.Add(Prop(pose));
+            models.LatchAnimationVariables(props, seconds);
+        }
+
+        models.FrameReadFrom = readFrom;
+        props.Clear();
+        props.Add(Prop(0.5f));
+        models.LatchAnimationVariables(props, 5.5d);
+
+        props[0].Pose.PoseParameters[0].ShouldBe(drawn);
+        asked.ShouldBe(1 + replays, "the first frame is a reload; only a reload or a seek asks for the skip frames");
     }
 
     /// <remarks>
@@ -325,6 +412,38 @@ public sealed class PoseLatchConformanceTests
         drawn.GetRange(10, 4).ShouldBe(expected, tolerance: 1e-6f);
     }
 
+    /// <remarks>
+    /// **A player's latch reads on across a forward skip's gap too** (B876 session 5m, item 3; `C_TFPlayer::UpdateClientSideAnimation`,
+    /// `c_tf_player.cpp:4275-4303`): `body_pitch` written 0.2 at 1.0 s, 0.8 at 2.5 s, then at 4.0 s the anim state stops
+    /// updating (dead) while the eye states 0.5. Reading on, the armed history's interpolation past its newest entry writes
+    /// 0.8 and the latch keeps it; a caller that does not say reseeds at the 1.5 s gap from the written 0.5.
+    /// </remarks>
+    [TestCase(2.5d, 0.8f)]
+    [TestCase(null, 0.5f)]
+    public void LatchAnimationVariables_APlayerAcrossAForwardSkipsGap_ContinuesItsHistory(double? lastReadFrom, float drawn)
+    {
+        EntityModelSet models = Models();
+        List<SceneProp> props = [];
+        models.Add([Player(0f, true)], path => WithBodyPitch(ModelFramesFixture.OneSecondLoop(path)));
+
+        foreach ((double seconds, float eye, bool updates, double? from) in new[]
+        {
+            (1.0d, -0.2f, true, double.NegativeInfinity), (2.5d, -0.8f, true, 1d), (4.0d, -0.5f, false, lastReadFrom),
+        })
+        {
+            models.FrameReadFrom = from;
+            SceneProp player = Player(eye, true);
+            props.Clear();
+            props.Add(player with { Pose = player.Pose with { AnimStateUpdates = updates } });
+            models.LatchAnimationVariables(props, seconds);
+        }
+
+        // Untouched, the model draws the anim state's written value, 0.5 (`PoseValues` of eye pitch −0.5).
+        IReadOnlyList<float> values = props[0].Pose.PoseParameters;
+        float value = values.Count == 0 ? 0.5f : values[0];
+        value.ShouldBe(drawn, 1e-6f);
+    }
+
     private static PropModels.ModelFrames WithBodyPitchAndGrip(PropModels.ModelFrames frames) =>
         frames with
         {
@@ -377,4 +496,22 @@ public sealed class PoseLatchConformanceTests
         {
             ClientSideAnimated = true,
         };
+
+    /// <summary>A prop stating <paramref name="value"/> in its one controller and its one overlay's weight.</summary>
+    private static SceneProp Animated(float value)
+    {
+        SceneAnimationLayer layer = new(Order: 0, Sequence: 1, Cycle: 0.3f, Weight: value);
+        SceneProp prop = Prop(0.2f);
+        return prop with { Pose = prop.Pose with { BoneControllers = [value], LayerElements = [layer], Layers = [layer] } };
+    }
+
+    /// <summary><see cref="ModelFramesFixture.LoopAndStill"/> with its still sequence alone, as number 0.</summary>
+    private static PropModels.ModelFrames StillFirst(string path)
+    {
+        PropModels.ModelFrames frames = ModelFramesFixture.LoopAndStill(path);
+        PropModels.SkinnedModel skinned = frames.Skinned!;
+        (int group, IReadOnlyList<StudioSequence> sequences) = skinned.Groups[0];
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups = [(group, [sequences[1]])];
+        return frames with { Skinned = skinned with { Groups = groups, Sequences = StudioSequenceTable.Merge(groups) } };
+    }
 }

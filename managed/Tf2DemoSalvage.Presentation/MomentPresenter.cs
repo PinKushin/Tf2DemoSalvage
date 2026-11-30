@@ -550,6 +550,8 @@ public sealed class MomentPresenter
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
             SkipLatchFrames = _skipLatchFrames ??= entity => _dormantOf.Source.SkipLatchFramesAt(entity, _dormantOf.Tick),
+            // A reload replays the skip frames; a frame reading on — a forward skip's batch included — continues (item 3).
+            ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
             Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
@@ -629,7 +631,7 @@ public sealed class MomentPresenter
     private Func<int, int?>? _dormantSince;
 
     /// <summary>Any entity's skip frames before <see cref="_dormantOf"/> (B876 session 5m, (b)), made once, as <see cref="_entityDormant"/>.</summary>
-    private Func<int, IReadOnlyList<(double Seconds, ScenePose Stated)>>? _skipLatchFrames;
+    private Func<int, IReadOnlyList<SkipLatchFrame>>? _skipLatchFrames;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

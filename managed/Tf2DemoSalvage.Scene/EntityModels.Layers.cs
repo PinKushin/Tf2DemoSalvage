@@ -210,14 +210,14 @@ public sealed partial class EntityModelSet
     /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and take
     /// <see cref="LatchPlayerPose"/>. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
     /// and an armed variable's interpolation then overwrites it before the latch reads it (<see cref="FrameLatchedArray"/>).
-    /// A seek (backwards, or more than <see cref="LongestCycleStep"/>) or a first frame starts from the wire's value.
+    /// A seek (<see cref="LatchFrameIsASeek"/>) replays the skip frames before it, or starts from the wire's value with none.
     /// </remarks>
     public void LatchAnimationVariables(IList<SceneProp> props, double seconds)
     {
         ArgumentNullException.ThrowIfNull(props);
 
         InterpolationSchedule schedule = Faces?.Interpolation ?? InterpolationSchedule.Constant(IntervalPerTick);
-        bool seek = LatchFrameIsASeek(seconds);
+        (bool seek, bool readsOn) = LatchFrameIsASeek(seconds);
 
         for (int index = 0; index < props.Count; index++)
         {
@@ -225,7 +225,7 @@ public sealed partial class EntityModelSet
 
             if (prop.Pose.Speed is not null)
             {
-                LatchPlayerPose(props, index, seconds, schedule);
+                LatchPlayerPose(props, index, seconds, schedule, readsOn);
                 continue;
             }
 
@@ -236,45 +236,68 @@ public sealed partial class EntityModelSet
             bool replayed = seek && SkipLatchFrames?.Invoke(prop.EntityIndex) is { Count: > 0 } frames &&
                 ReplaySkipLatch(prop, frames, schedule);
 
-            LatchProp(props, index, seconds, schedule, continuing: replayed);
+            LatchProp(props, index, seconds, schedule, continuing: replayed || readsOn);
         }
     }
 
     /// <summary>
-    /// The frames a backwards skip to this moment renders for an entity, before it: each frame's curtime and the wire's pose
-    /// its read loop left (<c>DemoTimeline.SkipLatchFrames</c>); null for a caller with no recording.
+    /// The frames a backwards skip to this moment renders for an entity, before it: each frame's curtime, the wire's pose
+    /// its read loop left and the model it held then (<c>DemoTimeline.SkipLatchFrames</c>); null for a caller with no recording.
     /// </summary>
-    public Func<int, IReadOnlyList<(double Seconds, ScenePose Stated)>>? SkipLatchFrames { get; set; }
+    public Func<int, IReadOnlyList<SkipLatchFrame>>? SkipLatchFrames { get; set; }
 
-    /// <summary>The bits of the last frame <see cref="LatchAnimationVariables"/> ran, and whether it was a seek; NaN before the first.</summary>
-    private (long Seconds, bool Seek) _latchFrame = (BitConverter.DoubleToInt64Bits(double.NaN), false);
+    /// <summary>
+    /// The tick this frame's reading began at (<see cref="MomentInfo.ReadFrom"/>): negative infinity a reload, else the
+    /// position it read on from; null for a caller that does not say, which tells a seek by the gap alone.
+    /// </summary>
+    public double? FrameReadFrom { get; set; }
+
+    /// <summary>The bits of the last frame <see cref="LatchAnimationVariables"/> ran and its answer; NaN before the first.</summary>
+    private (long Seconds, bool Seek, bool ReadsOn) _latchFrame = (BitConverter.DoubleToInt64Bits(double.NaN), false, false);
 
     /// <summary>The last frame's curtime the latch ran at, NaN before the first.</summary>
     private double _latchPrevious = double.NaN;
 
     /// <summary>
-    /// Whether this frame is a seek for the latch: the first, backwards, or more than <see cref="LongestCycleStep"/> past the
-    /// last frame — each pass of one frame answers alike.
+    /// Whether this frame is a seek for the latch, and whether it reads on from the frame before however far it is — each pass
+    /// of one frame answers alike.
     /// </summary>
-    private bool LatchFrameIsASeek(double seconds)
+    /// <remarks>
+    /// A seek is the first frame, a step back, or a reload: `SkipToTick` reloads only for a target behind the current tick
+    /// (engine.dll `0x180074e10`, B876 session 5c Part A), as a demo opened part-way skips from the file's start. **A forward
+    /// skip does not reload** (item 3): its read loops run on from where playback is, and this viewer draws each of them
+    /// (`FramePresenter`'s skip walk), so a frame reading on from a position continues the histories across the 99-command
+    /// gap rather than replaying from the file's start. A caller that does not say where the frame read from takes a step
+    /// past <see cref="LongestCycleStep"/> for a seek, as before.
+    /// </remarks>
+    private (bool Seek, bool ReadsOn) LatchFrameIsASeek(double seconds)
     {
         long bits = BitConverter.DoubleToInt64Bits(seconds);
 
         if (bits == _latchFrame.Seconds)
         {
-            return _latchFrame.Seek;
+            return (_latchFrame.Seek, _latchFrame.ReadsOn);
         }
 
-        // A first frame too: opening part-way skips from the file's start as a backwards jump does.
-        bool seek = double.IsNaN(_latchPrevious) || seconds < _latchPrevious || seconds - _latchPrevious > LongestCycleStep;
+        bool seek = double.IsNaN(_latchPrevious) || seconds < _latchPrevious || FrameReadFrom switch
+        {
+            null => seconds - _latchPrevious > LongestCycleStep,
+            { } from => double.IsNegativeInfinity(from),
+        };
+        bool readsOn = !seek && FrameReadFrom is not null;
         _latchPrevious = seconds;
-        _latchFrame = (bits, seek);
-        return seek;
+        _latchFrame = (bits, seek, readsOn);
+        return (seek, readsOn);
     }
 
     /// <summary>The per-frame latch run over a seek's skip frames, so this frame continues their histories.</summary>
     /// <returns>True: this frame continues them.</returns>
-    private bool ReplaySkipLatch(SceneProp prop, IReadOnlyList<(double Seconds, ScenePose Stated)> frames, InterpolationSchedule schedule)
+    /// <remarks>
+    /// **Each frame as the entity was then** (B876 session 5m, item 4): its wire pose and the model `ValidateModelIndex` had
+    /// set, which `LatchesEveryFrame` and the pose parameters' looping read. Its class is the entity's own throughout: a
+    /// track is one entity, and a new class is a new entity.
+    /// </remarks>
+    private bool ReplaySkipLatch(SceneProp prop, IReadOnlyList<SkipLatchFrame> frames, InterpolationSchedule schedule)
     {
         _poseLatches.Remove(prop.EntityIndex);
         _controllerLatches.Remove(prop.EntityIndex);
@@ -284,7 +307,7 @@ public sealed partial class EntityModelSet
 
         for (int frame = 0; frame < frames.Count; frame++)
         {
-            one[0] = prop with { Pose = frames[frame].Stated };
+            one[0] = prop with { Pose = frames[frame].Stated, ModelPath = frames[frame].ModelPath ?? prop.ModelPath };
             LatchProp(one, 0, frames[frame].Seconds, schedule, continuing: true);
         }
 
@@ -346,7 +369,7 @@ public sealed partial class EntityModelSet
     /// written on every update, stunned or not, and echo only where <see cref="ScenePose.AnimStateUpdates"/> is false or
     /// the player is NODRAW. The anim state never writes the model's other parameters, which echo their history.
     /// </remarks>
-    private void LatchPlayerPose(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule)
+    private void LatchPlayerPose(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
     {
         SceneProp prop = props[index];
         int entity = prop.EntityIndex;
@@ -368,7 +391,7 @@ public sealed partial class EntityModelSet
         }
 
         if (!_poseLatches.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != written.Length ||
-            seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
         {
             float[] seed = [.. written];
             latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, PoseLoops(prop, written.Length), written, seconds);

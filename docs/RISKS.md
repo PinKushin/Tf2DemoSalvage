@@ -50609,6 +50609,64 @@ recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::Se
   frame's sequence and pose, but not an earlier model). A forward jump does not reload in the engine (`SkipToTick`), so its
   loops count from the position, not the file's start; both are replayed from the file's start here, as the cold clock is.
 
+**Session 5m, the seek replay's open parts (2026-11-29, `fix/b876-r5m-seek` from `afc444019`).** Engine read this session:
+`CMultiPlayerAnimState::ComputePoseParam_AimYaw`, `ConvergeYawAngles`, `GetOuterAbsVelocity`
+(`multiplayer_animstate.cpp:1702-1844`, SDK); the rest is session 5c Part A's `SkipToTick` and B873's skip walk, as recorded.
+- **(3) A forward jump continues from the current frame, built** (*read*, `SkipToTick` `0x180074e10` reloads only for a
+  target behind the current tick, session 5c Part A; `FramePresenter`'s skip walk draws each forward read loop): the
+  presenter's frame start (`frameRead`: negative infinity for a reload, else the position read on from) rides
+  `MomentInfo.ReadFrom` to `EntityModelSet.FrameReadFrom`. `LatchFrameIsASeek` now tells a seek by the first frame, a step
+  back or a reload, and a frame reading on — a forward skip's batch, however far — continues every latch (props' pose
+  parameters, controllers, overlay, and players' pose parameters) across the 99-command gap; no file-start replay is
+  asked for. A caller that does not say keeps the old gap rule. So "both are replayed from the file's start" above no
+  longer holds for a forward jump: the viewer's own batches are the engine's frames.
+- **(4) Each skip frame's model, built** (*read*, `ValidateModelIndex` re-applies `m_nModelIndex` every update,
+  `c_baseentity.cpp:2531`): `SkipLatchFrame` (Core) carries the frame's curtime, wire pose and the model `FactsAt` the
+  loop's end held, named only where it differs from the seek moment's (a TF weapon's model is the scene's own resolution,
+  so an unchanged model keeps the prop's). The replay latches each frame as that model (`LatchesEveryFrame`'s
+  `C_DynamicProp` cycle-rate test, the pose loops). The class is the entity's throughout: a track is one entity.
+- **(5) Tests added**: `PoseLatchConformanceTests.LatchAnimationVariables_ASeekPastControllerAndOverlayChangesInConsecutiveSkipLoops_NeverDrawsTheSecond`
+  (controller and overlay weight 0.8 / control 0.5), `…_ASkipFrameUnderAnEarlierModel_LatchesAsThatModelDid` (a still
+  model at 2.5 drops the history: 0.5; the moment's model: 0.8), `…_AForwardSkipsReadLoops_ContinueTheHistoriesWithoutAReplay`
+  (reading on: 0.8 and no replay asked; unsaid or a reload: 0.5 and one replay),
+  `…_APlayerAcrossAForwardSkipsGap_ContinuesItsHistory` (`body_pitch` 0.8 reading on, 0.5 unsaid);
+  `ClientClockGridConformanceTests.SkipLatchFrames_ASeekAcrossAModelChange_NamesEachFramesEarlierModel` (196 under the
+  earlier model, 295 and 394 null); `MomentPresenterTests.PoseNow_AReloadThenAFrameReadingOnThenAJumpBack_AsksForTheSkipFramesAtEachReloadOnly`
+  (the presenter → `MomentInfo` → `MomentScene` → `EntityModelSet` route: asked at 400 and at the jump back to 300, not at
+  the batch read on to 500, 1.5 s later). **Sabotaged, each restored by inverse edit**: the replay ignoring the frame's
+  model reddens the still-model case; Core naming the moment's model for every frame reddens the model-change test;
+  reading on never continuing reddens the forward 0.8 case, and for a player alone the player's 0.8 case; a forward gap still a seek reddens all three forward cases;
+  controllers and overlay both reseeding in the replay, and the overlay alone, redden the controller/overlay 0.8 case (the
+  second on its weight line); the presenter dropping `ReadFrom`, and the scene dropping the delegate, redden the route test.
+- **(1) Stopped — the seek's landing frame and the clock after it; the engine is clear, the build is a design choice.**
+  *Read*: the landing frame reads from the last loop's end to the target with one client-tick advance, so its curtime is
+  the drift test over that partial loop (`ClientClock.NoteRead`'s rule), and afterwards the client tick runs on from it,
+  slamming only past the drift limit — the lag after a seek is set by the seek, not by the playthrough's slams, and can
+  persist until a burst. Building only the landing's stamp makes the next frame's curtime (the playthrough's) step back
+  by up to the drift limit, which `LatchFrameIsASeek` reads as a backwards seek and replays again — a regression, so not
+  built. The rest needs the clock to stop being a pure function of the demo tick: `ClientClock.CurTickAt`/`LagAt` are read
+  in about sixty places, the timeline's own interpolation targets among them, on a timeline shared across threads. Two
+  shapes for the lead: (A) a per-seek clock — the skip frames' curtimes up to the landing, then the drift test run on from
+  the landing's client tick over every later `net_Tick`, which the clock would then keep per packet — handed to the scene
+  through `MomentInfo.Clock` and to the timeline's sampling per caller; (B) the scene alone keeps the seek's offset against
+  the playthrough's lag until the next slam either side, for B876's consumers only (the latch and the cycle clock),
+  leaving interpolation targets on the playthrough's clock. (A) is the engine; (B) is smaller and leaves a known
+  divergence everywhere else.
+- **(2) Stopped — a player's pose parameters on a seek; the engine's inputs are per frame, not per tick** (*read*,
+  `multiplayer_animstate.cpp:1702-1844`): the anim state's writes the latch reads come from `ConvergeYawAngles` stepped by
+  `gpGlobals->frametime` (`:1759`, 720°/s scaled by the remaining turn) and `GetOuterAbsVelocity` → `EstimateAbsVelocity`
+  (`:1837-1844`), the origin's change over the frame. On a skip frame both span 99 commands, so the feet yaw converges in
+  one step and the velocity is the loop's average. Two readings: (a) replay `LatchPlayerPose` with the per-tick player
+  state the timeline answers at each skip frame's tick (the scene's `PlayerProps` conversion run per frame) — what the
+  viewer would draw stepping there, not what the skip's frames compute; (b) run the anim state per skip frame on the
+  skip's frametime and origin deltas, which the viewer computes per tick in the timeline, not per frame. (b) is the
+  engine; it needs the anim state's per-frame state on the scene side first.
+- **Observed** (*measured*, gcor): Core 4017/4057 (40 skipped), Scene 5622/5622, Animation 5454/5455, Presentation
+  2453/2454; z1800's three client-side corpus tests hold — stepped vs cold 1,414 client-side props compared, 216 with a
+  played clock; the grid walk 8 frames to 3000, 116 created client-side props compared, 19 played; the pose latch's
+  teleporter (entity 558, tick 1970) draws 0.5019608 then 0.
+- *Not verified by looking.*
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

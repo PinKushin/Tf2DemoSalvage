@@ -158,7 +158,14 @@ public readonly record struct MomentInfo(
     /// The frames a backwards skip to this moment renders for an entity, before it — each frame's curtime and the wire pose
     /// its read loop left — which a seek replays the per-frame animation latch over (B876 session 5m, (b)); null for none.
     /// </summary>
-    public Func<int, IReadOnlyList<(double Seconds, ScenePose Stated)>>? SkipLatchFrames { get; init; }
+    public Func<int, IReadOnlyList<SkipLatchFrame>>? SkipLatchFrames { get; init; }
+
+    /// <summary>
+    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a reload from the file's
+    /// start — a backwards seek's landing, or a demo opened part-way — else the position it read on from, a forward skip's
+    /// batches included (B876 session 5m, item 3); null for a caller that does not say.
+    /// </summary>
+    public double? ReadFrom { get; init; }
 
     /// <summary>
     /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,

@@ -186,11 +186,27 @@ public sealed class ClientClockGridConformanceTests
         DemoTimeline timeline = DemoTimeline.Build(Demo(pose: tick => tick switch { >= 300 => 0.5f, >= 220 => 0.8f, _ => 0.2f }), models: Facts);
 
         int entity = timeline.Props.ShouldHaveSingleItem().EntityIndex;
-        IReadOnlyList<(double Seconds, ScenePose Stated)> frames = timeline.SkipLatchFrames(entity, 400);
+        IReadOnlyList<SkipLatchFrame> frames = timeline.SkipLatchFrames(entity, 400);
 
         frames.Select(frame => (frame.Seconds, frame.Stated.PoseParameters[0])).ShouldBe(
             [(188 * DemoInterval, 0.2f), (288 * DemoInterval, 0.8f), (388 * DemoInterval, 0.5f)]);
         timeline.SkipLatchFrames(entity, 250).Count.ShouldBe(1, "the control: a seek to 250 renders only 196 before it");
+    }
+
+    /// <summary>
+    /// **Each skip frame names the model it held** (session 5m, item 4; `ValidateModelIndex` re-applies `m_nModelIndex` every
+    /// update, `c_baseentity.cpp:2531`): the prop is <see cref="Other"/> through 250 and the locker after, so a seek to 400
+    /// replays 196 under <see cref="Other"/> and 295 and 394 under the seek moment's own model, named null.
+    /// </summary>
+    [Test]
+    public void SkipLatchFrames_ASeekAcrossAModelChange_NamesEachFramesEarlierModel()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(Demo(pose: _ => 0.2f, model: tick => tick <= 250 ? 2 : 1), models: Facts);
+
+        int entity = timeline.Props.ShouldHaveSingleItem().EntityIndex;
+        timeline.Props[0].FactsAt(400).ModelPath.ShouldBe(Locker, "the instrument: the model at the seek");
+
+        timeline.SkipLatchFrames(entity, 400).Select(frame => frame.ModelPath).ShouldBe([Other, null, null]);
     }
 
     /// <summary>
@@ -343,19 +359,23 @@ public sealed class ClientClockGridConformanceTests
         Func<int, bool>? reset = null,
         Func<int, int>? sequence = null,
         Func<int, int>? serverTick = null,
-        Func<int, float>? pose = null)
+        Func<int, float>? pose = null,
+        Func<int, int>? model = null)
     {
         int[] ticks = [.. Enumerable.Range(100, 301)];
 
         return SyntheticAnimatingProp.SlammedDemo(
             serverTick ?? (tick => tick),
-            Models,
+            model is null ? Models : [.. Models, Other],
             [.. ticks.Select(_ => (bool?)true)],
             [.. ticks.Select(tick => (float?)(rate?.Invoke(tick) ?? 1f))],
             [.. ticks.Select(tick => (bool?)(reset?.Invoke(tick) ?? false))],
             [.. ticks.Select(tick => (int?)(sequence?.Invoke(tick) ?? 0))],
-            [.. ticks.Select(tick => (tick, 1, pose is null ? Array.Empty<float>() : [pose(tick)], (float?)null, (int?)null))]);
+            [.. ticks.Select(tick => (tick, model?.Invoke(tick) ?? 1, pose is null ? Array.Empty<float>() : [pose(tick)], (float?)null, (int?)null))]);
     }
+
+    /// <summary>A second model, index 2 when a fixture asks for it.</summary>
+    private const string Other = "models/props_gameplay/orange_cone001a.mdl";
 
     /// <summary>
     /// The reference: `FrameAdvance` once per frame a backwards `demo_gototick` to <paramref name="target"/> renders, in

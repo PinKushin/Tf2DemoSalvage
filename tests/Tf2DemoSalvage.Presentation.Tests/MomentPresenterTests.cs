@@ -1038,6 +1038,35 @@ public sealed class MomentPresenterTests
         scene.Appearance.ShouldBeSameAs(appearances.Answer);
     }
 
+    /// <remarks>
+    /// **The seek's skip frames reach the scene's latch through the presenter** (B876 session 5m, item 5): the moment carries
+    /// the source's `SkipLatchFramesAt` over the shown tick and where the frame read from, and the scene asks for an
+    /// entity's frames only on a reload — the first show (a demo opened part-way) and a jump back — never on a frame that
+    /// reads on from the one before, which continues the histories (item 3).
+    /// </remarks>
+    [Test]
+    public void PoseNow_AReloadThenAFrameReadingOnThenAJumpBack_AsksForTheSkipFramesAtEachReloadOnly()
+    {
+        SceneProp prop = new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, PoseParameters = [0.5f] }, null)
+        {
+            ClientSideAnimated = true,
+        };
+        StubSource source = new() { Props = [prop] };
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(400d, View() with { Playing = true });
+        presenter.PoseNow();
+        // 1.5 s on at 0.015 s a tick: a forward skip's batch, read on from 400.
+        presenter.Show(500d, View() with { Playing = true });
+        presenter.PoseNow();
+        presenter.Jump();
+        presenter.Show(300d, View() with { Playing = true });
+        presenter.PoseNow();
+
+        source.SkipFramesAsked.Distinct().ShouldBe([(7, 400d), (7, 300d)]);
+    }
+
     /// <summary>The view's two cvars reach the average a pose uses (B676).</summary>
     [Test]
     public void PoseNow_AViewWithTheLightAverageOff_HandsItToTheModelSet()
@@ -1284,6 +1313,18 @@ public sealed class MomentPresenterTests
 
         /// <summary>The asleep entity's spell began at 5, asked at tick 12 only (B69 review 6).</summary>
         public int? DormantSinceAt(int entity, double tick) => IsDormantAt(entity, tick) ? 5 : null;
+
+        /// <summary>The skip frames answered for every entity (B876 session 5m, item 5); empty by default.</summary>
+        public IReadOnlyList<SkipLatchFrame> SkipFrames { get; init; } = [];
+
+        /// <summary>Each (entity, tick) the skip frames were asked for.</summary>
+        public List<(int Entity, double Tick)> SkipFramesAsked { get; } = [];
+
+        public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick)
+        {
+            SkipFramesAsked.Add((entity, tick));
+            return SkipFrames;
+        }
 
         /// <summary>What the presenter passed as <c>IsInterpolationEnabled()</c> (B399).</summary>
         /// <remarks>

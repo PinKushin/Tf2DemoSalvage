@@ -1055,6 +1055,12 @@ public sealed record SceneProp(
     // drawn frame's vision flags; null for an entity whose model no flag can change.
     VisionModels? Vision = null);
 
+/// <summary>One frame a backwards skip renders before a seek's moment, as an entity's per-frame latch reads it (B876 session 5m, (b)).</summary>
+/// <param name="Seconds">The frame's curtime (<c>ClientClock.SkipCurTickAfter</c>).</param>
+/// <param name="Stated">The wire pose its read loop left.</param>
+/// <param name="ModelPath">The model the entity held then, where it differs from the seek moment's; null when the same.</param>
+public readonly record struct SkipLatchFrame(double Seconds, ScenePose Stated, string? ModelPath);
+
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>
 /// <param name="ItemDefinitionIndex">The econ item, when it is one.</param>
@@ -2276,9 +2282,9 @@ public sealed class ScenePropTrack
     /// <param name="tick">The moment the seek draws.</param>
     /// <param name="interval">Seconds per tick.</param>
     /// <returns>The frames, in order.</returns>
-    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFrames(double tick, double interval)
+    public IReadOnlyList<SkipLatchFrame> SkipLatchFrames(double tick, double interval)
     {
-        List<(double Seconds, ScenePose Stated)> frames = [];
+        List<SkipLatchFrame> frames = [];
 
         if (Grid is not { Reads: > 0 } grid || StatedAt(tick) is not { } now)
         {
@@ -2286,13 +2292,17 @@ public sealed class ScenePropTrack
         }
 
         int from = Math.Max(FirstTick, now.AnimationJoinTick);
+        string modelNow = FactsAt(tick).ModelPath;
 
         for (int read = 0; grid.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
         {
             if (through >= from && StatedAt(through) is { } stated &&
                 Clock.SkipCurTickAfter(read + LocalVisionHistory.SkipBatchCommands) is { } curtime)
             {
-                frames.Add((curtime * interval, stated));
+                // The model `ValidateModelIndex` had set by that frame (item 4): named only where it differs from now's, so a
+                // model the scene resolves its own way (a TF weapon's) keeps the scene's.
+                string model = FactsAt(through).ModelPath;
+                frames.Add(new SkipLatchFrame(curtime * interval, stated, string.Equals(model, modelNow, StringComparison.Ordinal) ? null : model));
             }
         }
 

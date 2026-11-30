@@ -8981,7 +8981,7 @@ public sealed class DemoTimeline
     /// <param name="tick">The moment the seek draws.</param>
     /// <returns>The frames, in order.</returns>
     // ponytail: scans every prop track per call; only a seek's latching entities ask, so an index if a seek ever profiles.
-    public IReadOnlyList<(double Seconds, ScenePose Stated)> SkipLatchFrames(int entityIndex, double tick)
+    public IReadOnlyList<SkipLatchFrame> SkipLatchFrames(int entityIndex, double tick)
     {
         ScenePropTrack? track = null;
 
