@@ -51116,6 +51116,73 @@ accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/
   `kRenderNone` case alone; the carried listing ignored reddens the window listing case alone.
 - **Observed** (*measured*, gcor, trx counters, against the base above): Core 4064/4104 (ten new cases), Scene 5643/5643,
   Animation 5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
+
+**Review 5 fixes, group B and group A's leftovers** (2026-11-30, `fix/b876-fix5b` from `cc3530956`; the lead's list of
+2026-11-30). Base counts measured on `cc3530956`: Core 4066/4106, Scene 5643/5643, Animation 5454/5455, Presentation
+2460/2461. Tests in `AnimationReview5GroupBConformanceTests` (Core, synthetic, D38) and one appended to
+`SkipFrameAnimStateConformanceTests` (Scene).
+- **C1, every client-clock stamp on the frame's own clock, done** (*read*: `FrameAdvance` stamps `m_flAnimTime = curtime`,
+  `c_baseanimating.cpp:5480-5525`, on the client tick the frame runs, B880). `NoteRate`'s seconds and running integral,
+  `NoteFlip`'s stamp and `m_flAnimTime`, `NoteFrameReset`'s stamp and cold `m_flAnimTime`, and the pose's
+  `AnimationStartSeconds` keep their inputs (grid frame, join, tick — `ScenePose.AnimationStartStamp`) and are evaluated
+  on the frame's clock at sampling; the build's values stand on the build's clock. A grid frame's stamp
+  (`GridCurTickAt`) is the same on every clock — a seek's clock now reads the recording's last unclosed loop too. The
+  creation test compares two stamps on one clock, so a creation is no longer named a frame reset under a seek's clock;
+  **the flip-or-start order is decided by the updates' ticks**, not their stamps, which a lagging clock can reorder (a
+  networked `m_flAnimTime` ahead of the flip frame's curtime: the negative lead is `FrameAdvance` waiting for curtime to
+  pass it, `:5480-5485`). Tested: creation, flip, rate change and frame reset each on a reload's clock.
+- **C4, two latches at one simulation time: ours already matched the engine.** Group A's note above (the engine's walk
+  brackets the older of two entries at one changetime) read `GetInterpolationInfo` without `AddToHead`'s flush:
+  `NoteChanged` passes `bFlushNewer` (`interpolatedvar.h:649`), which removes every head entry with `changetime + 0.0001
+  > changeTime` (`:701-712`), so the second latch's entry replaces the first's and the history never holds both (only
+  `Reset` adds equal changetimes). 200 × 6/14 is the engine's. *Read*; the conformance test (control: the first stamped 13)
+  reddens with the flush disabled. **The "found on the way" bullet above is wrong.**
+- **C5, facts per update and `OnNewModel` asked on its own, done.** Each update's latch carries the facts the update
+  before it left and its own (`ListingLatch.BeforeFacts`/`AfterFacts`), so the second packet of a tick no longer sees its
+  own model. An `OnNewModel` listing is its own question (`c_baseanimating.cpp:1156-1158`): asked inside `SetModelPointer`
+  before its `UpdateVisibility` (`c_baseentity.cpp:1782-1791`), so the model clause reads the new model and `IsVisible()`
+  the state before — a parent getting its first model lists through a visible child. Tested, and **a window test that
+  reddens without `Builder.Trim`'s A4 pre-pass** (two packets at 41 put a child's 40 behind the first cut that reaches it).
+  *Ceiling, unchanged*: `ModelWasSetBeforeLatchAt` (a TF weapon's model set before its latch) is per tick.
+- **B1, an origin a refused latch changed, done**: the var-map walk and the prune walk (`Listed`) count origin and angles
+  from the first listing at or after the latch (`EffectiveArm`). Tested on the var-map walk (a resize after a refused move
+  keeps the live 0.8). **The prune walk's half reddens no test**: no fixture yet reaches a delay rise after a refused
+  latch on a settled entity. AnimationReview3's chain test now asks the origin's latch at 10 too, once.
+- **B2, off the list after a pause, done for props**: drawn as the stated pose with the cycle, pose parameters, layers and
+  controllers the last interpolated frame (the one before the pause) left — the paused frames moved only the origin and
+  angles (`c_baseentity.cpp:2841-2849`); a client-side cycle stays the client's; a beam keeps its stated pose. *Ceilings*:
+  the viewer's own pause is held from its whole tick; **the players' path (`Held`) is unchanged** — a TF player's pose
+  parameters and layers are his anim state's, not interpolated members, but his eye angles are interpolated and are not
+  carried here (open).
+- **B5, dormancy order, read in engine.dll and done** (*disassembly and decompile*, PE stamp `0x6AC41507`):
+  `CL_ProcessPacketEntities` (`0x180089550`) parses the packet, calls every entity's `PostDataUpdate` (vtable +0x38; the
+  `CL_CallPostDataUpdates` loop), and only then walks the entity list calling `NotifyShouldTransmit` (+0x18): END for an
+  undormant entity the frame lacks, START for a dormant one it holds. START's `SetDormant( false )` is where the entity's
+  visibility comes back (`c_baseentity.cpp:2082-2087`). So **a PVS re-entry latches while dormant**: its question is
+  asked hidden. And END's `UnlinkFromHierarchy` (`:2116-2122`) unlinks a dormant child: the walk skips one dormant before
+  the packet unless a lower index relinked it in its own `PostDataUpdate` (then it is walked, hidden). Tested both; the
+  relinked-lower-child path is not.
+- **B4, done**: `GestureBehind` no longer clamps at the run clock (`multiplayer_animstate.cpp:1287-1289` adds the frame
+  time, bounded by nothing).
+- **B7, done**: the predicate and its memoised answers are one object, replaced whole; no deterministic test can schedule
+  the race.
+- **Not built this round (open)**: **B3** (the main restart stepped every frame for every animated player): the anim-state
+  pass `UpdateClientSideAnimations` already runs over the drawn, undrawn and hidden lists every frame and notes the restart
+  there; the cycle's `Advance` consumes it — where a frame posts a restart and no `Advance` runs until later, the restart
+  lands late. Not reproduced or tested here. **B6** (tests for `_slotChecks`' stored answer, `Length2D` against the 3D
+  length, the demo-tick creation stamp after a slam): not written. **C2/C3** (one read loop of extra history per track per
+  checkpoint, for the view's unseen-B878 flip seed and a seek clock's settle carries): not built; the memory cost is not
+  measured.
+- **Sabotaged, each restored by inverse edit**: each C1 stamp on the build clock reddens its own test alone (creation,
+  flip, rate, reset); the flush disabled reddens C4's 14 case alone; the latch's facts per tick, `OnNewModel` asked as the
+  latch, and `Builder.Trim`'s pre-pass skipped each redden their own C5 test alone; B1's var-map walk without the listing
+  (the code before) reddened its 0.8 case; B2's stated pose (the code before) reddened the 25 case; B5's re-entry asked
+  visible (the code before) and the dormant child walked each redden their own case alone; B4's clamp reddened its 0.02
+  case.
+- **Observed** (*measured*, gcor, trx counters): Core 4085/4125 (nineteen new cases), Scene 5645/5645 (two new),
+  Animation 5454/5455, Presentation 2460/2461 (on the final code); build warnings 0.
+  *Not verified by looking.*
+
  (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
