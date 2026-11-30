@@ -50747,6 +50747,16 @@ tick advances once a host frame unless `cl.IsPaused()`, before the frame's packe
 - **Observed** (*measured*, gcor, against `6da06c738`'s Core 4017/4057, Scene 5622, Animation 5454/5455, Presentation
   2453/2454): Core 4027/4067, Scene 5624/5624, Animation 5454/5455, Presentation 2454/2455; Corpus 190 passed, 0 failed (trx total 333; no base measured).
   *Not verified by looking.*
+- **Follow-ups by the lead** (session 5m): **the `newClock` resync is removed** (`f4c6913af`) — a track whose answer a
+  clock can move is re-sampled every frame by `Motion`, as for a clock step (B880 review 11 item 3);
+  `PropsAt_SteppedOntoASeeksClock_MatchesAFreshSampleOnIt` holds that mechanism. **The listed readers now take the
+  frame's clock**: viewmodels (`ViewmodelScene.Build`'s `clock`, `5f4d91c2b`), the rocket trails (`ParticleFrame.Clock`
+  from `MomentScene.FrameClock`), the bursts and the heal beams (`BurstFrame.Source.Clock`, set before any offerer)
+  (`8b433ed81`), and the live corpses (`MomentScene` sets `CorpsePhysics.Clock` from the moment's), each with a test whose
+  sabotage reddens its handed case alone. **Face scenes read `ClientTickAt`**, which a slam never moves: no divergence.
+  **The corpse record stays on the playthrough's clock** (*reasoned*): it is simulated once on a background thread, and its
+  ages are differences of two curtimes, so a seek's constant lag cancels — it differs only where a slam falls between a
+  corpse's birth and the frame on one path and not the other. Open for the review seats to weigh.
 - **Open from it**: consumers that hold the recording's clock rather than the frame's still read the playthrough's — the
   particles' trail sleep (`BurstEffects`, `FrameParticles` set `ParticleEffects.Clock` from the timeline), the heal beam's
   fade, the viewmodels (`TimelineViewmodels.Clock`), the face scenes (`DemoAppearance`), and the corpse record

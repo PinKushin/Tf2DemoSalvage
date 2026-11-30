@@ -1395,6 +1395,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         // The frame's clock for the effects drawn after the moment (B876 session 5m): a seek's own after one.
         (_cycleClock, _cycleTick, _cycleInterval) = (info.Clock, info.Tick, info.SecondsPerTick);
         FrameClock = info.SetClock;
+
+        // The live corpses age on the frame's clock too (`CorpsePhysics.Clock`): a seek's own after one. The record's pass
+        // took its clock when it started and keeps it.
+        if (info.SetClock is { } frameClock)
+        {
+            _models.Corpses.Clock = frameClock;
+        }
         _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
         _models.RunSeconds = info.RunSeconds;
 

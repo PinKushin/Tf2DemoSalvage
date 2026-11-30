@@ -1828,6 +1828,26 @@ public sealed class MomentSceneTests
     /// of four and a half ticks, which clears the light the fireball left. The control: back to 9, less than a tick, is the
     /// pause's floor, and the next frame, at 9.91 and still inside the server pause, still draws the light.
     /// </remarks>
+    /// <remarks>
+    /// **The live corpses age on the frame's clock** (B876 session 5m): `CorpsePhysics` stamps a corpse's settle and its seed
+    /// on curtime, which after a seek runs on the clock the skip left. A moment handed a clock hands it to the corpses; one
+    /// handed none leaves the clock the corpse record's start set.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_AMomentHandedASeeksClock_AgesTheLiveCorpsesOnIt(bool handed)
+    {
+        EntityModelSet models = new();
+        ClientClock started = new();
+        models.Corpses.Clock = started;
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Upload = new Uploads(), Appearance = new Appearance() };
+        ClientClock seek = new();
+
+        scene.Build([], [], handed ? Info() with { Clock = seek } : Info());
+
+        models.Corpses.Clock.ShouldBeSameAs(handed ? seek : started);
+    }
+
     [TestCase(5d, 0)]
     [TestCase(9d, 1)]
     public void Pose_APausedScrubInsideAServerPause_ClearsOnTheDemoTick(double scrubbed, int lights)
