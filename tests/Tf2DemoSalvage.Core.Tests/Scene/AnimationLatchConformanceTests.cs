@@ -82,6 +82,26 @@ public sealed class AnimationLatchConformanceTests
     }
 
     /// <summary>
+    /// **The frames before a client-side entity's update latched it each frame** (B876 item 12): `UpdateClientSideAnimation`
+    /// runs `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` and `FrameAdvance` re-stamps `m_flAnimTime = curtime`
+    /// (`c_baseanimating.cpp:5134-5146`, `:5525`), so a carried time equal to the last one stated still differs from what
+    /// the entity holds and `animTimeChanged` latches (`c_baseentity.cpp:2570`). Both updates state time 10 and the second
+    /// writes a pose parameter: the client-side entity latches and counts the write; the server-animated control holds 10,
+    /// latches nothing and counts none.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Add_ACarriedUnchangedTimeAfterClientSideFrames_LatchesOnlyAClientSideEntity(bool clientSide)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl") { ClientSideAnimated = clientSide };
+
+        track.Add(0, new ScenePose { PoseParameters = [0.2f] }, 0, 0, 10, AnimationSent.Everything, false);
+        AnimationLatch latched = track.Add(10, new ScenePose { X = 1f, PoseParameters = [0.6f] }, 10, 10, 10, PoseSent(0), false);
+
+        (latched.Latched, latched.ClientSideWrite, latched.ClientSideCarried).ShouldBe((clientSide, clientSide, clientSide));
+    }
+
+    /// <summary>
     /// **B886's widened half, after a latch** (`c_baseentity.cpp:879-887`, `:2828-2829`): 0.2 latched at 0 and 0.6 at 10,
     /// which settles at the frame whose target reaches 10. At 30 an update carries the controller as 0.9 without a new
     /// animation time — no latch — so the live value draws from its arrival, and at 40 one carrying nothing restores the
@@ -139,6 +159,29 @@ public sealed class AnimationLatchConformanceTests
         track.Add(30, new ScenePose { X = 3f, Cycle = 0.9f }, 30, 25, 25, cycleSent, false);
 
         track.At(30d)!.Value.Cycle.ShouldBe(0.9f);
+    }
+
+    /// <summary>
+    /// **A flip off the client-side animation list re-arms the cycle** (B876 item 12): `PostDataUpdate`'s
+    /// `RemoveFromClientSideAnimationList` (`c_baseanimating.cpp:4690-4697`) calls `UpdateRelevantInterpolatedVars`, whose
+    /// `AddVar` of `m_iv_flCycle` with a changed `EXCLUDE_AUTO_INTERPOLATE` re-adds it armed (`c_baseentity.cpp:6378-6382`).
+    /// Created client-side at 0 with 0.2, the update at 20 turns it server-animated and writes 0.9 with no animation time:
+    /// re-armed, the cycle interpolates its history at 20 and draws 0.2. The control is server-animated throughout, settled
+    /// long before 20, and draws the live 0.9.
+    /// </summary>
+    [TestCase(true, 0.2f)]
+    [TestCase(false, 0.9f)]
+    public void At_AFlipOffTheClientSideListWithAnUnlatchedWrite_ReArmsTheCycle(bool flips, float expected)
+    {
+        ScenePropTrack track = new(entityIndex: 3, "models/buildables/sentry1.mdl") { ClientSideAnimated = flips };
+
+        track.Add(0, new ScenePose { Cycle = 0.2f }, 0, 0, 0, AnimationSent.Everything, false);
+        track.Stamp(0);
+        track.ClientSideAnimated = false;
+        track.Add(20, new ScenePose { X = 1f, Cycle = 0.9f }, 20, 0, 0, new AnimationSent(0, UInt128.Zero) { Cycle = true }, false);
+        track.Stamp(20);
+
+        track.At(20d)!.Value.Cycle.ShouldBe(expected);
     }
 
     /// <summary>

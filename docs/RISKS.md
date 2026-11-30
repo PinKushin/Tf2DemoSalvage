@@ -47770,6 +47770,17 @@ rise inside the window after such a reset can then hold or floor the target agai
 hold. No test combines the two. Fix shape: derive the cycle's target and floor from the anchored list when an anchor is
 in force; a conformance test of a rise across an unseen reset.
 
+## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — FIXED
+
+**This branch holds only the merge note below; B891's entry is on `fix/b891-r4`. At B891's merge, fold this paragraph
+into that entry and keep one heading.** B876 item 12 (session 5m, `fix/b876-r5m-item12`) made `ScenePropTrack` the one
+owner of the client-side rules: `ClientSideFlipReArms`, `CycleExcludedAt`, `LatchedEachFrameBefore` and `FollowingAt`.
+B891 deletes its copies at merge and uses these: its `Excluded` becomes `CycleExcludedAt`, and its flip record
+(`_clientSideFlips`, filled in `Stamp` by comparing `ClientSideAnimated`; `ClientSideFlipAtOrBefore`) is either dropped
+for `_cycleWrites.ArmedBy` (the flip already arms `_cycleWrites` here) or, if the settle walk's jump still needs the last
+flip, filled from `Add` where `ClientSideFlipReArms` answers true. The two flip rules differ in one term — ours skips an
+update while prediction holds the cycle out (`!Removed`) — and ours stands. Full record: B876, item 12.
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — FIXED
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls
@@ -49870,6 +49881,39 @@ Addresses belong to that build only.
   exclusion, the per-frame client-side latch and the follower rule, so B891 (`fix/b891-r4`, its own
   `ClientSideFlipAtOrBefore`) deletes its copy at merge; record in B876 and B891; B880's kept tick-encoded times against
   `animationTime: state.AnimatedAtTick`.
+  **Done** (session 5m, `fix/b876-r5m-item12` from `1e086e1cb`; a pure refactor, no behavior change). Each rule is one
+  internal method of `ScenePropTrack`, and every former inline use routes through it:
+  (a) `ClientSideFlipReArms(created, clientSide)` — the update's `m_bClientSideAnimation` change re-adds `m_iv_flCycle`
+  armed (`c_baseanimating.cpp:4690-4697`, `c_baseentity.cpp:6378-6382`), not on the creating update nor while prediction
+  holds the variable out; one use, in `Add`.
+  (b) `CycleExcludedAt(tick)` — the cycle is `EXCLUDE_AUTO_INTERPOLATE` at that tick (`c_baseanimating.cpp:892-896`); five
+  uses: `At`'s first-pose answer and its cycle, `Held`, `CycleAnchor`, `InterpolatingThroughOnce`.
+  (c) `LatchedEachFrameBefore(created)` — the frames before the update ran `UpdateClientSideAnimation`'s latch and
+  re-stamp (`:5134-5146`, `:5525`); three uses in `Add`: the `animTimeChanged` arm, `ClientSideWrite`, `ClientSideCarried`.
+  (d) `FollowingAt(now)` — already one method with one use (`LiveDrawn`); made internal.
+  **Sabotage, each inverted then restored by the inverse edit** (Core): (a) 5 red (over-arming), and removing it reddened
+  NOTHING, so `At_AFlipOffTheClientSideListWithAnUnlatchedWrite_ReArmsTheCycle` was written first (client-side at 0,
+  server-animated at 20 with 0.9 unlatched: re-armed draws the history's 0.2; the control draws 0.9) — removal reddens
+  exactly its flipped case; (b) 65 red, e.g. `At_ForAClientSideAnimatedEntity_DoesNotInterpolateTheCycle`,
+  `PropsAt_AFlipAfterTheLastCarriedTime_AdvancesFromThatTime`; (c) 11 red (over-latching), and removing it likewise
+  reddened nothing, so `Add_ACarriedUnchangedTimeAfterClientSideFrames_LatchesOnlyAClientSideEntity` was written first —
+  removal reddens exactly its client-side case; (d) 89 red, e.g. all three `At_ABoneMergedFollower_DrawsItsLiveValue`
+  cases.
+  **B891's copy**: `fix/b891-r4` records its own flip list in `Stamp` (`_clientSideFlips`, `ClientSideFlipAtOrBefore`)
+  and its own exclusion (`Excluded`, `FactsAt(frame).ClientSideAnimated`). At its merge B891 deletes both copies of the
+  RULES: its exclusion becomes `CycleExcludedAt`, and whatever flip arrivals it still needs are the updates where
+  `ClientSideFlipReArms` answered true in `Add` — not a second comparison in `Stamp`. They differ: ours excludes an update
+  while prediction holds the cycle out (`!Removed`), B891's does not. Its `ArmedAt` (latest flip or latest change) is what
+  `_cycleWrites.ArmedBy` already answers here, since the flip arms `_cycleWrites`; whether its walk's jump to the frame
+  before the last flip still needs a lookup is B891's to settle at the merge (recorded under B891 too).
+  **The last clause, already done** (*read*, *tested*): session 5l kept main's `NoteTickEncodedTimes(tick)`, so
+  `state.AnimatedAtTick` is B880's kept decoded time — an update that does not carry `m_flAnimTime` passes the time the
+  entity holds, not a re-decode — and `DemoTimeline` hands it to the track as `animationTime`. The track's gate reads
+  `sent.AnimationTime` beside it (`carried`), and that is the term a kept time needs: removing `sent.AnimationTime` from
+  `carried` reddens `PropsAt_AFlipAfterTheLastCarriedTime_AdvancesFromThatTime` (both cases: through the build, the flip
+  update carries no time but holds the kept one, and its `ClockFrom` moved) and
+  `Add_AnAnimationTimeWhoseDemoStampDrifts_LatchesOnlyWhenTheWiresChanged`'s two uncarried cases; restored. Item 5(e) —
+  the clock read off that kept time rather than the packet tick — is separate and still open.
 - **Item 13**: the `:5480` misread is corrected (session 5c, below). Findings 116 is not yet updated for review 4.
 
 **Session 5d (2026-11-27, `fix/b876-r5d` from `32f8f462d`; `fix/b876-r5c` was checked out in another worktree) — Part A's

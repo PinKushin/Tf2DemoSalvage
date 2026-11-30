@@ -3185,7 +3185,7 @@ public sealed class ScenePropTrack
         // (`c_baseentity.cpp:6378-6382`); the controllers and pose parameters are already there and stay as they are.
         bool clientSide = ClientSideAnimated;
 
-        if (!created && clientSide != _clientSideAnimated && !Removed)
+        if (ClientSideFlipReArms(created, clientSide))
         {
             _cycleWrites.Armed(arrived);
         }
@@ -3195,19 +3195,19 @@ public sealed class ScenePropTrack
         // the frames before have re-stamped.
         bool carried = sent.AnimationTime && animationTime is not null;
         bool animationTimeChanged = !predictable && carried &&
-            ((_clientSideAnimated && !created) || _statedAnimationTime != animationTime);
+            (LatchedEachFrameBefore(created) || _statedAnimationTime != animationTime);
 
         // **The measurement B876 review 4 item 4 asked for** (B243, the unpack's own sent set): an update that wrote a pose
         // parameter, controller or layer field into an entity animating client-side before and after it. Those are the
         // writes `UpdateClientSideAnimation`'s per-frame latch (`c_baseanimating.cpp:5134-5146`) would see next frame.
-        bool clientSideWrite = !created && _clientSideAnimated && clientSide &&
+        bool clientSideWrite = LatchedEachFrameBefore(created) && clientSide &&
             (sent.PoseParameters != 0 || sent.Controllers != 0 || sent.Layers != UInt128.Zero);
         int ticksAfterWrite = _clientSideWritten && previous is { } prior ? arrived - prior.Last : 0;
         bool firstClientSideWrite = clientSideWrite && !_clientSideWritten;
 
         // Item 5(b)'s measurement: a carried `m_flAnimTime` on an entity animating client-side before and after it, whose
         // receive proxy rewinds the client's clock (`RecvProxy_AnimTime`, `c_baseentity.cpp:316-341`).
-        bool clientSideCarried = !created && _clientSideAnimated && clientSide && carried;
+        bool clientSideCarried = LatchedEachFrameBefore(created) && clientSide && carried;
 
         if (carried)
         {
@@ -3362,6 +3362,36 @@ public sealed class ScenePropTrack
 
     /// <summary>`m_bClientSideAnimation` as the last update left it, for the flip's re-arm and the latch (review 3).</summary>
     private bool _clientSideAnimated;
+
+    /// <summary>
+    /// **The client-side flip re-arm** (B876 item 12, the one owner): whether this update's `m_bClientSideAnimation` change
+    /// re-adds `m_iv_flCycle` armed — `PostDataUpdate`'s `Add`/`RemoveFromClientSideAnimationList`
+    /// (<c>c_baseanimating.cpp:4690-4697</c>) call `UpdateRelevantInterpolatedVars` (<c>:6326</c>, <c>:6362</c>), whose `AddVar`
+    /// re-adds a variable whose `EXCLUDE_AUTO_INTERPOLATE` differs (<c>c_baseentity.cpp:6378-6382</c>). Not on the creating
+    /// update (construction's `AddVar` arms everything), nor while prediction holds the variable out of the map.
+    /// </summary>
+    /// <param name="created">Whether the update created the entity.</param>
+    /// <param name="clientSide">`m_bClientSideAnimation` as the update leaves it.</param>
+    internal bool ClientSideFlipReArms(bool created, bool clientSide) => !created && clientSide != _clientSideAnimated && !Removed;
+
+    /// <summary>
+    /// **The per-frame client-side latch** (B876 item 12, the one owner): whether the frames before this update ran
+    /// `UpdateClientSideAnimation`'s `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` and `FrameAdvance`'s
+    /// `m_flAnimTime = curtime` (<c>c_baseanimating.cpp:5134-5146</c>, <c>:5525</c>) — the entity was on the client-side
+    /// animation list before it, and existed.
+    /// </summary>
+    /// <param name="created">Whether the update created the entity.</param>
+    internal bool LatchedEachFrameBefore(bool created) => !created && _clientSideAnimated;
+
+    /// <summary>
+    /// **The client-side exclusion** (B876 item 12, the one owner): whether the cycle at a tick is `EXCLUDE_AUTO_INTERPOLATE`
+    /// — `AddBaseAnimatingInterpolatedVars` adds it for `m_bClientSideAnimation` (<c>c_baseanimating.cpp:892-896</c>) and
+    /// `AddVar` puts it past `m_nInterpolatedEntries` (<c>c_baseentity.cpp:6405-6413</c>), so `Interp_Interpolate` neither
+    /// reads nor settles it and the client's own `FrameAdvance` owns the cycle. Asked at the tick: the flag is networked per
+    /// update (B548).
+    /// </summary>
+    /// <param name="tick">The moment.</param>
+    internal bool CycleExcludedAt(double tick) => FactsAt(tick).ClientSideAnimated;
 
     /// <summary>Every live layer element's last networked value becomes its live value (`NoteLastNetworkedValue`).</summary>
     private void StoreLayersNetworked()
@@ -4215,7 +4245,7 @@ public sealed class ScenePropTrack
         {
             // Nothing had been received yet, so the first stated pose is all a client would have — its cycle the client's
             // own 0 when it animates itself (review 3, item 8).
-            return FactsAt(tick).ClientSideAnimated
+            return CycleExcludedAt(tick)
                 ? WithClientClock(_keyframes.FirstPose, (int)Math.Floor(tick), schedule.IntervalPerTick)
                 : _keyframes.FirstPose;
         }
@@ -4401,7 +4431,7 @@ public sealed class ScenePropTrack
         ClientClockStart clockStart = from.ClockStart;
         double clockStartSeconds = from.ClockStartSeconds;
 
-        if (FactsAt(tick).ClientSideAnimated)
+        if (CycleExcludedAt(tick))
         {
             // **The client's own cycle and clock** (items 8(a), 8(b); review 4, item 1), one rule with `Held`'s.
             ScenePose clocked = WithClientClock(from, now, schedule.IntervalPerTick);
@@ -4682,7 +4712,7 @@ public sealed class ScenePropTrack
         }
 
         ScenePose held = WithUpdateFlag(stated, now);
-        return FactsAt(tick).ClientSideAnimated ? WithClientClock(held, now, Interpolation.IntervalPerTick) : held;
+        return CycleExcludedAt(tick) ? WithClientClock(held, now, Interpolation.IntervalPerTick) : held;
     }
 
     /// <summary>The pose the latest update at or before a tick stated, its cycle the wire's: the state fields a gate reads.</summary>
@@ -5011,7 +5041,7 @@ public sealed class ScenePropTrack
     {
         int now = (int)Math.Floor(tick);
 
-        if (setup is not { } seen || FactsAt(tick).ClientSideAnimated || StaticPropModel || _noStudioHeader ||
+        if (setup is not { } seen || CycleExcludedAt(tick) || StaticPropModel || _noStudioHeader ||
             UnseenResetAt(now, seen) is not { } at)
         {
             return null;
@@ -5832,7 +5862,7 @@ public sealed class ScenePropTrack
         // animation variables are out of the map.
         bool removed = RemovedAt(frame);
 
-        return (!removed && !FactsAt(frame).ClientSideAnimated && Unsettled(_animation, _cycleWrites, CycleVariable)) ||
+        return (!removed && !CycleExcludedAt(frame) && Unsettled(_animation, _cycleWrites, CycleVariable)) ||
             (!removed && Unsettled(_poseParameters, _poseWrites, WholeVariable)) ||
             (!removed && _declaredControllers is not 0 && Unsettled(_controllers, _controllerWrites, WholeVariable)) ||
             LayersUnsettled();
@@ -5865,7 +5895,7 @@ public sealed class ScenePropTrack
     /// (<c>c_baseentity.cpp:3176-3179</c>): all three terms, the move type the wire's (item 5, <see cref="MoveType"/>).
     /// `IsInterpolationEnabled` is the client's `cl_interpolate`, on for a viewer.
     /// </remarks>
-    private bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null, MoveType: MoveTypeNone };
+    internal bool FollowingAt(int now) => FactsAt(now) is { BoneMerged: true, AttachedTo: not null, MoveType: MoveTypeNone };
 
     /// <summary><c>MOVETYPE_NONE</c> (<c>const.h</c>).</summary>
     private const int MoveTypeNone = 0;
