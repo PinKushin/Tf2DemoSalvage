@@ -11792,3 +11792,19 @@ the owner deciding it here.
 **How to apply.** Keep the exact-binding rule in `ConfigConsole.KeyDown` and the button-only `Perform` for every other
 route; `KeyDown_ASpectatorButtonByEveryRoute_MovesTheCameraOnlyForAnExactBinding` holds it. The rest of B845 (the
 viewer's camera keys on a point-of-view demo, its screenshot key during playback) is not decided by this.
+
+## D267 — a skip frame's frame time is the viewer's own, as TF2's is its machine's (2026-11-30)
+
+**The question.** After a seek, TF2 runs a player's animation state once per skip frame, and `ConvergeYawAngles` turns
+the feet by `720 × gpGlobals->frametime` (`multiplayer_animstate.cpp:1759`); during a skip that frame time is the host's
+real frame length, so how far a player's feet have turned when the seek lands depends on how fast the machine skipped.
+The engine is ambiguous here — the answer is the hardware's — so the lead asked (B876 part 2).
+
+**The owner chose "Viewer's own frame time"** (2026-11-30, from three offered: the viewer's own frame time, a fixed value
+measured once from TF2, or one tick). No reason was given beyond the choice.
+
+**Why it follows.** It is TF2's mechanism exactly: each program uses the time its own frame took. The cost, accepted with
+the choice, is that a seek's result is not repeatable across runs or machines.
+
+**How to apply.** The scene's seek replay runs the player animation state once per skip frame with the frame time the
+viewer's own seek takes per skip frame; tests inject the frame time rather than read a clock.
