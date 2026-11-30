@@ -51183,7 +51183,7 @@ accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/
   Animation 5454/5455, Presentation 2460/2461 (on the final code); build warnings 0.
   *Not verified by looking.*
 
- (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
+**The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
 `SkipBatchPackets` (100 frames back, B860) was a third count of the same loop; B873 review 11 moved it onto the grid

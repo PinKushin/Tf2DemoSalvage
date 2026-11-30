@@ -101,20 +101,7 @@ public sealed class ClientClock
 
         // A second slam in one frame replaces the first: the frame draws only what the last left. A packet stamped below
         // the newest change (B881, or a signon tick written out of order) is read after it, so it counts from there.
-        int at = demoTick;
-
-        if (_ticks.Count > 0 && _ticks[^1] >= demoTick)
-        {
-            at = _ticks[^1];
-            _ticks.RemoveLast();
-            _lags.RemoveLast();
-        }
-
-        if ((_lags.Count == 0 ? 0 : _lags[^1]) != lag)
-        {
-            _ticks.Add(at);
-            _lags.Add(lag);
-        }
+        Slam(demoTick, lag);
     }
 
     /// <summary>The client tick of each skip frame from the file's start, on the server's axis, one per read loop closed.</summary>

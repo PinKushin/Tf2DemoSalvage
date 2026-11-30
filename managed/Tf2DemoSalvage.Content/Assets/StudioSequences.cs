@@ -588,20 +588,7 @@ public static class StudioSequences
     /// A finished one-shot ends at ONE, and a loop played backwards stays NEGATIVE: truncation toward zero with no
     /// <c>+1</c>. The bones bring it into range themselves (<see cref="FrameAt"/>).
     /// </remarks>
-    public static float FrameAdvanceCycle(float cycle, bool loops)
-    {
-        if (cycle is >= 0f and < 1f)
-        {
-            return cycle;
-        }
-
-        if (loops)
-        {
-            return cycle - (int)cycle;
-        }
-
-        return cycle < 0f ? 0f : 1f;
-    }
+    public static float FrameAdvanceCycle(float cycle, bool loops) => Core.Scene.ScenePropTrack.FrameAdvanceCycle(cycle, loops);
 
     /// <summary>Where <c>C_BaseViewModel::Interpolate</c> leaves a viewmodel's cycle (B726).</summary>
     /// <param name="dt">Elapsed time (already clamped at zero) × cycle rate × playback rate.</param>

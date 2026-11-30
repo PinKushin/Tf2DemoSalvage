@@ -2645,9 +2645,12 @@ public sealed class ScenePropTrack
 
     /// <summary>
     /// `FrameAdvance`'s end (`c_baseanimating.cpp:5533-5544`): out of [0, 1) a looping cycle loses its whole part, any other
-    /// clamps to 0 or 1. The scene's copy is `StudioSequences.FrameAdvanceCycle`, which Core cannot reference.
+    /// clamps to 0 or 1. The one implementation: `StudioSequences.FrameAdvanceCycle` forwards here (review 5, Fable).
     /// </summary>
-    private static float FrameAdvanceCycle(float cycle, bool loops)
+    /// <param name="cycle">The advanced cycle.</param>
+    /// <param name="loops">Whether the sequence loops.</param>
+    /// <returns>The cycle `SetCycle` stores.</returns>
+    public static float FrameAdvanceCycle(float cycle, bool loops)
     {
         if (cycle is >= 0f and < 1f)
         {
