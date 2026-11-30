@@ -2774,6 +2774,28 @@ public sealed class DemoTimeline
     /// <returns>Curtime in ticks; a curtime stamp is taken on the same, so a stamp and a frame agree.</returns>
     public double CurTickAt(double tick) => Clock.CurTickAt(tick);
 
+    /// <summary>
+    /// The client's clock for a frame, from the one the frame before ran on (B876 session 5m, (A)): a reload's
+    /// (<see cref="ClientClock.AfterReload"/>), a forward skip's (<see cref="ClientClock.AfterSkip"/>), else the same clock
+    /// played on, a tick a frame.
+    /// </summary>
+    /// <param name="current">The clock the frame before ran on; <see cref="Clock"/> before the first.</param>
+    /// <param name="frameRead">The tick read through when the frame began: negative infinity for a reload from the file's start.</param>
+    /// <param name="tick">The tick the frame draws.</param>
+    /// <param name="skipping">Whether the frame is a skip's — one read loop of a jump, or its landing — rather than played.</param>
+    /// <returns>The frame's clock: per caller, never stored here, since a timeline is shared.</returns>
+    public ClientClock ClockAfter(ClientClock current, double frameRead, double tick, bool skipping)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+
+        if (double.IsNegativeInfinity(frameRead))
+        {
+            return Clock.AfterReload(LocalVision, tick);
+        }
+
+        return skipping ? current.AfterSkip(LocalVision, frameRead, tick) : current;
+    }
+
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
 
@@ -3108,7 +3130,7 @@ public sealed class DemoTimeline
     /// <summary>A timeline whose tracks are PLAYERS, with one frame naming them.</summary>
     /// <param name="tracks">The tracks, which go in the player list rather than the prop list.</param>
     /// <param name="players">The players that frame carries, matched to the tracks by entity.</param>
-    /// <returns>A timeline whose <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/> answers.</returns>
+    /// <returns>A timeline whose <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/> answers.</returns>
     /// <remarks>
     /// **The distinction this exists to make is the one B258 turned on.** `ForTracks` puts its
     /// tracks in `_props`, and `PropsAt` is therefore the only way to reach them — which is how two
@@ -9039,8 +9061,17 @@ public sealed class DemoTimeline
     /// history is reset where the engine's would be for what that view has set up. Another instance than the last call's
     /// resyncs, as another view entity does.
     /// </param>
+    /// <param name="clock">
+    /// The client's clock the frame runs on (<see cref="ClockAfter"/>, B876 session 5m): a seek's own, which the
+    /// interpolation targets lag by; null for the playthrough's, <see cref="Clock"/>.
+    /// </param>
     public void PropsAt(
-        double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true, BoneSetups? setups = null)
+        double tick,
+        ICollection<SceneProp> into,
+        int? viewEntity = null,
+        bool interpolating = true,
+        BoneSetups? setups = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -9056,7 +9087,10 @@ public sealed class DemoTimeline
 
         lock (_sampling)
         {
-            Sample(tick, into, viewEntity, interpolating, setups);
+            using (ScenePropTrack.UnderFrameClock(clock))
+            {
+                Sample(tick, into, viewEntity, interpolating, setups, clock ?? Clock);
+            }
         }
     }
 
@@ -9078,6 +9112,7 @@ public sealed class DemoTimeline
             // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
             // brackets the pair the frame drew, which between ticks is not the whole tick's.
             double read = FrameRead(tick);
+            using ScenePropTrack.FrameClockScope scope = ScenePropTrack.UnderFrameClock(_sampledClock);
 
             foreach (int ordinal in _live)
             {
@@ -9097,6 +9132,9 @@ public sealed class DemoTimeline
     /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
     private int? _sampledResumed;
 
+    /// <summary>The client's clock the kept sample was taken under (B876 session 5m): a seek's own, or the playthrough's.</summary>
+    private ClientClock? _sampledClock;
+
     /// <summary>
     /// The frame the viewer last resumed playing on after its own pause, or null: from there, as after a server pause, an
     /// entity stays off the interpolation list until its next latch (B880 review 15, item 7;
@@ -9113,11 +9151,17 @@ public sealed class DemoTimeline
     private readonly Lock _sampling = new();
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
-    private void Sample(double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
+    private void Sample(
+        double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups, ClientClock clock)
     {
         bool newSetups = !ReferenceEquals(setups, _sampledSetups);
 
+        // **A new clock is a new sample** (B876 session 5m): each track's wake is named on the clock it was sampled under,
+        // and a seek's lag is not the playthrough's.
+        bool newClock = !ReferenceEquals(clock, _sampledClock);
+
         _sampledSetups = setups;
+        _sampledClock = clock;
 
         into.Clear();
 
@@ -9174,7 +9218,7 @@ public sealed class DemoTimeline
         _sampledResumed = resumed;
 
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume || newClock)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }
@@ -9348,7 +9392,7 @@ public sealed class DemoTimeline
     /// <remarks>
     /// **Not every rule of the drawn moment** (review 14, Fable, Sonnet; B867): it always blends, where a paused or
     /// non-interpolating sample holds, and it cannot see the recorded view a point-of-view frame places the recorder at
-    /// (B56), which the presenter hands <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/>
+    /// (B56), which the presenter hands <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/>
     /// and this timeline never holds. The frame start applies only at the frame's own tick.
     /// </remarks>
     public ScenePose? DrawnPose(int entityIndex, ScenePropTrack track, double tick)
@@ -10184,7 +10228,7 @@ public sealed class DemoTimeline
     /// </remarks>
     /// <param name="interpolating">
     /// False while paused, exactly as for <see cref="PropsAt(double, ICollection{SceneProp}, int?,
-    /// bool, BoneSetups?)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
+    /// bool, BoneSetups?, ClientClock?)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
     /// is registered on <c>C_BaseEntity</c> like any other entity's (B399).
     /// </param>
     /// <param name="viewpoint">
@@ -10200,13 +10244,15 @@ public sealed class DemoTimeline
     /// Prediction's <c>m_vecVelocity</c> and ground for the local player this frame (D205, B768), or null when it did not
     /// run — the networked ones stand then.
     /// </param>
+    /// <param name="clock">The client's clock the frame runs on, a seek's own (B876 session 5m); null for the playthrough's.</param>
     public void PlayersAt(
         double tick,
         ICollection<ScenePlayer> into,
         bool interpolating = true,
         RecordedView? viewpoint = null,
         PlayerFeet? playerFeet = null,
-        PredictedMotion? predicted = null)
+        PredictedMotion? predicted = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -10218,6 +10264,9 @@ public sealed class DemoTimeline
         // A server pause is the viewer's pause to the interpolation: `engine->IsPaused()` (B880 review 13, item 1).
         interpolating &= !Clock.ServerPausedAt(tick);
 
+        // The frame's clock, a seek's own (B876 session 5m, as `PropsAt` takes it).
+        using ScenePropTrack.FrameClockScope scope = ScenePropTrack.UnderFrameClock(clock);
+
         for (int at = 0; at < players.Count; at++)
         {
             ScenePlayer player = players[at];
@@ -10225,7 +10274,7 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>One player at a moment, interpolated as <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/> does, with no viewpoint.</summary>
+    /// <summary>One player at a moment, interpolated as <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/> does, with no viewpoint.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="entityIndex">The player.</param>
     /// <returns>The player, or null when the frame at that tick lists no such player.</returns>
@@ -10481,7 +10530,7 @@ public sealed class DemoTimeline
     /// <param name="entityIndex">The entity's slot.</param>
     /// <returns>Its track, or <c>null</c> when nothing about it was recorded.</returns>
     /// <remarks>
-    /// **Exposed so a test can predict what <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/>
+    /// **Exposed so a test can predict what <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/>
     /// should report.** Asserting a player's yaw against a literal would test the demo rather than
     /// the code; asserting it against the track this reads from tests the plumbing between them,
     /// which is where the number was being dropped.

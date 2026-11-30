@@ -324,6 +324,34 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
+    /// **Each frame steps the client's clock from the frame before's, saying whether it is a skip's** (B876 session 5m, (A)):
+    /// a skip's frames advance the client tick once per read loop where a played frame advances it once per tick, so the
+    /// clock the frames after a seek run on is the one the skip left. The first frame is a reload; a forward skip's two
+    /// frames and its landing read on as a skip's; the frame after plays; a players-only replay is no frame and steps
+    /// nothing.
+    /// </summary>
+    [Test]
+    public void Show_ASkipsFramesThenAPlayedOne_StepsTheClockFromEachFramesStart()
+    {
+        StubSource source = new();
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = source;
+
+        presenter.Show(10d, View());
+        presenter.ShowsSkipFrames = true;
+        presenter.Show(109d, View());
+        presenter.Show(150d, View());
+        presenter.ShowsSkipFrames = false;
+        presenter.PlayersOnly = true;
+        presenter.Show(120d, View());
+        presenter.PlayersOnly = false;
+        presenter.Show(151d, View());
+
+        source.FrameClocks.ShouldBe(
+            [(double.NegativeInfinity, 10d, false), (10d, 109d, true), (109d, 150d, true), (150d, 151d, false)]);
+    }
+
+    /// <summary>
     /// **A posed frame's bone setups are reported at the next frame, before its sample** (B878): the engine's frame
     /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
     /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
@@ -1348,6 +1376,11 @@ public sealed class MomentPresenterTests
             FrameStarts.Add(lastRead);
             FrameTicks.Add(frameTick);
         }
+
+        /// <summary>Every frame's clock step the presenter asked for, in order (B876 session 5m).</summary>
+        public List<(double LastRead, double Tick, bool Skipping)> FrameClocks { get; } = [];
+
+        public void FrameClock(double lastRead, double frameTick, bool skipping) => FrameClocks.Add((lastRead, frameTick, skipping));
 
         /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
         public List<int?> ViewerPauses { get; } = [];

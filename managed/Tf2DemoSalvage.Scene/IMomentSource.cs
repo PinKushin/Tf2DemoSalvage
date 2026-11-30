@@ -64,6 +64,18 @@ public interface IMomentSource
     {
     }
 
+    /// <summary>
+    /// The client's clock for the frame about to be sampled, from the one the frame before ran on (B876 session 5m, (A)): a
+    /// reload's or a skip's leaves its own lag, which <see cref="Clock"/> answers from then on.
+    /// </summary>
+    /// <param name="lastRead">As <see cref="FrameStart"/>'s: negative infinity for a reload.</param>
+    /// <param name="frameTick">The tick this frame draws.</param>
+    /// <param name="skipping">Whether the frame is a skip's — one of its read loops, or its landing.</param>
+    /// <remarks>A source whose clock never parts from the demo's has nothing to do.</remarks>
+    public void FrameClock(double lastRead, double frameTick, bool skipping)
+    {
+    }
+
     /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="into">The buffer to fill; cleared first.</param>
@@ -383,7 +395,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void PlayersAt(
         double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
         timeline.PlayersAt(
-            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick));
+            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
 
     /// <inheritdoc />
     /// <remarks>
@@ -407,6 +419,13 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
 
+    /// <inheritdoc/>
+    public void FrameClock(double lastRead, double frameTick, bool skipping) =>
+        _frameClock = timeline.ClockAfter(Clock, lastRead, frameTick, skipping);
+
+    /// <summary>The clock this view's frames run on since its last seek (<see cref="FrameClock"/>); null before its first frame.</summary>
+    private ClientClock? _frameClock;
+
     /// <summary>
     /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
     /// reader that never reports samples as before.
@@ -429,7 +448,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(into);
 
-        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups);
+        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
         InformOccupants(tick, into);
 
         // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`
@@ -448,7 +467,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
         if (Arrows?.Invoke() is { Count: > 0 } arrows)
         {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, timeline.Clock);
+            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, Clock);
         }
 
         // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
@@ -485,7 +504,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
                 timeline.RecorderEntityIndex,
-                timeline.Clock);
+                Clock);
         }
     }
 
@@ -575,7 +594,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public int? Recorder => timeline.RecorderEntityIndex;
 
     /// <inheritdoc />
-    public ClientClock Clock => timeline.Clock;
+    public ClientClock Clock => _frameClock ?? timeline.Clock;
 
     /// <inheritdoc />
     public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;

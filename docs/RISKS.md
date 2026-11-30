@@ -50639,6 +50639,7 @@ recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::Se
   controllers and overlay both reseeding in the replay, and the overlay alone, redden the controller/overlay 0.8 case (the
   second on its weight line); the presenter dropping `ReadFrom`, and the scene dropping the delegate, redden the route test.
 - **(1) Stopped — the seek's landing frame and the clock after it; the engine is clear, the build is a design choice.**
+  *Built as (A), the next entry (the lead's choice).*
   *Read*: the landing frame reads from the last loop's end to the target with one client-tick advance, so its curtime is
   the drift test over that partial loop (`ClientClock.NoteRead`'s rule), and afterwards the client tick runs on from it,
   slamming only past the drift limit — the lag after a seek is set by the seek, not by the playthrough's slams, and can
@@ -50666,6 +50667,67 @@ recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::Se
   played clock; the grid walk 8 frames to 3000, 116 created client-side props compared, 19 played; the pose latch's
   teleporter (entity 558, tick 1970) draws 0.5019608 then 0.
 - *Not verified by looking.*
+
+**Session 5m, the seek's clock — (1) above, built as (A) (2026-11-30, `fix/b876-r5m-clock` from `6da06c738`; the lead chose
+(A), the engine's).** Engine read this session: B880's recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`: the client
+tick advances once a host frame unless `cl.IsPaused()`, before the frame's packets), `CClockDriftMgr::SetServerTick`
+(`0x180165fa0`: a slam only past the drift limit) and `GetTime` (`0x1800a4320`: the client tick plus the remainder), as
+`ClientClock`'s remarks hold them; `SkipToTick` (`0x180074e10`, session 5c Part A: a reload only for a target behind).
+- **The clock a seek leaves** (*read*; *arithmetic*): the landing frame is one skip frame over the commands after the last
+  whole read loop, so it ends at its last slam (`ClientClock.NoteRead`'s rule), and every frame after it is played — one
+  advance, then each packet's drift test against where the landing left the client. Nothing resets the client to the
+  playthrough's clock: the seek's lag holds until a packet slams it, which with a steady offset within the limit is never.
+  A forward skip does not reload: its frames run on from the clock playback had, one advance per 99 commands.
+- **Built**: `ClientClock` keeps every `net_Tick` run-length coded (a run is packets one command, one demo tick and one
+  server tick apart, so a packet a tick at a steady offset is one entry) and each skip loop's starting client tick.
+  `AfterReload(grid, tick)` and `AfterSkip(grid, frameRead, tick)` run the landing's drift test and then `Note`'s played
+  rule over the later packets, into a new clock sharing the recording's packets and pauses, with slams of its own, until
+  its state is the playthrough's again (then it takes the playthrough's later slams). A landing that leaves the client
+  where the clock the frame before ran on would have it returns that clock itself, so a one-tick skip frame (a rewind's
+  pre-roll) keeps the instance and a sample kept under it. `DemoTimeline.ClockAfter(current, frameRead, tick, skipping)`
+  picks the rule; `IMomentSource.FrameClock`, which `MomentPresenter` calls after `FrameStart` with `ShowsSkipFrames`, keeps
+  the result per view in `TimelineMoments`, whose `Clock` then hands it to `MomentInfo.Clock` (the scene: `Seconds`, the
+  cycle clock, the latch), to `PropsAt`/`PlayersAt` and to the bolts and the live ragdolls. **The timeline is shared, so the
+  clock is passed, never stored on it**: `DemoTimeline.PropsAt`/`PlayersAt` take it as a parameter and scope it to the
+  call's thread (`ScenePropTrack.UnderFrameClock`, a `[ThreadStatic]` the track's `Clock` reads before its own), the kept
+  sample resyncs when it changes (`_sampledClock`), and `NoteBonesSetUp` runs under the sample's.
+- **`LatchFrameIsASeek` and the landing are consistent by construction**: the landing's curtime and the next frame's are on
+  one clock, which advances a tick a frame from the landing, so the step back the last agent found (the landing on the
+  skip's clock, the next frame on the playthrough's) cannot happen.
+- **Before the landing, the seek's clock reads the landing's lag** (*our choice*, *reasoned*): the skip's frames are not
+  kept per tick (their curtimes are `SkipCurTickAfter`, the cold path's), every one of them aimed no further than the
+  landing (the client only advances or slams toward the packets), so no interpolation walk may see a rise there; the
+  playthrough's slams before the seek were never drawn on this path. A stamp the build took before the landing (on the
+  playthrough's clock) compared with a moment after it is off by the two clocks' difference at the stamp — within the drift
+  limit.
+- **Tested** (*tested*, synthetic, D38): `ClientClockSeekConformanceTests` — a reload to 250 with server = demo lands at
+  244 and stays 6 behind (254 at 260, 394 at 400; a 40-tick jump at 300 both clocks take joins them: 360 at 320); a reload
+  whose loops slam up to packets 9 ahead lands at 258 and plays 259, 308, where the playthrough reads 250, 251 (the step
+  back); a forward skip from 200 lands at 289 (to 299) and 390 (to 400, rendering 299 and 398 on the way); a landing on the
+  playthrough's clock is that instance, and a one-tick skip frame keeps its clock; `PropsAt_UnderAReloadsClock_InterpolatesAtThatClocksTarget`
+  (a pose parameter (t − 100) / 300 to 240, then held, drawn at 251 under the 8-tick delay: settled at 140 / 300 played
+  (target 243), 137 / 300 on the seek's clock (237), and 140 / 300 again after). `SeekClockConformanceTests.LatchAnimationVariables_TheFrameAfterASeeksLanding_ReadsOnWithoutASecondReplay`
+  (one replay on the seek's clock; the control on the playthrough's replays twice — the regression).
+  `MomentPresenterTests.Show_ASkipsFramesThenAPlayedOne_StepsTheClockFromEachFramesStart` (the presenter's route).
+  **Corrected**: `ClientFrameTimeTests`' cycle and pause cases showed one cold frame at their tick, which is a reload; they
+  now play each tick from the first (`PlayTo`), the playthrough their numbers are.
+  **Sabotaged, each restored by inverse edit**: a reload's loop start without its advance reddens the five reload cases and
+  the `PropsAt` test; the played rule never slamming after the landing reddens only the 40-tick-jump case; a forward skip
+  landing in one frame reddens the 400 case; no advance per skip frame reddens both forward cases and the one-tick-skip
+  assertion; a one-tick skip not keeping its clock reddens that assertion; `PropsAt` not scoping the passed clock reddens
+  the `PropsAt` test; the source dropping a skip frame's clock reddens both latch cases (the instrument); the presenter never
+  saying "skipping" reddens the route test. **Survived**: the kept sample's `newClock` resync dropped — this fixture's track
+  is re-derived on that call anyway, so no test here sees it; kept as the guard for a track whose wake was named on the
+  other clock, untested. Removing the convergence shortcut is equivalent by construction (the same rule runs on).
+- **Observed** (*measured*, gcor, against `6da06c738`'s Core 4017/4057, Scene 5622, Animation 5454/5455, Presentation
+  2453/2454): Core 4027/4067, Scene 5624/5624, Animation 5454/5455, Presentation 2454/2455; Corpus 190 passed, 0 failed (trx total 333; no base measured).
+  *Not verified by looking.*
+- **Open from it**: consumers that hold the recording's clock rather than the frame's still read the playthrough's — the
+  particles' trail sleep (`BurstEffects`, `FrameParticles` set `ParticleEffects.Clock` from the timeline), the heal beam's
+  fade, the viewmodels (`TimelineViewmodels.Clock`), the face scenes (`DemoAppearance`), and the corpse record
+  (`CorpsePhysics.Clock`, a recording simulated once on a background thread, so per-seek it cannot be). The run-time
+  readers (`ClientTickAt`) are unaffected: a slam does not move it, and the pauses are shared. A forward jump the presenter
+  shows without `ShowsSkipFrames` runs on per tick. *Interpolated*: as before, `simTicksThisFrame` constant across a skip.
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

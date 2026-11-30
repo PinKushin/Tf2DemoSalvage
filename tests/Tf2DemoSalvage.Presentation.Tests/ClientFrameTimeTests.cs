@@ -114,9 +114,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(Paused),
         };
 
-        presenter.Show(
-            ClientFrameTime.Of(Paused, playing: true, transport, 0.015).Tick,
-            new MomentView(CurrentTick: (int)transport, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, ClientFrameTime.Of(Paused, playing: true, transport, 0.015).Tick, (int)transport);
 
         presenter.BuiltFor.ShouldNotBeNull().Seconds.ShouldBe(clientTick * Paused.IntervalPerTick, 1e-9);
     }
@@ -140,9 +138,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(restarted),
         };
 
-        presenter.Show(
-            ClientFrameTime.Of(restarted, playing: true, 10, 0.015).Tick,
-            new MomentView(CurrentTick: 10, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, ClientFrameTime.Of(restarted, playing: true, 10, 0.015).Tick, 10);
 
         double stamp = restarted.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;
         stamp.ShouldBe(5 * restarted.IntervalPerTick, 1e-9, "stamped at the restart's client tick");
@@ -168,7 +164,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(joined),
         };
 
-        presenter.Show(8, new MomentView(CurrentTick: 8, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, 8, 8);
 
         double interval = joined.IntervalPerTick;
         ScenePose pose = joined.Props.Single().Keyframes[^1].Pose;
@@ -199,7 +195,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(turned),
         };
 
-        presenter.Show(8, new MomentView(CurrentTick: 8, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, 8, 8);
 
         double interval = turned.IntervalPerTick;
         ScenePose pose = turned.Props.Single().Keyframes[^1].Pose;
@@ -230,7 +226,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(toggled),
         };
 
-        presenter.Show(15, new MomentView(CurrentTick: 15, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, 15, 15);
 
         double interval = toggled.IntervalPerTick;
         ScenePose pose = toggled.Props.Single().Keyframes[^1].Pose;
@@ -238,6 +234,21 @@ public sealed class ClientFrameTimeTests
         pose.AnimationJoinTick.ShouldBe(joined);
         pose.AnimationStartSeconds.ShouldBe(start * interval, 1e-9);
         ((CycleSeconds(presenter.BuiltFor.ShouldNotBeNull(), joined) - pose.AnimationStartSeconds) / interval).ShouldBe(elapsed, 1e-6);
+    }
+
+    /// <summary>
+    /// The frames playback draws to a moment: each whole tick from the demo's first, then the moment. **Played, because a
+    /// first frame at the moment is a reload** (B876 session 5m, (A)): its clock is the skip's read loop's
+    /// (<see cref="ClientClock.AfterReload"/>), which these tests' playthrough numbers are not.
+    /// </summary>
+    private static void PlayTo(MomentPresenter presenter, double tick, int current)
+    {
+        for (int frame = 1; frame < tick; frame++)
+        {
+            presenter.Show(frame, new MomentView(CurrentTick: frame, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        }
+
+        presenter.Show(tick, new MomentView(CurrentTick: current, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
     }
 
     /// <summary>The cycle clock production hands the models for an entity that joined at a tick (<see cref="MomentInfo.CycleSeconds"/>).</summary>
@@ -287,7 +298,7 @@ public sealed class ClientFrameTimeTests
             Source = new TimelineMoments(slammed),
         };
 
-        presenter.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        PlayTo(presenter, tick, tick);
 
         double interval = slammed.IntervalPerTick;
         double stamp = slammed.Props.Single().Keyframes[^1].Pose.AnimationStartSeconds;

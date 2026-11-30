@@ -422,6 +422,11 @@ public sealed class MomentPresenter
             // timeline scopes to the frame's tick, stands for the frame's samples after it (B873 review 12, item 9).
             source.FrameStart(frameRead, tick);
 
+            // **The clock this frame runs on, from the last one's** (B876 session 5m, (A)): a skip's frame advances the client
+            // tick once for its whole read loop, so a seek leaves a lag of its own, which every consumer below reads through
+            // `source.Clock` — the samples, and `MomentInfo.Clock`.
+            source.FrameClock(frameRead, tick, ShowsSkipFrames);
+
             // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
             if (double.IsNegativeInfinity(frameRead))
             {

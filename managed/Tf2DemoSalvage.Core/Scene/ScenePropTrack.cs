@@ -1697,8 +1697,38 @@ public sealed class ScenePropTrack
     /// The stamps in the histories sit on the server's axis carried at one fixed offset (<see cref="ClientClock"/>); the
     /// frame at demo tick <c>d</c> draws at the server time its newest packet set, which on that axis is
     /// <c>d − <see cref="ClientClock.LagAt"/>(d)</c>. Each <c>Reset()</c>'s <c>curtime</c> is that same clock.
+    /// **Inside <see cref="UnderFrameClock"/>, the frame's clock** (B876 session 5m, (A)): a seek's, which the caller passes
+    /// per sample; the recording's playthrough clock, which the build stamps with, otherwise.
     /// </remarks>
-    internal ClientClock Clock { get; set; } = ClientClock.None;
+    internal ClientClock Clock { get => t_frameClock ?? _clock; set => _clock = value; }
+
+    private ClientClock _clock = ClientClock.None;
+
+    /// <summary>The clock the sample this thread is taking runs on, or null for each track's own.</summary>
+    [ThreadStatic]
+    private static ClientClock? t_frameClock;
+
+    /// <summary>
+    /// Samples on this thread read <paramref name="clock"/> until the scope is disposed (B876 session 5m, (A)): a frame's
+    /// clock is the caller's — a seek's own — and a timeline is shared across threads, so it is handed down a call, never
+    /// stored on a track.
+    /// </summary>
+    /// <param name="clock">The frame's clock; null keeps each track's own.</param>
+    /// <returns>The scope, which restores the clock before it.</returns>
+    internal static FrameClockScope UnderFrameClock(ClientClock? clock)
+    {
+        FrameClockScope scope = new(t_frameClock);
+        SetFrameClock(clock);
+        return scope;
+    }
+
+    private static void SetFrameClock(ClientClock? clock) => t_frameClock = clock;
+
+    /// <summary>Restores the frame clock a <see cref="UnderFrameClock"/> replaced.</summary>
+    internal readonly struct FrameClockScope(ClientClock? before) : IDisposable
+    {
+        public void Dispose() => SetFrameClock(before);
+    }
 
     /// <summary>The engine's <c>curtime</c> at a whole demo tick, on the stamp axis: the client clock's, between packets.</summary>
     private int Curtime(int tick) => tick - Clock.LagAt(tick);
