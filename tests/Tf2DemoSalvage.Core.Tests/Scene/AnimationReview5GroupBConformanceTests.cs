@@ -85,10 +85,10 @@ public sealed class AnimationReview5GroupBConformanceTests
     /// <summary>
     /// **A rate change's stamp and the integral run over it are the frame's clock's** (C1): server-animated 100 to 149,
     /// flipped at 150 and its rate raised from 1 to 2 at 170 — both inside the first read loop, whose frames are not grid
-    /// frames, so each is stamped at its own curtime. On the reload's clock (6 behind) the flip's first `FrameAdvance`
-    /// waits for curtime to pass the last networked `m_flAnimTime` (<c>c_baseanimating.cpp:5480-5485</c>) and rate 1 then
-    /// plays until the frame reading 170's update, at curtime <c>CurTickAt(170)</c> on that clock — not at 170's stamp on
-    /// the playthrough's. The control is the playthrough itself.
+    /// frames, so each is stamped at its own curtime. **On the reload's clock one frame reads both** (B876 review 6, R10:
+    /// a moment before the landing is the skip frame that drew it, not the landing's lag carried back): the first read loop
+    /// reads the flip and the rate, and its one `FrameAdvance` runs from the last networked `m_flAnimTime` to that loop's
+    /// curtime at the rate it read, 2 (<c>c_baseanimating.cpp:5480-5493</c>). The control is the playthrough itself.
     /// </summary>
     [Test]
     public void PropsAt_ARateChangeDrawnOnASeeksClock_PlaysToItOnThatClock()
@@ -112,7 +112,8 @@ public sealed class AnimationReview5GroupBConformanceTests
 
         timeline.Props.ShouldHaveSingleItem().FrameBefore(170).ShouldBe(170d, "the instrument: 170 is inside the first loop");
         played.PlayedSeconds!.Value.ShouldBe((170 * Interval) - played.FlipAnimTimeSeconds, 1e-9, "the control");
-        pose.PlayedSeconds!.Value.ShouldBe((seek.CurTickAt(170) * Interval) - pose.FlipAnimTimeSeconds, 1e-9);
+        seek.CurTickAt(150).ShouldBe(seek.CurTickAt(170), "the instrument: one skip frame drew the flip and the rate");
+        pose.PlayedSeconds!.Value.ShouldBe(2d * ((seek.CurTickAt(170) * Interval) - pose.FlipAnimTimeSeconds), 1e-9);
     }
 
     /// <summary>

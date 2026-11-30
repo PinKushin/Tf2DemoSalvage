@@ -51386,8 +51386,29 @@ measured on `eb65ea9b3`: Core 4113/4153. Tests appended to `AnimationReview6Conf
   flip in one skip frame (a flip played, a reset on every seek, stamped at the loop's `SkipCurTickAfter`), a toggle at
   the landing (a reset on every clock at its curtime); and the lead's harness,
   `EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsOneAnswerPerClock` (fresh, stepped and windowed on four clocks).
-  *Interpolated*: a forward skip's read loops before its landing stamp the clock's time at their tick, the landing's lag,
-  as every moment before a landing reads (`AfterReload`); its frames are not the recording's loops, whose curtime is kept.
+  **A moment before a seek's landing is the skip frame that drew it** (`fix/b876-fix6d`; the lead's ruling: the landing's
+  lag carried back was a divergence): each `SkipRun` keeps its read loops' curtimes — a reload's the recording's
+  (`SkipCurTickAfter`), a forward skip's the client tick `AfterSkip` leaves each loop (`SkipDrift`/`Advanced`) — and the
+  clock it skipped from. `ClientClock.CurTickAt` and `LagAt` answer a pre-landing moment with the frame that read its last
+  command (a read loop, the landing frame, or the clock before the skip's origin), and `HighestCurTickBetween` counts the
+  skip's frames, a slam only after the landing. So every reader of a pre-landing curtime on a seek's clock takes it at the
+  source: a reset's stamp (`ResetSeconds`, a read loop's own curtime with the frames before it), a start or a flip stamped
+  before the landing (`StartSecondsOnClock`, `FlipSeconds` through `StampAt`'s fallback), and a sample's interpolation target
+  at a pre-landing moment (a flip's seed frame, through `LagAt`). Tested: `CurTickAt_AForwardSkipWhoseLaterLoopSlams_DrawsEachLoopAtItsOwnCurtime`
+  and `HighestCurTickBetween_AForwardSkipsLoopAboveItsLanding_IsTheLoops` (a server jump inside the skip; the oracle a skip
+  landing at the first loop's end alone), `PropsAt_AResetInAForwardSkipsReadLoop_IsStampedAtThatLoopsCurtime`, and the
+  harness's `EveryPath_AFrameResetAcrossAServerJumpInsideAForwardSkipsLoops_DrawsOneAnswerPerClock` (a `skipBack` argument,
+  default the old 60, lets a forward skip run read loops; the harness's own skips never did). **Tests changed**: the
+  forward-skip clock test asserted the carried lag at 200 (now: 250 at the first loop's 289, 200 played);
+  `PropsAt_ARateChangeDrawnOnASeeksClock_PlaysToItOnThatClock` — one skip frame now reads both the flip and the rate, so
+  its advance runs at rate 2 from the networked time; R2's test moved its flip to 195, inside the first loop, since at 150
+  the loop's curtime (188) no longer lags the networked time. Sabotaged: the forward skip's loops read the landing's lag
+  reddens the three forward-skip value tests (not the harness, which checks consistency); the skip's frames left out of
+  `HighestCurTickBetween` reddens the peak test alone; the skip frame's lag off reddens the `LagAt` assertion; the reset
+  cache ignoring the clock reddens both harness R10 cases. **Open, found doing it**: the grid readers — `StampAt`'s
+  `GridCurTickAt`, `FrameBefore`, `FrameAtOrAfter`, `FlipSampleAt`, `SkipLatchFrames`, a rate change's frame — place the
+  cold seek's frames on the recording's read loops from read 0 on every clock. That is a reload's; a forward skip's loops
+  start at its origin, so on a forward skip's clock those readers pick a reload's frame. Not changed here.
   **Tests changed, with the reason**: `SequenceParityConformanceTests` and two `ClientFrameTimeTests` read the stored
   keyframe's `AnimationStartSeconds`, which no longer carries a client-side reset — they read the drawn pose (`Held`);
   `ClockAfter_AReloadThatLandsOnThePlaythroughsClock_IsThePlaythroughsClock` asserted one instance, and is now

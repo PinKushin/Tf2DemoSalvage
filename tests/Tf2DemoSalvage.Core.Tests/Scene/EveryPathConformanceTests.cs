@@ -92,6 +92,26 @@ public sealed class EveryPathConformanceTests
         AllPathsAgree(demo, 180, 250);
     }
 
+    /// <summary>
+    /// The toggles above with the server jumping 40 ahead at 200, and the forward skip starting 150 ticks back, so it runs
+    /// read loops before its landing: each loop draws at its own curtime (R10), which the jump parts from the landing's.
+    /// </summary>
+    [Test]
+    public void EveryPath_AFrameResetAcrossAServerJumpInsideAForwardSkipsLoops_DrawsOneAnswerPerClock()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 161)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            server => server >= 200 ? server + 40 : server,
+            Models,
+            [.. ticks.Select(tick => (bool?)(tick is < 225 or >= 235))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(tick => (bool?)(tick is (>= 205 and < 215) or >= 230))],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
+
+        AllPathsAgree(demo, 250, 259, skipBack: 150);
+    }
+
     private static byte[] Flip(int at, Func<int, int> serverTick)
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
@@ -118,7 +138,8 @@ public sealed class EveryPathConformanceTests
     /// <param name="through">The last target.</param>
     /// <param name="lookback">The checkpoints' track reach, in ticks: how much history a window's trim keeps.</param>
     /// <param name="clocksDiffer">Whether the fixture is one where some seek's clock must draw unlike the playthrough's (the control).</param>
-    private static void AllPathsAgree(byte[] demo, int from, int through, int lookback = 16, bool clocksDiffer = true)
+    /// <param name="skipBack">How far before the target the forward skip starts: past 99 commands it runs read loops.</param>
+    private static void AllPathsAgree(byte[] demo, int from, int through, int lookback = 16, bool clocksDiffer = true, int skipBack = 60)
     {
         DemoTimeline stepped = DemoTimeline.Build(demo);
         DemoTimeline.Checkpoints walk = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: lookback).ShouldNotBeNull();
@@ -130,7 +151,7 @@ public sealed class EveryPathConformanceTests
         {
             List<SceneProp>? played = null;
 
-            foreach ((string path, Func<DemoTimeline, ClientClock> clockOf, bool windowed) in Clocks(target))
+            foreach ((string path, Func<DemoTimeline, ClientClock> clockOf, bool windowed) in Clocks(target, skipBack))
             {
                 DemoTimeline fresh = DemoTimeline.Build(demo);
                 fresh.PropsAt(target, props, clock: clockOf(fresh));
@@ -184,11 +205,11 @@ public sealed class EveryPathConformanceTests
         asked.ShouldBeGreaterThan(0, $"the instrument: {where} holds a live track");
     }
 
-    private static IEnumerable<(string Path, Func<DemoTimeline, ClientClock> ClockOf, bool Windowed)> Clocks(int target)
+    private static IEnumerable<(string Path, Func<DemoTimeline, ClientClock> ClockOf, bool Windowed)> Clocks(int target, int skipBack)
     {
         yield return ("playthrough", timeline => timeline.Clock, true);
         yield return ("reload", timeline => timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, target - 2, skipping: true), true);
-        yield return ("forward skip", timeline => timeline.ClockAfter(timeline.Clock, target - 60, target - 2, skipping: true), false);
+        yield return ("forward skip", timeline => timeline.ClockAfter(timeline.Clock, target - skipBack, target - 2, skipping: true), false);
         yield return ("rewind", timeline => timeline.ClockAfter(timeline.Clock, target + 30, target - 2, skipping: true), false);
     }
 

@@ -84,7 +84,10 @@ public sealed class ClientClockSeekConformanceTests
         ClientClock skipped = timeline.ClockAfter(timeline.Clock, 200, target, skipping: true);
 
         skipped.CurTickAt(target).ShouldBe(curtime);
-        skipped.CurTickAt(200).ShouldBe(curtime + 200 - target, "the clock before the landing carries the landing's lag");
+        // A moment before the landing is the skip frame that drew it (B876 review 6, R10): 250 is the first loop's, curtime
+        // 289 whether that loop is the landing (299) or not (400); 200, the skip's origin, was played.
+        skipped.CurTickAt(250).ShouldBe(289d);
+        skipped.CurTickAt(200).ShouldBe(200d);
         timeline.Clock.CurTickAt(target).ShouldBe(target, "the control: playing through");
     }
 
@@ -155,6 +158,45 @@ public sealed class ClientClockSeekConformanceTests
 
         cold.ShouldBe(138 / 300f, 1e-5f, "the control: the seek's clock draws the delayed target");
         props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(cold);
+    }
+
+    /// <summary>
+    /// **A forward skip's read loop draws at its own curtime, not the landing's lag carried back** (B876 review 6, R10):
+    /// from 200 to 400 with the server jumping 40 ahead at 320, inside the second loop. The first loop (201 to 299) slams
+    /// to 289 as it would landing at 299 alone — the oracle: a skip from 200 to 299 is that one frame. The second loop and
+    /// the landing take the jump, so the landing's lag is not the first loop's; carried back, 250 drew another curtime.
+    /// </summary>
+    [Test]
+    public void CurTickAt_AForwardSkipWhoseLaterLoopSlams_DrawsEachLoopAtItsOwnCurtime()
+    {
+        DemoTimeline timeline = Build(server => server >= 320 ? server + 40 : server);
+
+        ClientClock skipped = timeline.ClockAfter(timeline.Clock, 200, 400, skipping: true);
+        double firstLoop = timeline.ClockAfter(timeline.Clock, 200, 299, skipping: true).CurTickAt(299);
+        int landingLag = 400 - (int)skipped.CurTickAt(400);
+
+        (250 - landingLag).ShouldNotBe((int)firstLoop, "the control: the landing's lag carried back is another curtime");
+        skipped.CurTickAt(250).ShouldBe(firstLoop);
+        skipped.LagAt(250).ShouldBe(250 - (int)firstLoop);
+        skipped.HighestCurTickBetween(200, 300).ShouldBe(Math.Max(firstLoop, skipped.CurTickAt(300)));
+    }
+
+    /// <summary>
+    /// **The highest curtime a forward skip drew counts its read loops** (R10; `m_flAnimTime` never set back, B880 review 14):
+    /// the server 200 ahead from 250 to 299, inside the first loop of a skip from 200 to 400, then back. That loop ends far
+    /// ahead (the oracle: a skip from 200 to 299 alone), and the landing slams back below it; the highest from 200 is the
+    /// loop's. The control: the landing is below it.
+    /// </summary>
+    [Test]
+    public void HighestCurTickBetween_AForwardSkipsLoopAboveItsLanding_IsTheLoops()
+    {
+        DemoTimeline timeline = Build(server => server is >= 250 and < 300 ? server + 200 : server);
+
+        ClientClock skipped = timeline.ClockAfter(timeline.Clock, 200, 400, skipping: true);
+        double firstLoop = timeline.ClockAfter(timeline.Clock, 200, 299, skipping: true).CurTickAt(299);
+
+        skipped.CurTickAt(400).ShouldBeLessThan(firstLoop, "the control: the landing slams back below the loop");
+        skipped.HighestCurTickBetween(200, 400).ShouldBe(firstLoop);
     }
 
     private static readonly ModelResetConformanceTests.FixedFacts Facts = new(new Dictionary<string, ModelFacts>(StringComparer.Ordinal)

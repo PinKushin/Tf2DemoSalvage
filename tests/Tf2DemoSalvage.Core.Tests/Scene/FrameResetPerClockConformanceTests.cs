@@ -96,6 +96,36 @@ public sealed class FrameResetPerClockConformanceTests
         scene.SeekPose(reload).ClockStartSeconds.ShouldBe(reload.HighestCurTickBetween(100, scene.Landing) * Interval);
     }
 
+    /// <summary>
+    /// **A reset in a forward skip's read loop is stamped at that loop's curtime** (R10): client-side from 100, toggled at
+    /// 250, skipped forward from 200 to 400 with the server jumping 40 ahead at 320, so the first loop (to 299) and the
+    /// landing lag differently. The reset is the first loop's, at its curtime — the oracle: a skip from 200 to 299 is that
+    /// one frame. Stamped on the landing's lag carried back, it was another.
+    /// </summary>
+    [Test]
+    public void PropsAt_AResetInAForwardSkipsReadLoop_IsStampedAtThatLoopsCurtime()
+    {
+        int[] ticks = [.. Enumerable.Range(100, 301)];
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
+            server => server >= 320 ? server + 40 : server,
+            Models,
+            [.. ticks.Select(_ => (bool?)true)],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(tick => (bool?)(tick >= 250))],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]));
+        ClientClock skipped = timeline.ClockAfter(timeline.Clock, 200, 400, skipping: true);
+        double firstLoop = timeline.ClockAfter(timeline.Clock, 200, 299, skipping: true).CurTickAt(299);
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(400, props, clock: skipped);
+        ScenePose pose = props.ShouldHaveSingleItem().Pose;
+
+        (299 - (400 - (int)skipped.CurTickAt(400))).ShouldNotBe((int)firstLoop, "the control: the landing's lag carried back");
+        pose.ClockStart.ShouldBe(ClientClockStart.FrameReset);
+        pose.ClockStartSeconds.ShouldBe(firstLoop * Interval);
+    }
+
     /// <summary>Builds the locker: <paramref name="toggled"/>(tick, loop 2's first tick, the landing) gives the toggle each tick.</summary>
     private static Locker Built(System.Func<int, int, int, bool> toggled, int? clientSideFrom)
     {

@@ -67,11 +67,11 @@ public sealed class AnimationReview6ConformanceTests
     /// **A flip whose networked `m_flAnimTime` is ahead of its frame's curtime holds the seed until curtime passes it**
     /// (R2, Sonnet 2, Gemini, Fable 6): `FrameAdvance` returns before advancing or restamping while
     /// <c>curtime − m_flAnimTime &lt;= 0.001</c> (<c>c_baseanimating.cpp:5480-5485</c>), so the first advance runs from
-    /// `m_flAnimTime`, not from the flip. Server-animated 100 to 149 (each update stating its own time), flipped at 150; on
-    /// a reload to 250 the clock lags 6, so the flip's frame is at curtime 144 and the last networked time is 149. The cold
-    /// pose must play nothing before 149: its integral 0, measured to 149, so a frame landing in [144, 149] draws the seed
-    /// (the scene extends the integral by <c>max(0, curtime − PlayedAtSeconds)</c>). A negative lead drew seed − 5 ticks
-    /// there. The control is the playthrough, with no gap: measured from the flip.
+    /// `m_flAnimTime`, not from the flip. Server-animated 100 to 194 (each update stating its own time), flipped at 195,
+    /// inside a reload's first read loop (it ends at 196): on a reload to 250 that loop's frame draws the flip at its
+    /// curtime, 188 (B876 review 6, R10 — the skip frame's, not the landing's lag carried back), and the last networked
+    /// time is 194. The cold pose must play nothing before 194: its integral 0, measured to 194. A negative lead drew the
+    /// seed less 6 ticks there. The control is the playthrough, with no gap: measured from the flip.
     /// </summary>
     [Test]
     public void PropsAt_AFlipBehindTheNetworkedAnimTimeOnASeeksClock_HoldsTheSeedUntilThatTime()
@@ -80,7 +80,7 @@ public sealed class AnimationReview6ConformanceTests
         DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
             tick => tick,
             ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= 150))],
+            [.. ticks.Select(tick => (bool?)(tick >= 195))],
             [.. ticks.Select(_ => (float?)1f)],
             [.. ticks.Select(_ => (bool?)false)],
             [.. ticks.Select(_ => (int?)0)],

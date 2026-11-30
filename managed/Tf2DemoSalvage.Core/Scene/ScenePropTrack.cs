@@ -2184,9 +2184,9 @@ public sealed class ScenePropTrack
 
     /// <summary>
     /// A frame reset on one clock: the frame's tick, the join it stamps from, the last command the frame read (its tick
-    /// with no grid), and whether the frame was one of the recording's read loops (<see cref="ClientClock.FrameOf"/>).
+    /// with no grid), and a read loop's curtime as its frame left it (<see cref="ClientClock.FrameOf"/>; null otherwise).
     /// </summary>
-    private readonly record struct ClockReset(int At, int Join, int Through, bool GridLoop);
+    private readonly record struct ClockReset(int At, int Join, int Through, double? LoopCurTick);
 
     /// <summary>The resets of the last clock asked, published whole (two samplers may ask at once).</summary>
     private StrongBox<(ClientClock Clock, int Toggles, List<ClockReset> Resets)>? _clockResets;
@@ -2213,7 +2213,7 @@ public sealed class ScenePropTrack
         for (int index = 0; index < _toggles.Count;)
         {
             // Without a grid a frame is a tick, counted in ticks.
-            (int through, bool loop, int at) = (_toggles[index].Tick, false, _toggles[index].Tick);
+            (int through, double? loop, int at) = (_toggles[index].Tick, null, _toggles[index].Tick);
 
             if (reads)
             {
@@ -2265,14 +2265,19 @@ public sealed class ScenePropTrack
         ResetBy(now) is { } reset && reset.At >= (pose.AnimationStartStamp?.At ?? pose.AnimationJoinTick) ? reset : null;
 
     /// <summary>
-    /// A reset's `m_flAnimTime` stamp: its frame's curtime, the highest since the join — a read loop's its skip frame's
-    /// (<see cref="GridCurTickThrough"/>); a played or landing frame's the clock's at its tick. *Interpolated*: a forward
-    /// skip's loops before its landing read the landing's lag, as every moment before a landing does (`AfterReload`).
+    /// A reset's `m_flAnimTime` stamp: its frame's curtime, the highest since the join — a read loop's its own frame's,
+    /// a reload's or a forward skip's (<see cref="ClientClock.SkipRun.LoopCurTicks"/>), with the frames before it; a
+    /// played or landing frame's the clock's at its tick.
     /// </summary>
     private double ResetSeconds(ClockReset reset, double interval)
     {
-        double? skip = reset.GridLoop && Grid is { } grid ? GridCurTickThrough(grid, reset.Through, reset.Join) : null;
-        return (skip ?? Clock.HighestCurTickBetween(reset.Join, reset.At)) * interval;
+        if (reset.LoopCurTick is not { } loop)
+        {
+            return Clock.HighestCurTickBetween(reset.Join, reset.At) * interval;
+        }
+
+        // The frames before this loop's: a tick split across two loops is drawn by the later, which this one is not.
+        return (reset.At - 1 > reset.Join ? Math.Max(loop, Clock.HighestCurTickBetween(reset.Join, reset.At - 1)) : loop) * interval;
     }
 
     /// <summary>Whether an update has written an animation field into this entity while it animated client-side.</summary>
