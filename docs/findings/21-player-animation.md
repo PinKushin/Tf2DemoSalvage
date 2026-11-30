@@ -418,4 +418,20 @@ only 720 × 0.004 s × 3 = 8.64 degrees. The owner chose the plant on every path
 what playing through drew; `PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet` holds the
 equality over a reload, a forward skip and a rewind, with and without a frame time.
 
-*Evidence class: read from published source; the arithmetic is held by `SkipFrameFeetConformanceTests`.*
+**The feet's "moving" is the history's slope, and on a demo it always extrapolates.** This project had tested
+the feet's speed on a tenth of a second's difference of drawn positions, its own choice. The engine's is
+`EstimateAbsVelocity`: the origin history's `GetDerivative_SmoothVelocity` at `curtime − interp`
+(`c_baseentity.cpp:5852-5864`, `interpolatedvar.h:1080-1147`) — a lerp of the two segments' slopes between
+updates, so it answers for the moment the body is drawn at rather than a window ending there; a runner who
+stops reads standing within one update, where the window still said running for 6.7 ticks. The surprise is
+the branch for a target past every entry. It extrapolates the last segment only when the server is "choking",
+`GetLastTimeStamp() <= curtime − interp`, and the stamp is set only inside `InterpolateServerEntities`'
+context (`c_baseentity.cpp:3256`). The anim update runs later in the frame (`cdll_client_int.cpp:2156`,
+`:2189`), outside every context, where the stamp is the static's initial 0 (`interpolatedvar.cpp:24`) — so the
+test always passes, and a player whose updates stop reads as still running for a quarter second, then slowing
+to zero over the next. This project's synthetic demos send no simulation time, and there an origin that stops
+changing added no entry, so the test of a stop had to keep the origin creeping (0.07 units a second) to stand
+the runner; how often a real demo's history ends under a moving player is not measured.
+
+*Evidence class: read from published source; the arithmetic is held by `SkipFrameFeetConformanceTests` and
+`SmoothVelocityConformanceTests`.*

@@ -168,6 +168,81 @@ public sealed class SkipFrameFeetConformanceTests
             timeline.PlayersAt(350).ShouldHaveSingleItem().Yaw, "the control: no frame time plants the timeline's feet");
     }
 
+    /// <summary>
+    /// **A point-of-view recorder's skip frames are the local player's** (`c_tf_player.cpp:4279-4284`,
+    /// `c_baseentity.cpp:5854-5858`): his anim state is handed `EyeAngles()`, the recorded local view yaw (0.5 a tick from
+    /// 0 at 100), and `GetAbsVelocity()`, his networked velocity (zero, so he stands), where his track says eyes 0 and
+    /// running at 267 units a second. A reload at 350 runs the grid frames on the view, then the landing's own.
+    /// </summary>
+    [Test]
+    public void PlayersAt_AReloadOfAViewedRecorder_HandsEachSkipFrameTheViewsEyesAndHisVelocity()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfARecorderAndABystander(
+            viewed: true, localYawPerTick: 0.5f, lastTick: 400, recorderVelocityY: 0f));
+        List<int> grid = [];
+
+        for (int read = 0; timeline.LocalVision.LoopEndAfter(read) is { } through && through < 350; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            grid.Add(through);
+        }
+
+        grid.Count.ShouldBe(2, "the instrument: two grid frames before 350");
+        float[] views = [.. grid.Select(through => timeline.RecordedViewAt(through).ShouldNotBeNull().LocalAngles.Yaw)];
+        views[0].ShouldBe((grid[0] - 100) * 0.5f, 0.01f, "the instrument: the view turned by the first grid frame");
+        timeline.PlayerAt(grid[1], 1).ShouldNotBeNull().EyeYaw.ShouldNotBeNull().ShouldBe(0f, 0.1f, "the instrument: his networked eyes");
+
+        PlayerFeet feet = new();
+        feet.NoteFrame(reload: true, skipping: true, realSeconds: SkipSeconds);
+        List<ScenePlayer> players = [];
+        timeline.PlayersAt(350d, players, interpolating: true, timeline.RecordedViewAt(350).ShouldNotBeNull(), feet);
+        ScenePlayer recorder = players.Single(player => player.EntityIndex == 1);
+
+        recorder.Yaw.ShouldBe(
+            Replayed(SkipSeconds, (views[0], 0f), (views[1], 0f), (recorder.EyeYaw.ShouldNotBeNull(), 0f)), 0.001f);
+    }
+
+    /// <summary>
+    /// **A reused slot lends no frames** (B727): slot 1 held a player looking at 0 from 100 to 250 and holds another looking
+    /// at 90 from 260. A reload at 350 runs the second's new anim state over the grid frames he occupied, never the first's
+    /// — which would plant him at 0, and standing, step his goal only 45 toward his eyes.
+    /// </summary>
+    [Test]
+    public void PlayersAt_AReloadOverAReusedSlot_RunsOnlyItsOccupantsFrames()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAReusedSlot(
+            Interval,
+            serial => serial == 1 ? 0f : 90f,
+            [.. Enumerable.Range(100, 151).Select(tick => (tick, 0f, 1)), .. Enumerable.Range(260, 141).Select(tick => (tick, 0f, 2))]));
+        ScenePropTrack occupant = timeline.TrackFor(1, 350d).ShouldNotBeNull();
+        List<int> ours = [];
+        int theirs = 0;
+
+        for (int read = 0; timeline.LocalVision.LoopEndAfter(read) is { } through && through < 350; read += LocalVisionHistory.SkipBatchCommands)
+        {
+            if (ReferenceEquals(timeline.TrackFor(1, through), occupant))
+            {
+                ours.Add(through);
+            }
+            else if (timeline.TrackFor(1, through) is not null)
+            {
+                theirs++;
+            }
+        }
+
+        theirs.ShouldBePositive("the instrument: a grid frame the earlier occupant held");
+        ours.ShouldNotBeEmpty("the instrument: a grid frame the landing's occupant held");
+
+        PlayerFeet feet = new();
+        feet.NoteFrame(reload: true, skipping: true, realSeconds: SkipSeconds);
+        ScenePlayer landed = Drawn(timeline, 350d, feet);
+
+        landed.Yaw.ShouldBe(
+            Replayed(SkipSeconds, [.. ours.Select(through => (timeline.PlayerAt(through, 1).ShouldNotBeNull().EyeYaw.ShouldNotBeNull(), 0f)),
+                (landed.EyeYaw.ShouldNotBeNull(), 0f)]),
+            0.001f);
+        landed.Yaw.ShouldBe(90f, 0.1f, "under his own eyes");
+    }
+
     private static ScenePlayer Drawn(DemoTimeline timeline, double moment, PlayerFeet feet)
     {
         List<ScenePlayer> players = [];

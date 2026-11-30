@@ -2847,8 +2847,8 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>
-    /// A recorder (entity 1) and a bystander (entity 2), both running four units a tick along X from tick 100 to 110,
-    /// eye yaw zero — the recorder's networked <c>m_vecVelocity</c> saying (0, 300, 0) all the while (B56).
+    /// A recorder (entity 1) and a bystander (entity 2), both running four units a tick along X from tick 100 to
+    /// <c>lastTick</c>, eye yaw zero — the recorder's networked <c>m_vecVelocity</c> saying (0, 300, 0) all the while (B56).
     /// </summary>
     /// <remarks>
     /// **The velocity disagrees with the motion on purpose**: a body animated from differenced positions runs along X
@@ -2863,8 +2863,11 @@ internal static class SyntheticPlayer
     /// How far the recorded LOCAL view yaw (<c>democmdinfo_t.localViewAngles</c>, his <c>pl.v_angle</c>) turns each tick
     /// from zero at tick 100, when <paramref name="viewed"/>. Zero holds it still, as before.
     /// </param>
+    /// <param name="lastTick">The last snapshot's tick; 110 as before, later for a demo a seek's skip frames cross (B876).</param>
+    /// <param name="recorderVelocityY">The recorder's networked <c>m_vecVelocity[1]</c>; 300 as before.</param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>
-    public static byte[] DemoOfARecorderAndABystander(bool viewed = false, float localYawPerTick = 0f)
+    public static byte[] DemoOfARecorderAndABystander(
+        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f)
     {
         if (!viewed && localYawPerTick != 0f)
         {
@@ -2896,7 +2899,7 @@ internal static class SyntheticPlayer
             SyntheticDemo.DataTables(schema),
         ];
 
-        for (int tick = 100; tick <= 110; tick++)
+        for (int tick = 100; tick <= lastTick; tick++)
         {
             bool enter = tick == 100;
             List<DecodedEntity> players = [];
@@ -2919,7 +2922,7 @@ internal static class SyntheticPlayer
                     if (entity == 1)
                     {
                         values["m_vecVelocity[0]"] = PropertyValue.FromFloat(0f);
-                        values["m_vecVelocity[1]"] = PropertyValue.FromFloat(300f);
+                        values["m_vecVelocity[1]"] = PropertyValue.FromFloat(recorderVelocityY);
                         values["m_vecVelocity[2]"] = PropertyValue.FromFloat(0f);
                     }
                 }
@@ -3181,7 +3184,15 @@ internal static class SyntheticPlayer
     /// **A reused slot** (B548's `TrackFor(entity, tick)`): the edict is recycled, so the slot holds two tracks and
     /// "the track for slot 1" names neither until a tick is given.
     /// </remarks>
-    public static byte[] DemoOfAReusedSlot(float intervalPerTick, params (int Tick, float X, int Serial)[] snapshots)
+    public static byte[] DemoOfAReusedSlot(float intervalPerTick, params (int Tick, float X, int Serial)[] snapshots) =>
+        DemoOfAReusedSlot(intervalPerTick, eyeYawOfSerial: null, snapshots);
+
+    /// <inheritdoc cref="DemoOfAReusedSlot(float, ValueTuple{int, float, int}[])"/>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Each snapshot's tick, X position and occupant serial, in slot 1.</param>
+    /// <param name="eyeYawOfSerial">Each occupant's eye yaw, sent in every snapshot, by serial; null sends none.</param>
+    public static byte[] DemoOfAReusedSlot(
+        float intervalPerTick, Func<int, float>? eyeYawOfSerial, params (int Tick, float X, int Serial)[] snapshots)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
 
@@ -3207,6 +3218,12 @@ internal static class SyntheticPlayer
                 ["m_lifeState"] = PropertyValue.FromInt(0),
                 ["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red),
             };
+
+            if (eyeYawOfSerial is not null)
+            {
+                values["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[1]"] = PropertyValue.FromFloat(eyeYawOfSerial(serial));
+            }
 
             DecodedEntity player = Entity(decoder, PlayerClassId, 1, values) with
             {

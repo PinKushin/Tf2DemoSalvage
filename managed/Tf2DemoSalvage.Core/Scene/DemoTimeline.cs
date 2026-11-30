@@ -10352,7 +10352,7 @@ public sealed class DemoTimeline
         if (playerFeet is not null && player.CustomAngles == CustomRenderAngles.None &&
             TrackFor(player.EntityIndex, tick) is { } occupant && playerFeet.ReplaysAt(player.EntityIndex, tick, IntervalPerTick))
         {
-            playerFeet.Replay(player.EntityIndex, player.SerialNumber, SkipFeetFrames(occupant, tick));
+            playerFeet.Replay(player.EntityIndex, player.SerialNumber, SkipFeetFrames(occupant, tick, viewpoint is not null));
         }
 
         // **The local player is where the demo player's view put him** (B56): his origin is SetViewOrigin's.
@@ -10395,12 +10395,11 @@ public sealed class DemoTimeline
         // `ComputePoseParam_AimYaw` converges the feet by the frame time and draws the body at them (`:1759`, `:1765`).
         // This drew the pose's yaw, which for a player is his eyes, and twisted the torso on top by the timeline's
         // per-tick feet. With no carried feet — the seek scan's side-effect-free read — the timeline's per-tick feet.
-        // *Interpolated:* the moving test's speed is differenced over the motion window, where `EstimateAbsVelocity`
-        // takes the interpolated origin's smoothed derivative.
+        // The moving test's speed is `EstimateAbsVelocity`'s (B876 part 2): the origin history's smoothed derivative.
         bool custom = player.CustomAngles != CustomRenderAngles.None;
         float feetYaw = custom
             ? CustomModelYaw(player, tick, eyeYaw, playerFeet)
-            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, TravelOf(now, was), player.Yaw, IntervalPerTick, player.SerialNumber)
+            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, EstimatedTravel(track, tick), player.Yaw, IntervalPerTick, player.SerialNumber)
                 ?? player.Yaw;
 
         return player with
@@ -10434,18 +10433,31 @@ public sealed class DemoTimeline
     /// The frames are the grid's (`ScenePropTrack.SkipLatchFrames`' loop ends): one host frame per 99 commands, each running
     /// `UpdateClientSideAnimation` with `m_angEyeAngles` and `EstimateAbsVelocity` at its own moment
     /// (`multiplayer_animstate.cpp:1702-1709`, `c_baseentity.cpp:5852-5864`). A frame where he is dead or drawn by a custom
-    /// model's branch does not turn the feet (`:1381-1395`; `tf_playeranimstate.cpp:340-366`). *Interpolated*: each frame is
-    /// sampled at its loop's last tick under this frame's clock, as `PlayersAt` samples, and the speed is the motion
-    /// window's difference — the viewed recorder's too, whose skip frames are read on his networked track, not the view.
+    /// model's branch does not turn the feet (`:1381-1395`; `tf_playeranimstate.cpp:340-366`). The speed is
+    /// `EstimateAbsVelocity`'s smoothed derivative at the frame (<see cref="EstimatedTravel"/>). **The viewed recorder of a
+    /// point-of-view demo is the local player**: his anim state is handed `EyeAngles()`, `pl.v_angle` — the recorded local
+    /// view angles — and `GetAbsVelocity()`, his networked `m_vecVelocity` (`c_tf_player.cpp:4279-4284`,
+    /// `c_baseentity.cpp:5854-5858`), as his played frames are (<see cref="LocalPlayer"/>); his track where no view was
+    /// recorded yet. *Interpolated*: each frame is sampled at its loop's last tick under this frame's clock, as `PlayersAt`
+    /// samples; the recorder's view is the last one recorded by then, not `InterpolateViewpoint`'s blend, and his velocity
+    /// the networked one, not prediction's.
     /// </remarks>
+    /// <param name="track">The player's track.</param>
+    /// <param name="tick">The reload's frame.</param>
+    /// <param name="viewed">The frame hands the recorder a viewpoint: a point-of-view demo's local player.</param>
     // ponytail: two track samples per player per grid frame on each reload; a per-loop cache if a long demo's seek profiles.
-    private List<(float EyeYaw, float Travel)?> SkipFeetFrames(ScenePropTrack track, double tick)
+    private List<(float EyeYaw, float Travel)?> SkipFeetFrames(ScenePropTrack track, double tick, bool viewed)
     {
+        bool local = viewed && track.EntityIndex == RecorderEntityIndex;
+
         List<(float EyeYaw, float Travel)?> frames = [];
 
         for (int read = 0; LocalVision.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
         {
-            if (through < track.FirstTick || !ReferenceEquals(TrackFor(track.EntityIndex, through), track))
+            // Only this player's own frames: before his creation the slot is empty or a reused slot's earlier occupant's.
+            // A skip, not a rule: his own track has no pose before its first keyframe, so such a frame would hand null —
+            // no update — anyway (`PlayersAt_AReloadOverAReusedSlot_RunsOnlyItsOccupantsFrames` holds the behaviour).
+            if (!ReferenceEquals(TrackFor(track.EntityIndex, through), track))
             {
                 continue;
             }
@@ -10458,10 +10470,22 @@ public sealed class DemoTimeline
                 stated = listed[at].EntityIndex == track.EntityIndex ? listed[at] : null;
             }
 
-            ScenePose? now = stated is { IsAlive: true, CustomAngles: CustomRenderAngles.None } ? PlayerPoseAt(track, through) : null;
-            frames.Add(now is { } pose
-                ? (pose.EyeYaw ?? Normalize(pose.Yaw), TravelOf(now, PlayerPoseAt(track, Math.Max(0d, through - MotionWindowTicks))))
-                : null);
+            if (stated is not { IsAlive: true, CustomAngles: CustomRenderAngles.None } updated)
+            {
+                frames.Add(null);
+            }
+            else if (local && RecordedViewAt(through) is { } view)
+            {
+                (float X, float Y, float Z) velocity = updated.Velocity ?? default;
+                frames.Add((Normalize(view.LocalAngles.Yaw),
+                    MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z))));
+            }
+            else
+            {
+                frames.Add(PlayerPoseAt(track, through) is { } pose
+                    ? (pose.EyeYaw ?? Normalize(pose.Yaw), EstimatedTravel(track, through))
+                    : null);
+            }
         }
 
         return frames;
@@ -10666,13 +10690,7 @@ public sealed class DemoTimeline
     private const double MotionWindowTicks = MotionWindowSeconds / (double)0.015f;
 
     /// <summary>The horizontal speed between the track's pose now and <see cref="MotionWindowTicks"/> before.</summary>
-    private static float SpeedOf(ScenePose? now, ScenePose? was) => Differenced(now, was, vertical: false);
-
-    /// <summary>The three-dimensional speed over the same window: `vecVelocity.Length()`, which the feet test (B750).</summary>
-    private static float TravelOf(ScenePose? now, ScenePose? was) => Differenced(now, was, vertical: true);
-
-    /// <summary>The speed between the two poses, with or without the vertical.</summary>
-    private static float Differenced(ScenePose? now, ScenePose? was, bool vertical)
+    private static float SpeedOf(ScenePose? now, ScenePose? was)
     {
         // Stryker disable once : a mutant that empties the guard body leaves the poses unassigned below (CS0165), and Safe
         // Mode then drops every mutation in this method — B410.
@@ -10683,9 +10701,20 @@ public sealed class DemoTimeline
 
         float across = at.X - before.X;
         float along = at.Y - before.Y;
-        float up = vertical ? at.Z - before.Z : 0f;
 
-        return MathF.Sqrt((across * across) + (along * along) + (up * up)) / (float)MotionWindowSeconds;
+        return MathF.Sqrt((across * across) + (along * along)) / (float)MotionWindowSeconds;
+    }
+
+    /// <summary>
+    /// `vecVelocity.Length()`, which the feet test against 1 (`multiplayer_animstate.cpp:1709`, B750), of
+    /// `EstimateAbsVelocity` for a player who is not the local one (<see cref="ScenePropTrack.SmoothVelocityAt"/>, B876 part 2),
+    /// under the schedule his pose is drawn with.
+    /// </summary>
+    private float EstimatedTravel(ScenePropTrack track, double tick)
+    {
+        (float x, float y, float z) = track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+
+        return MathF.Sqrt((x * x) + (y * y) + (z * z));
     }
 
     /// <summary>Which way a track is travelling, in degrees, or null when it is still.</summary>

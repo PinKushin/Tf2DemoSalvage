@@ -50831,6 +50831,55 @@ paths (`tf_playeranimstate.cpp:325-504`, `:780-953`); `C_BaseEntity::EstimateAbs
   each restored by inverse edit: the plant only when standing reddens both; the replay starting at a planted 0 reddens both
   and both `PlayersAt_AReload_…` cases; a first-sight plant at 0 reddens the equality test and six others (the timeline-feet
   plants).
+- **Open item 4 built — the feet's speed is `EstimateAbsVelocity`'s, in playback and on each skip frame** (*read*:
+  `c_baseentity.cpp:5852-5864`, `interpolatedvar.h:798-888`, `:1080-1147`, `:1371-1417`, `:1490-1531`; `CInterpolationContext`
+  `:58-120`, `interpolatedvar.cpp:22-29`; `cdll_client_int.cpp:2153-2189`). `ScenePropTrack.SmoothVelocityAt` is
+  `GetDerivative_SmoothVelocity` on the origin history at the frame's target (the same target and pruned floor `At` uses):
+  a spline pair lerps the respaced older segment's velocity and the pair's by the fraction (`TimeFixup2_Hermite` points
+  `prev` at the fixup, `:1404`, so the older segment spans `dt1` when respaced); a target past every entry extrapolates the
+  last segment, ramped to zero over the second 0.25 s past it — **always, on a demo**: `UpdateClientSideAnimations` runs
+  after `InterpolateServerEntities`' context closed, so `GetLastTimeStamp()` is the static's 0 and "choking" always holds;
+  else the pair's linear slope. `DemoTimeline.EstimatedTravel` hands its length to `PlayerFeet.Advance` and to each skip
+  frame (sampled at its loop's last tick under the frame's clock, as `PlayersAt` samples — the clock is the lead's
+  `ClientClock`). The motion window's `TravelOf` is deleted. **Not changed**: `Speed`, `MoveX`/`MoveY` (the activity and the
+  movement blend) still difference the 0.1 s window, where the engine reads the same `EstimateAbsVelocity`
+  (`GetOuterAbsVelocity`, `multiplayer_animstate.cpp:1837-1847`; `GetOuterXYSpeed`, `:1859`) — see open (a) below.
+  **Tested** (*tested*, synthetic): `SmoothVelocityConformanceTests` — an accelerating runner halfway between entries reads
+  the lerp of his two segments, 2n a tick; the first segment, with no third entry, its slope (300); past the last entry 300,
+  150 and 0 at 5, 25 and 40 ticks past; playback of a runner who looks round while running, stops and looks on, each frame's
+  feet equal to a hand-driven `FeetYaw` on the smoothed speed (the control: on the 0.1 s difference they end over a degree
+  elsewhere); a reload over a runner who stopped at 280 (standing at the grid frame 295 by the smoothed speed, running by the
+  difference) and one who never stops. **Sabotaged**, each restored by inverse edit: the playback travel zeroed reddens the
+  playback test; a skip frame's travel zeroed reddens the never-stops reload; the spline branch disabled reddens the
+  accelerating case; the ramp removed reddens the 25- and 40-tick cases; the extrapolation removed the 5- and 25-tick ones.
+- **Open item 3 built — a point-of-view recorder's skip frames are the local player's** (*read*: `c_tf_player.cpp:4279-4284`,
+  `c_baseentity.cpp:5854-5858`): when the frame hands the recorder a viewpoint, each skip frame takes his recorded local view
+  yaw (`RecordedViewAt`, the last view recorded by the loop's end — *interpolated*: not `InterpolateViewpoint`'s blend) and
+  the length of his networked `m_vecVelocity` (not prediction's, which a skip frame does not run here); his track before
+  any view. **Tested**: `SkipFrameFeetConformanceTests.PlayersAt_AReloadOfAViewedRecorder_HandsEachSkipFrameTheViewsEyesAndHisVelocity`
+  (view turning 0.5 a tick, networked velocity zero, track eyes 0 and running). **Sabotaged**: the view route inverted, and
+  his travel taken from his track, each redden it.
+- **The untested guard** (a grid frame whose slot holds another player's track): `PlayersAt_AReloadOverAReusedSlot_RunsOnlyItsOccupantsFrames`
+  (slot 1 held a player looking at 0 from 100 to 250, then one looking at 90 from 260; a reload at 350 lands at 90). **The
+  guard alone cannot redden it**: his own track has no pose before its first keyframe, so a frame the slot's earlier
+  occupant held hands no update anyway — the guard is a skip, not a rule. The creation bound beside it (`through <
+  track.FirstTick`) was redundant with it and is deleted. Sabotaged: removing the guard AND reading the frame's occupant's
+  pose reddens it.
+- **Open item 5 audited — `ComputeSequences` on a seek** (*read*: `multiplayer_animstate.cpp:1107-1317`). Per frame it runs
+  `ComputeMainSequence` (the activity; `ResetSequence` on a change, so the change lands on the first frame that sees it),
+  `UpdateInterpolators` (`m_flMaxGroundSpeed`, which nothing in TF2's hierarchy reads for the main sequence —
+  `PlayerAnimation`'s remarks) and `UpdateGestureLayer` (`cycle += rate × frametime × playback rates`, `:1289`). What
+  the viewer does: a skip's frames run the main-sequence choice (`EntityModels.MainSequence`, `SimulatesOnly`) and the
+  landing recovers every player's roll by the tick his activity began (D233, the owner's: a seek shows what playing
+  through showed); a gesture's cycle is the closed form on the run clock. **Two divergences found, neither built, both
+  on the per-seek clock the lead holds**: (i) a gesture started during a skip advances, in TF2, by the skip frames' own
+  frame times (D267), so it lands nearly where it began; the closed form reads whatever the seek's run clock reads
+  (`ClientClock`, not touched here); (ii) a jump, air-walk or swim edge first seen on a skip frame restarts the cycle at
+  that frame in TF2 (`RestartMainSequence`), where `MainSequence` holds nothing across a skip frame's 99 ticks and so adds
+  no restart — the restart's cycle then runs on the client clock. Either is the lead's call with the clock.
+- **Open from it**: (a) `Speed`, `MoveX`/`MoveY` from `EstimateAbsVelocity` too — the engine reads one velocity for all
+  three, but the activity scan (`ActivityBegan`) and every activity choice move with it, which is beyond the feet; not
+  built here. (b) The two `ComputeSequences` divergences above. (c) B899 (the taunt's and the kart's per-frame state).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

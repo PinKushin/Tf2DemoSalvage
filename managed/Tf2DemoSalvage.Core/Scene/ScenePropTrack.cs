@@ -4555,6 +4555,105 @@ public sealed class ScenePropTrack
         return (Clock.LagAt(tick), schedule.TicksAt(tick), target, floor, _simulation.Bracket(target, (int)Math.Floor(tick)));
     }
 
+    /// <summary>
+    /// `C_BaseEntity::EstimateAbsVelocity` for an entity that is not the local player (B876 part 2): the origin history's
+    /// `GetDerivative_SmoothVelocity` at the frame's target, in units a second.
+    /// </summary>
+    /// <param name="tick">The moment drawn.</param>
+    /// <param name="schedule">The delay schedule the frame interpolates under, as <see cref="At(double, InterpolationSchedule)"/> takes it.</param>
+    /// <returns>The velocity; zero where the history holds one entry, or the target precedes every entry.</returns>
+    /// <remarks>
+    /// `EstimateAbsVelocity` opens a context with extrapolation on and asks `m_iv_vecOrigin.GetDerivative_SmoothVelocity(
+    /// &amp;vel, gpGlobals->curtime )` (`c_baseentity.cpp:5852-5864`), which brackets `curtime − m_InterpolationAmount` as
+    /// `GetInterpolationInfo` does (`interpolatedvar.h:1080-1147`, `:798-888`):
+    /// - **a spline pair** (`m_bHermite`: a third entry older by more than 0.0001) lerps the two segments' velocities by the
+    ///   fraction, the older segment's from the third sample as `TimeFixup_Hermite` respaced it
+    ///   (`_Derivative_Hermite_SmoothVelocity`, `:1490-1507`; `TimeFixup2_Hermite` points `prev` at the fixup, `:1404`);
+    /// - **a target past every entry** extrapolates the last segment when the server is "choking": `GetLastTimeStamp() &lt;=
+    ///   curtime − amount` (`:1116-1120`). The anim update runs in `OnRenderStart` after `InterpolateServerEntities` closed
+    ///   its context (`cdll_client_int.cpp:2156`, `:2189`), so the stamp is the static's own 0 (`interpolatedvar.cpp:24`;
+    ///   only that context sets it, `c_baseentity.cpp:3256`) and the test always holds. The velocity ramps to zero over
+    ///   the second `cl_extrapolate_amount` (0.25 s) past the newest entry (`:1129-1140`);
+    /// - **anything else** is the pair's linear derivative, zero across a span under 0.0001 (`_Derivative_Linear`, `:1510-1531`).
+    ///
+    /// The target and the pruned floor are <see cref="At(double, InterpolationSchedule)"/>'s, so the two read one history
+    /// the same way. *Interpolated*: after a delay rise the target is the held one where the engine's derivative reads
+    /// `curtime − amount` regardless of `m_bNeedsToInterpolate`.
+    /// </remarks>
+    internal (float X, float Y, float Z) SmoothVelocityAt(double tick, InterpolationSchedule schedule)
+    {
+        double target = TargetFor(_simulation, tick, schedule, OriginVariable, out int? floor);
+
+        if (_simulation.Bracket(target, (int)Math.Floor(tick)) is not { } pair)
+        {
+            return default;
+        }
+
+        const double Epsilon = 0.0001d;
+        double older = _simulation.ChangeTimeAt(pair.Older);
+        double newer = _simulation.ChangeTimeAt(pair.Newer);
+
+        // `oldestindex = i+1` exists only above the pruned floor (`Truncate( i + 3 )`, as `Sample` reads it).
+        bool hasOldest = pair.Oldest != pair.Older && (floor is not { } held || older > held);
+        ReadOnlySpan<float> start = _simulation.ValuesAt(pair.Older);
+        ReadOnlySpan<float> end = _simulation.ValuesAt(pair.Newer);
+        float perSecond = (float)(1d / schedule.IntervalPerTick);
+
+        if (pair.Older != pair.Newer)
+        {
+            Span<float> fixup = stackalloc float[SimulationComponents];
+
+            // `m_bHermite`: `dt > 0.0001` and `dt2 > 0.0001` (`:844`, `:856`), the second also `TimeFixup`'s refusal.
+            if (newer - older > Epsilon && hasOldest && _simulation.TimeFixup(pair, fixup))
+            {
+                double span = newer - older;
+                double oldestSpan = older - _simulation.ChangeTimeAt(pair.Oldest);
+
+                // The fixup sits `dt1` before `start` when it was respaced, else the third sample stands where it was.
+                double previousSpan = Math.Abs(span - oldestSpan) > Epsilon ? span : oldestSpan;
+                float fraction = (float)Math.Min((target - older) / span, 2d);
+
+                return (
+                    Smoothed(fixup[0], start[0], end[0], previousSpan, span, fraction) * perSecond,
+                    Smoothed(fixup[1], start[1], end[1], previousSpan, span, fraction) * perSecond,
+                    Smoothed(fixup[2], start[2], end[2], previousSpan, span, fraction) * perSecond);
+            }
+
+            return Linear(start, end, newer - older, perSecond);
+        }
+
+        // Past every entry (`newer == older`), with an older one to take the last segment from (`:1096-1122`).
+        if (!hasOldest || schedule.TicksAt(tick) <= 0)
+        {
+            return default;
+        }
+
+        (float X, float Y, float Z) last = Linear(_simulation.ValuesAt(pair.Oldest), start, older - _simulation.ChangeTimeAt(pair.Oldest), perSecond);
+        double past = Math.Clamp((target - older) * schedule.IntervalPerTick, 0d, 2d * ExtrapolateAmountSeconds);
+        float scale = past > ExtrapolateAmountSeconds ?(float)(1d - ((past - ExtrapolateAmountSeconds) / ExtrapolateAmountSeconds)) : 1f;
+
+        return (last.X * scale, last.Y * scale, last.Z * scale);
+
+        static float Smoothed(float previous, float start, float end, double previousSpan, double span, float fraction)
+        {
+            float before = (float)((start - previous) / previousSpan);
+            float after = (float)((end - start) / span);
+
+            // `Lerp( frac, prevVel, curVel )`: `A + (B - A) * t` (`mathlib.h:629-635`).
+            return before + ((after - before) * fraction);
+        }
+
+        static (float X, float Y, float Z) Linear(ReadOnlySpan<float> from, ReadOnlySpan<float> to, double span, float perSecond) =>
+            Math.Abs(span) < Epsilon
+                ? default
+                : ((float)((to[0] - from[0]) / span) * perSecond,
+                    (float)((to[1] - from[1]) / span) * perSecond,
+                    (float)((to[2] - from[2]) / span) * perSecond);
+    }
+
+    /// <summary>`cl_extrapolate_amount`'s default, 0.25 seconds (`interpolatedvar.cpp:29`; `FCVAR_CHEAT`).</summary>
+    private const double ExtrapolateAmountSeconds = 0.25d;
+
     /// <summary><see cref="At(double, InterpolationSchedule, BoneSetup?)"/> before the update-scoped flag is applied.</summary>
     private ScenePose? Sample(double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {
