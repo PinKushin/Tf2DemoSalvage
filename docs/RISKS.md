@@ -50756,7 +50756,12 @@ tick advances once a host frame unless `cl.IsPaused()`, before the frame's packe
   sabotage reddens its handed case alone. **Face scenes read `ClientTickAt`**, which a slam never moves: no divergence.
   **The corpse record stays on the playthrough's clock** (*reasoned*): it is simulated once on a background thread, and its
   ages are differences of two curtimes, so a seek's constant lag cancels — it differs only where a slam falls between a
-  corpse's birth and the frame on one path and not the other. Open for the review seats to weigh.
+  corpse's birth and the frame on one path and not the other. **Settled by the lead** (*read*, *reasoned*): the record holds
+  physics poses by tick, stepped on frame time, which no slam moves; its one curtime reader is the settle check
+  (`CorpsePhysics.CheckSettle`, a difference of two stamps). The fade, the corpse's one curtime timer a watcher sees, is
+  computed live per frame in `RagdollProps.Fill`, which `TimelineMoments` already hands the frame's clock. And a reload's
+  corpses alive at the landing were all born inside the skip, where TF2 makes none (D250, above Valve) — so no corpse the
+  engine would draw is aged on the wrong clock. No divergence.
 - **Open from it**: consumers that hold the recording's clock rather than the frame's still read the playthrough's — the
   particles' trail sleep (`BurstEffects`, `FrameParticles` set `ParticleEffects.Clock` from the timeline), the heal beam's
   fade, the viewmodels (`TimelineViewmodels.Clock`), the face scenes (`DemoAppearance`), and the corpse record
