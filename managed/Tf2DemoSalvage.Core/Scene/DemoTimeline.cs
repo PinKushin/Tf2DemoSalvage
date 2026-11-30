@@ -9813,12 +9813,14 @@ public sealed class DemoTimeline
     {
         // `if ( index == 0 || !GetModel() ) return false;` BEFORE the child walk (`c_baseentity.cpp:3034`; review 5, Fable 5):
         // a creating update, or one still holding no model, lists nothing whatever hangs from it.
-        if (AtTheLatch(asked, at, latch) is not { } own || !HoldsAModel(asked, own.AsOf))
+        // **The model clause reads the model the question sees** (C5): the update before's, or `OnNewModel`'s new one.
+        if (AtTheLatch(asked, at, latch) is not { } own
+            || !HoldsAModel(asked, latch is { NewModel: true, AfterFacts: { } model } ? model : own.Facts))
         {
             return false;
         }
 
-        if (Visible(asked, own.Pose, own.AsOf))
+        if (Visible(asked, own.Pose, own.Facts))
         {
             return true;
         }
@@ -9857,27 +9859,27 @@ public sealed class DemoTimeline
             // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
             // in entity order, so a higher index has decoded (its draw flag reached the leaf system) but not yet linked its
             // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
-            (ScenePose Pose, double AsOf)? seen = AtTheLatch(hanging, at);
+            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = AtTheLatch(hanging, at);
 
             if (child < asked.EntityIndex)
             {
-                seen = hanging.StatedAt(at) is { } done ? (done, at) : null;
+                seen = hanging.StatedAt(at) is { } done ? (done, at, hanging.FactsAt(at)) : null;
             }
 
-            if (seen is not { } state || hanging.FactsAt(state.AsOf).AttachedTo != next.Parent || !walked.Add(child))
+            if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
             {
                 continue;
             }
 
             // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
             // decides, not the parent's.
-            if (Visible(hanging, state.Pose, state.AsOf))
+            if (Visible(hanging, state.Pose, state.Facts))
             {
                 return true;
             }
 
             // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
-            if (HoldsAModel(hanging, state.AsOf) && moveChildren.TryGetValue(child, out List<int>? theirs))
+            if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
                 foreach (int grandchild in theirs)
                 {
@@ -9890,13 +9892,13 @@ public sealed class DemoTimeline
     }
 
     /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
-    private static bool HoldsAModel(ScenePropTrack track, double tick) =>
-        track.EntityIndex != 0 && track.FactsAt(tick).ModelPath.Length > 0;
+    private static bool HoldsAModel(ScenePropTrack track, in ScenePropFacts facts) =>
+        track.EntityIndex != 0 && facts.ModelPath.Length > 0;
 
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
     /// <param name="stated">Its last stated pose, or null when the track states none here.</param>
-    /// <param name="tick">The moment, for the model the entity held then (B548).</param>
+    /// <param name="facts">The identity it held then, for its model (B548; per update where a tick held two, C5).</param>
     /// <returns>Whether <c>UpdateVisibility</c> would have it in the leaf system.</returns>
     /// <remarks>
     /// **<c>ShouldDraw()</c> in the engine's own order** (`c_baseentity.cpp:1435`) — the render mode
@@ -9910,9 +9912,9 @@ public sealed class DemoTimeline
     /// limitation, not the engine's, and refusing to interpolate one would hold a pose the engine
     /// blends.
     /// </remarks>
-    private static bool Visible(ScenePropTrack track, ScenePose? stated, double tick) =>
+    private static bool Visible(ScenePropTrack track, ScenePose? stated, in ScenePropFacts facts) =>
         stated is { Hidden: false, RenderMode: not RenderModes.None }
-        && track.FactsAt(tick).ModelPath.Length > 0
+        && facts.ModelPath.Length > 0
         && track.EntityIndex != 0;
 
     /// <summary>
@@ -9950,14 +9952,15 @@ public sealed class DemoTimeline
     /// set after the latch, so `GetModel()` is null (`:3034`).
     ///
     /// **The facts are read the tick before**, not at the previous keyframe's: a restated pose adds no keyframe, so a
-    /// parent change carried by one would be missed. A second packet at one tick reads that tick's facts (they are kept
-    /// per tick: *ceiling*, a model or parent change by the second packet is seen by the first's question too).
+    /// parent change carried by one would be missed. **A latch the track names carries its own** (B876 review 5, C5): the
+    /// facts the update before it left, so a second packet at one tick does not see its own model or parent change.
     ///
     /// **Each latch of a tick under its own previous state** (B876 review 5, A5): with several updates at one arrival, the
     /// track names each latch's states (<see cref="ScenePropTrack.ListingLatch"/>), so the first asks under the state before
     /// the tick and the second under the first's.
     /// </remarks>
-    private static (ScenePose Pose, double AsOf)? AtTheLatch(ScenePropTrack track, int at, ScenePropTrack.ListingLatch? latch = null)
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? AtTheLatch(
+        ScenePropTrack track, int at, ScenePropTrack.ListingLatch? latch = null)
     {
         if ((latch is { } own ? track.KeyframeAt(own.After)?.Pose : track.StatedAt(at)) is not { } now)
         {
@@ -9974,7 +9977,7 @@ public sealed class DemoTimeline
         // (another player's world model) sets none before the latch, and is asked as any entity (review 5, Sonnet 1).
         if (track.ModelWasSetBeforeLatchAt(at))
         {
-            return (now, at);
+            return (now, at, latch?.AfterFacts ?? track.FactsAt(at));
         }
 
         if (previous is not { } before)
@@ -9988,7 +9991,8 @@ public sealed class DemoTimeline
         // that `UpdateVisibility` reads this update's render mode as well as its flag, with the old model.
         int renderMode = now.Effects != before.Pose.Effects ? now.RenderMode : before.Pose.RenderMode;
 
-        return (before.Pose with { Hidden = now.Hidden, RenderMode = renderMode }, asOf);
+        // **The facts the update before left, per packet** (C5): a second packet at one tick restamps the tick's.
+        return (before.Pose with { Hidden = now.Hidden, RenderMode = renderMode }, asOf, latch?.BeforeFacts ?? track.FactsAt(asOf));
     }
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>

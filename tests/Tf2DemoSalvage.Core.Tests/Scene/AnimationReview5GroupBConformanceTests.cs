@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -141,6 +144,185 @@ public sealed class AnimationReview5GroupBConformanceTests
         played.ClockStart.ShouldBe(ClientClockStart.FrameReset, "the instrument: the reset owns the clock");
         played.PlayedAtSeconds.ShouldBe(230 * Interval, "the control");
         pose.PlayedAtSeconds.ShouldBe(seek.CurTickAt(230) * Interval);
+    }
+
+    /// <summary>
+    /// **Each latch of one tick asks under the model the update before it left** (C5): a crate with no model yet at 0
+    /// (hidden by `kRenderNone`), then two packets at 14 — the first turning it `kRenderNormal` with still no model, the
+    /// second setting its model. The second's `PostDataUpdate` latches before its `ValidateModelIndex` sets the model
+    /// (<c>c_baseentity.cpp:2579-2609</c>), so its `ShouldInterpolate` meets <c>!GetModel()</c> and refuses (<c>:3034</c>);
+    /// the first refuses too, under 0's. With the tick's facts stamped once, the second saw its own model and listed the
+    /// crate. The control gives 0 the model: the second latch then lists, as `IsVisible()` holds under the first's state.
+    /// </summary>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void OnTheListAt_TheSecondLatchOfATickUnderTheFirstsModel_IsAskedOfIt(bool modelAtZero, bool listed)
+    {
+        const string Crate = "models/props/crate.mdl";
+        ScenePropTrack track = new(3, modelAtZero ? Crate : string.Empty);
+
+        track.Stamp(0);
+        track.Add(0, new ScenePose { X = 0f, RenderMode = RenderModes.None });
+        track.Stamp(14);
+        track.Add(14, new ScenePose { X = 100f }, 13);
+        track.Follow(Crate);
+        track.Stamp(14);
+        track.Add(14, new ScenePose { X = 200f }, 14);
+
+        _ = DemoTimeline.ForTracks([track]);
+
+        track.FactsAt(14).ModelPath.ShouldBe(Crate, "the instrument: the tick's facts are the second packet's");
+        track.OnTheListAt(14, track.Interpolation).ShouldBe(listed);
+    }
+
+    /// <summary>
+    /// **`OnNewModel` asks its own `ShouldInterpolate`** (C5; <c>c_baseanimating.cpp:1156-1158</c>): a mover with no model
+    /// at 0 and a visible crate hanging from it; at 14 the mover's update latches and then sets its model. The latch asks
+    /// under 0's state and stops at <c>!GetModel()</c> (<c>c_baseentity.cpp:3034</c>); `OnNewModel` runs inside
+    /// `SetModelPointer` once the model is set (<c>:1782-1791</c>), passes that clause, finds `IsVisible()` false (no render
+    /// handle yet: `UpdateVisibility` comes after it) and walks to the crate, which is visible — listed. Asked as the latch
+    /// it was not. The control is the same mover with nothing hanging from it.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void OnTheListAt_ANewModelWithAVisibleChild_ListsTheParent(bool childHangs, bool listed)
+    {
+        const string Crate = "models/props/crate.mdl";
+        ScenePropTrack child = new(2, Crate) { AttachedTo = childHangs ? 5 : null };
+        ScenePropTrack mover = new(5, string.Empty);
+
+        child.Stamp(0);
+        child.Add(0, new ScenePose { X = 0f });
+        mover.Stamp(0);
+        mover.Add(0, new ScenePose { X = 0f });
+        mover.Follow(Crate);
+        mover.Stamp(14);
+        mover.Add(14, new ScenePose { X = 100f }, 14);
+        mover.OnNewModel([], 14, staticPropModel: false);
+
+        _ = DemoTimeline.ForTracks([child, mover]);
+
+        mover.OnTheListAt(14, mover.Interpolation).ShouldBe(listed);
+    }
+
+    /// <summary>
+    /// **Every track's oldest kept listing is answered before any track is trimmed** (C5, A4's pre-pass in
+    /// `Builder.Trim`): a `kRenderNone` mover at slot 7 latches at 40 and is silent after; a crate hanging from it at slot
+    /// 6 is visible at 40 and hidden (`EF_NODRAW`) from 41. The mover's listing at 40 walks to the crate
+    /// (<c>c_baseentity.cpp:3038-3045</c>), which — a lower index, already post-updated — is seen as 40 left it: visible,
+    /// listed. The first checkpoint whose cut reaches 40 (42, cut 41) already drops the crate's 40 — two packets at 41 put
+    /// two keyframes behind the cut — so trimmed first, the crate would answer for its 41 and the mover would fall off the
+    /// list in the window. The whole timeline is the control.
+    /// </summary>
+    [Test]
+    public void Window_AListingWhoseChildTheTrimDropped_StaysListed()
+    {
+        const int NoDraw = 0x020;
+        byte[] demo = MoverAndCrate(
+            (10, 0f, 2f, 0),
+            (40, 10f, 3f, 0),
+            (41, null, 4f, NoDraw),
+            (41, null, 4.5f, NoDraw),
+            (42, null, 5f, NoDraw),
+            (44, null, 6f, NoDraw),
+            (60, null, 7f, NoDraw));
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 1)!;
+        DemoTimeline window = checkpoints.Window(45, 46);
+        ScenePropTrack wholeMover = whole.Props.Single(track => track.EntityIndex == MoverSlot);
+        ScenePropTrack mover = window.Props.Single(track => track.EntityIndex == MoverSlot);
+
+        window.Props.Single(track => track.EntityIndex == CrateSlot).Keyframes.Select(keyframe => keyframe.Tick)
+            .ShouldNotContain(40, "the instrument: the trim dropped the crate's 40");
+        wholeMover.OnTheListAt(45, wholeMover.Interpolation).ShouldBeTrue("the control: listed at 40 through the crate");
+        mover.OnTheListAt(45, mover.Interpolation).ShouldBeTrue();
+    }
+
+    private const int MoverSlot = 7;
+
+    private const int CrateSlot = 6;
+
+    /// <summary>
+    /// A `kRenderNone` mover at <see cref="MoverSlot"/> and a crate parented to it at <see cref="CrateSlot"/>: each frame
+    /// the mover's X (null leaves it out of the packet), the crate's X and its `m_fEffects`.
+    /// </summary>
+    private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames)
+    {
+        DemoSchema schema = new(
+            [
+                new SendTable("DT_BaseEntity", NeedsDecoder: true,
+                [
+                    new SendProperty(SendPropType.Int, "m_nModelIndex", 1, string.Empty, 0f, 0f, 13, 0),
+                    new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
+                    new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
+                    new SendProperty(SendPropType.Int, "moveparent", 1, string.Empty, 0f, 0f, 21, 0),
+                    new SendProperty(SendPropType.Int, "m_nRenderMode", 1, string.Empty, 0f, 0f, 8, 0),
+                    new SendProperty(SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
+                ]),
+                new SendTable("DT_DynamicProp", NeedsDecoder: true,
+                    [new SendProperty(SendPropType.DataTable, "baseentity", 1, "DT_BaseEntity", 0f, 0f, 0, 0)]),
+            ],
+            [new ServerClass(0, "CDynamicProp", "DT_DynamicProp")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(1));
+        IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(0);
+        const int Serial = 3;
+        const int NoParent = (1 << 21) - 1;
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0,
+                SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, "models/a.mdl"], maxEntries: 8)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < frames.Length; index++)
+        {
+            int frame = index;
+
+            DecodedEntity Prop(int slot, float x, int parent, int renderMode, int effects) => new(
+                slot,
+                0,
+                SerialNumber: Serial,
+                frame == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                [
+                    .. new (string Name, PropertyValue Value)[]
+                    {
+                        ("m_nModelIndex", PropertyValue.FromInt(1)),
+                        ("m_vecOrigin", PropertyValue.FromVectorXY(x, 0f)),
+                        ("m_vecOrigin[2]", PropertyValue.FromFloat(0f)),
+                        ("moveparent", PropertyValue.FromInt(parent)),
+                        ("m_nRenderMode", PropertyValue.FromInt(renderMode)),
+                        ("m_fEffects", PropertyValue.FromInt(effects)),
+                    }
+                    .Select(property =>
+                    {
+                        int at = flat.ToList().FindIndex(candidate => candidate.Property.Name == property.Name);
+                        return new DecodedProperty(at, flat[at], property.Value);
+                    })
+                    .OrderBy(property => property.Index),
+                ]);
+
+            List<DecodedEntity> entities = [Prop(CrateSlot, frames[index].CrateX, MoverSlot | (Serial << 11), RenderModes.Normal, frames[index].CrateEffects)];
+
+            if (frames[index].MoverX is { } moverX)
+            {
+                entities.Add(Prop(MoverSlot, moverX, NoParent, RenderModes.None, 0));
+            }
+
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
+
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, frames[index].Tick, new PacketEntitiesMessage(
+                MaxEntries: 64,
+                IsDelta: index > 0,
+                DeltaFromTick: index > 0 ? frames[index - 1].Tick : null,
+                BaselineIndex: false,
+                UpdatedEntries: entities.Count,
+                LengthBits: bits,
+                UpdateBaseline: false,
+                Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>

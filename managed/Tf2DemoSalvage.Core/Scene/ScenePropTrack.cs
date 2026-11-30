@@ -4033,6 +4033,7 @@ public sealed class ScenePropTrack
 
             DropKeysBefore(_carriedListings, oldestKept);
             DropKeysBefore(_latchesAtOneTick, oldestKept);
+            DropKeysBefore(_newModelListings, oldestKept);
         }
 
         _listings.RemoveRange(0, listingsBefore);
@@ -5889,8 +5890,20 @@ public sealed class ScenePropTrack
 
         Describe(looping, staticPropModel, sequenceLoops);
 
-        // "If we didn't have a model before, then we might need to go in the interpolation list now" (`:1156-1157`).
+        // "If we didn't have a model before, then we might need to go in the interpolation list now" (`:1156-1157`): its own
+        // question, under the update's latch states with the new model (C5), whether or not that latch listed.
+        bool latchListed = _lastUpdate.At == at
+            && (_lastUpdate.Listed || (_latchesAtOneTick?.TryGetValue(at, out List<ListingLatch>? split) == true && split.Count > 0));
+        _newModelListings ??= [];
+
+        if (_newModelListings.TryGetValue(at, out (ListingLatch? Latch, bool LatchListed) earlier))
+        {
+            latchListed |= earlier.LatchListed;
+        }
+
+        _newModelListings[at] = (_lastUpdate.At == at ? _lastUpdate.Latch with { NewModel = true } : null, latchListed);
         List(at);
+        ForgetListedAnswers();
 
         // `UpdateRelevantInterpolatedVars` ends `OnNewModel` for a model with a header (`:1186`): back in the map, armed, if a
         // NULL pointer had taken them out and nothing predicts the entity (B876 item 8).
@@ -6374,10 +6387,27 @@ public sealed class ScenePropTrack
     /// <summary>One latch's states, by absolute keyframe index: the one it asks under, and its own (B876 review 5, A5).</summary>
     /// <param name="Before">The keyframe the update before left, or −1 for none.</param>
     /// <param name="After">The keyframe holding this update's state (<paramref name="Before"/> when it restated it).</param>
-    internal readonly record struct ListingLatch(int Before, int After);
+    /// <param name="BeforeFacts">
+    /// The identity the update before left — the model and parent the latch's question reads — or null for none (C5): kept
+    /// per update, since a second packet at one tick restamps the tick's facts.
+    /// </param>
+    /// <param name="AfterFacts">The identity this update left.</param>
+    /// <param name="NewModel">
+    /// Whether this is `OnNewModel`'s question rather than the latch's (C5; <c>c_baseanimating.cpp:1156-1158</c>): asked
+    /// inside `SetModelPointer` after the new model is set and before its `UpdateVisibility` (<c>c_baseentity.cpp:1782-1791</c>),
+    /// so the model clause reads <paramref name="AfterFacts"/> and `IsVisible()` still the state before.
+    /// </param>
+    internal readonly record struct ListingLatch(
+        int Before, int After, ScenePropFacts? BeforeFacts = null, ScenePropFacts? AfterFacts = null, bool NewModel = false);
 
     /// <summary>The track's last update: its arrival, its latch's states, and whether it listed.</summary>
     private (int At, ListingLatch Latch, bool Listed) _lastUpdate = (int.MinValue, default, false);
+
+    /// <summary>
+    /// Each `OnNewModel` listing's own question (C5): the update's latch states it was asked under, null where no update
+    /// came at that tick, and whether that update's latch listed too — the two are asked separately.
+    /// </summary>
+    private Dictionary<int, (ListingLatch? Latch, bool LatchListed)>? _newModelListings;
 
     /// <summary>
     /// The listing latches of each arrival that held more than one update (A5), made on the first such tick: two
@@ -6388,7 +6418,9 @@ public sealed class ScenePropTrack
     /// <summary>Records an update's latch, splitting a tick that holds a second update into its latches.</summary>
     private void NoteUpdateLatch(int arrived, int before, int after, bool listed)
     {
-        ListingLatch latch = new(before, after);
+        // The timeline stamps the facts before the update's `Add`, so the tick's newest are this update's (C5).
+        ListingLatch latch = new(
+            before, after, _lastUpdate.At == int.MinValue ? null : _lastUpdate.Latch.AfterFacts, _facts.Count > 0 ? FactsAt(arrived) : null);
 
         if (_lastUpdate.At == arrived)
         {
@@ -6405,6 +6437,13 @@ public sealed class ScenePropTrack
                 latches.Add(latch);
             }
 
+            ForgetListedAnswers();
+        }
+
+        // A model set before this update's latch (a TF weapon's, B876 item 7) asked its `OnNewModel` question first.
+        if (listed && _newModelListings is { } models && models.TryGetValue(arrived, out (ListingLatch? Latch, bool LatchListed) asked))
+        {
+            models[arrived] = asked with { LatchListed = true };
             ForgetListedAnswers();
         }
 
@@ -6470,10 +6509,27 @@ public sealed class ScenePropTrack
             answers = Interlocked.CompareExchange(ref _listedAnswers, made, null) ?? made;
         }
 
-        return answers.GetOrAdd(at, AskedAt, (asked, _latchesAtOneTick));
+        return answers.GetOrAdd(at, AskedAt, (asked, _latchesAtOneTick, _newModelListings));
 
-        static bool AskedAt(int tick, (Func<int, ListingLatch?, bool> Asked, Dictionary<int, List<ListingLatch>>? Split) state)
+        static bool AskedAt(
+            int tick,
+            (Func<int, ListingLatch?, bool> Asked, Dictionary<int, List<ListingLatch>>? Split,
+                Dictionary<int, (ListingLatch? Latch, bool LatchListed)>? Models) state)
         {
+            (ListingLatch? Latch, bool LatchListed)? model = state.Models is { } models
+                && models.TryGetValue(tick, out (ListingLatch? Latch, bool LatchListed) found) ? found : null;
+
+            // **`OnNewModel`'s question is its own** (C5): asked after the latch's, under the new model.
+            if (model is { } own && (own.Latch is { } newModel ? state.Asked(tick, newModel) : state.Asked(tick, null)))
+            {
+                return true;
+            }
+
+            if (model is { LatchListed: false })
+            {
+                return false;
+            }
+
             if (state.Split is null || !state.Split.TryGetValue(tick, out List<ListingLatch>? latches))
             {
                 return state.Asked(tick, null);
@@ -6487,8 +6543,7 @@ public sealed class ScenePropTrack
                 }
             }
 
-            // Only an `OnNewModel` listed here (no latch did): asked of the tick, as before.
-            return latches.Count == 0 && state.Asked(tick, null);
+            return false;
         }
     }
 
