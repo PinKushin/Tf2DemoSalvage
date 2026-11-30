@@ -51183,6 +51183,59 @@ accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/
   Animation 5454/5455, Presentation 2460/2461 (on the final code); build warnings 0.
   *Not verified by looking.*
 
+**Review 5 fixes, the rest** (2026-11-30, `fix/b876-fix5c` from `945db0229`; the lead's brief of what groups A and B left
+open). Base counts measured on `945db0229`: Core 4085/4125, Scene 5645/5645, Animation 5454/5455, Presentation 2460/2461.
+Tests in `AnimationReview5RestConformanceTests` (Core, new), one appended to `SmoothVelocityConformanceTests` and
+`AnimationReview5GroupBConformanceTests`, three to `SkipFrameAnimStateConformanceTests` (Scene); synthetic (D38).
+- **C2 + C3, the extra history per checkpoint, built; no fixture shows it is needed.** `Builder.HistoryCut` moves each
+  checkpoint's track-history cut back to the grid frame before the track cut, less the track reach — up to one read loop
+  (99 packets) more than the reach — so a flip after the cut samples its frame before, and a seek's clock settles and
+  seeds, on kept history (`c_baseanimating.cpp:4648`). Frames and outputs keep their cuts. A trim now primes every flip's
+  seed and keeps the grid-frame sample whatever the cut (a caller's reach shorter than the interpolation's own, as the
+  A3 tests use, does not cover the frame). *Measured* (`timeline-windows z1800 2 20`, Release, the extension on and
+  replaced by the track cut): retained heap 2,052.9 → 2,221.4 MB (+168.5 MB, +8.2 %), a resume's copy 81.5 → 85.3 MB on
+  average (largest 107.7 → 113.4 MB), `weaponCalls` kept 431.1 → 578.3 MB; warm walk 101.0 → 104.7 s. Window against
+  whole: 18 of 40 seeks differ on both (entity 656's `PlayedAtSeconds` ∞ in the window at 50355.75, track 331) — **a
+  window divergence that predates this branch**, not opened here. **What the tests found**: the view half's seed under an
+  unseen B878 reset is the reset's own update, which a trim's eight-entry `HistoryTail` already keeps, so
+  `Window_AFlipAfterACheckpointUnderAnUnseenReset_SeedsWhatTheWholeTimelineSeeds` holds with the extension replaced by the
+  track cut (an equality, not a proof); a flip with an update after the grid frame seeds that update (`Prior`). C3's seek
+  clock settle carries are reasoned covered (an arm more than a loop before the window settled on either clock, the lag
+  bounded by the drift limit) and **not tested**. Found on the way: `TrimBefore( int.MinValue )` (a first-loop cut taken
+  as "keep everything") changed a window's answer in `Walk_BoundsRaisedMidRecordingThenLowered` (X 36 for 26 at 45),
+  where a cut of −956 does not — *interpolated*: an overflow inside the trim, not traced. A first loop keeps the track
+  cut instead; the cause is open.
+- **B3, the main restart while culled: no defect on any production path found** (*read*): `UpdateClientSideAnimations`
+  runs `MainSequence` over the drawn, undrawn and hidden lists in every `Build`, and every `Pose` simulates the same three
+  lists (`Instances` → `Simulate` → `Advance`) before the frustum cull, so a culled player's restart is consumed at its
+  own frame. Tested: `UpdateClientSideAnimations_ALandingWhileCulled_RestartsAtTheLanding` (posed at 140 after a landing at
+  130 while culled: 0.15) — green on the base. **Open**: a `Build` with no `Pose` before the next `Build` (a decal
+  replay's players-only build at earlier ticks writes `_mainSequences` at that tick) is not traced.
+- **B6, the slot check's stored answer: a defect, fixed** (*read*, `tf_playeranimstate.cpp:1053-1060`: each command
+  asked once at arrival). One answer per player (Fable 10's eviction) re-asked an older waiting command once a newer one
+  was asked; the re-ask's fallback moved the slot's frame-time clock to the holder's and dropped a command already
+  playing. Now one answer per command, a player's bounded at 16 (the feed waits 8). Tested:
+  `LayersOf_ACommandPlayingBesideAnOlderDroppedOne_AdvancesThroughASkipFrame` (0.054; 0.004, the reload's, first) and
+  `LayersOf_TwoVoiceCommandsDroppedBehindAReload_StayDroppedAfterItEnds` (green on the base: the re-ask in that order
+  answered the same). **`Length2D` against the 3D length, tested**: a player rising straight up has speed and `move_y` 0
+  while his feet follow his eyes (`multiplayer_animstate.cpp:1053`, `:1709`, `:1863`). **The creation stamp after a slam,
+  tested**: a prop created at 200 after a slam at 150 stamps `CurTickAt(200)`.
+- **Group B's untested paths**: B5's lower-index child re-linked in the same packet, tested (walked, hidden: the mover is
+  listed through it); C1's `SkipCurTickAfter` branch for the recording's unclosed last loop on a seek's clock, tested.
+  **B1's prune walk: still untested** — no fixture reaches a delay rise after a refused latch on a settled entity.
+- **B2's open half, the players' eyes after a pause, done** (*read*, `c_baseentity.cpp:2841-2849`): off the list a
+  player is drawn at his last received origin with the eyes the last interpolated frame left (`m_iv_angEyeAngles` is an
+  interpolated member `MoveToLastReceivedPosition` does not move). Tested:
+  `PlayersAt_AfterAPauseOffTheList_KeepsTheEyesTheLastInterpolatedFrameLeft`.
+- **Sabotaged, each restored by inverse edit**: one answer per player reddens the command-beside test alone; the restart
+  never consumed reddens the culled-landing test and the three restart tests before it; the speed as the 3D length, and
+  the feet handed the XY length, each redden the rising test alone; the creation on the demo tick reddens the new creation
+  test (and five older clock tests); the eyes not carried, the clock branch on the seek's own loop count, and the relink
+  refused each redden their own test alone (run together); the extension replaced by the track cut reddens nothing.
+- **Observed** (*measured*, gcor, trx counters): Core 4093/4133 (eight new cases), Scene 5648/5648 (three new; the
+  `EntityModelSet` member snapshot updated for the per-command store), Animation 5454/5455, Presentation 2460/2461;
+  build warnings 0. *Not verified by looking.*
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s

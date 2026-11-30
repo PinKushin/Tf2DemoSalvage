@@ -263,6 +263,29 @@ public sealed class AnimationReview5GroupBConformanceTests
         mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
     }
 
+    /// <summary>
+    /// **A dormant child a lower index re-links in the same packet is walked, hidden** (B5's untested path): entities'
+    /// `PostDataUpdate`s run in index order before any `NotifyShouldTransmit` (`CL_ProcessPacketEntities`, engine.dll x64
+    /// <c>0x180089550</c>), so the crate at 6, re-entering at 40, links itself under the mover again before the mover at 7
+    /// latches — still dormant, so hidden. The walk passes through it to the visible box at 5 and lists the mover. The
+    /// control is the crate left out at 40: unlinked since 30, the walk stops, not listed.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void OnTheListAt_ADormantChildALowerIndexRelinksInThePacket_IsWalked(bool crateReenters, bool listed)
+    {
+        byte[] demo = Family(
+            grandchild: true,
+            (10, 0f, 2f, 0, false),
+            (30, null, null, 0, true),
+            (40, 10f, crateReenters ? 2f : null, 0, false),
+            (60, null, null, 0, false));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack mover = timeline.Props.Single(track => track.EntityIndex == MoverSlot);
+
+        mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
+    }
+
     private const int MoverSlot = 7;
 
     private const int CrateSlot = 6;
@@ -317,7 +340,7 @@ public sealed class AnimationReview5GroupBConformanceTests
                 slot,
                 0,
                 SerialNumber: Serial,
-                frame == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                frame == 0 || (slot == CrateSlot && frames[frame - 1].Leaves) ? EntityUpdateType.Enter : EntityUpdateType.Delta,
                 [
                     .. new (string Name, PropertyValue Value)[]
                     {

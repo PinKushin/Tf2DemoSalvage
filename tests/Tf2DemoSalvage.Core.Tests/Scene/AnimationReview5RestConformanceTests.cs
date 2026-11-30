@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// B876 review 5, the rest: the paths groups A and B left untested, and the extra history a checkpoint keeps so a window
+/// draws what the whole timeline draws.
+/// </summary>
+public sealed class AnimationReview5RestConformanceTests
+{
+    /// <summary>The recording's `svc_ServerInfo` interval, a float, as every stamp multiplies by it.</summary>
+    private const double Interval = (float)ScenePropTrack.Tf2TickInterval;
+
+    /// <summary>
+    /// **A creation after a slam is stamped at its curtime, not its demo tick** (B6; session 5m 5(e)): the server runs 30
+    /// ticks ahead from 150, so the client's clock slams there (`ClientClock.Note`), and a client-side prop created at 200
+    /// takes `m_flAnimTime = curtime` at its first `FrameAdvance` (<c>c_baseanimating.cpp:5487-5490</c>) — 230's, not 200's.
+    /// The creation is still named a creation, which compares that stamp with the frame's curtime.
+    /// </summary>
+    [Test]
+    public void PropsAt_ACreationAfterASlam_StampsItsCurtime()
+    {
+        int[] ticks = [.. Enumerable.Range(200, 61)];
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.PaddedSlammedDemo(
+            100,
+            tick => tick < 150 ? tick : tick + 30,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(_ => (bool?)true)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]));
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(252, props);
+        ScenePose pose = props.ShouldHaveSingleItem().Pose;
+
+        timeline.Clock.CurTickAt(200).ShouldNotBe(200d, "the instrument: the clock slammed before the creation");
+        pose.AnimationStartSeconds.ShouldBe(timeline.Clock.CurTickAt(200) * Interval);
+        pose.ClockStart.ShouldBe(ClientClockStart.Creation);
+    }
+
+    /// <summary>
+    /// **A player a pause took off the list keeps the eyes the last interpolated frame left** (B2's open half): a paused
+    /// frame's `MoveToLastReceivedPosition` moves only the origin and angles before `INTERPOLATE_STOP`
+    /// (<c>c_baseentity.cpp:2841-2849</c>), and `m_angEyeAngles` is an interpolated member of its own
+    /// (`m_iv_angEyeAngles`), so it keeps what frame 19 — the last before the pause read at 20 — set, until a latch lists
+    /// the player again. Eyes turn 4.5 a tick to 19, the paused packet at 20 states 90, the unpause at 60 states nothing
+    /// new. At 65 he is drawn at the received X and frame 19's eyes; the control is frame 19 itself, and the stated 90.
+    /// </summary>
+    [Test]
+    public void PlayersAt_AfterAPauseOffTheList_KeepsTheEyesTheLastInterpolatedFrameLeft()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPauseWithEyes(
+            0.015f,
+            [
+                .. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (float)tick, tick * 4.5f, (bool?)null)),
+                (20, 1020, 20f, 90f, true),
+                (60, 1021, 20f, 90f, false),
+                .. Enumerable.Range(61, 10).Select(tick => (tick, 961 + tick, 20f, 90f, (bool?)null)),
+            ]));
+        ScenePropTrack player = timeline.PlayerTracks.Single();
+        float lastInterpolated = Drawn(timeline, 19).EyeYaw.ShouldNotBeNull();
+
+        player.OffTheListAfterAPause(65).ShouldBeTrue("the instrument: the pause took him off the list");
+        lastInterpolated.ShouldBeLessThan(85f, "the control: frame 19 interpolates behind the stated eyes");
+        ScenePlayer drawn = Drawn(timeline, 65);
+
+        drawn.X.ShouldBe(20f);
+        drawn.EyeYaw.ShouldNotBeNull().ShouldBe(lastInterpolated, 1e-3f);
+    }
+
+    /// <summary>
+    /// **A seek's clock reads the recording's last read loop, which no later command has closed** (C1's branch of
+    /// `ClientClock.SkipCurTickAfter`): a grid frame's curtime is the drift test over its loop's packets, the same on every
+    /// clock. A packet a tick, server 1000 ahead, sized so the file's reads end exactly at the second loop's 198th: a
+    /// reload's clock answers that frame as the recording's does. Without the branch the seek's clock answered nothing.
+    /// </summary>
+    [Test]
+    public void SkipCurTickAfter_TheRecordingsUnclosedLastLoopOnASeeksClock_IsTheRecordingsAnswer()
+    {
+        static DemoTimeline Of(int packets) => DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
+            0.015f, [.. Enumerable.Range(0, packets).Select(tick => (tick, 1000 + tick, (float)tick, (bool?)null))]));
+
+        int other = Of(198).LocalVision.Reads - 198;
+        DemoTimeline timeline = Of(198 - other);
+        timeline.LocalVision.Reads.ShouldBe(198, "the instrument: the file's reads end at the second loop's last");
+        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 190, skipping: true);
+
+        double recording = timeline.Clock.SkipCurTickAfter(198).ShouldNotBeNull("the control: the recording's own clock");
+        seek.SkipCurTickAfter(198).ShouldBe(recording);
+    }
+
+    private static ScenePlayer Drawn(DemoTimeline timeline, double moment)
+    {
+        List<ScenePlayer> players = [];
+        timeline.PlayersAt(moment, players, interpolating: true, viewpoint: null);
+
+        return players.ShouldHaveSingleItem();
+    }
+
+    /// <summary>
+    /// **A window draws a flip's seed under a view's unseen reset as the whole timeline does** (C2, A3's view half): a prop
+    /// server-animated 100 to 196, cycle (tick − 100) / 200, silent until it flips to client-side at 290, so its seed is the
+    /// cycle drawn at the grid frame 196 (<c>c_baseanimating.cpp:4648</c>), 94 ticks back. A view that never set the entity
+    /// up has every update reset its cycle history (B878), so the seed is sampled under that view's setup, which a trim
+    /// cannot answer ahead. The checkpoint at 292 trims to 16 ticks of track reach, 276. The control is the view-less draw.
+    /// **An equality, not a proof of the extra history**: the seed under the reset is 196's own update, which a trim's
+    /// eight-entry tail keeps, so this holds with `Builder.HistoryCut` or without it (sabotaged: green).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Window_AFlipAfterACheckpointUnderAnUnseenReset_SeedsWhatTheWholeTimelineSeeds(bool view)
+    {
+        int[] ticks = [.. Enumerable.Range(100, 97), .. Enumerable.Range(290, 11)];
+        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            [.. ticks.Select(tick => (bool?)(tick >= 290))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
+
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!;
+        List<SceneProp> drawn = [];
+
+        whole.Props.ShouldHaveSingleItem().FrameBefore(290).ShouldBe(196d, "the instrument: the grid frame before 290's loop");
+        whole.PropsAt(293, drawn, setups: view ? new BoneSetups() : null);
+        float expected = drawn.ShouldHaveSingleItem().Pose.Cycle;
+        whole.PropsAt(293, drawn);
+        float plain = drawn.ShouldHaveSingleItem().Pose.Cycle;
+        (MathF.Abs(expected - plain) > 1e-4f).ShouldBe(view, "the instrument: the unseen reset seeds another cycle");
+        checkpoints.Window(293, 294).PropsAt(293, drawn, setups: view ? new BoneSetups() : null);
+
+        drawn.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
+    }
+}

@@ -312,6 +312,26 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences, serverTick: serverTick);
 
+    /// <summary>
+    /// <see cref="SlammedDemo"/> preceded by <paramref name="emptyPacketsBefore"/> empty packets, each carrying its own
+    /// `net_Tick`, so the client's clock can slam before the entity is created (B876 review 5, B6).
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame, one a tick.</param>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedSlammedDemo(
+        int emptyPacketsBefore,
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(
+            models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates: null, frames, timeOnlyServerSide: true,
+            emptyPacketsBefore: emptyPacketsBefore, serverTick: serverTick);
+
     private const string OverlayTable = "DT_Animationlayer";
 
     private static byte[] Build(
@@ -392,9 +412,12 @@ internal static class SyntheticAnimatingProp
 
         for (int empty = frames[0].Tick - emptyPacketsBefore; empty < frames[0].Tick; empty++)
         {
+            // A slammed demo's empty packets carry its `net_Tick` too, so the clock can slam before the entity exists.
+            INetMessage[] tickOnly = serverTick is null ? [] : [new NetTickMessage(serverTick(empty), 0, 0)];
+
             commands.Add(serverInfo is not null
-                ? SyntheticDemo.PacketAfter(serverInfo, empty)
-                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, empty));
+                ? SyntheticDemo.PacketAfter(serverInfo, empty, tickOnly)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, empty, tickOnly));
         }
 
         for (int index = 0; index < frames.Length; index++)

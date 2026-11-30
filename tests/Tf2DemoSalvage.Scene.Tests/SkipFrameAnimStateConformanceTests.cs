@@ -251,6 +251,52 @@ public sealed class SkipFrameAnimStateConformanceTests
         Layers(models, [reload], run: 3d, SkipSeconds).ShouldHaveSingleItem().Cycle.ShouldBe(3f * SkipSeconds, 1e-4f);
     }
 
+    /// <summary>
+    /// **A dropped voice command is dropped for good** (B876 review 5, B6): `DoAnimationEvent` asks `IsGestureSlotActive`
+    /// once, when the command arrives, and a busy slot drops it (<c>tf_playeranimstate.cpp:1053-1060</c>) — nothing asks
+    /// again. A reload at 1.5 (one cycle a second) is busy when commands arrive at 1.9 (first seen at 2.0) and 2.05 (at
+    /// 2.1); both are dropped, the reload ends at 2.5, and at 2.7 nothing is drawn. One stored answer per player re-asked
+    /// the older command once the newer one replaced it, found the reload ended, and drew the 1.9 command at 0.8.
+    /// </summary>
+    [Test]
+    public void LayersOf_TwoVoiceCommandsDroppedBehindAReload_StayDroppedAfterItEnds()
+    {
+        EntityModelSet models = new();
+        SceneGesture reload = Reload(1.5d);
+        SceneGesture first = Reload(1.9d) with { OnlyIfSlotIdle = true };
+        SceneGesture second = Reload(2.05d) with { OnlyIfSlotIdle = true };
+
+        Layers(models, [reload], run: 1.55d, skipSeconds: null);
+        Layers(models, [reload, first], run: 2d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.5f, 1e-4f, "the instrument: the reload holds");
+        Layers(models, [reload, first, second], run: 2.1d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.6f, 1e-4f, "the instrument");
+        Layers(models, [reload, first, second], run: 2.6d, skipSeconds: null);
+
+        Layers(models, [reload, first, second], run: 2.7d, skipSeconds: null).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **A command that took the slot keeps it, and its own clock, while an older dropped one waits beside it** (B6): the 1.9
+    /// command is dropped behind the reload; the reload ends at 2.5; a command at 2.85, first seen at the played frame 2.9,
+    /// finds the slot idle and plays, 0.05 in. A skip frame 15 ms on, 4 ms long, advances it by its frame time: 0.054. Each
+    /// command asked once (<c>tf_playeranimstate.cpp:1053-1060</c>). Re-asking the dropped one moved the slot's clock to the
+    /// reload's and then dropped the playing command, drawing the reload's layer.
+    /// </summary>
+    [Test]
+    public void LayersOf_ACommandPlayingBesideAnOlderDroppedOne_AdvancesThroughASkipFrame()
+    {
+        EntityModelSet models = new();
+        SceneGesture reload = Reload(1.5d);
+        SceneGesture first = Reload(1.9d) with { OnlyIfSlotIdle = true };
+        SceneGesture second = Reload(2.85d) with { OnlyIfSlotIdle = true };
+
+        Layers(models, [reload], run: 1.55d, skipSeconds: null);
+        Layers(models, [reload, first], run: 2d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.5f, 1e-4f, "the instrument: the reload holds");
+        Layers(models, [reload, first], run: 2.6d, skipSeconds: null);
+        Layers(models, [reload, first, second], run: 2.9d, skipSeconds: null).ShouldHaveSingleItem().Cycle.ShouldBe(0.05f, 1e-4f, "the instrument: the second plays");
+
+        Layers(models, [reload, first, second], run: 2.915d, SkipSeconds).ShouldHaveSingleItem().Cycle.ShouldBe(0.054f, 1e-4f);
+    }
+
     private static SceneGesture Reload(double startedRun) =>
         new(GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, startedRun);
 
@@ -283,18 +329,55 @@ public sealed class SkipFrameAnimStateConformanceTests
         Gesture(models, 1.5d, run: 1.565d, frameSeconds).ShouldNotBeNull().ShouldBe(cycle, 1e-4f);
     }
 
+    /// <summary>
+    /// **A landing while culled restarts the cycle at the landing's frame** (B876 review 5, B3, Fable 8): the anim state runs
+    /// for every entity on the client-side animation list each frame, drawn or not (<c>c_baseanimating.cpp:6368-6381</c>),
+    /// so `RestartMainSequence`'s `SetCycle( 0 )` (<c>multiplayer_animstate.cpp:787-795</c>) lands at 130 and `FrameAdvance`
+    /// runs on from there: posed again at 140, ten ticks at one cycle a second, 0.15 — not 0 at the first posed frame.
+    /// </summary>
+    [Test]
+    public void UpdateClientSideAnimations_ALandingWhileCulled_RestartsAtTheLanding()
+    {
+        EntityModelSet models = new();
+
+        Frame(models, Player(jump: null), 100d, run: 1.5d);
+        Frame(models, Player(jump: null), 101d, run: 1.515d);
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 110d, run: 1.65d, culled: true);
+        models.Posed.ShouldBe(0, "the instrument: culled, nothing reached SetupBones");
+        Frame(models, Player(PlayerActivity.Jump, restarts: 2), 120d, run: 1.8d, culled: true);
+        Frame(models, Player(jump: null, restarts: 3), 130d, run: 1.95d, culled: true);
+
+        (int sequence, float cycle) = Frame(models, Player(jump: null, restarts: 3), 140d, run: 2.1d);
+
+        sequence.ShouldBe(StandSequence, "the instrument: standing at 140");
+        cycle.ShouldBe(10f * Interval, 1e-4f);
+    }
+
     /// <summary>One frame of one player: the anim state's update, then the pose; his main sequence and cycle.</summary>
-    private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run)
+    private static (int Sequence, float Cycle) Frame(EntityModelSet models, SceneProp player, double tick, double run, bool culled = false)
     {
         List<SceneProp> drawn = [player];
         models.Add(drawn, _ => Frames());
         models.CurrentTick = tick;
         models.RunSeconds = run;
         models.UpdateClientSideAnimations(drawn);
-        models.Instances(drawn, [], seconds: tick * Interval);
+
+        if (culled)
+        {
+            models.Instances(drawn, [], seconds: tick * Interval, frustum: LookingAway());
+        }
+        else
+        {
+            models.Instances(drawn, [], seconds: tick * Interval);
+        }
 
         return models.CycleOf(player.EntityIndex).ShouldNotBeNull();
     }
+
+    private static ViewFrustum LookingAway() =>
+        ViewFrustum.PerspectiveFromAspect(
+            origin: (200f, 0f, 0f), forward: (1f, 0f, 0f), right: (0f, -1f, 0f), up: (0f, 0f, 1f),
+            nearZ: 7f, farZ: 1000f, fovX: 90f, aspect: 1f);
 
     /// <summary>One frame of a player reloading since <paramref name="startedRun"/>; the gesture layer's cycle, or null for none.</summary>
     private static float? Gesture(EntityModelSet models, double startedRun, double run, float? skipSeconds)
@@ -356,5 +439,9 @@ public sealed class SkipFrameAnimStateConformanceTests
                 "ACT_MP_RUN_PRIMARY", "ACT_MP_RELOAD_STAND_PRIMARY", "ACT_MP_STAND_PRIMARY", "ACT_MP_JUMP_FLOAT_PRIMARY") with
             {
                 Models = [AnimatedStudioBytes.OneSecondLoop(animations: 4)],
-            });
+            })
+        {
+            // Render bounds, so a frustum can judge it (the culled landing); with none the cull draws it.
+            HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f),
+        };
 }

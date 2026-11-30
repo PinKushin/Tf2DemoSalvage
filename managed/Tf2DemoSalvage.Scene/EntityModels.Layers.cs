@@ -1108,7 +1108,10 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>Each waiting voice command's `IsGestureSlotActive` answer, by player and command start: asked once.</summary>
-    private readonly Dictionary<int, (long Command, bool Active)> _slotChecks = [];
+    private readonly Dictionary<int, List<(long Command, bool Active)>> _slotChecks = [];
+
+    /// <summary>How many answers a player keeps: the feed keeps 8 commands waiting (`PlayerGestureFeed`), so twice that.</summary>
+    private const int SlotChecksKept = 16;
 
     /// <summary>The bone frame of the reload whose new anim states last emptied <see cref="_slotChecks"/>.</summary>
     private long _slotChecksReload = -1;
@@ -1137,11 +1140,22 @@ public sealed partial class EntityModelSet
 
         long asked = BitConverter.DoubleToInt64Bits(command.StartedSeconds);
 
-        // One answer per player, his newest command's (review 5, Fable 10): an older command is never offered again, so the
-        // store no longer grows by one entry per command for the session.
-        if (_slotChecks.TryGetValue(entity, out (long Command, bool Active) kept) && kept.Command == asked)
+        // **One answer per command, every command still waiting** (review 5, B6): the feed offers each waiting command every
+        // frame, so one answer per player (Fable 10's eviction) re-asked an older dropped command once a newer one was asked —
+        // moving the slot's clock to the holder's and dropping a command already playing. Bounded per player: the oldest
+        // answer goes first, and an answer older than the feed's queue is never offered again.
+        if (!_slotChecks.TryGetValue(entity, out List<(long Command, bool Active)>? kept))
         {
-            return kept.Active;
+            kept = [];
+            _slotChecks[entity] = kept;
+        }
+
+        foreach ((long Command, bool Active) answer in kept)
+        {
+            if (answer.Command == asked)
+            {
+                return answer.Active;
+            }
         }
 
         float rate = held.Sequence > 0 ? skinned.CyclesPerSecond(held.Sequence) : 0f;
@@ -1153,7 +1167,12 @@ public sealed partial class EntityModelSet
                 : command.StartedSeconds - started - GestureBehind(entity, held.Gesture, seconds);
 
         bool active = held.Sequence > 0 && (!held.Gesture.AutoKill || (rate > 0f ? elapsed * rate : 0d) <= 1d);
-        _slotChecks[entity] = (asked, active);
+        if (kept.Count == SlotChecksKept)
+        {
+            kept.RemoveAt(0);
+        }
+
+        kept.Add((asked, active));
         return active;
     }
 

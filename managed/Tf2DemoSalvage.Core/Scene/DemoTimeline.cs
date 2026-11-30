@@ -3574,7 +3574,8 @@ public sealed class DemoTimeline
                     // The reach under the settings and the server's bounds as they stand at this checkpoint.
                     WindowReach reach = reachAt(builder);
                     least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
-                    builder.Trim(Cut(tick, reach.OutputTicks), Cut(tick, reach.TrackTicks));
+                    int trackCut = Cut(tick, reach.TrackTicks);
+                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut, builder.HistoryCut(trackCut, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
                 }
@@ -6173,6 +6174,34 @@ public sealed class DemoTimeline
         }
 
         /// <summary>
+        /// Where a checkpoint cuts its track histories (B876 review 5, C2, C3): the track cut, moved back to the grid frame
+        /// before it less the track reach — up to one read loop (99 packets) more than the reach.
+        /// </summary>
+        /// <param name="trackCut">The track cut: the checkpoint's tick less <paramref name="reach"/>.</param>
+        /// <param name="reach">The track reach, in ticks.</param>
+        /// <returns>The history cut, at or before <paramref name="trackCut"/>.</returns>
+        /// <remarks>
+        /// **A flip after the cut seeds from the grid frame before it** (<c>c_baseanimating.cpp:4648</c>; `FlipSeed`), up to a
+        /// read loop before the flip, and under a view's unseen B878 reset that seed is sampled under the view's setup, which
+        /// no trim can answer ahead for every setup — so the history the sample reads is kept. A seek's clock settles and
+        /// seeds over the same span, its lag bounded by the drift limit, inside one loop. Memory is not a reason to diverge
+        /// (standing decision); the cost is measured in RISKS B876.
+        /// </remarks>
+        public int HistoryCut(int trackCut, int reach)
+        {
+            if (weaponModels.Vision is not { Reads: > 0 } grid)
+            {
+                return trackCut;
+            }
+
+            double before = grid.SkipReadBefore(trackCut);
+
+            return double.IsNegativeInfinity(before)
+                ? trackCut
+                : (int)Math.Min(trackCut, Math.Max(int.MinValue, Math.Floor(before) - reach));
+        }
+
+        /// <summary>
         /// Drops every piece of output no question at or after <paramref name="cut"/> can read (D217 step 3): track
         /// histories, tracks that ended before it, and the front of the tick-ordered output lists.
         /// </summary>
@@ -6194,9 +6223,11 @@ public sealed class DemoTimeline
         /// the spline's older samples). Measured on f12, histories kept for a 4 s lookback were most of what every
         /// checkpoint copied afresh, because every moving track's histories change between two checkpoints.
         /// </param>
-        public void Trim(int cut, int trackCut)
+        /// <param name="historyCut">Where the track histories are cut, at or before <paramref name="trackCut"/>; null for there.</param>
+        public void Trim(int cut, int trackCut, int? historyCut = null)
         {
             lease.Refuse("trim");
+            int tracksFrom = Math.Min(trackCut, historyCut ?? trackCut);
 
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
@@ -6207,16 +6238,16 @@ public sealed class DemoTimeline
             // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
             foreach (ScenePropTrack track in props)
             {
-                track.CarryListingAt(trackCut);
+                track.CarryListingAt(tracksFrom);
             }
 
             foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
-                track.TrimBefore(trackCut);
+                track.TrimBefore(tracksFrom);
             }
 
-            props.RemoveAll(track => track.EndTick <= trackCut);
-            playerTracks.RemoveAll(track => track.EndTick <= trackCut);
+            props.RemoveAll(track => track.EndTick <= tracksFrom);
+            playerTracks.RemoveAll(track => track.EndTick <= tracksFrom);
 
             // Frames at the TRACK cut, plus the frame in force at every game event inside the feed span: the HUD feed
             // resolves each event it replays against the players and rules at that event's own tick
@@ -10475,6 +10506,14 @@ public sealed class DemoTimeline
         if ((interpolating && !track.OffTheListAfterAPause(tick, ViewerResumedAt) ? now : track.Held(tick)) is not { } pose)
         {
             return player;
+        }
+
+        // **Off the list his eyes are what the last interpolated frame left** (B876 review 5, B2): a paused frame moves only
+        // the origin and angles (`MoveToLastReceivedPosition`, `c_baseentity.cpp:2841-2849`), and `m_angEyeAngles` is an
+        // interpolated member of its own (`m_iv_angEyeAngles`). His pose parameters and layers are his anim state's.
+        if (interpolating && track.LastInterpolatedBeforeAPause(tick, ViewerResumedAt) is { } last && PlayerPoseAt(track, last) is { } left)
+        {
+            pose = pose with { EyePitch = left.EyePitch, EyeYaw = left.EyeYaw };
         }
 
         // Stryker restore all

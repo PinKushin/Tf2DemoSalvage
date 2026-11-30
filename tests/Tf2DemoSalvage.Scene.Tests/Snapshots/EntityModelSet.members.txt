@@ -119,6 +119,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|PlaceZero|Private static readonly|Syst
 Tf2DemoSalvage.Scene.EntityModelSet|field|RagdollRestActivity|Private static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ShadowPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ShortestFrameAdvance|Private static|System.Double
+Tf2DemoSalvage.Scene.EntityModelSet|field|SlotChecksKept|Private static|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|field|UndrawnPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ViewmodelPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|WorldPass|Public static|System.String
@@ -240,7 +241,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_simulating|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skinning|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]][]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skyCollated|Private readonly|Tf2DemoSalvage.Scene.CollatedRenderables
 Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecksReload|Private|System.Int64
-Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecks|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Int64,System.Boolean]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecks|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Collections.Generic.List`1[System.ValueTuple`2[System.Int64,System.Boolean]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_staleEntities|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`3[System.Int32,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_stateFor|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int64,System.Int64,System.Int32,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_staticByEntity|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]

@@ -170,6 +170,40 @@ public sealed class SmoothVelocityConformanceTests
         parted.ShouldBeTrue("the control: after the stop the 0.1 s difference still says moving where the velocity does not");
     }
 
+    /// <summary>
+    /// **A player rising straight up: the activity and the movement blend read the XY length, the feet the 3D length**
+    /// (B876 review 5, B6): `GetOuterXYSpeed` and `CalcMovementSpeed` take `Length2D` (`multiplayer_animstate.cpp:1053`,
+    /// `:1863`), `ComputePoseParam_AimYaw` tests `Length() &gt; 1` (`:1709`). Z rises 4.5 a tick to 200 and creeps after,
+    /// eyes look round to 90 at 195 and to 150 at 202: every frame's speed and `move_y` are 0, and his feet follow his
+    /// eyes while he rises. The control: the feet handed the XY length stand him and end elsewhere.
+    /// </summary>
+    [Test]
+    public void PlayersAt_APlayerRisingStraightUp_ReadsTheXYSpeedAndTurnsTheFeetByTheWholeVelocity()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoOfARiseOverTicks(
+            Interval, [.. Enumerable.Range(100, 161).Select(tick => (tick, Stopping(tick, 200), LooksRound(tick)))]));
+        PlayerFeet feet = new();
+        FeetYaw expected = FeetYaw.Planted(Drawn(timeline, 190d, feet).Yaw);
+        FeetYaw flat = expected;
+        ScenePropTrack track = timeline.TrackFor(1, 190d).ShouldNotBeNull();
+        Velocity(track, 196d).Z.ShouldBeGreaterThan(1f, "the instrument: rising at 196");
+
+        for (int tick = 191; tick <= 215; tick++)
+        {
+            ScenePlayer drawn = Drawn(timeline, tick, feet);
+            (float X, float Y, float Z) velocity = Velocity(track, tick);
+            float eyes = drawn.EyeYaw.ShouldNotBeNull();
+            expected.Advance(eyes, Length(velocity), Interval);
+            flat.Advance(eyes, MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)), Interval);
+
+            drawn.Speed.ShouldBe(0f, 0.01f, $"tick {tick}");
+            drawn.MoveY.ShouldBe(0f, 0.001f, $"tick {tick}");
+            drawn.Yaw.ShouldBe(expected.Current, 0.001f, $"tick {tick}");
+        }
+
+        MathF.Abs(flat.Current - expected.Current).ShouldBeGreaterThan(1f, "the control: the XY length turns other feet");
+    }
+
     private static DemoTimeline Runner(IEnumerable<(int Tick, float X, float EyeYaw)> snapshots) =>
         DemoTimeline.Build(SyntheticPlayer.DemoOfEyesOverTicks(
             Interval, [.. snapshots.Select(snapshot => (snapshot.Tick, snapshot.X, snapshot.EyeYaw, 0f))]));
