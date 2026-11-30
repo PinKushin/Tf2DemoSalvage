@@ -377,6 +377,13 @@ public readonly record struct ScenePose
     public double AnimationStartSeconds { get; init; }
 
     /// <summary>
+    /// What <see cref="AnimationStartSeconds"/> was stamped from on the client's clock (B876 review 5, C1): the highest
+    /// curtime the frames from <c>From</c> to <c>At</c> drew (<see cref="ClientClock.HighestCurTickBetween"/>); null for a
+    /// networked time or none, which no clock moves. The track evaluates it on the frame's own clock at sampling.
+    /// </summary>
+    internal (int From, int At)? AnimationStartStamp { get; init; }
+
+    /// <summary>
     /// A client-side-animated cycle's clock, rate-weighted: the integral of <c>m_flPlaybackRate</c> from the clock's
     /// start to <see cref="PlayedAtSeconds"/>, in seconds. Null where the closed form's <c>elapsed × PlaybackRate</c> stands.
     /// </summary>
@@ -2197,12 +2204,77 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal double AnimationStartSeconds { get; set; }
 
+    /// <summary>What <see cref="AnimationStartSeconds"/> was stamped from (<see cref="ScenePose.AnimationStartStamp"/>).</summary>
+    internal (int From, int At)? AnimationStartStamp { get; set; }
+
+    /// <summary>
+    /// <see cref="AnimationStartSeconds"/> as the frame's clock stamps it (B876 review 5, C1): the build's value on the
+    /// clock it was built on, else its inputs evaluated on the frame's.
+    /// </summary>
+    private double StartSecondsOnClock(double built, (int From, int At)? stamp, double interval) =>
+        stamp is { } inputs && !ReferenceEquals(Clock, _clock) ? Clock.HighestCurTickBetween(inputs.From, inputs.At) * interval : built;
+
+    /// <summary>The pose's <see cref="ScenePose.AnimationStartSeconds"/> on the frame's clock.</summary>
+    private ScenePose StartOnClock(in ScenePose pose) =>
+        pose.AnimationStartStamp is not null && !ReferenceEquals(Clock, _clock)
+            ? pose with { AnimationStartSeconds = StartSecondsOnClock(pose.AnimationStartSeconds, pose.AnimationStartStamp, _stampInterval) }
+            : pose;
+
+    /// <summary>The seconds per tick the build stamped with, which a stamp evaluated on another clock multiplies by.</summary>
+    private double _stampInterval = Tf2TickInterval;
+
     /// <summary>
     /// Each update whose playback rate or sequence differed from the one before: its tick, the grid frame from which a cold
     /// seek's `FrameAdvance` applies it (<see cref="FrameBefore"/>), the rate, the integral of the rate from 0 to that frame,
-    /// and the sequence with the pose parameters its cycle rate is read at.
+    /// and the sequence with the pose parameters its cycle rate is read at. **Seconds and Played are the build clock's**
+    /// (C1): <see cref="RateOnClock"/> evaluates the frame and the join on any other.
     /// </summary>
-    private readonly List<(int Tick, double Seconds, float Rate, double Played, int Sequence, IReadOnlyList<float> Pose)> _rates = [];
+    private readonly List<(int Tick, double Seconds, float Rate, double Played, int Sequence, IReadOnlyList<float> Pose, double Frame, int Join)> _rates = [];
+
+    /// <summary>The rate changes' seconds and running integral on one clock (C1), and how many changes they cover.</summary>
+    private sealed record RateStamps(ClientClock Clock, int Count, double[] Seconds, double[] Played);
+
+    /// <summary>The last clock's <see cref="RateStamps"/>, published whole (two samplers may race; either write stands).</summary>
+    private RateStamps? _rateStamps;
+
+    /// <summary>
+    /// The change at <paramref name="index"/>: its seconds and integral on the frame's clock — the build's on the build's
+    /// clock, else each change's stamp (<see cref="StampAt"/>) evaluated on the frame's, floored at the one before, and the
+    /// integral run over them as <see cref="NoteRate"/> runs it.
+    /// </summary>
+    private (double Seconds, double Played) RateOnClock(int index)
+    {
+        ClientClock clock = Clock;
+
+        if (ReferenceEquals(clock, _clock))
+        {
+            return (_rates[index].Seconds, _rates[index].Played);
+        }
+
+        RateStamps? kept = Volatile.Read(ref _rateStamps);
+
+        if (kept is null || !ReferenceEquals(kept.Clock, clock) || kept.Count != _rates.Count)
+        {
+            double[] seconds = new double[_rates.Count];
+            double[] played = new double[_rates.Count];
+
+            for (int change = 0; change < _rates.Count; change++)
+            {
+                seconds[change] = StampAt(_rates[change].Frame, _rates[change].Join, _stampInterval);
+
+                if (change > 0)
+                {
+                    seconds[change] = Math.Max(seconds[change], seconds[change - 1]);
+                    played[change] = played[change - 1] + (_rates[change - 1].Rate * (seconds[change] - seconds[change - 1]));
+                }
+            }
+
+            kept = new RateStamps(clock, _rates.Count, seconds, played);
+            Volatile.Write(ref _rateStamps, kept);
+        }
+
+        return (kept.Seconds[index], kept.Played[index]);
+    }
 
     /// <summary>
     /// The recording's skip grid (B873's, <see cref="LocalVisionHistory"/>): the frames a backwards `demo_gototick` renders,
@@ -2272,6 +2344,15 @@ public sealed class ScenePropTrack
         /// every clock takes it, the entries its own sample would read having been dropped (*ceiling*, as the settle carry).
         /// </summary>
         public float? Primed { get; set; }
+
+        /// <summary>The join its stamp counts from: <see cref="Seconds"/>'s input (C1).</summary>
+        public int Join { get; init; }
+
+        /// <summary><see cref="ClockFrom"/>'s inputs when it is the client's own stamp (<see cref="AnimationStartStamp"/>); null if networked.</summary>
+        public (int From, int At)? StartStamp { get; init; }
+
+        /// <summary>Whether the flip's own update carried `m_flAnimTime`, so <see cref="ClockFrom"/> is the flip's own stamp.</summary>
+        public bool CarriedItsOwn { get; init; }
     }
 
     /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
@@ -2291,22 +2372,24 @@ public sealed class ScenePropTrack
     internal void NoteRate(int tick, double interval, float rate, int sequence = 0, IReadOnlyList<float>? pose = null)
     {
         // **In double** (B876 review 4, item 6): a float `tick * interval` rounds either side of the clock's double reads.
-        double seconds = StampAt(FrameBefore(tick), AnimationJoinTick, interval);
+        _stampInterval = interval;
+        double frame = FrameBefore(tick);
+        double seconds = StampAt(frame, AnimationJoinTick, interval);
 
         if (_rates.Count == 0)
         {
-            _rates.Add((tick, seconds, rate, 0d, sequence, pose ?? []));
+            _rates.Add((tick, seconds, rate, 0d, sequence, pose ?? [], frame, AnimationJoinTick));
             return;
         }
 
-        (_, double lastSeconds, float lastRate, double lastPlayed, int lastSequence, _) = _rates[^1];
+        (_, double lastSeconds, float lastRate, double lastPlayed, int lastSequence, _, _, _) = _rates[^1];
 
         // Never below the change before: a rejoin restarts the stamp's peak, which must not reorder the list.
         seconds = Math.Max(seconds, lastSeconds);
 
         if (BitConverter.SingleToInt32Bits(lastRate) != BitConverter.SingleToInt32Bits(rate) || lastSequence != sequence)
         {
-            _rates.Add((tick, seconds, rate, lastPlayed + (lastRate * (seconds - lastSeconds)), sequence, pose ?? []));
+            _rates.Add((tick, seconds, rate, lastPlayed + (lastRate * (seconds - lastSeconds)), sequence, pose ?? [], frame, AnimationJoinTick));
         }
     }
 
@@ -2396,8 +2479,9 @@ public sealed class ScenePropTrack
             return seconds;
         }
 
-        (_, double at, float rate, double played, _, _) = _rates[RateIndexAt(seconds, now)];
-        return played + (rate * (seconds - at));
+        int index = RateIndexAt(seconds, now);
+        (double at, double played) = RateOnClock(index);
+        return played + (_rates[index].Rate * (seconds - at));
     }
 
     /// <summary>
@@ -2414,7 +2498,7 @@ public sealed class ScenePropTrack
         {
             int middle = (low + high + 1) / 2;
 
-            if (_rates[middle].Seconds <= seconds && _rates[middle].Tick <= now)
+            if (RateOnClock(middle).Seconds <= seconds && _rates[middle].Tick <= now)
             {
                 low = middle;
             }
@@ -2446,6 +2530,8 @@ public sealed class ScenePropTrack
     {
         (int Tick, float Cycle)? prior = null;
         float cycle = 0f;
+        // Every stamp on the frame's own clock (B876 review 5, C1): the creation test below compares two of them.
+        stated = StartOnClock(stated);
         double clock = stated.AnimationStartSeconds;
         double lead = 0d;
         double flipFrom = 0d;
@@ -2466,21 +2552,26 @@ public sealed class ScenePropTrack
         double from = start switch
         {
             ClientClockStart.Creation => StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval),
-            _ when _keyframes.Count > 0 => Math.Max(ResetFrom(clock), StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval)),
+            _ when _keyframes.Count > 0 => Math.Max(ResetFrom(stated, clock, interval), StampAt(FrameAtOrAfter(_keyframes.FirstTick), stated.AnimationJoinTick, interval)),
             _ => clock,
         };
 
-        if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
+        // **The newer of the flip and the start owns the clock, by the update that made it** (C1): a networked `m_flAnimTime`
+        // may stand ahead of the flip frame's curtime on a lagging clock, and the flip still seeds (`c_baseanimating.cpp:
+        // 4689-4692`); its first `FrameAdvance` then waits for curtime to pass it (`:5480-5485`), which the negative lead
+        // below is. A restart is never noted at a flip's update (`DemoTimeline`), so the two never share a tick.
+        if (FlipAtOrBefore(now) is { } flip && flip.Tick >= (stated.AnimationStartStamp?.At ?? stated.AnimationJoinTick)
+            && FlipSeconds(flip, interval) is var flipSeconds)
         {
             cycle = FlipSeed(flip, setup);
             prior = flip.Prior;
-            clock = flip.Seconds;
+            clock = flipSeconds;
             from = clock;
             start = ClientClockStart.Flip;
-            flipFrom = flip.ClockFrom;
+            flipFrom = FlipClockFrom(flip, interval);
 
             // The flip frame's one advance spans back to `m_flAnimTime` at the rate then in force (item 5(a), `:5492-5493`).
-            lead = (flip.Seconds - flip.ClockFrom) * RateAt(flip.Seconds, now);
+            lead = (flipSeconds - flipFrom) * RateAt(flipSeconds, now);
         }
 
         if (double.IsPositiveInfinity(from))
@@ -2497,9 +2588,9 @@ public sealed class ScenePropTrack
         // is later (item 8(b); 5(f) on the grid).
         double since = from;
 
-        if (_rates.Count > 0 && _rates[RateIndexAt(double.PositiveInfinity, now)] is var changed && changed.Tick <= now)
+        if (_rates.Count > 0 && RateIndexAt(double.PositiveInfinity, now) is var changed && _rates[changed].Tick <= now)
         {
-            since = Math.Max(from, changed.Seconds);
+            since = Math.Max(from, RateOnClock(changed).Seconds);
         }
 
         double played = lead + PlayedTo(since, now) - PlayedTo(from, now);
@@ -2525,9 +2616,9 @@ public sealed class ScenePropTrack
 
             for (int index = first; index < trailing; index++)
             {
-                (_, double at, float rate, _, int sequence, IReadOnlyList<float> pose) = _rates[index];
-                double begin = Math.Max(at, from);
-                double end = index < last ? _rates[index + 1].Seconds : since;
+                (_, _, float rate, _, int sequence, IReadOnlyList<float> pose, _, _) = _rates[index];
+                double begin = Math.Max(RateOnClock(index).Seconds, from);
+                double end = index < last ? RateOnClock(index + 1).Seconds : since;
                 double span = (end > begin ? rate * (end - begin) : 0d) + (index == first ? lead : 0d);
 
                 played -= span;
@@ -2574,22 +2665,30 @@ public sealed class ScenePropTrack
     /// <summary>The received playback rate in force at <paramref name="seconds"/>, among the changes read by <paramref name="now"/>; 1 before any.</summary>
     private float RateAt(double seconds, int now) => _rates.Count == 0 ? 1f : _rates[RateIndexAt(seconds, now)].Rate;
 
-    /// <summary>Each frame reset's stamp (<see cref="AnimationStartSeconds"/>) and the cold seek's `m_flAnimTime` for it.</summary>
-    private readonly List<(double Stamp, double From)> _frameResets = [];
+    /// <summary>
+    /// Each frame reset's stamp inputs (<see cref="AnimationStartStamp"/>), the grid frame before the one reading it, and the
+    /// cold seek's `m_flAnimTime` for it on the build's clock.
+    /// </summary>
+    private readonly List<((int From, int At) Stamp, double Before, double From)> _frameResets = [];
 
     /// <summary>Records a frame reset: its stamp, and the moment a cold seek's frame reading it integrates from.</summary>
-    /// <param name="stamp">The stamp the reset set, on the client's clock.</param>
-    /// <param name="from">The client's clock at the grid frame before the one that reads it (<see cref="FrameBefore"/>).</param>
-    internal void NoteFrameReset(double stamp, double from) => _frameResets.Add((stamp, from));
+    /// <param name="stamp">The stamp the reset set, as its inputs (<see cref="AnimationStartStamp"/>).</param>
+    /// <param name="before">The grid frame before the one that reads it (<see cref="FrameBefore"/>), whose stamp it integrates from.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    internal void NoteFrameReset((int From, int At) stamp, double before, double interval) =>
+        _frameResets.Add((stamp, before, StampAt(before, stamp.From, interval)));
 
-    /// <summary>The cold `m_flAnimTime` of the frame reset that stamped <paramref name="stamp"/>; the stamp for none noted.</summary>
-    private double ResetFrom(double stamp)
+    /// <summary>
+    /// The cold `m_flAnimTime` of the frame reset that stamped <paramref name="stated"/>'s start, on the frame's clock (C1);
+    /// <paramref name="stamp"/>, the start on that clock, for none noted.
+    /// </summary>
+    private double ResetFrom(in ScenePose stated, double stamp, double interval)
     {
-        for (int index = _frameResets.Count - 1; index >= 0; index--)
+        for (int index = _frameResets.Count - 1; stated.AnimationStartStamp is { } inputs && index >= 0; index--)
         {
-            if (BitConverter.DoubleToInt64Bits(_frameResets[index].Stamp) == BitConverter.DoubleToInt64Bits(stamp))
+            if (_frameResets[index].Stamp == inputs)
             {
-                return _frameResets[index].From;
+                return ReferenceEquals(Clock, _clock) ? _frameResets[index].From : StampAt(_frameResets[index].Before, inputs.From, interval);
             }
         }
 
@@ -2615,7 +2714,19 @@ public sealed class ScenePropTrack
             tick,
             StampAt(tick, AnimationJoinTick, interval),
             AnimationStartSeconds,
-            _lastCycleUpdate));
+            _lastCycleUpdate)
+        {
+            Join = AnimationJoinTick,
+            StartStamp = AnimationStartStamp,
+        });
+
+    /// <summary>A flip's stamp on the frame's clock (C1): the build's on the build's clock, else its inputs evaluated.</summary>
+    private double FlipSeconds(ClientSideFlip flip, double interval) =>
+        ReferenceEquals(Clock, _clock) ? flip.Seconds : StampAt(flip.Tick, flip.Join, interval);
+
+    /// <summary>`m_flAnimTime` as a flip found it, on the frame's clock (C1): its own stamp where its update carried a time.</summary>
+    private double FlipClockFrom(ClientSideFlip flip, double interval) =>
+        flip.CarriedItsOwn ? FlipSeconds(flip, interval) : StartSecondsOnClock(flip.ClockFrom, flip.StartStamp, interval);
 
     /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
     private ClientSideFlip? FlipAtOrBefore(int now)
@@ -3578,7 +3689,7 @@ public sealed class ScenePropTrack
         // update before its `Add` starts from the time the update itself carried.
         if (carried && _flips.Count > 0 && _flips[^1].Tick == tick)
         {
-            _flips[^1] = _flips[^1] with { ClockFrom = _flips[^1].Seconds };
+            _flips[^1] = _flips[^1] with { ClockFrom = _flips[^1].Seconds, CarriedItsOwn = true };
         }
 
         _clientSideWritten |= clientSideWrite;
@@ -4609,8 +4720,9 @@ public sealed class ScenePropTrack
     private ScenePose WithUpdateFlag(in ScenePose pose, int tick)
     {
         bool flagged = NoInterpolationFrameAt(tick);
+        ScenePose clocked = StartOnClock(pose);
 
-        return pose.NoInterpolationFrame == flagged ? pose : pose with { NoInterpolationFrame = flagged };
+        return clocked.NoInterpolationFrame == flagged ? clocked : clocked with { NoInterpolationFrame = flagged };
     }
 
     /// <summary>
@@ -4992,6 +5104,7 @@ public sealed class ScenePropTrack
             // neither animation began at. Taking the earlier keyframe's is the same rule the
             // sequence itself follows two lines up.
             AnimationStartSeconds = from.AnimationStartSeconds,
+            AnimationStartStamp = from.AnimationStartStamp,
             PlayedSeconds = played,
             PlayedAtSeconds = playedAt,
             ClockStart = clockStart,

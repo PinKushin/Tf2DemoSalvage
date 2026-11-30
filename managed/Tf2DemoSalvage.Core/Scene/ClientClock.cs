@@ -171,10 +171,11 @@ public sealed class ClientClock
         {
             client = _skipClients[loop];
         }
-        else if (loop == _skipClients.Count && _loopReads == LocalVisionHistory.SkipBatchCommands)
+        else if (loop == _skipClients.Count && _recording._loopReads == LocalVisionHistory.SkipBatchCommands)
         {
-            // The last loop, which no later command has closed.
-            client = _skipClient;
+            // The last loop, which no later command has closed: the recording's, which a seek's clock shares (B876 review
+            // 5, C1 — a grid frame's curtime is the same on every clock).
+            client = _recording._skipClient;
         }
 
         return client is { } server && server != int.MinValue && FirstOffset is { } first ? server + (double)first : null;

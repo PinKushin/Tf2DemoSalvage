@@ -8036,6 +8036,10 @@ public sealed class DemoTimeline
             {
                 track.AnimationJoinTick = tick;
                 track.AnimationStartSeconds = (track.NetworkedAnimationStamp ?? entities.Clock.CurTickAt(tick)) * interval;
+
+                // Its inputs, which a frame on another clock stamps on its own (B876 review 5, C1): curtime at the join
+                // is the highest from the join to it. A networked time is no clock's.
+                track.AnimationStartStamp = track.NetworkedAnimationStamp is null ? (tick, tick) : null;
                 track.NetworkedAnimationStamp = null;
             }
         }
@@ -8082,13 +8086,14 @@ public sealed class DemoTimeline
         if (track.ClientSideAnimated ? frameReset : restarted)
         {
             track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * (double)interval;
+            track.AnimationStartStamp = (track.AnimationJoinTick, tick);
 
             // **A cold seek's frame reading the reset integrates from the grid frame before it** (B876, the grid step):
             // `SetCycle( 0 )` alone (`c_baseanimating.h:348`), and that frame's `m_flAnimTime` is the frame before's stamp.
             if (frameReset)
             {
                 int before = Math.Max(track.AnimationJoinTick, (int)track.FrameBefore(tick));
-                track.NoteFrameReset(track.AnimationStartSeconds, track.StampAt(before, track.AnimationJoinTick, interval));
+                track.NoteFrameReset((track.AnimationJoinTick, tick), before, interval);
             }
         }
 
@@ -8437,6 +8442,7 @@ public sealed class DemoTimeline
                 // **When the animation now playing began**, so `elapsed` downstream is the time
                 // since the server stamped it rather than since the recording opened.
                 AnimationStartSeconds = track.AnimationStartSeconds,
+                AnimationStartStamp = track.AnimationStartStamp,
 
                 // **And where its `m_flAnimTime` began**: the cycle's clock is the highest curtime since (B880 review 15, 4).
                 AnimationJoinTick = track.AnimationJoinTick,
