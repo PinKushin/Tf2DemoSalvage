@@ -51352,6 +51352,61 @@ the LEAD items are the lead's, inline). Base counts measured on `0291f6108`: Cor
   flip stamp reddens R8's test (2.25 for 2.16); the before-latch shortcut for every question reddens R9's listing case.
 - **Observed** (*measured*, gcor, console): Core 4113/4153 (sixteen new cases), Scene 5651/5651, Animation 5454/5455, Presentation 2460/2460; build warnings 0. *Not verified by looking.*
 
+**Review 6 fixes, the rest** (2026-11-30, `fix/b876-fix6b` from `eb65ea9b3`; what the entry above left open). Base counts
+measured on `eb65ea9b3`: Core 4113/4153. Tests appended to `AnimationReview6ConformanceTests`; synthetic (D38).
+- **R9's child-walk half, done** (*disassembly*: `CL_ProcessPacketEntities`, engine.dll x64 `0x180089550`, finishes a
+  packet — its `PostDataUpdate`s, then its `NotifyShouldTransmit`s — before reading the next; inside one, entity order):
+  each update keeps its packet's read (`ListingLatch.Read`), and a track keeps its updates at a tick where it had two or
+  one outside the tick's first packet (`ScenePropTrack.UpdatesAt`). At a tick of several packets the walk takes the
+  parent's packet and sees each child through `SeenAtRead`: earlier packets whole (a leave or re-entry there complete),
+  its own by the one-packet rules (a lower index post-updated, a higher one its draw flag only, a leave still linked),
+  later ones unread. A one-packet tick keeps the old path. Tested:
+  `OnTheListAt_AChildShownInALaterPacketOfTheParentsTick_IsWalkedAsThePacketBefore` (child above and below the parent).
+- **R10's ceiling, the toggle back, done** (*read*: `OnDataChanged` compares the frame's last toggle,
+  `c_baseanimating.cpp:5021-5028`, deferred, `cdll_client_int.cpp:2052-2067`): a later packet of the frame answering no
+  undoes a noted reset — the clock's start restored, the record dropped, and a flip of the same update, which the reset
+  had kept from being noted, noted (`UndoFrameReset`). Tested: `PropsAt_AFrameResetToggledAndBackInOneFrame_DoesNotReset`.
+  **Open: the cold seek's frame.** A skip frame reads 100 commands across many ticks and runs `OnDataChanged` once, so
+  on a seek's clock two toggles in one loop are none, and a toggle while server-animated followed in the same loop by a
+  flip resets — the set of resets differs by clock. Ours decides each reset once, per tick, at the build, and bakes it
+  into the stated pose's `AnimationStartStamp`. The fix is reset existence per clock (each toggle kept with its read,
+  the latest reset on the frame's clock found where the start is put on it); not built: it is `StartOnClock`, which the
+  lead was reworking inline in this round.
+- **R6, confirmed: no production caller asks past `through + 1`.** The one production reader of a window is
+  `WindowCheck` (`WindowCache.At` → `WindowEquivalence.Start` → `TimelineAnswers.At`), which asks at the seek's own tick —
+  inside the window that `TimelineWindows.IndexAt` chose — on the playthrough clock; `ClockAfter`'s only production
+  caller (`TimelineMoments.FrameClock`, `IMomentSource.cs:442`) is built on the loaded demo's whole timeline
+  (`DemoSystems.cs:262-263`), never a window. So the
+  empty inputs past a window's decode are reached by tests alone; were a window ever served to frames, they would be
+  wrong (the engine reads the commands) and would need the walk's inputs, as `AfterReload` already takes the walk's clock.
+- **R3, the settle half: written, and it is the history tail that answers it.**
+  `Window_AnArmBehindTheCut_DrawsOnASeeksClockAsTheWholeTimeline` (reach 7, the arm's keyframe trimmed, a lagging
+  reload's 0.2 where the playthrough draws 0.6): green; still green with the settle priming removed; the history tail cut
+  from 8 to 2 reddens both cases. *Measured* (a scratch sweep, not kept): every arm 150-210 × write 2-22 ticks after it,
+  reaches 7, 8 and 10 — no window-vs-whole difference on the seek's clock; at reach 1 (a test-only value) the window
+  drew the playthrough's side wherever the arm fell behind the kept history. So no case was found where the live write
+  lands between the two clocks' settle frames with the arm already behind the kept history — the one case a carry
+  primed on the build's clock could answer wrongly; it stays a *ceiling* (`InterpolatedHistory.PrimeSettle`: every clock
+  starts from the playthrough's cursor), unreached. **Found doing it**: the track reach is the interpolation delay on the
+  playthrough's clock (`WindowReach.TrackTicks`); a seek's clock lags further, and only the 8-entry tail and
+  `HistoryCut`'s grid frame cover the difference — a seek lag beyond them would draw the playthrough's side.
+- **R3, the restored `HistoryCut`'s cost, measured** (*measured*, `timeline-windows z1800 2 20`, Release, gcor, this
+  branch at `a8efd07ed`; the control is the same build with `HistoryCut` returning the track cut): retained heap
+  **2234.5 MB with it, 2064.3 MB without — +170.2 MB** (kept by owners 2120.9 vs 1952.0 MB, 424 checkpoints; both
+  runs' output, this session, not kept). Neither run differs from the whole timeline at its 40 seeks; that probe has no
+  `ClockAfter`, so it cannot see what the cut is for. Accepted under the standing decision; the old shape's was +168.5 MB.
+- **`ClientSideFlip.Seconds` removed**: since R8 `FlipSeconds` evaluates the stamp per clock, and its one reader set a
+  `ClockFrom` that `CarriedItsOwn` leaves unread.
+- **Sabotaged, each restored by inverse edit**: the several-packet walk disabled reddens R9's two "shown later" cases
+  alone; the suppressed flip not restored on undo reddens R10's flipped case alone (before the fix both cases failed on
+  `ClockStart`); the history tail at 2 reddens R3's two cases, the settle priming removed reddens only
+  `At_AfterATrimPastAnOldArm_DrawsWhatTheUntrimmedTrackDraws`.
+- **Observed** (*measured*, gcor, console): Core 4121/4161 (eight new cases), Scene 5651/5651, Animation 5454/5455,
+  Presentation 2461/2461; build warnings 0. *Not verified by looking.*
+- **Overlaps with the lead's inline items**: `TrimBefore` gains one line (`DropKeysBefore(_updatesInBursts, cut)`) after
+  the listings' trim, beside the `CarryListingAt` and `_modelsSetBeforeLatch` work; nothing in `_stampInterval`,
+  `StartOnClock` or `StartSecondsOnClock` changed.
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
