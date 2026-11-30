@@ -283,6 +283,7 @@ public sealed class PoseCompletenessTests
         PlayedAtSeconds = 2.5d,
         ClockStart = ClientClockStart.FrameReset,
         ClockStartSeconds = 1.75d,
+        FlipPrior = (7, 0.375f),
         Hidden = true,
         Effects = 0x31,
 

@@ -387,7 +387,7 @@ public sealed partial class EntityModelSet
             // phase**: `STUDIO_REALTIME`'s clock reaches only the bones (`bone_setup.cpp:1955-1960`), so a server-animated
             // entity on such a sequence keys on its wire cycle and keeps its cell while its pose turns; a client-animated one
             // is dirtied by `FrameAdvance`'s advance (`:5546`) all the same.
-            _cycles[prop.EntityIndex] = (prop.ModelPath, sequence, cycle);
+            NoteCycle(prop.EntityIndex, prop.ModelPath, sequence, cycle);
 
             // **The cycle, which each animation turns into its own frame and fraction** (B279, B742): `CalcPoseSingle`
             // hands it to every blend-grid corner's `CalcAnimation` (`bone_setup.cpp:1993-2010`, `:913-917`).

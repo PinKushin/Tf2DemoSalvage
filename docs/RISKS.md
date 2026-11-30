@@ -50365,8 +50365,8 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   prediction. Tests `At_AFlipOnAnEntityHoldingNoModel_RemovesTheCycleAndDrawsLive`, `At_AModelSetAfterANoModelFlip_
   ReArmsTheCycle`; sabotages (no-model never true; no re-add) redden each alone, restored. `SequencesAvailable` is false
   only when a model's include models fail to load, which the install's facts cannot say; client-created and
-  marked-for-deletion never apply to a demo entity's track. **Still open in item 8**: the flip seed under an unseen B878
-  reset.
+  marked-for-deletion never apply to a demo entity's track. The flip seed under an unseen B878 reset: done in session
+  5m's flip-seed step (below).
 - **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
@@ -50467,7 +50467,7 @@ reading (`ClientClock`) and B873 review 3 item 10's.
   `At_AColdSeekPastANonLoopingSequencesEnd_ClampsBeforeTheNextSequenceAdds`: non-looping 2 for 99 ticks (5.94 → 1), then
   looping 0 for 55 (0.825): 0.825, where the unordered sum gives 0.765; control, 2 looping, 0.765 both ways. Sabotage (no
   clamp) reddens the non-looping case.
-- **(a) not built — the flip seed on the grid** (*read*, `c_baseanimating.cpp:4648`, `:4689-4692`; reasoned): the seed is
+- **(a) not built — the flip seed on the grid** (built in the flip-seed step below) (*read*, `c_baseanimating.cpp:4648`, `:4689-4692`; reasoned): the seed is
   `m_flCycle` when the flip's `PreDataUpdate` runs, which on a skip frame is the LAST wire cycle an earlier packet of the
   same read loop wrote, else the cycle the grid frame before (`FrameBefore`) interpolated. The scene's stepped flip must
   first seed from its own previous frame's drawn cycle (`_cycles`, set per pass, so a second pass of the same frame has
@@ -50497,6 +50497,47 @@ reading (`ClientClock`) and B873 review 3 item 10's.
   frame's stamp is the frame's server tick on the curtime axis (`CurTickAt` with that frame's lag zeroed), still under
   the running maximum since the join.
 - **Open**: (a); (b) to build as settled above; the skip-frame stamp above.
+
+**Session 5m, the flip seed (2026-11-29, `fix/b876-r5m-flip` from `a36ad2b77`): open part (a) and item 8's flip seed under
+an unseen B878 reset, both built.** Engine read this session (SDK): `C_BaseAnimating::PreDataUpdate`
+(`c_baseanimating.cpp:4644-4664`: `m_flOldCycle = GetCycle()` FIRST, then `BaseClass::PreDataUpdate`), `PostDataUpdate`
+(`:4685-4749`: `SetCycle( m_flOldCycle )` for a client-side entity), `UpdateClientSideAnimation` (`:5134-5155`),
+`FrameAdvance` (`:5476-5546`) and `C_BaseEntity::PreDataUpdate` (`c_baseentity.cpp:2149-2200`:
+`Interp_RestoreToLastNetworked` on every non-creating update, `:2164-2167`).
+- **What `m_flCycle` holds at the flip** (*read*): between two frames only the entity's own updates write it — each
+  restores `m_LastNetworkedValue`, then unpacks what it carried — and `InterpolateServerEntities` runs once, after the
+  read loop. So the seed is the cycle an earlier update of the SAME read loop left (restored and unpacked, so ANY update,
+  not only one that carried the cycle; a creation in the loop counts), else what the frame before drew. The engine
+  reading is not ambiguous; the brief's "last wire cycle written" is that, widened by the restore.
+- **The cold seek** (`ScenePropTrack.FlipSeed`): on the grid, the flip's `ClientSideFlip.Prior` (the track's update before
+  it and the `_cycleLive` it left, kept in `_cycleUpdates`) when its arrival is past `SkipReadBefore(flip)` — which includes
+  a flip in the first read loop — else the pose `At` the grid frame before. No grid keeps the moment before the flip.
+  **Corrected**: review 3's `PropsAt_AFlipToClientSideAnimation_KeepsTheCycleDrawnTheFrameBefore` asserted the stepped
+  blend, 0.3 + 0.4 × (20 − delay) / 16; all three of its updates are in one read loop, so a cold seek seeds 116's 0.7.
+- **The stepped scene** (`EntityModelSet.AdvanceProp`): a flip met on a frame contiguous with the last seeds
+  `ScenePose.FlipPrior`'s cycle when that update's tick is past the previous frame (this frame read it), else the cycle
+  the frame before drew, `DrawnBefore` — `_cycles` now keeps the bone frame that wrote it and the cycle the frame before
+  left, so a later pass of the frame reads the frame before, not the world pass's write. The track's advance from the
+  seed is kept (`closed − pose.Cycle`: item 5(a)'s span back to the server's `m_flAnimTime`). `ponytail:` that drops the
+  track's folded runs (5(d)) when the sequence changed between the flip and the frame — one frame's interval.
+- **Item 8, the unseen B878 reset** (*read*, B878's mechanism): the frame before drew the cycle over the view's history, so
+  under a reset the view's setups had not seen it holds the reset's value. Cold: `FlipSeed` takes the view's `BoneSetup`
+  (`At` → `Sample` → `WithClientClock`) and samples under it, uncached, when `UnseenResetAt(frame before)` names one;
+  otherwise the shared cached seed. Stepped: already in `DrawnBefore`, the scene's drawn cycle being the view's sample.
+  *Ceiling*: a view's sample after a trim dropped the frame before reads what the trim kept; the setups are the view's
+  latest, B878's own *our choice* across a seek.
+- **Tested** (*tested*, synthetic, D38): `ClientClockGridConformanceTests.At_AColdSeekToAFlip_SeedsTheCycleItsReadLoopLeft`
+  (every tick 100-260, cycle (tick − 100) / 200: flip 250 seeds 249's cycle; flip 197, first of its loop, seeds `At(196)`;
+  control: the moment before each flip differs), `PropsAt_AFlipAfterAResetTheViewDidNotSee_SeedsTheResetsCycle` (flip 197
+  under a never-set-up view seeds 196's own 0.48, no view the blend 0.445); `ClientCycleConformanceTests.Simulate_AFlipTo
+  ClientSideAnimation_SeedsWhatItsReadLoopLeftThenIntegrates` (prior read this frame 0.35/0.45, read earlier 0.55/0.65; the
+  cold seed's 0.75 was the old answer) and `Simulate_AFlipMetInALaterPassOfTheFrame_SeedsTheFrameBeforesCycle` (0.31; the
+  world pass's write gives 0.41). **Sabotaged, each restored by inverse edit**: the same-loop prior never taken reddens the
+  250 case, review 3's corrected test and the many-threads seed test; the grid frame before replaced by the moment before
+  reddens the 197 case; the view's setup dropped from the sample reddens the unseen-reset test; the prior's read-this-frame
+  test against this frame's time reddens the stepped 10 case; `DrawnBefore` on another entity reddens both stepped cases;
+  its frame check inverted reddens the later-pass test.
+- **Open**: (b) of the grid step, and 5(e)'s skip-frame curtime question, as above. *Not verified by looking.*
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873

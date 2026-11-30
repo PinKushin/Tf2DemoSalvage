@@ -338,9 +338,11 @@ public sealed class AnimationReview3ConformanceTests
     /// 116 (0.7), flipped at 120. `PreDataUpdate` saves `m_flOldCycle` (<c>c_baseanimating.cpp:4648</c>), the cycle drawn
     /// the frame before, and the flip's `PostDataUpdate` puts it back (<c>:4689-4692</c>); `FrameAdvance` reads
     /// <c>curtime − m_flAnimTime</c> (<c>:5480</c>) from the last time the server sent, not the flip's (review 4 item 5(a);
-    /// the stamp is <c>:5525</c>). The frame before 120 had read 119, and drew the wire's blend at 120 − delay, linear
-    /// with no sample before 100: 0.3 + 0.4 × (20 − delay) / 16, computed here by hand. The control stays server-animated
-    /// and draws the wire's blend between 116 and 120, with no integrated clock.
+    /// the stamp is <c>:5525</c>). **A cold seek reads all three updates in the skip's first read loop** (B876 session 5m,
+    /// open part (a)): no frame runs between them, and each update restores and unpacks `m_flCycle`
+    /// (<c>c_baseentity.cpp:2164-2167</c>), so the flip finds 116's 0.7 — not the blend a stepped frame before 120 drew,
+    /// 0.3 + 0.4 × (20 − delay) / 16, which this asserted until then. The control stays server-animated and draws the wire's
+    /// blend between 116 and 120, with no integrated clock.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
@@ -365,9 +367,10 @@ public sealed class AnimationReview3ConformanceTests
 
         if (flips)
         {
-            drawn.Cycle.ShouldBe(Wire(120 - Delay), 1e-4f);
+            timeline.LocalVision.LoopEndAfter(0).ShouldBeNull("the instrument: one read loop holds the whole file");
+            drawn.Cycle.ShouldBe(0.7f, 1e-3f);
             AnimationReview4ConformanceTests.PlayedBy(drawn, 125 * Interval).ShouldBe(5 * Interval, 1e-6);
-            Wire(120 - Delay).ShouldNotBe(0f, "the control: the seed is not the constructed 0");
+            Math.Abs(Wire(120 - Delay) - 0.7f).ShouldBeGreaterThan(1e-2f, "the control: the stepped frame before drew another cycle");
         }
         else
         {

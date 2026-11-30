@@ -189,23 +189,50 @@ public sealed class ClientCycleConformanceTests
     }
 
     /// <remarks>
-    /// **A flip's first frame is the track's cold value** (item 5(a): it spans back to the server's last `m_flAnimTime`,
-    /// which the track measures), and the frames after it integrate. Server-animated at 0 and 0.1 with a wire cycle of 0.9,
-    /// which is not advanced; flipped at 0.15 with seed 0.6 and 0.1 s carried from before the flip: 0.6 + 0.1 + 0.05 = 0.75
-    /// at 0.2, then 0.85 at 0.3.
+    /// **A stepped flip seeds `m_flCycle` as the frame before left it** (B876 session 5m, open part (a)): `PreDataUpdate`
+    /// saves `GetCycle()` (`c_baseanimating.cpp:4648`) and the flip's `PostDataUpdate` puts it back (`:4689-4692`). Between
+    /// two frames only the packets write `m_flCycle` — each update of the entity restores the last networked value and
+    /// unpacks what it carried (`c_baseentity.cpp:2164-2167`) — so the seed is the cycle the previous frame drew (0.4,
+    /// server-animated at 0 and 0.1), or, when an earlier update of this frame's read loop came before the flip, that
+    /// update's cycle (0.2 at tick 10, 0.15 s, read by the frame at 0.2; at tick 6, 0.09 s, the frame at 0.1 read it). The
+    /// flip's first frame then spans back to the server's last `m_flAnimTime` (item 5(a)): the track's 0.1 s carried plus
+    /// 0.05 s, then the frames integrate. The track's cold seed, 0.6, is not drawn: 0.75 was the old answer.
     /// </remarks>
-    [Test]
-    public void Simulate_AFlipToClientSideAnimation_StartsFromTheTracksValueThenIntegrates()
+    [TestCase(10, 0.35f, 0.45f)]
+    [TestCase(6, 0.55f, 0.65f)]
+    public void Simulate_AFlipToClientSideAnimation_SeedsWhatItsReadLoopLeftThenIntegrates(int priorTick, float first, float second)
     {
-        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.9f } };
+        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.4f } };
         EntityModelSet models = Stepped(server);
 
-        Step(models, server, 0d).ShouldBe(0.9f, "the control: a server-animated cycle is the wire's");
+        Step(models, server, 0d).ShouldBe(0.4f, "the control: a server-animated cycle is the wire's");
         Step(models, server, 0.1d);
 
         SceneProp flipped = Clocked(1f, 0.1d, 0.15d, ClientClockStart.Flip, 0.15d, seed: 0.6f);
-        Step(models, flipped, 0.2d).ShouldBe(0.75f, tolerance: 1e-5f);
-        Step(models, flipped, 0.3d).ShouldBe(0.85f, tolerance: 1e-5f);
+        flipped = flipped with { Pose = flipped.Pose with { FlipPrior = (priorTick, 0.2f) } };
+        Step(models, flipped, 0.2d).ShouldBe(first, tolerance: 1e-5f);
+        Step(models, flipped, 0.3d).ShouldBe(second, tolerance: 1e-5f);
+    }
+
+    /// <remarks>
+    /// **The frame before is the one before this FRAME, not this frame's earlier pass** (B876 session 5m, open part (a)):
+    /// the world pass rewrites the stored cycle, so a later pass of the same frame that meets the flip first must read what
+    /// was kept from before the frame. Server-animated 0.3 at 0, 0.4 at the world pass of 0.1; a later pass of that frame,
+    /// at 0.11 (a pass at the same time re-simulates nothing), meets the flip with 0.01 s played since: 0.31. Reading the
+    /// world pass's write gives 0.41.
+    /// </remarks>
+    [Test]
+    public void Simulate_AFlipMetInALaterPassOfTheFrame_SeedsTheFrameBeforesCycle()
+    {
+        SceneProp server = Prop() with { Pose = new ScenePose { X = 100f, Cycle = 0.3f } };
+        EntityModelSet models = Stepped(server);
+
+        Step(models, server, 0d).ShouldBe(0.3f);
+        Step(models, server with { Pose = server.Pose with { Cycle = 0.4f } }, 0.1d).ShouldBe(0.4f, "the control: the world pass wrote 0.4");
+
+        SceneProp flipped = Clocked(1f, 0d, 0.1d, ClientClockStart.Flip, 0.1d, seed: 0.6f);
+        models.Instances([flipped], [], seconds: 0.11d, pass: "viewmodel");
+        models.ShadowAnimation(flipped).Item2.ShouldBe(0.31f, tolerance: 1e-5f);
     }
 
     /// <remarks>

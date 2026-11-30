@@ -412,6 +412,17 @@ public readonly record struct ScenePose
     public double ClockStartSeconds { get; init; }
 
     /// <summary>
+    /// For a flip, the entity's update before it and the cycle that update left in `m_flCycle`; null for any other start.
+    /// </summary>
+    /// <remarks>
+    /// **The flip's seed is `m_flCycle` as its `PreDataUpdate` finds it** (`c_baseanimating.cpp:4648`, `:4689-4692`), and
+    /// between two frames only the entity's updates write it: each restores the last networked value and unpacks what it
+    /// carried (`c_baseentity.cpp:2164-2167`). So a frame whose read loop took this update before the flip seeds its cycle;
+    /// otherwise the seed is the cycle the frame before drew (B876 session 5m, open part (a)).
+    /// </remarks>
+    public (int Tick, float Cycle)? FlipPrior { get; init; }
+
+    /// <summary>
     /// The demo tick the entity joined the client-side animation list: from there its `FrameAdvance` restamps
     /// `m_flAnimTime` (B880 review 15, item 4); <see cref="int.MinValue"/> for the recording's start.
     /// </summary>
@@ -1269,6 +1280,9 @@ public sealed class ScenePropTrack
 
     /// <summary>`m_iv_flCycle`'s `m_bNeedsToInterpolate` and live writes (B876 review 2).</summary>
     private readonly LiveValue _cycleWrites = new();
+
+    /// <summary>The last two updates' arrivals and the `m_flCycle` each left (restored, then unpacked), for a flip's seed.</summary>
+    private ((int Tick, float Cycle)? Before, (int Tick, float Cycle)? Last) _cycleUpdates;
 
     /// <summary>How many controllers the model declares, or null before the install has said (B876 review 1).</summary>
     /// <remarks>Zero skips the history: nothing reads `m_flEncodedController` on a model with no controller.</remarks>
@@ -2182,7 +2196,8 @@ public sealed class ScenePropTrack
     /// <param name="Seconds">That update's time, from which the integral of later rates runs.</param>
     /// <param name="ClockFrom">`m_flAnimTime` as the flip found it (B876 review 4, item 5(a)): the last time the server sent,
     /// or the flip's own time where none was ever sent.</param>
-    private sealed record ClientSideFlip(int Tick, double Seconds, double ClockFrom)
+    /// <param name="Prior">The entity's update before the flip and the `m_flCycle` it left (<see cref="ScenePose.FlipPrior"/>).</param>
+    private sealed record ClientSideFlip(int Tick, double Seconds, double ClockFrom, (int Tick, float Cycle)? Prior)
     {
         /// <summary>The cycle drawn the frame before the flip, once sampled.</summary>
         /// <remarks>
@@ -2289,6 +2304,7 @@ public sealed class ScenePropTrack
     /// <param name="stated">The pose the latest update at or before <paramref name="now"/> stated.</param>
     /// <param name="now">The whole tick whose updates have been read.</param>
     /// <param name="interval">Seconds per tick.</param>
+    /// <param name="setup">The view's bone setups, which a flip's seed is drawn under (B878; null for none).</param>
     /// <remarks>
     /// **One rule for every sampler** (B876 review 4, item 1): `At`, its first-pose answer and `Held` all hand this, so a
     /// pose served from a wake, a cold seek and a paused frame carry the same clock, and the scene extends it to the frame
@@ -2296,8 +2312,9 @@ public sealed class ScenePropTrack
     /// (`:4689-4692`), from 0 at construction (`:746-747`); a flip seeds what was drawn before it and runs from the flip
     /// (review 3, item 8(a)); a restart stamped since owns the clock.
     /// </remarks>
-    private ScenePose WithClientClock(ScenePose stated, int now, double interval)
+    private ScenePose WithClientClock(ScenePose stated, int now, double interval, BoneSetup? setup = null)
     {
+        (int Tick, float Cycle)? prior = null;
         float cycle = 0f;
         double clock = stated.AnimationStartSeconds;
         double lead = 0d;
@@ -2324,7 +2341,8 @@ public sealed class ScenePropTrack
 
         if (FlipAtOrBefore(now) is { } flip && flip.Seconds >= clock)
         {
-            cycle = FlipSeed(flip);
+            cycle = FlipSeed(flip, setup);
+            prior = flip.Prior;
             clock = flip.Seconds;
             from = clock;
             start = ClientClockStart.Flip;
@@ -2336,7 +2354,10 @@ public sealed class ScenePropTrack
         if (double.IsPositiveInfinity(from))
         {
             // The frame drawing any moment from here is the clock's first: it stamps and has played nothing.
-            return stated with { Cycle = cycle, PlayedSeconds = 0d, PlayedAtSeconds = from, ClockStart = start, ClockStartSeconds = clock };
+            return stated with
+            {
+                Cycle = cycle, PlayedSeconds = 0d, PlayedAtSeconds = from, ClockStart = start, ClockStartSeconds = clock, FlipPrior = prior,
+            };
         }
 
         // The rate the update left in force runs from the frame before the one that read it, or from the clock where that
@@ -2393,6 +2414,7 @@ public sealed class ScenePropTrack
             PlayedAtSeconds = since,
             ClockStart = start,
             ClockStartSeconds = clock,
+            FlipPrior = prior,
         };
     }
 
@@ -2455,7 +2477,11 @@ public sealed class ScenePropTrack
     /// flip's own curtime where none was sent (B880 review 16, item 7). Called after the timeline's join.
     /// </remarks>
     internal void NoteFlip(int tick, double interval) =>
-        _flips.Add(new ClientSideFlip(tick, StampAt(tick, AnimationJoinTick, interval), AnimationStartSeconds));
+        _flips.Add(new ClientSideFlip(
+            tick,
+            StampAt(tick, AnimationJoinTick, interval),
+            AnimationStartSeconds,
+            _cycleUpdates.Last is { } last && last.Tick < tick ? last : _cycleUpdates.Before));
 
     /// <summary>The newest flip at or before <paramref name="now"/>, or null.</summary>
     private ClientSideFlip? FlipAtOrBefore(int now)
@@ -2472,22 +2498,44 @@ public sealed class ScenePropTrack
     }
 
     /// <summary>
-    /// `m_flOldCycle` at a flip: the cycle the client drew the frame before the flip's update was read, under the
-    /// server-animated rule then in force (<c>c_baseanimating.cpp:4648</c>, <c>:4689-4692</c>).
+    /// `m_flOldCycle` at a flip, as a cold seek's frame reading it finds `m_flCycle` (<c>c_baseanimating.cpp:4648</c>,
+    /// <c>:4689-4692</c>; B876 session 5m, open part (a)).
     /// </summary>
+    /// <param name="flip">The flip.</param>
+    /// <param name="setup">The view's bone setups, null for none (B878).</param>
     /// <remarks>
-    /// Sampled at the last moment below the flip's tick, which reads the update before it (<see cref="UnannouncedRead"/>),
-    /// and kept, so a trim that drops what it read loses nothing. *Not a view's*: sampled with no bone setup, so a B878
-    /// cycle-history reset a view had not seen is not applied to it.
+    /// **On the skip grid**: between frames only the entity's updates write `m_flCycle` — each restores the last networked
+    /// value and unpacks what it carried (<c>c_baseentity.cpp:2164-2167</c>) — and `InterpolateServerEntities` runs after
+    /// the read loop. So an update of the same loop before the flip leaves the seed; otherwise it is the cycle the grid frame
+    /// before (<see cref="FrameBefore"/>) drew. With no grid, the last moment below the flip's tick, as before.
+    /// **The drawn cycle is the view's** (item 8): a B878 reset the view's setups had not seen holds the reset's value at that
+    /// frame, so a view with one samples under its setup, uncached; every other answer is kept, and a trim reads it first.
+    /// *Ceiling*: a view's sample after a trim dropped the frame before reads what the trim kept.
     /// </remarks>
-    private float FlipSeed(ClientSideFlip flip)
+    private float FlipSeed(ClientSideFlip flip, BoneSetup? setup = null)
     {
+        double before = Math.BitDecrement((double)flip.Tick);
+
+        if (Grid is { Reads: > 0 } grid)
+        {
+            before = grid.SkipReadBefore(flip.Tick);
+
+            if (flip.Prior is { } prior && prior.Tick > before)
+            {
+                return prior.Cycle;
+            }
+        }
+
+        if (setup is { } seen && UnseenResetAt((int)Math.Floor(before), seen) is not null)
+        {
+            return At(before, Interpolation.AsOf(UnannouncedRead(before)), setup)?.Cycle ?? 0f;
+        }
+
         if (flip.Seed is { } seed)
         {
             return seed.Value;
         }
 
-        double before = Math.BitDecrement((double)flip.Tick);
         float sampled = At(before, Interpolation.AsOf(UnannouncedRead(before)), null)?.Cycle ?? 0f;
         flip.Publish(sampled);
         return sampled;
@@ -3327,6 +3375,7 @@ public sealed class ScenePropTrack
         ReceiveControllers(pose.BoneControllers, created, sent);
         ReceiveLayers(pose.LayerElements, arrived, created, sent);
         ReceiveAnimation(pose, created, sent);
+        _cycleUpdates = (_cycleUpdates.Last, (arrived, _cycleLive[0]));
 
         // **`AddVar` at construction arms every variable** (`c_baseentity.cpp:6404`), and `Reset` never does.
         if (created)
@@ -4591,16 +4640,18 @@ public sealed class ScenePropTrack
         double playedAt = from.PlayedAtSeconds;
         ClientClockStart clockStart = from.ClockStart;
         double clockStartSeconds = from.ClockStartSeconds;
+        (int Tick, float Cycle)? flipPrior = from.FlipPrior;
 
         if (CycleExcludedAt(tick))
         {
             // **The client's own cycle and clock** (items 8(a), 8(b); review 4, item 1), one rule with `Held`'s.
-            ScenePose clocked = WithClientClock(from, now, schedule.IntervalPerTick);
+            ScenePose clocked = WithClientClock(from, now, schedule.IntervalPerTick, setup);
             cycle = clocked.Cycle;
             played = clocked.PlayedSeconds;
             playedAt = clocked.PlayedAtSeconds;
             clockStart = clocked.ClockStart;
             clockStartSeconds = clocked.ClockStartSeconds;
+            flipPrior = clocked.FlipPrior;
         }
         else
         {
@@ -4653,6 +4704,7 @@ public sealed class ScenePropTrack
             PlayedAtSeconds = playedAt,
             ClockStart = clockStart,
             ClockStartSeconds = clockStartSeconds,
+            FlipPrior = flipPrior,
 
             // Discrete as the stamp is: the tick it joined the animation list (B880 review 15, item 4).
             AnimationJoinTick = from.AnimationJoinTick,

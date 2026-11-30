@@ -270,8 +270,27 @@ public sealed partial class EntityModelSet
         return _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) && frames.AnimatingShadow;
     }
 
-    /// <summary>Each simulated entity's model, sequence and cycle, as <c>Simulate</c> last set them (B723).</summary>
-    private readonly Dictionary<int, (string Model, int Sequence, float Cycle)> _cycles = [];
+    /// <summary>
+    /// Each simulated entity's model, sequence and cycle, as <c>Simulate</c> last set them (B723); the bone frame that set
+    /// them, and the cycle the frame before that one left (B876 session 5m: a stepped flip's seed, <see cref="DrawnBefore"/>).
+    /// </summary>
+    private readonly Dictionary<int, (string Model, int Sequence, float Cycle, long Frame, float Before)> _cycles = [];
+
+    /// <summary>Stores what <c>Simulate</c> set this pass, keeping the cycle the frame before left.</summary>
+    private void NoteCycle(int entity, string model, int sequence, float cycle) =>
+        _cycles[entity] = (model, sequence, cycle, _boneFrames.Frame, DrawnBefore(entity) ?? float.NaN);
+
+    /// <summary>`m_flCycle` as the frame before this one left it, read at any pass of this frame; null when never simulated.</summary>
+    private float? DrawnBefore(int entity)
+    {
+        if (!_cycles.TryGetValue(entity, out (string Model, int Sequence, float Cycle, long Frame, float Before) held))
+        {
+            return null;
+        }
+
+        float before = held.Frame == _boneFrames.Frame ? held.Before : held.Cycle;
+        return float.IsNaN(before) ? null : before;
+    }
 
     /// <summary>
     /// A prop's animation as its shadow reads it for <c>ANIMATION_CHANGED</c> (B723): the sequence and CYCLE it is animated
@@ -298,7 +317,7 @@ public sealed partial class EntityModelSet
     {
         ArgumentNullException.ThrowIfNull(prop);
 
-        return _cycles.TryGetValue(prop.EntityIndex, out (string Model, int Sequence, float Cycle) held) &&
+        return _cycles.TryGetValue(prop.EntityIndex, out (string Model, int Sequence, float Cycle, long Frame, float Before) held) &&
             string.Equals(held.Model, prop.ModelPath, StringComparison.Ordinal)
                 ? (held.Sequence, held.Cycle)
                 : (prop.Pose.Sequence, prop.Pose.Cycle);

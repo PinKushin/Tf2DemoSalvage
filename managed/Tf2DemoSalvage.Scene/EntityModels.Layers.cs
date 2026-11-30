@@ -144,6 +144,21 @@ public sealed partial class EntityModelSet
             }
         }
 
+        // **A flip seeds `m_flCycle` as this frame's read loop found it** (B876 session 5m, open part (a)): `PreDataUpdate`
+        // saves `GetCycle()` (`c_baseanimating.cpp:4648`), which between frames only the entity's updates write — restored,
+        // then unpacked (`c_baseentity.cpp:2164-2167`). So the update before the flip when this frame read it, else the cycle
+        // the frame before drew: read before this frame's first pass rewrote it (`DrawnBefore`). A B878 reset the view had
+        // not seen is already in that drawn value (item 8). The track's advance from the seed is kept: the flip's first
+        // `FrameAdvance` spans back to the server's last `m_flAnimTime` (item 5(a)).
+        // ponytail: `closed − pose.Cycle` drops the track's folded runs (item 5(d)) when a sequence changed between the flip
+        // and this frame; one frame's interval, so take the frame's sequence for the whole span if it ever matters.
+        if (pose.ClockStart == ClientClockStart.Flip && _barrelSeconds - _previousFrameSeconds is >= 0d and <= LongestCycleStep &&
+            DrawnBefore(prop.EntityIndex) is { } drawn)
+        {
+            float seed = pose.FlipPrior is { } prior && prior.Tick * (double)IntervalPerTick > _previousFrameSeconds ? prior.Cycle : drawn;
+            return Stamp(prop.EntityIndex, seconds, seed + (closed - pose.Cycle), start, loops);
+        }
+
         // Whether a packet this frame read created it: on the DEMO's clock (`_barrelSeconds` is this frame's), since `start`
         // is the creation's curtime stamp (item 5(e)) and the creating update's tick is its join.
         double created = pose.AnimationJoinTick * (double)IntervalPerTick;

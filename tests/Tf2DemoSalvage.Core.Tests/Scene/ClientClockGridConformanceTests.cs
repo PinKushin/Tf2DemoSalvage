@@ -211,6 +211,68 @@ public sealed class ClientClockGridConformanceTests
         Wrapped(Cold(timeline, 350), looping: true).ShouldBe(walked, 1e-5);
     }
 
+    /// <summary>
+    /// **A cold seek's flip seeds `m_flCycle` as its skip frame's read loop left it** (session 5m, open part (a)):
+    /// `PreDataUpdate` saves `m_flOldCycle = GetCycle()` before anything else (`c_baseanimating.cpp:4648`) and the flip's
+    /// `PostDataUpdate` puts it back (`:4689-4692`). Between frames only the packets write `m_flCycle`: each update of the
+    /// entity restores the last networked value and unpacks what it carried (`c_baseentity.cpp:2164-2167`), and
+    /// `InterpolateServerEntities` runs once, after the read loop. Server-animated every tick from 100 with cycle
+    /// (tick − 100) / 200, flipped at <paramref name="flip"/>; the grid's first frame is 196. At 250 the update at 249, read
+    /// earlier in the same loop, left its own cycle; at 197, the first packet of its loop, nothing came before it in the
+    /// loop, so the seed is the cycle drawn at 196. The control is the old seed, the moment just before the flip.
+    /// </summary>
+    [TestCase(250, 249)]
+    [TestCase(197, null)]
+    public void At_AColdSeekToAFlip_SeedsTheCycleItsReadLoopLeft(int flip, int? writtenAt)
+    {
+        ScenePropTrack track = DemoTimeline.Build(FlipDemo(flip)).Props.ShouldHaveSingleItem();
+        track.FrameBefore(flip).ShouldBe(196d, "the instrument: the grid frame before the flip's loop");
+
+        float expected = writtenAt is { } written ? track.StatedAt(written)!.Value.Cycle : track.At(196d)!.Value.Cycle;
+        float stepped = track.At(Math.BitDecrement((double)flip))!.Value.Cycle;
+
+        Math.Abs(expected - stepped).ShouldBeGreaterThan(1e-4f, "the control: the moment before the flip draws another cycle");
+        track.At(flip + 3)!.Value.Cycle.ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **The grid frame before draws the cycle the view's history holds** (session 5m, item 8): a view that never set the
+    /// entity up has its cycle history reset by every update (B878, `c_baseanimating.cpp:4738-4747`: the constructor's −1
+    /// parity differs from all), so the frame at 196 holds the reset's value — 196's own cycle, three entries at its arrival
+    /// with the target before them (`interpolatedvar.h:740-751`, `:877-882`) — and a flip at 197 seeds it. The control, no
+    /// view, seeds the blend drawn at 196.
+    /// </summary>
+    [Test]
+    public void PropsAt_AFlipAfterAResetTheViewDidNotSee_SeedsTheResetsCycle()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(FlipDemo(197));
+        float reset = timeline.Props.ShouldHaveSingleItem().StatedAt(196)!.Value.Cycle;
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(200, props, setups: new BoneSetups());
+        float unseen = props.ShouldHaveSingleItem().Pose.Cycle;
+        timeline.PropsAt(200, props);
+        float plain = props.ShouldHaveSingleItem().Pose.Cycle;
+
+        Math.Abs(plain - reset).ShouldBeGreaterThan(1e-4f, "the control: with no view the frame at 196 blends");
+        unseen.ShouldBe(reset);
+    }
+
+    /// <summary>A prop updated every tick 100 to 260, its cycle (tick − 100) / 200, server-animated until <paramref name="flip"/>.</summary>
+    private static byte[] FlipDemo(int flip)
+    {
+        int[] ticks = [.. Enumerable.Range(100, 161)];
+
+        return SyntheticAnimatingProp.SlammedDemo(
+            tick => tick,
+            Models,
+            [.. ticks.Select(tick => (bool?)(tick >= flip))],
+            [.. ticks.Select(_ => (float?)1f)],
+            [.. ticks.Select(_ => (bool?)false)],
+            [.. ticks.Select(_ => (int?)0)],
+            [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
+    }
+
     /// <summary>`FrameAdvance`'s end: a looping cycle wraps by truncation, any other clamps to [0, 1] (`:5533-5544`).</summary>
     private static double Wrapped(double cycle, bool looping)
     {
