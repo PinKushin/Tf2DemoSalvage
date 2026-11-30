@@ -50347,6 +50347,20 @@ two inferred parts closed; the grid build designed, NOT built (context).** Same 
   lists (element equality, then bits), so the sprite, beam, trail, rope and gesture floats compare by bits; a type hiding a
   float the builder cannot reach throws (`PoseKeyframesBitsTests`, four tests). Sabotage: the nested member check skipped
   reddens the sprite test; the list bit check skipped reddens the gesture test and two existing −0 tests; restored.
+- **Item 8's records** (session 5m, *read*). (1) **`cl_interp_all`'s callback** (`c_baseentity.cpp:62-77`) lists every
+  entity whose `ShouldInterpolate` holds at the moment the cvar turns on; from a config it runs before any demo entity
+  exists, a no-op, and after a seek (`demo_gototick` back reloads from the file start) the cvar is simply on throughout —
+  which is what the schedule's whole-timeline `InterpolateAll` models. Only a change made while playing on without a seek
+  differs, and the viewer re-derives every track on a setting change, i.e. treats it as that seek. (2) **The backwards-clock
+  re-arm** (`Interp_Interpolate`, `:863-871`: `currentTime < m_lastInterpolationTime` re-arms every entry): the seek path
+  replaces it with a cold recompute — every arm is derived from the history at the tick asked, so a backwards frame is a
+  cold sample, which is what that re-arm produces. (3) **`GetViewEntity() == index`** (`:3031`): now asked per frame of the
+  window (`ViewHangsFrom`, item 7), the camera being the viewer's choice; at a latch the engine's view entity is the
+  recorder, a player, which is not a prop track. **Still open in item 8**: the flip seed under an unseen B878 reset; the
+  `UpdateRelevantInterpolatedVars` removal terms (`c_baseanimating.cpp:872-884`) — called from `OnNewModel` with a header
+  (`:1186`) and on client-side list flips (`:6326`, `:6362`), so a flip on an entity holding no model pointer, or a model
+  whose include models give no `SequencesAvailable`, removes the animation variables; client-created and marked-for-
+  deletion never apply to a demo entity's track.
 - **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
   the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
 
