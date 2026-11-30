@@ -50482,7 +50482,14 @@ reading (`ClientClock`) and B873 review 3 item 10's.
   changes again, which is then drawn on time. That is "not drawn until a later one" (the grid step's entry above), not "a
   loop late". Which the owner/lead means needs settling before a test; building it also needs the scene's seek path to
   replay the latch over the grid frames, and `PoseKeyframes` is off-limits this session.
-- **Open**: (a), (b) as above; the skip-frame curtime question in 5(e).
+- **(b) settled by the lead** (session 5m, *read*): the agent's reading is the engine's, and the brief's "a loop late" was
+  the lead's misreading of the grid step's own note. For a client-side-animated entity the per-frame latch runs AFTER
+  `InterpolateServerEntities` (`UpdateClientSideAnimation`, `c_baseanimating.cpp:5134-5146`), so an armed variable's
+  interpolation past its newest entry writes V1 over the packet's V2 and disarms; the latch then reads V1, and
+  `PreDataUpdate`'s restore keeps V1 (the last networked) — V2 is never drawn, and the wire's next change is drawn on
+  time. A server-animated entity latches in `PostDataUpdate`, before the interpolation, so V2 is drawn. To build: the
+  scene's seek path replays that latch over the grid frames for client-side-animated entities.
+- **Open**: (a); (b) to build as settled above; the skip-frame curtime question in 5(e).
 
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
