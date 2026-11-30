@@ -7135,6 +7135,9 @@ public sealed class ScenePropTrack
         private sealed record Entry(int Update, int Width, IReadOnlyList<float> Stated, IReadOnlyList<float> Drawn);
     }
 
+    /// <summary>Whether an update arrived at <paramref name="at"/> (B5: a dormant child relinks only in its own update).</summary>
+    internal bool UpdatedAt(int at) => NewestUpdateAtOrBefore(at) == at;
+
     /// <summary>The arrival of the newest update by a tick, or null before any.</summary>
     private int? NewestUpdateAtOrBefore(int tick) =>
         NewestRunAtOrBefore(tick) is var run && run >= 0 ? _updates[run].NewestAtOrBefore(tick) : null;

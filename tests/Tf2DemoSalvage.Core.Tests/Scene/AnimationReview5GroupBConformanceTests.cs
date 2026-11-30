@@ -238,6 +238,31 @@ public sealed class AnimationReview5GroupBConformanceTests
         mover.OnTheListAt(45, mover.Interpolation).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// **The walk does not pass through a dormant child** (B5, Sonnet 6): `SHOULDTRANSMIT_END` unlinks it
+    /// (<c>c_baseentity.cpp:2116-2122</c>), and only its own `PostDataUpdate` links it again. A `kRenderNone` mover at 7, a
+    /// crate at 6 hanging from it, and a visible box at 5 hanging from the crate; the crate leaves the PVS at 30 and the
+    /// mover latches at 40, with the crate not in that packet. The box is visible, but nothing links it to the mover any
+    /// more: not listed. The control keeps the crate in the PVS at 30 (hidden by `EF_NODRAW`, so not visible itself): the
+    /// walk reaches the box through it and lists the mover.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void OnTheListAt_AParentWhoseChildIsDormant_DoesNotReachThroughIt(bool crateLeaves, bool listed)
+    {
+        const int NoDraw = 0x020;
+        byte[] demo = Family(
+            grandchild: true,
+            (10, 0f, 2f, 0, false),
+            (30, null, crateLeaves ? null : 2f, NoDraw, crateLeaves),
+            (40, 10f, null, 0, false),
+            (60, null, null, 0, false));
+        DemoTimeline timeline = DemoTimeline.Build(demo);
+        ScenePropTrack mover = timeline.Props.Single(track => track.EntityIndex == MoverSlot);
+
+        mover.OnTheListAt(41, mover.Interpolation).ShouldBe(listed);
+    }
+
     private const int MoverSlot = 7;
 
     private const int CrateSlot = 6;
@@ -246,7 +271,16 @@ public sealed class AnimationReview5GroupBConformanceTests
     /// A `kRenderNone` mover at <see cref="MoverSlot"/> and a crate parented to it at <see cref="CrateSlot"/>: each frame
     /// the mover's X (null leaves it out of the packet), the crate's X and its `m_fEffects`.
     /// </summary>
-    private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames)
+    private static byte[] MoverAndCrate(params (int Tick, float? MoverX, float CrateX, int CrateEffects)[] frames) =>
+        Family(grandchild: false, [.. frames.Select(frame => (frame.Tick, frame.MoverX, (float?)frame.CrateX, frame.CrateEffects, false))]);
+
+    private const int GrandchildSlot = 5;
+
+    /// <summary>
+    /// <see cref="MoverAndCrate"/> with the crate left out of a frame (null), sent out of the PVS (<c>Leaves</c>), and,
+    /// with <paramref name="grandchild"/>, a visible box at slot 5 hanging from the crate in every frame.
+    /// </summary>
+    private static byte[] Family(bool grandchild, params (int Tick, float? MoverX, float? CrateX, int CrateEffects, bool Leaves)[] frames)
     {
         DemoSchema schema = new(
             [
@@ -302,7 +336,21 @@ public sealed class AnimationReview5GroupBConformanceTests
                     .OrderBy(property => property.Index),
                 ]);
 
-            List<DecodedEntity> entities = [Prop(CrateSlot, frames[index].CrateX, MoverSlot | (Serial << 11), RenderModes.Normal, frames[index].CrateEffects)];
+            List<DecodedEntity> entities = [];
+
+            if (grandchild)
+            {
+                entities.Add(Prop(GrandchildSlot, 1f, CrateSlot | (Serial << 11), RenderModes.Normal, 0));
+            }
+
+            if (frames[index].Leaves)
+            {
+                entities.Add(new DecodedEntity(CrateSlot, 0, SerialNumber: Serial, EntityUpdateType.Leave, []));
+            }
+            else if (frames[index].CrateX is { } crateX)
+            {
+                entities.Add(Prop(CrateSlot, crateX, MoverSlot | (Serial << 11), RenderModes.Normal, frames[index].CrateEffects));
+            }
 
             if (frames[index].MoverX is { } moverX)
             {
@@ -388,6 +436,33 @@ public sealed class AnimationReview5GroupBConformanceTests
         crate.At(11)!.Value.Cycle.ShouldBe(0.15f, 1e-4f, "the instrument: the cycle interpolates");
         crate.OffTheListAfterAPause(25).ShouldBeTrue("the instrument: the pause took it off the list");
         props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(cycle, 1e-4f);
+    }
+
+    /// <summary>
+    /// **A re-entering entity latches while still dormant** (B5, Sonnet 5): `CL_ProcessPacketEntities` (engine.dll x64,
+    /// PE stamp <c>0x6AC41507</c>, <c>0x180089550</c>, <em>disassembly</em>) calls every entity's `PostDataUpdate` first
+    /// (the `CL_CallPostDataUpdates` loop, vtable +0x38) and only then walks the entity list, calling
+    /// `NotifyShouldTransmit( SHOULDTRANSMIT_START )` (+0x18 with 0) for a dormant one the frame holds — which is where
+    /// `SetDormant( false )` and its `UpdateVisibility` run (<c>c_baseentity.cpp:2082-2087</c>). So the latch's
+    /// `ShouldInterpolate` meets `IsVisible()` false (`ShouldDraw() &amp;&amp; !IsDormant()`, <c>:1421</c>) and, with
+    /// nothing hanging from it, lists nothing. A locker updated at 10, out of the PVS at 20, back at 30: off the list at 31.
+    /// The control leaves it in the PVS at 20 (a plain update): 30's latch lists it.
+    /// </summary>
+    [TestCase(EntityUpdateType.Leave, false)]
+    [TestCase(EntityUpdateType.Delta, true)]
+    public void OnTheListAt_ALatchAtAPvsReentry_IsAskedWhileDormant(EntityUpdateType at20, bool listed)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            ["", "models/props_gameplay/resupply_locker.mdl"],
+            animationLag: 0,
+            [EntityUpdateType.Enter, EntityUpdateType.Delta, at20, at20 == EntityUpdateType.Leave ? EntityUpdateType.Enter : EntityUpdateType.Delta],
+            (0, 1, [], 0.1f, null),
+            (10, 1, [], 0.2f, null),
+            (20, 1, [], 0.3f, null),
+            (30, 1, [], 0.4f, null)));
+        ScenePropTrack track = timeline.Props.ShouldHaveSingleItem();
+
+        track.OnTheListAt(31, track.Interpolation).ShouldBe(listed);
     }
 
     /// <summary>

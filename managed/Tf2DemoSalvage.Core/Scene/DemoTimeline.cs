@@ -9869,9 +9869,20 @@ public sealed class DemoTimeline
             // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
             (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = AtTheLatch(hanging, at);
 
+            // **A dormant child is unlinked** (B876 review 5, B5): `SHOULDTRANSMIT_END` calls `UnlinkFromHierarchy`
+            // (`c_baseentity.cpp:2116-2122`), and only its own `PostDataUpdate`'s `HierarchySetParent` links it again — still
+            // dormant, since `SHOULDTRANSMIT_START` comes after every `PostDataUpdate` (engine.dll `0x180089550`).
+            bool dormant = hanging.StatedBeforeUpdateAt(at) is { } before && Dormant(before.Pose);
+            bool relinked = child < asked.EntityIndex && hanging.UpdatedAt(at);
+
+            if (dormant && !relinked)
+            {
+                continue;
+            }
+
             if (child < asked.EntityIndex)
             {
-                seen = hanging.StatedAt(at) is { } done ? (done, at, hanging.FactsAt(at)) : null;
+                seen = hanging.StatedAt(at) is { } done ? (done with { Hidden = done.Hidden || dormant }, at, hanging.FactsAt(at)) : null;
             }
 
             if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
@@ -9999,9 +10010,23 @@ public sealed class DemoTimeline
         // that `UpdateVisibility` reads this update's render mode as well as its flag, with the old model.
         int renderMode = now.Effects != before.Pose.Effects ? now.RenderMode : before.Pose.RenderMode;
 
+        // **A PVS re-entry latches while still dormant** (B876 review 5, B5): `CL_ProcessPacketEntities` (engine.dll x64
+        // `0x180089550`) runs every `PostDataUpdate` before the loop that calls `NotifyShouldTransmit( SHOULDTRANSMIT_START )`,
+        // where `SetDormant( false )` updates the visibility (`c_baseentity.cpp:2082-2087`).
+        bool hidden = now.Hidden || Dormant(before.Pose);
+
         // **The facts the update before left, per packet** (C5): a second packet at one tick restamps the tick's.
-        return (before.Pose with { Hidden = now.Hidden, RenderMode = renderMode }, asOf, latch?.BeforeFacts ?? track.FactsAt(asOf));
+        return (before.Pose with { Hidden = hidden, RenderMode = renderMode }, asOf, latch?.BeforeFacts ?? track.FactsAt(asOf));
     }
+
+    /// <summary>`EF_NODRAW` (<c>const.h</c>).</summary>
+    private const int NoDrawEffect = 0x020;
+
+    /// <summary>
+    /// Whether a stated pose is a dormant entity's: hidden without `EF_NODRAW`, which is out of the PVS (`Hidden` is
+    /// <c>!state.IsDrawn</c>, the PVS and the flag; B5).
+    /// </summary>
+    private static bool Dormant(in ScenePose pose) => pose.Hidden && (pose.Effects & NoDrawEffect) == 0;
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
