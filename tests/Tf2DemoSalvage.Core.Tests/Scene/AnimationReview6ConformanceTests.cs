@@ -99,6 +99,60 @@ public sealed class AnimationReview6ConformanceTests
     }
 
     /// <summary>
+    /// **A flip's stamp is one answer on every clock, read with every command at its tick** (R8, Fable 7): a frame draws a
+    /// tick once all its commands are read, so whether the flip's tick is a skip grid frame — a read loop ending at it —
+    /// is a question about all of them (`LocalVisionHistory.SkipReadBefore`; B873 review 11, item 6). Five packets at 150,
+    /// the flip in the first, padded so a loop ends at a later packet of that tick: the build noted the flip with only the
+    /// first read, saw no loop ending at 150 and stamped the playthrough's curtime there, where a seek's clock, asking with
+    /// every command, stamps the grid frame's (`StampAt`). Both must be the grid frame's.
+    /// </summary>
+    [Test]
+    public void PropsAt_AFlipInABurstALoopEndsInside_StampsTheSameOnEveryClock()
+    {
+        static byte[] Demo(int pad)
+        {
+            (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames =
+            [
+                .. Enumerable.Range(100, 50).Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0)),
+                .. Enumerable.Repeat((150, 1, System.Array.Empty<float>(), (float?)null, (int?)0), 5),
+                .. Enumerable.Range(151, 110).Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0)),
+            ];
+
+            return SyntheticAnimatingProp.PaddedServerFaithfulDemo(
+                pad,
+                ["", "models/props_gameplay/resupply_locker.mdl"],
+                [.. frames.Select(frame => (bool?)(frame.Tick >= 150))],
+                [.. frames.Select(_ => (float?)1f)],
+                frames);
+        }
+
+        // The padding that puts a loop's end at the third or fourth packet of 150: after the flip's, at its tick.
+        DemoTimeline? timeline = null;
+
+        for (int pad = 0; pad < LocalVisionHistory.SkipBatchCommands && timeline is null; pad++)
+        {
+            DemoTimeline built = DemoTimeline.Build(Demo(pad));
+            int before = built.LocalVision.ReadsThrough(149);
+            int into = (before + 3) % LocalVisionHistory.SkipBatchCommands;
+
+            timeline = into is 0 or 1 && built.LocalVision.ReadsThrough(150) == before + 5 ? built : null;
+        }
+
+        timeline.ShouldNotBeNull("the instrument: a padding puts a loop end inside the burst");
+        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
+        List<SceneProp> props = [];
+
+        timeline.PropsAt(252, props);
+        ScenePose played = props.ShouldHaveSingleItem().Pose;
+        timeline.PropsAt(252, props, clock: seek);
+        ScenePose pose = props.ShouldHaveSingleItem().Pose;
+
+        played.ClockStart.ShouldBe(ClientClockStart.Flip, "the instrument: the flip owns the clock");
+        timeline.Props.ShouldHaveSingleItem().FrameBefore(151).ShouldBe(150d, "the instrument: a loop ends at 150");
+        played.ClockStartSeconds.ShouldBe(pose.ClockStartSeconds);
+    }
+
+    /// <summary>
     /// **A window's grid answers past its own decode end** (R6, Fable 4): a window's reads are the whole recording's
     /// (B876 "Window vs whole"), but its inputs and its clock's loop starts are its own, so a reload landing past the
     /// window's last command, or a vision replay reading past it, indexed past them. The reload's clock is then the walk's,

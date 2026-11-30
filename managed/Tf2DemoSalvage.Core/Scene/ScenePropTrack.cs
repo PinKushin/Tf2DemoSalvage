@@ -2372,6 +2372,12 @@ public sealed class ScenePropTrack
 
         /// <summary>Whether the flip's own update carried `m_flAnimTime`, so <see cref="ClockFrom"/> is the flip's own stamp.</summary>
         public bool CarriedItsOwn { get; init; }
+
+        /// <summary>
+        /// The commands read through the flip's own packet (<see cref="LocalVisionHistory.Reads"/>), 0 with no grid: the read
+        /// loop that reads it, which a tick of several packets can split (B876 review 6, R8).
+        /// </summary>
+        public int Read { get; init; }
     }
 
     /// <summary>Records the playback rate an update left in force (B876 review 3, item 8(b)).</summary>
@@ -2743,11 +2749,15 @@ public sealed class ScenePropTrack
         {
             Join = AnimationJoinTick,
             StartStamp = AnimationStartStamp,
+            Read = Grid?.Reads ?? 0,
         });
 
-    /// <summary>A flip's stamp on the frame's clock (C1): the build's on the build's clock, else its inputs evaluated.</summary>
-    private double FlipSeconds(ClientSideFlip flip, double interval) =>
-        ReferenceEquals(Clock, _clock) ? flip.Seconds : StampAt(flip.Tick, flip.Join, interval);
+    /// <summary>
+    /// A flip's stamp on the frame's clock (C1), its inputs evaluated with every command at its tick read — on the build's
+    /// clock too (B876 review 6, R8): noted mid-tick, the build's stamp saw only the reads so far, and a loop ending later
+    /// in the same tick made the two clocks answer differently. A frame draws a tick once all its commands are read.
+    /// </summary>
+    private double FlipSeconds(ClientSideFlip flip, double interval) => StampAt(flip.Tick, flip.Join, interval);
 
     /// <summary>`m_flAnimTime` as a flip found it, on the frame's clock (C1): its own stamp where its update carried a time.</summary>
     private double FlipClockFrom(ClientSideFlip flip, double interval) =>
@@ -2784,7 +2794,7 @@ public sealed class ScenePropTrack
     /// </remarks>
     private float FlipSeed(ClientSideFlip flip, BoneSetup? setup = null)
     {
-        double before = FlipSampleAt(flip.Tick);
+        double before = FlipSampleAt(flip);
 
         if (Grid is { Reads: > 0 } && flip.Prior is { } prior && prior.Tick > before)
         {
@@ -2806,9 +2816,23 @@ public sealed class ScenePropTrack
         return sampled;
     }
 
-    /// <summary>The moment a flip at <paramref name="tick"/> seeds from: the grid frame before it, or the moment before.</summary>
-    private double FlipSampleAt(int tick) =>
-        Grid is { Reads: > 0 } grid ? grid.SkipReadBefore(tick) : Math.BitDecrement((double)tick);
+    /// <summary>The moment a flip seeds from: the grid frame before the loop that reads its packet, or the moment before.</summary>
+    /// <remarks>
+    /// **By its packet's read, not its tick** (B876 review 6, R8): a loop can end inside the flip's tick after its packet, and
+    /// the frame before by tick was then the flip's own tick — a sample that met the flip and recursed until the stack
+    /// overflowed. A loop ending inside the tick before the packet leaves the frame AT the tick, drawn before the packet was
+    /// read: sampled a hair below it (*ceiling*: the track has no moment between two packets of one tick).
+    /// </remarks>
+    private double FlipSampleAt(ClientSideFlip flip)
+    {
+        if (Grid is not { Reads: > 0 } grid)
+        {
+            return Math.BitDecrement((double)flip.Tick);
+        }
+
+        double before = flip.Read > 0 ? grid.TickOfRead(LocalVisionHistory.LoopStart(flip.Read, 0)) : grid.SkipReadBefore(flip.Tick);
+        return Math.Min(before, Math.BitDecrement((double)flip.Tick));
+    }
 
     /// <summary>The cycle drawn at a moment, under the schedule a frame there ran (null when nothing is drawn: 0).</summary>
     private float CycleDrawnAt(double moment, BoneSetup? setup) =>
@@ -4000,7 +4024,7 @@ public sealed class ScenePropTrack
         // (`c_baseanimating.cpp:4648`, the target `curtime − lerp` on that clock).
         foreach (ClientSideFlip flip in _flips)
         {
-            if (SampleReachedBy(FlipSampleAt(flip.Tick), cut))
+            if (SampleReachedBy(FlipSampleAt(flip), cut))
             {
                 flip.Primed ??= FlipSeed(flip);
             }
