@@ -3522,6 +3522,84 @@ public sealed class ViewerSessionTests
         sink.Silences.ShouldBe(silences + 1, "the landing took the jump back, and silenced what was in flight");
     }
 
+    /// <summary>
+    /// **An approximate seek is redrawn exactly by the frames themselves** (D271): a scrub to 700 ahead of a held checkpoint
+    /// pass draws at once and is owed its exact frame; once the pass has reached it, the session's own frames
+    /// (<see cref="ViewerSession.Simulate"/>) rebuild it from the pass's checkpoint, spread over frames as a cold seek's is,
+    /// with nothing more asked. The control: while the pass is held, the frames owe it and rebuild nothing.
+    /// </summary>
+    [Test]
+    public async Task Simulate_AnApproximateSeekOnceThePassReachesIt_RebuildsItExactlyAcrossFrames()
+    {
+        using Rig rig = Build();
+
+        // A scout from tick 100 to 1000 on the map the synthetic demos name, so the timeline reaches past 700.
+        string demo = Path.Combine(_folder, "snap.dem");
+
+        File.Copy(Path.Combine(_folder, "maps", Map + ".bsp"), Path.Combine(_folder, "maps", "cp_process_final.bsp"));
+        await File.WriteAllBytesAsync(
+            demo,
+            Core.Tests.SyntheticPlayer.DemoOfGestures(
+                0.015f,
+                Core.Scene.SceneTeams.Red,
+                Core.Tests.SyntheticPlayer.ScoutClass,
+                rules: null,
+                alwaysLoser: false,
+                [.. Enumerable.Range(100, 901).Select(static tick => new Core.Tests.SyntheticPlayer.GestureSnapshot(tick, 0f, Core.Scene.PlayerActivityState.OnGround) { X = 64f + (tick % 200) })])).ConfigureAwait(false);
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+        using System.Threading.ManualResetEventSlim gate = new();
+        using CheckpointPass pass = new(
+            timeline,
+            token =>
+            {
+                gate.Wait(token);
+
+                EntityModelSet models = new();
+                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+                {
+                    Source = new TimelineMoments(timeline),
+                };
+
+                return new Posing(timeline, models, moment, moments);
+            },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        rig.Session.Presenter.Effects.Follow(pass);
+        rig.Transport.Scrub(700);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
+
+        int before = rig.Log.Count("ticks before 700 ");
+
+        rig.Session.Simulate();
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: owed, and not due while the pass is held");
+        rig.Log.Count("ticks before 700 ").ShouldBe(before);
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Covers(700).ShouldBeTrue("the control: the pass reached 700");
+
+        rig.Session.Simulate();
+
+        rig.Session.Presenter.Effects.Approximate.ShouldBeFalse("the frame took the owed rebuild");
+        rig.Session.Presenter.Skipping.ShouldBeTrue("spread over frames, as a cold seek's is");
+
+        int frames = 1;
+
+        for (; frames < 100 && rig.Session.Presenter.Skipping; frames++)
+        {
+            rig.Session.Simulate();
+        }
+
+        rig.Session.Presenter.Skipping.ShouldBeFalse("landed");
+        frames.ShouldBeGreaterThan(1, "more than one frame");
+        rig.Log.Count("ticks before 700 ").ShouldBe(before + 1, "one exact rebuild");
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()

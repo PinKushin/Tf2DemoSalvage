@@ -446,9 +446,10 @@ public sealed partial class FramePresenter
             return false;
         }
 
+        // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks mid-playback.
         _snap = null;
         _frame = frame;
-        BeginRebuild(owed.Timeline, owed.Target, owed.Tick, owed.LandsAsAJump, inOneCall: true);
+        BeginRebuild(owed.Timeline, owed.Target, owed.Tick, owed.LandsAsAJump);
 
         return true;
     }
@@ -494,7 +495,7 @@ public sealed partial class FramePresenter
     /// again for its own target (<see cref="ShowMomentNow"/>), so only the tick a drag stops on is posed through its whole window; the
     /// frames between draw the tick last posed, as a skip's do.
     /// </remarks>
-    private void BeginRebuild(DemoTimeline timeline, int target, double tick, bool landsAsAJump = true, bool inOneCall = false)
+    private void BeginRebuild(DemoTimeline timeline, int target, double tick, bool landsAsAJump = true)
     {
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
@@ -543,9 +544,8 @@ public sealed partial class FramePresenter
         // 11, item 8).
         _moments.ShowsSkipFrames = true;
 
-        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call. So does an owed
-        // exact rebuild (D271), which redraws the frame already shown rather than replaying its way there.
-        if (!SkipsAcrossFrames || inOneCall || target - first <= RewindTicksPerFrame)
+        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
+        if (!SkipsAcrossFrames || target - first <= RewindTicksPerFrame)
         {
             FinishSkip();
         }

@@ -178,9 +178,10 @@ public sealed partial class ViewerPresenter
     /// <summary>Whether a skip is under way, so the moment shown is on its way to the transport's tick (B708).</summary>
     public bool Skipping => _effects.Skipping;
 
-    /// <summary>Runs this frame's part of a skip under way.</summary>
+    /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
-    public bool StepSkip() => _effects.Skipping && _effects.StepSkip(ViewFrameNow);
+    /// <remarks>Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1).</remarks>
+    public bool StepSkip() => _effects.StepSkip(ViewFrameNow);
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>
