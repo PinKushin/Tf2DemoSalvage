@@ -385,7 +385,7 @@ public sealed class CheckpointPassTests
 
         for (int tick = SceneCheckpoints.SpacingTicks; tick <= 1000; tick += SceneCheckpoints.SpacingTicks)
         {
-            string deck = pass.Into.SoundsAt(tick).ShouldBeOfType<SavedScriptWaves>().Fingerprint();
+            string deck = pass.Into.SoundsAt(tick).ShouldBeOfType<SavedDeals>().Fingerprint();
 
             deck.ShouldBe(played[tick], $"the deck at {tick}");
             kept.Add(deck);
@@ -681,7 +681,7 @@ public sealed class CheckpointPassTests
 
         List<FiredAnimationEvent> fired = [];
         seeker.Models.TakeFiredEvents(fired);
-        sound.EmitAnimationSounds(tick, fired);
+        sound.EmitAnimationSounds(tick, fired, seeker.Moments.Source);
 
         if (device is not null)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -30,21 +31,41 @@ public sealed partial class SoundPresenter
     /// <summary>A presenter that only deals, starting nothing, over its own cursor into <paramref name="sounds"/> (B876).</summary>
     /// <param name="scripts">The level's catalog, which the window's presenter deals with.</param>
     /// <param name="sounds">The window's schedule's sounds.</param>
+    /// <param name="world">The map and install a footstep's ground trace and surfaces read (review 7 I); null finds no ground.</param>
+    /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
     /// <returns>The presenter.</returns>
-    public static SoundPresenter DealsOnly(SoundScriptCatalog scripts, IReadOnlyList<SceneSound> sounds) =>
-        new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
+    internal static SoundPresenter DealsOnly(
+        SoundScriptCatalog scripts, IReadOnlyList<SceneSound> sounds, ClientSoundWorld? world = null, DemoTimeline? timeline = null)
+    {
+        SoundPresenter deals = new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
         {
             Scripts = scripts,
             Schedule = new SoundSchedule(sounds),
+            _dealsTimeline = timeline,
         };
 
-    /// <summary>The deck's flags, copied: what a checkpoint keeps.</summary>
-    /// <returns>The copy.</returns>
-    public SavedScriptWaves SaveDeck() => _deck.Save();
+        deals._world = world ?? deals._world;
 
-    /// <summary>A checkpoint's flags put back, every patch forgotten: a pre-roll's own deck.</summary>
+        return deals;
+    }
+
+    /// <summary>The demo a deals-only presenter's footsteps read their flag list from (<see cref="DealsOnly"/>).</summary>
+    private DemoTimeline? _dealsTimeline;
+
+    /// <summary>The map and install the last frame's client sounds were decided against: a pre-roll's deals read the same.</summary>
+    internal ClientSoundWorld World => _world;
+
+    /// <summary>The deck's flags and every foot, copied: what a checkpoint keeps (review 7 I: one mechanism for both).</summary>
+    /// <returns>The copy.</returns>
+    public SavedDeals SaveDeck() => new(_deck.Save(), _footsteps.Save());
+
+    /// <summary>A checkpoint's flags and feet put back, every patch forgotten: a pre-roll's own deck.</summary>
     /// <param name="saved">The copy, or null for a deck that has dealt nothing.</param>
-    public void RestoreDeck(SavedScriptWaves? saved) => _deck.Restore(saved);
+    public void RestoreDeck(SavedDeals? saved)
+    {
+        _deck.Restore(saved?.Waves);
+        _footsteps.Restore(saved?.Feet);
+    }
 
     /// <summary>
     /// Adopts a pre-roll's deck (B876): its flags, the patches playing here kept; the next <see cref="Update"/> deals what a
@@ -57,6 +78,7 @@ public sealed partial class SoundPresenter
         ArgumentNullException.ThrowIfNull(from);
 
         _deck.ReplaceWaves(from._deck.Save());
+        _footsteps.Restore(from._footsteps.Save());
         _rebuiltTo = dealtThrough;
     }
 
@@ -69,10 +91,19 @@ public sealed partial class SoundPresenter
         _emitted.Clear();
     }
 
-    /// <summary>The `AE_CL_PLAYSOUND`s of a pre-roll tick's events, emitted for its <see cref="DealOnly"/>.</summary>
+    /// <summary>
+    /// The sounds of a pre-roll tick's events, emitted for its <see cref="DealOnly"/>: its `AE_CL_PLAYSOUND`s and footsteps
+    /// (event 7001, which turns each foot), by the walk a played frame runs (review 7 I, GLM R1). A played frame of the
+    /// playthrough, so its players are sampled playing.
+    /// </summary>
     /// <param name="tick">The tick.</param>
     /// <param name="fired">The events its pose fired.</param>
-    public void EmitAnimationSounds(int tick, IReadOnlyList<FiredAnimationEvent> fired)
+    /// <param name="source">Where the tick's players come from, for a footstep.</param>
+    /// <remarks>
+    /// With no posed entities here, an `AE_CL_PLAYSOUND` plays from the event's origin: where it plays decides nothing the
+    /// deck keeps, since its stream is seeded by tick and entity (`EntitySounds`).
+    /// </remarks>
+    public void EmitAnimationSounds(int tick, IReadOnlyList<FiredAnimationEvent> fired, IMomentSource? source)
     {
         ArgumentNullException.ThrowIfNull(fired);
 
@@ -81,14 +112,8 @@ public sealed partial class SoundPresenter
             return;
         }
 
-        foreach (FiredAnimationEvent one in fired)
-        {
-            // Where it plays decides nothing the deck keeps: its stream is seeded by tick and entity (`EntitySounds`).
-            if (PlaySoundOf(tick, one, one.Origin, scripts) is { } sound)
-            {
-                Emit(sound);
-            }
-        }
+        _frame = new ClientSoundFrame(_dealsTimeline, null, null, tick, Vector3.Zero, source, tick, Playing: true, Silent: false, 0d);
+        SoundEvents(tick, Vector3.Zero, fired, scripts);
     }
 
     /// <summary>
@@ -159,4 +184,14 @@ public sealed partial class SoundPresenter
 
         return true;
     }
+}
+
+/// <summary>What a checkpoint keeps of the sounds (<see cref="SoundPresenter.SaveDeck"/>, B876): the deck's flags and every foot.</summary>
+/// <param name="Waves">The deck's flags.</param>
+/// <param name="Feet">Every foot's side, step cache and the shared skip counter.</param>
+public sealed record SavedDeals(SavedScriptWaves Waves, SavedFootsteps Feet)
+{
+    /// <summary>Both as text, for a test comparing two.</summary>
+    /// <returns>The text.</returns>
+    public string Fingerprint() => $"{Waves.Fingerprint()} {Feet.Fingerprint()}";
 }

@@ -248,4 +248,13 @@ public sealed class Footsteps
 public sealed record SavedFootsteps(
     IReadOnlyDictionary<int, int> Sides,
     IReadOnlyDictionary<(int Entity, int Side), (string Name, SceneSound Parameters)> Cache,
-    int SkipStep);
+    int SkipStep)
+{
+    /// <summary>The feet as text, in key order, for a test comparing two.</summary>
+    /// <returns>The text.</returns>
+    public string Fingerprint() =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"steps skip {SkipStep} sides {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Sides, static pair => pair.Key), static pair => $"{pair.Key}={pair.Value}"))} " +
+            $"cache {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Cache, static pair => pair.Key), static pair => $"{pair.Key.Entity}/{pair.Key.Side}={pair.Value.Name}"))}");
+}

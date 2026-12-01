@@ -516,7 +516,7 @@ public sealed partial class FramePresenter
         _rebuild = new Rebuild(timeline, target, tick, first)
         {
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
-            Deals = PreRollDeals(timeline, first, sounds as SavedScriptWaves),
+            Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
             Restored = !approximate && first > timeline.FirstTick,
 
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
@@ -544,14 +544,15 @@ public sealed partial class FramePresenter
     /// or — from the demo's first tick — a deck that has dealt nothing, whose first tick is the opening's skip as a played
     /// frame's is. Null with no schedule or no catalog.
     /// </summary>
-    private SoundPresenter? PreRollDeals(DemoTimeline timeline, int first, SavedScriptWaves? kept)
+    private SoundPresenter? PreRollDeals(DemoTimeline timeline, int first, SavedDeals? kept)
     {
         if (_sound.Scripts is not { } scripts || _sound.Schedule is not { } schedule)
         {
             return null;
         }
 
-        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds);
+        // The window's map and install, which its footsteps' ground trace reads (review 7 I).
+        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds, _sound.World, timeline);
 
         if (first > timeline.FirstTick)
         {
@@ -650,7 +651,7 @@ public sealed partial class FramePresenter
                 // they fired before the target (B876).
                 _firedEvents.Clear();
                 _models.TakeFiredEvents(_firedEvents);
-                rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents);
+                rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents, _moments.Source);
 
                 // A client bullet's landing, decided by the hitboxes just posed under the camera, as the played frame's decal
                 // step decides it — the decals' own logic, placing nothing (B876, D270).

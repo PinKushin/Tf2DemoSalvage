@@ -771,7 +771,14 @@ public sealed partial class ViewerPresenter : IDisposable
 
             return new Posing(timeline, models, moment, moments)
             {
-                Deals = deck is { } dealing ? SoundPresenter.DealsOnly(dealing.Scripts, dealing.Sounds) : null,
+                // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I); no corpses here.
+                Deals = deck is { } dealing
+                    ? SoundPresenter.DealsOnly(
+                        dealing.Scripts,
+                        dealing.Sounds,
+                        ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
+                        timeline)
+                    : null,
             };
         }
 

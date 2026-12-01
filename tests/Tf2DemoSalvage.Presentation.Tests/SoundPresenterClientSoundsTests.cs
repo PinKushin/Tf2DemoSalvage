@@ -45,7 +45,8 @@ public sealed class SoundPresenterClientSoundsTests
         "\"scraperough\" \"Stone.ScrapeRough\" \"scrapesmooth\" \"Stone.ScrapeSmooth\" \"audioroughnessfactor\" \"1\" \"scraperoughthreshold\" \"0.5\" } " +
         "\"flesh\" { \"impacthard\" \"Flesh.ImpactHard\" \"impactsoft\" \"Flesh.ImpactSoft\" \"audiohardnessfactor\" \"0.2\" \"impacthardthreshold\" \"0.5\" " +
         "\"scraperough\" \"Flesh.ScrapeRough\" \"scrapesmooth\" \"Flesh.ScrapeSmooth\" \"audioroughnessfactor\" \"0.1\" } " +
-        "\"water\" { \"stepleft\" \"Water.StepLeft\" \"stepright\" \"Water.StepRight\" }");
+        "\"water\" { \"stepleft\" \"Water.StepLeft\" \"stepright\" \"Water.StepRight\" } " +
+        "\"wade\" { \"stepleft\" \"Wade.StepLeft\" \"stepright\" \"Wade.StepRight\" }");
 
     private static readonly (string Name, string Wave)[] Sounds =
     [
@@ -60,6 +61,8 @@ public sealed class SoundPresenterClientSoundsTests
         ("Stone.ScrapeSmooth", "physics/stone/smooth.wav"),
         ("Water.StepLeft", "player/footsteps/slosh_left.wav"),
         ("Water.StepRight", "player/footsteps/slosh_right.wav"),
+        ("Wade.StepLeft", "player/footsteps/wade_left.wav"),
+        ("Wade.StepRight", "player/footsteps/wade_right.wav"),
     ];
 
     private static VphysicsSurfaceProps Parse(string text)
@@ -202,6 +205,69 @@ public sealed class SoundPresenterClientSoundsTests
         sound.EntityIndex.ShouldBe(Walker);
         (sound.OriginX, sound.OriginY, sound.OriginZ).ShouldBe((7f, 8f, 9f));
         moment.Asked.ShouldBe((Tick + 0.5d, true), "the shown tick, interpolated while playing");
+    }
+
+    /// <summary>
+    /// **A seek steps the playthrough's feet** (D270; B876 review 7 I, GLM R1): a walker waist-deep, stepping every tick
+    /// (event 7001) from 119, whose wade skips every fourth step and whose feet alternate. The playthrough steps each tick by
+    /// a played frame's walk; the seek steps the same ticks through the production deals — a light step's to the checkpoint
+    /// at 133, its deck saved, a pre-roll's restored from it and stepped through the window, adopted at the landing — and
+    /// from 140 both step the same feet: which foot, and which steps the wade skips. The control: a presenter that adopted
+    /// nothing (21 steps behind: the skip counter at 1, not 0; the right foot next, not the left) steps others.
+    /// </summary>
+    [Test]
+    public void AdoptDeck_AWaderAcrossACheckpoint_StepsThePlaythroughsFeet()
+    {
+        const int Start = 119;
+        const int Checkpoint = 133;
+        const int Target = 140;
+        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        Moment wading = new(Walking(waterLevel: 2));
+        SoundScriptCatalog scripts = Presenter().Scripts!;
+
+        string Played(SoundPresenter presenter, int tick)
+        {
+            int before = presenter.Emitted.Count;
+
+            presenter.StepClientSoundsOver(Frame(tick, source: wading) with { Timeline = timeline }, World(), new FakePosedEntities { Fired = { Step() } });
+
+            return presenter.Emitted.Count > before ? presenter.Emitted[^1].Name : "skipped";
+        }
+
+        void Dealt(SoundPresenter deals, int from, int to)
+        {
+            for (int tick = from; tick <= to; tick++)
+            {
+                deals.EmitAnimationSounds(tick, [Step()], wading);
+                deals.DealOnly(tick);
+            }
+        }
+
+        string[] Next(SoundPresenter presenter) => [.. Enumerable.Range(Target, 8).Select(tick => Played(presenter, tick))];
+
+        SoundPresenter played = Presenter();
+
+        for (int tick = Start; tick < Target; tick++)
+        {
+            Played(played, tick);
+        }
+
+        SoundPresenter light = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        Dealt(light, Start, Checkpoint);
+
+        SoundPresenter window = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        window.RestoreDeck(light.SaveDeck());
+        window.PositionAt(Checkpoint);
+        Dealt(window, Checkpoint + 1, Target - 1);
+
+        SoundPresenter sought = Presenter();
+        sought.AdoptDeck(window, Target - 1);
+
+        string[] expected = Next(played);
+
+        expected.ShouldContain("skipped", "the control: the wade skips");
+        Next(Presenter()).ShouldNotBe(expected, "the control: a presenter that adopted nothing steps other feet");
+        Next(sought).ShouldBe(expected);
     }
 
     [Test]

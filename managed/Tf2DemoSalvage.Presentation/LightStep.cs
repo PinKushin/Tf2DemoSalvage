@@ -50,7 +50,7 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             // Walked, so each entity's place in its events moves as playing moves it; dealt silently, never played (B876).
             _fired.Clear();
             models.TakeFiredEvents(_fired);
-            deals?.EmitAnimationSounds(tick, _fired);
+            deals?.EmitAnimationSounds(tick, _fired, moments.Source);
             deals?.DealOnly(tick);
         }
         finally

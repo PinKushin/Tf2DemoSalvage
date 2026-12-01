@@ -52,7 +52,18 @@ internal sealed record ClientSoundWorld(
     SolidBrushEntities Doors,
     VphysicsSurfaceProps? GameSurfaces,
     VphysicsSurfaceProps CorpseSurfaces,
-    IReadOnlyDictionary<int, Vector3> CorpseRoots);
+    IReadOnlyDictionary<int, Vector3> CorpseRoots)
+{
+    /// <summary>What a map and an install hold for these sounds.</summary>
+    /// <param name="loaded">The map, or null.</param>
+    /// <param name="game">The install, or null.</param>
+    /// <param name="corpseSurfaces">The corpse pass's surface properties.</param>
+    /// <param name="corpseRoots">Where each simulated corpse's root body is.</param>
+    /// <returns>The world.</returns>
+    public static ClientSoundWorld Of(
+        LoadedMap? loaded, GameContent? game, VphysicsSurfaceProps corpseSurfaces, IReadOnlyDictionary<int, Vector3> corpseRoots) =>
+        new(loaded?.Level, loaded?.ImpactDecals, loaded?.Doors ?? SolidBrushEntities.None, game?.Surfaces, corpseSurfaces, corpseRoots);
+}
 
 /// <summary>
 /// The sounds the client makes each frame and no demo carries (B172): an animation event's sound and TF2's footstep, the
@@ -99,13 +110,7 @@ public sealed partial class SoundPresenter
             !ReferenceEquals(models.Corpses.Surfaces, _worldOf.Corpses))
         {
             _worldOf = (frame.Loaded, frame.Game, models.Corpses.Surfaces);
-            _world = new ClientSoundWorld(
-                frame.Loaded?.Level,
-                frame.Loaded?.ImpactDecals,
-                frame.Loaded?.Doors ?? SolidBrushEntities.None,
-                frame.Game?.Surfaces,
-                models.Corpses.Surfaces,
-                models.Corpses.Roots);
+            _world = ClientSoundWorld.Of(frame.Loaded, frame.Game, models.Corpses.Surfaces, models.Corpses.Roots);
         }
 
         StepClientSoundsOver(frame, _world, models);
@@ -208,10 +213,19 @@ public sealed partial class SoundPresenter
             return;
         }
 
+        SoundEvents(tick, eye, _firedEvents, scripts);
+    }
+
+    /// <summary>
+    /// The sounds of one frame's fired events, a played frame's or a pre-roll tick's (review 7 I): one walk, so a seek's
+    /// deals step each foot as playing does. With no posed entities (a deals-only presenter) a sound plays from the origin.
+    /// </summary>
+    private void SoundEvents(int tick, Vector3 eye, IReadOnlyList<FiredAnimationEvent> firedEvents, SoundScriptCatalog scripts)
+    {
         // Filled on the first event that names a player, once per frame.
         _eventPlayers.Clear();
 
-        foreach (FiredAnimationEvent fired in _firedEvents)
+        foreach (FiredAnimationEvent fired in firedEvents)
         {
             if (ClientSoundLog.IsEnabled(LogLevel.Debug))
             {
