@@ -873,10 +873,12 @@ public sealed partial class EntityModelSet
         _shadowBias.Remove(entity);
         _faces.Remove(entity);
         _delays.Remove(entity);
-        _faceShading[0].Remove(entity);
-        _faceShading[1].Remove(entity);
-        _lastFace[0].Remove(entity);
-        _lastFace[1].Remove(entity);
+        // Every half, the seek's undrawn one included (B876 review 9).
+        for (int half = 0; half < PoseHalves.Count; half++)
+        {
+            _faceShading[half].Remove(entity);
+            _lastFace[half].Remove(entity);
+        }
         _stateFor.Remove(entity);
 
         // The model instance's light history (`r_lightaverage`): a new entity's instance is new.
