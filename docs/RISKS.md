@@ -51633,6 +51633,41 @@ loader it may share across threads. Until it exists, scrubbing into an unvisited
 - **Not done on this branch** (the brief's items 4-7): sound decks into the checkpoint, the HUD feed and vision flags on a
   forward skip, the presenter-level oracle, and the light step's unused model packing.
 
+**D271, the pass is one whole timeline again** (branch `fix/b876-d271c`; *measured*,
+`measurements/2026-12-01-b876-pass-one-window.md`, amended conclusion). **The lead's call**: the windowed pass saved 0.2 GB
+(z1800) / 0.8 GB (f12) of live heap but took 63-77% longer (z1800 73 → 119 s), which keeps D271's approximate frames up
+longer; the +7.2 GB that motivated it was uncollected garbage (`docs/memory/instrument-bugs-outnumber-decoder-bugs.md`, last
+entry). So the pass decodes once, whole, and its +1.3-2 GB is released when it ends. Removed with the windowing:
+`Posing.Walk`/`Bind`, `CheckpointPass.Spans`/`WindowTicks`, the appearance kept across rebinds (it served only the rebinds:
+the whole pass binds once, and its checkpoints equal a playthrough's below), the probe's `whole`/`restore` modes, and the
+tests `Pass_OneWindowAtATime_…` and `Spans_…` (superseded: they asserted the windowing). Kept: the view-independence test, the
+pre-roll cull (`ViewLeaves`), `window-gestures` (now on the viewer's window spacing). New:
+`Pass_ATurningScout_EveryCheckpointEqualsAPlaythroughsFullStep` (the whole pass over the scout who turns before every
+checkpoint; stepping every other tick reddens it and the older pass test). **Numbers**: the pass's checkpoints against the
+full step's one frame a tick from the first tick, every checkpoint — **z1800 433 of 433 equal, f12 727 of 727**; z1800 pass
+78.6 s (27.9 s decoding); live heap (after a compacting collection) z1800 4539 → 5735 MiB at the sampled peak (+1.17 GB) →
+4549 MiB once it ended (+10 MiB, the store); f12 +1.98 GB at the peak.
+- **Not built: the entity-level cull test** (a prop behind a wall inside the frustum, set up neither playing nor in the
+  pre-roll). The one-way two-leaf map holds the geometry, but neither instrument sees a set-up without a device: over the
+  test pipeline (`Pipe`, as `CheckpointPassTests` builds it) `MomentScene.BonesSetUp` and `EntityModelSet.InView` stayed
+  empty for 133 ticks under the default frustum, with and without the tree, and `MomentScene.Drawn` was 0 — the control
+  failed, so the instrument, not the cull, is unproved. `Seek_TheWindowsTicks_CollateOverTheCamerasWorldList` (the leaves
+  collated) stays the only hold.
+- **Item 4 is a design question, not done**: **the deck a playthrough leaves depends on the view.** Three emitters deal
+  from it only for what the camera hears or the HUD shows: the tracer near-miss (`BurstEffects.Whiz` → `TracerWhiz.Hears(…,
+  eye)` → `Bullets.DefaultNearmiss`, `EmitSound` → `GetParametersForSoundEx` deals), the HUD's script sounds
+  (`FramePresenter.HudSound`, whose elements follow the watched player), and a client bullet's landing
+  (`DecalEffects.Step` → `ImpactSounds`, `emitted: true`). So a deck kept by the pass under the light step's fixed view
+  (no eye, no HUD) is not the deck a watcher's playthrough leaves, and a free camera's history cannot be replayed by a pass
+  that runs ahead of it. D270 says a seek equals the playthrough *with the same view*; for the deck that view is the whole
+  session's camera path. Options for the lead: (a) the deck's oracle is the playthrough under the light step's view for the
+  camera-gated emitters (the pass deals only the view-independent ones: scheduled temp-entity script sounds and
+  `AE_CL_PLAYSOUND`s), the window's 133 ticks dealing the rest under `CameraAt`; or (b) the deck is never checkpointed and a
+  seek keeps the deck playing left (the reading B504 has today for a reload: the flags live in soundemittersystem.dll and no
+  reload resets them). Items 5 and 6 wait on it: removing the forward skip's batches (`SkipWalk`, `DemoSkip.Frames`,
+  `HeardInSkip`) removes the deals they make, so the sound half of 5 is this decision, and the oracle of 6 asserts its
+  result.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

@@ -56,7 +56,7 @@ public sealed class CheckpointPassTests
             }),
         ]);
 
-    /// <summary>A jump and a turn in each window of a 200-tick walk, so a window not bound in its turn keeps a different state.</summary>
+    /// <summary>A jump every 150 ticks and a turn before every checkpoint, so the kept state moves at each.</summary>
     private static readonly byte[] JumpingInEveryWindow = Jumping(turns: true, 300, 450, 600, 750, 900);
 
     /// <summary>
@@ -74,44 +74,17 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
-    /// **The production pass, one window at a time** (B876: no second whole timeline): the demo walked into checkpoints every
-    /// 200 ticks, each window bound in turn and the pass's own checkpoint restored at its start, keeps at every checkpoint tick
-    /// what a playthrough of the whole timeline keeps. The control: the walk cuts the demo into at least four windows, and the
-    /// scout jumps and turns in each, so a window left unbound keeps a state of its own (binding only the first reddens it).
-    /// **Not seen here: the restore at each window's start** — restoring nothing there stays green, since this scout's kept
-    /// state is rebuilt from his track inside a window; the `checkpoint-pass … whole` probe compares every checkpoint of a
-    /// real demo against the whole-timeline pass instead.
+    /// The pass over the turning scout (a jump and a turn every 150 ticks) keeps what a playthrough keeps: the whole-timeline
+    /// pass at the state the view tests below use. (B876: the pass is one whole timeline again, the lead's call; the windowed
+    /// pass and its span cutting are removed with their two tests.)
     /// </summary>
     [Test]
-    public void Pass_OneWindowAtATime_EveryCheckpointEqualsAPlaythroughsFullStep()
+    public void Pass_ATurningScout_EveryCheckpointEqualsAPlaythroughsFullStep()
     {
-        TimelineWindows walk = TimelineWindows.Walk(JumpingInEveryWindow, 200, new WindowSettings()).ShouldNotBeNull();
-        DemoTimeline serves = DemoTimeline.Build(JumpingInEveryWindow);
-
-        CheckpointPass.Spans(walk.Ticks, serves.FirstTick, serves.LastTick).Count.ShouldBeGreaterThanOrEqualTo(4, "the control: several windows");
-
         using CheckpointPass pass = new(
-            serves,
-            _ =>
-            {
-                Pipe pipe = Pipe.Over(serves);
-
-                return pipe.Posing with { Walk = walk, Bind = window => pipe.Moments.Source = new TimelineMoments(window) };
-            },
-            NullLogger.Instance);
+            DemoTimeline.Build(JumpingInEveryWindow), static _ => Pipe.Over(DemoTimeline.Build(JumpingInEveryWindow)).Posing, NullLogger.Instance);
 
         ShouldEqualAPlaythrough(pass, JumpingInEveryWindow);
-    }
-
-    /// <summary>
-    /// A span is cut at the checkpoint tick at or after each walked tick, so each window after the first starts one tick after
-    /// a checkpoint the pass keeps; ticks before the first, and a cut at or past the last tick, cut nothing.
-    /// </summary>
-    [Test]
-    public void Spans_WalkedTicks_CutAtTheCheckpointAtOrAfterEach()
-    {
-        CheckpointPass.Spans([int.MinValue, 90, 300, 400, 1100], 100, 1000)
-            .ShouldBe([(100, 399), (400, 532), (533, 1000)]);
     }
 
     private static void ShouldEqualAPlaythrough(CheckpointPass pass, byte[] bytes)

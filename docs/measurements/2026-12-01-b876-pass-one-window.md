@@ -57,6 +57,23 @@ takes 63% longer on z1800 and about 77% on f12 — the walk and the windows deco
 
 ## Conclusion
 
-Filed in B876 for the lead's decision: keep the windowed pass (a smaller live peak, a slower pass), or return to the
-whole-timeline pass. A pass that decodes once and still holds one window would take a walk that finishes a copy of its
-builder at each window's end instead of storing checkpoints to decode from again — Core work not done here.
+**Amended 2026-12-01, the lead's call: the whole-timeline pass is back** (branch `fix/b876-d271c`). The windowed pass saved
+0.2 GB (z1800) and 0.8 GB (f12) of live heap but took 63-77% longer, which keeps D271's approximate frames up longer, and
+the +7.2 GB that motivated it was uncollected garbage. The whole pass decodes once and its +1.3-2 GB is released when it
+ends. Kept from the windowed branch: the view-independence test, the `heap` sampling (now with the heap once the pass has
+ended), `window-gestures` (re-pointed at the viewer's own window spacing), and the pre-roll cull. Removed: `Posing.Walk`/
+`Bind`, `CheckpointPass.Spans`/`WindowTicks`, the appearance kept across rebinds (it served only the rebinds), the probe's
+`whole`/`restore` modes and their two tests.
+
+The returned pass, measured against a playthrough (`checkpoint-pass <demo> <tick> <all ticks> [heap]`: the pass's every
+checkpoint compared with the full step's, one frame a tick from the first tick; Release, `run-exclusive.ps1 -Shared`):
+
+| | z1800 (0-57549) | f12 `demostf-cp_process_f12-2026-08-08-2207` (0-96628) |
+|---|---|---|
+| checkpoints against the full step | **433 compared, 0 differing** | **727 compared, 0 differing** |
+| pass time, no heap sampling | 78.6 s, 27.9 s of it decoding | (heap run only: 237.1 s, 140.8 s decoding, paused by the samples) |
+| live heap before, at its sampled peak, once it ended | 4539, 5735 (**+1.17 GB**), 4549 MiB (+10 MiB: the store) | 7757, 9782 MiB (**+1.98 GB**); once ended not sampled (the run predates that reading) |
+| ms a tick over the whole demo, full step against light | 1.430 against 0.963 | 1.068 against 0.756 |
+
+A second z1800 `heap` run (before the "once it ended" reading was added) read 4539 → 5826 MiB (+1.26 GB). The machine was
+shared (`-Shared`), so the times are upper bounds.

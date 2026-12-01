@@ -11,11 +11,11 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
-/// One entity's sampled gestures, tick by tick, from a whole timeline and from the background pass's window over the same span
-/// (B876): which ticks differ, and how.
+/// One entity's sampled gestures, tick by tick, from a whole timeline and from the viewer's window over the same span (B876):
+/// which ticks differ, and how.
 /// </summary>
 /// <remarks>
-/// The window is the pass's own (`CheckpointPass.WindowTicks`, the watcher's interp, the install's facts). The control: the
+/// The window is the viewer's own (`WindowCache.SpacingTicks`, the watcher's interp, the install's facts). The control: the
 /// count of ticks where the entity has a sample in each, printed beside the differences — a window that answers nothing
 /// differs nowhere.
 /// <code>
@@ -28,7 +28,7 @@ public sealed class WindowGesturesProbe : IProbe
     public string Name => "window-gestures";
 
     /// <inheritdoc/>
-    public string Summary => "B876: an entity's gestures from a whole timeline against the checkpoint pass's window: window-gestures <demo> <entity> <from> <through>";
+    public string Summary => "B876: an entity's gestures from a whole timeline against the viewer's window: window-gestures <demo> <entity> <from> <through>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -48,7 +48,7 @@ public sealed class WindowGesturesProbe : IProbe
         byte[] file = File.ReadAllBytes(path);
         GameContent game = ProbeInstall.Game(output);
         DemoTimeline whole = ProbeInstall.Timeline(file, game);
-        TimelineWindows walk = TimelineWindows.Walk(file, CheckpointPass.WindowTicks, new WindowSettings(ProbeInstall.Interp()), game.ClassAnimation, ProbeInstall.LevelFacts(file, game))
+        TimelineWindows walk = TimelineWindows.Walk(file, WindowCache.SpacingTicks(whole.IntervalPerTick),new WindowSettings(ProbeInstall.Interp()), game.ClassAnimation, ProbeInstall.LevelFacts(file, game))
             ?? throw new InvalidDataException("no data tables");
         DemoTimeline window = walk.Window(from, through);
         List<ScenePlayer> players = [];

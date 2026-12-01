@@ -712,7 +712,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>
     /// Starts the background checkpoint pass over the open demo and its map (D271): a pipeline of its own, bound by the same
     /// methods as the window's (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), over
-    /// the demo walked into checkpoints from the same file with the same inputs, a window at a time (B876), on the pass's thread.
+    /// a timeline decoded again from the same file with the same inputs, on the pass's thread.
     /// </summary>
     /// <remarks>
     /// Its seeks then follow it (`FramePresenter.Follow`). **No pass without a map**: with no geometry nothing animates, and a
@@ -734,12 +734,11 @@ public sealed partial class ViewerPresenter : IDisposable
 
         Posing? Open(CancellationToken token)
         {
-            // Walked into checkpoints, never decoded whole a second time (B876): the pass poses one window of it at a time.
-            if (TimelineWindows.Walk(File.ReadAllBytes(inputs.Path), CheckpointPass.WindowTicks, new WindowSettings(inputs.Interp), inputs.Classes, inputs.Models, token)
-                is not { } walk)
-            {
-                return null;
-            }
+            // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
+            // took 63-77% longer, keeping D271's approximate frames up longer; this timeline's heap is released when it ends.
+            DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(inputs.Path), null, inputs.Interp, inputs.Classes, inputs.Models);
+
+            token.ThrowIfCancellationRequested();
 
             EntityModelSet models = new();
             MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
@@ -755,24 +754,9 @@ public sealed partial class ViewerPresenter : IDisposable
             }
 
             moments.Appearances = appearances;
+            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = demos.ViewConVars });
 
-            return new Posing(serves, models, moment, moments)
-            {
-                Walk = walk,
-                Bind = window =>
-                {
-                    IPlayerAppearance built = moment.Appearance;
-
-                    demos.Bind(moment, moments, appearances, window, new DemoPlayer(window) { ConVars = demos.ViewConVars });
-
-                    // **The appearance is the whole recording's, as the window's own is** (B876): its weapon roles and scenes
-                    // are gathered from every frame (`DemoAppearance.Ensure`), and a window's frames would lose a voice
-                    // command's scene from before it — measured on z1800, 24 ticks into the second window. Built once, from
-                    // the recording's frames and scenes, which nothing writes after the decode.
-                    appearances.Timeline = serves;
-                    moment.Appearance = built;
-                },
-            };
+            return new Posing(timeline, models, moment, moments);
         }
 
         _checkpointPass = new CheckpointPass(serves, Open, _renderLog, _shutdown);
