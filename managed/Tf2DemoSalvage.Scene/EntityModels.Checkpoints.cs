@@ -17,9 +17,7 @@ public sealed partial class EntityModelSet
             [.. _restartCycles],
             new(_mainSequences),
             new(_gestureClocks),
-            new(_sequenceResets),
             _slotChecks.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToList()),
-            new(_barrelSpin),
             (_barrelSeconds, _previousFrameSeconds));
 
     /// <summary>
@@ -30,6 +28,8 @@ public sealed partial class EntityModelSet
     public void Restore(SavedEntityState? saved)
     {
         // Every kept map emptied whole, not only the occupants' entries `ForgetEntities` walks: what is restored is the set.
+        // **The draw-dependent state is forgotten and not restored** (B876 review 7 A): a barrel's spin and a bone setup's
+        // sequence reset happen only where bones are set up, so they are the camera's, rebuilt over the window with it.
         ForgetEntities();
         _clientCycles.Clear();
         _propClocks.Clear();
@@ -50,14 +50,12 @@ public sealed partial class EntityModelSet
         _restartCycles.UnionWith(saved.RestartCycles);
         Fill(_mainSequences, saved.MainSequences);
         Fill(_gestureClocks, saved.GestureClocks);
-        Fill(_sequenceResets, saved.SequenceResets);
 
         foreach ((int entity, List<(long Command, bool Active)> answers) in saved.SlotChecks)
         {
             _slotChecks[entity] = [.. answers];
         }
 
-        Fill(_barrelSpin, saved.BarrelSpin);
         (_barrelSeconds, _previousFrameSeconds) = saved.BarrelClock;
 
         static void Fill<TKey, TValue>(Dictionary<TKey, TValue> into, Dictionary<TKey, TValue> from)
@@ -77,11 +75,12 @@ public sealed partial class EntityModelSet
 /// </summary>
 /// <remarks>
 /// **Only the state with no bound on its memory**: a player's main cycle and a client-side prop's, each integrated frame by
-/// frame since its last restart (`FrameAdvance`), the restart count each compares with, a barrel's angle and the frame clock
-/// that turns it, the out-of-range sequences a bone setup reset, and the voice commands already answered. What forgets its
-/// past within <see cref="SceneCheckpoints.PreRollTicks"/> — transitions, the event walk, the per-frame latches, faces, duck
-/// jumps — is forgotten and posed again by the pre-roll, as a rewind always did (B527), so it is not kept. Value copies:
-/// nothing here is shared with the live set.
+/// frame since its last restart (`FrameAdvance`), the restart count each compares with, the frame clock, and the voice
+/// commands already answered — all camera-free. What forgets its past within <see cref="SceneCheckpoints.PreRollTicks"/> —
+/// transitions, the event walk, the per-frame latches, faces, duck jumps — is forgotten and posed again by the pre-roll, as a
+/// rewind always did (B527), so it is not kept; so is **what only a bone setup writes** (B876 review 7 A: a minigun's barrel
+/// spin, a missing sequence's reset), which is the camera's and is rebuilt over the window with it. Value copies: nothing
+/// here is shared with the live set.
 /// </remarks>
 public sealed class SavedEntityState
 {
@@ -89,11 +88,9 @@ public sealed class SavedEntityState
         Dictionary<int, (double Seconds, double Cycle, double Ran)> clientCycles,
         Dictionary<int, (double Seconds, float Cycle, double Start)> propClocks,
         HashSet<int> restartCycles,
-        Dictionary<int, (int Sequence, double Tick, string Model, bool Recovered, int Restarts)> mainSequences,
+        Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> mainSequences,
         Dictionary<(int Entity, GestureSlot Slot), (long Started, double Behind, double Run, long Frame)> gestureClocks,
-        Dictionary<int, (int Networked, double Seconds)> sequenceResets,
         Dictionary<int, List<(long Command, bool Active)>> slotChecks,
-        Dictionary<int, (float Velocity, float Angle)> barrelSpin,
         (double Seconds, double Previous) barrelClock)
     {
         ClientCycles = clientCycles;
@@ -101,9 +98,7 @@ public sealed class SavedEntityState
         RestartCycles = restartCycles;
         MainSequences = mainSequences;
         GestureClocks = gestureClocks;
-        SequenceResets = sequenceResets;
         SlotChecks = slotChecks;
-        BarrelSpin = barrelSpin;
         BarrelClock = barrelClock;
     }
 
@@ -113,15 +108,11 @@ public sealed class SavedEntityState
 
     internal HashSet<int> RestartCycles { get; }
 
-    internal Dictionary<int, (int Sequence, double Tick, string Model, bool Recovered, int Restarts)> MainSequences { get; }
+    internal Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> MainSequences { get; }
 
     internal Dictionary<(int Entity, GestureSlot Slot), (long Started, double Behind, double Run, long Frame)> GestureClocks { get; }
 
-    internal Dictionary<int, (int Networked, double Seconds)> SequenceResets { get; }
-
     internal Dictionary<int, List<(long Command, bool Active)>> SlotChecks { get; }
-
-    internal Dictionary<int, (float Velocity, float Angle)> BarrelSpin { get; }
 
     internal (double Seconds, double Previous) BarrelClock { get; }
 
@@ -136,9 +127,7 @@ public sealed class SavedEntityState
             "restarts " + string.Join(' ', RestartCycles.Order()),
             Line("sequences", MainSequences),
             Line("gestures", GestureClocks.ToDictionary(static pair => pair.Key.ToString(), static pair => pair.Value)),
-            Line("resets", SequenceResets),
             Line("slots", SlotChecks.ToDictionary(static pair => pair.Key, static pair => string.Join(',', pair.Value))),
-            Line("barrels", BarrelSpin),
             "barrel clock " + BarrelClock);
 
     private static string Line<TKey, TValue>(string name, Dictionary<TKey, TValue> values)

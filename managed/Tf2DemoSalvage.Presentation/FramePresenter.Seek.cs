@@ -575,7 +575,10 @@ public sealed partial class FramePresenter
         // A window whose show re-enters `ShowMoment` must not take a posed tick for a new jump; the viewer's does not.
         _posingBatch = true;
         _moment.EntitiesOnly = true;
-        _models.SimulatesOnly = true;
+
+        // **The window's ticks set bones up as the played frames do** (B876 review 7 A): what the camera draws runs
+        // `StandardBlendingRules` — the barrel, a missing sequence's reset, B878's setups. The light ticks set their own.
+        _models.SimulatesOnly = false;
         _models.WalksEvents = true;
         _models.Paused = false;
         _moments.PreRolls = true;

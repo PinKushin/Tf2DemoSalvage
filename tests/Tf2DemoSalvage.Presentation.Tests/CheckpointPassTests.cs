@@ -96,14 +96,14 @@ public sealed class CheckpointPassTests
         DemoTimeline timeline = played.Posing.Timeline;
         List<(string Models, string? Feet)> compared = [];
 
+        // The playthrough is played frames under a camera (B876 review 7 A: production against production).
         played.Moment.EntitiesOnly = true;
-        played.Models.SimulatesOnly = true;
         played.Moments.PreRolls = true;
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
             played.Moments.Show(tick, LightStep.View(tick));
-            played.Moments.PoseNow(ViewFrustum.Nothing);
+            played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
             played.Models.TakeFiredEvents([]);
 
             if (tick % SceneCheckpoints.SpacingTicks == 0)
@@ -250,14 +250,14 @@ public sealed class CheckpointPassTests
         DemoTimeline timeline = played.Posing.Timeline;
         List<(int, string)> kept = [];
 
+        // Played frames under a camera (B876 review 7 A).
         played.Moment.EntitiesOnly = true;
-        played.Models.SimulatesOnly = true;
         played.Moments.PreRolls = true;
 
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
             played.Moments.Show(tick, view(tick));
-            played.Moments.PoseNow(ViewFrustum.Nothing);
+            played.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
             played.Models.TakeFiredEvents([]);
 
             if (tick % SceneCheckpoints.SpacingTicks == 0)
@@ -752,14 +752,10 @@ public sealed class CheckpointPassTests
         public MomentPresenter Moments => _pipe.Moments;
 
         /// <summary>
-        /// Entities only, simulated and not drawn, on every frame — the rig the pass's oracle poses in: with no device this
-        /// pipeline draws nothing, so only a simulating pose advances the kept state and walks the events.
+        /// Entities only on every frame (no effects or HUD to build without an install). **Not simulating only** (B876 review
+        /// 7 A): the played frames set bones up as production's do, and the seek's pre-roll sets its own flags.
         /// </summary>
-        public void SimulateOnly()
-        {
-            _pipe.Moment.EntitiesOnly = true;
-            _pipe.Models.SimulatesOnly = true;
-        }
+        public void SimulateOnly() => _pipe.Moment.EntitiesOnly = true;
 
         public FramePresenter Frames { get; }
 

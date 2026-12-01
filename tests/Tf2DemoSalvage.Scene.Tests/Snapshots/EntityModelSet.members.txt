@@ -190,7 +190,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_loggers|Private readonly|Microsoft.Ex
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lookableGathered|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lookable|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`3[System.Int32,System.ValueTuple`3[System.Single,System.Single,System.Single],System.ValueTuple`3[System.Single,System.Single,System.Single]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_mainCollated|Private readonly|Tf2DemoSalvage.Scene.CollatedRenderables
-Tf2DemoSalvage.Scene.EntityModelSet|field|_mainSequences|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Int32,System.Double,System.String,System.Boolean,System.Int32]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_mainSequences|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int32,System.Double,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_matrices|Private readonly|System.Collections.Generic.Dictionary`2[System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance],Tf2DemoSalvage.Scene.InstanceMatrices]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_mergedLocal|Private readonly|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_modelsGeneration|Private|System.Int32

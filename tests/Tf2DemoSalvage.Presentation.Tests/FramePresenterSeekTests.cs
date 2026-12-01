@@ -413,7 +413,8 @@ public sealed class FramePresenterSeekTests
 
         // A paused seek's window ends on its target, the played frame before the paused landing (review 7 C).
         preRoll.ShouldBe([.. Enumerable.Range(400 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && held.SimulatesOnly && held.WalksEvents && held.Corpses);
+        // The window's shows set bones up as played frames do (B876 review 7 A).
+        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && !held.SimulatesOnly && held.WalksEvents && held.Corpses);
 
         // Everything put back as it was before the rewind: the target is shown whole, walking its events, its corpses stepped.
         seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the target is shown with nothing held");
@@ -739,8 +740,9 @@ public sealed class FramePresenterSeekTests
 
         seek.Show(500d);
 
+        // The window's shows set bones up as played frames do, so not SimulatesOnly (B876 review 7 A).
         seek.Held.Take(seek.Held.Count - 1).Distinct()
-            .ShouldBe([(true, true, true, false, true, false)], "every pre-roll show: HoldsCorpses, EntitiesOnly, SimulatesOnly");
+            .ShouldBe([(true, true, false, false, true, false)], "every window show: HoldsCorpses, EntitiesOnly, its bones set up");
         seek.Held[^1].ShouldBe((false, false, false, false, true, false), "and the moment itself is shown with nothing held");
     }
 

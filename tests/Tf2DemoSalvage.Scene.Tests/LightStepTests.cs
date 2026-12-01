@@ -74,14 +74,20 @@ public sealed class LightStepTests
         later.Models.Save().Fingerprint().ShouldNotBe(early.Models.Save().Fingerprint());
     }
 
-    /// <summary>One model set and its moment, stepped as a pre-roll steps them.</summary>
+    /// <summary>
+    /// One model set and its moment: stepped light, as the pass and a pre-roll's light ticks step them, or — the oracle — as
+    /// played frames, posed in full under a view that draws everything (B876 review 7 A: production against production).
+    /// </summary>
     private sealed class Stepper
     {
         private readonly MomentScene _moment;
 
+        private readonly bool _light;
+
         public Stepper(bool light)
         {
-            Models.SimulatesOnly = true;
+            _light = light;
+            Models.SimulatesOnly = light;
             Models.WalksEvents = true;
             _moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { EntitiesOnly = true, LightStep = light };
         }
@@ -95,7 +101,7 @@ public sealed class LightStepTests
             MomentInfo info = new(tick, tick, false, null, null, Interval, 54f) { ReadFrom = tick == First ? double.NegativeInfinity : tick - 1 };
 
             _moment.Build([], [Player(tick), Prop(tick)], info);
-            _moment.Pose(info, ViewFrustum.Nothing);
+            _moment.Pose(info, _light ? ViewFrustum.Nothing : default);
             _fired.Clear();
             Models.TakeFiredEvents(_fired);
         }
