@@ -591,7 +591,25 @@ internal static class SyntheticPlayer
         /// player (entity 1) the recorder, any other slot someone else.
         /// </summary>
         public byte RecorderSlot { get; init; }
+
+        /// <summary>
+        /// Read from the FIRST snapshot only: whether a <c>CTFPlayerResource</c> names the player's team and class, which is
+        /// where a drawn player's class is read (`DemoTimeline`), so the player has a model and is posed (B876 review 8).
+        /// </summary>
+        public bool PlayerResource { get; init; }
+
+        /// <summary>
+        /// Whether this snapshot sends <c>m_bClientSideAnimation</c> set, as every TF2 player does (`tf_player.cpp:953`), so
+        /// the client runs the player's cycle and walks its events (B876 review 8); unset sends nothing.
+        /// </summary>
+        public bool ClientSideAnimation { get; init; }
     }
+
+    /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
+    private const int GestureResourceClassId = 5;
+
+    /// <summary>That resource's entity slot, above every other entity the gesture demo sends.</summary>
+    private const int GestureResourceEntityIndex = 50;
 
     /// <summary>`TF_CLASS_SCOUT`, the class whose script is <c>scout.txt</c>.</summary>
     public const int ScoutClass = 1;
@@ -764,6 +782,19 @@ internal static class SyntheticPlayer
                     }) with { SerialNumber = 1 });
             }
 
+            if (index == 0 && snapshot.PlayerResource)
+            {
+                entities.Add(Entity(
+                    decoder,
+                    GestureResourceClassId,
+                    GestureResourceEntityIndex,
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_iTeam.001"] = PropertyValue.FromInt(team),
+                        ["m_iPlayerClass.001"] = PropertyValue.FromInt(playerClass),
+                    }) with { SerialNumber = 1 });
+            }
+
             byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
 
             List<INetMessage> messages =
@@ -895,6 +926,11 @@ internal static class SyntheticPlayer
             values["m_nDisguiseClass"] = PropertyValue.FromInt(disguiseClass);
         }
 
+        if (snapshot.ClientSideAnimation)
+        {
+            values["DT_BaseAnimating.m_bClientSideAnimation"] = PropertyValue.FromInt(1);
+        }
+
         return values;
     }
 
@@ -970,8 +1006,9 @@ internal static class SyntheticPlayer
         foreach (SendTable table in baseline.Tables)
         {
             tables.Add(
-                table.Name == "DT_TFPlayer"
-                    ? table with
+                table.Name switch
+                {
+                    "DT_TFPlayer" => table with
                     {
                         Properties =
                         [
@@ -981,8 +1018,12 @@ internal static class SyntheticPlayer
                             Table("playershared", "DT_TFPlayerShared"),
                             Table("bcc", "DT_BaseCombatCharacter"),
                         ],
-                    }
-                    : table);
+                    },
+
+                    // `m_bClientSideAnimation`, appended so no earlier property moves (`GestureSnapshot.ClientSideAnimation`).
+                    "DT_BaseAnimating" => table with { Properties = [.. table.Properties, UnsignedInt("m_bClientSideAnimation", bits: 1)] },
+                    _ => table,
+                });
         }
 
         // The held weapon (B437): its handle on the player, its item on the weapon.
@@ -1028,6 +1069,16 @@ internal static class SyntheticPlayer
             Int("m_nData", bits: 32),
         ]));
 
+        // The resource a `PlayerResource` demo sends, as `SchemaWithResource` declares it; listed last, so no other class
+        // or table moves.
+        tables.Add(ArrayTable("m_iTeam"));
+        tables.Add(ArrayTable("m_iPlayerClass"));
+        tables.Add(new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
+        [
+            Table("m_iTeam", "m_iTeam"),
+            Table("m_iPlayerClass", "m_iPlayerClass"),
+        ]));
+
         return new DemoSchema(
             tables,
             [
@@ -1036,6 +1087,7 @@ internal static class SyntheticPlayer
                 new ServerClass(AnimEventClassId, "CTEPlayerAnimEvent", "DT_TEPlayerAnimEvent"),
                 new ServerClass(GestureWeaponClassId, GestureWeaponClass, "DT_GestureWeapon"),
                 new ServerClass(GestureSniperRifleClassId, "CTFSniperRifle", "DT_GestureWeapon"),
+                new ServerClass(GestureResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
             ]);
     }
 
