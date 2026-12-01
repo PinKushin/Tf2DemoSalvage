@@ -51720,8 +51720,26 @@ synthetic demos through `FramePresenter`, no device or HUD scheme):
   (`NextPreRollFrame`: one frame each inside one host frame).
 - **View-dependent deals over the window**: the HUD's script sounds (dealt into the pre-roll's deck, silently) and a
   first-person viewmodel's `AE_CL_PLAYSOUND` (`FiredAnimationEvent.Viewmodel`, from the pass that fired it: the event names
-  no source of its own), noted as the view's. **Open**: a client bullet's landing is still dealt only on drawn frames (needs
-  the decals' landing per window tick with a map); the pass-to-event wiring (`_firesForViewmodel`) has no test of its own.
+  no source of its own), noted as the view's.
+- **Client bullet landings over the window, done** (branch `fix/b876-open2`): each window tick, after its pose under
+  `CameraAt`, asks `DecalEffects.LandingSounds` for the bullets landing at that tick — the played frame's own bullet loop
+  (`LandBullets`, shared with `StepModelDecals`), placing no decal and moving none of the decals' state, which the landing's
+  replay rebuilds — and deals them silently into the pre-roll's deck, noted as the view's. **Found on the way, fixed**: the
+  shot's impact-sound group (`ShotSoundGroup`) stayed open across frames keyed on the shot, so a shot landing again after a
+  seek back was refused as a repeat of itself — on a played frame as on a pre-roll; it now closes at the end of each landing
+  step (`End`, `EndGroupingSounds`, `tf_fx_shared.cpp:99`), the shot's pellets all landing on its own tick. Tests:
+  `DecalEffectsTests.LandingSoundsOver_EachTick_HearsWhatAPlayedFrameHearsAndPlacesNoDecal`,
+  `…StepOver_AShotLandingAgainAfterAStepBack_IsHeardAgain`, and
+  `CheckpointPassTests.Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck` (a cold seek and a rewind to 450
+  against a playthrough whose drawn frames, `DrawOver`, heard a brush-only bullet land at 400; the map is the decals'
+  synthetic one through `DecalEffects.Given`, no install). Not reached: a landing judged on posed hitboxes in the window (the
+  scout's skeleton is not set up in this pipeline, see the oracle below); the hitbox half is shared code with the played
+  frame and held by `DecalEffectsTests`. The forward skip to 800 is not compared: its checkpoint (665) follows the landing,
+  whose script is put back fresh there (the lead's call).
+- **The pass-to-event wiring, tested**: `AnimationEventWalkConformanceTests.Instances_AnEventTheViewmodelPassFires_IsTheViewmodels`
+  and `…TheWorldPassFires_IsNotTheViewmodels` (`TakeFiredEvents`, the output the sound presenter reads; its use is
+  `StepClientSoundsOver_AViewmodelsPlaySound_IsHeardByTheViewAlone`). A presenter-level first-person run firing a viewmodel
+  event is not reachable here (the same unset skeleton).
 - **Presenter oracle** `Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame`: cold 450, forward 800, rewind 450 against
   a playthrough one frame a tick with the same camera — the kept models' state and feet, the vision flags, the deck.
   **Measured unreachable** in this device-free pipeline: the posed skeleton (`CycleOf` none; kept cycles and sequences empty

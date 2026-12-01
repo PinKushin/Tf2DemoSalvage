@@ -100,6 +100,25 @@ public sealed class AnimationEventWalkConformanceTests
     }
 
     /// <remarks>
+    /// **An event says which pass fired it** (B876): only a first-person view poses the viewmodel, so its
+    /// `AE_CL_PLAYSOUND`s are the view's, and the event itself names no source — the pass that walked it decides
+    /// (`FiredAnimationEvent.Viewmodel`, which `SoundPresenter` reads to leave the script out of the checkpoint). The same
+    /// entity and walk in the world's pass is the control.
+    /// </remarks>
+    [TestCase(EntityModelSet.ViewmodelPass, true, TestName = "Instances_AnEventTheViewmodelPassFires_IsTheViewmodels")]
+    [TestCase(EntityModelSet.WorldPass, false, TestName = "Instances_AnEventTheWorldPassFires_IsNotTheViewmodels")]
+    public void Instances_AnEventAPassFires_IsTheViewmodelsOnlyInItsPass(string pass, bool viewmodel)
+    {
+        EntityModelSet models = Loaded();
+        List<FiredAnimationEvent> fired = [];
+
+        models.Instances([Playing()], [], seconds: 0.1d, pass: pass);
+        models.TakeFiredEvents(fired);
+
+        fired.Select(static one => (one.Event.Options, one.Viewmodel)).ShouldBe([("zero", viewmodel)]);
+    }
+
+    /// <remarks>
     /// What a model's sound precache walks (`CModelSoundsCache::BuildAnimationEventSoundList`,
     /// `game/shared/ModelSoundsCache.cpp:131-218`): every event of every sequence of every model packed, without posing
     /// anything. The control is the same set before the model is packed.
