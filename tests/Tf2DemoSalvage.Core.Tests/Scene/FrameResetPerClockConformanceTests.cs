@@ -78,8 +78,8 @@ public sealed class FrameResetPerClockConformanceTests
         // The grid is the commands', so the loop ends are read off a first build of the same packets.
         int[] ticks = [.. Enumerable.Range(100, 301)];
         DemoTimeline probe = DemoTimeline.Build(Demo(ticks, _ => false, clientSideFrom ?? 0));
-        int loopEnd1 = probe.LocalVision.LoopEndAfter(0)!.Value;
-        int loopEnd2 = probe.LocalVision.LoopEndAfter(LocalVisionHistory.SkipBatchCommands)!.Value;
+        int loopEnd1 = (int)probe.LocalVision.TickOfRead(99);
+        int loopEnd2 = (int)probe.LocalVision.TickOfRead(198);
         int first = loopEnd1 + 1;
 
         // Server-animated cases flip client-side at loop 2's start + 20.

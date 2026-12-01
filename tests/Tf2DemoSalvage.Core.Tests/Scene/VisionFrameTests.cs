@@ -234,25 +234,25 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
-    /// **The engine's skip grid** (B873 review 10, item 3; `CDemoPlayer::ReadPacket` NULL at its 100th call, engine.dll
-    /// `0x1800741e0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. The fixture's
-    /// opening empty full snapshot at 0 (`SyntheticDemo.From`, B880 review 13b), a signon, and packets at 1-150: the first
-    /// loop ends at the 99th command, packet 97, and the second does not end before 150. Red with the signon not counted
-    /// (98), with 100 a loop (98), or with the builder not noting reads (negative infinity).
+    /// **Every `Packet` and `Signon` command is a read, counted from the file's first** (B873 review 10, item 3; the vision
+    /// renders' `TickOfRead` reads it): the fixture's opening empty full snapshot at 0 (`SyntheticDemo.From`, B880 review 13b),
+    /// a signon, and packets at 1-150 — the 99th command is packet 97, the first none. Red with the signon not counted (98)
+    /// or with the builder not noting reads (negative infinity). (TF2's 99-command skip loop this once measured is gone with
+    /// D270.)
     /// </summary>
-    /// <param name="tick">A tick the skip reads.</param>
-    /// <param name="expected">The last tick of the loop before its loop.</param>
-    [TestCase(150d, 97d)]
-    [TestCase(98d, 97d)]
-    [TestCase(97d, double.NegativeInfinity)]
-    public void SkipReadBefore_ASignonAnd150Packets_EndsTheFirstLoopAtThe99thCommand(double tick, double expected)
+    /// <param name="read">How many commands are read.</param>
+    /// <param name="expected">The tick of the last of them.</param>
+    [TestCase(99, 97d)]
+    [TestCase(152, 150d)]
+    [TestCase(0, double.NegativeInfinity)]
+    public void TickOfRead_ASignonAnd150Packets_CountsEveryCommand(int read, double expected)
     {
         DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon };
         DemoCommand[] commands = [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1, 150).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))];
 
         DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, commands));
 
-        timeline.LocalVision.SkipReadBefore(tick).ShouldBe(expected);
+        timeline.LocalVision.TickOfRead(read).ShouldBe(expected);
     }
 
     /// <summary>

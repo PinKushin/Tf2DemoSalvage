@@ -163,45 +163,8 @@ public sealed class LocalVisionHistory
     /// </summary>
     private IReadOnlyList<int> Ticks => _recordingReads ?? _readTicks;
 
-    /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
-    /// <remarks>Read now only by <see cref="SkipReadBefore"/>, `DemoTimeline.FrameStart`'s jump (B876: open, see RISKS).</remarks>
-    public const int SkipBatchCommands = 99;
-
-    /// <summary>The tick the read loop starting after <paramref name="read"/> commands ends at; null when the file ends first.</summary>
-    /// <param name="read">The commands read before the loop.</param>
-    /// <returns>The tick of its 99th command.</returns>
-    public int? LoopEndAfter(int read)
-    {
-        IReadOnlyList<int> ticks = Ticks;
-
-        return read >= 0 && read + SkipBatchCommands <= ticks.Count ? ticks[read + SkipBatchCommands - 1] : null;
-    }
-
-    /// <summary>How many commands were read before the loop that reads command <paramref name="read"/>, in a skip from <paramref name="origin"/>.</summary>
-    internal static int LoopStart(int read, int origin) => origin + (Math.Max(read - origin, 1) - 1) / SkipBatchCommands * SkipBatchCommands;
-
     /// <summary>The tick of the last command among the first <paramref name="read"/>; negative infinity for none.</summary>
     internal double TickOfRead(int read) => read > 0 ? Ticks[Math.Min(read, Ticks.Count) - 1] : double.NegativeInfinity;
-
-    /// <summary>
-    /// The tick the read loop before the one that reads a tick ended at, in a skip from <paramref name="from"/>; negative
-    /// infinity in the first loop of a skip from the file's start.
-    /// </summary>
-    /// <param name="tick">A tick the skip reads.</param>
-    /// <param name="from">
-    /// The tick read through when the reading began: negative infinity for a reload (the file's start), else the position
-    /// — a forward jump's, or the frame before's while playing, since any non-skipping `ReadPacket` call resets the counter
-    /// (B873 review 12, item 1). Its first loop answers the last command at or below it.
-    /// </param>
-    /// <returns>The last tick read before the loop that reads <paramref name="tick"/>'s last command.</returns>
-    /// <remarks>
-    /// A tick is drawn once all its commands are read, so it is drawn by the loop that reads its last; with a loop boundary
-    /// inside the tick, the loop before ends AT it (review 11, item 6). *Interpolated, one part*: which loops share a host
-    /// frame — `_Host_RunFrame` runs one per tick the frame built up (FUN_1801a4570), the watcher's frame timing, which the
-    /// file does not hold (a named D259 exception) — taken as one.
-    /// </remarks>
-    public double SkipReadBefore(double tick, double from = double.NegativeInfinity) =>
-        TickOfRead(LoopStart(ReadsThrough(tick), ReadsThrough(from)));
 
     /// <summary>
     /// What a game event at <paramref name="tick"/> found in `g_nLocalPlayerVisionFlags` on the playthrough one frame a tick

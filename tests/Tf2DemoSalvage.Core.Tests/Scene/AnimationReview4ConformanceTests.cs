@@ -54,7 +54,7 @@ public sealed class AnimationReview4ConformanceTests
         byte[] demo = SyntheticAnimatingProp.PaddedDemo(
             CreationClosesTheFirstLoop, null, Models, [true], null, (100, 1, [], 0.3f, null));
         DemoTimeline stepped = DemoTimeline.Build(demo);
-        stepped.LocalVision.LoopEndAfter(0).ShouldBe(100, "the instrument: the first loop ends at the creation");
+        stepped.LocalVision.TickOfRead(99).ShouldBe(100d, "the instrument: the 99th command is the creation's");
 
         for (int tick = 100; tick <= 166; tick++)
         {

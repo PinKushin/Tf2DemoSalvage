@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// Engine read (B876 session 5c Part A, 5d; engine.dll PE stamp `0x6ac41507`): a backwards `demo_gototick` reloads and
 /// skips from the file's first command (`SkipToTick`, `0x180074e10`); while skipping, `CDemoPlayer::ReadPacket`
 /// (`0x1800741e0`) answers NULL at its 100th call, so each host frame renders after 99 `Packet`/`Signon` commands
-/// (<see cref="LocalVisionHistory.LoopEndAfter"/>). **The cold clock no longer runs on that grid** (D270, above Valve): a
+/// (its loop helpers removed with D270). **The cold clock no longer runs on that grid** (D270, above Valve): a
 /// seek draws what playing there draws, so the tests that held a cold seek's cycle to the grid's per-frame walk went with
 /// it, and so did the skip-frame latch replay that read the grid.
 /// </remarks>
