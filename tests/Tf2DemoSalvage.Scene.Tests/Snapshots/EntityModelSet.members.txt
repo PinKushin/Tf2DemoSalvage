@@ -164,7 +164,6 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_filedNow|Private|System.Collections.G
 Tf2DemoSalvage.Scene.EntityModelSet|field|_firedFrame|Private|System.Int64
 Tf2DemoSalvage.Scene.EntityModelSet|field|_firedScratch|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Content.Assets.StudioEvent]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_fired|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.FiredAnimationEvent]
-Tf2DemoSalvage.Scene.EntityModelSet|field|_firesForViewmodel|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_flexScratch|Private|System.ValueTuple`2[System.Single[],System.Single[]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_flexTally|Private readonly|Tf2DemoSalvage.Scene.FlexTally
 Tf2DemoSalvage.Scene.EntityModelSet|field|_flexedCorners|Private readonly|System.Collections.Generic.Dictionary`2[System.String,Tf2DemoSalvage.Scene.FlexedCorners]
