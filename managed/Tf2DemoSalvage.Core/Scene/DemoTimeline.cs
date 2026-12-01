@@ -9311,29 +9311,22 @@ public sealed class DemoTimeline
     /// </remarks>
     public void FrameStart(double lastRead, double frameTick)
     {
-        // **A jump is read a loop at a time, on the one skip grid** (B860 review 1, Fable, Sonnet; B873 review 11): while the
-        // demo skips, `CDemoPlayer::ReadPacket` (`engine.dll` 0x1800741e0) returns NULL at its 100th call, so a read loop is
-        // 99 `Packet`/`Signon` commands counted from the file's start, and every frame of the skip has its own
-        // `FRAME_START`. The frame that reaches the target started having read through the loop before its tick's
-        // (<see cref="LocalVisionHistory.SkipReadBefore"/>, the grid the vision flags and the HUD read; one loop a host frame,
-        // a named D259 exception). **The grid starts where the reading began** (B873 review 12, item 1): any `ReadPacket`
-        // call made while not skipping resets the counter, so a frame played on from <paramref name="lastRead"/> — and a
-        // forward jump's landing, which counts from its position — counts its loop from there; only a reload counts from
-        // the file's start. A playing frame inside one loop of its start reads on from it.
+        // **A jump's frame starts as the playthrough's frame at its tick does** (D270, above Valve): having read through the
+        // tick before. TF2's skip reads 99 commands a host frame (`CDemoPlayer::ReadPacket`, `engine.dll` 0x1800741e0), so its
+        // landing frame starts on that loop's grid and can know a setting the playthrough's frame does not yet; the owner chose
+        // a seek that draws what playing there draws. A played frame starts where it read (`lastRead`), however many ticks it
+        // covers — TF2's own rule for a frame that reads several ticks (`CL_ReadPackets`).
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
         // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
-        // packets at all there is nothing to place the batch by, and the caller's start stands unless it is a jump's.
-        double batch = LocalVision.SkipReadBefore(frameTick, lastRead);
+        // packets at all a jump reads through the tick before, as any reader that names no frame does (B860 review 4).
+        double start = double.IsNegativeInfinity(lastRead) ? frameTick - 1d : lastRead;
 
-        if (double.IsNegativeInfinity(batch) && _frames.Count > 0)
+        if (_frames.Count > 0)
         {
-            batch = Math.Min(_frames.TickAt(0), frameTick);
+            start = Math.Max(start, Math.Min(_frames.TickAt(0), frameTick));
         }
 
-        // A jump on a timeline with no packets to place it by reads its own tick (B860 review 4, Sonnet).
-        double start = Math.Max(lastRead, batch);
-
-        _frameStartState = new FrameStartState(double.IsNegativeInfinity(start) ? frameTick : start, frameTick);
+        _frameStartState = new FrameStartState(start, frameTick);
     }
 
     /// <summary>The last tick a frame drawing <paramref name="tick"/> had read when it started (B860).</summary>
