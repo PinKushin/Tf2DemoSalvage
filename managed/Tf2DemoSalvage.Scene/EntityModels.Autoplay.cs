@@ -799,7 +799,8 @@ public sealed partial class EntityModelSet
                 fired,
                 (prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
                 sequence,
-                phase));
+                phase,
+                _firesForViewmodel));
         }
     }
 

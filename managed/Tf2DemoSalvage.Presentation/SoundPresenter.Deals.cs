@@ -116,6 +116,7 @@ public sealed partial class SoundPresenter
             // Where it plays decides nothing the deck keeps: its stream is seeded by tick and entity (`EntitySounds`).
             if (PlaySoundOf(tick, one, one.Origin, scripts) is { } sound)
             {
+                NoteIfTheViewsAlone(one, sound);
                 Emit(sound);
             }
         }

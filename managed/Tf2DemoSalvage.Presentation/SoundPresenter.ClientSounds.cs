@@ -230,6 +230,7 @@ public sealed partial class SoundPresenter
 
                     if (PlaySoundOf(tick, fired, at, scripts) is { } sound)
                     {
+                        NoteIfTheViewsAlone(fired, sound);
                         Emit(sound);
                     }
 
@@ -267,6 +268,18 @@ public sealed partial class SoundPresenter
                 default:
                     break;
             }
+        }
+    }
+
+    /// <summary>
+    /// A first-person viewmodel's `AE_CL_PLAYSOUND` is the view's alone (only that view poses the viewmodel), so its script is
+    /// left out of every seek's checkpoint, as the HUD's are (B876 item 3).
+    /// </summary>
+    private void NoteIfTheViewsAlone(FiredAnimationEvent fired, SceneSound sound)
+    {
+        if (fired.Viewmodel)
+        {
+            NoteHeardByView(sound);
         }
     }
 

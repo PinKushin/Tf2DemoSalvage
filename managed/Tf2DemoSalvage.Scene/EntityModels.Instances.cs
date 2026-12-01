@@ -188,6 +188,7 @@ public sealed partial class EntityModelSet
         long simulatedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         int buildsBefore = SkeletonPose.PoseBuilds;
 
+        _firesForViewmodel = string.Equals(pass, ViewmodelPass, StringComparison.Ordinal);
         Simulate(props, seconds, fireEvents: FiresEvents(pass));
 
         if (string.Equals(pass, WorldPass, StringComparison.Ordinal) && !LightStep)

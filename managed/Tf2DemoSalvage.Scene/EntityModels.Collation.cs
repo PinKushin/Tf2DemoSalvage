@@ -101,6 +101,9 @@ public sealed partial class EntityModelSet
     /// <summary>The viewmodel's pass — the arms and the gun, posed after the world (`MomentScene.AddViewmodel`).</summary>
     public const string ViewmodelPass = "viewmodel";
 
+    /// <summary>Whether the pass simulating now is <see cref="ViewmodelPass"/>, which its fired events carry (B876 item 3).</summary>
+    private bool _firesForViewmodel;
+
     private readonly HashSet<int> _inView = [];
 
     /// <summary>The last world pass's views, which the particle effects collate by; null before the first.</summary>
