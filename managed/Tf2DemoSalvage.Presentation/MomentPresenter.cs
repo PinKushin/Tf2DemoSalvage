@@ -315,6 +315,17 @@ public sealed class MomentPresenter
         _untaken = false;
     }
 
+    /// <summary>
+    /// The next show reads on from <paramref name="tick"/>, as if a frame had just drawn it: a seek's pre-roll from a
+    /// checkpoint kept there, whose first tick the checkpoint pass read on from it (B876 review 7 D).
+    /// </summary>
+    /// <param name="tick">The checkpoint's tick.</param>
+    public void ReadOnFrom(double tick)
+    {
+        _framedAt = tick;
+        _hostFrameRead = null;
+    }
+
     /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
     public void Jump()
     {

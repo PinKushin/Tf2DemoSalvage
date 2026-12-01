@@ -684,6 +684,53 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **Every pre-roll tick in a host frame reads on from the one before, as the pass's do** (D271; B876 review 7 D): the
+    /// seek's batch is posed inside one host frame, but each light tick, like each window tick, is its own frame of the
+    /// playthrough. A cold seek to 400 starts as a jump (the pass's first frame); a rewind to 350, restored from the checkpoint
+    /// at 133, reads its first tick on from 133, as the pass did when it reached 134. The control: the seeks posed light ticks.
+    /// </summary>
+    [Test]
+    public void ShowMoment_ASeekInAHostFrame_ReadsEveryPreRollTickOnFromTheOneBefore()
+    {
+        Window window = new();
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.RewindsAtOnce = true;
+
+        List<(double Read, double Tick)> Seek(int target)
+        {
+            int before = source.FrameStarts.Count;
+
+            window.Frames.HostFrame(open: true);
+            window.Seek(target, showsMoments: true);
+            window.Frames.HostFrame(open: false);
+
+            return [.. source.FrameStarts.Skip(before).Zip(source.FrameTicks.Skip(before))];
+        }
+
+        int coldTarget = Timeline.FirstTick + 400;
+        int rewindTarget = Timeline.FirstTick + 350;
+        int restored = (rewindTarget - SceneCheckpoints.PreRollTicks) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
+
+        // The pre-roll's own frames: the landing is the seek's (a rewind's lands as a jump, D246).
+        List<(double Read, double Tick)> cold = [.. Seek(coldTarget).Where(frame => frame.Tick < coldTarget)];
+        List<(double Read, double Tick)> rewind = [.. Seek(rewindTarget).Where(frame => frame.Tick < rewindTarget)];
+
+        restored.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the rewind restores a checkpoint");
+        cold.Count.ShouldBeGreaterThan(SceneCheckpoints.PreRollTicks + 1, "the control: light ticks were posed");
+        cold[0].ShouldBe((double.NegativeInfinity, Timeline.FirstTick), "a cold seek starts as a jump");
+        rewind[0].ShouldBe(((double)restored, restored + 1d), "on from the restored checkpoint");
+
+        foreach (List<(double Read, double Tick)> seek in new[] { cold, rewind })
+        {
+            for (int at = 1; at < seek.Count; at++)
+            {
+                seek[at].Read.ShouldBe(seek[at - 1].Tick, $"the frame at {seek[at].Tick}");
+            }
+        }
+    }
+
+    /// <summary>
     /// **A paused seek's window samples as playing, and only its landing as paused** (D270; B876 review 7 C): the window's
     /// ticks are the playthrough's played frames, so every sample of the rewind to 300 interpolates, through the target,
     /// and the landing — the paused frame after it — does not. The control: the landing is sampled paused.

@@ -368,6 +368,9 @@ public sealed partial class FramePresenter
         /// <summary>The tick after the window's last: the target, or the one after it for a paused landing.</summary>
         public int End { get; init; } = target;
 
+        /// <summary>Whether a checkpoint at the tick before <see cref="First"/> was put back, which the first tick reads on from.</summary>
+        public bool Restored { get; init; }
+
         /// <summary>Stopwatch ticks spent posing, added up batch by batch: what the rewind waits on, frames between excluded.</summary>
         public long PosingTicks { get; set; }
 
@@ -543,6 +546,7 @@ public sealed partial class FramePresenter
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             LandsAsAJump = landsAsAJump,
             Deals = PreRollDeals(timeline, first, sounds as SavedScriptWaves),
+            Restored = !approximate && first > timeline.FirstTick,
 
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
             // window's last played frame, and the landing the paused frame after it.
@@ -611,6 +615,24 @@ public sealed partial class FramePresenter
         {
             for (; rebuild.Next < end; rebuild.Next++)
             {
+                // **The pre-roll's first tick reads on from where its state stands, as the pass's did** (review 7 D): from the
+                // restored checkpoint's tick, or — every entity forgotten, nothing restored — as a jump; the tick shown before
+                // the seek is no frame of this one. **Each tick is its own frame of the playthrough**, light or window, though
+                // a batch is posed inside one host frame: it reads on from the tick before.
+                if (rebuild.Next == rebuild.First)
+                {
+                    if (rebuild.Restored)
+                    {
+                        _moments.ReadOnFrom(rebuild.First - 1);
+                    }
+                    else
+                    {
+                        _moments.Jump();
+                    }
+                }
+
+                _moments.NextPreRollFrame();
+
                 // **Light before the target's own window** (D271): only what a checkpoint keeps is advanced, through the light
                 // step's fixed view, and only such a tick keeps one — so a seek's and the background pass's checkpoints are
                 // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
@@ -623,15 +645,8 @@ public sealed partial class FramePresenter
 
                 // **The window's ticks are the playthrough's frames, vision flags included** (D270, B876): each renders its
                 // `OnRenderStart` one a tick, so the landing's held flags, and the HUD's events below, are what playing
-                // through computed. A window posed from its first tick, with no light tick shown before it, starts as a jump:
-                // every entity was forgotten, and the tick shown before the seek is no frame of this one.
-                if (rebuild.Next == rebuild.First)
-                {
-                    _moments.Jump();
-                }
-
+                // through computed.
                 _moments.PreRolls = false;
-                _moments.NextPreRollFrame();
 
                 // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused.
                 _moments.PlaysThrough = true;
