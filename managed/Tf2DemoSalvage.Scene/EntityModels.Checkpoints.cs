@@ -18,31 +18,67 @@ public sealed partial class EntityModelSet
             new(_mainSequences),
             new(_gestureClocks),
             _slotChecks.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToList()),
-            (_barrelSeconds, _previousFrameSeconds));
+            (_barrelSeconds, _previousFrameSeconds))
+        {
+            BarrelSpin = new(_barrelSpin),
+            SequenceResets = new(_sequenceResets),
+        };
 
     /// <summary>
     /// Every entity forgotten (<see cref="ForgetEntities"/>), then what <paramref name="saved"/> kept put back; null keeps
     /// nothing, as a pre-roll from the demo's first tick (D270).
     /// </summary>
     /// <param name="saved">What <see cref="Save"/> copied at the tick the pre-roll starts after, or null.</param>
-    public void Restore(SavedEntityState? saved)
+    /// <param name="drawn">
+    /// Whether the draw-dependent state is put back too (D272): only for a seek watched with the camera the state was kept
+    /// under; otherwise it is forgotten and rebuilt over the window with the watcher's camera.
+    /// </param>
+    public void Restore(SavedEntityState? saved, bool drawn = false)
     {
         // Every kept map emptied whole, not only the occupants' entries `ForgetEntities` walks: what is restored is the set.
-        // **The draw-dependent state is forgotten and not restored** (B876 review 7 A): a barrel's spin and a bone setup's
-        // sequence reset happen only where bones are set up, so they are the camera's, rebuilt over the window with it.
+        // **The draw-dependent state is forgotten unless the seek's camera is the one it was kept under** (B876 review 7 A,
+        // D272): a barrel's spin and a bone setup's sequence reset happen only where bones are set up, so they are a camera's.
         ForgetEntities();
+        ForgetDrawn();
+        Adopt(saved, drawn);
+    }
+
+    /// <summary>
+    /// Forgets what only a bone setup writes — a barrel's spin, a missing sequence's reset (B876 review 7 A): a seek watched
+    /// with another camera than its checkpoint's rebuilds it over the window with its own (D272).
+    /// </summary>
+    public void ForgetDrawn()
+    {
+        _sequenceResets.Clear();
+        _barrelSpin.Clear();
+    }
+
+    /// <summary>
+    /// What <paramref name="saved"/> kept put in place of the set's own, **every entity's bounded state left as it is**
+    /// (B876 review 8 item 2, the lead's design): an approximate seek that has played on past a checkpoint has rebuilt every
+    /// bounded state, so only what has no bound on its memory is the checkpoint's to give.
+    /// </summary>
+    /// <param name="saved">What <see cref="Save"/> copied, or null for nothing kept.</param>
+    /// <param name="drawn">Whether the draw-dependent state is the checkpoint's too (D272); false keeps the set's own.</param>
+    public void Adopt(SavedEntityState? saved, bool drawn)
+    {
         _clientCycles.Clear();
         _propClocks.Clear();
         _restartCycles.Clear();
         _mainSequences.Clear();
         _gestureClocks.Clear();
-        _sequenceResets.Clear();
         _slotChecks.Clear();
-        _barrelSpin.Clear();
 
         if (saved is null)
         {
             return;
+        }
+
+        if (drawn)
+        {
+            ForgetDrawn();
+            Fill(_barrelSpin, saved.BarrelSpin);
+            Fill(_sequenceResets, saved.SequenceResets);
         }
 
         Fill(_clientCycles, saved.ClientCycles);
@@ -78,9 +114,10 @@ public sealed partial class EntityModelSet
 /// frame since its last restart (`FrameAdvance`), the restart count each compares with, the frame clock, and the voice
 /// commands already answered — all camera-free. What forgets its past within <see cref="SceneCheckpoints.PreRollTicks"/> —
 /// transitions, the event walk, the per-frame latches, faces, duck jumps — is forgotten and posed again by the pre-roll, as a
-/// rewind always did (B527), so it is not kept; so is **what only a bone setup writes** (B876 review 7 A: a minigun's barrel
-/// spin, a missing sequence's reset), which is the camera's and is rebuilt over the window with it. Value copies: nothing
-/// here is shared with the live set.
+/// rewind always did (B527), so it is not kept. **What only a bone setup writes** (B876 review 7 A: a minigun's barrel spin, a
+/// missing sequence's reset) is a camera's: kept as the pass drew it with the demo's own camera (D272), and put back only for
+/// a seek watched with that camera; any other rebuilds it over the window with its own. Value copies: nothing here is shared
+/// with the live set.
 /// </remarks>
 public sealed class SavedEntityState
 {
@@ -117,6 +154,12 @@ public sealed class SavedEntityState
     /// <summary>The frame clock and the frame's before it: the flip seeds' and creations' clock, and the barrel's.</summary>
     internal (double Seconds, double Previous) FrameClock { get; }
 
+    /// <summary>Each minigun's barrel velocity and angle: draw-dependent, put back only under the camera it was kept with (D272).</summary>
+    internal Dictionary<int, (float Velocity, float Angle)> BarrelSpin { get; init; } = [];
+
+    /// <summary>Each missing sequence's reset (`c_baseanimating.cpp:1967-1970`): draw-dependent, as <see cref="BarrelSpin"/>.</summary>
+    internal Dictionary<int, (int Networked, double Seconds)> SequenceResets { get; init; } = [];
+
     /// <summary>Every value held, in key order, as text that round-trips each number: two equal fingerprints are two equal states.</summary>
     /// <returns>One line per map, named.</returns>
     /// <remarks>For the light step's and the background pass's tests (D271), which compare a checkpoint with a full step's.</remarks>
@@ -129,7 +172,9 @@ public sealed class SavedEntityState
             Line("sequences", MainSequences),
             Line("gestures", GestureClocks.ToDictionary(static pair => pair.Key.ToString(), static pair => pair.Value)),
             Line("slots", SlotChecks.ToDictionary(static pair => pair.Key, static pair => string.Join(',', pair.Value))),
-            "frame clock " + FrameClock);
+            "frame clock " + FrameClock,
+            Line("barrels", BarrelSpin),
+            Line("resets", SequenceResets));
 
     private static string Line<TKey, TValue>(string name, Dictionary<TKey, TValue> values)
         where TKey : notnull =>

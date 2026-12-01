@@ -707,6 +707,7 @@ public sealed partial class ViewerPresenter : IDisposable
         _checkpointPass?.Dispose();
         _checkpointPass = null;
         _effects.Follow(null);
+        _effects.DemoCameraAt = null;
     }
 
     /// <summary>
@@ -742,6 +743,13 @@ public sealed partial class ViewerPresenter : IDisposable
         (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
             _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
 
+        // **The demo's own camera, with the window's shape and settings now** (D272): one rig for the window's light ticks
+        // here, and one for the pass made on its thread — a spectator view steps state between frames, so neither is shared.
+        CameraWindow shape = _window();
+        ViewerSettings settings = _settingsOwner.Current;
+
+        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings).At;
+
         Posing? Open(CancellationToken token)
         {
             // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
@@ -771,6 +779,10 @@ public sealed partial class ViewerPresenter : IDisposable
 
             return new Posing(timeline, models, moment, moments)
             {
+                // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
+                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings).At,
+                Leaves = map.Level.ViewLeaves(),
+
                 // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their
                 // impacts only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4).
                 Deals = deck is { } dealing

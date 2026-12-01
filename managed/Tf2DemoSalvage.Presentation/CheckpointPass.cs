@@ -137,7 +137,7 @@ public sealed class CheckpointPass : IDisposable
 
                 Func<object?>? deck = posing.Deals is { } deals ? deals.SaveDeck : null;
 
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, deck) ? 1 : 0;
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, deck, drawn: posing.Camera is not null) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -171,4 +171,21 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
 
     /// <summary>Deals what each tick's played frame deals, silently, into the deck each checkpoint keeps (B876); null keeps none.</summary>
     public SoundPresenter? Deals { get; init; }
+
+    /// <summary>
+    /// The demo's own camera, which the pass culls, sets bones up and deals by (D272); a `DemoCamera` of the pass's own, never
+    /// the window's. Null draws nothing, and the checkpoints then hold no draw-dependent state.
+    /// </summary>
+    public Func<double, DemoShot>? Camera
+    {
+        get => Step.Camera;
+        init => Step.Camera = value;
+    }
+
+    /// <summary>The level's main-view walk the camera collates over, or null for every leaf.</summary>
+    public ViewLeaves? Leaves
+    {
+        get => Step.Leaves;
+        init => Step.Leaves = value;
+    }
 }

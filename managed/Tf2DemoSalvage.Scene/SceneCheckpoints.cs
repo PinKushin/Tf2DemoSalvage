@@ -25,9 +25,10 @@ public sealed class SceneCheckpoints
 
     /// <remarks>
     /// `Sounds` is the sound deck's flags as its presenter copied them (B876; a Presentation type, which Scene cannot name):
-    /// opaque here, handed back by <see cref="Restore(int, int, EntityModelSet, IMomentSource?, out object?)"/>.
+    /// opaque here, handed back by <see cref="Restore(int, int, EntityModelSet, IMomentSource?, out object?, bool)"/>.
     /// </remarks>
-    private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet, object? Sounds)> _kept = [];
+    /// `Drawn` says the state was kept under the demo's own camera (D272), so its draw-dependent half is that camera's.
+    private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn)> _kept = [];
 
     /// <summary>
     /// **One lock over the list** (D271): the background pass keeps from its own thread while the window's seeks keep and
@@ -57,8 +58,9 @@ public sealed class SceneCheckpoints
     /// <param name="models">The models it posed.</param>
     /// <param name="source">Where its players came from, whose feet it turned; null for none.</param>
     /// <param name="sounds">Copies the sound deck's flags (B876); null keeps none.</param>
+    /// <param name="drawn">Whether the frame was posed under the demo's own camera (D272): its draw-dependent state is then that camera's.</param>
     /// <returns>Whether this call kept one.</returns>
-    public bool Keep(int tick, EntityModelSet models, IMomentSource? source, System.Func<object?>? sounds = null)
+    public bool Keep(int tick, EntityModelSet models, IMomentSource? source, System.Func<object?>? sounds = null, bool drawn = false)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
@@ -67,7 +69,7 @@ public sealed class SceneCheckpoints
             return false;
         }
 
-        (SavedEntityState, SavedFeet?, object?) saved = (models.Save(), source?.SaveFeet(), sounds?.Invoke());
+        (SavedEntityState, SavedFeet?, object?, bool) saved = (models.Save(), source?.SaveFeet(), sounds?.Invoke(), drawn);
 
         lock (_gate)
         {
@@ -93,7 +95,7 @@ public sealed class SceneCheckpoints
     {
         lock (_gate)
         {
-            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds) kept)
+            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn) kept)
                 ? (kept.Models.Fingerprint(), kept.Feet?.Fingerprint())
                 : null;
         }
@@ -106,7 +108,7 @@ public sealed class SceneCheckpoints
     {
         lock (_gate)
         {
-            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds) kept) ? kept.Sounds : null;
+            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn) kept) ? kept.Sounds : null;
         }
     }
 
@@ -128,13 +130,17 @@ public sealed class SceneCheckpoints
     /// <param name="models">The models, restored.</param>
     /// <param name="source">The source, whose feet are restored; null for none.</param>
     /// <param name="sounds">The deck it kept (B876), or null.</param>
+    /// <param name="demoCamera">
+    /// Whether the seek is watched with the demo's own camera (D272): a checkpoint kept under it then gives its draw-dependent
+    /// state too; otherwise that is forgotten, for the window to rebuild with the watcher's.
+    /// </param>
     /// <returns>The first tick to pose.</returns>
-    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source, out object? sounds)
+    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source, out object? sounds, bool demoCamera = false)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
         int? found = null;
-        (SavedEntityState Models, SavedFeet? Feet, object? Sounds)? kept = null;
+        (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn)? kept = null;
         sounds = null;
 
         lock (_gate)
@@ -157,7 +163,7 @@ public sealed class SceneCheckpoints
 
         if (found is { } at && kept is { } restored)
         {
-            models.Restore(restored.Models);
+            models.Restore(restored.Models, drawn: demoCamera && restored.Drawn);
             source?.RestoreFeet(restored.Feet);
             sounds = restored.Sounds;
 
@@ -168,6 +174,38 @@ public sealed class SceneCheckpoints
         source?.RestoreFeet(null);
 
         return firstTick;
+    }
+
+    /// <summary>
+    /// Puts the checkpoint kept at exactly <paramref name="tick"/> in place of the live state, **forgetting no entity**
+    /// (B876 review 8 item 2): the snap of an approximate seek that has played on past it, whose bounded state playing rebuilt.
+    /// </summary>
+    /// <param name="tick">The checkpoint's tick.</param>
+    /// <param name="models">The live models.</param>
+    /// <param name="source">The live source, whose feet are the checkpoint's; null for none.</param>
+    /// <param name="sounds">The deck it kept, or null.</param>
+    /// <param name="demoCamera">Whether the frame is watched with the demo's own camera (D272): its draw-dependent state too.</param>
+    /// <returns>Whether one was kept there.</returns>
+    public bool Adopt(int tick, EntityModelSet models, IMomentSource? source, out object? sounds, bool demoCamera)
+    {
+        System.ArgumentNullException.ThrowIfNull(models);
+
+        (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn) kept;
+        sounds = null;
+
+        lock (_gate)
+        {
+            if (!_kept.TryGetValue(tick, out kept))
+            {
+                return false;
+            }
+        }
+
+        models.Adopt(kept.Models, drawn: demoCamera && kept.Drawn);
+        source?.RestoreFeet(kept.Feet);
+        sounds = kept.Sounds;
+
+        return true;
     }
 
     /// <summary>Forgets every checkpoint: another demo, or another level.</summary>

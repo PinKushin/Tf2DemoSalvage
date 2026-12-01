@@ -258,8 +258,10 @@ public sealed partial class EntityModelSet
         bool world = string.Equals(pass, WorldPass, StringComparison.Ordinal);
 
         // **A light step's world pass ends with its simulation** (D271): it draws nothing, so nothing is collated or posed. The
-        // resolutions are swept as the collation would, or every prop object of every light tick stays held.
-        if (world && LightStep)
+        // resolutions are swept as the collation would, or every prop object of every light tick stays held. **Under the
+        // demo's own camera it collates and sets bones up as a drawn frame does** (D272): what that camera draws advances the
+        // draw-dependent state a checkpoint keeps; faces, lights and particles stay unbuilt.
+        if (world && LightStep && frustum.SeesNothing)
         {
             SweepResolved();
             return;
