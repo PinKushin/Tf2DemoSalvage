@@ -123,6 +123,14 @@ public sealed partial class FramePresenter
     /// <summary>`MainForm.ShowMoment`, which the decals' replay re-enters for each tick it poses.</summary>
     private void ShowMomentNow(double tick)
     {
+        // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
+        // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
+        // decides its own below. Not from inside a seek's own shows.
+        if (_snap is { } owed && _rebuild is null && _skipWalk is null && _skipFrameSounds is null && !Replaying && (int)tick != owed.Target)
+        {
+            _snap = ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick, LandsAsAJump = false } : null;
+        }
+
         // A rewind's pre-roll under way (B727): a repaint of its target waits for the landing; a jump further back starts again for
         // its own tick, which a drag's next event is; anything else — forward, or another demo's — lands it or drops it first, so a
         // forward skip walks from a target whose entities are whole, as it did when the rebuild ran in one call. A show re-entered from
@@ -226,7 +234,8 @@ public sealed partial class FramePresenter
 
         if (_skipWalk is not { } walk)
         {
-            return false;
+            // An approximate seek's exact frame, once the background pass has reached it (D271).
+            return Snap(frame);
         }
 
         _frame = frame;
@@ -608,7 +617,73 @@ public sealed partial class FramePresenter
     private Rebuild? _rebuild;
 
     /// <summary>What the pre-rolls kept of the scene at checkpoint ticks, for the demo <see cref="_checkpointsOf"/> (D270).</summary>
-    private readonly SceneCheckpoints _checkpoints = new();
+    /// <remarks>The background pass's own store while one serves the demo (<see cref="Follow"/>), which both keep into.</remarks>
+    private SceneCheckpoints _checkpoints = new();
+
+    /// <summary>The background checkpoint pass serving the open demo, or null (D271).</summary>
+    private CheckpointPass? _pass;
+
+    /// <summary>
+    /// A seek drawn approximately because the pass had not reached it, to rebuild exactly once it has (D271): its demo, its
+    /// tick, and whether its landing was a jump; null with none owed.
+    /// </summary>
+    private (DemoTimeline Timeline, int Target, double Tick, bool LandsAsAJump)? _snap;
+
+    /// <summary>Whether the moment shown is the approximate one a seek drew ahead of the pass, still owed its exact rebuild.</summary>
+    public bool Approximate => _snap is not null;
+
+    /// <summary>
+    /// Serves seeks from a background checkpoint pass (D271): its store becomes the seeks' own, and a seek past its progress draws
+    /// the approximate rebuild at once and the exact one when the pass reaches it. Null stops following one.
+    /// </summary>
+    /// <param name="pass">The pass, or null.</param>
+    /// <remarks>A seek under way goes on into the new store; an owed exact rebuild waits for a pass serving its demo (`Snap`).</remarks>
+    public void Follow(CheckpointPass? pass)
+    {
+        _pass = pass;
+
+        if (pass is not null)
+        {
+            _checkpoints = pass.Into;
+            _checkpointsOf = pass.Serves;
+        }
+        else
+        {
+            _checkpoints = new SceneCheckpoints();
+            _checkpointsOf = null;
+        }
+    }
+
+    /// <summary>
+    /// The exact rebuild an approximate seek is owed, run in this call once the pass has reached its tick (D271); false with
+    /// none owed or none due yet. A pass that ended short of it owes nothing more: the approximate frame stands until the next
+    /// seek, which poses from what it kept.
+    /// </summary>
+    private bool Snap(in ViewFrame frame)
+    {
+        if (_snap is not { } owed || _rebuild is not null || _skipWalk is not null || _pass is not { } pass)
+        {
+            return false;
+        }
+
+        if (!ReferenceEquals(frame.Timeline, owed.Timeline) || !ReferenceEquals(pass.Serves, owed.Timeline) || (pass.Ended && !pass.Covers(owed.Target)))
+        {
+            _snap = null;
+
+            return false;
+        }
+
+        if (!pass.Covers(owed.Target))
+        {
+            return false;
+        }
+
+        _snap = null;
+        _frame = frame;
+        BeginRebuild(owed.Timeline, owed.Target, owed.Tick, owed.LandsAsAJump, inOneCall: true);
+
+        return true;
+    }
 
     /// <summary>The demo <see cref="_checkpoints"/> belong to.</summary>
     private DemoTimeline? _checkpointsOf;
@@ -618,6 +693,17 @@ public sealed partial class FramePresenter
 
     /// <summary>The ticks a pre-roll under way has still to pose, or null with none under way: a test's step to its landing frame.</summary>
     internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.Target - rebuilding.Next : null;
+
+    /// <summary>The camera the view would be seen through at a tick, which a pre-roll's window culls by (D271); null draws nothing.</summary>
+    /// <remarks>
+    /// The main view's frustum alone: the leaves it collates over are every leaf (`RenderableViews` default), not the visible
+    /// set the device builds from the camera's cluster, so an entity behind a wall but inside the frustum is drawn here and not
+    /// in playing (*interpolated*: B876 records it open). No sky, water or monitor view.
+    /// </remarks>
+    public Func<double, FreeCamera>? CameraAt { get; set; }
+
+    /// <summary>A pre-roll's light tick, shared with the background pass (D271).</summary>
+    private readonly LightStep _lightStep;
 
     /// <summary>Where a rebuild batch's HUD sounds land to be dropped, one list for every batch.</summary>
     private readonly List<SceneSound> _rebuildSounds = [];
@@ -637,20 +723,38 @@ public sealed partial class FramePresenter
     /// again for its own target (<see cref="ShowMomentNow"/>), so only the tick a drag stops on is posed through its whole window; the
     /// frames between draw the tick last posed, as a skip's do.
     /// </remarks>
-    private void BeginRebuild(DemoTimeline timeline, int target, double tick, bool landsAsAJump = true)
+    private void BeginRebuild(DemoTimeline timeline, int target, double tick, bool landsAsAJump = true, bool inOneCall = false)
     {
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
 
         if (!ReferenceEquals(_checkpointsOf, timeline))
         {
-            _checkpoints.Clear();
+            // Not the pass's store: a demo it does not serve keeps its own (`Follow`).
+            _checkpoints = new SceneCheckpoints();
             _checkpointsOf = timeline;
         }
 
-        // **From the newest checkpoint at least a pre-roll before the target, or from the demo's first tick** (D270, above
-        // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed.
-        int first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source), target);
+        // **Past the background pass's progress, approximate now and exact later** (D271, the owner's choice): every entity
+        // forgotten and nothing restored, the target's own window posed — what a seek drew before D270 — and the exact rebuild
+        // owed for when the pass reaches the target (`Snap`). Nothing of it is kept: its ticks are all the window's.
+        bool approximate = _pass is { Ended: false } pass && ReferenceEquals(pass.Serves, timeline) && !pass.Covers(target);
+        int first;
+
+        if (approximate)
+        {
+            _models.Restore(null);
+            _moments.Source?.RestoreFeet(null);
+            first = Math.Min(Math.Max(timeline.FirstTick, target - RewindPreRollTicks), target);
+            _snap = (timeline, target, tick, landsAsAJump);
+        }
+        else
+        {
+            // **From the newest checkpoint at least a pre-roll before the target, or from the demo's first tick** (D270, above
+            // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed.
+            first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source), target);
+            _snap = null;
+        }
 
         _rebuild = new Rebuild(timeline, target, tick, first)
         {
@@ -666,8 +770,9 @@ public sealed partial class FramePresenter
         // 11, item 8).
         _moments.ShowsSkipFrames = true;
 
-        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
-        if (!SkipsAcrossFrames || target - first <= RewindTicksPerFrame)
+        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call. So does an owed
+        // exact rebuild (D271), which redraws the frame already shown rather than replaying its way there.
+        if (!SkipsAcrossFrames || inOneCall || target - first <= RewindTicksPerFrame)
         {
             FinishSkip();
         }
@@ -697,15 +802,33 @@ public sealed partial class FramePresenter
         {
             for (; rebuild.Next < end; rebuild.Next++)
             {
+                // **Light before the target's own window** (D271): only what a checkpoint keeps is advanced, through the light
+                // step's fixed view, and only such a tick keeps one — so a seek's and the background pass's checkpoints are
+                // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
+                if (rebuild.Next < rebuild.Target - RewindPreRollTicks)
+                {
+                    _lightStep.Step(rebuild.Next);
+                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source);
+                    continue;
+                }
+
                 ShowOnly(rebuild.Next);
-                _moments.PoseNow(ViewFrustum.Nothing);
+
+                // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
+                // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
+                // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
+                if (CameraAt?.Invoke(rebuild.Next) is { } camera)
+                {
+                    _moments.PoseNow(camera.Frustum(), eye: camera.Origin);
+                }
+                else
+                {
+                    _moments.PoseNow(ViewFrustum.Nothing);
+                }
 
                 // Walked, so each entity's place in its events moves as playing moves it; not dealt, because they fired before the target.
                 _firedEvents.Clear();
                 _models.TakeFiredEvents(_firedEvents);
-
-                // One frame a tick from a checkpoint or the first tick: the playthrough's own state, so kept (D270).
-                _checkpoints.Keep(rebuild.Next, _models, _moments.Source);
             }
 
             posed = true;

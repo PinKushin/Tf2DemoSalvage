@@ -25,8 +25,25 @@ public sealed class SceneCheckpoints
 
     private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet)> _kept = [];
 
+    /// <summary>
+    /// **One lock over the list** (D271): the background pass keeps from its own thread while the window's seeks keep and
+    /// restore from theirs. A `System.Threading.Lock`, held only for a lookup or an insert — the copies are made and put back
+    /// outside it — so neither thread waits on the other's posing; a kept state is never written again, so reading it
+    /// unlocked after the lookup is safe.
+    /// </summary>
+    private readonly System.Threading.Lock _gate = new();
+
     /// <summary>How many checkpoints are kept.</summary>
-    public int Count => _kept.Count;
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _kept.Count;
+            }
+        }
+    }
 
     /// <summary>
     /// Keeps the state after a pass's frame at <paramref name="tick"/>, if it is a checkpoint tick not yet kept. Only for a
@@ -35,16 +52,46 @@ public sealed class SceneCheckpoints
     /// <param name="tick">The frame's whole tick, posed.</param>
     /// <param name="models">The models it posed.</param>
     /// <param name="source">Where its players came from, whose feet it turned; null for none.</param>
-    public void Keep(int tick, EntityModelSet models, IMomentSource? source)
+    /// <returns>Whether this call kept one.</returns>
+    public bool Keep(int tick, EntityModelSet models, IMomentSource? source)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
-        if (tick % SpacingTicks != 0 || _kept.ContainsKey(tick))
+        if (tick % SpacingTicks != 0 || Has(tick))
         {
-            return;
+            return false;
         }
 
-        _kept[tick] = (models.Save(), source?.SaveFeet());
+        (SavedEntityState, SavedFeet?) saved = (models.Save(), source?.SaveFeet());
+
+        lock (_gate)
+        {
+            return _kept.TryAdd(tick, saved);
+        }
+    }
+
+    /// <summary>Whether a checkpoint is kept at <paramref name="tick"/>.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>True when one is.</returns>
+    public bool Has(int tick)
+    {
+        lock (_gate)
+        {
+            return _kept.ContainsKey(tick);
+        }
+    }
+
+    /// <summary>What is kept at <paramref name="tick"/>, or null: for a test comparing two passes' state.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The kept state's fingerprint and the feet's, or null.</returns>
+    public (string Models, string? Feet)? FingerprintAt(int tick)
+    {
+        lock (_gate)
+        {
+            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet) kept)
+                ? (kept.Models.Fingerprint(), kept.Feet?.Fingerprint())
+                : null;
+        }
     }
 
     /// <summary>
@@ -61,22 +108,30 @@ public sealed class SceneCheckpoints
         System.ArgumentNullException.ThrowIfNull(models);
 
         int? found = null;
+        (SavedEntityState Models, SavedFeet? Feet)? kept = null;
 
-        foreach (int tick in _kept.Keys)
+        lock (_gate)
         {
-            if (tick > target - PreRollTicks)
+            foreach (int tick in _kept.Keys)
             {
-                break;
+                if (tick > target - PreRollTicks)
+                {
+                    break;
+                }
+
+                found = tick >= firstTick ? tick : found;
             }
 
-            found = tick >= firstTick ? tick : found;
+            if (found is { } newest)
+            {
+                kept = _kept[newest];
+            }
         }
 
-        if (found is { } at)
+        if (found is { } at && kept is { } restored)
         {
-            (SavedEntityState saved, SavedFeet? feet) = _kept[at];
-            models.Restore(saved);
-            source?.RestoreFeet(feet);
+            models.Restore(restored.Models);
+            source?.RestoreFeet(restored.Feet);
 
             return at + 1;
         }
@@ -88,5 +143,11 @@ public sealed class SceneCheckpoints
     }
 
     /// <summary>Forgets every checkpoint: another demo, or another level.</summary>
-    public void Clear() => _kept.Clear();
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _kept.Clear();
+        }
+    }
 }

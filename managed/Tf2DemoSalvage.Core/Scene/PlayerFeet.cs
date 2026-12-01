@@ -172,4 +172,11 @@ public sealed class SavedFeet
     internal Dictionary<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> Players { get; }
 
     internal double Frame { get; }
+
+    /// <summary>Every player's feet and the frame, in entity order, as text that round-trips each number (D271's tests).</summary>
+    /// <returns>One line.</returns>
+    public string Fingerprint() =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"feet {Frame} {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Players, static pair => pair.Key), static pair => $"{pair.Key}={pair.Value}"))}");
 }

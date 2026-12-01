@@ -190,7 +190,7 @@ public sealed partial class EntityModelSet
 
         Simulate(props, seconds, fireEvents: FiresEvents(pass));
 
-        if (string.Equals(pass, WorldPass, StringComparison.Ordinal))
+        if (string.Equals(pass, WorldPass, StringComparison.Ordinal) && !LightStep)
         {
             BeginFaces(props, seconds);
         }
@@ -256,6 +256,14 @@ public sealed partial class EntityModelSet
         // Four categories, per the project's rule: asked for, what we have, what was produced, what
         // is missing and why.
         bool world = string.Equals(pass, WorldPass, StringComparison.Ordinal);
+
+        // **A light step's world pass ends with its simulation** (D271): it draws nothing, so nothing is collated or posed. The
+        // resolutions are swept as the collation would, or every prop object of every light tick stays held.
+        if (world && LightStep)
+        {
+            SweepResolved();
+            return;
+        }
 
         _tally.Begin(props.Count + (world && GathersStaticProps ? _drawableStatics : 0), pass);
 

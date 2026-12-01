@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -123,4 +124,24 @@ public sealed class SavedEntityState
     internal Dictionary<int, (float Velocity, float Angle)> BarrelSpin { get; }
 
     internal (double Seconds, double Previous) BarrelClock { get; }
+
+    /// <summary>Every value held, in key order, as text that round-trips each number: two equal fingerprints are two equal states.</summary>
+    /// <returns>One line per map, named.</returns>
+    /// <remarks>For the light step's and the background pass's tests (D271), which compare a checkpoint with a full step's.</remarks>
+    public string Fingerprint() =>
+        string.Join(
+            '\n',
+            Line("cycles", ClientCycles),
+            Line("props", PropClocks),
+            "restarts " + string.Join(' ', RestartCycles.Order()),
+            Line("sequences", MainSequences),
+            Line("gestures", GestureClocks.ToDictionary(static pair => pair.Key.ToString(), static pair => pair.Value)),
+            Line("resets", SequenceResets),
+            Line("slots", SlotChecks.ToDictionary(static pair => pair.Key, static pair => string.Join(',', pair.Value))),
+            Line("barrels", BarrelSpin),
+            "barrel clock " + BarrelClock);
+
+    private static string Line<TKey, TValue>(string name, Dictionary<TKey, TValue> values)
+        where TKey : notnull =>
+        name + " " + string.Join(' ', values.OrderBy(static pair => pair.Key).Select(static pair => string.Create(CultureInfo.InvariantCulture, $"{pair.Key}={pair.Value}")));
 }

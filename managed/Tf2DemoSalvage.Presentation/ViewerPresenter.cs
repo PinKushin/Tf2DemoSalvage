@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
@@ -315,15 +316,18 @@ public sealed partial class ViewerPresenter : IDisposable
         Frames = new FrameReporter(ledger, _models, new StopwatchTime(), _renderLog);
 
         // Everything a frame makes around its models, composed in one presenter (D92, D214).
-        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog, _audioLog);
+        _effects = new FramePresenter(_models, _moment, _moments, _sound, _renderLog, _mapLog, _audioLog)
+        {
+            // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
+            CameraAt = _camera.ViewCameraAt,
+        };
 
         // **The one fact that travels from the models back to the demo** (B269). Only a model says
         // which pose parameters wrap, and only the interpolator needs to know — `OnNewModel` in the
         // engine, where `m_iv_flPoseParameter.SetLooping` is called. Read through the property
         // rather than captured, because the source arrives with a demo and this runs before one is
         // open.
-        _models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            _moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+        _moments.Hear(_models);
 
         // **Registered here, after every system exists, and this is the only place the list is
         // written.** A system added later is added to this call rather than to whichever method
@@ -602,6 +606,8 @@ public sealed partial class ViewerPresenter : IDisposable
     public void Dispose()
     {
         ReleaseCorpseRecord();
+        _checkpointPass?.Dispose();
+        _checkpointPass = null;
         ReleaseVoice();
 
         _audio?.Dispose();
@@ -690,7 +696,79 @@ public sealed partial class ViewerPresenter : IDisposable
         // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
         // bones come from its model.
         StartCorpseRecord();
+
+        // The checkpoint pass too (D271): its pipeline is bound to the map and the install the window's now has.
+        StartCheckpointPass();
     }
+
+    /// <summary>Stops the background checkpoint pass for the demo and map being closed (D271); never waits for it.</summary>
+    private void StopCheckpointPass()
+    {
+        _checkpointPass?.Dispose();
+        _checkpointPass = null;
+        _effects.Follow(null);
+    }
+
+    /// <summary>
+    /// Starts the background checkpoint pass over the open demo and its map (D271): a pipeline of its own, bound by the same
+    /// methods as the window's (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), over a
+    /// timeline decoded again from the same file with the same inputs, on the pass's thread.
+    /// </summary>
+    /// <remarks>
+    /// Its seeks then follow it (`FramePresenter.Follow`). **No pass without a map**: with no geometry nothing animates, and a
+    /// map read later would make every checkpoint it kept a scene with no models. A demo opened with no file to read again (a
+    /// test's synthetic one) has none either: seeks pose from what they keep, as before.
+    /// </remarks>
+    private void StartCheckpointPass()
+    {
+        StopCheckpointPass();
+
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_timeline is not { } serves || _loaded is not { } map || _passInputs is not { } inputs || !File.Exists(inputs.Path))
+        {
+            return;
+        }
+
+        GameContent? game = _game;
+        DemoSystems demos = _demoSystems;
+
+        Posing? Open(CancellationToken token)
+        {
+            DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(inputs.Path), null, inputs.Interp, inputs.Classes, inputs.Models);
+
+            token.ThrowIfCancellationRequested();
+
+            EntityModelSet models = new();
+            MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
+            MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+            PlayerAppearances appearances = new(NullLogger.Instance);
+
+            moments.Hear(models);
+            LevelSystems.Bind(moment, models, map, LevelLighting.Unlit(NullLogger.Instance));
+
+            if (game is not null)
+            {
+                LevelSystems.BindGame(moment, appearances, game);
+            }
+
+            moments.Appearances = appearances;
+            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = demos.ViewConVars });
+
+            return new Posing(timeline, models, moment, moments);
+        }
+
+        _checkpointPass = new CheckpointPass(serves, Open, _renderLog, _shutdown);
+        _effects.Follow(_checkpointPass);
+    }
+
+    /// <summary>The background checkpoint pass over the open demo, or null (D271).</summary>
+    private CheckpointPass? _checkpointPass;
+
+    /// <summary>The pass, for a test or a probe that waits on it; null with none.</summary>
+    public CheckpointPass? CheckpointPass => _checkpointPass;
+
+    /// <summary>What the open demo was decoded from and with, which the checkpoint pass decodes again (D271).</summary>
+    private (string Path, Core.Net.ClientInterp? Interp, Core.Scene.IClassAnimationScripts? Classes, Core.Scene.IModelFacts? Models)? _passInputs;
 
     /// <summary><see cref="LoadMap"/>, with every reason the read gave about its map.</summary>
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
@@ -918,6 +996,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // without a world falls through the map for its whole life, and `Clear` on a map change
             // is what stops one outliving its geometry.
             StopCorpseRecord();
+            StopCheckpointPass();
             _models.Corpses.Clear();
 
             // **The corpses' environment is the ported driver's, with the map's collide in it** (D172, D179): the world, the
@@ -1465,8 +1544,10 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult Apply(DecodedDemo decoded, (bool Drawn, IReadOnlyList<string> Said)? read = null)
     {
         _effects.DropSkip();
+        StopCheckpointPass();
         _demo = decoded.Demo;
         DecodedWith = decoded.Models;
+        _passInputs = (decoded.Demo.Path, _settings.Interp, decoded.Classes, decoded.Models);
 
         // The previous demo's effect sounds go with it, until this load schedules its own (B814 review 2, Fable, Gemini).
         _emitted = [];
@@ -1587,6 +1668,8 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoLoadResult CouldNotOpen(string path, Exception failure)
     {
         _effects.DropSkip();
+        StopCheckpointPass();
+        _passInputs = null;
         _demo = null;
         _timeline = null;
         _emitted = [];

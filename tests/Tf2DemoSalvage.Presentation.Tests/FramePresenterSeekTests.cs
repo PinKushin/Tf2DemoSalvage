@@ -702,10 +702,12 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
-    /// **A seek poses on from the newest checkpoint at least a pre-roll back** (D270, above Valve): the seek to 500 posed
-    /// every tick from the demo's first and kept 133, 266 and 399; the rewind to 450 restores 266 — the newest at or before
-    /// 450 − 133 — and poses 267 to 449, not the two seconds before it (317 to 449). The forward seek to 900 then restores
-    /// 399 and poses 400 to 899.
+    /// **A seek poses on from the newest checkpoint at least a pre-roll back** (D270, above Valve), light up to its target's
+    /// own window and through the window's show over it (D271): the seek to 500 posed every tick from the demo's first, light to
+    /// 366, and kept 133 and 266 — a light tick keeps a checkpoint, a window's does not; the rewind to 450 restores 266 — the
+    /// newest at or before 450 − 133 — and poses 267 to 449 (183 ticks, not the 133 of the two seconds before it), the window
+    /// showing 317 to 449. The forward seek to 900 then restores 266 again, poses 267 to 899 and keeps 399, 532 and 665 on the
+    /// way, showing 767 to 899.
     /// </summary>
     [Test]
     public void Seek_AfterCheckpointsWereKept_PosesOnFromTheNewestAtLeastAPreRollBack()
@@ -716,19 +718,22 @@ public sealed class FramePresenterSeekTests
         seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
-        seek.Frames.Checkpoints.ShouldBe(3, "the control: the first seek kept 133, 266 and 399");
+        seek.Frames.Checkpoints.ShouldBe(2, "the control: the first seek's light ticks kept 133 and 266");
         seek.Shown.Clear();
 
         seek.Show(450d);
         seek.Frames.FinishSkip();
 
-        seek.Shown.ShouldBe([.. Enumerable.Range(267, 450 - 267).Select(static tick => (double)tick), 450d]);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 183 ticks before 450 ").ShouldBe(1, "posed from 267, after the checkpoint at 266");
+        seek.Shown.ShouldBe([.. Enumerable.Range(317, 450 - 317).Select(static tick => (double)tick), 450d]);
 
         seek.Shown.Clear();
         seek.Show(900d);
         seek.Frames.FinishSkip();
 
-        seek.Shown.SkipWhile(static tick => tick < 400d || tick > 401d).ShouldBe([.. Enumerable.Range(400, 500).Select(static tick => (double)tick), 900d]);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 633 ticks before 900 ").ShouldBe(1, "posed from 267 again");
+        seek.Frames.Checkpoints.ShouldBe(5, "399, 532 and 665 kept by its light ticks");
+        seek.Shown.TakeLast(134).ShouldBe([.. Enumerable.Range(767, 900 - 767).Select(static tick => (double)tick), 900d]);
     }
 
     /// <remarks>
@@ -1110,10 +1115,12 @@ public sealed class FramePresenterSeekTests
 
         seek.HudFrames.ShouldBe(frames);
 
-        // Then every tick from the demo's start posed, one frame a tick, before the moment (D270: no checkpoint yet).
+        // Then every tick from the demo's start posed, one frame a tick, before the moment (D270: no checkpoint yet): light to
+        // the target's own window, which the window shows (D271).
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {500 - Timeline.FirstTick} ticks before 500 ").ShouldBe(1);
         seek.Shown.ShouldBe([
             .. frames.Select(static through => (double)through),
-            .. Enumerable.Range(Timeline.FirstTick, 500 - Timeline.FirstTick).Select(static tick => (double)tick),
+            .. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks).Select(static tick => (double)tick),
             500d]);
         seek.Audio.Count($"skip: to 500 from the start in {frames.Count} frames made 0 HUD and 0 animation script sounds").ShouldBe(1);
     }
@@ -1211,11 +1218,14 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d, hud: false);
 
         seek.HudFrames.ShouldBeEmpty();
-        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500).Count + (500 - Timeline.FirstTick) + 1);
+        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500).Count + FramePresenter.RewindPreRollTicks + 1);
         seek.Audio.Count("(no HUD yet)").ShouldBe(1);
     }
 
-    /// <summary>With nothing to deal there is no walk, only the entities owed: every tick from the start posed, then the moment (D270).</summary>
+    /// <summary>
+    /// With nothing to deal there is no walk, only the entities owed: every tick from the start posed, then the moment (D270) —
+    /// light, keeping 133 and 266, up to the target's own window, which the window shows (D271).
+    /// </summary>
     [Test]
     public void ShowMomentOver_WithNoSoundScripts_PosesEveryTickFromTheStartThenShowsTheMoment()
     {
@@ -1224,7 +1234,9 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d);
 
         seek.HudFrames.ShouldBeEmpty();
-        seek.Shown.ShouldBe([.. Enumerable.Range(Timeline.FirstTick, 500 - Timeline.FirstTick).Select(static tick => (double)tick), 500d]);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {500 - Timeline.FirstTick} ticks before 500 ").ShouldBe(1);
+        seek.Frames.Checkpoints.ShouldBe(2);
+        seek.Shown.ShouldBe([.. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks).Select(static tick => (double)tick), 500d]);
     }
 
     [Test]

@@ -72,6 +72,13 @@ public sealed partial class EntityModelSet
     /// <summary>Whether a pose only advances cycles and walks events — a skip's frame, which draws nothing (B504).</summary>
     public bool SimulatesOnly { get; set; }
 
+    /// <summary>
+    /// Whether a pose runs only what advances a checkpoint's state (<see cref="SavedEntityState"/>): a pre-roll's light step,
+    /// before the ticks its target's own window rebuilds (D271, above Valve). The world pass simulates and stops: no faces,
+    /// no collation against a view that sees nothing. Every other pass runs whole.
+    /// </summary>
+    public bool LightStep { get; set; }
+
     /// <summary>Brings every entity's animation state up to date, before any bones are built.</summary>
     /// <param name="props">What exists at this tick.</param>
     /// <param name="seconds">Demo time, for advancing cycles.</param>

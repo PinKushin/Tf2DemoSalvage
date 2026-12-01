@@ -229,6 +229,7 @@ public sealed partial class FramePresenter
         _shadows = new ShadowEffects(models);
         _walk = _decals.WorldOf;
         _styleScale = _lights.Scale;
+        _lightStep = new LightStep(moments, moment, models);
     }
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>

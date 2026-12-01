@@ -232,6 +232,21 @@ public sealed class MomentPresenter
 
     private IMomentSource? _source;
 
+    /// <summary>
+    /// **The one fact that travels from the models back to the demo** (B269): only a model says which pose parameters wrap,
+    /// and only the interpolator needs to know — `OnNewModel` in the engine. Read through <see cref="Source"/> per call, because
+    /// the source arrives with a demo. Every posing pipeline is wired by this, the window's and the checkpoint pass's (D271).
+    /// </summary>
+    /// <param name="models">The models whose resolutions this hears.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="models"/> is null.</exception>
+    public void Hear(EntityModelSet models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+
+        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
+            Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+    }
+
     /// <summary>The tick the last frame was shown at, or null before the first of this source (B860).</summary>
     private double? _framedAt;
 

@@ -477,6 +477,16 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Whether a moment is built for simulation alone — a skip's frame (B504) — and so holds entities only.</summary>
     public bool EntitiesOnly { get; set; }
 
+    /// <summary>
+    /// Whether a moment is built and posed for a checkpoint's state alone — a pre-roll's light step (D271, above Valve): no
+    /// econ particle inputs, no dynamic lights, and the models' own light step (<see cref="EntityModelSet.LightStep"/>).
+    /// </summary>
+    public bool LightStep
+    {
+        get => _models.LightStep;
+        set => _models.LightStep = value;
+    }
+
     /// <summary>How a player is dressed, set once the game's archives are open.</summary>
     public IPlayerAppearance Appearance { get; set; } = NoAppearance.Instance;
 
@@ -593,7 +603,10 @@ public sealed class MomentScene : IGameSystemPerFrame
         // Before `Pack`, whose static props are lit with it (B676).
         Lighting.WorldLightSlots = info.WorldLights;
 
-        ThinkDynamicLights(props, info);
+        if (!LightStep)
+        {
+            ThinkDynamicLights(props, info);
+        }
 
         // **Players become props, rather than getting a pipeline of their own.** A player is a model
         // at a pose, which is exactly what the prop path already draws, lights and interpolates — and
@@ -917,7 +930,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         // survived every rule above, so this runs after the last of them.
         _econItems.Clear();
 
-        if (Weapons.Items is { } items && hooks is not null)
+        // Particle inputs only, which a light step draws none of (D271).
+        if (Weapons.Items is { } items && hooks is not null && !LightStep)
         {
             // Reused with its question, not made each frame (B69 review).
             _econShown.Clear();
@@ -1204,7 +1218,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.ViewModelModel = info.FirstPerson && info.Followed is { } viewer
             ? Viewmodels?.MainHandAt(info.CurrentTick, viewer)?.ModelPath
             : null;
-        DecideEconParticles?.Invoke(info);
+        if (!LightStep)
+        {
+            DecideEconParticles?.Invoke(info);
+        }
+
         Uncull(info.CurrentTick);
 
         // Every pass's scene is this frame's or empty: a pass skipped below must not answer with last frame's props.
@@ -1331,11 +1349,15 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         ReportInstances();
 
-        // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
-        _dynamic.CopyTo(WorldLights);
+        // A light step lit nothing and thought no light (D271).
+        if (!LightStep)
+        {
+            // The world's lightmaps are rebuilt after this pass, so they read the lights as the frame drew them (B425).
+            _dynamic.CopyTo(WorldLights);
 
-        // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
-        DecayDynamicLights(info);
+            // After everything this frame lit, as `_Host_RunFrame_Render` calls `CL_DecayLights` after `SCR_UpdateScreen`.
+            DecayDynamicLights(info);
+        }
 
         return new MomentPhases(
             Total: Stopwatch.GetTimestamp() - posingAt,

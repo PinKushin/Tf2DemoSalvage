@@ -592,6 +592,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|JigglingBones|()|System.Int32|get=T
 Tf2DemoSalvage.Scene.EntityModelSet|property|LateDecalLights|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LevelScreenFade|()|Tf2DemoSalvage.Core.Scene.ScreenFadeRange|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightAverage|()|Tf2DemoSalvage.Scene.ModelLightAverage|get=True|set=False
+Tf2DemoSalvage.Scene.EntityModelSet|property|LightStep|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightingTicks|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LoaderGeneration|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LocalPlayerView|()|System.Nullable`1[System.ValueTuple`4[System.Int32,System.Single,System.Single,System.Single]]|get=True|set=True

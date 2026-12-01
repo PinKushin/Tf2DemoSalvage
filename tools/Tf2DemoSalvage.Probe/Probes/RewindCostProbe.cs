@@ -78,27 +78,27 @@ public sealed class RewindCostProbe : IProbe
 
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
 
-        if (map.Assets is not { } assets)
+        if (map.Assets is null)
         {
             output.WriteLine("The map loaded with no assets.");
             return;
         }
 
-        EntityModelSet models = new() { Geometry = assets.Geometry };
+        // The window's own binding (D271): the map's tree among it, so a pre-roll collates as the viewer's does.
+        EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance)
         {
-            Lighting = map.Lighting,
-            Weapons = game.Weapons,
-            StaticProps = assets.StaticModels,
             SequenceEra = SequenceEras.Shipped.EraFor(timeline.NetworkProtocol),
             Viewmodels = new TimelineViewmodels(timeline),
         };
         MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        PlayerAppearances appearances = new(NullLogger.Instance) { Timeline = timeline };
 
-        moments.Appearances = new PlayerAppearances(NullLogger.Instance) { Game = game, Timeline = timeline };
+        moments.Hear(models);
+        LevelSystems.Bind(moment, models, map, map.Lighting);
+        LevelSystems.BindGame(moment, appearances, game);
+        moments.Appearances = appearances;
         moments.Source = new TimelineMoments(timeline);
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
 
         SoundPresenter sound = new(
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),

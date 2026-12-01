@@ -96,7 +96,7 @@ public sealed class DemoSystems
 
     /// <summary>The <c>demo_*</c> ConVars <c>InterpolateViewpoint</c> reads, from the watcher's config, read on every interpolation (B450).</summary>
     /// <remarks><c>demo_retimeview</c> beside them is ours (D238), read the same way so a config line or the console flips it mid-play.</remarks>
-    private DemoViewConVars ViewConVars() => ViewConVarsFrom(ClientConVars);
+    internal DemoViewConVars ViewConVars() => ViewConVarsFrom(ClientConVars);
 
     /// <summary>The <c>demo_*</c> ConVars as <see cref="ViewConVars"/> reads them, from a watcher's values.</summary>
     /// <param name="client">The watcher's own ConVar values, or null where unset.</param>
@@ -252,20 +252,52 @@ public sealed class DemoSystems
         _spectator.Eyes = timeline is { } eyes && player is not null ? new TimelineEyes(eyes, player) : null;
         _spectator.SecondsPerTick =
             timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
-        _moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons) : null;
+        Bind(_moment, _moments, _appearances, timeline, player);
+        _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
+
+        _audioLog.LogInformation(
+            "{Message}",
+            $"{timeline?.Sounds.Count ?? 0} sounds on the timeline; " +
+            (audio is null ? "no audio device, so none will play" : "output is open"));
+
+        OpenPlayback(timeline, lastTick, autoPlay, autoPlayReason);
+    }
+
+    /// <summary>
+    /// What a demo hands a moment, its presenter and the appearance: the one wiring of a posing pipeline to a recording, the
+    /// window's and the background checkpoint pass's alike (D271), so the pass cannot keep a checkpoint of a differently wired
+    /// scene.
+    /// </summary>
+    /// <param name="moment">The moment.</param>
+    /// <param name="moments">Its presenter, whose source this sets.</param>
+    /// <param name="appearances">The appearance, whose demo half this sets.</param>
+    /// <param name="timeline">The demo, or null for none.</param>
+    /// <param name="player">The demo player over <paramref name="timeline"/>, or null.</param>
+    /// <remarks>
+    /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,
+    /// the corpses') as the window's does: reads of a loaded map's and an install's tables, which nothing writes after their
+    /// load. The moment it names for the appearance and the cull's answer is <paramref name="moment"/>, never the window's.
+    /// </remarks>
+    public void Bind(MomentScene moment, MomentPresenter moments, PlayerAppearances appearances, DemoTimeline? timeline, DemoPlayer? player)
+    {
+        ArgumentNullException.ThrowIfNull(moment);
+        ArgumentNullException.ThrowIfNull(moments);
+        ArgumentNullException.ThrowIfNull(appearances);
+
+        moment.Viewmodels = timeline is { } weapons ? new TimelineViewmodels(weapons) : null;
 
         // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
         // Null for a protocol the shipped table has no era for, which reads against today's models.
-        _moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
+        moment.SequenceEra = timeline is { } era ? SequenceEras.Shipped.EraFor(era.NetworkProtocol) : null;
         // **The corpses need the install half too**, which `_appearances` already carries on its own
         // lifecycle — so the source reads it per call rather than being given a table now (B315).
-        _moments.Source = timeline is { } moments
-            ? new TimelineMoments(moments)
+        moments.Source = timeline is { } recording
+            ? new TimelineMoments(recording)
             {
                 Player = player,
 
                 // **The recorder's velocity from prediction** (D205), against the map the viewer has loaded, asked per frame.
-                Prediction = new RecorderPrediction(moments, () => World?.Invoke())
+                Prediction = new RecorderPrediction(recording, () => World?.Invoke())
                 {
                     Hooks = RecorderHooks,
                     GroundSurface = trace => GroundSurface?.Invoke(trace),
@@ -283,35 +315,33 @@ public sealed class DemoSystems
                 // archives open — `PlayerAppearances` fills it on the first moment that can answer
                 // — so this reads the property per call rather than capturing today's value, which
                 // would be `DemoAppearance.None` for the life of the demo.
-                Appearance = () => _moment.Appearance,
+                Appearance = () => moment.Appearance,
                 Bodygroups = () => Bodygroups,
 
                 // **The cull's answer, for the corpse fade and nothing else** (B385). It used to reach
                 // the sampler as the interpolation list too, and the two questions are not the same
                 // one: `IsRagdollVisible` wants a frustum (`c_tf_player.cpp:1350`) and
                 // `ShouldInterpolate` wants leaf-system membership, which involves none.
-                InView = () => _moment.InView,
+                InView = () => moment.InView,
             }
             : null;
-        _sound.Schedule = timeline is { } withSound ? new SoundSchedule(withSound.Sounds) : null;
 
         // **Forgotten rather than rebuilt.** The archives open later than this, so building the
         // appearance now reads nothing and caches that nothing for the life of the demo — the first
         // attempt did exactly that. `PlayerAppearances` fills it on the first moment that can
         // answer.
-        _moment.Appearance = DemoAppearance.None;
+        moment.Appearance = DemoAppearance.None;
 
         // **The demo half of the appearance.** The install half is set by `LevelSystems.Install`,
         // which happens on the first map read and never again — two lifetimes, so two setters. This
         // one is nulled on the failure path with everything else, or a closed demo would go on
         // supplying the weapon-role table for the next one.
-        _appearances.Timeline = timeline;
+        appearances.Timeline = timeline;
+    }
 
-        _audioLog.LogInformation(
-            "{Message}",
-            $"{timeline?.Sounds.Count ?? 0} sounds on the timeline; " +
-            (audio is null ? "no audio device, so none will play" : "output is open"));
-
+    /// <summary>The transport half of <see cref="Open"/>: the length, the clock and the autoplay.</summary>
+    private void OpenPlayback(DemoTimeline? timeline, int lastTick, bool autoPlay, string autoPlayReason)
+    {
         // **The transport's length is set HERE, and moving it here is the whole of B223.** It was
         // the window's job, one line after this call — and because sizing the controls also clears
         // the playing flag, it silently undid the autoplay below. Nothing logged it: the flag's
