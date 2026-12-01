@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
@@ -312,12 +313,17 @@ public static class ObserverRagdolls
 /// <param name="record">The window's corpse record, read only.</param>
 /// <param name="corpses">The recording's corpses, as the window's death cam reads them.</param>
 /// <param name="geometry">The map's model frames, read only.</param>
+/// <param name="waitWith">
+/// Waits for a tick the record has not reached, until this is cancelled (<see cref="CorpseRecord.WaitFor"/>): the checkpoint
+/// pass's reader, which must not run ahead of the record (B876 fix 8d item 4). Null never waits: the window's, whose thread
+/// must not block — its light ticks run behind the pass, which has waited.
+/// </param>
 /// <remarks>
-/// One instance per thread: its model set is its own. **A tick the record has not reached has no corpse here** (*reasoned*):
-/// the window simulates that tick live, and the record is the same simulation (`CorpseRecordTests`), so only a pass ahead of
-/// the record aims otherwise.
+/// One instance per thread: its model set is its own. **A tick the record has not reached has no corpse here** unless the
+/// reader waits for it: the window simulates that tick live, and the record is the same simulation (`CorpseRecordTests`).
 /// </remarks>
-public sealed class RecordedObserverRagdolls(CorpseRecord record, IReadOnlyList<SceneRagdoll> corpses, Func<string, PropModels.ModelFrames?> geometry)
+public sealed class RecordedObserverRagdolls(
+    CorpseRecord record, IReadOnlyList<SceneRagdoll> corpses, Func<string, PropModels.ModelFrames?> geometry, CancellationToken? waitWith = null)
 {
     private readonly EntityModelSet _models = new() { Geometry = geometry };
     private readonly List<SceneProp> _alive = [];
@@ -329,7 +335,7 @@ public sealed class RecordedObserverRagdolls(CorpseRecord record, IReadOnlyList<
     /// <returns>The corpse, or null when he has none, or the record has not reached the tick.</returns>
     public ObserverRagdoll? Of(int player, int tick)
     {
-        if (tick > record.Reached)
+        if (tick > record.Reached && (waitWith is not { } token || !record.WaitFor(tick, token)))
         {
             return null;
         }

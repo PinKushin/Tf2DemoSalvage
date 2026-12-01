@@ -728,14 +728,15 @@ public sealed partial class ViewerPresenter : IDisposable
         CameraWindow shape = _window();
         ViewerSettings settings = _settingsOwner.Current;
 
-        // Its death cam reads the window's corpse record, each rig through a reader of its own (B876 fix 8c item 3).
+        // Its death cam reads the window's corpse record, each rig through a reader of its own (B876 fix 8c item 3). The pass's
+        // waits for a tick the record has not reached (fix 8d item 4); the window's never blocks, its light ticks running behind.
         CorpseRecord? record = _models.Corpses.Record;
         Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
 
-        Func<int, int, ObserverRagdoll?>? Corpses() =>
-            record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry).Of : null;
+        Func<int, int, ObserverRagdoll?>? Corpses(CancellationToken? waitWith) =>
+            record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry, waitWith).Of : null;
 
-        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings, Corpses()).At;
+        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings, Corpses(null)).At;
 
         Posing? Open(CancellationToken token)
         {
@@ -782,7 +783,7 @@ public sealed partial class ViewerPresenter : IDisposable
             return new Posing(timeline, models, moment, moments)
             {
                 // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
-                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses()).At,
+                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses(token)).At,
                 Leaves = map.Level.ViewLeaves(),
                 Deals = Dealing(),
                 ViewDeals = Dealing(),

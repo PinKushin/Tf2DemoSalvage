@@ -85,6 +85,46 @@ public sealed class CorpseRecordTests
     }
 
     /// <remarks>
+    /// **The pass ahead of the record waits for it** (B876 fix 8d item 4): the checkpoint pass's reader asks for a tick the
+    /// window's record has not reached, so without a wait its death cam found no corpse there and aimed elsewhere. Made
+    /// deterministic by the record's own count of waiters: the reader is asked first, on a thread of its own, and the record
+    /// runs only once that reader is waiting on it — so the answer is the recorded corpse, never the "not reached yet" null.
+    /// The controls: the corpse the reader of a finished record finds there; a cancelled wait ends with none; a record whose
+    /// run ended early (cancelled) ends the wait too.
+    /// </remarks>
+    [Test]
+    public void Of_APassAheadOfTheRecord_WaitsForItsTick()
+    {
+        SceneProp corpse = CorpsePhysicsWiringTests.Corpse() with { EntityIndex = RagdollProps.FirstCorpseEntityIndex, FirstTick = Death };
+        SceneRagdoll[] corpses = [new(100, 0, 3, SceneTeams.Red, 0f, 0f, 0f, false, false, false, false, Death, End, PlayerIndex: 7)];
+        ObserverRagdoll? expected = new RecordedObserverRagdolls(Recorded(corpse), corpses, _ => CorpsePhysicsWiringTests.Frames()).Of(7, 100);
+        CorpseRecord record = new([new RecordedCorpse(corpse, End)]);
+        RecordedObserverRagdolls reader = new(record, corpses, _ => CorpsePhysicsWiringTests.Frames(), CancellationToken.None);
+        ObserverRagdoll? found = null;
+        Thread asking = new(() => found = reader.Of(7, 100));
+
+        asking.Start();
+        SpinWait.SpinUntil(() => record.Waiters > 0 || !asking.IsAlive);
+        record.Waiters.ShouldBe(1, "the reader waits for a tick the record has not reached");
+        record.Run(_ => CorpsePhysicsWiringTests.Frames(), createWorld: null, surfaces: new([]), intervalPerTick: 1f / 66f, CancellationToken.None);
+        asking.Join();
+
+        expected.ShouldNotBeNull("the control: the record holds a corpse at 100");
+        found.ShouldBe(expected);
+
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+        new RecordedObserverRagdolls(new CorpseRecord([new RecordedCorpse(corpse, End)]), corpses, _ => CorpsePhysicsWiringTests.Frames(), cancelled.Token)
+            .Of(7, 100).ShouldBeNull("the control: a cancelled wait ends with no corpse");
+
+        CorpseRecord stopped = new([new RecordedCorpse(corpse, End)]);
+        Should.Throw<System.OperationCanceledException>(() =>
+            stopped.Run(_ => CorpsePhysicsWiringTests.Frames(), createWorld: null, surfaces: new([]), intervalPerTick: 1f / 66f, cancelled.Token));
+        new RecordedObserverRagdolls(stopped, corpses, _ => CorpsePhysicsWiringTests.Frames(), CancellationToken.None)
+            .Of(7, 100).ShouldBeNull("the control: a record whose run ended early ends the wait");
+    }
+
+    /// <remarks>
     /// **The record's set forgets what it resolved, tick by tick** (finding 82): it has no world collation, and every
     /// tick hands it a new corpse object, so a resolution kept until a collation swept it was kept for the whole demo —
     /// 0.7 GB of heap on f12 and a GC pause about 1 ms a frame higher. Three hundred ticks hold the last two.
