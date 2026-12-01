@@ -88,6 +88,16 @@ public interface IMomentSource
     {
     }
 
+    /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
+    /// <returns>The copy, or null.</returns>
+    public SavedFeet? SaveFeet() => null;
+
+    /// <summary>The feet put back as a checkpoint kept them, or forgotten for null (D270).</summary>
+    /// <param name="saved">The checkpoint's feet, or null.</param>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+    }
+
     /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="into">The buffer to fill; cleared first.</param>
@@ -443,6 +453,12 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc/>
     public void FrameTime(bool reload, bool skipping, float? realSeconds) => _playerFeet.NoteFrame(reload, skipping, realSeconds);
+
+    /// <inheritdoc/>
+    public SavedFeet? SaveFeet() => _playerFeet.Save();
+
+    /// <inheritdoc/>
+    public void RestoreFeet(SavedFeet? saved) => _playerFeet.Restore(saved);
 
     /// <summary>The clock this view's frames run on since its last seek (<see cref="FrameClock"/>); null before its first frame.</summary>
     private ClientClock? _frameClock;

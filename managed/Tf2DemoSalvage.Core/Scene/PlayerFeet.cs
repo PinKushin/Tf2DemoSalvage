@@ -171,6 +171,35 @@ public sealed class PlayerFeet
         _players[entityIndex] = (feet, double.NaN, feet.Current, serial);
     }
 
+    /// <summary>The feet as they stand, for <see cref="Restore"/> (D270).</summary>
+    /// <returns>A copy.</returns>
+    public SavedFeet Save() => new(new(_players), _frame);
+
+    /// <summary>
+    /// The feet put back as <paramref name="saved"/> kept them, or every player forgotten for null (D270): a seek's
+    /// pre-roll then turns them one frame a tick, as playing through did.
+    /// </summary>
+    /// <param name="saved">The checkpoint, or null for none.</param>
+    public void Restore(SavedFeet? saved)
+    {
+        _players.Clear();
+        _pending = default;
+        _replays = false;
+        _frame = double.NaN;
+
+        if (saved is null)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> pair in saved.Players)
+        {
+            _players[pair.Key] = pair.Value;
+        }
+
+        _frame = saved.Frame;
+    }
+
     /// <summary>Starts <paramref name="tick"/>'s frame, once: every consumer of one frame asks at the same tick.</summary>
     private void BeginFrame(double tick, float intervalPerTick)
     {
@@ -199,4 +228,18 @@ public sealed class PlayerFeet
     /// <summary>The same drawn moment, bit for bit: an identity, not a range.</summary>
     private static bool Same(double left, double right) =>
         System.BitConverter.DoubleToInt64Bits(left) == System.BitConverter.DoubleToInt64Bits(right);
+}
+
+/// <summary>Every player's feet and the frame they were turned at, copied by <see cref="PlayerFeet.Save"/> (D270): a seek's checkpoint.</summary>
+public sealed class SavedFeet
+{
+    internal SavedFeet(Dictionary<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> players, double frame)
+    {
+        Players = players;
+        Frame = frame;
+    }
+
+    internal Dictionary<int, (FeetYaw? Feet, double Tick, float Rendered, int Serial)> Players { get; }
+
+    internal double Frame { get; }
 }
