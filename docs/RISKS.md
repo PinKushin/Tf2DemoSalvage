@@ -51761,6 +51761,27 @@ synthetic demos through `FramePresenter`, no device or HUD scheme):
   (`SkipReadBefore`, `LoopStart`, `LoopEndAfter`, `SkipBatchCommands`, `ScenePropTrack.Grid` kept for it); R9's several-packet
   tick reads it.
 
+**Review 7, items F and I and the snap's cost** (branch `fix/b876-fix7b`, 2026-12-01):
+- **F, fractional ticks, fixed** (Gemini L, Fable L1): a jump's `FrameStart` read through `frameTick - 1`, so a seek to 500.5
+  started at 499.5 where the playthrough's frame there had read 500; it now reads `ScenePropTrack.UnannouncedRead`. The owed
+  snap followed the shown tick only on a whole-tick change, so a played frame at 450.5 after an approximate seek to 450 was
+  rebuilt at 450; it now follows the tick shown. Tests: `InterpolationRiseConformanceTests.PropsAt_AJumpToAFraction_…`,
+  `CheckpointPassTests.Seek_ApproximateThenPlayedOnInsideItsTick_SnapsToTheFractionShown`, each red before.
+- **I, footsteps, fixed** (GLM R1): the checkpoint's deck is now `SavedDeals` (the flags and `Footsteps.Save`), saved,
+  restored and adopted by the deck's own methods; the light step and the window deal footsteps per tick by the played
+  frame's own event walk (`SoundEvents`), the deals bound to the map and install for the ground trace (the pass from the
+  ones it is opened with, a seek from the window presenter's). Test:
+  `SoundPresenterClientSoundsTests.AdoptDeck_AWaderAcrossACheckpoint_StepsThePlaythroughsFeet` (next foot and wade skips). **Open**: no presenter-level test fires a 7001 through
+  `FramePresenter` or `LightStep` (the scout is never set up in that pipeline), so their passing of the source and world is
+  held by shared code; and a seek in the first frame after a load, before the window's sounds have bound the new map, would
+  deal its footsteps against the previous map's world (*interpolated*, not measured).
+- **`FiredAnimationEvent.Viewmodel` removed** (D180): no production reader after the view set went; its two
+  `AnimationEventWalkConformanceTests` cases and the two-case PLAYSOUND test that set it are deleted.
+- **The snap's worst frame, measured** (`measurements/2026-12-01-b876-snap-worst-frame.md`): z1800, an approximate seek to
+  30000 while playing, the exact rebuild once the pass reached the shown tick (260 ticks from 31920) — 34 frames, worst
+  **16.0 ms**, median 10.2 ms, against 300.5 ms in one call (both measured, the file above). The worst frame of the sequence is the approximate seek's
+  first, 1.9 s (cold caches after load).
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

@@ -32,8 +32,11 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///    checkpoint it kept compared with the full step's from (1), and with <c>heap</c> the live heap before it and at its
 ///    sampled peak.
 /// 3. **An approximate seek**: a seek to <c>tick</c> while a pass is held unstarted, timed by the presenter's own line.
+/// 4. With <c>snap</c> alone: the approximate seek, then playback while the pass catches up, and each frame of the exact
+///    rebuild it is owed (D271; B876 review 7 B), its worst frame reported.
 /// <code>
 ///   checkpoint-pass z1800 30000 2000
+///   checkpoint-pass z1800 30000 0 snap
 /// </code>
 /// </remarks>
 public sealed class CheckpointPassProbe : IProbe
@@ -44,7 +47,7 @@ public sealed class CheckpointPassProbe : IProbe
     /// <inheritdoc/>
     public string Summary =>
         "D271: ms a tick full vs light (and their checkpoints equal), the background pass's time and retained heap, an approximate seek's ms: " +
-        "checkpoint-pass <demo> <seek tick> [compare ticks 2000] [steps: no pass | heap: sample the pass's live heap]";
+        "checkpoint-pass <demo> <seek tick> [compare ticks 2000] [steps: no pass | heap: sample the pass's live heap | snap: playback frames while an approximate seek's exact rebuild lands]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -92,6 +95,13 @@ public sealed class CheckpointPassProbe : IProbe
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {live.FirstTick}-{live.LastTick}"));
+
+        // `snap`: the approximate seek, then playback while the pass catches up, and the frames its exact rebuild takes.
+        if (arguments.Count > 3 && arguments[3] == "snap")
+        {
+            SnapDuringPlayback(output, Pipe(live), _ => Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), seekTo);
+            return;
+        }
 
         (long each, SceneCheckpoints played) = CompareSteps(output, Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), compare);
         ApproximateSeek(output, Pipe(live), seekTo);
@@ -296,6 +306,113 @@ public sealed class CheckpointPassProbe : IProbe
             CultureInfo.InvariantCulture,
             $"approximate seek to {tick}: {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms in all, approximate {frames.Approximate}; {string.Join(" | ", render.Lines)}"));
         held.Cancel();
+    }
+
+    /// <summary>
+    /// An approximate seek to <paramref name="tick"/> ahead of a pass, then playback a tick a frame — paced at one frame per
+    /// 15 ms while the pass runs (the frame's wait is the pass's join) — as the viewer's frame runs it: <c>StepSkip</c> first,
+    /// the transport's show when no skip took the frame. Each frame timed; the frames the owed exact rebuild takes (from the
+    /// one that begins it, `Approximate` turning false, to the landing) reported apart, with their worst, and the
+    /// presenter's own rebuild line carried.
+    /// </summary>
+    private static void SnapDuringPlayback(TextWriter output, Posing live, Func<CancellationToken, Posing?> open, int tick)
+    {
+        using ManualResetEventSlim gate = new();
+        LineLogger render = new();
+        FramePresenter frames = new(
+            live.Models,
+            live.Moment,
+            live.Moments,
+            new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
+            render,
+            NullLogger.Instance,
+            NullLogger.Instance)
+        {
+            // As the window's session sets it (`ViewerSession.Window`): a seek spreads over drawn frames.
+            SkipsAcrossFrames = true,
+        };
+        using CheckpointPass pass = new(
+            live.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return open(token);
+            },
+            NullLogger.Instance);
+
+        ViewFrame Frame(double shown) =>
+            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50);
+
+        ViewFrame Shows(double shown)
+        {
+            live.Moments.Show(shown, new MomentView((int)shown, false, null, null, 54f, Playing: true));
+            return Frame(shown);
+        }
+
+        frames.Follow(pass);
+
+        long began = Stopwatch.GetTimestamp();
+
+        frames.ShowMoment(Frame(tick), tick, null, Shows, 1);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"approximate seek to {tick}: {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms, approximate {frames.Approximate}"));
+        gate.Set();
+
+        int shownTick = tick;
+        List<double> playing = [];
+        List<double> rebuilding = [];
+        List<double> approximating = [];
+        bool inRebuild = false;
+
+        while (shownTick < live.Timeline.LastTick)
+        {
+            pass.Join(TimeSpan.FromMilliseconds(15));
+
+            bool wasApproximate = frames.Approximate;
+            long frameBegan = Stopwatch.GetTimestamp();
+
+            frames.HostFrame(true);
+            bool skipped = frames.StepSkip(Frame(shownTick));
+
+            if (!skipped)
+            {
+                shownTick++;
+                frames.ShowMoment(Frame(shownTick), shownTick, null, Shows, 1);
+            }
+
+            frames.HostFrame(false);
+
+            double ms = Stopwatch.GetElapsedTime(frameBegan).TotalMilliseconds;
+
+            inRebuild |= wasApproximate && !frames.Approximate;
+
+            if (inRebuild && skipped)
+            {
+                rebuilding.Add(ms);
+            }
+            else if (inRebuild)
+            {
+                break;
+            }
+            else if (skipped && shownTick == tick)
+            {
+                approximating.Add(ms);
+            }
+            else
+            {
+                playing.Add(ms);
+            }
+        }
+
+        playing.Sort();
+        rebuilding.Sort();
+        approximating.Sort();
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"the approximate seek's frames: {approximating.Count}, worst {(approximating.Count > 0 ? approximating[^1] : 0):0.00} ms; played {playing.Count} frames before the snap (to {shownTick}): median {(playing.Count > 0 ? playing[playing.Count / 2] : 0):0.00} ms, worst {(playing.Count > 0 ? playing[^1] : 0):0.00} ms; " +
+            $"the exact rebuild: {rebuilding.Count} frames, median {(rebuilding.Count > 0 ? rebuilding[rebuilding.Count / 2] : 0):0.00} ms, worst {(rebuilding.Count > 0 ? rebuilding[^1] : 0):0.00} ms; pass reached {pass.Reached}; " +
+            $"{string.Join(" | ", render.Lines)}"));
+        pass.Cancel();
     }
 
     /// <summary>Keeps every line logged.</summary>
