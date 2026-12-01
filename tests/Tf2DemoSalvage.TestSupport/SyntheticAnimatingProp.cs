@@ -312,6 +312,21 @@ internal static class SyntheticAnimatingProp
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences, serverTick: serverTick);
 
+    /// <summary>The slammed demo with each server-animated update's `m_flAnimTime` stated (D270: a networked time ahead of the playthrough's curtime).</summary>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="animationTicks">One per frame: the tick `m_flAnimTime` states, or null for the packet's own.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] AnimTimedDemo(
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<int?> animationTicks,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates: null, frames, timeOnlyServerSide: true, animationTicks: animationTicks, serverTick: serverTick);
+
     /// <summary>
     /// <see cref="SlammedDemo"/> preceded by <paramref name="emptyPacketsBefore"/> empty packets, each carrying its own
     /// `net_Tick`, so the client's clock can slam before the entity is created (B876 review 5, B6).

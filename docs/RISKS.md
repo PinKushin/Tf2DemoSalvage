@@ -51483,6 +51483,14 @@ counted from the played frame that reads them — the closed form — where they
 before. `EveryPathConformanceTests` green; the seek-clock and grid-walk tests deleted or re-pointed at the playthrough (Core 4173
 cases to 4140, 4100 passed; Scene 5649/5651 — its two `SeekClockConformanceTests` cases assert a seek's own clock and
 are the lead's; Animation 5454/5455, Presentation 2461/2461).
+- **The playback halves the removal left untested, re-guarded** (lead, `PlaybackClockStartConformanceTests`, D269: no
+  removal without a reaching test). **A frame reset counts from the tick that reads it** — the engine's own answer is the
+  frame rate's (`ResetClientsideFrame` is `SetCycle( 0 )` alone, `c_baseanimating.h:348`, and that frame's `FrameAdvance`
+  spans back to the frame before's curtime, `c_baseanimating.cpp:5480-5493`, `:5525`: one tick back at 66 fps, nearer the
+  reading tick the faster the client runs). *Lead's call*: the fast limit, which is deterministic (D270) and within a tick
+  of TF2 at any real frame rate; the same holds for a rate change read by a frame. Sabotage: the stamp at tick − 1 reddens
+  it. **R2's hold** (`Math.Max(clock, flipFrom)`) is reached on the playthrough by a networked `m_flAnimTime` ahead of the
+  packet (`SyntheticAnimatingProp.AnimTimedDemo`); sabotage `from = clock` reddens the lead case alone.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
