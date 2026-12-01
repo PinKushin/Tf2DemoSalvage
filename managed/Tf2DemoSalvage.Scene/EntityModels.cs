@@ -15,11 +15,6 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Origin">Where that entity stands, which is where the engine plays it from.</param>
 /// <param name="Sequence">The sequence the walk crossed it in.</param>
 /// <param name="Cycle">The cycle the walk reached this frame.</param>
-/// <param name="Viewmodel">
-/// Whether the viewmodel's pass fired it: only a first-person view poses the viewmodel, so its sounds are a view-dependent
-/// source of deals, no checkpoint's (B876 item 3). A viewmodel's event can name no source of its own: its entity is the
-/// viewmodel's, which the world pass never walks, so the pass is what tells.
-/// </param>
 /// <remarks>
 /// **<c>FireEvent( GetAbsOrigin(), GetAbsAngles(), event, options )</c>** — the engine hands the
 /// handler the entity's place along with the event, and for <c>AE_CL_PLAYSOUND</c> that is the
@@ -31,8 +26,7 @@ public readonly record struct FiredAnimationEvent(
     StudioEvent Event,
     (float X, float Y, float Z) Origin,
     int Sequence = -1,
-    float Cycle = 0f,
-    bool Viewmodel = false);
+    float Cycle = 0f);
 
 /// <summary>One model to draw, where it stands, and the light reaching it.</summary>
 /// <param name="ModelPath">Which packed model to draw.</param>

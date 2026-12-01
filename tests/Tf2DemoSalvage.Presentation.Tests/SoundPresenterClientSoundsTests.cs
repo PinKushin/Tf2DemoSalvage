@@ -110,24 +110,6 @@ public sealed class SoundPresenterClientSoundsTests
     private static FiredAnimationEvent Step(int entity = Walker) =>
         new(entity, new StudioEvent(0.5f, SoundPresenter.FootstepEvent, StudioEvent.ClientType, "left"), (0f, 0f, 0f));
 
-    /// <summary>
-    /// **A viewmodel's `AE_CL_PLAYSOUND` sounds as a world model's does** (B876 review 7 H): which pass fired it no longer
-    /// decides anything about the deck — the checkpoint holds the camera-free pass's deals, and the window's camera ticks add
-    /// the view's on top.
-    /// </summary>
-    /// <param name="viewmodel">Whether the viewmodel's pass fired it.</param>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void StepClientSoundsOver_APlaySoundFromEitherPass_Sounds(bool viewmodel)
-    {
-        SoundPresenter presenter = Presenter();
-        FakePosedEntities models = new() { Fired = { PlaySound() with { Viewmodel = viewmodel } } };
-
-        presenter.StepClientSoundsOver(Frame(), World(), models);
-
-        presenter.Emitted.ShouldHaveSingleItem("it sounded");
-    }
-
     [Test]
     public void StepClientSoundsOver_APlaySoundEvent_EmitsItsScriptFromAttachmentOne()
     {
