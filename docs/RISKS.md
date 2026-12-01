@@ -51519,10 +51519,10 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | gesture clocks `_gestureClocks` | none since D270 (closed form on the run clock: `Behind` is always 0) | checkpoint (harmless) | the same oracle's layers |
 | players' feet `PlayerFeet` | unbounded (standing feet keep an old turn) | checkpoint | `PlayerFeetTests.Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
 | client-side prop cycle `_propClocks` | unbounded | checkpoint | **no oracle case** (open) |
-| minigun barrel `_barrelSpin` | unbounded (the angle) | **not checkpointed** since review 7 A: advanced only where bones are set up, so the camera's; forgotten and rebuilt over the 133-tick window under `CameraAt` (D272's demo-camera checkpoint is open, review 8 below) | `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_DrawsThePlaythroughsAngle` |
+| minigun barrel `_barrelSpin` | unbounded (the angle) | **checkpointed under the demo's own camera** (D272, `fix/b876-fix8b`): the pass and a seek's light ticks set bones up for what that camera draws; restored for a seek watched with it, otherwise forgotten at the window's first tick and rebuilt over the window under `CameraAt` | `DemoCameraSeekTests.Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`; `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_…` |
 | the frame clock (`_barrelSeconds`, `_previousFrameSeconds`; `SavedEntityState.FrameClock`) | one frame | checkpoint | `CheckpointPassTests` oracles (the fingerprint's `frame clock` line) |
 | voice commands answered `_slotChecks` | long (the feed's 8 commands) | checkpoint | `SeekCheckpointOracleTests.Seek_AVoiceCommandDroppedBehindABusySlot_StaysDropped` (no control: the fallback rebuilds it) |
-| sequence resets `_sequenceResets` | a reset until the wire changes | **not checkpointed** since review 7 A (a bone setup's, so the camera's): forgotten and rebuilt over the window; a reset made before the window is lost (D272 open, review 8 below) | `SeekCheckpointOracleTests.Seek_AWireSequenceTheModelLacks_DrawsThePlaythroughsCycle` |
+| sequence resets `_sequenceResets` | a reset until the wire changes | **checkpointed under the demo's own camera**, as the barrel (D272); with another camera a reset made before the window is still lost | the same `DemoCameraSeekTests` oracle; `SeekCheckpointOracleTests.Seek_AWireSequenceTheModelLacks_…` |
 | transitions, event walk, per-frame pose/controller/layer latches, duck jumps, faces and flex delays, `_cycles`, `_stateFor`, animation flags | bounded below 133 ticks (B527's reading) | forgotten, posed again | B527's tests; **no per-state oracle** (open) |
 | light average (`r_lightaverage`) | converges, not bit-exact | forgotten, posed again | not tested (open) |
 | B878 bone setups (`TimelineMomentSource._setups`) | which updates reset a cycle depends on what was drawn | the pre-roll poses `ViewFrustum.Nothing`: **differs** from a drawn playthrough | open |
@@ -51792,7 +51792,8 @@ synthetic demos through `FramePresenter`, no device or HUD scheme):
   30000 while playing, the exact rebuild once the pass reached the shown tick (260 ticks from 31920) — 34 frames, worst
   **16.0 ms**, median 10.2 ms, against 300.5 ms in one call (both measured, the file above). The worst frame of the sequence is the approximate seek's
   first, 1.9 s (cold caches after load). **Superseded as the snap's cost**: that seek drew nothing (the probe's camera
-  sees nothing), so it measures the posing alone; a measurement with a camera that draws is open (review 8 item 6, below).
+  sees nothing), so it measures the posing alone; replaced by `measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`
+  (review 8 part 2, below).
 - **A commit prefix that undersold its reach**: `fcf77852e` (`not-parity:`, bullet landings over the pre-roll) also changed
   PLAYBACK — `ShotSoundGroup.End` closes a shot's impact-sound group at the end of every landing step, played frames
   included (`tf_fx_shared.cpp:99`, `EndGroupingSounds`). Recorded here so the history does not read it as seek-only.
@@ -51845,6 +51846,45 @@ looking — synthetic demos through `FramePresenter` and `ViewerSession`, no dev
   (no forgetting; the bounded state was rebuilt by the approximate seek's window and has played on since), one frame's cost,
   clock not held, sounds going on. It needs a restore that keeps the bounded state, and a paused approximate frame still
   needs the rebuild.
+
+**Review 8 fixes, part 2** (2026-12-01, `fix/b876-fix8b` from `75ecf1501`; the lead's list `b876-fix-8b.md`, items 1-4; not
+verified by looking — synthetic demos through `FramePresenter` and `ViewerSession`, no device, and probe runs on z1800):
+- **Item 1, D272, done in part** (`e3d836160`): the pass and a seek's light ticks pose under the demo's own camera —
+  `DemoCamera`, a `CameraPresenter` of their own over a `SpectatorView` of their own, opened as a fresh viewer opens the demo
+  (never the window's rig: a spectator view steps state between frames). Under it a light tick collates and sets bones up for
+  what it draws; `SavedEntityState` keeps the barrel spin and the sequence resets, each checkpoint says whether it was kept under
+  the demo camera, and a seek whose camera at the target is the demo's shot (`DemoShot.Is`) restores them, any other forgets them
+  at the window's first tick. Oracle `DemoCameraSeekTests` (production seek, playing, a pass on its own thread; a barrel at
+  velocity 20 and a reset made before the window; control: a camera a unit aside). **Read, not the brief's words**: a fresh
+  viewer opens a SourceTV demo in the free camera at its opening place (`CameraPresenter.DemoOpening`), and this viewer has no
+  director camera — the auto-director only picks whom a chase or first-person camera follows — so D272's "the director's shot"
+  is built as that free camera (*read*; for the lead to confirm). **Open**: the view's deck deals in the pass — HUD script
+  sounds and client bullet landings are not dealt by the pass (it has no HUD and no decal step), and a first-person demo
+  camera's viewmodel `AE_CL_PLAYSOUND`s are dealt into the one deck, which a seek under another camera then restores (one deck
+  per script cannot hold two cameras' deals; two decks per checkpoint would). B878's setups are bounded below the window and
+  rebuilt by it, so not kept. The death cam in the pass's rig has no corpses and no buildings (`RagdollOf`, `EntityOf` null).
+  **Cost** (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`): the pass on z1800 takes **343.8 s against 84.7 s**
+  without the camera (posing 5.8×), +162 MiB at the sampled peak, nothing more retained — the approximate stretch after a load
+  is four times longer. A design question for the lead, not decided here.
+- **Item 2, the snap without replaying the past, done** (`e00b8e0c4`): while playing, the first played frame that crosses a
+  checkpoint the pass has kept, a pre-roll past the approximate landing, adopts it in place (`SceneCheckpoints.Adopt`,
+  `EntityModelSet.Adopt`: no entity forgotten), the feet too, and the deck's flags from the first sound that frame deals past
+  the checkpoint (`SoundPresenter.AdoptCheckpointDeck`); paused, the full rebuild as before; `Snap` no longer rebuilds while
+  playing, so no clock is held. Tests: `CheckpointPassTests.Seek_ApproximateWhilePlaying_AdoptsTheFirstKeptCheckpointItCrosses`
+  (the models equal a playthrough one frame a tick to 665 then the same frames), `…_AdoptsTheCheckpointsDeck` (a crossing frame
+  from 780 to 800 over the checkpoint at 798), `ViewerSessionTests.RenderFrame_PlayingOnFromAnApproximateSeek_…`. *Reasoned*,
+  not tested: in a frame that crosses several ticks the in-frame order deals an emitted (later-tick) sound before an earlier
+  scheduled one, so a scheduled sound at or before the checkpoint met after an emitted one is dealt on the adopted deck.
+- **Item 3, measured with a camera that draws** (measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md): the frame that adopts costs 19.0 ms (played frames median 7.5 ms, worst 89 ms,
+  the pass drawing beside them); nothing held or replayed after the seek's own window, whose first frame after load is still
+  the worst (1.5 s, cold caches). Same file.
+- **Item 4, a 7001 fired through `LightStep` and `FramePresenter`, done** (`7b66ffd72`): the instrument failure recorded above
+  (the synthetic scout never set up) had two causes, found with a control: the scout's class is read from `CTFPlayerResource`,
+  which the gesture demo never sent, so he had no model; and with one, `m_bClientSideAnimation` was never sent, so his cycle
+  stayed the wire's 0. Both are opt-ins on `GestureSnapshot` now. `CheckpointPassTests.Pass_AFootstepEvent_KeepsThePlaythroughsFeet`
+  and `Seek_AFootstepEventInThePreRoll_LandsThePlaythroughsFeet` (a scout waist deep, so each step turns `iSkipStep` with no map).
+  **Observed, not filed**: `ScenePlayer.PlayerClass` comes only from the resource, where `C_TFPlayer::ValidateModelIndex` reads the
+  entity's own `m_PlayerClass` (`c_tf_player.cpp:8998`); for the lead to judge whether it is a divergence.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

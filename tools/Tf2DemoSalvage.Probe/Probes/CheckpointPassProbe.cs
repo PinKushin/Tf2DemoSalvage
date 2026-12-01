@@ -96,10 +96,19 @@ public sealed class CheckpointPassProbe : IProbe
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {live.FirstTick}-{live.LastTick}"));
 
-        // `snap`: the approximate seek, then playback while the pass catches up, and the frames its exact rebuild takes.
+        // **The demo's own camera, which draws** (D272; B876 review 8 item 3): the pass's light ticks and the playback frames cull
+        // and set bones up through it, each pipeline its own rig. `nocamera` leaves the pass camera-free, for the comparison.
+        bool camera = !arguments.Skip(3).Contains("nocamera");
+
+        Posing Drawn(DemoTimeline timeline) =>
+            camera
+                ? Pipe(timeline) with { Camera = new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At, Leaves = map.Level.ViewLeaves() }
+                : Pipe(timeline);
+
+        // `snap`: the approximate seek, then playback while the pass catches up, and the frame that makes it exact.
         if (arguments.Count > 3 && arguments[3] == "snap")
         {
-            SnapDuringPlayback(output, Pipe(live), _ => Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), seekTo);
+            SnapDuringPlayback(output, Pipe(live), _ => Drawn(ProbeInstall.Timeline(file, TextWriter.Null)), seekTo, new DemoCamera(live, map, 1280, 720, new ViewerSettings()), map);
             return;
         }
 
@@ -116,7 +125,7 @@ public sealed class CheckpointPassProbe : IProbe
         // step's above (a playthrough's, over the compare's ticks). `heap` samples the live heap, which pauses the pass, so its
         // time is not the pass's.
         bool heap = arguments.Skip(3).Contains("heap");
-        using CheckpointPass pass = RunPass(output, "whole", live, _ => Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), each, heap);
+        using CheckpointPass pass = RunPass(output, camera ? "whole, demo camera" : "whole, no camera", live, _ => Drawn(ProbeInstall.Timeline(file, TextWriter.Null)), each, heap);
         int compared = 0;
         int differ = 0;
 
@@ -311,11 +320,12 @@ public sealed class CheckpointPassProbe : IProbe
     /// <summary>
     /// An approximate seek to <paramref name="tick"/> ahead of a pass, then playback a tick a frame — paced at one frame per
     /// 15 ms while the pass runs (the frame's wait is the pass's join) — as the viewer's frame runs it: <c>StepSkip</c> first,
-    /// the transport's show when no skip took the frame. Each frame timed; the frames the owed exact rebuild takes (from the
-    /// one that begins it, `Approximate` turning false, to the landing) reported apart, with their worst, and the
-    /// presenter's own rebuild line carried.
+    /// the transport's show when no skip took the frame, then **the frame's pose under the demo's own camera, which draws**
+    /// (B876 review 8 item 3; the "sees nothing" measurement it replaces posed nothing). Each frame timed: the seek's, the
+    /// played frames before the exact state, the frame that adopts it in place (B876 review 8 item 2), and any frame a skip
+    /// took (none is expected while playing), with the presenter's own lines carried.
     /// </summary>
-    private static void SnapDuringPlayback(TextWriter output, Posing live, Func<CancellationToken, Posing?> open, int tick)
+    private static void SnapDuringPlayback(TextWriter output, Posing live, Func<CancellationToken, Posing?> open, int tick, DemoCamera camera, LoadedMap map)
     {
         using ManualResetEventSlim gate = new();
         LineLogger render = new();
@@ -330,6 +340,9 @@ public sealed class CheckpointPassProbe : IProbe
         {
             // As the window's session sets it (`ViewerSession.Window`): a seek spreads over drawn frames.
             SkipsAcrossFrames = true,
+            CameraAt = tick => camera.At(tick).Camera,
+            DemoCameraAt = new DemoCamera(live.Timeline, map, 1280, 720, new ViewerSettings()).At,
+            ViewLeaves = map.Level.ViewLeaves(),
         };
         using CheckpointPass pass = new(
             live.Timeline,
@@ -341,12 +354,25 @@ public sealed class CheckpointPassProbe : IProbe
             NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
-            new(live.Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50);
+            new(live.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, live.Timeline.IntervalPerTick, true, true, true, 2048, 50);
 
         ViewFrame Shows(double shown)
         {
-            live.Moments.Show(shown, new MomentView((int)shown, false, null, null, 54f, Playing: true));
+            DemoShot shot = camera.At(shown);
+
+            live.Moments.Show(shown, new MomentView((int)shown, shot.FirstPerson, shot.Followed, shot.FirstPerson ? shot.Camera : null, 54f, Playing: true));
             return Frame(shown);
+        }
+
+        ViewLeaves? leaves = map.Level.ViewLeaves();
+
+        // The frame's draw: the pose under the camera, as the viewer's `PoseNow` does after the view is placed.
+        void Pose(double shown)
+        {
+            FreeCamera drawn = camera.At(shown).Camera;
+
+            live.Moments.PoseNow(drawn.Frustum(), leaves?.From(drawn) ?? default, eye: drawn.Origin);
+            live.Models.TakeFiredEvents([]);
         }
 
         frames.Follow(pass);
@@ -354,16 +380,17 @@ public sealed class CheckpointPassProbe : IProbe
         long began = Stopwatch.GetTimestamp();
 
         frames.ShowMoment(Frame(tick), tick, null, Shows, 1);
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"approximate seek to {tick}: {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms, approximate {frames.Approximate}"));
+        Pose(tick);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"approximate seek to {tick} (drawn): {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms, approximate {frames.Approximate}"));
         gate.Set();
 
         int shownTick = tick;
         List<double> playing = [];
-        List<double> rebuilding = [];
-        List<double> approximating = [];
-        bool inRebuild = false;
+        List<double> skips = [];
+        double adopting = double.NaN;
+        int adoptedAt = -1;
 
-        while (shownTick < live.Timeline.LastTick)
+        while (shownTick < live.Timeline.LastTick && (adoptedAt < 0 || shownTick < adoptedAt + 66))
         {
             pass.Join(TimeSpan.FromMilliseconds(15));
 
@@ -379,23 +406,19 @@ public sealed class CheckpointPassProbe : IProbe
                 frames.ShowMoment(Frame(shownTick), shownTick, null, Shows, 1);
             }
 
+            Pose(shownTick);
             frames.HostFrame(false);
 
             double ms = Stopwatch.GetElapsedTime(frameBegan).TotalMilliseconds;
 
-            inRebuild |= wasApproximate && !frames.Approximate;
-
-            if (inRebuild && skipped)
+            if (skipped)
             {
-                rebuilding.Add(ms);
+                skips.Add(ms);
             }
-            else if (inRebuild)
+            else if (wasApproximate && !frames.Approximate)
             {
-                break;
-            }
-            else if (skipped && shownTick == tick)
-            {
-                approximating.Add(ms);
+                adopting = ms;
+                adoptedAt = shownTick;
             }
             else
             {
@@ -404,13 +427,12 @@ public sealed class CheckpointPassProbe : IProbe
         }
 
         playing.Sort();
-        rebuilding.Sort();
-        approximating.Sort();
+        skips.Sort();
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"the approximate seek's frames: {approximating.Count}, worst {(approximating.Count > 0 ? approximating[^1] : 0):0.00} ms; played {playing.Count} frames before the snap (to {shownTick}): median {(playing.Count > 0 ? playing[playing.Count / 2] : 0):0.00} ms, worst {(playing.Count > 0 ? playing[^1] : 0):0.00} ms; " +
-            $"the exact rebuild: {rebuilding.Count} frames, median {(rebuilding.Count > 0 ? rebuilding[rebuilding.Count / 2] : 0):0.00} ms, worst {(rebuilding.Count > 0 ? rebuilding[^1] : 0):0.00} ms; pass reached {pass.Reached}; " +
+            $"played {playing.Count} drawn frames to {shownTick}: median {(playing.Count > 0 ? playing[playing.Count / 2] : 0):0.00} ms, worst {(playing.Count > 0 ? playing[^1] : 0):0.00} ms; " +
+            $"the frame that made it exact (at {adoptedAt}): {adopting:0.00} ms; frames a skip took: {skips.Count}{(skips.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $", worst {skips[^1]:0.00} ms") : string.Empty)}; pass reached {pass.Reached}; " +
             $"{string.Join(" | ", render.Lines)}"));
         pass.Cancel();
     }
