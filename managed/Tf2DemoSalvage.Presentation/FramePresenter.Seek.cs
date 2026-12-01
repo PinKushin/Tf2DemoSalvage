@@ -160,23 +160,11 @@ public sealed partial class FramePresenter
             rebuilding.Frames++;
             StepRebuild(rebuilding, RewindTicksPerFrame);
 
-            // Drawn as the tick posed last, with every entity, as a skip's frame is; the landing has shown its own. Still the
-            // pre-roll, this viewer's own (D246): it renders no vision, so the landing's jump is the rewind's one render and its
-            // plaque is over the state before the rewind (B873 review 13, item 4).
-            if (_rebuild is not null)
-            {
-                _moments.PreRolls = true;
-
-                try
-                {
-                    ShowOnly(rebuilding.Next - 1);
-                }
-                finally
-                {
-                    _moments.PreRolls = false;
-                }
-            }
-
+            // **A frame between batches shows and poses nothing** (B876 review 8, item 3; Fable M2): it drew the tick posed last
+            // with a full bone setup, which advanced what only a setup advances — a barrel's spin, B878's setups, a missing
+            // sequence's reset — and, in the light phase, what the next checkpoint keeps; so a seek spread over frames landed
+            // other than the same seek in one call. With no new build the frame's own pose is a no-op (`MomentPresenter.PoseNow`
+            // poses a build once), so it draws what the batch's poses left; the landing has shown its own.
             return true;
         }
 

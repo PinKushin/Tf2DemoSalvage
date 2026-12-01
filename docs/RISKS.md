@@ -51519,8 +51519,10 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | gesture clocks `_gestureClocks` | none since D270 (closed form on the run clock: `Behind` is always 0) | checkpoint (harmless) | the same oracle's layers |
 | players' feet `PlayerFeet` | unbounded (standing feet keep an old turn) | checkpoint | `PlayerFeetTests.Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
 | client-side prop cycle `_propClocks` | unbounded | checkpoint | **no oracle case** (open) |
-| minigun barrel `_barrelSpin` and its frame clock | unbounded (the angle) | checkpoint | **no oracle case** (open) |
-| voice commands answered `_slotChecks`, sequence resets `_sequenceResets` | long (the feed's 8 commands; a reset until the wire changes) | checkpoint | **no oracle case** (open) |
+| minigun barrel `_barrelSpin` | unbounded (the angle) | **not checkpointed** since review 7 A: advanced only where bones are set up, so the camera's; forgotten and rebuilt over the 133-tick window under `CameraAt` (D272's demo-camera checkpoint is open, review 8 below) | `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_DrawsThePlaythroughsAngle` |
+| the frame clock (`_barrelSeconds`, `_previousFrameSeconds`; `SavedEntityState.FrameClock`) | one frame | checkpoint | `CheckpointPassTests` oracles (the fingerprint's `frame clock` line) |
+| voice commands answered `_slotChecks` | long (the feed's 8 commands) | checkpoint | `SeekCheckpointOracleTests.Seek_AVoiceCommandDroppedBehindABusySlot_StaysDropped` (no control: the fallback rebuilds it) |
+| sequence resets `_sequenceResets` | a reset until the wire changes | **not checkpointed** since review 7 A (a bone setup's, so the camera's): forgotten and rebuilt over the window; a reset made before the window is lost (D272 open, review 8 below) | `SeekCheckpointOracleTests.Seek_AWireSequenceTheModelLacks_DrawsThePlaythroughsCycle` |
 | transitions, event walk, per-frame pose/controller/layer latches, duck jumps, faces and flex delays, `_cycles`, `_stateFor`, animation flags | bounded below 133 ticks (B527's reading) | forgotten, posed again | B527's tests; **no per-state oracle** (open) |
 | light average (`r_lightaverage`) | converges, not bit-exact | forgotten, posed again | not tested (open) |
 | B878 bone setups (`TimelineMomentSource._setups`) | which updates reset a cycle depends on what was drawn | the pre-roll poses `ViewFrustum.Nothing`: **differs** from a drawn playthrough | open |
@@ -51529,7 +51531,7 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
 | HUD feed | bounded by the feed's window | **the playthrough's** (`fix/b876-d271d`): every seek forgets the feed; the pre-roll window's ticks hear it a frame a tick, the first replaying the window before it, each event with the playthrough's flags (`VisionPlayedBefore`) | `ShowMoment_ASeeksWindow_…`, `ShowMoment_ASeekOverTwoPacketsATick_…` |
 | vision flags (`VisionStep`) | unbounded (entities, providers, opt-in caches) | **the playthrough's**: a frame that does not read on replays one render a tick from the renders' own checkpoints (every 256); the window's ticks render | `FrameAt_AJump_DrawsAndHearsThePlaythrough`, the paused/spread rewind tests |
-| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; view-dependent scripts (HUD, viewmodel `AE_CL_PLAYSOUND`, bullet landing) fresh at the checkpoint, the HUD's and the viewmodel's dealt over the window | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; **bullet landings over the window open** |
+| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; view-dependent scripts (HUD, viewmodel `AE_CL_PLAYSOUND`, bullet landing) fresh at the checkpoint, the HUD's and the viewmodel's dealt over the window | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; bullet landings over the window: done (`fcf77852e`, `Seek_AClientBulletLandingInTheWindow_…`); corpse impacts deal nothing (review 8 item 4, found false) |
 | viewmodels | none (closed form) | — | — |
 | client clock | the playthrough's (Core, above) | — | `EveryPathConformanceTests` |
 
@@ -51766,9 +51768,9 @@ synthetic demos through `FramePresenter`, no device or HUD scheme):
   **Measured unreachable** in this device-free pipeline: the posed skeleton (`CycleOf` none; kept cycles and sequences empty
   on both sides) and so the synthetic `AE_CL_PLAYSOUND` (declared on every sequence, never fired); corpses (no death);
   the HUD's entries (no scheme); moving vision flags (no facts); B878 and the light average (no map).
-- **Open, not attempted**: `DemoTimeline.FrameStart` still places a jump's frame start on TF2's 99-command grid
-  (`SkipReadBefore`, `LoopStart`, `LoopEndAfter`, `SkipBatchCommands`, `ScenePropTrack.Grid` kept for it); R9's several-packet
-  tick reads it.
+- **Closed since** (`eaa4dbe0f`, `8c408eb5e`, `b838ccbb7`): `DemoTimeline.FrameStart` placed a jump's frame start on TF2's
+  99-command grid; a jump's frame start is now the playthrough frame's (`eaa4dbe0f`, a fraction's by `8c408eb5e`), and the
+  skip-loop helpers went with their last reader (`b838ccbb7`).
 
 **Review 7, items F and I and the snap's cost** (branch `fix/b876-fix7b`, 2026-12-01):
 - **F, fractional ticks, fixed** (Gemini L, Fable L1): a jump's `FrameStart` read through `frameTick - 1`, so a seek to 500.5
@@ -51789,7 +51791,60 @@ synthetic demos through `FramePresenter`, no device or HUD scheme):
 - **The snap's worst frame, measured** (`measurements/2026-12-01-b876-snap-worst-frame.md`): z1800, an approximate seek to
   30000 while playing, the exact rebuild once the pass reached the shown tick (260 ticks from 31920) — 34 frames, worst
   **16.0 ms**, median 10.2 ms, against 300.5 ms in one call (both measured, the file above). The worst frame of the sequence is the approximate seek's
-  first, 1.9 s (cold caches after load).
+  first, 1.9 s (cold caches after load). **Superseded as the snap's cost**: that seek drew nothing (the probe's camera
+  sees nothing), so it measures the posing alone; a measurement with a camera that draws is open (review 8 item 6, below).
+- **A commit prefix that undersold its reach**: `fcf77852e` (`not-parity:`, bullet landings over the pre-roll) also changed
+  PLAYBACK — `ShotSoundGroup.End` closes a shot's impact-sound group at the end of every landing step, played frames
+  included (`tf_fx_shared.cpp:99`, `EndGroupingSounds`). Recorded here so the history does not read it as seek-only.
+
+**Review 8 fixes** (2026-12-01, `fix/b876-fix8` from `4c07bfb22`; the lead's list `b876-fix-8.md`, items 1-8; not verified by
+looking — synthetic demos through `FramePresenter` and `ViewerSession`, no device unless named). Base counts at `eb607dccc`
+(the brief's): Core 4119, Scene 5648, Presentation 2448, Animation 5455.
+- **Item 3, between-batch frames advance nothing, done** (Fable M2): a frame between a seek's batches showed the tick posed
+  last (`ShowOnly(Next - 1)`), and the frame's pose then set bones up for a new build — a barrel's spin, B878's setups, a
+  sequence reset, and in the light phase what the next checkpoint keeps — so a spread seek landed other than the same seek
+  in one call. The show is gone; with no new build the frame's pose is a no-op (`MomentPresenter.PoseNow` poses a build once),
+  so it draws what the batch's own poses left: the window's last tick under `CameraAt`, or, in the light phase, no entity.
+  `ViewerSessionTests.RenderFrame_BetweenASeeksBatches_PosesNothing` (the session's step and pose; the show put back reddens
+  it, 3837 stopwatch ticks of simulation between batches). `FramePresenterSeekTests.StepSkip_TheFrameItDraws_…` asserted the
+  old frame and is rewritten (`…TheFrameBetweenBatches_ShowsNothing…`). **Not reached**: an outcome oracle (spread == one call
+  == playthrough on a barrel's angle or a B878 setup) — the synthetic scout is never set up in these pipelines (the
+  instrument failure recorded above), so the test holds the mechanism, not a drawn value.
+- **Item 4, corpse impacts, FALSE** (Fable M3): `physicssound::PlayImpactSounds` reads the script with a plain
+  `GetParametersForSound` and emits the resolved wave (`vphysics_sound.h:61, 71, 77`), which `PhysicsImpactSounds.For` models
+  as `emitted: false` (B503) — no flag is cleared, so the pass and the pre-roll need deal none.
+  `SoundPresenterClientSoundsTests.Update_CorpseImpactsPlayedFrameAfterFrame_DealNothingFromTheDeck` (13 impacts over 41
+  played frames leave a fresh deck; drawing them `emitted: true` reddens it; the control, the script emitted by name, deals).
+- **5a, done**: a `demo_*` change restarts the pass and now begins a seek under way again over the new store
+  (`FramePresenter.RestartSeek`), approximate until the new pass reaches it. The restart's cost is the pass's own re-decode,
+  **28-103 s** (z1800-f12, measured in the D271 entries above) before its first checkpoint, during which every seek past the
+  last one kept is approximate. Tests: `CheckpointPassTests.RestartSeek_…`, `ViewerSessionTests.KeyPressed_ADemoViewConVarSetMidSeek_…`.
+- **5b, done**: a playing seek to 500.5 poses 500 as its own frame (the window ends one past the target, as a paused seek's
+  does). `CheckpointPassTests.Seek_PlayingToAFraction_LandsOnThePlaythroughThroughItsWholeTick` (red before).
+- **5c, done**: the snap reads the transport the session hands `StepSkip`, not the seek frame's `Paused`.
+  `CheckpointPassTests.Seek_ApproximatePausedThenPlayed_SnapsAsAPlayedFrame`.
+- **5d, done**: `DropRebuild` clears an owed snap. `CheckpointPassTests.DropSkip_WithAnExactRebuildOwed_OwesNothing`.
+- **5e, done**: `ViewerSessionTests.KeyPressed_ADemoViewConVarSetMidSeek_…` and `…WhileThePassDecodes_EndsItBeforeItPoses`
+  (a restart right after the load ends the old pass while it opens, no tick posed). **Not seen**: whether the decode itself
+  stops early — the synthetic demo decodes too fast; removing the in-decode check stays green (the check after the decode
+  catches it).
+- **5f, done in part**: a seek's pre-roll deals read `SoundPresenter.WorldOf` with the frame's map and install, not the world
+  the last stepped frame left (the previous map's after a load). `SoundPresenterClientSoundsTests.WorldOf_ANewMap…`. **Open**:
+  a presenter-level test that fires a 7001 through `FramePresenter` or `LightStep` — the synthetic scout's skeleton is never
+  set up there (same instrument failure), so no animation event fires.
+- **Item 8, done but one**: the culled-minigun test cut, `EntitiesOnly()`, `SavedEntityState.FrameClock`, `DealsOnly`'s
+  initializer, `SavedFootsteps.Fingerprint`. **`DecalEffects.Given` stays**: the presenter-level landing test seeks through
+  `FramePresenter`, whose pre-roll calls `LandingSounds(frame)`; `LandingSoundsOver(frame, content)` is not reachable from
+  there.
+- **Item 1 (D272), item 2 (the snap's rebuild made invisible) and item 6 (the snap measured with a camera that draws): open**,
+  not started on this branch. Item 2's design question for the lead (*reasoned*, not built): the snap rebuilds on the live
+  model set, so a frame between its batches can show either the batch's state (the past, Fable H2) or nothing new (a frozen
+  frame, item 3's behaviour now) — never the transport's tick, which needs a second posing pipeline. A cheap alternative that
+  needs none: the pass keeps a checkpoint at every multiple of 133 anyway, so once it has passed the transport, the first
+  played frame at or past the next checkpoint tick could put the checkpoint's unbounded state into the live set in place
+  (no forgetting; the bounded state was rebuilt by the approximate seek's window and has played on since), one frame's cost,
+  clock not held, sounds going on. It needs a restore that keeps the bounded state, and a paused approximate frame still
+  needs the rebuild.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

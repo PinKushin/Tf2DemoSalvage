@@ -14,8 +14,10 @@ namespace Tf2DemoSalvage.Presentation;
 /// moment would differ from the pass's at the same tick wherever the sample depends on the view (the followed entity is not
 /// interpolated; a paused transport interpolates nothing). So every light step reads <see cref="View"/>: playing, third
 /// person, following nobody — a playthrough. The ticks a target's own window poses (<see cref="SceneCheckpoints.PreRollTicks"/>)
-/// go through the window's show as before, so its bounded state is rebuilt under the watcher's view. **Interpolated**: that
-/// the integrated cycles a checkpoint holds do not depend on the view is not measured; B876 records it open.
+/// go through the window's show as before, so its bounded state is rebuilt under the watcher's view. That the integrated
+/// cycles a checkpoint holds do not depend on the view is *measured on one synthetic player*
+/// (`CheckpointPassTests.Checkpoint_UnderAWatcherFollowingTheScout_EqualsTheLightStepsView`); a real demo's followed-entity
+/// interpolation is not (RISKS B876).
 /// </remarks>
 internal sealed class LightStep(MomentPresenter moments, MomentScene moment, EntityModelSet models)
 {

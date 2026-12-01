@@ -275,11 +275,11 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <remarks>
-    /// The frame drawn between pre-roll batches shows the tick posed last, so the camera only moves forward, and it poses with
-    /// corpses held and walks no event (B708).
+    /// The frame drawn between pre-roll batches shows nothing of its own (B876 review 8, item 3: it showed the tick posed last,
+    /// whose pose advanced what only a bone setup advances), and corpses stay held and events unwalked until the landing (B708).
     /// </remarks>
     [Test]
-    public void StepSkip_TheFrameItDraws_ShowsTheLastPosedTickWithCorpsesHeldAndEventsNotWalked()
+    public void StepSkip_TheFrameBetweenBatches_ShowsNothingWithCorpsesHeldAndEventsNotWalked()
     {
         Seeking seek = new();
 
@@ -287,9 +287,9 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d);
         seek.Step();
 
-        seek.Shown.ShouldHaveSingleItem().ShouldBe(Timeline.FirstTick + FramePresenter.RewindTicksPerFrame - 1, "the batch's last tick: its light ticks show nothing");
-        seek.Held[^1].ShouldBe((true, false, false, false, false, false), "the drawn frame: every entity, corpses held, no event walked");
-        (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((true, false), "and so the pose that follows it in the camera stage");
+        seek.Frames.Skipping.ShouldBeTrue("the control: between batches");
+        seek.Shown.ShouldBeEmpty("its light ticks show nothing, and the frame shows nothing of its own");
+        (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((true, false), "held for the pose that follows it in the camera stage");
 
         seek.Frames.FinishSkip();
 

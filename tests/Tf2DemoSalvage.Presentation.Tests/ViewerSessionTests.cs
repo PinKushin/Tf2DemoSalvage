@@ -3691,6 +3691,59 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.FinishSkip();
     }
 
+    /// <summary>
+    /// **A frame between a seek's batches poses nothing** (B876 review 8, item 3; Fable M2): the session's own frame step and
+    /// pose carry a scrub to 700 across frames; a frame that ends with the seek still under way must not pose the moment (it
+    /// showed the batch's last tick again, and its bone setup advanced a barrel, B878's setups and what the next checkpoint
+    /// keeps), and the landing frame does. The controls: several frames were between batches, and the landing posed. Showing
+    /// the batch's last tick between batches again reddens it (3837 stopwatch ticks of simulation between batches).
+    /// </summary>
+    [Test]
+    public async Task RenderFrame_BetweenASeeksBatches_PosesNothing()
+    {
+        using Rig rig = Build();
+        string demo = await WriteScoutDemo("between", 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.Presenter.CheckpointPass?.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+
+        long posed = 0;
+        int between = 0;
+        long posedBetween = 0;
+
+        rig.Transport.Scrub(700);
+        rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
+
+        for (int frame = 0; frame < 200 && rig.Session.Presenter.Skipping; frame++)
+        {
+            // The frame's step, then its pose (`FrameSequence`: `Simulate`, then the camera stage's and `ProjectWorld`'s),
+            // the pose's simulation time carried out of the model set: zero when nothing was posed. Each a render frame, as
+            // `RenderFrame` opens one (`OnRenderStart`).
+            rig.Session.Presenter.NextFrame();
+            rig.Session.Simulate();
+
+            long before = rig.Session.Presenter.Models.SimulateTicks;
+
+            rig.Session.Presenter.PoseNow();
+
+            long spent = rig.Session.Presenter.Models.SimulateTicks - before;
+
+            posed += spent;
+
+            if (rig.Session.Presenter.Skipping)
+            {
+                between++;
+                posedBetween += spent;
+            }
+        }
+
+        rig.Session.Presenter.Skipping.ShouldBeFalse("landed");
+        between.ShouldBeGreaterThan(1, "the control: frames between batches");
+        posed.ShouldBeGreaterThan(0, "the control: the landing posed");
+        posedBetween.ShouldBe(0);
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()
