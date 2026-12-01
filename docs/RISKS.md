@@ -51918,6 +51918,47 @@ verified by looking — synthetic demos through `FramePresenter`, probe runs on 
   **Open**: no `DemoCamera`-level death-cam test (no synthetic POV death-cam fixture); a tick the record has not reached has no
   corpse in the demo camera (the pass outrunning the record).
 
+**Review 8 fixes, part 4** (2026-12-01, `fix/b876-fix8d` from `32bbc8031`; the lead's list `b876-fix-8d.md`, D272's last open
+parts; not verified by looking — synthetic demos, no device, no probe run):
+- **Item 4, the pass ahead of the corpse record, done** (`ddc12742c`): the pass's death-cam reader waits on the record
+  (`CorpseRecord.WaitFor`) until it reaches the tick (or its last), its run ends — finished, cancelled or failed, `Ended` set in a
+  `finally` — or the pass is cancelled; the window's reader never waits (its light ticks run behind the pass, which waited).
+  Waiting was chosen over a second record on the pass thread: the same simulation twice for nothing. Test
+  `CorpseRecordTests.Of_APassAheadOfTheRecord_WaitsForItsTick`, ordered on the record's own waiter count (not the clock);
+  sabotage, the reader not waiting, reddens it. **Pass time not re-measured** (*interpolated*): the wait can only add time when
+  the pass is ahead of the record, and the record ran a whole demo in 52.8 s (finding 84) against the pass's own decode of
+  28-103 s before its first tick and 154-536 s in all, so it should not wait; the probe's pass has no corpses and cannot show it.
+  **Not reached**: a `WaitFor` that wakes for an earlier tick than asked stays green (the synchronous record outruns the reader).
+- **Item 2, the viewmodel filter reached, done** (`12404d270`): `CheckpointPassTests.Step_AFirstPersonViewmodelsPlaySound_
+  DealsIntoTheDemoCamerasDeckAlone` — a POV recorder's viewmodel (`DemoWithViewmodel`) whose sequences fire the deck's script,
+  stepped by `LightStep` under a first-person demo camera: the demo camera's deck deals it, the camera-free deck does not; control,
+  third person, neither. The first draft's moment had no viewmodel source (production's is set by `DemoSystems.Bind`). Sabotage,
+  the filter widened past every viewmodel index, reddens it.
+- **Item 3, the death cam through `DemoCamera`, done** (`d4da248b1`): fixture `SyntheticPlayer.DemoOfADeathCam` (a POV recorder
+  dying into `OBS_MODE_DEATHCAM`); `DemoCameraSeekTests.Step_UnderTheDemosDeathCam_DrawsWhatItsCorpseAims` — given his corpse
+  behind a minigun, the demo camera looks over it, sees the minigun and the light ticks spin its barrel; with none, it looks over
+  his own place and nothing spins. Sabotage, `DemoCamera` asking for the wrong player's corpse, reddens it. The corpse is the
+  test's own function; the record reader's equality with the live death cam is `CorpseRecordTests.Of_RecordedCorpses_…`.
+- **Item 1, the HUD's script sounds before the window: OPEN, not built.** What triggers each (*read*, `Scene/Hud`):
+  | sound | trigger | reads |
+  |---|---|---|
+  | `HudChat.Message` | `SayText` (always), `SayText2` (wants-to-chat) user messages | the message alone |
+  | `Game.PenetrationKill` | `player_death` with `playerpenetratecount` > 0, not MvM | the event, the rules |
+  | `Game.Domination` / `Nemesis` / `Revenge` | a death's domination or revenge flags with the local player a side | the event, `LocalPlayerIndex` |
+  | `Game.KillStreak` | the streak notice for the local player at a tier, only if its `#Msg_*Streak*` string localizes | the event, the local player, the HUD's localization |
+  | an item meter's beep | progress crossing 1 since the meter's **last update**, owner alive, `ShouldBeep` | the HUD's own `_oldProgress`, the local player's loadout meters |
+  | the cap countdown lines and `Announcer.AM_CapEnabledRandom` (`TfHudControlPointIcons`, `TfHudArenaCapPointCountdown`) | five to one seconds before unlock, one line a **VGUI 100 ms tick** | the HUD's own `_fire` flags, its real-time tick (`HudViewport.TimeMillis`), round state |
+  | a match's start sound (`TfHudMatchStatus.ShowMatchStartDoors`) | the restart countdown's event at the first round | the event, the rules, the match group |
+  The meter, the countdowns and the streak's localization need the HUD's own state, so by the brief the pass needs a HUD of its
+  own; none of the rest can be dealt from data without restating those elements. **Design for the lead, *reasoned*, not
+  tried**: a `VguiHud` of the pass's own on the pass thread over a `VguiSurfaceHost` with an `IVguiGdi` the view hands a factory
+  for (a new `GdiVgui`, never the window's), `HudView` from the `DemoCamera` rig (its mode and followed player) and the window's
+  bindings and client ConVars read once at the pass's start (as `DemoViewConVars` are), `paint: false`, its `SoundEmitter`
+  dealing into `ViewDeals` at the tick; the VGUI clock would be demo time there, which the window's is not — so the countdown
+  lines, which ride the window's real-time 100 ms tick, are not a function of the tick even for playing, and need deciding first.
+  The HUD wiring now inside `FramePresenter.BuildOverlay` (scripts, hooks, event feed, emitters) would move to one class both
+  use. A CI test cannot reach it: with no install the HUD has no scheme and `VguiHud.Think` returns before any element hears.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
