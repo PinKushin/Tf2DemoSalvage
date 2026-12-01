@@ -51518,8 +51518,9 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | corpses | a ragdoll's life | seeded at its death moment and stepped from there whatever tick first meets it: **equal at the scene level** with or without a pre-roll (`SeekCorpseOracleTests`, control: a seed at the meeting tick stands elsewhere); the presenter's pre-roll hold is still unmeasured | presenter-level oracle open |
 | model decals | their own replay window (`DecalEffects.Replay`) | unchanged | existing |
 | particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
-| HUD feed, vision flags heard in a skip | the forward walk's batches (`VisionHeardInSkip`) | **TF2's skip**, unchanged | open |
-| sounds dealt (decks) | every sound played since the start | the forward walk deals TF2's batches, a rewind deals nothing: **differs** | open |
+| HUD feed | bounded by the feed's window | **the playthrough's** (`fix/b876-d271d`): every seek forgets the feed; the pre-roll window's ticks hear it a frame a tick, the first replaying the window before it, each event with the playthrough's flags (`VisionPlayedBefore`) | `ShowMoment_ASeeksWindow_…`, `ShowMoment_ASeekOverTwoPacketsATick_…` |
+| vision flags (`VisionStep`) | unbounded (entities, providers, opt-in caches) | **the playthrough's**: a frame that does not read on replays one render a tick from the renders' own checkpoints (every 256); the window's ticks render | `FrameAt_AJump_DrawsAndHearsThePlaythrough`, the paused/spread rewind tests |
+| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; view-dependent scripts (HUD, viewmodel `AE_CL_PLAYSOUND`, bullet landing) fresh at the checkpoint, the HUD's and the viewmodel's dealt over the window | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; **bullet landings over the window open** |
 | viewmodels | none (closed form) | — | — |
 | client clock | the playthrough's (Core, above) | — | `EveryPathConformanceTests` |
 
@@ -51702,6 +51703,33 @@ viewmodel's `AE_CL_PLAYSOUND`s** (the viewmodel pass fires events, `EntityModels
   `DemoSkip.Frames`, `HeardInSkip`, `VisionHeardInSkip`) still deals the HUD feed and vision flags TF2's batches give, and the
   presenter-level oracle covers the deck only — props, players, corpses, the feed and the vision flags are not in it. Item 7
   and the entity-level cull test are skipped (reasons above).
+
+**D270, the presenter side finished, part 3** (branch `fix/b876-d271d`; the lead's per-script call; not verified by looking —
+synthetic demos through `FramePresenter`, no device or HUD scheme):
+- **TF2's skip walk is gone**: every seek is the pre-roll from a checkpoint (`BeginRebuild`); a jump during one drops it and
+  starts again. Removed: `SkipWalk` (left: `DecalWalk`, the decals' replay), `DemoSkip`, `SoundSkip`/`SkipFrame`,
+  `RunSkipFrame`, `SkipHudFrame`, `SkipLandedLine`, `SoundPresenter.Skipped`/`SkipFrameRead`/`PlaySkipFrames`/`DropSkip` and
+  the per-frame skip deal, `MomentPresenter.SkipReads`, `VisionRenders` plaque and loop grid, `LocalVisionHistory.HeardInSkip`,
+  `HudEventFeed.ResetFrom`/`ReloadedFrom`. The spread skip's first update no longer deals a batch (no batch exists; the
+  landing adopts the pre-roll's deck). Superseded tests deleted (each named in its file's remarks): Core 10 cases, Presentation
+  36 cases, the UI `SkipFramesUiTests` (file emptied, for deletion).
+- **Vision flags** (unbounded, so checkpointed by the renders themselves): `VisionRenders` replays the playthrough one render a
+  tick on any frame that does not read on, checkpoints every 256 renders. **HUD feed** (bounded): forgotten at every seek;
+  the window's ticks hear it a frame a tick (`PreRollHud`), events resolved with `VisionPlayedBefore` (a playthrough
+  `ConVarPlayback` no frame draws) on a reset and the frame-before flags otherwise; the window's shows render their vision
+  (`NextPreRollFrame`: one frame each inside one host frame).
+- **View-dependent deals over the window**: the HUD's script sounds (dealt into the pre-roll's deck, silently) and a
+  first-person viewmodel's `AE_CL_PLAYSOUND` (`FiredAnimationEvent.Viewmodel`, from the pass that fired it: the event names
+  no source of its own), noted as the view's. **Open**: a client bullet's landing is still dealt only on drawn frames (needs
+  the decals' landing per window tick with a map); the pass-to-event wiring (`_firesForViewmodel`) has no test of its own.
+- **Presenter oracle** `Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame`: cold 450, forward 800, rewind 450 against
+  a playthrough one frame a tick with the same camera — the kept models' state and feet, the vision flags, the deck.
+  **Measured unreachable** in this device-free pipeline: the posed skeleton (`CycleOf` none; kept cycles and sequences empty
+  on both sides) and so the synthetic `AE_CL_PLAYSOUND` (declared on every sequence, never fired); corpses (no death);
+  the HUD's entries (no scheme); moving vision flags (no facts); B878 and the light average (no map).
+- **Open, not attempted**: `DemoTimeline.FrameStart` still places a jump's frame start on TF2's 99-command grid
+  (`SkipReadBefore`, `LoopStart`, `LoopEndAfter`, `SkipBatchCommands`, `ScenePropTrack.Grid` kept for it); R9's several-packet
+  tick reads it.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

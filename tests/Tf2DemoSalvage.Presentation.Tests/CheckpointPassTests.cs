@@ -397,18 +397,103 @@ public sealed class CheckpointPassTests
         sound.SaveDeck().Fingerprint().ShouldBe(fresh[450]);
     }
 
+    /// <summary>
+    /// **The presenter-level oracle, the whole frame** (D270, above Valve; B876 item 4): a cold seek to 450, a forward skip to
+    /// 800 and a rewind to 450, each through the production <see cref="FramePresenter"/> with a playing transport, land on
+    /// the frame a playthrough one frame a tick — the same presenter, played frames, the same camera — draws there: the
+    /// scene's state after the frame's pose (the models' kept state, which holds the scout's main cycle, restarts and
+    /// sequences, and his feet), the vision flags drawn and held, and the sound deck after the frame's update, which deals
+    /// the schedule's explosions (and any `AE_CL_PLAYSOUND` the scout's sequences fire at a quarter cycle — none here, below).
+    /// The controls: the two targets' frames differ, and the scout's feet are held.
+    /// </summary>
+    /// <remarks>
+    /// **What a synthetic demo cannot reach here, measured**: the posed skeleton and everything it drives. In this
+    /// device-free pipeline the scout is never set up — `CycleOf` answers none, the kept state's cycles, sequences and
+    /// gestures are empty on both sides, and the `AE_CL_PLAYSOUND` the fixture's sequences declare never fires (the deck is
+    /// the explosions' alone) — the same instrument failure as B876's entity-level cull test (RISKS B876). So the compared
+    /// state is the feet, the barrel clock, the vision flags (none: built without facts) and the deck;
+    /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and the animation-event sound's
+    /// deal is held only by its shared code (`PlaySoundOf`, used by the played frame and the pre-roll alike). Also not here:
+    /// corpses (no death; `SeekCorpseOracleTests` holds them at the scene
+    /// level), the HUD feed's entries (no HUD scheme outside an install; its events and flags are held by
+    /// `FramePresenterHudTests`), vision flags that move (the scout demo is built without the install's facts, so both
+    /// sides draw none — `FrameAt_AJump_DrawsAndHearsThePlaythrough` holds them in Core), B878's camera-dependent bone setups
+    /// and `r_lightaverage` (no map with leaves and lighting), and a client bullet's landing sound (no map to land on).
+    /// </remarks>
+    [Test]
+    public void Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame()
+    {
+        SoundPresenter playedSound = DeckPresenter();
+        Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+        Dictionary<int, string> drew = [];
+
+        played.SimulateOnly();
+
+        for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
+        {
+            if (tick == played.Timeline.FirstTick)
+            {
+                played.Show(tick);
+            }
+            else
+            {
+                played.Play(tick);
+            }
+
+            drew[tick] = Landed(played, playedSound, tick);
+        }
+
+        SoundPresenter sound = DeckPresenter();
+        Seeker seek = new(sound, eventSounds: true) { Playing = true };
+
+        seek.Frames.CameraAt = static _ => Watching;
+        seek.SimulateOnly();
+
+        string Seek(int tick)
+        {
+            seek.Show(tick);
+
+            return Landed(seek, sound, tick);
+        }
+
+        drew[450].ShouldNotBe(drew[800], "the control: the two targets' frames differ");
+        drew[450].ShouldContain(" 1=(FeetYaw", Case.Sensitive, "the control: the scout's feet are held");
+
+        Seek(450).ShouldBe(drew[450], "a cold seek to 450");
+        Seek(800).ShouldBe(drew[800], "a forward skip to 800");
+        Seek(450).ShouldBe(drew[450], "a rewind to 450");
+    }
+
+    /// <summary>The camera both sides watch through: behind the scout, looking along x at him.</summary>
+    private static readonly FreeCamera Watching = new() { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+
+    /// <summary>One frame's pose, events and sound update after its show, and everything the oracle compares.</summary>
+    private static string Landed(Seeker seeker, SoundPresenter sound, int tick)
+    {
+        seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
+
+        List<FiredAnimationEvent> fired = [];
+        seeker.Models.TakeFiredEvents(fired);
+        sound.EmitAnimationSounds(tick, fired);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip);
+
+        return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +
+            $"vision {seeker.Moments.VisionDrawn?.Vision}/{seeker.Moments.VisionHeld?.Vision} deck {sound.SaveDeck().Fingerprint()}";
+    }
+
     /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>
     private sealed class Pipe
     {
-        private Pipe(DemoTimeline timeline)
+        private Pipe(DemoTimeline timeline, bool sounds)
         {
+            Models = new() { Geometry = sounds ? static _ => ScoutFrames(sounds: true) : static _ => ScoutFrames(sounds: false) };
             Moment = new MomentScene(Models, new ViewmodelScene(), NullLogger.Instance) { Appearance = new Scout() };
             Moments = new MomentPresenter(Moment, new FrameLedger(), NullLogger.Instance) { Source = new TimelineMoments(timeline) };
             Moments.Hear(Models);
             Posing = new Posing(timeline, Models, Moment, Moments);
         }
 
-        public EntityModelSet Models { get; } = new() { Geometry = static _ => ScoutFrames() };
+        public EntityModelSet Models { get; }
 
         public MomentScene Moment { get; }
 
@@ -416,11 +501,30 @@ public sealed class CheckpointPassTests
 
         public Posing Posing { get; }
 
-        public static Pipe Over(DemoTimeline timeline) => new(timeline);
+        public static Pipe Over(DemoTimeline timeline, bool sounds = false) => new(timeline, sounds);
 
-        /// <summary>A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`).</summary>
-        private static PropModels.ModelFrames ScoutFrames() =>
-            new(
+        /// <summary>
+        /// A stand, a run and a float, each one cycle a second (as `SeekDrawsThePlaythroughTests`); with
+        /// <paramref name="sounds"/>, every sequence fires an `AE_CL_PLAYSOUND` of the deck's script at a quarter cycle.
+        /// </summary>
+        private static PropModels.ModelFrames ScoutFrames(bool sounds)
+        {
+            PropModels.SkinnedModel model = SyntheticSkinnedModel.WithFlags(
+                ("ACT_MP_RUN_PRIMARY", Looping),
+                ("ACT_MP_RELOAD_STAND_PRIMARY", 0),
+                ("ACT_MP_STAND_PRIMARY", Looping),
+                ("ACT_MP_JUMP_FLOAT_PRIMARY", Looping));
+
+            if (sounds)
+            {
+                List<StudioSequence> sequences =
+                    [.. model.Groups[0].Sequences.Select(static sequence => sequence with { Events = [new StudioEvent(0.25f, SoundPresenter.PlaySoundEvent, StudioEvent.ClientType, ScriptWaveDeckConformanceTests.Script)] })];
+                List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups = [(0, sequences)];
+
+                model = model with { Groups = groups, Sequences = StudioSequenceTable.Merge(groups) };
+            }
+
+            return new(
                 [
                     new PropVertex[]
                     {
@@ -432,27 +536,25 @@ public sealed class CheckpointPassTests
                 new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
                 [0],
                 [true],
-                Skinned: SyntheticSkinnedModel.WithFlags(
-                    ("ACT_MP_RUN_PRIMARY", Looping),
-                    ("ACT_MP_RELOAD_STAND_PRIMARY", 0),
-                    ("ACT_MP_STAND_PRIMARY", Looping),
-                    ("ACT_MP_JUMP_FLOAT_PRIMARY", Looping)) with
+                Skinned: model with
                 {
                     Models = [AnimatedStudioBytes.OneSecondLoop(animations: 4)],
                 })
             {
                 HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f),
             };
+        }
     }
 
     /// <summary>A frame presenter over a pipeline of the window's, whose show builds the moment as the window's does.</summary>
     private sealed class Seeker
     {
-        private readonly Pipe _pipe = Pipe.Over(DemoTimeline.Build(Bytes));
+        private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null)
+        public Seeker(SoundPresenter? sound = null, bool eventSounds = false)
         {
+            _pipe = Pipe.Over(DemoTimeline.Build(Bytes), eventSounds);
             Frames = new FramePresenter(
                 _pipe.Models,
                 _pipe.Moment,
@@ -470,21 +572,39 @@ public sealed class CheckpointPassTests
 
         public EntityModelSet Models => _pipe.Models;
 
+        public MomentPresenter Moments => _pipe.Moments;
+
+        /// <summary>
+        /// Entities only, simulated and not drawn, on every frame — the rig the pass's oracle poses in: with no device this
+        /// pipeline draws nothing, so only a simulating pose advances the kept state and walks the events.
+        /// </summary>
+        public void SimulateOnly()
+        {
+            _pipe.Moment.EntitiesOnly = true;
+            _pipe.Models.SimulatesOnly = true;
+        }
+
         public FramePresenter Frames { get; }
 
         public RecordingLogger Render { get; } = new();
 
         public List<double> Shown { get; } = [];
 
+        /// <summary>Whether the transport plays: each frame then covers a tick of demo time, and its moment is a playing one.</summary>
+        public bool Playing { get; init; }
+
         public void Show(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, ++_jumps);
 
+        /// <summary>A played frame: the transport moved without a jump (D221).</summary>
+        public void Play(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, _jumps);
+
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+            new(Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, Playing ? Timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
 
         private ViewFrame Shows(double shown)
         {
             Shown.Add(shown);
-            _pipe.Moments.Show(shown, new MomentView((int)shown, false, null, null, 54f, Playing: false));
+            _pipe.Moments.Show(shown, new MomentView((int)shown, false, null, null, 54f, Playing: Playing));
 
             return Frame(shown);
         }
