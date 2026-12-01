@@ -152,7 +152,12 @@ public sealed class MomentPresenter
     // way on its first frame as on its thousandth. The first-frame special case went with the field.
 
     /// <summary>The players at a moment, refilled each time rather than reallocated.</summary>
-    private readonly List<ScenePlayer> _players = [];
+    private List<ScenePlayer> _players;
+
+    /// <summary>The players a full show fills, and the ones an entities-only show (a seek's batch) fills (B876 review 9).</summary>
+    private readonly List<ScenePlayer> _fullPlayers = [];
+
+    private readonly List<ScenePlayer> _batchPlayers = [];
 
     /// <summary>
     /// The players the last frame was built from — interpolated while playing, last received while paused — for an
@@ -169,7 +174,20 @@ public sealed class MomentPresenter
     /// </summary>
     /// <param name="tick">The whole tick asked about.</param>
     /// <returns>The frame's players, or null when the frame was of another tick or there has been none.</returns>
-    public IReadOnlyList<ScenePlayer>? PlayersShownAt(int tick) => _shownTick == tick ? _players : null;
+    /// <remarks>
+    /// **A frame drawn between a seek's batches is handed the last full show's players** (B876 review 9, Fable M3, Gemini): it
+    /// draws that show's instances (`MomentScene.Drawn`), so its shadows and head labels stand where they were drawn, whatever
+    /// tick the transport names; the batch's are its own poses' only.
+    /// </remarks>
+    public IReadOnlyList<ScenePlayer>? PlayersShownAt(int tick)
+    {
+        if (!_moment.EntitiesOnly && ReferenceEquals(_players, _batchPlayers))
+        {
+            return _fullPlayers;
+        }
+
+        return _shownTick == tick ? _players : null;
+    }
 
     /// <summary>The props at a moment, refilled each time.</summary>
     private readonly List<SceneProp> _props = [];
@@ -186,6 +204,7 @@ public sealed class MomentPresenter
         ArgumentNullException.ThrowIfNull(render);
 
         _moment = moment;
+        _players = _fullPlayers;
         _ledger = ledger;
         _render = render;
     }
@@ -518,6 +537,7 @@ public sealed class MomentPresenter
         }
 
         source.ViewerPause(_viewerResumedAt);
+        _players = _moment.EntitiesOnly ? _batchPlayers : _fullPlayers;
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 

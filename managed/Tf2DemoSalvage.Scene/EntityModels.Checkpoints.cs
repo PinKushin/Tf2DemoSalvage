@@ -30,8 +30,8 @@ public sealed partial class EntityModelSet
     /// </summary>
     /// <param name="saved">What <see cref="Save"/> copied at the tick the pre-roll starts after, or null.</param>
     /// <param name="drawn">
-    /// Whether the draw-dependent state is put back too (D272): only for a seek watched with the camera the state was kept
-    /// under; otherwise it is forgotten and rebuilt over the window with the watcher's camera.
+    /// Whether the draw-dependent state is put back too (D272): whenever it was kept under the demo's camera; a seek watched
+    /// with another forgets it at its window (<see cref="ForgetDrawn"/>) and rebuilds it there with the watcher's camera.
     /// </param>
     public void Restore(SavedEntityState? saved, bool drawn = false)
     {

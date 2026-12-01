@@ -285,6 +285,34 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A played frame crossing several checkpoints adopts the newest** (B876 review 9, Sonnet 3): an approximate seek to 450,
+    /// the pass done, then one played frame from 450 to 950 — past 665, 798 and 931, every one a pre-roll after the landing. The
+    /// frame reads on from 931, the nearest kept state behind it; adopting the first crossed (665) read on from three spacings
+    /// back. The controls: approximate before the frame, exact after, and one adoption.
+    /// </summary>
+    [Test]
+    public void Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest()
+    {
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = true };
+        using CheckpointPass pass = Gated(seek, gate, JumpingInEveryWindow);
+
+        seek.EntitiesOnly();
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        seek.Frames.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Frames.StepSkip(seek.Frame(950d)).ShouldBeFalse("no clock held");
+        seek.Play(950d);
+
+        seek.Frames.Approximate.ShouldBeFalse("the control: made exact by the frame");
+        seek.Render.Count(FramePresenter.AdoptedLine).ShouldBe(1, "the control: one adoption");
+        seek.Render.Count($"{FramePresenter.AdoptedLine} 931,").ShouldBe(1, "the newest crossed");
+    }
+
+    /// <summary>
     /// **The adoption takes the checkpoint's deck from its tick on** (B876 review 8 item 2): an approximate seek to 450 deals
     /// only its window, so its deck is not the playthrough's; played on two and a half ticks a frame, the frame crossing 665
     /// adopts the pass's deck there, and every frame's update from then on leaves the deck a playthrough's updates leave at
@@ -1066,7 +1094,7 @@ public sealed class CheckpointPassTests
 
             seek.Frames.Decals.Given = LandingMap(sound);
             seek.Frames.CameraAt = _ => watched;
-            seek.Frames.DemoCameraAt = static _ => new DemoShot(Watching, FirstPerson: false, Followed: null);
+            seek.Frames.DemoShotsAt = static _ => new DemoShot(Watching, FirstPerson: false, Followed: null);
             seek.EntitiesOnly();
 
             return tick =>

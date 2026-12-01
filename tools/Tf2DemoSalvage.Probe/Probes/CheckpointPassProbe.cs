@@ -377,7 +377,6 @@ public sealed class CheckpointPassProbe : IProbe
             // As the window's session sets it (`ViewerSession.Window`): a seek spreads over drawn frames.
             SkipsAcrossFrames = true,
             CameraAt = tick => camera.At(tick).Camera,
-            DemoCameraAt = new DemoCamera(live.Timeline, map, 1280, 720, new ViewerSettings()).At,
             ViewLeaves = map.Level.ViewLeaves(),
         };
         using CheckpointPass pass = new(

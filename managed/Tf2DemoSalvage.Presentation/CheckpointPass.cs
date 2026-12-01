@@ -92,6 +92,28 @@ public sealed class CheckpointPass : IDisposable
     /// <summary>What ended the pass early, or null.</summary>
     public Exception? Failed => Completion.Exception?.InnerException;
 
+    /// <summary>The demo camera's shot at each tick the pass posed, from its first; null with no camera (D272).</summary>
+    private DemoShot?[]? _shots;
+
+    private int _firstTick;
+
+    /// <summary>
+    /// **The shot the pass's own camera culled a tick by** (B876 review 9, Fable M1): a seek's light ticks between a checkpoint
+    /// and their window cull by this, so they draw what the pass drew there whatever order the seeks come in. The window had a
+    /// rig of its own, asked at the seek's target and then from the checkpoint on — a jump back of more than a second, which
+    /// `SpectatorView.Eye` takes as a reload — so a death cam crossing a checkpoint aimed otherwise than the pass's, played
+    /// once a tick from the first. Its memory is one shot a tick (*measured* in RISKS B876).
+    /// </summary>
+    /// <param name="tick">The tick; its fraction is ignored, as a light tick has none.</param>
+    /// <returns>The shot, or null: no camera, a tick the pass has not reached, or one outside the demo.</returns>
+    public DemoShot? ShotAt(double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+
+        // `Reached` first: the shot is written before it, so a tick read as reached has its shot.
+        return whole <= Reached && _shots is { } shots && whole - _firstTick is int at && at >= 0 && at < shots.Length ? shots[at] : null;
+    }
+
     /// <summary>Whether a seek to <paramref name="target"/> finds its checkpoint now: the pass has posed past where a restore for it reads.</summary>
     /// <param name="target">The seek's tick.</param>
     /// <returns>True once every checkpoint a restore for it could use is kept.</returns>
@@ -132,11 +154,18 @@ public sealed class CheckpointPass : IDisposable
             DemoTimeline timeline = posing.Timeline;
             double opened = taken.Elapsed.TotalSeconds;
 
+            DemoShot?[]? shots = posing.Camera is null ? null : new DemoShot?[Math.Max(0, timeline.LastTick - timeline.FirstTick + 1)];
+
+            _firstTick = timeline.FirstTick;
+            _shots = shots;
+
             for (int tick = timeline.FirstTick; tick <= timeline.LastTick && !token.IsCancellationRequested; tick++)
             {
                 posing.Step.Step(tick, posing.Deals, posing.ViewDeals);
 
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, posing.SaveDecks, drawn: posing.Camera is not null) ? 1 : 0;
+                // Before the tick is published, as its checkpoint is (`Reached`).
+                shots?[tick - timeline.FirstTick] = posing.Step.Shot;
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, LightStep.SaveDecks(posing.Deals, posing.ViewDeals), drawn: shots is not null) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -184,17 +213,18 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
         init => Step.Landings = value;
     }
 
-    /// <summary>What a checkpoint keeps of the decks: the camera-free one, the demo camera's beside it; null with no deck.</summary>
-    internal Func<object?>? SaveDecks => Deals is { } deals ? () => deals.SaveDeck() with { View = ViewDeals?.SaveDeck() } : null;
-
     /// <summary>
     /// The demo's own camera, which the pass culls, sets bones up and deals by (D272); a `DemoCamera` of the pass's own, never
-    /// the window's. Null draws nothing, and the checkpoints then hold no draw-dependent state.
+    /// the window's, asked once a tick in order. Null draws nothing, and the checkpoints then hold no draw-dependent state.
     /// </summary>
     public Func<double, DemoShot>? Camera
     {
-        get => Step.Camera;
-        init => Step.Camera = value;
+        get;
+        init
+        {
+            field = value;
+            Step.Camera = value is null ? null : tick => value(tick);
+        }
     }
 
     /// <summary>The level's main-view walk the camera collates over, or null for every leaf.</summary>

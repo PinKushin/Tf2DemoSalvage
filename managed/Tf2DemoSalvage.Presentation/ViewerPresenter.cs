@@ -687,7 +687,6 @@ public sealed partial class ViewerPresenter : IDisposable
         _checkpointPass?.Dispose();
         _checkpointPass = null;
         _effects.Follow(null);
-        _effects.DemoCameraAt = null;
     }
 
     /// <summary>
@@ -723,20 +722,21 @@ public sealed partial class ViewerPresenter : IDisposable
         (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
             _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
 
-        // **The demo's own camera, with the window's shape and settings now** (D272): one rig for the window's light ticks
-        // here, and one for the pass made on its thread — a spectator view steps state between frames, so neither is shared.
+        // **The demo's own camera, with the window's shape and settings now** (D272): one rig, the pass's, made on its thread and
+        // played once a tick from the first; a seek's light ticks cull by what it answered (`CheckpointPass.ShotAt`; B876 review
+        // 9, Fable M1). Its field of view and shape are the window's as they stand: a change restarts the pass (L2).
         CameraWindow shape = _window();
         ViewerSettings settings = _settingsOwner.Current;
 
-        // Its death cam reads the window's corpse record, each rig through a reader of its own (B876 fix 8c item 3). The pass's
-        // waits for a tick the record has not reached (fix 8d item 4); the window's never blocks, its light ticks running behind.
+        _passCamera = CameraKeyNow();
+
+        // Its death cam reads the window's corpse record through a reader of its own (B876 fix 8c item 3), waiting for a tick
+        // the record has not reached (fix 8d item 4).
         CorpseRecord? record = _models.Corpses.Record;
         Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
 
-        Func<int, int, ObserverRagdoll?>? Corpses(CancellationToken? waitWith) =>
+        Func<int, int, ObserverRagdoll?>? Corpses(CancellationToken waitWith) =>
             record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry, waitWith).Of : null;
-
-        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings, Corpses(null)).At;
 
         Posing? Open(CancellationToken token)
         {
@@ -803,13 +803,29 @@ public sealed partial class ViewerPresenter : IDisposable
     private DemoViewConVars? _passViewConVars;
 
     /// <summary>
+    /// What the pass's camera culls by that the window can change — its shape, its exclusive full screen (`FovRestricted`) and
+    /// `demo_fov_override`, the one setting a camera reads — or null with no pass: **its field of view and aspect cull** (B876
+    /// review 9, Fable L2, GLM 4), so a change restarts the pass, as a `demo_*` change does, rather than leave
+    /// `WatchesWithTheDemosCamera` false for the rest of the demo.
+    /// </summary>
+    private (int Width, int Height, bool Exclusive, float Fov)? _passCamera;
+
+    private (int Width, int Height, bool Exclusive, float Fov) CameraKeyNow()
+    {
+        CameraWindow shape = _window();
+
+        return (shape.Width, shape.Height, shape.FullScreenExclusive, _settingsOwner.Current.DemoFovOverride);
+    }
+
+    /// <summary>
     /// Restarts the checkpoint pass when the window's `demo_*` ConVars no longer match the ones it keeps under (B876 review 7):
     /// its checkpoints would otherwise mix two settings. Called once a frame on the window's thread.
     /// </summary>
     /// <returns>Whether it restarted.</returns>
     internal bool RestartCheckpointPassIfTheViewChanged()
     {
-        if (_checkpointPass is null || _passViewConVars is not { } kept || _demoSystems.ViewConVars() == kept)
+        if (_checkpointPass is null || _passViewConVars is not { } kept ||
+            (_demoSystems.ViewConVars() == kept && _passCamera == CameraKeyNow()))
         {
             return false;
         }
@@ -1518,20 +1534,39 @@ public sealed partial class ViewerPresenter : IDisposable
         Tf2DemoSalvage.Core.Scene.ClientClock clock = _models.Corpses.Clock;
         ILogger log = _renderLog;
 
-        CorpseRecording = Task.Run(
-            () =>
+        Stopwatch taken = Stopwatch.StartNew();
+
+        // **Whatever ended it is said** (B876 review 9, Fable L5): a cancelled or failed record was silent, and the death cams
+        // that read it (the checkpoint pass's) then aim at no corpse past where it stopped.
+        CorpseRecording = record.Start(geometry, createWorld, surfaces, interval, token, clock).ContinueWith(
+            ended =>
             {
-                Stopwatch taken = Stopwatch.StartNew();
-                record.Run(geometry, createWorld, surfaces, interval, token, clock);
                 // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-                log.LogInformation(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"corpse record: {corpses.Count} bodies to tick {record.Reached} in {taken.Elapsed.TotalSeconds:F1} s"));
+                string line = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{CorpseRecordLine}: {corpses.Count} bodies to tick {record.Reached} in {taken.Elapsed.TotalSeconds:F1} s");
+
+                if (ended.Exception?.InnerException is OperationCanceledException && token.IsCancellationRequested)
+                {
+                    log.LogInformation("{Message}", $"{line} (cancelled)");
+                }
+                else if (ended.IsFaulted)
+                {
+                    log.LogError(ended.Exception, "{Message}", $"{line}; failed, death cams aim at no corpse past it");
+                    ended.GetAwaiter().GetResult();
+                }
+                else
+                {
+                    log.LogInformation("{Message}", line);
+                }
             },
-            token);
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
+
+    /// <summary>The start of the line the corpse record writes when it ends, finished, cancelled or failed.</summary>
+    public const string CorpseRecordLine = "corpse record";
 
     /// <summary>Cancels the pass on a demo or map change, and on shutdown through <see cref="_shutdown"/>.</summary>
     private CancellationTokenSource? _corpseRecording;

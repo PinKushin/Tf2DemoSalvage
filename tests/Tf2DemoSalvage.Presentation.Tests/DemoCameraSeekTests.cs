@@ -137,7 +137,7 @@ public sealed class DemoCameraSeekTests
             corpse ? static (player, tick) => player == 1 && tick >= 5 ? new ObserverRagdoll(DeathAnimation: false, new System.Numerics.Vector3(-400f, 0f, 0f)) : null : null);
         byte[] bytes = SyntheticProp.Demo(clientSideAnimation: true, [.. Enumerable.Range(1, Last).Select(static tick => (tick, 0, 0, 0))]);
         Pipeline pipe = Pipe(DemoTimeline.Build(bytes));
-        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models) { Camera = demo.At };
+        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models) { Camera = tick => demo.At(tick) };
 
         for (int tick = pipe.Posing.Timeline.FirstTick; tick <= Last; tick++)
         {
@@ -179,7 +179,6 @@ public sealed class DemoCameraSeekTests
             NullLogger.Instance)
         {
             CameraAt = static _ => Sees,
-            DemoCameraAt = static _ => new DemoShot(Sees, FirstPerson: false, Followed: null),
         };
 
         ViewFrame Frame(double shown) =>
@@ -199,12 +198,22 @@ public sealed class DemoCameraSeekTests
         full.ShouldContain(Crate, "the control: the full frame at 100 drew the static crate");
         full.Length.ShouldBe(2, "the control: and the minigun");
 
+        // **And what the frame draws around them** (B876 review 9, Fable M3, Gemini, GLM): the props its shadows, effects and
+        // monitor models read (`Drawn`), and the players its shadows and head labels read (`PlayersShownAt`), are the 100
+        // frame's, not the batch's build — the minigun's wire sequence is 1 from tick 200, so a batch's prop differs.
+        SceneProp[] drawn = [.. pipe.Moment.Drawn];
+        System.Collections.Generic.IReadOnlyList<ScenePlayer> players = pipe.Moments.PlayersShownAt(100).ShouldNotBeNull("the control: the 100 frame's players");
+
+        drawn.ShouldContain(static prop => prop.EntityIndex == SyntheticProp.PropEntityIndex, "the control: the minigun at 100");
+
         frames.SkipsAcrossFrames = true;
         frames.ShowMomentOver(Frame(Target), Target, null, Show, jumps: 2);
         frames.StepSkip(Frame(Target));
 
         frames.Skipping.ShouldBeTrue("the control: between batches, after light ticks");
         pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "a light tick's batch");
+        pipe.Moment.Drawn.ShouldBe(drawn, "a light tick's batch: the props drawn around the lists");
+        pipe.Moments.PlayersShownAt(Target).ShouldBeSameAs(players, "a light tick's batch: the players drawn");
 
         while (frames.PreRollLeft > SceneCheckpoints.PreRollTicks - FramePresenter.RewindTicksPerFrame)
         {
@@ -213,11 +222,96 @@ public sealed class DemoCameraSeekTests
 
         frames.Skipping.ShouldBeTrue("the control: between batches, after window ticks");
         pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "a window tick's batch");
+        pipe.Moment.Drawn.ShouldBe(drawn, "a window tick's batch: the props drawn around the lists");
+        pipe.Moments.PlayersShownAt(Target).ShouldBeSameAs(players, "a window tick's batch: the players drawn");
 
         frames.FinishSkip();
         pipe.Moments.PoseNow(Sees.Frustum(), default, eye: Sees.Origin);
 
         pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "the landing draws its own, the crate included");
+    }
+
+    /// <summary>
+    /// **A seek's light ticks cull by what the demo's camera shows playing through, a death cam across checkpoints included**
+    /// (B876 review 9, Fable M1): real `DemoCamera`s on both sides — the pass's own, played once a tick from the first, and a
+    /// playthrough's — over a point-of-view recorder who dies at 300 and watches his death cam to 900. Seeks to 790 then back
+    /// to 620, each spread over playing frames, restore the checkpoints at 532 and 399 and run light ticks from there to their
+    /// windows; after every batch the shot its last light tick culled by is the playthrough's at that tick. The window had a rig
+    /// of its own, asked at the target first and then from the checkpoint on — a jump back, `SpectatorView.Eye`'s reload — so
+    /// its death cam restarted at the 16-unit minimum where the playthrough's had grown to 96. The controls: light ticks ran in
+    /// both seeks, and the playthrough's death cam is off its minimum there.
+    /// </summary>
+    [Test]
+    public void StepSkip_LightTicksUnderADeathCamAcrossCheckpoints_CullByThePlaythroughsShots()
+    {
+        byte[] bytes = SyntheticPlayer.DemoOfADeathCam(1000f, deathTick: 300, lastTick: 900);
+        DemoCamera played = new(DemoTimeline.Build(bytes), null, 1280, 720, new ViewerSettings());
+        DemoTimeline own = DemoTimeline.Build(bytes);
+        using CheckpointPass pass = new(
+            DemoTimeline.Build(bytes),
+            _ => Pipe(own).Posing with { Camera = new DemoCamera(own, null, 1280, 720, new ViewerSettings()).At },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        System.Collections.Generic.Dictionary<int, DemoShot> playthrough = [];
+
+        for (int tick = pass.Serves.FirstTick; tick <= 900; tick++)
+        {
+            playthrough[tick] = played.At(tick);
+        }
+
+        Pipeline pipe = Pipe(pass.Serves);
+        FramePresenter frames = new(
+            pipe.Models,
+            pipe.Moment,
+            pipe.Moments,
+            new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
+            NullLogger.Instance,
+            NullLogger.Instance,
+            NullLogger.Instance)
+        {
+            CameraAt = static _ => Sees,
+            SkipsAcrossFrames = true,
+        };
+
+        frames.Follow(pass);
+
+        ViewFrame Frame(double shown) =>
+            new(pass.Serves, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50);
+
+        ViewFrame Show(double shown)
+        {
+            pipe.Moments.Show(shown, LightStep.View((int)shown));
+            return Frame(shown);
+        }
+
+        int light = 0;
+        int jumps = 0;
+
+        foreach (int target in (int[])[790, 620])
+        {
+            frames.ShowMomentOver(Frame(target), target, null, Show, jumps: ++jumps);
+
+            while (frames.PreRollLeft is not null)
+            {
+                frames.StepSkip(Frame(target));
+
+                if (frames.PreRollLeft is { } left && target - left - 1 is int posedThrough &&
+                    posedThrough < target - SceneCheckpoints.PreRollTicks && frames.LightShot is { } shot)
+                {
+                    DemoShot expected = playthrough[posedThrough];
+
+                    light++;
+                    shot.Is(expected.Camera).ShouldBeTrue($"the light tick at {posedThrough}, seeking to {target}: {shot.Camera.Origin} against {expected.Camera.Origin}");
+                    (shot.FirstPerson, shot.Followed).ShouldBe((expected.FirstPerson, expected.Followed));
+                    (1000f - expected.Camera.Origin.X).ShouldBeGreaterThan(16f, "the control: the playthrough's death cam has backed off");
+                }
+            }
+        }
+
+        light.ShouldBeGreaterThan(20, "the control: both seeks ran light ticks across their batches");
     }
 
     /// <summary>The playthrough one frame a tick to the target, under the demo's camera: the models' kept state there, and at 399.</summary>
@@ -257,7 +351,6 @@ public sealed class DemoCameraSeekTests
             NullLogger.Instance)
         {
             CameraAt = watched,
-            DemoCameraAt = Shot,
         };
 
         pipe.Moment.EntitiesOnly = true;

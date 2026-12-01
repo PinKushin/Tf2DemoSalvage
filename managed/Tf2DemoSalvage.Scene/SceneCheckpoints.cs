@@ -25,7 +25,7 @@ public sealed class SceneCheckpoints
 
     /// <remarks>
     /// `Sounds` is the sound deck's flags as its presenter copied them (B876; a Presentation type, which Scene cannot name):
-    /// opaque here, handed back by <see cref="Restore(int, int, EntityModelSet, IMomentSource?, out object?, bool)"/>.
+    /// opaque here, handed back by <see cref="Restore(int, int, EntityModelSet, IMomentSource?, out object?)"/>.
     /// </remarks>
     /// `Drawn` says the state was kept under the demo's own camera (D272), so its draw-dependent half is that camera's.
     private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet, object? Sounds, bool Drawn)> _kept = [];
@@ -130,12 +130,12 @@ public sealed class SceneCheckpoints
     /// <param name="models">The models, restored.</param>
     /// <param name="source">The source, whose feet are restored; null for none.</param>
     /// <param name="sounds">The deck it kept (B876), or null.</param>
-    /// <param name="demoCamera">
-    /// Whether the seek is watched with the demo's own camera (D272): a checkpoint kept under it then gives its draw-dependent
-    /// state too; otherwise that is forgotten, for the window to rebuild with the watcher's.
-    /// </param>
     /// <returns>The first tick to pose.</returns>
-    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source, out object? sounds, bool demoCamera = false)
+    /// <remarks>
+    /// A checkpoint kept under the demo's own camera gives its draw-dependent state too (D272), whoever watches: the seek's
+    /// window forgets it for another camera (`EntityModelSet.ForgetDrawn`; B876 review 9, Fable L1), one forget in one place.
+    /// </remarks>
+    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source, out object? sounds)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
@@ -163,7 +163,7 @@ public sealed class SceneCheckpoints
 
         if (found is { } at && kept is { } restored)
         {
-            models.Restore(restored.Models, drawn: demoCamera && restored.Drawn);
+            models.Restore(restored.Models, drawn: restored.Drawn);
             source?.RestoreFeet(restored.Feet);
             sounds = restored.Sounds;
 

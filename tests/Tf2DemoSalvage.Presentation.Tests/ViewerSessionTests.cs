@@ -3691,6 +3691,108 @@ public sealed class ViewerSessionTests
         rig.Log.Count(FramePresenter.RewindRebuiltLine).ShouldBe(rebuilt, "nothing replayed");
     }
 
+    /// <summary>
+    /// **An approximate seek owed its exact state never moves the window's camera off the frame's tick** (B876 review 9, Fable
+    /// H1): a point-of-view recorder dead from tick 50, watched in his death cam through the session's own camera; scrubbed to
+    /// 300 ahead of a held pass whose camera is a real `DemoCamera`, then played on. The death cam backs off its corpse by
+    /// 48 units a second (`CalcDeathCamView`'s `m_flObserverChaseDistance`, `c_tf_player.cpp:7177`) up to 96, so each played
+    /// frame's chase distance is the last one's plus 48 times its demo seconds, capped — the window's pre-roll had it at 96
+    /// already. Asking the window's rig about the checkpoint's tick, two seconds ahead, made every next frame a jump back
+    /// (`SpectatorView.Eye`'s reload): measured red, 96 then 16 on every frame. The controls: the seek is approximate
+    /// throughout, the frames move the playback on, and the distance is off its 16-unit minimum.
+    /// </summary>
+    [Test]
+    public async Task RenderFrame_PlayingOnFromAnApproximateSeekInADeathCam_TheDeathCamKeepsItsChaseDistance()
+    {
+        using Rig rig = Build().WithDevice();
+        string demo = await WriteDemoBesideTheMap("deathcam",Core.Tests.SyntheticPlayer.DemoOfADeathCam(1000f, deathTick: 50, lastTick: 1000), 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+        using System.Threading.ManualResetEventSlim gate = new();
+        using CheckpointPass pass = new(
+            timeline,
+            token =>
+            {
+                gate.Wait(token);
+
+                Core.Scene.DemoTimeline own = Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo));
+                EntityModelSet models = new();
+                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+                {
+                    Source = new TimelineMoments(own),
+                };
+
+                return new Posing(own, models, moment, moments) { Camera = new DemoCamera(own, null, 1280, 720, new ViewerSettings()).At };
+            },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        rig.Session.Presenter.Effects.Follow(pass);
+        rig.Transport.Scrub(300);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the held pass");
+        rig.Transport.PressPlayPause(true);
+
+        List<(double Tick, System.Numerics.Vector3 Eye)> eyes = [];
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            rig.Session.RenderFrame();
+
+            // The frame's own camera, asked again at the frame's tick: the view computed once a frame hands it back (`Eye`).
+            FreeCamera viewing = rig.Session.Presenter.Camera.ViewCameraNow(0d);
+
+            eyes.Add((rig.Session.PlaybackPosition.ShouldNotBeNull(), new System.Numerics.Vector3(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z)));
+        }
+
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: still owed, the pass held");
+        gate.Set();
+
+        for (int frame = 1; frame < eyes.Count; frame++)
+        {
+            eyes[frame].Tick.ShouldBeGreaterThan(eyes[frame - 1].Tick, $"the control: frame {frame} moved the playback on");
+        }
+
+        // Facing +X over his own place at x 1000 (no killer, no corpse, no wall), the eye is the chase distance behind it.
+        for (int frame = 1; frame < eyes.Count; frame++)
+        {
+            double seconds = (eyes[frame].Tick - eyes[frame - 1].Tick) * timeline.IntervalPerTick;
+            float was = 1000f - eyes[frame - 1].Eye.X;
+
+            (1000f - eyes[frame].Eye.X).ShouldBe((float)Math.Min(was + (seconds * 48d), 96d), 0.01f, $"frame {frame} backed off by its {seconds:0.0000} s; {string.Join(", ", eyes.Select(static eye => $"{eye.Tick:0.00}:{1000f - eye.Eye.X:0.00}"))}");
+        }
+
+        (1000f - eyes[^1].Eye.X).ShouldBeGreaterThan(16f, "the control: off its minimum");
+    }
+
+    /// <summary>A demo's bytes written beside the rig's map, its header saying <paramref name="ticks"/> (the playback clock clamps to it).</summary>
+    private async Task<string> WriteDemoBesideTheMap(string name, byte[] bytes, int ticks)
+    {
+        string demo = Path.Combine(_folder, name + ".dem");
+        string map = Path.Combine(_folder, "maps", "cp_process_final.bsp");
+
+        if (!File.Exists(map))
+        {
+            File.Copy(Path.Combine(_folder, "maps", Map + ".bsp"), map);
+        }
+
+        DemoHeader header = DemoHeader.Parse(bytes.AsSpan(0, DemoHeader.SizeBytes)) with { PlaybackTicks = ticks, PlaybackTimeSeconds = ticks * 0.015f };
+
+        DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]).AsSpan(0, DemoHeader.SizeBytes).CopyTo(bytes);
+        await File.WriteAllBytesAsync(demo, bytes).ConfigureAwait(false);
+
+        return demo;
+    }
+
     /// <summary>A scout from tick 100 to <paramref name="last"/> on the map the synthetic demos name, written beside the rig's map.</summary>
     private async Task<string> WriteScoutDemo(string name, int last)
     {
@@ -3747,6 +3849,37 @@ public sealed class ViewerSessionTests
 
         second.ShouldNotBeSameAs(first, "the pass restarted under the new setting");
         rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the seek began again, ahead of the new pass");
+        rig.Session.Presenter.FinishSkip();
+        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
+    }
+
+    /// <summary>
+    /// **A new viewport restarts the checkpoint pass** (B876 review 9, Fable L2, GLM 4): the pass's demo camera culls with the
+    /// window's aspect as it was when the pass began, and whether a seek is watched with that camera compares it, so a resize
+    /// left every later seek rebuilding what the pass kept. The next show after a resize starts a new pass, over the new
+    /// shape. The control: a show with nothing changed keeps the running pass.
+    /// </summary>
+    [Test]
+    public async Task ShowMoment_AfterTheViewportIsResized_RestartsThePass()
+    {
+        using Rig rig = Build().WithDevice();
+        string demo = await WriteScoutDemo("resized", 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
+
+        rig.Session.ShowMoment(200);
+        rig.Session.Presenter.CheckpointPass.ShouldBeSameAs(first, "the control: nothing changed, the pass runs on");
+
+        rig.Window.Viewport = (640, 480);
+        rig.Session.ViewportResized();
+        rig.Session.ShowMoment(200);
+
+        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
+
+        second.ShouldNotBeSameAs(first, "the pass restarted over the new shape");
         rig.Session.Presenter.FinishSkip();
         second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
     }

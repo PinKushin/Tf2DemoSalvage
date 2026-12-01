@@ -181,8 +181,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         _dynamic.Clear();
         _decayedAt = null;
 
-        _drawn.Clear();
-        _viewmodelWearables.Clear();
+        foreach (List<SceneProp> list in (ReadOnlySpan<List<SceneProp>>)[.. _drawnBy, .. _viewmodelWearablesBy])
+        {
+            list.Clear();
+        }
+
         _econOwners.Clear();
         _econAwake.Clear();
         _econTick = null;
@@ -252,7 +255,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     private readonly WeaponPropModels _weaponModels = new();
 
-    private readonly List<SceneProp> _drawn = [];
+    /// <summary>What the last build drew: the full build's list or the entities-only one's (<see cref="Build"/>).</summary>
+    private List<SceneProp> _drawn;
+
+    /// <summary>
+    /// <see cref="_drawn"/>, <see cref="_undrawn"/>, <see cref="_hidden"/>, <see cref="_hiddenInstances"/> and
+    /// <see cref="_viewmodelWearables"/> for a full build (0) and an entities-only one (1): **a seek's batch builds into its
+    /// own** (B876 review 9, Fable M3, Gemini, GLM), so a frame drawn between batches reads — its shadows, labels, effects and
+    /// monitor models — the build of the instances it draws (<see cref="_drawnHalf"/>), never a batch's.
+    /// </summary>
+    private readonly List<SceneProp>[] _drawnBy = [[], []];
+
+    private readonly List<SceneProp>[] _undrawnBy = [[], []];
+
+    private readonly List<SceneProp>[] _hiddenBy = [[], []];
+
+    private readonly List<ModelInstance>[] _hiddenInstancesBy = [[], []];
+
+    private readonly List<SceneProp>[] _viewmodelWearablesBy = [[], []];
+
+    /// <summary>The lists a reader outside a build reads: the entities-only build's while one is posing, else the full one's.</summary>
+    private int Built => EntitiesOnly ? 1 : 0;
 
     /// <summary>The players <see cref="Build"/> was given, held for <see cref="Pose"/>.</summary>
     /// <remarks>
@@ -303,10 +326,10 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     private List<ModelInstance> _instances;
     /// <summary>The followed player's own model in first person: posed so it can take a decal, never drawn.</summary>
-    private readonly List<SceneProp> _undrawn = [];
+    private List<SceneProp> _undrawn;
 
     /// <summary>The moment's viewmodel wearables that pass their own rules, for the first-person pass (B771).</summary>
-    private readonly List<SceneProp> _viewmodelWearables = [];
+    private List<SceneProp> _viewmodelWearables;
 
     /// <summary>The frame's econ entities with particle systems, as it decided them (B69 g).</summary>
     private readonly List<EconParticleItem> _econItems = [];
@@ -372,17 +395,17 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IReadOnlyList<EconParticleItem> EconItems => _econItems;
 
     /// <summary>The viewmodel wearables the last <see cref="Build"/> handed the first-person pass (B771).</summary>
-    public IReadOnlyList<SceneProp> ViewmodelWearables => _viewmodelWearables;
+    public IReadOnlyList<SceneProp> ViewmodelWearables => _viewmodelWearablesBy[Built];
 
     /// <summary>The followed player in first person, posed but not in the main view: what a monitor view adds (B511).</summary>
     /// <remarks>Never the zoomed recorder, whom a monitor does not bring back (B598); a followed other player, yes.</remarks>
-    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawn.Count > 0 ? _undrawnByHalf[_drawnHalf] : [];
+    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawnBy[Built].Count > 0 ? _undrawnByHalf[_drawnHalf] : [];
 
     /// <summary>The zoomed recorder and what goes with him: in no view, a monitor's included, but kept for a decal (B598).</summary>
-    private readonly List<SceneProp> _hidden = [];
+    private List<SceneProp> _hidden;
 
     /// <summary>Where the hidden pass writes, which it never does: it is posed for no view.</summary>
-    private readonly List<ModelInstance> _hiddenInstances = [];
+    private List<ModelInstance> _hiddenInstances;
 
     private List<ModelInstance> _viewmodelInstances;
 
@@ -407,6 +430,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.PlayerPropAt = EarlierPlayerProp;
         _instances = _instancesByHalf[0];
         _viewmodelInstances = _viewmodelByHalf[0];
+        (_drawn, _undrawn, _hidden, _hiddenInstances, _viewmodelWearables) =
+            (_drawnBy[0], _undrawnBy[0], _hiddenBy[0], _hiddenInstancesBy[0], _viewmodelWearablesBy[0]);
     }
 
     /// <summary>One player at an earlier moment, side-effect free (<see cref="IMomentSource.ActivityPlayerAt"/>); null for none.</summary>
@@ -540,7 +565,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     private bool _lastAlive = true;
 
     /// <summary>What this moment draws, after every visibility rule.</summary>
-    public IReadOnlyList<SceneProp> Drawn => _drawn;
+    public IReadOnlyList<SceneProp> Drawn => _drawnBy[Built];
 
     /// <summary>Which entities the cull accepted last rebuild, for the corpse fade (B385).</summary>
     /// <remarks>
@@ -626,6 +651,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **Players become props, rather than getting a pipeline of their own.** A player is a model
         // at a pose, which is exactly what the prop path already draws, lights and interpolates — and
         // a second implementation would agree with the first only until one of them gained a feature.
+        // **An entities-only build fills lists of its own** (B876 review 9, Fable M3), as its pose fills its own half: a frame
+        // drawn between a seek's batches reads the last full build's, with the instances it draws (`Built`).
+        int built = EntitiesOnly ? 1 : 0;
+
+        (_drawn, _undrawn, _hidden, _hiddenInstances, _viewmodelWearables) =
+            (_drawnBy[built], _undrawnBy[built], _hiddenBy[built], _hiddenInstancesBy[built], _viewmodelWearablesBy[built]);
         _drawn.Clear();
         _drawn.AddRange(props);
 

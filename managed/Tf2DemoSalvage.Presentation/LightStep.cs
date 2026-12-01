@@ -32,8 +32,21 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <returns>The view.</returns>
     public static MomentView View(int tick) => new(tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f, Playing: true);
 
-    /// <summary>The demo's own camera at a tick (D272), or null to draw nothing; one instance per thread (`DemoCamera`).</summary>
-    public Func<double, DemoShot>? Camera { get; set; }
+    /// <summary>
+    /// The demo's own camera at a tick (D272), or null — the function, or its answer — to draw nothing: the pass's own
+    /// `DemoCamera`, played once a tick from the first, or for a seek's light ticks what that rig answered (`CheckpointPass.ShotAt`).
+    /// </summary>
+    public Func<double, DemoShot?>? Camera { get; set; }
+
+    /// <summary>The shot the last <see cref="Step"/> culled by, or null when it drew nothing: what the pass records.</summary>
+    public DemoShot? Shot { get; private set; }
+
+    /// <summary>What a checkpoint keeps of the two decks: the camera-free one, the demo camera's beside it; null with no deck.</summary>
+    /// <param name="deals">The camera-free deck, or null.</param>
+    /// <param name="viewDeals">The demo camera's, or null.</param>
+    /// <returns>The copy to keep, or null.</returns>
+    public static Func<object?>? SaveDecks(SoundPresenter? deals, SoundPresenter? viewDeals) =>
+        deals is null ? null : () => deals.SaveDeck() with { View = viewDeals?.SaveDeck() };
 
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
@@ -58,6 +71,8 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             (moment.LightStep, moment.EntitiesOnly, models.SimulatesOnly, models.WalksEvents, models.Paused, moments.PreRolls);
 
         DemoShot? shot = Camera?.Invoke(tick);
+
+        Shot = shot;
 
         moment.LightStep = true;
         moment.EntitiesOnly = true;

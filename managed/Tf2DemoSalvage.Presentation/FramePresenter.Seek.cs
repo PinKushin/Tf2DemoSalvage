@@ -101,9 +101,12 @@ public sealed partial class FramePresenter
         // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
         // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
         // decides its own below. Not from inside a seek's own shows. A fraction of the same tick is another frame (review 7 F).
-        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0 && !AdoptCrossed(owed, tick))
+        // The adoption is a step of its own, not a guard's side effect (B876 review 9, Sonnet 4).
+        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0)
         {
-            _snap = ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick } : null;
+            bool adopted = AdoptCrossed(owed, tick);
+
+            _snap = !adopted && ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick } : null;
         }
 
         // A pre-roll under way (B727): a repaint of its target waits for the landing; another jump starts again for its own tick,
@@ -337,8 +340,8 @@ public sealed partial class FramePresenter
         /// <summary>Whether a checkpoint at the tick before <see cref="First"/> was put back, which the first tick reads on from.</summary>
         public bool Restored { get; init; }
 
-        /// <summary>Whether the seek is watched with the demo's own camera, whose draw-dependent state the light ticks built (D272).</summary>
-        public bool DemoCamera { get; init; }
+        /// <summary>The decks the restored checkpoint kept, or null: the demo camera's is made from it when first needed.</summary>
+        public SavedDeals? Kept { get; init; }
 
         /// <summary>Stopwatch ticks spent posing, added up batch by batch: what the rewind waits on, frames between excluded.</summary>
         public long PosingTicks { get; set; }
@@ -355,13 +358,15 @@ public sealed partial class FramePresenter
 
         /// <summary>
         /// The demo camera's deck over the light ticks, beside <see cref="Deals"/> (D272; B876 fix 8c item 2): what a seek
-        /// watched with that camera goes on dealing from the window's first tick; null with no demo camera or no schedule.
+        /// watched with that camera goes on dealing from the window's first tick; made at the first tick that needs it
+        /// (review 9, ponytail), so null until then, and with no schedule.
         /// </summary>
         public SoundPresenter? ViewDeals { get; set; }
-
-        /// <summary>What a checkpoint keeps of the two decks, or null with none.</summary>
-        public Func<object?>? SaveDecks => Deals is { } deals ? () => deals.SaveDeck() with { View = ViewDeals?.SaveDeck() } : null;
     }
+
+    /// <summary>The demo camera's deck of a pre-roll, made from its checkpoint's on first asking (D272).</summary>
+    private SoundPresenter? ViewDealsOf(Rebuild rebuild) =>
+        rebuild.ViewDeals ??= PreRollDeals(rebuild.Timeline, rebuild.First, rebuild.Kept?.Under(demoCamera: true));
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
     private Rebuild? _rebuild;
@@ -403,13 +408,22 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        // The first checkpoint tick past the last frame shown and at least a pre-roll after the landing.
+        // **The newest checkpoint tick this frame crossed** (B876 review 9, Sonnet 3): past the last frame shown, at least a
+        // pre-roll after the landing, and at or before this frame's tick — a frame crossing two spacings adopts the later.
+        // The crossing is tested before anything is asked (Fable H1): nothing else is read on a frame that crosses none.
         int after = Math.Max((int)Math.Floor(owed.Tick) + 1, owed.Landed + SceneCheckpoints.PreRollTicks);
-        int at = (after + SceneCheckpoints.SpacingTicks - 1) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
+        int at = (int)Math.Floor(tick) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
 
-        bool demoCamera = WatchesWithTheDemosCamera(at);
+        if (at < after)
+        {
+            return false;
+        }
 
-        if (at > (int)Math.Floor(tick) || !_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, demoCamera))
+        // Decided at the checkpoint's one tick (L3), the demo's side from the pass's record and the window's from this frame
+        // (`WatchesWithTheDemosCamera`): the window's camera is never asked about a tick other than its frame's.
+        bool demoCamera = WatchesWithTheDemosCamera(pass.ShotAt(at));
+
+        if (!_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, demoCamera))
         {
             return false;
         }
@@ -442,6 +456,10 @@ public sealed partial class FramePresenter
     public void Follow(CheckpointPass? pass)
     {
         _pass = pass;
+
+        // **A seek's light ticks cull by what the pass's camera culled by** (D272; B876 review 9, Fable M1): its record, not a
+        // rig of the window's own, so they keep the pass's checkpoints whatever order the seeks ask in.
+        _lightStep.Camera = pass is null ? null : pass.ShotAt;
 
         if (pass is not null)
         {
@@ -516,6 +534,19 @@ public sealed partial class FramePresenter
     /// <summary>The store the pre-rolls keep into, for a test that compares it with the pass's.</summary>
     internal SceneCheckpoints CheckpointStore => _checkpoints;
 
+    /// <summary>The shot the last light tick culled by, or null: for a test comparing it with the demo camera's playthrough.</summary>
+    internal DemoShot? LightShot => _lightStep.Shot;
+
+    /// <summary>
+    /// What a seek's light ticks cull by, for a test with no pass: production's is the followed pass's record (`Follow`), a
+    /// lookup with no state, which a pure function stands in for faithfully.
+    /// </summary>
+    internal Func<double, DemoShot?>? DemoShotsAt
+    {
+        get => _lightStep.Camera;
+        set => _lightStep.Camera = value;
+    }
+
     /// <summary>The ticks a pre-roll under way has still to pose, or null with none under way: a test's step to its landing frame.</summary>
     internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.End - rebuilding.Next : null;
 
@@ -535,21 +566,20 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>
-    /// **The demo's own camera** (D272): a `DemoCamera` over the window's timeline, its own instance, which a seek's light ticks
-    /// cull by as the background pass does, so both keep the same checkpoints; null draws nothing on a light tick.
+    /// Whether this frame is watched with the demo's own camera (D272), against the pass's <paramref name="demo"/> shot: the
+    /// same eyes or the same free camera, so a checkpoint's draw-dependent state is this view's.
     /// </summary>
-    public Func<double, DemoShot>? DemoCameraAt
-    {
-        get => _lightStep.Camera;
-        set => _lightStep.Camera = value;
-    }
-
-    /// <summary>
-    /// Whether a seek to <paramref name="target"/> is watched with the demo's own camera (D272): the camera the view would have
-    /// there is the demo's shot, so a checkpoint's draw-dependent state is this view's.
-    /// </summary>
-    private bool WatchesWithTheDemosCamera(int target) =>
-        DemoCameraAt?.Invoke(target) is { } demo && CameraAt?.Invoke(target) is { } viewer && demo.Is(viewer);
+    /// <remarks>
+    /// **The window's camera is never asked about another tick** (B876 review 9, Fable H1): its rig keeps its observer camera
+    /// between frames, and a question two seconds ahead made the next frame a jump back, a reload. So the question is the
+    /// camera's kind, which no tick changes: whose eyes this frame looks through (`ViewFrame.FirstPerson`, `Followed`) against
+    /// the shot's — the same eyes are the same camera at every tick once the field of view and shape match, which the pass is
+    /// restarted to keep (`ViewerPresenter.RestartCheckpointPassIfTheViewChanged`, L2) — and, for a free camera, which no
+    /// tick moves, the camera itself at this frame's tick.
+    /// </remarks>
+    private bool WatchesWithTheDemosCamera(DemoShot? demo) =>
+        demo is { } shot && _frame.FirstPerson == shot.FirstPerson && _frame.Followed == shot.Followed &&
+        (shot.FirstPerson || shot.Followed is not null || (CameraAt?.Invoke(_frame.ShownTick) is { } viewer && shot.Is(viewer)));
 
     /// <summary>A pre-roll's light tick, shared with the background pass (D271).</summary>
     private readonly LightStep _lightStep;
@@ -585,7 +615,6 @@ public sealed partial class FramePresenter
         // forgotten and nothing restored, the target's own window posed — what a seek drew before D270 — and the exact rebuild
         // owed for when the pass reaches the target (`Snap`). Nothing of it is kept: its ticks are all the window's.
         bool approximate = _pass is { Ended: false } pass && ReferenceEquals(pass.Serves, timeline) && !pass.Covers(target);
-        bool demoCamera = !approximate && WatchesWithTheDemosCamera(target);
         int first;
         object? sounds = null;
 
@@ -602,9 +631,10 @@ public sealed partial class FramePresenter
         else
         {
             // **From the newest checkpoint at least a pre-roll before the target, or from the demo's first tick** (D270, above
-            // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed. Watched
-            // with the demo's own camera, the checkpoint's draw-dependent state too (D272).
-            first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source, out sounds, demoCamera), target);
+            // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed. The
+            // checkpoint's draw-dependent state too, kept under the demo's camera (D272): the window forgets it for another
+            // camera (`StepRebuild`; B876 review 9, Fable L1), deciding at one tick, the window's.
+            first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source, out sounds), target);
             _snap = null;
         }
 
@@ -612,9 +642,8 @@ public sealed partial class FramePresenter
         {
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
-            ViewDeals = DemoCameraAt is null ? null : PreRollDeals(timeline, first, (sounds as SavedDeals)?.Under(demoCamera: true)),
+            Kept = sounds as SavedDeals,
             Restored = !approximate && first > timeline.FirstTick,
-            DemoCamera = demoCamera,
 
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
             // window's last played frame, and the landing the paused frame after it. **So is a seek to a fraction** (review 8,
@@ -710,23 +739,28 @@ public sealed partial class FramePresenter
                 // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
                 if (rebuild.Next < rebuild.Target - SceneCheckpoints.PreRollTicks)
                 {
-                    _lightStep.Step(rebuild.Next, rebuild.Deals, rebuild.ViewDeals);
-                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source, rebuild.SaveDecks, drawn: DemoCameraAt is not null);
+                    SoundPresenter? viewDeals = _lightStep.Camera is null ? null : ViewDealsOf(rebuild);
+
+                    _lightStep.Step(rebuild.Next, rebuild.Deals, viewDeals);
+                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source, LightStep.SaveDecks(rebuild.Deals, viewDeals), drawn: _lightStep.Shot is not null);
                     continue;
                 }
 
                 if (rebuild.Next == Math.Max(rebuild.First, rebuild.Target - SceneCheckpoints.PreRollTicks))
                 {
                     // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272):
-                    // what the light ticks drew under the demo's camera is not this view's.
-                    if (!rebuild.DemoCamera)
+                    // what the checkpoint and the light ticks drew under the demo's camera is not this view's. Decided at one
+                    // tick, the last the demo's camera drew before the window (B876 review 9, Fable L1, L3).
+                    bool demoCamera = WatchesWithTheDemosCamera(_lightStep.Camera?.Invoke(rebuild.Next - 1));
+
+                    if (!demoCamera)
                     {
                         _models.ForgetDrawn();
                     }
 
                     // **And deals on from the deck of the camera watching** (B876 fix 8c item 2): the demo camera's, its view's
                     // sounds before the window included, or the camera-free one, which the window adds its own view's to.
-                    rebuild.Deals = rebuild.DemoCamera ?rebuild.ViewDeals ?? rebuild.Deals : rebuild.Deals;
+                    rebuild.Deals = demoCamera ? ViewDealsOf(rebuild) ?? rebuild.Deals : rebuild.Deals;
                     rebuild.ViewDeals = null;
                 }
 
