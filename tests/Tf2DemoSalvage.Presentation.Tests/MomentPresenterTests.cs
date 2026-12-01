@@ -1257,36 +1257,28 @@ public sealed class MomentPresenterTests
         /// <summary>The flags by read and drawn tick, over <see cref="VisionAt"/> when set (B873 review 10, item 2).</summary>
         public System.Func<double, double, int?>? VisionAtRead { get; init; }
 
-        /// <summary>The flags a skip's event at a tick found (B873 review 10, item 3); null answers none.</summary>
-        public System.Func<double, int?>? HeardInSkip { get; init; }
+        /// <summary>The flags the playthrough gave an event at a tick (B876); null answers none.</summary>
+        public System.Func<double, int?>? PlayedBefore { get; init; }
 
-        /// <summary>Where each skip that asked started (<c>from</c>), in order (B873 review 11, item 5).</summary>
-        public List<int?> HeardFrom { get; } = [];
+        /// <summary>The tick of each event asked about, in order.</summary>
+        public List<int> HeardTicks { get; } = [];
 
-        /// <summary>The tick drawn before each reload that asked (<c>reloadedFrom</c>), in order (B873 review 12, item 8).</summary>
-        public List<int?> HeardReloadedFrom { get; } = [];
-
-        public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
+        public int? VisionPlayedBefore(SceneGameEvent fired)
         {
-            HeardFrom.Add(from);
-            HeardReloadedFrom.Add(reloadedFrom);
+            HeardTicks.Add(fired.Tick);
 
-            return HeardInSkip?.Invoke(fired.Tick);
+            return PlayedBefore?.Invoke(fired.Tick);
         }
 
         /// <summary>The read tick of each vision call, in order.</summary>
         public List<double> VisionReads { get; } = [];
 
-        /// <summary>The command count each vision call carried (B873 review 13, item 1): a skip frame's loop end, else null.</summary>
-        public List<int?> VisionCommands { get; } = [];
-
         /// <summary>The host frame each vision call carried (B873 review 14, item 1): null outside one.</summary>
         public List<long?> VisionHostFrames { get; } = [];
 
-        public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
+        public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
         {
             VisionReads.Add(frameRead);
-            VisionCommands.Add(reads);
             VisionHostFrames.Add(hostFrame);
 
             return (VisionAtRead?.Invoke(frameRead, tick) ?? VisionAt?.Invoke(tick) ?? VisionFlags) is { } flags

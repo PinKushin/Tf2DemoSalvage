@@ -124,13 +124,13 @@ public sealed class ValidateModelsWiringTests
     }
 
     /// <summary>
-    /// **An event in a first open's first read loop finds 0** (B873 review 12, item 8): the loading plaque renders before
-    /// rendering stops (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`), and on a first open there is no local player, so
-    /// `UpdateLocalPlayerVisionFlags` zeroes the flags (`cdll_util.cpp:95-97`) — even where the frame drawn at the same tick
-    /// has Pyro (a spectator with `tf_spectate_pyrovision 1`). A timeline with no facts answers none.
+    /// **A seek's event finds what the playthrough's frame before it drew** (D270, above Valve; B876): an event at 5 heard
+    /// from a window the viewer did not play finds the flags a playthrough one frame a tick from the first tick computed
+    /// drawing 4 — Pyro, a spectator with `tf_spectate_pyrovision 1`. TF2's skip gave a first open's first read loop the
+    /// loading plaque's 0 (B873 review 12, item 8; superseded, its test with it). A timeline with no facts answers none.
     /// </summary>
     [Test]
-    public void VisionHeardInSkip_AnEventInAFirstOpensFirstReadLoop_IsZero()
+    public void VisionPlayedBefore_AnEventAtFive_IsWhatThePlaythroughDrewAtFour()
     {
         byte[] demo = SyntheticAnimatingProp.Weapon(
                 ["", Wire],
@@ -144,14 +144,19 @@ public sealed class ValidateModelsWiringTests
                 },
                 (0, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null),
                 (10, 1, new[] { 0.5f, 0.5f }, (float?)null, (int?)null));
-        TimelineMoments moments = new(DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null)))
+        DemoTimeline timeline = DemoTimeline.Build(demo, models: new StudioModelFacts(_ => null));
+        TimelineMoments moments = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null };
+        TimelineMoments played = new(timeline) { WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null };
+        int? drawnAtFour = played.VisionFrameAt(double.NegativeInfinity, timeline.FirstTick)?.Vision;
+
+        for (int tick = timeline.FirstTick + 1; tick <= 4; tick++)
         {
-            WatcherConVar = name => name == "tf_spectate_pyrovision" ? "1" : null,
-        };
+            drawnAtFour = played.VisionFrameAt(tick - 1, tick)?.Vision;
+        }
 
         SceneGameEvent fired = new(5, "player_death", new Dictionary<string, object?>(), new Dictionary<int, Tf2DemoSalvage.Core.Net.PlayerInfo>()) { Read = 0 };
 
-        (moments.VisionHeardInSkip(fired, null, null), moments.VisionFrameAt(4d, 5d)?.Vision, new TimelineMoments(DemoTimeline.Build(demo)).VisionHeardInSkip(fired, null, null))
-            .ShouldBe(((int?)0, VisionModels.PyroFlag, (int?)null));
+        (moments.VisionPlayedBefore(fired), drawnAtFour, new TimelineMoments(DemoTimeline.Build(demo)).VisionPlayedBefore(fired))
+            .ShouldBe(((int?)VisionModels.PyroFlag, (int?)VisionModels.PyroFlag, (int?)null));
     }
 }

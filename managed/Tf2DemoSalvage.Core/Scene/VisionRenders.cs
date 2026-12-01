@@ -13,6 +13,13 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// and its `OnDataChanged`s run when the next frame begins — before that frame's packets, as the engine's render precedes
 /// the next `ReadPacket`. That lets a later show inside the SAME host frame (same read tick) replace the open render, which
 /// the engine computes once after all of the host frame's loops; a replaced render leaves no cache fill behind.
+///
+/// **A frame that does not read on from the last render replays the playthrough** (D270, above Valve; B876): a jump, a
+/// forward skip's landing, a paused scrub or a first frame renders what playing one frame a tick from the file's start to
+/// its tick renders — one render per tick that has commands (<see cref="TickEnd"/>) — so its flags, and the render each
+/// update was played by, are the playthrough's whatever path reached the tick. TF2's skip reads in loops of 99 commands
+/// with a render each and a loading plaque before a reload (`SkipToTick` `0x180074e10`, `CDemoPlayer::ReadPacket`
+/// `0x1800741e0`); that grouping, and the plaque, are superseded here (B873 reviews 10-16 built them).
 /// </remarks>
 internal sealed class VisionRenders
 {
@@ -44,126 +51,92 @@ internal sealed class VisionRenders
     /// <summary>The tick the last render drew; a frame whose read tick it is reads on from <see cref="_read"/>.</summary>
     private double _lastTick = double.NaN;
 
-    /// <summary>Whether <see cref="Plaque"/> is already this coming reload's (<see cref="TakePlaque"/>).</summary>
-    private bool _plaqueTaken;
-
     /// <summary>
-    /// A replay from the file's start, its loops' renders in order: the log a reload rebuilds up to a checkpoint. Of
-    /// <see cref="_history"/>'s recording, which only a reload changes.
+    /// The playthrough's renders from the file's start, one per tick with commands: the log a reload rebuilds up to a
+    /// checkpoint. Of <see cref="_history"/>'s recording, which only a reload changes.
     /// </summary>
     private readonly List<(int Reads, double Tick, LocalVisionFlags Flags)> _grid = [];
 
-    /// <summary>The step after every <see cref="CheckpointLoops"/>th loop of a replay from the file's start, never run on.</summary>
+    /// <summary>The step after every <see cref="CheckpointRenders"/>th render of the playthrough, never run on.</summary>
     private readonly List<VisionStep> _checkpoints = [];
 
     /// <summary>
-    /// How many read loops apart a reload's checkpoints are; 0 keeps none (B873 review 13, item 2). A backward jump —
-    /// reverse play (D246, above Valve) on every frame, a capture's back skip — restores the last checkpoint at or before
-    /// its target and replays only from there, which reads exactly what a replay from the file's start would. Setting it
-    /// drops the checkpoints kept at the old spacing (B873 review 14, item 8).
+    /// How many of the playthrough's renders apart a reload's checkpoints are; 0 keeps none (B873 review 13, item 2). A
+    /// reload restores the last checkpoint at or before its target and replays only from there, which reads exactly what a
+    /// replay from the file's start would. Setting it drops the checkpoints kept at the old spacing (B873 review 14, item 8).
     /// </summary>
-    internal int CheckpointLoops
+    internal int CheckpointRenders
     {
-        get => _checkpointLoops;
+        get => _checkpointRenders;
         set
         {
-            _checkpointLoops = value;
+            _checkpointRenders = value;
             _grid.Clear();
             _checkpoints.Clear();
         }
     }
 
-    private int _checkpointLoops = DefaultCheckpointLoops;
+    private int _checkpointRenders = DefaultCheckpointRenders;
 
-    /// <summary>Chosen by measurement (`vision-reverse`, B873 review 13b, item 1): see RISKS B873.</summary>
-    internal const int DefaultCheckpointLoops = 8;
+    /// <summary>
+    /// Two of the scene's checkpoint spans' worth of a tick-a-packet recording (B876): a reload replays at most this many
+    /// renders, and z1800's 57,549 ticks keep about 225 step copies.
+    /// </summary>
+    internal const int DefaultCheckpointRenders = 256;
 
     /// <summary>How many reloads replayed from the file's start or a checkpoint: a test's count (B873 review 13, item 2).</summary>
     public int Reloads { get; private set; }
 
-    /// <summary>How many read loops reloads have replayed: a test's and the probe's count (B873 review 13b, item 1).</summary>
-    public int ReplayedLoops { get; private set; }
+    /// <summary>How many of the playthrough's renders reloads have replayed: a test's count (B873 review 13b, item 1).</summary>
+    public int ReplayedRenders { get; private set; }
 
     /// <summary>How many renders the log keeps: a test's count (B873 review 13, item 5).</summary>
     public int Logged => _log.Count;
 
-    /// <summary>
-    /// What the last reload's loading plaque computed: its two `SCR_UpdateScreen` renders run before the reload, over the
-    /// state the viewer left (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`; B873 review 11, item 9); null before any.
-    /// </summary>
-    public LocalVisionFlags? Plaque { get; private set; }
-
     /// <summary>One drawn frame's render.</summary>
     /// <param name="history">The recording.</param>
-    /// <param name="frameRead">The tick read before the frame's packets; negative infinity for a jump from the file's start.</param>
+    /// <param name="frameRead">The tick read before the frame's packets; negative infinity for a jump.</param>
     /// <param name="tick">The tick it draws.</param>
-    /// <param name="reads">
-    /// For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1): a loop boundary can split
-    /// a tick, so the tick drawn does not say; null reads every command at or below <paramref name="tick"/>.
-    /// </param>
     /// <param name="hostFrame">
     /// The host frame showing it (`_Host_RunFrame`, counted by the presenter); null for a show outside one, which keeps the
     /// read-tick rule.
     /// </param>
     /// <returns>The render's flags.</returns>
-    public LocalVisionFlags Frame(
-        LocalVisionHistory history, double frameRead, double tick, int? reads = null, long? hostFrame = null)
+    public LocalVisionFlags Frame(LocalVisionHistory history, double frameRead, double tick, long? hostFrame = null)
     {
-        int target = reads ?? history.ReadsThrough(tick);
+        int target = history.ReadsThrough(tick);
         bool jump = double.IsNegativeInfinity(frameRead);
         _showingHostFrame = hostFrame;
 
         // The read tick is carried unchanged through a host frame's shows, so it is compared bit for bit — negative infinity
-        // too: a jump's host frame shown twice (a reprojection, a second batch) is one skip, not two reloads (B873 review 13,
-        // item 2). **And the host frame itself, when known** (B873 review 14, item 1): every jump reads at negative infinity,
-        // so two host frames of reverse play landing on one target would otherwise merge into one render. Told apart only when
-        // both are known: a show outside any host frame (a scrub) is the frame the next host frame reprojects (review 11, 2).
+        // too: a jump's host frame shown twice (a reprojection) is one frame, not two reloads (B873 review 13, item 2). **And
+        // the host frame itself, when known** (B873 review 14, item 1): every jump reads at negative infinity, so two host
+        // frames of reverse play landing on one target would otherwise merge into one render. Told apart only when both are
+        // known: a show outside any host frame (a scrub) is the frame the next host frame reprojects (review 11, 2).
         bool otherHostFrame = hostFrame is { } now && _openHostFrame is { } opened && now != opened;
 
         if (_open is { } open && BitConverter.DoubleToInt64Bits(open) == BitConverter.DoubleToInt64Bits(frameRead)
             && !otherHostFrame && target >= _read && ReferenceEquals(history, _history))
         {
-            if (jump && GoesOnAlongTheGrid(target))
-            {
-                Advance(target);
-
-                return Render(tick, replace: false, frameRead);
-            }
-
-            // The same host frame: its one render comes after every loop it reads.
+            // The same host frame: its one render comes after every packet it reads.
             Advance(target);
 
             return Render(tick, replace: true, frameRead);
         }
 
-        // A frame reads on from where the render before it stopped: that render's commands when it drew the read tick, since
-        // a skip's loop can stop inside a tick (B873 review 13, item 1); else every command through the read tick.
-        int from = history.ReadsThrough(frameRead);
+        // **Reading on** from the render before: a frame whose read tick is the tick that render drew.
+        bool readsOn = !jump && _step is not null && ReferenceEquals(history, _history)
+            && BitConverter.DoubleToInt64Bits(_lastTick) == BitConverter.DoubleToInt64Bits(frameRead);
 
-        if (jump)
+        if (readsOn)
         {
-            from = LocalVisionHistory.LoopStart(target, 0);
-        }
-        else if (ReferenceEquals(history, _history) && BitConverter.DoubleToInt64Bits(_lastTick) == BitConverter.DoubleToInt64Bits(frameRead))
-        {
-            from = _read;
-        }
-
-        if (_step is null || !ReferenceEquals(history, _history) || jump || from < _read)
-        {
-            Reload(history, from);
+            Close();
         }
         else
         {
-            // A frame that does not reload ends whatever plaque an event asked for ahead of a reload that did not come.
-            _plaqueTaken = false;
-            Close();
-
-            // Commands a frame this playback never saw read: that frame's render.
-            if (from > _read)
-            {
-                Loop(from);
-            }
+            // **Anything else replays the playthrough to the tick before the frame's packets** (D270): a jump's frame reads
+            // its own tick's packets after every earlier tick rendered once, as the playthrough's frame at that tick does.
+            Reload(history, Math.Min(jump ? history.ReadsThrough(tick - 1d) : history.ReadsThrough(frameRead), target));
         }
 
         Advance(target);
@@ -175,8 +148,8 @@ internal sealed class VisionRenders
     /// <param name="updateRead">The commands read through the update's packet.</param>
     /// <returns>The flags; null when no render read it.</returns>
     /// <remarks>
-    /// Keyed by command (B873 review 13, item 1): a skip's loop can end inside a tick. The log's counts never fall between
-    /// reloads — <see cref="Advance"/> only reads forward — so the search holds whatever ticks the renders drew (item 8).
+    /// Keyed by command (B873 review 13, item 1). The log's counts never fall between reloads — <see cref="Advance"/> only
+    /// reads forward — so the search holds whatever ticks the renders drew (item 8).
     /// </remarks>
     public LocalVisionFlags? PlayedBy(int updateRead)
     {
@@ -187,16 +160,18 @@ internal sealed class VisionRenders
 
     /// <summary>The index of the first logged render whose commands reach <paramref name="reads"/>; the count when none does.</summary>
     /// <remarks>The log's counts only rise between reloads (<see cref="Render"/> logs a render only when it read on).</remarks>
-    private int FirstReaching(int reads)
+    private int FirstReaching(int reads) => FirstReaching(_log, reads);
+
+    private static int FirstReaching(List<(int Reads, double Tick, LocalVisionFlags Flags)> renders, int reads)
     {
         int low = 0;
-        int high = _log.Count;
+        int high = renders.Count;
 
         while (low < high)
         {
             int middle = (low + high) / 2;
 
-            if (_log[middle].Reads < reads)
+            if (renders[middle].Reads < reads)
             {
                 low = middle + 1;
             }
@@ -210,85 +185,20 @@ internal sealed class VisionRenders
     }
 
     /// <summary>
-    /// What a game event read in the loop after <paramref name="start"/> commands found: the last render whose commands do
-    /// not pass it (B873 review 13, item 6). Several loops in one host frame render once after all of them
-    /// (`_Host_RunFrame`, findings/31), so an event in the frame's second loop finds the render before the frame, not one
-    /// between its loops.
+    /// The flags of the last render that had read no more than <paramref name="reads"/> commands: what a game event of the
+    /// next command's frame found, the frame before's computation (`cdll_client_int.cpp:2151`; B873 review 8, item 4).
     /// </summary>
-    /// <param name="start">The commands read before the event's loop.</param>
+    /// <param name="reads">The commands read before the event's frame.</param>
     /// <returns>The flags, or null with no such render.</returns>
-    public LocalVisionFlags? HeardAt(int start)
+    public LocalVisionFlags? HeardAt(int reads)
     {
-        int past = FirstReaching(start + 1);
+        int past = FirstReaching(reads + 1);
 
         return past > 0 ? _log[past - 1].Flags : null;
     }
 
-    /// <summary>
-    /// The loading plaque's render (B873 review 13, item 3): taken once per reload, at its start or when a game event of
-    /// the reload's first loop asks first — `HeardInSkip` runs before the batch's show that reloads.
-    /// </summary>
-    /// <param name="history">The recording the reload reads.</param>
-    /// <returns>The plaque's flags; 0 with no player before it.</returns>
-    public LocalVisionFlags TakePlaque(LocalVisionHistory history)
-    {
-        if (!_plaqueTaken)
-        {
-            if (_step is not null && ReferenceEquals(history, _history))
-            {
-                Close();
-                Plaque = _step.Render();
-            }
-            else
-            {
-                Plaque = null;
-            }
-
-            _plaqueTaken = true;
-        }
-
-        return Plaque ?? default;
-    }
-
-    /// <summary>
-    /// A later show of a jump's host frame past the loop its open render ended in: the skip goes on along the file-start
-    /// grid (B873 review 13, item 2). The open render stands as its loop's when it ended on the grid; else no loop ended
-    /// there and it is dropped. False when the show stays inside the open render's loop.
-    /// </summary>
-    private bool GoesOnAlongTheGrid(int target)
-    {
-        int last = LocalVisionHistory.LoopStart(target, 0);
-        bool onGrid = _read % LocalVisionHistory.SkipBatchCommands == 0;
-
-        if (onGrid ? target <= _read : last <= _read)
-        {
-            return false;
-        }
-
-        if (onGrid)
-        {
-            Close();
-        }
-        else
-        {
-            if (_openLogged)
-            {
-                _log.RemoveAt(_log.Count - 1);
-            }
-
-            _open = null;
-        }
-
-        for (int end = (_read / LocalVisionHistory.SkipBatchCommands + 1) * LocalVisionHistory.SkipBatchCommands; end <= last; end += LocalVisionHistory.SkipBatchCommands)
-        {
-            Loop(end);
-        }
-
-        return true;
-    }
-
-    /// <summary>The flags of the render after the loop that ended having read <paramref name="reads"/> commands; null when none did.</summary>
-    /// <param name="reads">The commands read through the loop.</param>
+    /// <summary>The flags of the render that ended having read exactly <paramref name="reads"/> commands; null when none did.</summary>
+    /// <param name="reads">The commands read.</param>
     /// <returns>The flags, or null.</returns>
     public LocalVisionFlags? RenderedAt(int reads)
     {
@@ -298,13 +208,11 @@ internal sealed class VisionRenders
     }
 
     /// <summary>
-    /// A reload (`demo_gototick` backwards, `SkipToTick` `0x180074e10`, or a jump): the plaque renders over the old state,
-    /// then the skip replays from the file's first command in read loops of 99, each one render.
+    /// A reload: the playthrough's renders from the file's start — or from the last checkpoint at or before
+    /// <paramref name="through"/> — one per tick, through <paramref name="through"/> commands.
     /// </summary>
     private void Reload(LocalVisionHistory history, int through)
     {
-        TakePlaque(history);
-        _plaqueTaken = false;
         Reloads++;
 
         if (!ReferenceEquals(history, _history))
@@ -319,15 +227,16 @@ internal sealed class VisionRenders
         _lastTick = double.NaN;
         _log.Clear();
 
-        // The last checkpoint at or before the target: its step, and the renders of the loops before it.
-        int restored = CheckpointLoops > 0 ? Math.Min(through / LocalVisionHistory.SkipBatchCommands / CheckpointLoops, _checkpoints.Count) : 0;
+        // The last checkpoint at or before the target: its step, and the renders before it.
+        int known = FirstReaching(_grid, through + 1);
+        int restored = CheckpointRenders > 0 ? Math.Min(known / CheckpointRenders, _checkpoints.Count) : 0;
 
         if (restored > 0)
         {
-            int loops = restored * CheckpointLoops;
+            int renders = restored * CheckpointRenders;
             _step = _checkpoints[restored - 1].Clone();
-            _read = loops * LocalVisionHistory.SkipBatchCommands;
-            _log.AddRange(CollectionsMarshal.AsSpan(_grid)[..loops]);
+            _read = _grid[renders - 1].Reads;
+            _log.AddRange(CollectionsMarshal.AsSpan(_grid)[..renders]);
         }
         else
         {
@@ -335,38 +244,35 @@ internal sealed class VisionRenders
             _read = 0;
         }
 
-        for (int end = _read + LocalVisionHistory.SkipBatchCommands; end <= through; end += LocalVisionHistory.SkipBatchCommands)
+        while (_read < through)
         {
-            Loop(end);
-            ReplayedLoops++;
-            Keep(end);
-        }
+            int end = Math.Min(TickEnd(history, _read), through);
 
-        if (through % LocalVisionHistory.SkipBatchCommands != 0)
-        {
-            Loop(through);
+            Loop(end);
+            ReplayedRenders++;
+            Keep(end);
         }
     }
 
+    /// <summary>The commands read once every command at the tick of command <paramref name="read"/> (0-based) is: its tick's end.</summary>
+    private static int TickEnd(LocalVisionHistory history, int read) => history.ReadsThrough(history.TickOfRead(read + 1));
+
     /// <summary>
-    /// Keeps a replay's loop that ended having read <paramref name="end"/> commands from the file's start, and a checkpoint
-    /// every <see cref="CheckpointLoops"/> loops. Only a loop the recording has read past: the last command's inputs can
-    /// still grow while the build runs. A jump's reload stops at the loop before its target, but a first frame that reads on
-    /// — a fresh playback, a new recording — reloads through every command it read (B873 review 15, Gemini, which put back
-    /// the guard review 14 cut; <c>Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow</c>).
+    /// Keeps a replay's render that ended having read <paramref name="end"/> commands as the playthrough's next, and a
+    /// checkpoint every <see cref="CheckpointRenders"/> renders. Only a render the recording has read past: the last
+    /// command's inputs can still grow while the build runs (B873 review 15, Gemini;
+    /// <c>Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow</c>).
     /// </summary>
     private void Keep(int end)
     {
-        int loop = end / LocalVisionHistory.SkipBatchCommands;
-
-        if (loop != _grid.Count + 1 || end >= _history!.Reads)
+        if (_log.Count != _grid.Count + 1 || _log[^1].Reads != end || end >= _history!.Reads)
         {
             return;
         }
 
         _grid.Add(_log[^1]);
 
-        if (CheckpointLoops > 0 && loop % CheckpointLoops == 0 && _checkpoints.Count == loop / CheckpointLoops - 1)
+        if (CheckpointRenders > 0 && _grid.Count % CheckpointRenders == 0 && _checkpoints.Count == _grid.Count / CheckpointRenders - 1)
         {
             _checkpoints.Add(_step!.Clone());
         }

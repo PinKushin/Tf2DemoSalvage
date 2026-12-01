@@ -9,14 +9,14 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 
 | Feature | Decision | Test |
 |---|---|---|
-| Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ReadsNoMoreThanOneCheckpointSpan` |
-| The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTickWithNoWalk` |
-| Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsItWithNoWalk` |
+| Instant rewind: a step back never reads the demo from its start | D217, D246 | `Rewind_AShortStepBack_ShowsNoMoreThanItsWindow` |
+| The session itself turns rewind on | D246 | `RenderFrame_AStepBackAfterTheOpening_ShowsItsTick` |
+| Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
 | Maps fetched from a mirror | none found | `MapDownloader_TheDefaultMirror_IsHttps` |
 | Export a demo to text and compile it back | none found | `ExportThenCompile_OpenDemo_RebuildsItsBytes` |
 | A demo decompiled to a text trace | ROADMAP Phase 1 | `Trace_WritesTheTraceFormatToTheGivenFile` |
 | A chosen HUD is kept | D91 | `SaveThenLoad_KeepsTheChosenHud` |
-| A rewind during a forward seek | D246 | `Rewind_DuringAForwardWalk_ShowsItsTickWithNoFurtherFrames` |
+| A rewind during a forward seek | D246 | `Rewind_DuringAForwardSeek_ShowsItsTick` |
 | Reverse play | D246 | `ANegativeTimeScale_PlaysBackwards` |
 | Scrubbing | D217 | `Scrub_SeeksTheClockAndReportsTheMomentWithoutPlaying` |
 | A seek back samples what a fresh timeline samples | D217 | `PropsAt_AfterASeekBackwards_MatchesAFreshTimelineFromThereOn` |
@@ -36,6 +36,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | The same strip on a file `exec` reads, so its first command runs | D265 | `Exec_AFileWithAUtf8ByteOrderMark_RunsItsFirstCommand` |
 | Every new player animation state starts with its feet under his eyes, on first sight in playback and on a seek, so a seek draws the feet playing through drew (TF2's starts them at 0 and, first updated moving, turns his lower body round at 720 degrees a second, `multiplayer_animstate.cpp:63-64`, `:1726-1731`, `:1759`) | D268 | `PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet` |
 | A seek draws what playing through to its tick one frame a tick draws: it restores the newest checkpoint of the scene's unbounded state (main and prop cycles, restart counts, barrel spin, feet) at least two seconds back, or nothing from the demo's first tick, and poses every tick on from there (TF2's `SkipToTick` reads 99 commands a frame and makes every anim state new on a reload) | D270 | `Seek_ToEachTickAfterAJumpAndAReload_DrawsThePlaythroughsCycleAndLayers`, `Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
+| A seek's HUD feed and vision flags are the playthrough's: every jump replays the feed's window, each event with the flags the frame before its tick computed playing one frame a tick, and a jump's vision renders once a tick (TF2's skip renders once per 99 commands, after a loading plaque) | D270 | `FrameAt_AJump_DrawsAndHearsThePlaythrough`, `ShowMoment_ASeeksWindow_ResolvesEachEventWithThePlaythroughsFlags` |
 | A background pass keeps every checkpoint after a load; a seek it has not reached draws at once (every entity forgotten, the target's two seconds posed) and is redrawn exactly when the pass reaches it, keeping nothing approximate | D271 | `Seek_BeforeThePassReachesIt_IsApproximateThenExactOnceItHas`, `Pass_EveryCheckpoint_EqualsAPlaythroughsFullStep`, `Save_AfterLightStepsToEachCheckpoint_EqualsTheFullStepsBitForBit` |
 | `bind` takes a chord, a modifier and `+` before a TF2 key name (`CTRL+e`), as the viewer's own defaults and menu use (TF2 has no chords and says `isn't a valid key`) | B826 | `Bind_AChordOfAModifierAndAKeyTf2Knows_Binds` |
 | The launch line runs the viewer's own one-shot commands (`+togglefullscreen`; `+opendemo` except on a `--shot` or `--measure` run), which TF2 does not know | B829 | `WindowShown_AOneShotOnTheLaunchLine_PerformsItOnce`, `WindowShown_OpenDemoOnACaptureRun_IsNotRun`, `WindowShown_OpenDemoOnAMeasurementRun_IsNotRun` |

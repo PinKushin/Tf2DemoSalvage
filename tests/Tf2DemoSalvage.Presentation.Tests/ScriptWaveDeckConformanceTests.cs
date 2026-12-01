@@ -349,22 +349,6 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     /// <remarks>
-    /// The case the review found: a walk that reloads and lands AHEAD of where playback was. Its frame's batch, read after
-    /// the reload, dispatches with the reload's stop of everything (`PlaySkipFrames`), and the scrape slots must go then too —
-    /// the step-back clear in the corpse pass never sees a step back here.
-    /// </remarks>
-    [Test]
-    public void PlaySkipFrames_AReloadLandingAhead_ForgetsTheScrapeLoops()
-    {
-        SoundPresenter presenter = PresenterWithAScrape();
-
-        presenter.SkipFrameRead(40, reload: true);
-        presenter.PlaySkipFrames(new Silent(), Listener, Right);
-
-        presenter.FrictionSounds.Playing.ShouldBe(0);
-    }
-
-    /// <remarks>
     /// A level change frees every friction slot: `CHLClient::LevelShutdown` releases the client entity list
     /// (`cdll_client_int.cpp:1734-1735`; that a ragdoll's `Release` reaches its destructor is inferred), and `C_TFRagdoll::~C_TFRagdoll`
     /// (`c_tf_player.cpp:590-593`) calls `PhysCleanupFrictionSounds` (`physics.cpp:1024-1031`) → `ShutdownFriction`
@@ -398,17 +382,6 @@ public sealed class ScriptWaveDeckConformanceTests
 
         sink.Silenced.ShouldBe(["a.wav"]);
         sink.SilencedChannels.ShouldBeEmpty("the stop names its wave; it does not free the whole key");
-    }
-
-    [Test]
-    public void PlaySkipFrames_AfterALevelChange_StopsThePatch()
-    {
-        (SoundPresenter presenter, Silent sink) = PlayingScrape();
-
-        LevelChange(presenter);
-        presenter.PlaySkipFrames(sink, Listener, Right);
-
-        sink.Silenced.ShouldBe(["a.wav"]);
     }
 
     [Test]
@@ -791,101 +764,6 @@ public sealed class ScriptWaveDeckConformanceTests
         sink.Started.ShouldBe([(7, "a.wav"), (0, "b.wav"), (9, "c.wav")]);
     }
 
-    /// <remarks>
-    /// **A skip renders a frame per batch of packets, and each frame keeps the frame's order** (B504): a temp entity in the
-    /// first batch fires at that batch's render, before a later batch's game events parse. Draw 0 is the blast's, draw 1
-    /// the HUD sound's and the one at 400's: blast first leaves b for it, HUD first — or no HUD sound — leaves c.
-    /// </remarks>
-    [Test]
-    public void Update_ASkipWhoseHudSoundIsInALaterFrame_DealsTheEarlierFramesBlastFirst()
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        presenter.Schedule = new SoundSchedule([ReliableBlast(100, 0), Dealt(400, 1)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Skipped(new SoundSkip(0, 350, [new SkipFrame(120, []), new SkipFrame(350, [HudSound(300, 1)])]));
-        presenter.Update(new Silent(), 350, Listener, Right, now: 1d);
-        presenter.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe(["b.wav"]);
-    }
-
-    /// <remarks>One batch: its game events parse before its render fires the blast, though the blast's tick is earlier.</remarks>
-    [Test]
-    public void Update_ASkipFrameWithABlastAndALaterHudSound_DealsTheHudSoundFirst()
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        presenter.Schedule = new SoundSchedule([ReliableBlast(100, 0), Dealt(400, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Skipped(new SoundSkip(0, 350, [new SkipFrame(350, [HudSound(300, 1)])]));
-        presenter.Update(new Silent(), 350, Listener, Right, now: 1d);
-        presenter.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe(["c.wav"]);
-    }
-
-    /// <remarks>An animation event a skip frame crosses is emitted, so it deals (`AE_CL_PLAYSOUND`, `EmitSound`).</remarks>
-    [Test]
-    public void Update_ASkipFrameWithAnAnimationSound_DealsIt()
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        presenter.Schedule = new SoundSchedule([Dealt(400, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Skipped(new SoundSkip(0, 350, [new SkipFrame(350, [Dealt(350, 0) with { Order = new ClientSoundOrder(ClientSoundPhase.Simulate, 0, 0) }])]));
-        presenter.Update(new Silent(), 350, Listener, Right, now: 1d);
-        presenter.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe(["b.wav"], "the skip dealt a");
-    }
-
-    /// <remarks>
-    /// A skip's frames are handed as the view builds the moment, and the presenter may reach it a few ticks later — so a
-    /// skip to 300 lands on an update at 350, and one to a tick this update has not reached does not.
-    /// </remarks>
-    [TestCase(300, "b.wav")]
-    [TestCase(351, "a.wav")]
-    public void Update_ASkipHandedForATick_DealsOnlyWhenThisUpdateReachedIt(int to, string expected)
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        presenter.Schedule = new SoundSchedule([Dealt(400, 0)]);
-
-        presenter.Update(new Silent(), 0, Listener, Right, now: 0d);
-        presenter.Skipped(new SoundSkip(0, to, [new SkipFrame(to, [Dealt(to, 0)])]));
-        presenter.Update(new Silent(), 350, Listener, Right, now: 1d);
-        presenter.Update(new Silent(), 400, Listener, Right, now: 1.1d);
-
-        played.ShouldBe([expected]);
-    }
-
-    /// <remarks>
-    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) counts `Packet` and `Signon` commands while skipping and
-    /// returns null at the 100th, so a read loop takes 99 and the frame renders; the batch that reaches the target is the
-    /// frame the skip lands on, which the viewer draws — and sounds — itself, so it is not one of the skip's. The fixture's
-    /// opening empty full snapshot (`SyntheticDemo.From`, B880 review 13b), a signon at 999 and a packet a tick from 1000:
-    /// from the file's start the snapshot and the signon are the first two commands, so loops end at 1096, 1195, 1294; a
-    /// forward skip from 1000 counts from there (B873 review 11, item 5), 1099, 1198, 1297. Red with the grid in ticks
-    /// (1098, 1197, 1296 both ways).
-    /// </remarks>
-    [Test]
-    public void Frames_ASkipOf301Ticks_RendersEvery99CommandsBeforeTheTarget()
-    {
-        DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 999) with { Type = DemoCommandType.Signon };
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
-            [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1000, 301).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))]));
-
-        timeline.ShouldSatisfyAllConditions(
-            () => DemoSkip.Frames(timeline.LocalVision, null, 1300).ShouldBe([1096, 1195, 1294]),
-            () => DemoSkip.Frames(timeline.LocalVision, 1000, 1300).ShouldBe([1099, 1198, 1297]),
-            () => DemoSkip.Frames(timeline.LocalVision, null, 1096).ShouldBeEmpty());
-    }
-
     /// <remarks>The schedule's own rule for a seek — backwards, the first call, or past its catch-up — shared, not copied.</remarks>
     [Test]
     public void IsSkip_EachKindOfMove_IsTheSchedulesSeek()
@@ -893,12 +771,6 @@ public sealed class ScriptWaveDeckConformanceTests
         (SoundSchedule.IsSkip(null, 5), SoundSchedule.IsSkip(100, 99), SoundSchedule.IsSkip(100, 233), SoundSchedule.IsSkip(100, 234))
             .ShouldBe((true, true, false, true));
     }
-
-    private static SceneSound ReliableBlast(int tick, int draw) =>
-        Reliable(tick, draw) with { Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, 1, 0) };
-
-    private static SceneSound HudSound(int tick, int draw) =>
-        Dealt(tick, draw) with { EntityIndex = 9, Order = new ClientSoundOrder(ClientSoundPhase.Network, 0, 0) };
 
     [Test]
     public void Producers_EachSound_IsStampedWithItsPlaceInOnRenderStart()

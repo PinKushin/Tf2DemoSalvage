@@ -476,7 +476,7 @@ public sealed class CheckpointPassTests
 
         public List<double> Shown { get; } = [];
 
-        public void Show(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, null, ++_jumps);
+        public void Show(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, ++_jumps);
 
         public ViewFrame Frame(double shown) =>
             new(Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);

@@ -481,8 +481,14 @@ public sealed class FramePresenterHudTests
         return sign;
     }
 
+    /// <summary>
+    /// **A seek runs no HUD frame of its own** (D270, above Valve; B876): TF2's skip renders a frame per 99 packets, which
+    /// the viewer's HUD heard until B876 (its test, which asserted one HUD frame per batch, is superseded); a seek now
+    /// replays the feed's window at the next overlay, as the playthrough heard it. The control: that overlay asks at the
+    /// target.
+    /// </summary>
     [Test]
-    public void ShowMoment_OnceTheHudExists_RunsAHudFrameForEachFrameOfTheSkipAtThatFramesTick()
+    public void ShowMoment_OnceTheHudExists_AsksTheHudNothingUntilTheNextOverlay()
     {
         Window window = new();
 
@@ -490,8 +496,9 @@ public sealed class FramePresenterHudTests
         window.Asked.Clear();
         window.Seek(500d);
 
-        window.Asked.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500), "each skip frame asks the window about its own last tick");
-        window.Audio.Count("(no HUD yet)").ShouldBe(0);
+        window.Asked.ShouldBeEmpty();
+        window.Overlay(500);
+        window.Asked.ShouldBe([500]);
     }
 
     /// <summary>
@@ -526,16 +533,16 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **The first overlay of a demo opened part-way replays the feed's window event by event** (B873 review 10, item 3):
-    /// the engine reads it in a skip from the file's start, so the kill at `FirstTick + 150` finds the flags of the render
-    /// before its own read loop (<c>VisionHeardInSkip</c>), not the frame's drawn flags. Red with this frame's flags, the
-    /// frame before's (none: 0), or one value for the window.
+    /// **The first overlay of a demo opened part-way replays the feed's window event by event** (B873 review 10, item 3;
+    /// B876): the kill at `FirstTick + 150` finds the flags the playthrough one frame a tick gave it
+    /// (<c>VisionPlayedBefore</c>, D270), not the frame's drawn flags. Red with this frame's flags, the frame before's
+    /// (none: 0), or one value for the window.
     /// </summary>
-    /// <param name="heard">The flags the kill's tick found in the skip.</param>
+    /// <param name="heard">The flags the playthrough gave the kill.</param>
     /// <param name="drawn">The flags the first frame computes.</param>
     [TestCase(VisionModels.PyroFlag, 0)]
     [TestCase(0, VisionModels.PyroFlag)]
-    public void BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_ReplaysEachEventWithItsLoopsFlags(int heard, int drawn)
+    public void BuildOverlay_TheFirstFrameOfADemoOpenedPartWay_ReplaysEachEventWithThePlaythroughsFlags(int heard, int drawn)
     {
         int kill = Timeline.FirstTick + 150;
         DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
@@ -544,7 +551,7 @@ public sealed class FramePresenterHudTests
         {
             Recorder = null,
             VisionFlags = drawn,
-            HeardInSkip = tick => (int)tick == kill ? heard : drawn,
+            PlayedBefore = tick => (int)tick == kill ? heard : drawn,
         };
         int opened = timeline.FirstTick + 200;
 
@@ -555,153 +562,39 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A skip batch's events find the flags the batch before computed** (`SkipHudFrame`; B873 review 9, items 2 and 7): a
-    /// skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31), and a batch's events fire as its packets
-    /// are read, before its render. The kill is in the second batch (`FirstTick + 150`); the first batch, drawn at
-    /// the 99th command, computes <paramref name="firstBatch"/>, every later frame <paramref name="later"/>. Red with
-    /// `VisionHeld` passed (the frame before the seek, which computed nothing) or 0.
+    /// **A seek's window is heard as the playthrough heard it, whichever way it went** (D270, above Valve; B876): a rewind
+    /// (400 to 300) and forward skips inside the feed's window (100 to 300, and 0 to 300 with the flags swapped) each replay the window at
+    /// the next overlay, the kill at `FirstTick + 150` finding the flags the playthrough gave it (<c>VisionPlayedBefore</c>),
+    /// not the frame's drawn ones. Superseded with TF2's skip, each asserting a batch's or a read loop's flags (B873 reviews
+    /// 9-11): `ShowMoment_AKillInASkipsSecondBatch_…`, `StepSkip_TwoBatchesInOneHostFrame_…` (two),
+    /// `StepSkip_APausedLandingReprojected_…` and `ShowMoment_ABackSkipsFirstBatch_…`. Red with the forward skip inside the
+    /// window not replaying it (the drawn flags, or no event).
     /// </summary>
-    /// <param name="firstBatch">The flags the first batch computes.</param>
-    /// <param name="later">The flags every later frame computes.</param>
-    [TestCase(VisionModels.PyroFlag, 0)]
-    [TestCase(0, VisionModels.PyroFlag)]
-    public void ShowMoment_AKillInASkipsSecondBatch_ResolvesWithTheFirstBatchsFlags(int firstBatch, int later)
+    /// <param name="from">Where the seek starts.</param>
+    /// <param name="heard">The flags the playthrough gave the kill.</param>
+    /// <param name="drawn">The flags every frame computes.</param>
+    [TestCase(400, VisionModels.PyroFlag, 0)]
+    [TestCase(100, VisionModels.PyroFlag, 0)]
+    [TestCase(0, 0, VisionModels.PyroFlag)]
+    public void ShowMoment_ASeeksWindow_ResolvesEachEventWithThePlaythroughsFlags(int from, int heard, int drawn)
     {
-        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
+        int kill = Timeline.FirstTick + 150;
+        DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
         Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
-        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? firstBatch : later };
-        List<(string, int)> heard = [];
-
-        window.Overlay(timeline.FirstTick);
-        window.Seek(timeline.FirstTick + 400, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
-
-        heard.ShouldBe([("object_destroyed", firstBatch)]);
-    }
-
-    /// <summary>
-    /// **One host frame renders once, after all its read loops** (B873 review 9, item 7; `_Host_RunFrame`, findings/31): a
-    /// frame long enough for two batches reads the kill in its second, and the flags it finds are the render before that
-    /// frame's — here none, since nothing was drawn before the seek — not the first batch's Pyro. A frame of one batch
-    /// renders between them, so its kill finds the first batch's. Red with the capture removed (both Pyro).
-    /// </summary>
-    /// <param name="seconds">The host frame's length: 0.031 s is two 15 ms ticks, 0.016 s one.</param>
-    /// <param name="expected">The flags the kill carries.</param>
-    [TestCase(0.031f, 0)]
-    [TestCase(0.016f, VisionModels.PyroFlag)]
-    public void StepSkip_TwoBatchesInOneHostFrame_TheSecondsEventsFindTheRenderBeforeTheFrame(float seconds, int expected)
-    {
-        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
-        Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
-        window.Moments.Source = new MomentPresenterTests.StubSource { Recorder = null, VisionAt = tick => tick <= firstThrough ? VisionModels.PyroFlag : 0 };
-        window.Frames.SkipsAcrossFrames = true;
-        List<(string, int)> heard = [];
-
-        window.Overlay(timeline.FirstTick);
-        window.Seek(timeline.FirstTick + 400, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
-        window.Step(seconds);
-        window.Step(seconds);
-
-        heard.Distinct().ShouldBe([("object_destroyed", expected)]);
-    }
-
-    /// <summary>
-    /// **A host frame that reads two batches draws with the read tick it started from** (B873 review 10, item 2, Fable;
-    /// `cdll_client_int.cpp:2194` is the only `ProcessOnDataChangedEvents`, after every read loop of the frame). Frame 1 reads
-    /// one batch (through <c>b1</c>); frame 2 reads two, and its drawn computation is <c>At(b3, b1)</c>, never
-    /// <c>At(b3, b2)</c>. Red with each batch's show advancing the read tick.
-    /// </summary>
-    [Test]
-    public void StepSkip_TwoBatchesInOneHostFrame_DrawsWithTheReadTickTheFrameStartedFrom()
-    {
-        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
-        Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
-        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        window.Moments.Source = source;
-        window.Frames.SkipsAcrossFrames = true;
-
-        window.Overlay(timeline.FirstTick);
-        window.Seek(timeline.FirstTick + 400, showsMoments: true);
-        window.Step(0.016f);
-        int readsBefore = source.VisionReads.Count;
-        window.Step(0.031f);
-
-        source.VisionReads.Skip(readsBefore).Distinct().ShouldBe([(double)firstThrough]);
-    }
-
-    /// <summary>
-    /// **A reprojection in the host frame a paused seek landed on is the landing's frame** (B873 review 10, item 1, Fable):
-    /// `Land` shows the target reading on from the last batch, and the camera's `ReprojectScene` shows it again in the same
-    /// frame, paused. The engine ran one `OnRenderStart` for that frame, so the drawn flags stay the receiving computation
-    /// (the last batch registered a provider: Pyro before it, 0 after) and the held ones stay the frame before's. Red with
-    /// the reprojection reading its own tick: (0, Pyro).
-    /// </summary>
-    [Test]
-    public void StepSkip_APausedLandingReprojected_KeepsTheLandingFramesReadAndHeldFlags()
-    {
-        DemoTimeline timeline = WithAnObjectDestroyedAt(Timeline.FirstTick + 150);
-        Window window = new(timeline);
-        int firstThrough = DemoSkip.Frames(timeline.LocalVision, null, 500)[0];
-        int target = timeline.FirstTick + 400;
-
-        // The receiving computation of anything past the first batch is Pyro; the computation after it, 0.
         window.Moments.Source = new MomentPresenterTests.StubSource
         {
             Recorder = null,
-            VisionAtRead = (read, tick) => read < tick && tick > firstThrough ? VisionModels.PyroFlag : 0,
-        };
-        window.Frames.SkipsAcrossFrames = true;
-        MomentView paused = Playing(target) with { Playing = false };
-
-        window.Overlay(timeline.FirstTick);
-        window.Seek(target, showsMoments: true);
-
-        // The walk, then the entities' pre-roll from the demo's start (D270), up to the host frame that lands.
-        for (int frame = 0; frame < 200 && window.Frames.PreRollLeft is not (>= 0 and <= FramePresenter.RewindTicksPerFrame); frame++)
-        {
-            window.Step(0.016f);
-        }
-
-        window.Step(1f, later: () => window.Moments.Show(target, paused));
-
-        (window.Frames.Skipping, window.Moments.VisionDrawn?.Vision, window.Moments.VisionHeld?.Vision).ShouldBe((false, VisionModels.PyroFlag, 0));
-    }
-
-    /// <summary>
-    /// **A back skip through the walk replays its first batch's window event by event** (B873 review 11, item 7): with no
-    /// rewind at once, going back reloads and skips from the file's start (`0x180074e10`), so the first batch resets the
-    /// feed and its kill finds the render before its own read loop (<c>VisionHeardInSkip</c>), as every reset window does
-    /// through <c>HudEventFeed.ResolveFrame</c>. Red with the batch's events taking the frame before's drawn flags.
-    /// </summary>
-    /// <param name="heard">The flags the kill's tick found in the skip.</param>
-    /// <param name="drawn">The flags every frame computes.</param>
-    [TestCase(VisionModels.PyroFlag, 0)]
-    [TestCase(0, VisionModels.PyroFlag)]
-    public void ShowMoment_ABackSkipsFirstBatch_ResolvesEachEventWithItsLoopsFlags(int heard, int drawn)
-    {
-        int kill = Timeline.FirstTick + 50;
-        DemoTimeline timeline = WithAnObjectDestroyedAt(kill);
-        Window window = new(timeline);
-        MomentPresenterTests.StubSource source = new()
-        {
-            Recorder = null,
             VisionFlags = drawn,
-            HeardInSkip = tick => (int)tick == kill ? heard : drawn,
+            PlayedBefore = tick => (int)tick == kill ? heard : drawn,
         };
-        window.Moments.Source = source;
-        List<(string, int)> events = [];
+        int target = timeline.FirstTick + 300;
 
-        window.Moments.Show(timeline.FirstTick + 400, Playing(timeline.FirstTick + 400));
-        window.Overlay(timeline.FirstTick + 400);
-        int opened = source.HeardReloadedFrom.Count;
-        window.Seek(timeline.FirstTick + 300, showsMoments: true, afterEachShow: () => events.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+        window.Seek(timeline.FirstTick + from, showsMoments: true);
+        window.Overlay(timeline.FirstTick + from);
+        window.Seek(target, showsMoments: true);
+        window.Overlay(target);
 
-        // The first open's window asked with none; the reload is asked with the tick drawn before it, which the plaque renders over (B873 review 13, item 8, Fable).
-        window.ShouldSatisfyAllConditions(
-            () => events.Distinct().ShouldBe([("object_destroyed", heard)]),
-            () => source.HeardReloadedFrom.Skip(opened).Distinct().ShouldBe([(int?)(timeline.FirstTick + 400)]));
+        window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags)).ShouldBe([("object_destroyed", heard)]);
     }
 
     /// <summary>
@@ -769,60 +662,37 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A reset window's events are asked with where their skip started, and a forward skip's first loop takes the frame
-    /// before** (B873 review 11, item 5): the source answers null for an event whose render before is the one drawn before
-    /// the jump, and the frame's held flags stand for it. Red with the start dropped (null asked) or the fallback 0.
+    /// **A reset window's events take the playthrough's flags, and the frame before's where the source has none** (B876):
+    /// red with the fallback 0.
     /// </summary>
     /// <param name="heard">What the source answers for the event.</param>
     /// <param name="expected">The flags the event carries.</param>
     [TestCase(4, 4)]
     [TestCase(null, 2)]
-    public void ResolveFrame_AResetWindow_AsksWithItsSkipsStartAndFallsBackToTheFrameBefore(int? heard, int expected)
+    public void ResolveFrame_AResetWindow_TakesThePlaythroughsFlagsAndFallsBackToTheFrameBefore(int? heard, int expected)
     {
-        MomentPresenterTests.StubSource source = new() { Recorder = null, HeardInSkip = _ => heard };
+        MomentPresenterTests.StubSource source = new() { Recorder = null, PlayedBefore = _ => heard };
         SceneGameEvent fired = new(Timeline.FirstTick + 5, "object_destroyed", new Dictionary<string, object?>(), new Dictionary<int, PlayerInfo>()) { Read = 0 };
 
-        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, 150, null, source, new VisionFrame(2, 2, new ConVarPlayback()));
+        IReadOnlyList<HudGameEvent> events = HudEventFeed.ResolveFrame(Timeline, [fired], "cp_test", true, source, new VisionFrame(2, 2, new ConVarPlayback()));
 
-        (source.HeardFrom.Single(), events.Single().LocalVisionFlags).ShouldBe(((int?)150, expected));
+        (source.HeardTicks.Single(), events.Single().LocalVisionFlags).ShouldBe((Timeline.FirstTick + 5, expected));
     }
 
     /// <summary>
-    /// **Each skip frame asks its vision with the commands its loop read; the landing with none** (B873 review 13, item 1):
-    /// a loop ends at its 99th command (`ReadPacket` `0x1800741e0`), which a tick need not name. A skip from the start to
-    /// 500 shows its batches at 99, 198, 297 and 396 commands, and lands reading every command through its tick.
+    /// **End to end through the production source: a seek's event hears the playthrough** (D270, above Valve; B876): a POV
+    /// demo writes two packets a tick; the game rules turn Halloween on at tick 20 and off at 110 (`m_nMapHolidayType`,
+    /// `c_tf_player.cpp:8092-8095`), and an `object_destroyed` at 85 (`tf_hud_deathnotice.cpp:790`) resolves, after a seek
+    /// to the last tick, with what the playthrough one frame a tick drew at 84: Halloween, which neither the landing's drawn
+    /// 0 nor a lost wiring's fallback 0 can fake. `FramePresenter` over `TimelineMoments`, no stub; the jump's renders are
+    /// one a tick, the playthrough's. Superseded: the skip's loop ends at commands 99, 198, 297 and their command counts
+    /// (B873 review 13, items 1 and 5; `ShowMoment_ASkipsFrames_CarryTheirLoopsCommandCounts`).
     /// </summary>
     [Test]
-    public void ShowMoment_ASkipsFrames_CarryTheirLoopsCommandCounts()
-    {
-        Window window = new();
-        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
-        window.Moments.Source = source;
-        int frames = DemoSkip.Frames(Timeline.LocalVision, null, 500).Count;
-
-        window.Overlay(0);
-        window.Seek(500d, showsMoments: true);
-
-        source.VisionCommands.ShouldBe([.. Enumerable.Range(1, frames).Select(loop => (int?)(loop * DemoSkip.PacketsPerFrame)), null]);
-    }
-
-    /// <summary>
-    /// **End to end through the production source: a skip renders at its loops' last commands, and a second loop's event
-    /// hears the first loop's render** (B873 review 13 item 1, 13b item 5; `CDemoPlayer::ReadPacket` `0x1800741e0` answers
-    /// NULL at its 100th call, so a loop ends at a command; `_Host_RunFrame` renders after its loops, findings/31). A POV
-    /// demo writes two packets a tick, so commands 99 and 100 share a tick; the game rules turn Halloween on in the first
-    /// loop and off in command 100 (`m_nMapHolidayType`, `c_tf_player.cpp:8092-8095`), and an `object_destroyed` in the
-    /// second loop (`tf_hud_deathnotice.cpp:790`) resolves with the render at 99: Halloween, which no lost wiring's
-    /// fallback 0 can fake (B873 review 14, item 5). `FramePresenter` over `TimelineMoments`, no stub. Keyed by tick, the
-    /// first loop read the 100th command too: 0 at 99 and in the event. Three reads come before the first frame — the
-    /// fixture's tables, `SyntheticDemo.From`'s empty full snapshot (B880 review 13b) and the signon — so frame f is
-    /// command f + 3, and frames 96 and 97 (commands 99 and 100) pair at one tick.
-    /// </summary>
-    [Test]
-    public void ShowMoment_ASkipOverTwoPacketsATick_RendersAtLoopEndsAndTheSecondLoopsEventHearsTheFirst()
+    public void ShowMoment_ASeekOverTwoPacketsATick_HearsItsEventAsThePlaythroughDid()
     {
         const int holidayOnFrame = 20;
-        const int holidayOffFrame = 97;
+        const int holidayOffFrame = 200;
         const int eventFrame = 150;
         (int, int, float[], float?, int?)[] frames = [.. Enumerable.Range(0, 320).Select(frame => (10 + (frame / 2), 1, Array.Empty<float>(), (float?)null, (int?)null))];
         WeaponModels weapons = new(static _ => null, NullLogger.Instance) { Clock = static () => new DateTime(2026, 3, 10, 12, 0, 0, DateTimeKind.Local) };
@@ -848,16 +718,16 @@ public sealed class FramePresenterHudTests
         TimelineMoments source = new(timeline);
         Window window = new(timeline);
         window.Moments.Source = source;
-        List<(string, int)> heard = [];
-        int[] loopEnds = [99, 198, 297];
+        int last = timeline.LastTick;
 
         window.Overlay(timeline.FirstTick);
-        window.Seek(timeline.LastTick, showsMoments: true, afterEachShow: () => heard.AddRange(window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags))));
+        window.Seek(last, showsMoments: true);
+        window.Overlay(last);
 
         window.ShouldSatisfyAllConditions(
-            () => timeline.LocalVision.TickOfRead(99).ShouldBe(timeline.LocalVision.TickOfRead(100), "commands 99 and 100 share a tick"),
-            () => loopEnds.Select(end => source.Played.Renders.RenderedAt(end)?.Vision).ShouldBe([VisionModels.HalloweenFlag, 0, 0]),
-            () => heard.ShouldBe([("object_destroyed", VisionModels.HalloweenFlag)]));
+            () => window.Frames.HudEventsHeard.Select(fired => (fired.Event.Name, fired.LocalVisionFlags)).ShouldBe([("object_destroyed", VisionModels.HalloweenFlag)]),
+            () => window.Moments.VisionDrawn.ShouldNotBeNull().Vision.ShouldBe(0, "the control: the landing draws the holiday off"),
+            () => source.Played.Renders.RenderedAt(timeline.LocalVision.ReadsThrough(84)).ShouldNotBeNull().Vision.ShouldBe(VisionModels.HalloweenFlag, "the jump rendered 84 as the playthrough did"));
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
@@ -893,16 +763,5 @@ public sealed class FramePresenterHudTests
         }
 
         return DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));
-    }
-
-    [Test]
-    public void ShowMoment_BeforeAnyOverlay_SkipsWithNoHudAndSaysSo()
-    {
-        Window window = new();
-
-        window.Seek(500d);
-
-        window.Asked.ShouldBeEmpty();
-        window.Audio.Count("(no HUD yet)").ShouldBe(1);
     }
 }

@@ -303,15 +303,6 @@ public sealed class MomentPresenter
     /// </remarks>
     public bool PreRolls { get; set; }
 
-    /// <summary>
-    /// While a skip's frames show, the commands its last read loop ended having read; null otherwise (B873 review 13, item 1).
-    /// </summary>
-    /// <remarks>
-    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) ends a loop at its 100th call, counted in commands, so a loop
-    /// boundary can fall between two commands of one tick: the frame draws that tick having read only the first.
-    /// </remarks>
-    public int? SkipReads { get; set; }
-
     /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
     public void Jump()
     {
@@ -619,7 +610,7 @@ public sealed class MomentPresenter
         _visionHostFrame = _inHostFrame ? _hostFrames : null;
         _hostFrameDrawn = _inHostFrame;
 
-        VisionDrawn = source.VisionFrameAt(_frameRead, tick, SkipReads, _inHostFrame ? _hostFrames : null);
+        VisionDrawn = source.VisionFrameAt(_frameRead, tick, _inHostFrame ? _hostFrames : null);
 
         return VisionDrawn;
     }

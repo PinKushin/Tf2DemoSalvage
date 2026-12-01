@@ -34,24 +34,30 @@ public sealed class HudEventFeedTests
     }
 
     /// <remarks>
-    /// **A far jump forward skips on from where it was** (B873 review 11, item 5; `SkipToTick` reloads only for a target
-    /// behind): its reset says where the skip started, so the replayed window's loops count from there. A jump back, the
-    /// first frame and a played frame say none. Red with every reset from the file's start (null).
+    /// **A seek inside the window replays it too** (D270, above Valve; B876): after <see cref="HudEventFeed.Forget"/> a jump
+    /// of 200 ticks forward resets and replays its window, so each event is heard with the playthrough's flags, never one
+    /// frame's. The control: the same move without it crosses only the two ticks. (Superseded with TF2's skip: the reset's
+    /// `ResetFrom` and `ReloadedFrom`, and their two tests.)
     /// </remarks>
-    [Test]
-    public void Advance_AFarJumpForward_ResetsFromWhereItWas()
+    /// <param name="forgets">Whether the move was a seek.</param>
+    /// <param name="expected">The ticks the move delivers.</param>
+    [TestCase(true, new[] { 100, 200, 300, 400 })]
+    [TestCase(false, new[] { 300, 400 })]
+    public void Advance_AfterForget_ReplaysTheWindow(bool forgets, int[] expected)
     {
         HudEventFeed feed = new();
 
-        feed.Advance(Events, Interval, 100);
-        int? first = feed.ResetFrom;
-        feed.Advance(Events, Interval, 150);
-        int? played = feed.ResetFrom;
-        feed.Advance(Events, Interval, 2000);
-        int? forward = feed.ResetFrom;
-        feed.Advance(Events, Interval, 1000);
+        feed.Advance(Events, Interval, 200);
 
-        (first, played, forward, feed.ResetFrom).ShouldBe(((int?)null, (int?)null, (int?)150, (int?)null));
+        if (forgets)
+        {
+            feed.Forget();
+        }
+
+        (bool reset, IReadOnlyList<SceneGameEvent> crossed) = feed.Advance(Events, Interval, 400);
+
+        reset.ShouldBe(forgets);
+        crossed.Select(fired => fired.Tick).ShouldBe(expected);
     }
 
     [Test]
@@ -183,26 +189,6 @@ public sealed class HudEventFeedTests
             actualEvents.ShouldBe([.. events.Where(fired => fired.Tick > from && fired.Tick <= shown)], $"frame {frame}");
             actualMessages.ShouldBe([.. messages.Where(message => message.Tick > from && message.Tick <= shown)], $"frame {frame}");
         }
-    }
-
-    /// <summary>
-    /// **A reload names the tick it left; nothing else does** (B873 review 12, item 8): the loading plaque renders that tick
-    /// before going dark. The first frame (a first open's plaque has no player), a far jump forward (no reload) and a step
-    /// name none.
-    /// </summary>
-    [Test]
-    public void Advance_EachKindOfFrame_NamesTheTickAReloadLeft()
-    {
-        HudEventFeed feed = new();
-        List<int?> left = [];
-
-        foreach (int tick in new[] { 100, 150, 2000, 1000 })
-        {
-            feed.Advance(Events, Interval, tick);
-            left.Add(feed.ReloadedFrom);
-        }
-
-        left.ShouldBe([null, null, null, 2000]);
     }
 
     private static SceneGameEvent Event(int tick, int id) =>

@@ -128,23 +128,17 @@ public interface IMomentSource
     /// which draws with that packet's receiving flags (B873 review 7, item 9c).
     /// </param>
     /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
-    /// <param name="reads">For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1); else null.</param>
     /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
     /// <returns>The frame's flags, or null.</returns>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null) => null;
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null) => null;
 
     /// <summary>
-    /// The local player's vision flags a game event found when a skip read it — a rewind's window, a far jump forward, or the
-    /// first overlay of a demo opened part-way (B873 review 10, item 3; review 11, item 5).
+    /// The local player's vision flags a game event found on the playthrough one frame a tick — for the events a seek's HUD
+    /// hears from a window it did not play: a rewind's, a forward skip's, a cold seek's (D270, above Valve; B876).
     /// </summary>
     /// <param name="fired">The event.</param>
-    /// <param name="from">The tick a forward skip started from, or null for one from the demo's start.</param>
-    /// <param name="reloadedFrom">For a skip from the demo's start, the tick drawn before the reload; null for a first open.</param>
-    /// <returns>
-    /// `g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it; null when that render is the one
-    /// drawn before the skip (its first loop forward), or for a source with no recording.
-    /// </returns>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom) => null;
+    /// <returns>`g_nLocalPlayerVisionFlags` as the frame drawing the tick before it left them; null for a source with no recording.</returns>
+    public int? VisionPlayedBefore(SceneGameEvent fired) => null;
 
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -340,7 +334,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
     /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
     /// </remarks>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
     {
         // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
         if (!timeline.LocalVision.Computed)
@@ -350,19 +344,22 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
-        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, reads, hostFrame);
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
     }
 
     /// <inheritdoc />
-    /// <remarks>The cvar as read now: the skip's renders ran with the watcher's console as it stands.</remarks>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
+    /// <remarks>The cvar as read now, as a played frame's events find it.</remarks>
+    public int? VisionPlayedBefore(SceneGameEvent fired)
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from, reloadedFrom, _spectatePyrovision) is { } heard
-            ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+        return timeline.LocalVision.Computed
+            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
             : null;
     }
+
+    /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
+    private readonly ConVarPlayback _playthrough = new();
 
     private const string SpectatePyrovision = "tf_spectate_pyrovision";
 

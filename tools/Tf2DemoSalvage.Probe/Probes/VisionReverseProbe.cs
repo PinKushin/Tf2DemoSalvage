@@ -20,11 +20,11 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// checkpoint at or before the frame. This plays <c>seconds</c> of reverse at <c>fps</c> frames a second from
 /// <c>tick</c> through `LocalVisionHistory.FrameAt`, the production call, once per spacing, after one opening jump to
 /// <c>tick</c> as the viewer makes. It prints the mean ms and allocated bytes a frame, and the loops replayed a frame
-/// (carried from `VisionRenders.ReplayedLoops`, B243). <b>The control</b> is spacing 0, the replay from the file's start:
+/// (carried from `VisionRenders.ReplayedRenders`, B243). <b>The control</b> is spacing 0, the replay from the file's start:
 /// every other spacing must draw exactly its flags, frame for frame.
 ///
 /// <code>
-///   vision-reverse z1800 40000                       5 s at 300 fps, spacings 0 1 2 4 8 16 32
+///   vision-reverse z1800 40000                       5 s at 300 fps, spacings 0 64 128 256 512 1024 (renders, B876)
 ///   vision-reverse z1800 40000 5 300 0 8             the same, spacings named
 ///   vision-reverse z1800 last                        from the recording's last command
 /// </code>
@@ -53,7 +53,7 @@ public sealed class VisionReverseProbe : IProbe
 
         double seconds = arguments.Count > 2 ? double.Parse(arguments[2], CultureInfo.InvariantCulture) : 5d;
         int fps = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 300;
-        int[] spacings = arguments.Count > 4 ? [.. arguments.Skip(4).Select(a => int.Parse(a, CultureInfo.InvariantCulture))] : [0, 1, 2, 4, 8, 16, 32];
+        int[] spacings = arguments.Count > 4 ? [.. arguments.Skip(4).Select(a => int.Parse(a, CultureInfo.InvariantCulture))] : [0, 64, 128, 256, 512, 1024];
 
         // Built as the viewer builds it (the level's facts, the class scripts, the watcher's interp): `ProbeInstall`.
         DemoTimeline timeline = ProbeInstall.Timeline(File.ReadAllBytes(path), output);
@@ -71,9 +71,9 @@ public sealed class VisionReverseProbe : IProbe
         foreach (int spacing in spacings)
         {
             ConVarPlayback playback = new();
-            playback.Renders.CheckpointLoops = spacing;
+            playback.Renders.CheckpointRenders = spacing;
             history.FrameAt(double.NegativeInfinity, start, false, playback);
-            int loopsBefore = playback.Renders.ReplayedLoops;
+            int loopsBefore = playback.Renders.ReplayedRenders;
             int reloadsBefore = playback.Renders.Reloads;
             List<LocalVisionFlags> drawn = new(frames);
             long allocated = GC.GetAllocatedBytesForCurrentThread();
@@ -97,7 +97,7 @@ public sealed class VisionReverseProbe : IProbe
                 $"  spacing {spacing,3}: {clock.Elapsed.TotalMilliseconds / frames:0.0000} ms a frame, " +
                 $"{reloads} reloads of {frames} frames ({(double)reloads / frames:P0}), " +
                 $"{(reloads > 0 ? clock.Elapsed.TotalMilliseconds / reloads : 0d):0.0000} ms a reload, " +
-                $"{(double)(playback.Renders.ReplayedLoops - loopsBefore) / Math.Max(reloads, 1):0.0} loops a reload, {allocated / frames} bytes a frame; " +
+                $"{(double)(playback.Renders.ReplayedRenders - loopsBefore) / Math.Max(reloads, 1):0.0} renders a reload (B876: one a tick), {allocated / frames} bytes a frame; " +
                 $"flags {(same ? "equal" : "DIFFER from")} spacing {spacings[0]}");
         }
     }

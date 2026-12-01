@@ -72,12 +72,11 @@ public sealed class SoundPresenterChannelPlaceTests
     }
 
     /// <remarks>
-    /// **A landing's own starts are placed at the landing's tick** (B793), as every pass's are (B724): a batch read in the frame
-    /// that lands dispatches at its own tick first, and the landing then goes on at its own. The control lands with no batch read.
+    /// **A landing's own starts are placed at the landing's tick** (B793), as every pass's are (B724). (B876: the case with a
+    /// skip batch read before the landing is superseded with TF2's skip batches.)
     /// </remarks>
-    [TestCase(false, ExpectedResult = 1000f)]
-    [TestCase(true, ExpectedResult = 1000f)]
-    public float Update_ALandingAfterABatchReadEarlier_PlacesItsOwnStartAtTheLandingsTick(bool batchRead)
+    [TestCase(ExpectedResult = 1000f)]
+    public float Update_ALanding_PlacesItsOwnStartAtTheLandingsTick()
     {
         Sink sink = new();
         SoundPresenter presenter = Presenter(
@@ -87,21 +86,14 @@ public sealed class SoundPresenterChannelPlaceTests
 
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
         presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41);
-
-        if (batchRead)
-        {
-            presenter.SkipFrameRead(990, reload: false);
-        }
-
         presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0);
 
         return sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X;
     }
 
     /// <remarks>The follow half of B793: a channel playing through the skip is moved, at the landing, to where its entity is then.</remarks>
-    [TestCase(false, ExpectedResult = 1000f)]
-    [TestCase(true, ExpectedResult = 1000f)]
-    public float Update_ALandingAfterABatchReadEarlier_FollowsAPlayingChannelAtTheLandingsTick(bool batchRead)
+    [TestCase(ExpectedResult = 1000f)]
+    public float Update_ALanding_FollowsAPlayingChannelAtTheLandingsTick()
     {
         Sink sink = new();
         SoundPresenter presenter = Presenter(
@@ -111,12 +103,6 @@ public sealed class SoundPresenterChannelPlaceTests
 
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
         presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.41);
-
-        if (batchRead)
-        {
-            presenter.SkipFrameRead(990, reload: false);
-        }
-
         presenter.Update(sink, 1000, (0f, 0f, 0f), (0f, -1f, 0f), now: 15.0);
 
         return sink.Moves[^1].Origin.X;

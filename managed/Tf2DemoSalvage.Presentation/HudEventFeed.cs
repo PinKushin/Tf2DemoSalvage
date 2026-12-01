@@ -9,11 +9,11 @@ namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>The game events playback crossed since the last frame, as the HUD's listeners receive them.</summary>
 /// <remarks>
-/// Playing forward, each event fires once, in stream order, as its tick is reached. A seek — backward, or forward past
-/// <see cref="Window"/> — is `demo_gototick`: the engine reads every packet to the new tick, rendering a frame per 99
-/// (B504), so listeners hear each event. The viewer's skip runs the HUD through those frames itself (`MainForm.ReplaySkip`),
-/// so this feed is reset only where no skip ran first — no HUD yet. Replaying the last <see cref="Window"/> seconds is then
-/// the same picture, because no line outlives it (`hud_deathnotice_time` × 2, hud_basedeathnotice.cpp:923; `hud_saytext_time`).
+/// Playing forward, each event fires once, in stream order, as its tick is reached. A seek of any kind resets it
+/// (<see cref="Forget"/>; D270, above Valve): the last <see cref="Window"/> seconds are replayed, each event with the flags
+/// the playthrough one frame a tick gave it, which is the same picture because no line outlives the window
+/// (`hud_deathnotice_time` × 2, hud_basedeathnotice.cpp:923; `hud_saytext_time`). TF2's `demo_gototick` renders a frame per
+/// 99 packets on its way (B504); the viewer ran its HUD through those until B876.
 /// **ponytail:** an event older than the window that a later one would have merged into (`UseExistingNotice`) is not
 /// replayed; the merged line would already have expired, so only its count can differ.
 /// </remarks>
@@ -72,12 +72,6 @@ public sealed class HudEventFeed
         bool reset = _lastTick is not { } last || tick < last || tick - last > windowTicks;
         int from = reset ? tick - windowTicks : _lastTick!.Value;
 
-        // A far jump forward skips on from where it was, without a reload; anything else from the file's start (review 11, item 5).
-        ResetFrom = reset && _lastTick is { } position && tick >= position ? position : null;
-
-        // A reload renders the tick it left before going dark; a first open has none (review 12, item 8).
-        ReloadedFrom = reset && _lastTick is { } left && tick < left ? left : null;
-
         _lastTick = tick;
 
         List<SceneGameEvent> crossed = Crossed(events, static fired => fired.Tick, ref _eventsOrderOf, ref _eventsInOrder, from, tick, out int eventsExamined);
@@ -89,17 +83,10 @@ public sealed class HudEventFeed
     }
 
     /// <summary>
-    /// Where the skip behind the last reset started: the tick the feed had reached, for a jump forward past its window; null
-    /// for a jump back, the first frame, or no reset — a skip from the file's start (`SkipToTick`, engine.dll `0x180074e10`).
+    /// A seek happened (D270, above Valve; B876): the next <see cref="Advance(DemoTimeline, int)"/> replays its window, so
+    /// a forward skip shorter than the window hears each event with the playthrough's flags too, never one frame's.
     /// </summary>
-    public int? ResetFrom { get; private set; }
-
-    /// <summary>
-    /// For a reset that reloads (a jump back), the tick the feed had reached: the loading plaque renders it before going dark
-    /// (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`). Null for a first frame — a first open's plaque has no local
-    /// player — a forward reset, or no reset.
-    /// </summary>
-    public int? ReloadedFrom { get; private set; }
+    public void Forget() => _lastTick = null;
 
     /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
     public int Examined { get; private set; }
@@ -191,22 +178,19 @@ public sealed class HudEventFeed
     /// <param name="events">The events the feed crossed this frame.</param>
     /// <param name="mapName">The map's name.</param>
     /// <param name="reset">Whether the feed replayed a window no HUD heard.</param>
-    /// <param name="from">Where that skip started (<see cref="ResetFrom"/>): null from the file's start.</param>
-    /// <param name="reloadedFrom">For a skip from the file's start, the tick drawn before it (<see cref="ReloadedFrom"/>); null for a first open.</param>
     /// <param name="source">The moment source, or null.</param>
     /// <param name="held">The flags the frame before this one computed, or null with none.</param>
     /// <returns>The events the HUD listens for.</returns>
     /// <remarks>
     /// The events of a played frame's packets fire as they are read, before this frame's computation
     /// (`cdll_client_int.cpp:2151`), so they find the frame before's (B873 review 8, item 4). A reset window — a rewind's,
-    /// a far jump forward's, or the first overlay of a demo opened part-way — is read by a skip, each event finding the
-    /// render before its own read loop (review 10, item 3); a forward skip's first loop finds the frame before it (review 11,
-    /// item 5).
+    /// a forward skip's, or the first overlay of a demo opened part-way — is heard as the playthrough one frame a tick heard
+    /// it, each event finding the frame before its own tick (D270, above Valve; B876), not TF2's skip loops.
     /// </remarks>
     public static IReadOnlyList<HudGameEvent> ResolveFrame(
-        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, int? from, int? reloadedFrom, IMomentSource? source, VisionFrame? held) =>
+        DemoTimeline timeline, IReadOnlyList<SceneGameEvent> events, string mapName, bool reset, IMomentSource? source, VisionFrame? held) =>
         reset
-            ? Resolve(timeline, events, mapName, fired => source?.VisionHeardInSkip(fired, from, reloadedFrom) ?? held?.Vision ?? 0)
+            ? Resolve(timeline, events, mapName, fired => source?.VisionPlayedBefore(fired) ?? held?.Vision ?? 0)
             : Resolve(timeline, events, mapName, held?.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>

@@ -3327,8 +3327,9 @@ public sealed class ViewerSessionTests
         }
 
         appliedAt.ShouldNotBeNull();
-        // Applied the frame after the seek's landing (B708), which is also the one not counted: its interval holds the seek's tail.
-        frames.ShouldBe(appliedAt.Value + 1 + 4, "the frame it is applied in, then four counted");
+        // A seek to 7 poses its few ticks in the call that asks (B876: no TF2 skip walk spreads it), so it is applied in the
+        // seek's own frame; the frame after is the one not counted, its interval holding the seek's tail.
+        frames.ShouldBe(appliedAt.Value + 2 + 4, "the frame it is applied in, the uncounted one, then four counted");
         rig.Out.ToString().ShouldContain("; 4 frames, mean 500.00 ms");
         rig.Out.ToString().ShouldContain(", between ");
     }
@@ -3356,9 +3357,12 @@ public sealed class ViewerSessionTests
         rig.Window.Count("Close now").ShouldBe(1);
     }
 
-    /// <summary>The session turns rewind on, not a test's setter (D246): its opening walks and a step back after it does not.</summary>
+    /// <summary>
+    /// The session turns rewind on, not a test's setter (D246): its opening and a step back after it each pose their window
+    /// and show their tick. (B876: TF2's skip walk, which the opening took and the step back did not, is superseded.)
+    /// </summary>
     [Test]
-    public async Task RenderFrame_AStepBackAfterTheOpening_ShowsItsTickWithNoWalk()
+    public async Task RenderFrame_AStepBackAfterTheOpening_ShowsItsTick()
     {
         using Rig rig = Build(WriteDemo("back"), "--measure", "1", "--tick", "300", "--then-seek", "100", "--autoplay");
         rig.Session.PlanStartup();
@@ -3370,9 +3374,9 @@ public sealed class ViewerSessionTests
             rig.Session.RenderFrame();
         }
 
-        rig.Log.Count($"{FramePresenter.SkipLandedLine} 300").ShouldBe(1, "the control: the opening seek forward walks");
+        rig.Log.Count("ticks before 300 ").ShouldBe(1, "the control: the opening seek poses its window");
         rig.Transport.ShownTicks.ShouldContain(100);
-        rig.Log.Count($"{FramePresenter.SkipLandedLine} 100").ShouldBe(0, "a step back must not walk from the start");
+        rig.Log.Count("ticks before 100 ").ShouldBe(1, "the step back poses its own window, one frame a tick (D270)");
     }
 
     /// <summary>The session's own frames are what a skip spreads over (B708): this is what makes every other skip test here mean anything.</summary>
@@ -3542,11 +3546,11 @@ public sealed class ViewerSessionTests
         using Rig rig = Build();
         (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("open")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Transport.Scrub(700);
-        rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the scrub began a walk and no frame has stepped it");
+        rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the scrub began a seek and no frame has stepped it");
 
         (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("next")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
-        rig.Log.Count(FramePresenter.SkipLandedLine + " 700").ShouldBe(0);
+        rig.Log.Count("ticks before 700 ").ShouldBe(0);
     }
 
     /// <summary>What `--then-seek` measures is the paused frame at its tick, and the playback before it says where it ended.</summary>

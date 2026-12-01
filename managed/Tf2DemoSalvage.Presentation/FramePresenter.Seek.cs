@@ -23,23 +23,16 @@ public sealed partial class FramePresenter
     /// <summary>Shows a tick as the window shows it, and answers what the window knows of the frame afterwards.</summary>
     private Func<double, ViewFrame> _show = static _ => default;
 
-    /// <summary>One skip frame of the HUD, or null while there is no HUD yet.</summary>
-    private Action<DemoTimeline, int>? _skipHudFrame;
-
-    /// <summary>The flags the host frame before this one computed, while <see cref="StepSkip"/> runs its batches; null otherwise.</summary>
-    /// <remarks>Wrapped, since a frame before any render holds none — 0 to its events — which is not "no skip running".</remarks>
-    private (VisionFrame? Held, bool Running) _skipFrameVision;
-
     /// <summary>The device a seek's decals are placed on, or null before there is one.</summary>
     private IDecalUpload? _seekDevice;
 
-    /// <summary>The animation events a skip's frame crossed; reused.</summary>
+    /// <summary>The animation events a pre-roll tick crossed; reused.</summary>
     private readonly List<FiredAnimationEvent> _firedEvents = [];
 
     /// <summary>True while a seek replays the ticks it skipped, so nothing heard is emitted and nothing re-enters.</summary>
     public bool Replaying { get; private set; }
 
-    /// <summary>Shows a moment: what a seek to it rebuilds first — the skip's frames, then the decals' — and then the moment.</summary>
+    /// <summary>Shows a moment: what a seek to it rebuilds first — its pre-roll, then the decals' — and then the moment.</summary>
     /// <param name="frame">What the window knows of the frame.</param>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>
     /// <param name="device">The device, or null before there is one.</param>
@@ -47,7 +40,7 @@ public sealed partial class FramePresenter
     /// <param name="jumps">How many times the transport has jumped — a move is a skip only when this changed (D221).</param>
     /// <exception cref="ArgumentNullException"><paramref name="show"/> is null.</exception>
     public void ShowMoment(in ViewFrame frame, double tick, Device3D? device, Func<double, ViewFrame> show, int jumps) =>
-        ShowMomentOver(frame, tick, device, show, HasHud ? SkipHudFrame : null, jumps, device?.Queue);
+        ShowMomentOver(frame, tick, device, show, jumps, device?.Queue);
 
     /// <summary>
     /// The render thread a replay drains before it poses (B581): a seek's replays pose the ticks they cross, rewriting the
@@ -55,12 +48,10 @@ public sealed partial class FramePresenter
     /// </summary>
     private QueuedRenderThread? _seekQueue;
 
-    /// <summary>Whether a skip spreads over frames, as the engine's does (B708); false runs it to the end in the call that began it.</summary>
+    /// <summary>Whether a seek's pre-roll spreads over frames (B708, B727); false runs it to the end in the call that began it.</summary>
     /// <remarks>
-    /// **The engine's main loop drains the window's queue and then runs `CEngine::Frame`** (engine.dll `0x18020d460`, frame at vtable
-    /// +0x28, `0x18020e510`), `CDemoPlayer::ReadPacket` ends a read loop at the 100th packet of a skip, and `_Host_RunFrame` renders
-    /// after it. So paint and input run between a skip's batches with nothing re-entered. False where nothing draws frames between
-    /// calls: the presenter's own tests, and `TF2VIEW_SEEK_THROUGH`, which asks to pass each tick it names.
+    /// Paint and input run between its batches with nothing re-entered. False where nothing draws frames between calls: the
+    /// presenter's own tests, and `TF2VIEW_SEEK_THROUGH`, which asks to pass each tick it names.
     /// </remarks>
     public bool SkipsAcrossFrames { get; set; }
 
@@ -74,24 +65,17 @@ public sealed partial class FramePresenter
     /// <summary>Whether a skip is under way: the moment shown is on its way to the tick the transport names.</summary>
     /// <remarks>Also while a rewind poses the ticks before its target (<see cref="BeginRebuild"/>): the window then draws the
     /// tick being posed, not the transport's, as a skip's frames do.</remarks>
-    public bool Skipping => _skipWalk is not null || _rebuild is not null;
+    public bool Skipping => _rebuild is not null;
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>
     public void HostFrame(bool open) => _moments.HostFrame(open);
-
-    /// <summary>The skip under way, or null.</summary>
-    private SkipWalk? _skipWalk;
-
-    /// <summary>The start of the line a skip's landing writes; the UI suite reads its counts.</summary>
-    public const string SkipLandedLine = "skip landed at";
 
     /// <summary>The same, over any device (D214).</summary>
     /// <param name="frame">What the window knows of the frame.</param>
     /// <param name="tick">The moment to show.</param>
     /// <param name="device">The device, or null.</param>
     /// <param name="show">Shows a tick, and answers what the window knows afterwards.</param>
-    /// <param name="skipHudFrame">One skip frame of the HUD, or null.</param>
     /// <param name="jumps">How many times the transport has jumped.</param>
     /// <param name="queue">The render thread a replay drains before it poses, or null.</param>
     internal void ShowMomentOver(
@@ -99,7 +83,6 @@ public sealed partial class FramePresenter
         double tick,
         IDecalUpload? device,
         Func<double, ViewFrame> show,
-        Action<DemoTimeline, int>? skipHudFrame,
         int jumps = 0,
         QueuedRenderThread? queue = null)
     {
@@ -110,7 +93,6 @@ public sealed partial class FramePresenter
         _jumpsNow = jumps;
         _frame = frame;
         _show = show;
-        _skipHudFrame = skipHudFrame;
         _seekDevice = device;
 
         // `gpGlobals->frametime`, which is all `C_BaseAnimating::Simulate` asks before walking events (B541). Set before
@@ -126,15 +108,14 @@ public sealed partial class FramePresenter
         // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
         // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
         // decides its own below. Not from inside a seek's own shows.
-        if (_snap is { } owed && _rebuild is null && _skipWalk is null && _skipFrameSounds is null && !Replaying && (int)tick != owed.Target)
+        if (_snap is { } owed && _rebuild is null && _skipFrameSounds is null && !Replaying && (int)tick != owed.Target)
         {
             _snap = ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick, LandsAsAJump = false } : null;
         }
 
-        // A rewind's pre-roll under way (B727): a repaint of its target waits for the landing; a jump further back starts again for
-        // its own tick, which a drag's next event is; anything else — forward, or another demo's — lands it or drops it first, so a
-        // forward skip walks from a target whose entities are whole, as it did when the rebuild ran in one call. A show re-entered from
-        // inside a batch is that batch's own tick, never a jump: it is shown as a skip batch's re-entry is, below.
+        // A pre-roll under way (B727): a repaint of its target waits for the landing; another jump starts again for its own tick,
+        // which a drag's next event is (D270: every seek poses from a checkpoint, so nothing of the one under way is owed); another
+        // demo's drops it. A show re-entered from inside a pre-roll batch is that batch's own tick, never a jump.
         if (_rebuild is { } rebuilding && _skipFrameSounds is null)
         {
             if (!ReferenceEquals(_frame.Timeline, rebuilding.Timeline))
@@ -147,7 +128,7 @@ public sealed partial class FramePresenter
 
                 return;
             }
-            else if (RewindsAtOnce && _jumpsNow != _jumpsSkipped && (int)tick < rebuilding.Target)
+            else if (_jumpsNow != _jumpsSkipped)
             {
                 DropRebuild();
             }
@@ -157,29 +138,7 @@ public sealed partial class FramePresenter
             }
         }
 
-        // Asked again while it runs: a new target, or the same one from a repaint. The frame's own step does the work.
-        if (_skipWalk is { } walking)
-        {
-            if (RewindsAtOnce && (int)tick < walking.Target)
-            {
-                // A rewind, not a new target: what the walk read so far is left undealt, as a rewind deals nothing.
-                DropSkip();
-            }
-            else if (ReferenceEquals(_frame.Timeline, walking.Timeline))
-            {
-                Retarget(walking, tick);
-
-                return;
-            }
-
-            else
-            {
-                // Another demo: nothing of this walk is its history, and the walk is not its seek.
-                DropSkip();
-            }
-        }
-
-        // Walked: it is under way and will show the tick when it lands, or ran to its landing in this call and already has.
+        // Rebuilt: it is under way and will show the tick when it lands, or ran to its landing in this call and already has.
         if (ReplaySkip((int)tick, tick))
         {
             return;
@@ -189,13 +148,9 @@ public sealed partial class FramePresenter
         ShowOnly(tick);
     }
 
-    /// <summary>One frame of a skip under way: what the engine's client runs between two renders (B708).</summary>
+    /// <summary>One frame of a seek's pre-roll under way (B708, B727).</summary>
     /// <param name="frame">What the window knows of the frame.</param>
-    /// <returns>Whether a skip took this frame, the one it lands on included: its clock does not move past what was asked for.</returns>
-    /// <remarks>
-    /// **One batch per tick the frame built up, and at least one**: `_Host_RunFrame` runs `_Host_RunFrame_Client` once per tick it
-    /// accumulated (FUN_1801a4570), and once with none while skipping; each runs a read loop `ReadPacket` ends at the 100th packet.
-    /// </remarks>
+    /// <returns>Whether a seek took this frame, the one it lands on included: its clock does not move past what was asked for.</returns>
     public bool StepSkip(in ViewFrame frame)
     {
         if (_rebuild is { } rebuilding)
@@ -232,95 +187,27 @@ public sealed partial class FramePresenter
             return true;
         }
 
-        if (_skipWalk is not { } walk)
-        {
-            // An approximate seek's exact frame, once the background pass has reached it (D271).
-            return Snap(frame);
-        }
-
-        _frame = frame;
-
-        // The demo it was walking has gone: a new one starts its own history.
-        if (!ReferenceEquals(frame.Timeline, walk.Timeline))
-        {
-            DropSkip();
-
-            return false;
-        }
-
-        // The frame's real length, not the demo's: a paused demo's frame still accumulates host time.
-        int batches = DemoSkip.BatchesThisFrame(frame.FrameSeconds, walk.Timeline.IntervalPerTick);
-        int read = 0;
-
-        walk.FramesDrawn++;
-
-        // One host frame renders once, after all its read loops (`_Host_RunFrame`, findings/31): every batch's events find the
-        // flags the frame before computed, not the batch before's (B873 review 9, item 7).
-        _skipFrameVision = (_moments.VisionDrawn, true);
-
-        try
-        {
-            for (int batch = 0; batch < batches && _skipWalk is not null; batch++)
-            {
-                read += walk.Phase == SkipPhase.Frames ? 1 : 0;
-                walk.Batches += walk.Phase == SkipPhase.Frames ? 1 : 0;
-                walk.MostBatchesInAFrame = Math.Max(walk.MostBatchesInAFrame, read);
-                StepWalk(walk, DemoSkip.PacketsPerFrame);
-            }
-        }
-        finally
-        {
-            _skipFrameVision = default;
-        }
-
-        // Drawn as the frame it is, with every entity: the batch's own show is entities only, and poses nothing it can be seen by.
-        // Still held (`HoldSkip`): this pose is at the batch's tick, whose events its batch walked.
-        if (_skipWalk is not null)
-        {
-            ShowOnly(walk.Shown);
-        }
-
-        return true;
+        // An approximate seek's exact frame, once the background pass has reached it (D271).
+        return Snap(frame);
     }
 
-    /// <summary>Runs a skip under way to its landing, for a caller that needs the tick reached now.</summary>
+    /// <summary>Runs a seek under way to its landing, for a caller that needs the tick reached now.</summary>
     public void FinishSkip()
     {
-        while (_skipWalk is { } walk)
-        {
-            StepWalk(walk, int.MaxValue);
-        }
-
         while (_rebuild is { } rebuilding)
         {
             StepRebuild(rebuilding, int.MaxValue);
         }
     }
 
-    /// <summary>Forgets a skip under way, unlanded and undealt: its demo or its map is going, and nothing of it belongs to what comes next.</summary>
-    public void DropSkip()
-    {
-        DropRebuild();
+    /// <summary>Forgets a seek under way, unlanded: its demo or its map is going, and nothing of it belongs to what comes next.</summary>
+    public void DropSkip() => DropRebuild();
 
-        if (_skipWalk is null)
-        {
-            return;
-        }
-
-        _skipWalk = null;
-        _moments.ShowsSkipFrames = false;
-        _moments.SkipReads = null;
-        _decals.AbandonReplay();
-        _sound.DropSkip();
-        ReleaseSkip();
-    }
-
-    /// <summary>What holds from the start of a skip to its landing, on its frames and the frames drawn between them (B708).</summary>
+    /// <summary>What holds from the start of a pre-roll to its landing, on its batches and the frames drawn between them (B708).</summary>
     /// <remarks>
-    /// **Corpses, because the engine has none to step.** A `C_TFRagdoll` made while skipping records it
-    /// (`m_bCreatedWhilePlaybackSkipping`, `c_tf_player.cpp:583`) and makes no ragdoll in a demo (`:1190-1193`), and the physics it
-    /// has for an older one steps by the host's frame time, never by demo ticks. Stepping ours here caught up 99 ticks or more a batch.
-    /// **Events, because only a batch walks them**: the drawn frame poses the batch's own tick, and `RunSkipFrame` lifts this for its pose.
+    /// **Corpses**: a corpse is seeded at its death and stepped from there whatever tick first meets it (`SeekCorpseOracleTests`),
+    /// so a pre-roll steps none. **Events, because only a batch walks them**: a frame drawn between batches poses the last
+    /// batch's tick again.
     /// </remarks>
     private void HoldSkip()
     {
@@ -328,94 +215,18 @@ public sealed partial class FramePresenter
         _models.WalksEvents = false;
     }
 
-    private void ReleaseSkip()
-    {
-        _models.HoldsCorpses = false;
-        _models.WalksEvents = true;
-    }
-
-    /// <summary>One batch of a skip: the decals' ticks it read, then its frame; or what is left of the decals; or the landing.</summary>
-    /// <remarks>The batch's ticks before its frame, as `CL_ReadPackets` comes before the render: the tick drawn only ever moves forward.</remarks>
-    private void StepWalk(SkipWalk walk, int decalTicks)
-    {
-        switch (walk.Phase)
-        {
-            case SkipPhase.Frames when walk.NextThrough() is { } through:
-                StepDecalWalk(walk, decalTicks, through);
-                RunSkipFrame(walk, through);
-                break;
-
-            case SkipPhase.Frames:
-                walk.Phase = SkipPhase.Decals;
-                break;
-
-            case SkipPhase.Decals when walk.DecalsUnderWay:
-                StepDecalWalk(walk, decalTicks, int.MaxValue);
-                break;
-
-            default:
-                Land(walk);
-                break;
-        }
-    }
-
-    /// <summary>The skip reaches its tick: what its frames made goes to the deck, and the moment is shown with nothing held.</summary>
-    private void Land(SkipWalk walk)
-    {
-        EndSkipFrames(walk);
-
-        long corpses = _models.Corpses.SteppingTicks;
-
-        _skipWalk = null;
-        _moments.SkipReads = null;
-        ReleaseSkip();
-
-        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _renderLog.LogInformation(
-            "{Message}",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"{SkipLandedLine} {walk.Target} after {walk.Batches} batches over {walk.FramesDrawn} frames, at most {walk.MostBatchesInAFrame} in a frame; corpses stepped {(corpses - walk.CorpseTicksAtStart) * 1000d / Stopwatch.Frequency:0} ms on the way"));
-
-        // **Its entities are the playthrough's, not its batches'** (D270, above Valve): the walk's frames deal what they read,
-        // and the target is posed one frame a tick from a checkpoint, as a rewind's is, before it is shown.
-        _moments.ShowsSkipFrames = false;
-        BeginRebuild(walk.Timeline, walk.Target, walk.Tick, landsAsAJump: false);
-    }
-
-    /// <summary>A new tick asked for while a skip runs: on from where it is, or from the demo's start for one behind it, as `SkipToTick` reloads.</summary>
-    private void Retarget(SkipWalk walk, double tick)
-    {
-        int target = (int)tick;
-
-        walk.Tick = tick;
-
-        // It took the jump, and the walk's landing is what shows it: the next ordinary move is no second skip.
-        _jumpsSkipped = _jumpsNow;
-
-        if (target == walk.Target)
-        {
-            return;
-        }
-
-        _skipShown = target;
-        Skip = new FrameSkip(target, (Skip?.Generation ?? 0) + 1, (Skip?.Skips ?? 0) + 1) { Skipped = true };
-        walk.Retarget(target, walk.Timeline.FirstTick);
-        BeginDecalWalk(walk);
-    }
-
     private void ShowOnly(double tick) => _frame = _show(tick);
 
     /// <summary>
-    /// A sound the HUD asks for by script name: dealt with the skip when a skip frame is running, played otherwise —
-    /// and neither while the HUD is handling a seek's replayed events, which fired before the tick landed on.
+    /// A sound the HUD asks for by script name: played — and not while the HUD is handling a seek's replayed events, which
+    /// fired before the tick landed on, or while a seek's pre-roll is under way.
     /// </summary>
     /// <param name="tick">The transport's tick.</param>
     /// <param name="scriptName">The script the HUD element asked for.</param>
     /// <param name="hudReplaying">Whether the HUD is handling a seek's replayed events.</param>
     public void HudSound(int tick, string scriptName, bool hudReplaying)
     {
-        // A rewind deals and plays nothing (D246): the HUD painted on a frame drawn during its pre-roll is at a tick before the target.
+        // A pre-roll plays nothing (D246): the HUD painted on a frame drawn during it is at a tick before the target.
         if (_rebuild is not null)
         {
             return;
@@ -424,25 +235,6 @@ public sealed partial class FramePresenter
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (hudReplaying || _sound.Scripts is not { } scripts)
         {
-            return;
-        }
-
-        // A skip frame's sound is dealt with the skip, never played (B504); the HUD painted on a frame drawn during it belongs to the
-        // batch that frame shows.
-        if ((_skipFrameSounds ?? _skipWalk?.LastLive) is { } skipping)
-        {
-            if (HudSounds.Emit(_skipFrameTick, scriptName, scripts.Entries) is { } dealt)
-            {
-                _sound.NoteHeardByView(dealt);
-                skipping.Add(dealt);
-
-                // A batch counts its own at its end; this one's end has passed.
-                if (_skipFrameSounds is null)
-                {
-                    _skipWalk!.Counts.Heard++;
-                }
-            }
-
             return;
         }
 
@@ -469,23 +261,17 @@ public sealed partial class FramePresenter
     /// <summary>The last move <see cref="ShowMoment"/> made, and whether it was a skip — the one decision each reader takes once.</summary>
     public FrameSkip? Skip { get; private set; }
 
-    /// <summary>The HUD sounds of the skip frame being run, or null outside a skip.</summary>
+    /// <summary>Where a pre-roll batch's re-entered HUD sounds land to be dropped, or null outside one: also the re-entry guard.</summary>
     private List<SceneSound>? _skipFrameSounds;
 
-    /// <summary>The last tick of the skip frame being run.</summary>
-    private int _skipFrameTick;
-
     /// <summary>
-    /// What `demo_gototick` makes on its way to a tick (B504): a frame per <see cref="DemoSkip.PacketsPerFrame"/> packets,
-    /// each hearing its batch's game events in the HUD and crossing its animation events, whose script sounds deal.
+    /// What a seek to a tick owes before it is shown (D270, above Valve): the scene posed one frame a tick from a checkpoint
+    /// (<see cref="BeginRebuild"/>), the HUD's feed replayed as the playthrough heard it (<see cref="HudEventFeed.Forget"/>).
     /// </summary>
     /// <remarks>
-    /// **The engine renders while it skips** — `CDemoPlayer::ReadPacket` (engine.dll FUN_180072ee0) caps a read loop at 99
-    /// packets, and `_Host_RunFrame` (FUN_1801a4570) renders after it with no skip test, only prediction off. A skip back
-    /// reloads the demo and reads from its start (FUN_180073b10), and the HUD with it. Only the sounds that DEAL are kept:
-    /// the HUD's and `AE_CL_PLAYSOUND`'s; footsteps and physics read the deck and change nothing in it. The sounds go to
-    /// <see cref="SoundPresenter.Skipped"/>, which deals them with the skip's temp entities, frame by frame, unplayed.
-    /// **Interpolated:** one frame per 99 ticks — see <see cref="DemoSkip.Frames"/>.
+    /// **TF2's `demo_gototick` is not what a seek draws** (D270): it renders a frame per 99 packets on its way (B504), whose
+    /// HUD, animation events and vision flags were the viewer's forward skip until B876; a forward skip, a rewind and a cold
+    /// seek now draw what playing to the tick one frame a tick draws, with the same camera.
     /// </remarks>
     private bool ReplaySkip(int target, double tick)
     {
@@ -533,43 +319,12 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        // Rewind (D246): the moment is sampled and the decals and HUD rebuild from their own windows, so nothing needs the demo read again.
-        // The entities' own built-up state is rebuilt here, from the timeline (B527).
-        if (RewindsAtOnce && target < from)
-        {
-            BeginRebuild(timeline, target, tick);
-            return true;
-        }
+        // The HUD hears the window again, each event with the playthrough's flags (D270, B876).
+        _hudEvents.Forget();
 
-        bool reads = _sound.Scripts is not null;
-
-        // Nothing to deal and nothing to draw between: only the entities are owed, posed one frame a tick (D270).
-        if (!reads && !SkipsAcrossFrames)
-        {
-            BeginRebuild(timeline, target, tick, landsAsAJump: false);
-            return true;
-        }
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        bool back = from is not { } was || target < was;
-
-        // The tick last on screen, until the first batch has one of its own.
-        _skipWalk = new SkipWalk(timeline, back ? null : from, back ? timeline.FirstTick : from!.Value + 1, target, tick)
-        {
-            ReadsFrames = reads,
-            Shown = from ?? timeline.FirstTick,
-            CorpseTicksAtStart = _models.Corpses.SteppingTicks,
-        };
-        HoldSkip();
-
-        // Its frames, and the one it lands on, read on from the last however the transport stands (B873 review 9, item 1).
-        _moments.ShowsSkipFrames = true;
-        BeginDecalWalk(_skipWalk);
-
-        if (!SkipsAcrossFrames)
-        {
-            FinishSkip();
-        }
+        // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
+        // The entities' own built-up state is rebuilt from the timeline (B527).
+        BeginRebuild(timeline, target, tick, landsAsAJump: RewindsAtOnce && target < from);
 
         return true;
     }
@@ -667,7 +422,7 @@ public sealed partial class FramePresenter
     /// </summary>
     private bool Snap(in ViewFrame frame)
     {
-        if (_snap is not { } owed || _rebuild is not null || _skipWalk is not null || _pass is not { } pass)
+        if (_snap is not { } owed || _rebuild is not null || _pass is not { } pass)
         {
             return false;
         }
@@ -917,6 +672,9 @@ public sealed partial class FramePresenter
         if (rebuild.Deals is { } deals)
         {
             _sound.AdoptDeck(deals, rebuild.Target - 1);
+
+            // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+            _audioLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"wave deck: a seek to {rebuild.Target} lands with its pre-roll's deck, dealt from {rebuild.First}"));
         }
 
         // The landing is the last read loop of a skip from the file's start (`SkipToTick` `0x180074e10`): a jump,
@@ -957,149 +715,8 @@ public sealed partial class FramePresenter
     /// <summary>The start of the line a rewind's entity rebuild writes, with how many ticks it posed and how long it took.</summary>
     public const string RewindRebuiltLine = "rewind rebuilt entities from";
 
-    /// <summary>One batch of a skip: its HUD, its moment and its pose, keeping what it made.</summary>
-    private void RunSkipFrame(SkipWalk walk, int through)
-    {
-        if (_sound.Scripts is not { } scripts)
-        {
-            return;
-        }
-
-        _seekQueue?.Lock();
-
-        SkipCounts counts = walk.Counts;
-        long simulatedBefore = _models.SimulateTicks;
-
-        counts.Hud = _skipHudFrame is not null;
-        _moment.EntitiesOnly = true;
-        _models.SimulatesOnly = true;
-        _models.WalksEvents = true;
-
-        // `CDemoPlayer::IsPlaybackPaused` answers false while skipping whatever the pause flag says (engine.dll
-        // FUN_1800729f0), so a skip's frames have a frametime and walk their events; the frame it lands on has the flag's.
-        bool paused = _models.Paused;
-
-        _models.Paused = false;
-
-        try
-        {
-            List<SceneSound> live = [];
-
-            _skipFrameSounds = live;
-            _skipFrameTick = through;
-
-            long phase = Stopwatch.GetTimestamp();
-
-            _skipHudFrame?.Invoke(walk.Timeline, through);
-
-            counts.HudTicks += Stopwatch.GetTimestamp() - phase;
-            _skipFrameSounds = null;
-            counts.Heard += live.Count;
-
-            foreach (SceneSound made in live)
-            {
-                counts.Events = SequenceHash.Add(counts.Events, made.Name);
-            }
-
-            phase = Stopwatch.GetTimestamp();
-
-            // The loop ended at a command, not a tick (B873 review 13, item 1): held for the frame's redraw too, until it lands.
-            _moments.SkipReads = walk.Read;
-            ShowOnly(through);
-            counts.BuildTicks += Stopwatch.GetTimestamp() - phase;
-            counts.SampleTicks += _moments.LastBuild.Sampled;
-            counts.DrawListTicks += _moments.LastBuild.Built.DrawList;
-            counts.ModelTicks += _moments.LastBuild.Built.Models;
-            phase = Stopwatch.GetTimestamp();
-            _moments.PoseNow(ViewFrustum.Nothing);
-            counts.PoseTicks += Stopwatch.GetTimestamp() - phase;
-            _firedEvents.Clear();
-            _models.TakeFiredEvents(_firedEvents);
-
-            counts.Walked += _firedEvents.Count;
-
-            foreach (FiredAnimationEvent fired in _firedEvents)
-            {
-                counts.Steps += fired.Event.Id == SoundPresenter.FootstepEvent ? 1 : 0;
-                // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-                counts.Events = SequenceHash.Add(counts.Events, string.Create(CultureInfo.InvariantCulture, $"{through}:{fired.EntityIndex}:{fired.Event.Id}"));
-
-                if (fired.Event.Id == SoundPresenter.PlaySoundEvent &&
-                    EntitySounds.Emit(through, fired.EntityIndex, fired.Event.Options, fired.Origin, scripts.Entries, emitted: true, ClientSoundPhase.Simulate) is { } sound)
-                {
-                    live.Add(sound);
-                    counts.Crossed++;
-                }
-            }
-
-            walk.Frames.Add(new SkipFrame(through, live));
-            walk.LastLive = live;
-            walk.Shown = through;
-
-            // The batch's sounds start in this frame, as `CL_DispatchSound` runs as each packet is read (B550).
-            _sound.SkipFrameRead(through, walk.ReloadPending);
-            walk.ReloadPending = false;
-        }
-        finally
-        {
-            _skipFrameSounds = null;
-            _moment.EntitiesOnly = false;
-            _models.SimulatesOnly = false;
-            _models.WalksEvents = false;
-            _models.Paused = paused;
-            counts.SimulateTicks += _models.SimulateTicks - simulatedBefore;
-        }
-    }
-
-    /// <summary>A skip's frames are read: deals what they made, and says so.</summary>
-    private void EndSkipFrames(SkipWalk walk)
-    {
-        if (!walk.ReadsFrames)
-        {
-            return;
-        }
-
-        _seekQueue?.Lock();
-        _sound.Skipped(new SoundSkip(walk.From, walk.Target, [.. walk.Frames]) { Reloaded = [.. walk.Reloaded] });
-
-        SkipCounts counts = walk.Counts;
-
-        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _audioLog.LogInformation(
-            "{Message}",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"skip: to {walk.Target} from {(walk.From is { } from ? from.ToString(CultureInfo.InvariantCulture) : "the start")} in {walk.Frames.Count} frames " +
-                $"made {counts.Heard} HUD and {counts.Crossed} animation script sounds (of {counts.Walked} animation events, {counts.Steps} of them footsteps, which only read){(counts.Hud ? string.Empty : " (no HUD yet)")} in {Stopwatch.GetElapsedTime(counts.Began).TotalMilliseconds:0} ms " +
-                $"(hud {Ms(counts.HudTicks):0}, build {Ms(counts.BuildTicks):0} (sample {Ms(counts.SampleTicks):0}, drawlist {Ms(counts.DrawListTicks):0}, models {Ms(counts.ModelTicks):0}), pose {Ms(counts.PoseTicks):0} of which simulate {Ms(counts.SimulateTicks):0}; " +
-                $"last frame {_moment.Drawn.Count} drawn, {_moment.StaticProps.Count} static; sequence {counts.Events:x16})"));
-
-        static double Ms(long ticks) => ticks * 1000d / Stopwatch.Frequency;
-    }
-
-    /// <summary>Starts the decals' replay for where a skip is going, if the jump needs one, in place of any it was running.</summary>
-    private void BeginDecalWalk(SkipWalk walk)
-    {
-        walk.DecalsUnderWay = false;
-        _decals.AbandonReplay();
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is null || _seekDevice is null)
-        {
-            return;
-        }
-
-        long lookingBack = Stopwatch.GetTimestamp();
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_decals.ReplayStart(DecalFrameAt(walk.Target), walk.Target) is { } start)
-        {
-            BeginDecals(walk, start, lookingBack);
-        }
-    }
-
     /// <summary>Begins the replay from a tick, its costs counted from nothing.</summary>
-    private void BeginDecals(SkipWalk walk, int start, long lookingBack)
+    private void BeginDecals(DecalWalk walk, int start, long lookingBack)
     {
         _seekQueue?.Lock();
 
@@ -1118,7 +735,7 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>Up to <paramref name="ticks"/> ticks of the decals' replay, none past <paramref name="through"/>.</summary>
-    private void StepDecalWalk(SkipWalk walk, int ticks, int through)
+    private void StepDecalWalk(DecalWalk walk, int ticks, int through)
     {
         if (!walk.DecalsUnderWay)
         {
@@ -1212,7 +829,7 @@ public sealed partial class FramePresenter
     private void ReplayModelDecals(int target)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_frame.Timeline is not { } timeline || _seekDevice is null)
+        if (_frame.Timeline is null || _seekDevice is null)
         {
             return;
         }
@@ -1226,7 +843,7 @@ public sealed partial class FramePresenter
             return;
         }
 
-        SkipWalk replay = new(timeline, null, timeline.FirstTick, target, target);
+        DecalWalk replay = new(target);
 
         BeginDecals(replay, start, lookingBack);
 
