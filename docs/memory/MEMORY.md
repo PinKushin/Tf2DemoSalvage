@@ -17,6 +17,7 @@
 - [[credits-queue]] — API-credit jobs: JSON in `F:\credits-queue\pending`, owner runs the runner; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
 - [[never-cancel-a-running-review]] — never cancel a running review/trial model; the free account's limits end runs.
 - [[three-reviews-every-merge]] (D263) — three models not the lead's, same brief, no shared findings, parallel; then the lead's integration pass; all four again on every fix.
+- [[read-the-engine-while-the-bisect-runs]] — red parity test: read the deciding engine function at once, beside any bisect; ask if the expectation predates a parity fix.
 - [[a-seek-draws-the-playthrough]] (D270) — seek/scrub to T = playing to T, deterministic, above Valve; no per-seek clock; oracle = playthrough.
 - [[a-fifth-review-round-is-a-symptom]] (D269) — >3-4 rounds before clean = upstream fault; at round 5 name cause, change method; test rule on every path; no removal without reaching test.
 - [[review-before-gate]] — review, fix, THEN one gate; [[gate-once-per-batch]]; [[gate-once-per-merge-not-per-commit]]; [[parent-branch-defers-the-gate]]; [[branch-granularity-is-fine-here]]; [[avoid-commands-that-prompt]] (`git branch -d`); [[a-gate-that-waits-says-what-it-waits-on]] (B520).
