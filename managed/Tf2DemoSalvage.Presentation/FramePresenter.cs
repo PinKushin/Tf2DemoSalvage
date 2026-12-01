@@ -289,6 +289,7 @@ public sealed partial class FramePresenter
         _strikes.Clear();
         _impacts.ClearMap();
         _shadows.ClearMap();
+        ViewLeaves = null;
 
         // A map load as the HUD's model panels see it. **The shutdown half at every load** (B779 review 12): it releases each
         // `CModelPanel`'s model as `CHLClient::LevelShutdown` does with every client entity (`cl_entitylist->Release()`,
@@ -321,6 +322,9 @@ public sealed partial class FramePresenter
         // `CPixelVisibilitySystem::LevelInitPreEntity`: the level's glows start from nothing, and whether the
         // device counts their occlusion is decided here for the whole level (B378).
         _frameParticles.LevelInit(doPixelVisibility);
+
+        // A seek's pre-roll collates its window over this level's main-view walk, as the draw does (B876).
+        ViewLeaves = map.Level.ViewLeaves();
 
         // A collection's `m_Sheet` is its material's, which `Lifetime From Sequence` reads at birth; null for a
         // material with none, as the engine's pointer is.

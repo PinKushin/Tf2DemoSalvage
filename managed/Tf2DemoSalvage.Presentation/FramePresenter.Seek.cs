@@ -696,11 +696,14 @@ public sealed partial class FramePresenter
 
     /// <summary>The camera the view would be seen through at a tick, which a pre-roll's window culls by (D271); null draws nothing.</summary>
     /// <remarks>
-    /// The main view's frustum alone: the leaves it collates over are every leaf (`RenderableViews` default), not the visible
-    /// set the device builds from the camera's cluster, so an entity behind a wall but inside the frustum is drawn here and not
-    /// in playing (*interpolated*: B876 records it open). No sky, water or monitor view.
+    /// The main view's frustum over the leaves its PVS walk lists (<see cref="ViewLeaves"/>, the level's since
+    /// <see cref="LevelInit"/>; B876), as the draw's collation walks the device's list; every leaf with no map. No sky, water or
+    /// monitor view.
     /// </remarks>
     public Func<double, FreeCamera>? CameraAt { get; set; }
+
+    /// <summary>The level's main-view walk a pre-roll's window collates over, or null with no map (B876); a test's seam.</summary>
+    internal ViewLeaves? ViewLeaves { get; set; }
 
     /// <summary>A pre-roll's light tick, shared with the background pass (D271).</summary>
     private readonly LightStep _lightStep;
@@ -819,7 +822,8 @@ public sealed partial class FramePresenter
                 // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
                 if (CameraAt?.Invoke(rebuild.Next) is { } camera)
                 {
-                    _moments.PoseNow(camera.Frustum(), eye: camera.Origin);
+                    // Over the leaves that camera's main view lists, as the draw collates (B876); every leaf with no map.
+                    _moments.PoseNow(camera.Frustum(), ViewLeaves?.From(camera) ?? default, eye: camera.Origin);
                 }
                 else
                 {
