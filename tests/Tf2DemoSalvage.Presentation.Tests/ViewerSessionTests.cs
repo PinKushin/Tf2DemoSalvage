@@ -3341,7 +3341,8 @@ public sealed class ViewerSessionTests
         rig.Session.WindowShown();
         (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
-        for (int frame = 0; frame < 40 && rig.Window.Count("Close") == 0; frame++)
+        // A budget the seek's pre-roll fits in: it poses every tick from the demo's start, eight a frame (D270).
+        for (int frame = 0; frame < 400 && rig.Window.Count("Close") == 0; frame++)
         {
             rig.Session.RenderFrame();
         }
@@ -3417,7 +3418,15 @@ public sealed class ViewerSessionTests
         rig.Session.WindowShown();
         (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
+        // Until it lands and a frame after it: the landing poses every tick from the demo's start, a frame at a time (D270).
         Frames(rig.Session, 30);
+
+        for (int frame = 0; frame < 400 && rig.Session.Presenter.Skipping; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        Frames(rig.Session, 2);
 
         rig.Log.Count("opening state applied at tick 700").ShouldBe(1);
     }
@@ -3549,7 +3558,8 @@ public sealed class ViewerSessionTests
         rig.Session.WindowShown();
         (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
-        for (int frame = 0; frame < 60 && rig.Window.Count("Close") == 0; frame++)
+        // A budget the seek's pre-roll fits in: it poses every tick from the demo's start, eight a frame (D270).
+        for (int frame = 0; frame < 400 && rig.Window.Count("Close") == 0; frame++)
         {
             rig.Session.RenderFrame();
         }

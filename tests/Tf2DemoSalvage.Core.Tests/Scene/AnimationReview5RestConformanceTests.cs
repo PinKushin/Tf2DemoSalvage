@@ -80,25 +80,6 @@ public sealed class AnimationReview5RestConformanceTests
     }
 
     /// <summary>
-    /// **The recording's last read loop, which no later command has closed, has a curtime** (C1's branch of
-    /// `ClientClock.SkipCurTickAfter`, read by the skip-frame replay): a packet a tick, server 1000 ahead, sized so the
-    /// file's reads end exactly at the second loop's 198th. Re-pointed by D270: it asserted a reload's own clock answered as
-    /// the recording's, and a seek has no clock of its own now.
-    /// </summary>
-    [Test]
-    public void SkipCurTickAfter_TheRecordingsUnclosedLastLoop_IsAnswered()
-    {
-        static DemoTimeline Of(int packets) => DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
-            0.015f, [.. Enumerable.Range(0, packets).Select(tick => (tick, 1000 + tick, (float)tick, (bool?)null))]));
-
-        int other = Of(198).LocalVision.Reads - 198;
-        DemoTimeline timeline = Of(198 - other);
-        timeline.LocalVision.Reads.ShouldBe(198, "the instrument: the file's reads end at the second loop's last");
-
-        timeline.Clock.SkipCurTickAfter(198).ShouldNotBeNull();
-    }
-
-    /// <summary>
     /// **A refused latch's change prunes only on the frame that reads it** (B1's prune walk): `Interpolate` prunes a listed
     /// variable (<c>interpolatedvar.h:1057</c>), and a latch `ShouldInterpolate` refuses lists nothing
     /// (<c>c_baseentity.cpp:2829</c>), so until a later latch lists the crate only `NoteChanged` at the latch prunes it

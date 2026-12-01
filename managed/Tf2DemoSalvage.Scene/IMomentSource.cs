@@ -64,30 +64,6 @@ public interface IMomentSource
     {
     }
 
-    /// <summary>
-    /// The client's clock for the frame about to be sampled, from the one the frame before ran on (B876 session 5m, (A)): a
-    /// reload's or a skip's leaves its own lag, which <see cref="Clock"/> answers from then on.
-    /// </summary>
-    /// <param name="lastRead">As <see cref="FrameStart"/>'s: negative infinity for a reload.</param>
-    /// <param name="frameTick">The tick this frame draws.</param>
-    /// <param name="skipping">Whether the frame is a skip's — one of its read loops, or its landing.</param>
-    /// <remarks>A source whose clock never parts from the demo's has nothing to do.</remarks>
-    public void FrameClock(double lastRead, double frameTick, bool skipping)
-    {
-    }
-
-    /// <summary>
-    /// The frame about to be sampled, for the players' anim states (B876 part 2, D267): a skip's frame turns the feet by the
-    /// viewer's own frame time, and a reload runs each new anim state over the skip frames before it first.
-    /// </summary>
-    /// <param name="reload">The frame reads from the file's start.</param>
-    /// <param name="skipping">The frame is one of a skip's read loops, or its landing.</param>
-    /// <param name="realSeconds">The wall seconds since the frame before (`gpGlobals->realtime`'s step); null for none.</param>
-    /// <remarks>A source with no carried anim states has nothing to do.</remarks>
-    public void FrameTime(bool reload, bool skipping, float? realSeconds)
-    {
-    }
-
     /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
     /// <returns>The copy, or null.</returns>
     public SavedFeet? SaveFeet() => null;
@@ -221,18 +197,6 @@ public interface IMomentSource
     /// <param name="tick">The moment being shown.</param>
     /// <returns>Null for a source that keeps no dormancy.</returns>
     public int? DormantSinceAt(int entity, double tick) => null;
-
-    /// <summary>The frames a backwards skip to a moment renders for an entity, before it (B876 session 5m, (b)).</summary>
-    /// <param name="entity">The entity.</param>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>Each frame's curtime and the wire pose its read loop left; empty for a source with no recording.</returns>
-    public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick) => [];
-
-    /// <summary>How many of a reload's skip frames before a moment read a gesture started at a run time (B876 part 2).</summary>
-    /// <param name="startedRun">The gesture's start, on the run clock.</param>
-    /// <param name="tick">The moment being shown.</param>
-    /// <returns>Zero for a source with no recording.</returns>
-    public int SkipFramesSinceAt(double startedRun, double tick) => 0;
 
     /// <summary>Tells the source what an entity's model says about its pose parameters.</summary>
     /// <param name="entityIndex">The entity whose model has been resolved.</param>
@@ -448,20 +412,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
 
     /// <inheritdoc/>
-    public void FrameClock(double lastRead, double frameTick, bool skipping) =>
-        _frameClock = timeline.ClockAfter(Clock, lastRead, frameTick, skipping);
-
-    /// <inheritdoc/>
-    public void FrameTime(bool reload, bool skipping, float? realSeconds) => _playerFeet.NoteFrame(reload, skipping, realSeconds);
-
-    /// <inheritdoc/>
     public SavedFeet? SaveFeet() => _playerFeet.Save();
 
     /// <inheritdoc/>
     public void RestoreFeet(SavedFeet? saved) => _playerFeet.Restore(saved);
-
-    /// <summary>The clock this view's frames run on since its last seek (<see cref="FrameClock"/>); null before its first frame.</summary>
-    private ClientClock? _frameClock;
 
     /// <summary>
     /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
@@ -625,16 +579,11 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public int? DormantSinceAt(int entity, double tick) => timeline.Dormancy.DormantSince(entity, (int)Math.Floor(tick));
 
     /// <inheritdoc />
-    public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick) => timeline.SkipLatchFrames(entity, tick);
-
-    /// <inheritdoc />
-    public int SkipFramesSinceAt(double startedRun, double tick) => timeline.SkipFramesSince(startedRun, tick);
-
-    /// <inheritdoc />
     public int? Recorder => timeline.RecorderEntityIndex;
 
     /// <inheritdoc />
-    public ClientClock Clock => _frameClock ?? timeline.Clock;
+    /// <remarks>The playthrough's on every path, a seek's included (D270, above Valve).</remarks>
+    public ClientClock Clock => timeline.Clock;
 
     /// <inheritdoc />
     public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;

@@ -1073,12 +1073,6 @@ public sealed record SceneProp(
     // drawn frame's vision flags; null for an entity whose model no flag can change.
     VisionModels? Vision = null);
 
-/// <summary>One frame a backwards skip renders before a seek's moment, as an entity's per-frame latch reads it (B876 session 5m, (b)).</summary>
-/// <param name="Seconds">The frame's curtime (<c>ClientClock.SkipCurTickAfter</c>).</param>
-/// <param name="Stated">The wire pose its read loop left.</param>
-/// <param name="ModelPath">The model the entity held then, where it differs from the seek moment's; null when the same.</param>
-public readonly record struct SkipLatchFrame(double Seconds, ScenePose Stated, string? ModelPath);
-
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>
 /// <param name="ItemDefinitionIndex">The econ item, when it is one.</param>
@@ -2295,9 +2289,8 @@ public sealed class ScenePropTrack
     private (double Seconds, double Played) RateOnClock(int index) => (_rates[index].Seconds, _rates[index].Played);
 
     /// <summary>
-    /// The recording's skip grid (B873's, <see cref="LocalVisionHistory"/>): the frames a backwards `demo_gototick` renders,
-    /// read only by the skip-frame replay (<see cref="SkipLatchFrames"/>) — every drawn clock is the played frames' (D270).
-    /// Null, or empty, for a track built without a recording's commands.
+    /// The recording's read grid (B873's, <see cref="LocalVisionHistory"/>): which packet of a several-packet tick each update
+    /// came in (R9). Null, or empty, for a track built without a recording's commands.
     /// </summary>
     internal LocalVisionHistory? Grid { get; set; }
 
@@ -2382,41 +2375,6 @@ public sealed class ScenePropTrack
     /// the axis every stamp of the client's clock is on (item 5(e)).
     /// </summary>
     internal double StampAt(double frame, int joined, double interval) => Clock.HighestCurTickBetween(joined, frame) * interval;
-
-    /// <summary>
-    /// The frames a backwards skip to <paramref name="tick"/> renders before it while the entity is on the client-side
-    /// animation list: each one's curtime in seconds (<see cref="ClientClock.SkipCurTickAfter"/>) and the pose the wire had
-    /// left by then — what each frame's `LATCH_ANIMATION_VAR` latch reads (B876 session 5m, (b)). Empty with no grid.
-    /// </summary>
-    /// <param name="tick">The moment the seek draws.</param>
-    /// <param name="interval">Seconds per tick.</param>
-    /// <returns>The frames, in order.</returns>
-    public IReadOnlyList<SkipLatchFrame> SkipLatchFrames(double tick, double interval)
-    {
-        List<SkipLatchFrame> frames = [];
-
-        if (Grid is not { Reads: > 0 } grid || StatedAt(tick) is not { } now)
-        {
-            return frames;
-        }
-
-        int from = Math.Max(FirstTick, now.AnimationJoinTick);
-        string modelNow = FactsAt(tick).ModelPath;
-
-        for (int read = 0; grid.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
-        {
-            if (through >= from && StatedAt(through) is { } stated &&
-                Clock.SkipCurTickAfter(read + LocalVisionHistory.SkipBatchCommands) is { } curtime)
-            {
-                // The model `ValidateModelIndex` had set by that frame (item 4): named only where it differs from now's, so a
-                // model the scene resolves its own way (a TF weapon's) keeps the scene's.
-                string model = FactsAt(through).ModelPath;
-                frames.Add(new SkipLatchFrame(curtime * interval, stated, string.Equals(model, modelNow, StringComparison.Ordinal) ? null : model));
-            }
-        }
-
-        return frames;
-    }
 
     /// <summary>The integral of the received playback rate from 0 to <paramref name="seconds"/>, from the changes read by <paramref name="now"/>.</summary>
     private double PlayedTo(double seconds, int now)

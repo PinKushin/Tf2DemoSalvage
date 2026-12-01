@@ -1412,13 +1412,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.CycleSecondsFrom = _cycleSecondsFrom ??= joined => MomentInfo.CycleSeconds(_cycleClock, joined, _cycleTick, _cycleInterval);
         _models.RunSeconds = info.RunSeconds;
 
-        // What a seek replays each client-side entity's per-frame animation latch over (B876 session 5m, (b)).
-        _models.SkipLatchFrames = info.SkipLatchFrames;
+        // Where the frame read on from: a jump starts the per-frame latch from the wire (B876 session 5m).
         _models.FrameReadFrom = info.ReadFrom;
-
-        // A skip's frame time and a reload's skip frames, which the gesture layers advance by (B876 part 2).
-        _models.SkipFrameSeconds = info.SkipFrameSeconds;
-        _models.SkipFramesSince = info.SkipFramesSince;
     }
 
     private ClientClock _cycleClock = ClientClock.None;

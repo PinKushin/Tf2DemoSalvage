@@ -506,12 +506,12 @@ public sealed partial class EntityModelSet
     /// </remarks>
     private int MainSequence(SceneProp prop, PropModels.SkinnedModel skinned, int desired, bool roll)
     {
-        // **The anim state the frame before ran**: not on a reload's frame, whose anim states are new (`SkipToTick`), nor a
-        // step back. However many ticks its read loop covered, this frame's update is the next after it (B876 part 2).
+        // **The anim state the frame before ran**, not after a step back. However many ticks its frame covered, this frame's
+        // update is the next after it (B876 part 2). A seek's pre-roll continues the checkpoint it restored (D270, above Valve:
+        // TF2's reload makes every anim state new, which this viewer does not reproduce).
         bool continues = _mainSequences.TryGetValue(prop.EntityIndex, out (int Sequence, double Tick, string Model, bool Recovered, int Restarts) last) &&
             CurrentTick >= last.Tick &&
-            string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal) &&
-            !(FrameReadFrom is { } from && double.IsNegativeInfinity(from));
+            string.Equals(last.Model, prop.ModelPath, StringComparison.Ordinal);
         bool cached = continues && (last.Recovered || SimulatesOnly);
         string wanted = skinned.ActivityOf(desired);
 

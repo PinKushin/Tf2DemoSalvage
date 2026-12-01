@@ -324,94 +324,6 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
-    /// **Each frame steps the client's clock from the frame before's, saying whether it is a skip's** (B876 session 5m, (A)):
-    /// a skip's frames advance the client tick once per read loop where a played frame advances it once per tick, so the
-    /// clock the frames after a seek run on is the one the skip left. The first frame is a reload; a forward skip's two
-    /// frames and its landing read on as a skip's; the frame after plays; a players-only replay is no frame and steps
-    /// nothing.
-    /// </summary>
-    [Test]
-    public void Show_ASkipsFramesThenAPlayedOne_StepsTheClockFromEachFramesStart()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10d, View());
-        presenter.ShowsSkipFrames = true;
-        presenter.Show(109d, View());
-        presenter.Show(150d, View());
-        presenter.ShowsSkipFrames = false;
-        presenter.PlayersOnly = true;
-        presenter.Show(120d, View());
-        presenter.PlayersOnly = false;
-        presenter.Show(151d, View());
-
-        source.FrameClocks.ShouldBe(
-            [(double.NegativeInfinity, 10d, false), (10d, 109d, true), (109d, 150d, true), (150d, 151d, false)]);
-    }
-
-    /// <summary>
-    /// **Each frame hands the players' anim states its frame time: the real time since the frame before** (B876 part 2,
-    /// D267): `gpGlobals->frametime` is the host's, so a skip's frame turns the feet by how long the viewer's own frame took.
-    /// The first frame is a reload with no frame before; two skip frames 4 and 6 ms apart; a players-only replay is no frame;
-    /// the played frame after is 20 ms after the last frame.
-    /// </summary>
-    [Test]
-    public void Show_ASkipsFramesThenAPlayedOne_HandsEachFramesRealTimeStep()
-    {
-        StubSource source = new();
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(10d, View() with { RealTime = 1d });
-        presenter.ShowsSkipFrames = true;
-        presenter.Show(109d, View() with { RealTime = 1.004d });
-        presenter.Show(150d, View() with { RealTime = 1.010d });
-        presenter.ShowsSkipFrames = false;
-        presenter.PlayersOnly = true;
-        presenter.Show(120d, View() with { RealTime = 1.02d });
-        presenter.PlayersOnly = false;
-        presenter.Show(151d, View() with { RealTime = 1.03d });
-
-        source.FrameTimes.Select(frame => (frame.Reload, frame.Skipping, frame.Seconds is null))
-            .ShouldBe([(true, false, true), (false, true, false), (false, true, false), (false, false, false)]);
-        source.FrameTimes.Skip(1).Select(frame => frame.Seconds.ShouldNotBeNull())
-            .ShouldBe([0.004f, 0.006f, 0.02f], tolerance: 1e-6f);
-    }
-
-    /// <summary>
-    /// **The skip frame time and a reload's skip frames reach the gesture layers** (B876 part 2): the models take the same
-    /// real-time step `FrameTime` hands the feet on a skip's frame, and none on a played one; and the source's count of skip
-    /// frames over the shown tick.
-    /// </summary>
-    [Test]
-    public void PoseNow_ASkipsFrameThenAPlayedOne_HandsTheModelsTheSkipFrameTimeAndTheSkipFrames()
-    {
-        EntityModelSet models = new();
-        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
-        StubSource source = new();
-        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = source };
-
-        presenter.Show(10d, View() with { RealTime = 1d });
-        presenter.PoseNow();
-        presenter.ShowsSkipFrames = true;
-        presenter.Show(109d, View() with { RealTime = 1.004d });
-        presenter.PoseNow();
-
-        models.SkipFrameSeconds.ShouldNotBeNull().ShouldBe(0.004f, 1e-6f);
-        source.FrameTimes[^1].Seconds.ShouldBe(models.SkipFrameSeconds, "the feet's frame time, carried");
-        models.SkipFramesSince.ShouldNotBeNull()(1.5d).ShouldBe(7);
-        source.GestureFramesAsked.ShouldBe([109d]);
-
-        presenter.ShowsSkipFrames = false;
-        presenter.Show(110d, View() with { RealTime = 1.02d });
-        presenter.PoseNow();
-
-        models.SkipFrameSeconds.ShouldBeNull("a played frame's gestures run on the run clock");
-    }
-
-    /// <summary>
     /// **A posed frame's bone setups are reported at the next frame, before its sample** (B878): the engine's frame
     /// interpolates, then sets bones up, so the next sample's cycle resets are judged against what this frame posed. Driven
     /// as the frame loop drives it, `NextFrame` before each `Show` (B878 review 1, Fable: that cleared the flag the first cut
@@ -1126,35 +1038,6 @@ public sealed class MomentPresenterTests
         scene.Appearance.ShouldBeSameAs(appearances.Answer);
     }
 
-    /// <remarks>
-    /// **The seek's skip frames reach the scene's latch through the presenter** (B876 session 5m, item 5): the moment carries
-    /// the source's `SkipLatchFramesAt` over the shown tick and where the frame read from, and the scene asks for an
-    /// entity's frames only on a reload — the first show (a demo opened part-way) and a jump back — never on a frame that
-    /// reads on from the one before, which continues the histories (item 3).
-    /// </remarks>
-    [Test]
-    public void PoseNow_AReloadThenAFrameReadingOnThenAJumpBack_AsksForTheSkipFramesAtEachReloadOnly()
-    {
-        SceneProp prop = new(7, "models/props_gameplay/resupply_locker.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, PoseParameters = [0.5f] }, null)
-        {
-            ClientSideAnimated = true,
-        };
-        StubSource source = new() { Props = [prop] };
-        MomentPresenter presenter = Presenter(out FrameLedger _);
-        presenter.Source = source;
-
-        presenter.Show(400d, View() with { Playing = true });
-        presenter.PoseNow();
-        // 1.5 s on at 0.015 s a tick: a forward skip's batch, read on from 400.
-        presenter.Show(500d, View() with { Playing = true });
-        presenter.PoseNow();
-        presenter.Jump();
-        presenter.Show(300d, View() with { Playing = true });
-        presenter.PoseNow();
-
-        source.SkipFramesAsked.Distinct().ShouldBe([(7, 400d), (7, 300d)]);
-    }
-
     /// <summary>The view's two cvars reach the average a pose uses (B676).</summary>
     [Test]
     public void PoseNow_AViewWithTheLightAverageOff_HandsItToTheModelSet()
@@ -1419,28 +1302,6 @@ public sealed class MomentPresenterTests
         /// <summary>The asleep entity's spell began at 5, asked at tick 12 only (B69 review 6).</summary>
         public int? DormantSinceAt(int entity, double tick) => IsDormantAt(entity, tick) ? 5 : null;
 
-        /// <summary>The skip frames answered for every entity (B876 session 5m, item 5); empty by default.</summary>
-        public IReadOnlyList<SkipLatchFrame> SkipFrames { get; init; } = [];
-
-        /// <summary>Each (entity, tick) the skip frames were asked for.</summary>
-        public List<(int Entity, double Tick)> SkipFramesAsked { get; } = [];
-
-        public IReadOnlyList<SkipLatchFrame> SkipLatchFramesAt(int entity, double tick)
-        {
-            SkipFramesAsked.Add((entity, tick));
-            return SkipFrames;
-        }
-
-        /// <summary>Seven skip frames before a moment for a gesture started at 1.5 on the run clock, else none; ticks recorded.</summary>
-        public int SkipFramesSinceAt(double startedRun, double tick)
-        {
-            GestureFramesAsked.Add(tick);
-            return startedRun <= 1.5d ? 7 : 0;
-        }
-
-        /// <summary>Each tick the gesture skip frames were asked at.</summary>
-        public List<double> GestureFramesAsked { get; } = [];
-
         /// <summary>What the presenter passed as <c>IsInterpolationEnabled()</c> (B399).</summary>
         /// <remarks>
         /// **Nullable so "never asked" and "asked with false" are different observations.** A plain
@@ -1463,16 +1324,6 @@ public sealed class MomentPresenterTests
             FrameStarts.Add(lastRead);
             FrameTicks.Add(frameTick);
         }
-
-        /// <summary>Every frame's clock step the presenter asked for, in order (B876 session 5m).</summary>
-        public List<(double LastRead, double Tick, bool Skipping)> FrameClocks { get; } = [];
-
-        public void FrameClock(double lastRead, double frameTick, bool skipping) => FrameClocks.Add((lastRead, frameTick, skipping));
-
-        /// <summary>Every frame's anim-state frame time the presenter handed, in order (B876 part 2).</summary>
-        public List<(bool Reload, bool Skipping, float? Seconds)> FrameTimes { get; } = [];
-
-        public void FrameTime(bool reload, bool skipping, float? realSeconds) => FrameTimes.Add((reload, skipping, realSeconds));
 
         /// <summary>The viewer's pause as each show handed it (B880 review 15, item 7).</summary>
         public List<int?> ViewerPauses { get; } = [];

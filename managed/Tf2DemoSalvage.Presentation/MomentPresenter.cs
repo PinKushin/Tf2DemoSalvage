@@ -238,9 +238,6 @@ public sealed class MomentPresenter
     /// <summary>The tick this frame's <c>FRAME_START</c> had read through (B860).</summary>
     private double _frameRead;
 
-    /// <summary>The last frame's `gpGlobals->realtime`, for the next frame's frame time (B876 part 2); null before one.</summary>
-    private double? _realTimeAt;
-
     /// <summary>Where the players' appearance comes from, or null when nothing can build one.</summary>
     /// <remarks>
     /// **This was `MainForm.EnsureWeaponRoles`** (B188, D90): one line in the window, called every
@@ -397,9 +394,6 @@ public sealed class MomentPresenter
         // same rule but moves nothing a drawn frame reads after it (B873 review 11, item 1).
         double frameRead = _frameRead;
 
-        // `gpGlobals->frametime` of a skip's frame, which the feet and the gesture layers take (D267); null for a played one.
-        float? skipFrameSeconds = null;
-
         if (_hostFrameRead is { } hostRead)
         {
             frameRead = hostRead;
@@ -433,18 +427,6 @@ public sealed class MomentPresenter
             // A players-only show is no frame, so it announces no `FRAME_START` either: the frame's own start, which the
             // timeline scopes to the frame's tick, stands for the frame's samples after it (B873 review 12, item 9).
             source.FrameStart(frameRead, tick);
-
-            // **The clock this frame runs on, from the last one's** (B876 session 5m, (A)): a skip's frame advances the client
-            // tick once for its whole read loop, so a seek leaves a lag of its own, which every consumer below reads through
-            // `source.Clock` — the samples, and `MomentInfo.Clock`.
-            source.FrameClock(frameRead, tick, ShowsSkipFrames);
-
-            // **The frame time is the host's: the real time since the frame before** (B876 part 2, D267), so a skip's frame
-            // turns the players' feet by how long the viewer's own frame took, as TF2's by its machine's.
-            float? realStep = view.RealTime is { } now && _realTimeAt is { } before ? (float)(now - before) : null;
-            source.FrameTime(double.IsNegativeInfinity(frameRead), ShowsSkipFrames, realStep);
-            _realTimeAt = view.RealTime ?? _realTimeAt;
-            skipFrameSeconds = ShowsSkipFrames ? realStep : null;
 
             // A jump rebuilds what playing accumulated, so no pause before it is the viewer's any more (B880 review 16, 3c).
             if (double.IsNegativeInfinity(frameRead))
@@ -573,11 +555,8 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
-            SkipLatchFrames = _skipLatchFrames ??= entity => _dormantOf.Source.SkipLatchFramesAt(entity, _dormantOf.Tick),
-            // A reload replays the skip frames; a frame reading on — a forward skip's batch included — continues (item 3).
+            // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
-            SkipFrameSeconds = skipFrameSeconds,
-            SkipFramesSince = _skipFramesSince ??= startedRun => _dormantOf.Source.SkipFramesSinceAt(startedRun, _dormantOf.Tick),
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
             Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
@@ -655,12 +634,6 @@ public sealed class MomentPresenter
 
     /// <summary>Any entity's dormant spell's start at <see cref="_dormantOf"/>, made once, as <see cref="_entityDormant"/>.</summary>
     private Func<int, int?>? _dormantSince;
-
-    /// <summary>Any entity's skip frames before <see cref="_dormantOf"/> (B876 session 5m, (b)), made once, as <see cref="_entityDormant"/>.</summary>
-    private Func<int, IReadOnlyList<SkipLatchFrame>>? _skipLatchFrames;
-
-    /// <summary>A reload's skip frames that read a gesture, before <see cref="_dormantOf"/> (B876 part 2), made once.</summary>
-    private Func<double, int>? _skipFramesSince;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

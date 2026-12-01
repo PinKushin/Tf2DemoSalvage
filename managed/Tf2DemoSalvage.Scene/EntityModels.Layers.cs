@@ -32,18 +32,6 @@ public sealed partial class EntityModelSet
     private readonly Dictionary<int, (double Seconds, double Cycle, double Ran)> _clientCycles = [];
 
     /// <summary>
-    /// `gpGlobals->frametime` of a skip's frame — one of its read loops or its landing — the viewer's own (D267); null for a
-    /// played frame, or a caller with no wall clock, whose gestures run on the run clock.
-    /// </summary>
-    public float? SkipFrameSeconds { get; set; }
-
-    /// <summary>
-    /// For a reload's frame: how many of the skip frames before it read a gesture that started at a run time, so each new
-    /// anim state is run over them (B876 part 2); null for a caller with no recording.
-    /// </summary>
-    public Func<double, int>? SkipFramesSince { get; set; }
-
-    /// <summary>
     /// Each player's gesture in each slot: its start (bits), how far its frame-time clock has fallen behind the run clock, the
     /// run time and the bone frame it was last advanced in.
     /// </summary>
@@ -54,38 +42,23 @@ public sealed partial class EntityModelSet
     /// </summary>
     /// <remarks>
     /// **`flCycle += rate × gpGlobals->frametime` every frame the anim state updates** (`multiplayer_animstate.cpp:1287-1289`).
-    /// A played frame's frame time is its run step, so the closed form on the run clock stands; a skip's frame — a read loop
-    /// or its landing — takes its own, <see cref="SkipFrameSeconds"/> (D267), so a gesture playing through a skip, or started
-    /// in one, falls behind the run clock by each such frame's run step less its frame time (B876 part 2). A gesture first
-    /// seen on a skip frame started in its read loop: one frame's time in. **A reload's frame** (<see cref="FrameReadFrom"/>
-    /// negative infinity) has new anim states: each gesture is run over the skip frames before it that read it
-    /// (<see cref="SkipFramesSince"/>), each by this frame's time, as the feet's replay is. **Ahead of the run clock where a
-    /// frame took longer than its step** (B876 review 5, B4): the add is the frame time, bounded by nothing else. Once per
-    /// bone frame, whichever pass asks first.
+    /// Every frame this viewer runs has its run step for a frame time — a played one, and a seek's pre-roll, which poses one
+    /// frame a tick (D270, above Valve: TF2's skip frames and a reload's new anim states are not reproduced) — so the closed
+    /// form on the run clock stands and nothing falls behind it: zero. Recorded once per bone frame, whichever pass asks
+    /// first, for <see cref="SlotActive"/>'s last-frame read.
     /// </remarks>
     private double GestureBehind(int entity, SceneGesture gesture, double run)
     {
         long started = BitConverter.DoubleToInt64Bits(gesture.StartedSeconds);
         long frame = _boneFrames.Frame;
-        bool reload = FrameReadFrom is { } from && double.IsNegativeInfinity(from);
-        bool known = _gestureClocks.TryGetValue((entity, gesture.Slot), out (long Started, double Behind, double Run, long Frame) clock) &&
-            clock.Started == started && (clock.Frame == frame || !reload);
 
-        if (known && clock.Frame == frame)
+        if (!_gestureClocks.TryGetValue((entity, gesture.Slot), out (long Started, double Behind, double Run, long Frame) clock) ||
+            clock.Started != started || clock.Frame != frame)
         {
-            return clock.Behind;
+            _gestureClocks[(entity, gesture.Slot)] = (started, 0d, run, frame);
         }
 
-        double behind = (known, SkipFrameSeconds) switch
-        {
-            (true, { } step) => clock.Behind + (run - clock.Run) - step,
-            (true, null) => clock.Behind,
-            (false, { } step) => run - gesture.StartedSeconds - ((1 + (reload ? SkipFramesSince?.Invoke(gesture.StartedSeconds) ?? 0 : 0)) * (double)step),
-            (false, null) => 0d,
-        };
-
-        _gestureClocks[(entity, gesture.Slot)] = (started, behind, run, frame);
-        return behind;
+        return 0d;
     }
 
     /// <summary>`ComputeGestureSequence`'s step of every slot this frame (and a taunt's scene, `DoThink`): the holder of the
@@ -285,14 +258,14 @@ public sealed partial class EntityModelSet
     /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and take
     /// <see cref="LatchPlayerPose"/>. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
     /// and an armed variable's interpolation then overwrites it before the latch reads it (<see cref="FrameLatchedArray"/>).
-    /// A seek (<see cref="LatchFrameIsASeek"/>) replays the skip frames before it, or starts from the wire's value with none.
+    /// A seek (<see cref="LatchFrameIsASeek"/>) starts from the wire's value (D270: no skip frames are replayed).
     /// </remarks>
     public void LatchAnimationVariables(IList<SceneProp> props, double seconds)
     {
         ArgumentNullException.ThrowIfNull(props);
 
         InterpolationSchedule schedule = Faces?.Interpolation ?? InterpolationSchedule.Constant(IntervalPerTick);
-        (bool seek, bool readsOn) = LatchFrameIsASeek(seconds);
+        (_, bool readsOn) = LatchFrameIsASeek(seconds);
 
         for (int index = 0; index < props.Count; index++)
         {
@@ -304,22 +277,11 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            // **A seek replays the latch over the frames a backwards skip renders** (B876 session 5m, (b)): a client-side
-            // entity latches after `InterpolateServerEntities` (`c_baseanimating.cpp:5134-5146`), so a variable the wire
-            // changed in two consecutive read loops is interpolated back to the first value before the latch reads the
-            // second, which is never drawn. Starting from the wire draws it.
-            bool replayed = seek && SkipLatchFrames?.Invoke(prop.EntityIndex) is { Count: > 0 } frames &&
-                ReplaySkipLatch(prop, frames, schedule);
-
-            LatchProp(props, index, seconds, schedule, continuing: replayed || readsOn);
+            // A seek starts the latch from the wire; its pre-roll latches one frame a tick from there, as playing through did
+            // (D270, above Valve: TF2's skip frames are not replayed).
+            LatchProp(props, index, seconds, schedule, continuing: readsOn);
         }
     }
-
-    /// <summary>
-    /// The frames a backwards skip to this moment renders for an entity, before it: each frame's curtime, the wire's pose
-    /// its read loop left and the model it held then (<c>DemoTimeline.SkipLatchFrames</c>); null for a caller with no recording.
-    /// </summary>
-    public Func<int, IReadOnlyList<SkipLatchFrame>>? SkipLatchFrames { get; set; }
 
     /// <summary>
     /// The tick this frame's reading began at (<see cref="MomentInfo.ReadFrom"/>): negative infinity a reload, else the
@@ -338,12 +300,9 @@ public sealed partial class EntityModelSet
     /// of one frame answers alike.
     /// </summary>
     /// <remarks>
-    /// A seek is the first frame, a step back, or a reload: `SkipToTick` reloads only for a target behind the current tick
-    /// (engine.dll `0x180074e10`, B876 session 5c Part A), as a demo opened part-way skips from the file's start. **A forward
-    /// skip does not reload** (item 3): its read loops run on from where playback is, and this viewer draws each of them
-    /// (`FramePresenter`'s skip walk), so a frame reading on from a position continues the histories across the 99-command
-    /// gap rather than replaying from the file's start. A caller that does not say where the frame read from takes a step
-    /// past <see cref="LongestCycleStep"/> for a seek, as before.
+    /// A seek is the first frame, a step back, or a jump (negative infinity): a seek's pre-roll starts there and latches one
+    /// frame a tick on (D270). A frame reading on from a position continues the histories however far it is. A caller that
+    /// does not say where the frame read from takes a step past <see cref="LongestCycleStep"/> for a seek, as before.
     /// </remarks>
     private (bool Seek, bool ReadsOn) LatchFrameIsASeek(double seconds)
     {
@@ -363,30 +322,6 @@ public sealed partial class EntityModelSet
         _latchPrevious = seconds;
         _latchFrame = (bits, seek, readsOn);
         return (seek, readsOn);
-    }
-
-    /// <summary>The per-frame latch run over a seek's skip frames, so this frame continues their histories.</summary>
-    /// <returns>True: this frame continues them.</returns>
-    /// <remarks>
-    /// **Each frame as the entity was then** (B876 session 5m, item 4): its wire pose and the model `ValidateModelIndex` had
-    /// set, which `LatchesEveryFrame` and the pose parameters' looping read. Its class is the entity's own throughout: a
-    /// track is one entity, and a new class is a new entity.
-    /// </remarks>
-    private bool ReplaySkipLatch(SceneProp prop, IReadOnlyList<SkipLatchFrame> frames, InterpolationSchedule schedule)
-    {
-        _poseLatches.Remove(prop.EntityIndex);
-        _controllerLatches.Remove(prop.EntityIndex);
-        _layerLatches.Remove(prop.EntityIndex);
-
-        List<SceneProp> one = [prop];
-
-        for (int frame = 0; frame < frames.Count; frame++)
-        {
-            one[0] = prop with { Pose = frames[frame].Stated, ModelPath = frames[frame].ModelPath ?? prop.ModelPath };
-            LatchProp(one, 0, frames[frame].Seconds, schedule, continuing: true);
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -1113,31 +1048,20 @@ public sealed partial class EntityModelSet
     /// <summary>How many answers a player keeps: the feed keeps 8 commands waiting (`PlayerGestureFeed`), so twice that.</summary>
     private const int SlotChecksKept = 16;
 
-    /// <summary>The bone frame of the reload whose new anim states last emptied <see cref="_slotChecks"/>.</summary>
-    private long _slotChecksReload = -1;
-
     /// <summary>`IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD )` as a voice command's `DoAnimationEvent` asks it.</summary>
     /// <remarks>
     /// **Asked once, on the first frame that sees the command** (`tf_playeranimstate.cpp:1053-1060`: a busy slot drops it),
-    /// and the answer kept; a reload's new anim states ask again. `m_bActive` is set when `AddToGestureSlot` finds a sequence
+    /// and the answer kept — a seek restores the answers from its checkpoint (D270). `m_bActive` is set when `AddToGestureSlot` finds a sequence
     /// and cleared only when an auto-kill gesture's cycle passes one in `UpdateGestureLayer`
     /// (`multiplayer_animstate.cpp:1287-1301`); one that does not auto-kill holds until replaced, and one whose activity
     /// resolved to nothing never became active. **The cycle is the gesture's frame-time clock** (<see cref="GestureBehind"/>,
     /// B876 part 2) as the last frame's update left it; a holder with no clock from an earlier frame — first seen with the
-    /// command, or on a reload's frame — is read on this frame's clock at the command's arrival.
+    /// command — is read on this frame's clock at the command's arrival.
     /// </remarks>
     private bool SlotActive(
         int entity, PropModels.SkinnedModel skinned, (SceneGesture Gesture, int Sequence) held, SceneGesture command, double seconds)
     {
         long frame = _boneFrames.Frame;
-        bool reload = FrameReadFrom is { } from && double.IsNegativeInfinity(from);
-
-        if (reload && _slotChecksReload != frame)
-        {
-            _slotChecks.Clear();
-            _slotChecksReload = frame;
-        }
-
         long asked = BitConverter.DoubleToInt64Bits(command.StartedSeconds);
 
         // **One answer per command, every command still waiting** (review 5, B6): the feed offers each waiting command every
@@ -1160,7 +1084,7 @@ public sealed partial class EntityModelSet
 
         float rate = held.Sequence > 0 ? skinned.CyclesPerSecond(held.Sequence) : 0f;
         double started = held.Gesture.StartedSeconds;
-        double elapsed = !reload &&
+        double elapsed =
             _gestureClocks.TryGetValue((entity, GestureSlot.AttackAndReload), out (long Started, double Behind, double Run, long Frame) clock) &&
             clock.Started == BitConverter.DoubleToInt64Bits(started) && clock.Frame != frame
                 ? clock.Run - started - clock.Behind

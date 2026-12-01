@@ -669,7 +669,8 @@ public sealed class FramePresenterSeekTests
     /// a transition fading out, the animation-event walk, the minigun's barrel speed and the duck jump are each built frame by frame, and
     /// each forgets its past within a second. So a rewind forgets every entity's state and poses the two seconds before its target from
     /// the timeline — entities only, events walked and not dealt, no HUD frame and no demo read (D246) — then shows the target. The
-    /// forward show of 500 is the control: it walks HUD frames, which this must not.
+    /// forward show of 500 is the control: it walks HUD frames, which this must not. Since D270 the window starts after the
+    /// newest checkpoint a pre-roll back (266, kept by the seek to 500), which here is the two seconds before 400.
     /// </remarks>
     [Test]
     public void Rewind_AStepBack_PosesTheTwoSecondsBeforeItsTargetSilently()
@@ -698,6 +699,36 @@ public sealed class FramePresenterSeekTests
 
         // Everything put back as it was before the rewind: the target is shown whole, walking its events, its corpses stepped.
         seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the target is shown with nothing held");
+    }
+
+    /// <summary>
+    /// **A seek poses on from the newest checkpoint at least a pre-roll back** (D270, above Valve): the seek to 500 posed
+    /// every tick from the demo's first and kept 133, 266 and 399; the rewind to 450 restores 266 — the newest at or before
+    /// 450 − 133 — and poses 267 to 449, not the two seconds before it (317 to 449). The forward seek to 900 then restores
+    /// 399 and poses 400 to 899.
+    /// </summary>
+    [Test]
+    public void Seek_AfterCheckpointsWereKept_PosesOnFromTheNewestAtLeastAPreRollBack()
+    {
+        Seeking seek = new();
+
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Frames.RewindsAtOnce = true;
+        seek.Show(500d);
+        seek.Frames.FinishSkip();
+        seek.Frames.Checkpoints.ShouldBe(3, "the control: the first seek kept 133, 266 and 399");
+        seek.Shown.Clear();
+
+        seek.Show(450d);
+        seek.Frames.FinishSkip();
+
+        seek.Shown.ShouldBe([.. Enumerable.Range(267, 450 - 267).Select(static tick => (double)tick), 450d]);
+
+        seek.Shown.Clear();
+        seek.Show(900d);
+        seek.Frames.FinishSkip();
+
+        seek.Shown.SkipWhile(static tick => tick < 400d || tick > 401d).ShouldBe([.. Enumerable.Range(400, 500).Select(static tick => (double)tick), 900d]);
     }
 
     /// <remarks>
@@ -1011,8 +1042,9 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <remarks>
-    /// **And the decals' replay drains on its own** (B581, B585): with no sound scripts the skip runs no frame and so
-    /// no drain, and the replay's poses would rewrite the instance matrices pooled in place while the held draw reads them.
+    /// **And a seek with no skip frames drains before its first pose** (B581, B585): with no sound scripts the skip runs no
+    /// frame, and the poses would rewrite the instance matrices pooled in place while the held draw reads them. Since D270
+    /// the first poses are the entities' pre-roll (`BeginRebuild`), before the decals' replay.
     /// </remarks>
     [Test]
     public void ShowMomentOver_ASeekWithNoSkipFramesInModeTwo_DrainsBeforeTheDecalsReplayPoses()
@@ -1036,7 +1068,7 @@ public sealed class FramePresenterSeekTests
 
             seek.Render.Count("model decals: a seek to 500 replayed ticks ").ShouldBe(1, "the control: the decals replayed");
             seek.InFlight.ShouldAllBe(inFlight => !inFlight);
-            drainedBy.ShouldBe("BeginDecals");
+            drainedBy.ShouldBe("BeginRebuild");
         }
         finally
         {
@@ -1077,7 +1109,12 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d);
 
         seek.HudFrames.ShouldBe(frames);
-        seek.Shown.ShouldBe([.. frames.Select(static through => (double)through), 500d]);
+
+        // Then every tick from the demo's start posed, one frame a tick, before the moment (D270: no checkpoint yet).
+        seek.Shown.ShouldBe([
+            .. frames.Select(static through => (double)through),
+            .. Enumerable.Range(Timeline.FirstTick, 500 - Timeline.FirstTick).Select(static tick => (double)tick),
+            500d]);
         seek.Audio.Count($"skip: to 500 from the start in {frames.Count} frames made 0 HUD and 0 animation script sounds").ShouldBe(1);
     }
 
@@ -1174,19 +1211,20 @@ public sealed class FramePresenterSeekTests
         seek.Show(500d, hud: false);
 
         seek.HudFrames.ShouldBeEmpty();
-        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500).Count + 1);
+        seek.Shown.Count.ShouldBe(DemoSkip.Frames(Timeline.LocalVision, null, 500).Count + (500 - Timeline.FirstTick) + 1);
         seek.Audio.Count("(no HUD yet)").ShouldBe(1);
     }
 
+    /// <summary>With nothing to deal there is no walk, only the entities owed: every tick from the start posed, then the moment (D270).</summary>
     [Test]
-    public void ShowMomentOver_WithNoSoundScripts_ShowsTheMomentAndRunsNoFrames()
+    public void ShowMomentOver_WithNoSoundScripts_PosesEveryTickFromTheStartThenShowsTheMoment()
     {
         Seeking seek = new(scripts: false);
 
         seek.Show(500d);
 
         seek.HudFrames.ShouldBeEmpty();
-        seek.Shown.ShouldBe([500d]);
+        seek.Shown.ShouldBe([.. Enumerable.Range(Timeline.FirstTick, 500 - Timeline.FirstTick).Select(static tick => (double)tick), 500d]);
     }
 
     [Test]

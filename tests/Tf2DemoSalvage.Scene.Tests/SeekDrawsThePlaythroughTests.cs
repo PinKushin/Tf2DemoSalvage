@@ -25,13 +25,19 @@ public sealed class SeekDrawsThePlaythroughTests
     private const int Hasted = 200;
     private const int Looping = 1;
 
+    /// <summary>A second jump, whose landing is the first tick a seek restored from the checkpoint at 266 poses.</summary>
+    private const int SecondJump = 250;
+    private const int SecondLand = 267;
+
     /// <summary>
     /// A scout standing from 100, jumping at 150 (a restart), landing at 170 (another), reloading from 160, played at three
-    /// times the rate from 200 to 240: a seek to every
+    /// times the rate from 200 to 240, jumping again at 250 and landing at 267: a seek to every
     /// 13th tick from 171 to 600 — a model set that had played elsewhere, restored from the playthrough's checkpoints
     /// (<see cref="SceneCheckpoints"/>) and posed one frame a tick to its target, as a rewind's pre-roll does — draws the main
-    /// cycle and the gesture layers playing through drew. Past 436 the restore is a checkpoint after the landing, so the
-    /// cycle since it is the checkpoint's, which no pre-roll can rebuild.
+    /// cycle and the gesture layers playing through drew. From 399 the restore is a checkpoint after the burst, so the
+    /// cycle since it is the checkpoint's, which no pre-roll can rebuild; from 400 to 531 the restored 266 is the tick before
+    /// the second landing, which the pre-roll's first frame — a jump — must restart as playing through does (D270: TF2's
+    /// reload makes every anim state new and restarts nothing there).
     /// </summary>
     [Test]
     public void Seek_ToEachTickAfterAJumpAndAReload_DrawsThePlaythroughsCycleAndLayers()
@@ -120,8 +126,8 @@ public sealed class SeekDrawsThePlaythroughTests
 
     private static SceneProp Player(int tick)
     {
-        bool airborne = tick is >= Jump and < Land;
-        int restarts = (tick >= Jump ? 1 : 0) + (tick >= Land ? 1 : 0);
+        bool airborne = tick is (>= Jump and < Land) or (>= SecondJump and < SecondLand);
+        int restarts = (tick >= Jump ? 1 : 0) + (tick >= Land ? 1 : 0) + (tick >= SecondJump ? 1 : 0) + (tick >= SecondLand ? 1 : 0);
 
         return new(
             4,

@@ -253,6 +253,20 @@ public sealed class RewindCostProbe : IProbe
                 $"the last landed after {landing.Count} more frames, median {Median(landing):0.0} ms, max {landing.Max():0.0}; {landed ?? "NO REBUILD LOGGED"}"));
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  each event and its frame, in order: {string.Join(" ", spread.Select(static ms => ms.ToString("0.0", CultureInfo.InvariantCulture)))}"));
         }
+
+        // The checkpoints the pre-rolls kept (D270), carried from the presenter, and what one costs to hold: ten more copies
+        // of the state a checkpoint copies, measured on the heap after a full collection, divided by ten.
+        // S1215 guards production code against forcing collections; this line's output IS the retained heap.
+#pragma warning disable S1215
+        long heldBefore = GC.GetTotalMemory(forceFullCollection: true);
+        List<object?> held = [.. Enumerable.Range(0, 10).SelectMany(_ => new object?[] { models.Save(), moments.Source?.SaveFeet() })];
+        long heldAfter = GC.GetTotalMemory(forceFullCollection: true);
+#pragma warning restore S1215
+        long each = (heldAfter - heldBefore) / 10;
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"checkpoints kept: {frames.Checkpoints}, about {each / 1024d:0.0} KiB each at the last tick, {frames.Checkpoints * each / (1024d * 1024d):0.00} MiB for all (held {held.Count} copies to measure)"));
     }
 
     /// <summary>The milliseconds the presenter's rebuild line carries, or null when none was logged.</summary>

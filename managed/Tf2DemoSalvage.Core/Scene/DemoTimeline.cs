@@ -2784,24 +2784,6 @@ public sealed class DemoTimeline
     /// <returns>Curtime in ticks; a curtime stamp is taken on the same, so a stamp and a frame agree.</returns>
     public double CurTickAt(double tick) => Clock.CurTickAt(tick);
 
-    /// <summary>
-    /// The client's clock for a frame: the playthrough's, <see cref="Clock"/>, on every path — a reload, a forward skip or a
-    /// played frame (D270, above Valve).
-    /// </summary>
-    /// <param name="current">The clock the frame before ran on; <see cref="Clock"/> before the first.</param>
-    /// <param name="frameRead">The tick read through when the frame began: negative infinity for a reload from the file's start.</param>
-    /// <param name="tick">The tick the frame draws.</param>
-    /// <param name="skipping">Whether the frame is a skip's — one read loop of a jump, or its landing — rather than played.</param>
-    /// <returns>The frame's clock: per caller, never stored here, since a timeline is shared.</returns>
-    public ClientClock ClockAfter(ClientClock current, double frameRead, double tick, bool skipping)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-
-        // **A seek draws what playing there draws** (D270, above Valve): TF2's `SkipToTick` leaves the clock its read loops
-        // slammed, so its seek can draw a few ticks off its playthrough; the owner chose deterministic scrubbing.
-        return Clock;
-    }
-
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>
     public int FirstTick => _frames.Count > 0 ? _frames.TickAt(0) : 0;
 
@@ -4490,7 +4472,6 @@ public sealed class DemoTimeline
                 }
 
                 weaponModels.Vision.NoteRead(readTick);
-                entities.Clock.NoteRead();
             }
 
             bool moved = false;
@@ -6422,7 +6403,6 @@ public sealed class DemoTimeline
         if (whole is not null)
         {
             weaponModels.Vision.KnowRecording(whole.ReadTicks);
-            entities.Clock.KnowRecording(whole.Clock);
         }
 
         // **The signon's sounds are the ambience already playing, and its clock is not the
@@ -8064,7 +8044,7 @@ public sealed class DemoTimeline
         // not at the recording's start. A track's first update is the client's creation of the entity. **Its stamp is the
         // join's** (above, curtime at the creating update; item 5(e)): the demo tick it was before parted from every other
         // stamp of the clock wherever a slam or a pause had moved curtime.
-        // The recording's skip grid, for the skip-frame replay (`ScenePropTrack.SkipLatchFrames`).
+        // The recording's read grid, for which packet of a tick each update came in (R9).
         track.Grid ??= weaponModels.Vision;
 
         // **Asked once per frame, after its packets** (B876 review 6, R10): `OnPreDataChanged` saves the toggle at the frame's
@@ -9031,29 +9011,6 @@ public sealed class DemoTimeline
     }
     }
 
-    /// <summary>
-    /// The frames a backwards skip to <paramref name="tick"/> renders for an entity's latest track, before it, with the wire
-    /// pose each read loop left (<see cref="ScenePropTrack.SkipLatchFrames"/>; B876 session 5m, (b)); empty for none.
-    /// </summary>
-    /// <param name="entityIndex">The entity.</param>
-    /// <param name="tick">The moment the seek draws.</param>
-    /// <returns>The frames, in order.</returns>
-    // ponytail: scans every prop track per call; only a seek's latching entities ask, so an index if a seek ever profiles.
-    public IReadOnlyList<SkipLatchFrame> SkipLatchFrames(int entityIndex, double tick)
-    {
-        ScenePropTrack? track = null;
-
-        foreach (ScenePropTrack candidate in _props)
-        {
-            if (candidate.EntityIndex == entityIndex && candidate.FirstTick <= tick && (track is null || candidate.FirstTick > track.FirstTick))
-            {
-                track = candidate;
-            }
-        }
-
-        return track?.SkipLatchFrames(tick, IntervalPerTick) ?? [];
-    }
-
     /// <summary>Every model that existed at a tick, with the pose it held then.</summary>
     /// <param name="tick">The moment being shown, which may fall between ticks.</param>
     /// <param name="into">Filled with the visible models; cleared first.</param>
@@ -9098,8 +9055,7 @@ public sealed class DemoTimeline
     /// resyncs, as another view entity does.
     /// </param>
     /// <param name="clock">
-    /// Unread: every frame runs the playthrough's clock, <see cref="Clock"/> (D270). Kept until the scene stops passing
-    /// <see cref="ClockAfter"/>'s answer.
+    /// Unread: every frame runs the playthrough's clock, <see cref="Clock"/> (D270), which is what the scene passes.
     /// </param>
     public void PropsAt(
         double tick,
@@ -10511,13 +10467,6 @@ public sealed class DemoTimeline
             return player;
         }
 
-        // **A reload's anim states are new, and run once per skip frame first** (B876 part 2, D267).
-        if (playerFeet is not null && player.CustomAngles == CustomRenderAngles.None &&
-            TrackFor(player.EntityIndex, tick) is { } occupant && playerFeet.ReplaysAt(player.EntityIndex, tick, IntervalPerTick))
-        {
-            playerFeet.Replay(player.EntityIndex, player.SerialNumber, SkipFeetFrames(occupant, tick, viewpoint is not null));
-        }
-
         // **The local player is where the demo player's view put him** (B56): his origin is SetViewOrigin's.
         if (viewpoint is { } local && player.EntityIndex == RecorderEntityIndex)
         {
@@ -10600,90 +10549,6 @@ public sealed class DemoTimeline
     /// <summary>A player's track sampled as the frame draws him, under the frame's clock.</summary>
     private ScenePose? PlayerPoseAt(ScenePropTrack track, double tick) =>
         track.At(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
-
-    /// <summary>
-    /// What each frame of a reload's skip before <paramref name="tick"/> hands this player's anim state, from the frame that
-    /// created him: his drawn eyes and three-dimensional speed, or null where it does not update him (B876 part 2).
-    /// </summary>
-    /// <remarks>
-    /// The frames are the grid's (`ScenePropTrack.SkipLatchFrames`' loop ends): one host frame per 99 commands, each running
-    /// `UpdateClientSideAnimation` with `m_angEyeAngles` and `EstimateAbsVelocity` at its own moment
-    /// (`multiplayer_animstate.cpp:1702-1709`, `c_baseentity.cpp:5852-5864`). A frame where he is dead or drawn by a custom
-    /// model's branch does not turn the feet (`:1381-1395`; `tf_playeranimstate.cpp:340-366`). The speed is
-    /// `EstimateAbsVelocity`'s smoothed derivative at the frame (<see cref="EstimatedTravel"/>). **The viewed recorder of a
-    /// point-of-view demo is the local player**: his anim state is handed `EyeAngles()`, `pl.v_angle` — the recorded local
-    /// view angles — and `GetAbsVelocity()`, his networked `m_vecVelocity` (`c_tf_player.cpp:4279-4284`,
-    /// `c_baseentity.cpp:5854-5858`), as his played frames are (<see cref="LocalPlayer"/>); his track where no view was
-    /// recorded yet. *Interpolated*: each frame is sampled at its loop's last tick under this frame's clock, as `PlayersAt`
-    /// samples; the recorder's view is the last one recorded by then, not `InterpolateViewpoint`'s blend, and his velocity
-    /// the networked one, not prediction's.
-    /// </remarks>
-    /// <param name="track">The player's track.</param>
-    /// <param name="tick">The reload's frame.</param>
-    /// <param name="viewed">The frame hands the recorder a viewpoint: a point-of-view demo's local player.</param>
-    // ponytail: two track samples per player per grid frame on each reload; a per-loop cache if a long demo's seek profiles.
-    private List<(float EyeYaw, float Travel)?> SkipFeetFrames(ScenePropTrack track, double tick, bool viewed)
-    {
-        bool local = viewed && track.EntityIndex == RecorderEntityIndex;
-
-        List<(float EyeYaw, float Travel)?> frames = [];
-
-        for (int read = 0; LocalVision.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
-        {
-            // Only this player's own frames: before his creation the slot is empty or a reused slot's earlier occupant's.
-            // A skip, not a rule: his own track has no pose before its first keyframe, so such a frame would hand null —
-            // no update — anyway (`PlayersAt_AReloadOverAReusedSlot_RunsOnlyItsOccupantsFrames` holds the behaviour).
-            if (!ReferenceEquals(TrackFor(track.EntityIndex, through), track))
-            {
-                continue;
-            }
-
-            ScenePlayer? stated = null;
-            IReadOnlyList<ScenePlayer> listed = PlayersAt(through);
-
-            for (int at = 0; at < listed.Count && stated is null; at++)
-            {
-                stated = listed[at].EntityIndex == track.EntityIndex ? listed[at] : null;
-            }
-
-            if (stated is not { IsAlive: true, CustomAngles: CustomRenderAngles.None } updated)
-            {
-                frames.Add(null);
-            }
-            else if (local && RecordedViewAt(through) is { } view)
-            {
-                frames.Add((Normalize(view.LocalAngles.Yaw), Length(updated.Velocity ?? default)));
-            }
-            else
-            {
-                frames.Add(PlayerPoseAt(track, through) is { } pose
-                    ? (pose.EyeYaw ?? Normalize(pose.Yaw), EstimatedTravel(track, through))
-                    : null);
-            }
-        }
-
-        return frames;
-    }
-
-    /// <summary>
-    /// How many of a reload's skip frames before <paramref name="tick"/> read a gesture that started at run time
-    /// <paramref name="startedRun"/>: the grid frames whose run time is at or past it (B876 part 2).
-    /// </summary>
-    /// <param name="startedRun">The gesture's start on the run clock, as `PlayerGestureFeed` stamps it.</param>
-    /// <param name="tick">The reload's frame.</param>
-    /// <returns>The frames, each of which runs the new anim state's `UpdateGestureLayer` once (`multiplayer_animstate.cpp:1287-1289`).</returns>
-    /// <remarks>*Interpolated*: the run time of a grid frame is the playthrough's at its loop's last tick.</remarks>
-    public int SkipFramesSince(double startedRun, double tick)
-    {
-        int frames = 0;
-
-        for (int read = 0; LocalVision.LoopEndAfter(read) is { } through && through < tick; read += LocalVisionHistory.SkipBatchCommands)
-        {
-            frames += ClientTickAt(through) * IntervalPerTick >= startedRun ? 1 : 0;
-        }
-
-        return frames;
-    }
 
     /// <summary>The round the game rules were in, or <c>null</c> when the demo does not say.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -10849,14 +10714,6 @@ public sealed class DemoTimeline
     /// </remarks>
     public IReadOnlyList<ScenePropTrack> TracksFor(int entityIndex) =>
         [.. _props.Concat(_playerTracks).Where(track => track.EntityIndex == entityIndex)];
-
-    /// <summary>
-    /// `vecVelocity.Length()`, which the feet test against 1 (`multiplayer_animstate.cpp:1709`, B750), of
-    /// `EstimateAbsVelocity` for a player who is not the local one (<see cref="ScenePropTrack.SmoothVelocityAt"/>, B876 part 2),
-    /// under the schedule his pose is drawn with.
-    /// </summary>
-    private float EstimatedTravel(ScenePropTrack track, double tick) =>
-        Length(track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick))));
 
     /// <summary>A velocity's three-dimensional length.</summary>
     private static float Length((float X, float Y, float Z) v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));

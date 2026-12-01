@@ -240,7 +240,6 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_simulatedSeconds|Private|System.Doubl
 Tf2DemoSalvage.Scene.EntityModelSet|field|_simulating|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skinning|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]][]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skyCollated|Private readonly|Tf2DemoSalvage.Scene.CollatedRenderables
-Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecksReload|Private|System.Int64
 Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecks|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Collections.Generic.List`1[System.ValueTuple`2[System.Int64,System.Boolean]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_staleEntities|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`3[System.Int32,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_stateFor|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int64,System.Int64,System.Int32,System.Single]]
@@ -429,7 +428,6 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|RenderBoundsWorldspace|Public|(Tf2Dem
 Tf2DemoSalvage.Scene.EntityModelSet|method|RenderBounds|Public|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`2[System.Numerics.Vector3,System.Numerics.Vector3]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RenderOriginOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`3[System.Single,System.Single,System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReplaceProp|Private|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp)|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|ReplaySkipLatch|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SkipLatchFrame],Tf2DemoSalvage.Core.Scene.InterpolationSchedule)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReportPosedExtents|Private|(System.String,System.Collections.Generic.IReadOnlyList`1[System.Single[]],System.String)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReportPosedSize|Private|(System.String,System.Collections.Generic.IReadOnlyList`1[System.Single[]],System.Int32)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Resized|Private static|(Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneAnimationLayer])|Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch
@@ -440,12 +438,14 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|RestingFaceOf|Private|(Tf2DemoSalvage
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestingKey|Private static|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestingWeightsOf|Private|(System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestoreStaticPropColours|Private|()|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Restore|Public|(Tf2DemoSalvage.Scene.SavedEntityState)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReusedIkErrors|Assembly static|(Tf2DemoSalvage.Animation.Animating.SkeletonPose)|System.Collections.Generic.List`1[System.ValueTuple`4[Tf2DemoSalvage.Content.Assets.StudioIkRule,System.Numerics.Vector3,System.Numerics.Quaternion,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RewriteFrame|Public|(System.Func`2[Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Core.Scene.SceneProp])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|RootBone|Public|(System.Int32)|System.Nullable`1[Tf2DemoSalvage.Content.Assets.ParticleControlPoint]
 Tf2DemoSalvage.Scene.EntityModelSet|method|SameActivity|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Int32,System.String)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SameValues|Private static|(System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SampledCycle|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Single,System.Double,System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Single
+Tf2DemoSalvage.Scene.EntityModelSet|method|Save|Public|()|Tf2DemoSalvage.Scene.SavedEntityState
 Tf2DemoSalvage.Scene.EntityModelSet|method|Scaled|Private static|(Tf2DemoSalvage.Content.Assets.StudioBox,System.Single)|Tf2DemoSalvage.Content.Assets.StudioBox
 Tf2DemoSalvage.Scene.EntityModelSet|method|Scan|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.String,System.Int64)|System.ValueTuple`2[System.Int64,System.Boolean]
 Tf2DemoSalvage.Scene.EntityModelSet|method|SelectFor|Public|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double)|System.ValueTuple`3[System.Int32,System.Int32,System.Single]
@@ -652,9 +652,6 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|SimulateTicks|()|System.Int64|get=T
 Tf2DemoSalvage.Scene.EntityModelSet|property|Simulated|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|SimulatesOnly|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|SkinTicks|()|System.Int64|get=True|set=True
-Tf2DemoSalvage.Scene.EntityModelSet|property|SkipFrameSeconds|()|System.Nullable`1[System.Single]|get=True|set=True
-Tf2DemoSalvage.Scene.EntityModelSet|property|SkipFramesSince|()|System.Func`2[System.Double,System.Int32]|get=True|set=True
-Tf2DemoSalvage.Scene.EntityModelSet|property|SkipLatchFrames|()|System.Func`2[System.Int32,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SkipLatchFrame]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|SolvedIkChains|()|System.Int32|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|SpunBarrels|()|System.Int32|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|StaticLightingPrecached|()|System.Action`1[System.Int64]|get=True|set=True

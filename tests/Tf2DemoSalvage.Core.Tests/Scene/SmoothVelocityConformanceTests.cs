@@ -97,35 +97,6 @@ public sealed class SmoothVelocityConformanceTests
     }
 
     /// <summary>
-    /// **A seek**: grid frames 196 and 295 before a reload at 350. The runner stops at 280 and looks round to 90 at 250, so
-    /// at 295 (its target 8.5 ticks back) the smoothed velocity is under 1 (he stands: the goal steps 45) where the 0.1 s difference still says moving (the
-    /// goal is his eyes).
-    /// </summary>
-    /// <remarks>The second case never stops: running at 295 by both measures, so a skip frame handed no speed stands him.</remarks>
-    [TestCase(280, false)]
-    [TestCase(400, true)]
-    public void PlayersAt_AReloadOverARunner_HandsEachSkipFrameTheSmoothedVelocity(int stop, bool running)
-    {
-        DemoTimeline timeline = Runner(Enumerable.Range(100, 301).Select(tick =>
-            (tick, Stopping(tick, stop), tick >= 250 ? 90f : 0f)));
-        ScenePropTrack track = timeline.TrackFor(1, 350d).ShouldNotBeNull();
-        Length(Velocity(track, 196d)).ShouldBeGreaterThan(1f, "the instrument: running at the first grid frame");
-        (Length(Velocity(track, 295d)) > 1f).ShouldBe(running, "the instrument: the smoothed velocity at the second");
-        Differenced(track, 295d).ShouldBeGreaterThan(1f, "the instrument: running by the difference at the second");
-
-        PlayerFeet feet = new();
-        feet.NoteFrame(reload: true, skipping: true, realSeconds: 0.004f);
-        ScenePlayer landed = Drawn(timeline, 350d, feet);
-
-        FeetYaw expected = default;
-        expected.Advance(timeline.PlayerAt(196d, 1).ShouldNotBeNull().EyeYaw.ShouldNotBeNull(), Length(Velocity(track, 196d)), 0.004f);
-        expected.Advance(timeline.PlayerAt(295d, 1).ShouldNotBeNull().EyeYaw.ShouldNotBeNull(), Length(Velocity(track, 295d)), 0.004f);
-        expected.Advance(landed.EyeYaw.ShouldNotBeNull(), Length(Velocity(track, 350d)), 0.004f);
-
-        landed.Yaw.ShouldBe(expected.Current, 0.001f);
-    }
-
-    /// <summary>
     /// **The activity and the movement blend read the same velocity as the feet** (`GetOuterAbsVelocity`,
     /// `multiplayer_animstate.cpp:1837-1843`): `HandleMoving` and `HandleDucking` test `GetOuterXYSpeed()` (`:1859`;
     /// `tf_playeranimstate.cpp:1299`, `:1351`) and `ComputePoseParam_MoveYaw` takes `m_flEstimateYaw` from its direction
@@ -148,11 +119,10 @@ public sealed class SmoothVelocityConformanceTests
             bool moving = speed > 0.5f;
             parted |= !moving && Differenced(track, tick) > 0.5f;
 
+            // A seek's feet: fresh (a restore from nothing), and carried from a frame far before (D270: no skip frame time).
             PlayerFeet reload = new();
-            reload.NoteFrame(reload: true, skipping: true, realSeconds: 0.004f);
             PlayerFeet skipped = new();
             Drawn(timeline, 100d, skipped);
-            skipped.NoteFrame(reload: false, skipping: true, realSeconds: 0.004f);
 
             foreach ((string path, ScenePlayer drawn) in (ReadOnlySpan<(string, ScenePlayer)>)[
                 ("playback", Drawn(timeline, tick, new PlayerFeet())),

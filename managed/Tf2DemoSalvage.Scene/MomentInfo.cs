@@ -155,29 +155,11 @@ public readonly record struct MomentInfo(
     public Func<int, int?>? DormantSince { get; init; }
 
     /// <summary>
-    /// The frames a backwards skip to this moment renders for an entity, before it — each frame's curtime and the wire pose
-    /// its read loop left — which a seek replays the per-frame animation latch over (B876 session 5m, (b)); null for none.
-    /// </summary>
-    public Func<int, IReadOnlyList<SkipLatchFrame>>? SkipLatchFrames { get; init; }
-
-    /// <summary>
-    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a reload from the file's
-    /// start — a backwards seek's landing, or a demo opened part-way — else the position it read on from, a forward skip's
-    /// batches included (B876 session 5m, item 3); null for a caller that does not say.
+    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a jump — a seek's
+    /// first frame, or a demo opened part-way — else the position it read on from, a forward skip's batches included (B876
+    /// session 5m, item 3); null for a caller that does not say.
     /// </summary>
     public double? ReadFrom { get; init; }
-
-    /// <summary>
-    /// `gpGlobals->frametime` of a skip's frame — a read loop or its landing — the real time since the frame before (D267),
-    /// which the players' gesture layers advance by (B876 part 2); null for a played frame or a caller with no wall clock.
-    /// </summary>
-    public float? SkipFrameSeconds { get; init; }
-
-    /// <summary>
-    /// How many of a reload's skip frames before this moment read a gesture started at a run time, so the frame runs each new
-    /// anim state over them (B876 part 2); null for a caller with no recording.
-    /// </summary>
-    public Func<double, int>? SkipFramesSince { get; init; }
 
     /// <summary>
     /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,

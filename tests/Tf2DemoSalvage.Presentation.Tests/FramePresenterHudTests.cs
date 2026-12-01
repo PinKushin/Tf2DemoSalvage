@@ -657,7 +657,13 @@ public sealed class FramePresenterHudTests
 
         window.Overlay(timeline.FirstTick);
         window.Seek(target, showsMoments: true);
-        window.Step(0.016f);
+
+        // The walk, then the entities' pre-roll from the demo's start (D270), up to the host frame that lands.
+        for (int frame = 0; frame < 200 && window.Frames.PreRollLeft is not (>= 0 and <= FramePresenter.RewindTicksPerFrame); frame++)
+        {
+            window.Step(0.016f);
+        }
+
         window.Step(1f, later: () => window.Moments.Show(target, paused));
 
         (window.Frames.Skipping, window.Moments.VisionDrawn?.Vision, window.Moments.VisionHeld?.Vision).ShouldBe((false, VisionModels.PyroFlag, 0));

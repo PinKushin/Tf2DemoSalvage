@@ -361,23 +361,17 @@ public sealed partial class FramePresenter
         _moments.SkipReads = null;
         ReleaseSkip();
 
-        // The landing reads on from the last batch; a reprojection later in this host frame keeps its read tick through
-        // `MomentPresenter.HostFrame`, not through this flag (B873 review 10, item 1). Reset whatever the show throws (Sonnet).
-        try
-        {
-            ShowOnly(walk.Tick);
-        }
-        finally
-        {
-            _moments.ShowsSkipFrames = false;
-        }
-
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _renderLog.LogInformation(
             "{Message}",
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"{SkipLandedLine} {walk.Target} after {walk.Batches} batches over {walk.FramesDrawn} frames, at most {walk.MostBatchesInAFrame} in a frame; corpses stepped {(corpses - walk.CorpseTicksAtStart) * 1000d / Stopwatch.Frequency:0} ms on the way"));
+
+        // **Its entities are the playthrough's, not its batches'** (D270, above Valve): the walk's frames deal what they read,
+        // and the target is posed one frame a tick from a checkpoint, as a rewind's is, before it is shown.
+        _moments.ShowsSkipFrames = false;
+        BeginRebuild(walk.Timeline, walk.Target, walk.Tick, landsAsAJump: false);
     }
 
     /// <summary>A new tick asked for while a skip runs: on from where it is, or from the demo's start for one behind it, as `SkipToTick` reloads.</summary>
@@ -537,10 +531,11 @@ public sealed partial class FramePresenter
 
         bool reads = _sound.Scripts is not null;
 
-        // Nothing to deal and nothing to draw between: the caller shows the moment in the same call.
+        // Nothing to deal and nothing to draw between: only the entities are owed, posed one frame a tick (D270).
         if (!reads && !SkipsAcrossFrames)
         {
-            return false;
+            BeginRebuild(timeline, target, tick, landsAsAJump: false);
+            return true;
         }
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
@@ -572,10 +567,12 @@ public sealed partial class FramePresenter
     /// **Long enough for every piece of entity state that forgets its past** (B527): a sequence transition fades over its
     /// `fadeouttime` (a fraction of a second on TF2's models), the animation-event walk needs only the last frame's cycle, the
     /// minigun's barrel speed approaches its target by 0.1 a frame (`UpdateBarrelMovement`, a second at most), and the duck jump's
-    /// hold is its own landing window. **Not the barrel's ANGLE**, which is the integral of the speed over the whole recording and so
-    /// depends on every frame since the minigun appeared — a phase even TF2's reload reproduces only at the frame rate it was played at.
+    /// hold is its own landing window. **Not the barrel's ANGLE**, which is the integral of the speed over the whole recording.
+    /// **The least a rewind poses, since D270**: it starts at the newest checkpoint at least this far back
+    /// (<see cref="SceneCheckpoints"/>), or the demo's first tick, so the angle and every other unbounded state is the
+    /// checkpoint's, kept by a one-frame-a-tick pass.
     /// </remarks>
-    public const int RewindPreRollTicks = 133;
+    public const int RewindPreRollTicks = SceneCheckpoints.PreRollTicks;
 
     /// <summary>How many of a rewind's pre-roll ticks one drawn frame poses, when a rewind spreads over frames.</summary>
     public const int RewindTicksPerFrame = 8;
@@ -602,17 +599,34 @@ public sealed partial class FramePresenter
         /// <summary>The flags as they were before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
         /// <remarks>Not `Paused`: each `ShowMoment` sets it from its own frame, so one taken at the jump is stale by the landing.</remarks>
         public (bool Corpses, bool Walks, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
+
+        /// <summary>Whether the landing is a jump from the file's start (a rewind's), or reads on from the pre-roll's last tick.</summary>
+        public bool LandsAsAJump { get; init; } = true;
     }
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
     private Rebuild? _rebuild;
 
+    /// <summary>What the pre-rolls kept of the scene at checkpoint ticks, for the demo <see cref="_checkpointsOf"/> (D270).</summary>
+    private readonly SceneCheckpoints _checkpoints = new();
+
+    /// <summary>The demo <see cref="_checkpoints"/> belong to.</summary>
+    private DemoTimeline? _checkpointsOf;
+
+    /// <summary>How many checkpoints the pre-rolls have kept for the open demo, for a test or a measurement.</summary>
+    public int Checkpoints => _checkpoints.Count;
+
+    /// <summary>The ticks a pre-roll under way has still to pose, or null with none under way: a test's step to its landing frame.</summary>
+    internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.Target - rebuilding.Next : null;
+
     /// <summary>Where a rebuild batch's HUD sounds land to be dropped, one list for every batch.</summary>
     private readonly List<SceneSound> _rebuildSounds = [];
 
     /// <summary>
-    /// What a rewind owes its entities (B527): every entity's built-up state forgotten, then the <see cref="RewindPreRollTicks"/>
-    /// before <paramref name="target"/> posed from the timeline — entities only, events walked and not dealt, no HUD, no demo read.
+    /// What a rewind owes its entities (B527, D270): every entity's built-up state forgotten and the newest checkpoint at least
+    /// <see cref="RewindPreRollTicks"/> before <paramref name="target"/> put back — or none, from the demo's first tick — then
+    /// every tick from there posed from the timeline, one frame a tick — entities only, events walked and not dealt, no HUD,
+    /// no demo read — keeping a checkpoint at each checkpoint tick it crosses.
     /// </summary>
     /// <remarks>
     /// **Forgetting is the reload's half** (B676): TF2's way back reloads, so every entity is new. **Posing the window is the playing
@@ -623,15 +637,25 @@ public sealed partial class FramePresenter
     /// again for its own target (<see cref="ShowMomentNow"/>), so only the tick a drag stops on is posed through its whole window; the
     /// frames between draw the tick last posed, as a skip's do.
     /// </remarks>
-    private void BeginRebuild(DemoTimeline timeline, int target, double tick)
+    private void BeginRebuild(DemoTimeline timeline, int target, double tick, bool landsAsAJump = true)
     {
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
-        _models.ForgetEntities();
 
-        _rebuild = new Rebuild(timeline, target, tick, Math.Max(timeline.FirstTick, target - RewindPreRollTicks))
+        if (!ReferenceEquals(_checkpointsOf, timeline))
+        {
+            _checkpoints.Clear();
+            _checkpointsOf = timeline;
+        }
+
+        // **From the newest checkpoint at least a pre-roll before the target, or from the demo's first tick** (D270, above
+        // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed.
+        int first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source), target);
+
+        _rebuild = new Rebuild(timeline, target, tick, first)
         {
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
+            LandsAsAJump = landsAsAJump,
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
@@ -642,7 +666,8 @@ public sealed partial class FramePresenter
         // 11, item 8).
         _moments.ShowsSkipFrames = true;
 
-        if (!SkipsAcrossFrames)
+        // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
+        if (!SkipsAcrossFrames || target - first <= RewindTicksPerFrame)
         {
             FinishSkip();
         }
@@ -678,6 +703,9 @@ public sealed partial class FramePresenter
                 // Walked, so each entity's place in its events moves as playing moves it; not dealt, because they fired before the target.
                 _firedEvents.Clear();
                 _models.TakeFiredEvents(_firedEvents);
+
+                // One frame a tick from a checkpoint or the first tick: the playthrough's own state, so kept (D270).
+                _checkpoints.Keep(rebuild.Next, _models, _moments.Source);
             }
 
             posed = true;
@@ -728,7 +756,12 @@ public sealed partial class FramePresenter
         // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7). It renders
         // as a jump only while `ShowsSkipFrames` is still set at `ShowOnly` below (the presenter takes −∞ only for a skip's
         // or a playing frame), so the flag is cleared after the show, not before (review 13, item 10).
-        _moments.Jump();
+        // A forward skip's landing reads on from the pre-roll's last tick, as playing through reads on from the tick before
+        // (D270); its walk's batches are already behind it.
+        if (rebuild.LandsAsAJump)
+        {
+            _moments.Jump();
+        }
 
         try
         {

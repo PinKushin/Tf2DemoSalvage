@@ -179,10 +179,13 @@ public sealed class EveryPathConformanceTests
 
     private static IEnumerable<(string Path, Func<DemoTimeline, ClientClock> ClockOf, bool Windowed)> Clocks(int target, int skipBack)
     {
+        // Every path runs the playthrough's clock (D270): `ClockAfter`, which answered it for a reload, a forward skip and a
+        // rewind, is gone with the per-seek clock. The paths stay, each its own fresh, stepped and windowed timeline.
+        _ = (target, skipBack);
         yield return ("played", timeline => timeline.Clock, true);
-        yield return ("reload", timeline => timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, target - 2, skipping: true), true);
-        yield return ("forward skip", timeline => timeline.ClockAfter(timeline.Clock, target - skipBack, target - 2, skipping: true), false);
-        yield return ("rewind", timeline => timeline.ClockAfter(timeline.Clock, target + 30, target - 2, skipping: true), false);
+        yield return ("reload", timeline => timeline.Clock, true);
+        yield return ("forward skip", timeline => timeline.Clock, false);
+        yield return ("rewind", timeline => timeline.Clock, false);
     }
 
     private static void Same(List<SceneProp> actual, List<SceneProp> expected, string where)

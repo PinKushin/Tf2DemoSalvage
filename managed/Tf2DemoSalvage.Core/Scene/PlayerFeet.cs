@@ -19,14 +19,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// sounds, the bullets — reads the feet that frame turned, where advancing again would step the 45-degree goal again.
 ///
 /// **One per playing viewer, never on the timeline**, for <see cref="DemoPlayer"/>'s reason: it is per-client state.
-/// **A reload's anim states are new and run once per skip frame** (B876 part 2): with a frame time from
-/// <see cref="NoteFrame"/> — the viewer's own, D267 — a reload (or a move back) runs each player's new anim state over the
-/// skip frames before the frame (<see cref="Replay"/>), and a skip's frames turn by that time rather than the ticks they jump.
+/// **A seek restores the feet from a checkpoint and turns them one frame a tick** (D270, above Valve): TF2's reload makes
+/// every anim state new and turns it by the skip frames' wall time, which this viewer does not reproduce (<see cref="Restore"/>).
 /// **Above Valve (D268): every new anim state starts with its feet under the eyes**, where the engine's starts at zero
 /// and, first updated moving, turns round at 720 a second (`:63-64`, `:1726-1731`, `:1759`): a player first asked for —
-/// created, the first frame a custom model's branch leaves, after a backward move with no frame time — is planted at the
-/// timeline's feet (which plant him under his eyes when he is created), and a reload's replay plants him at its first
-/// update. So a seek draws the feet playing through drew (`docs/ABOVE-VALVE.md`).
+/// created, the first frame a custom model's branch leaves, after a backward move — is planted at the timeline's feet
+/// (which plant him under his eyes when he is created). So a seek draws the feet playing through drew (`docs/ABOVE-VALVE.md`).
 /// Keyed on the entity index and checked against the serial, so a new player in a reused slot starts afresh, as a new
 /// anim state does (B765 review).
 /// </remarks>
@@ -109,68 +107,6 @@ public sealed class PlayerFeet
         return rendered;
     }
 
-    /// <summary>
-    /// The frame about to be sampled (B876 part 2, D267): whether it reloads, whether it is a skip's, and the wall seconds
-    /// since the frame before — `gpGlobals->frametime` for a skip's frame, the viewer's own as TF2's is its machine's.
-    /// </summary>
-    /// <param name="reload">The frame reads from the file's start: every anim state is new (`SkipToTick`, `0x180074e10`).</param>
-    /// <param name="skipping">The frame is one of a skip's read loops, or its landing.</param>
-    /// <param name="realSeconds">The wall seconds since the frame before; null for none, which keeps the tick rule below.</param>
-    /// <remarks>
-    /// Read by the next frame <see cref="Advance"/> or <see cref="ReplaysAt"/> starts. A skip's or a reload's frame turns by
-    /// <paramref name="realSeconds"/>; a reload with it also replays each player's new anim state over the skip frames
-    /// before (<see cref="Replay"/>). With no seconds, or for a played frame, the frame time is the ticks it advanced.
-    /// </remarks>
-    public void NoteFrame(bool reload, bool skipping, float? realSeconds) => _pending = (reload, skipping, realSeconds);
-
-    /// <summary>What <see cref="NoteFrame"/> said of the next frame, until it starts; a move back is a reload whatever it says.</summary>
-    private (bool Reload, bool Skipping, float? Seconds) _pending;
-
-    /// <summary>Whether the current frame is a reload with a frame time, whose players' anim states are replayed.</summary>
-    private bool _replays;
-
-    /// <summary>Whether a player's new anim state must be run over the skip frames before this frame first.</summary>
-    /// <param name="entityIndex">The player.</param>
-    /// <param name="tick">The fractional tick this frame shows.</param>
-    /// <param name="intervalPerTick">Seconds a tick.</param>
-    /// <returns>True once per player in a reload's frame: <see cref="Replay"/> him before <see cref="Advance"/>.</returns>
-    internal bool ReplaysAt(int entityIndex, double tick, float intervalPerTick)
-    {
-        BeginFrame(tick, intervalPerTick);
-
-        return _replays && !_players.ContainsKey(entityIndex);
-    }
-
-    /// <summary>
-    /// A new anim state run over a reload's skip frames, each by this frame's time (D267); the frame's own
-    /// <see cref="Advance"/> then turns it once more.
-    /// </summary>
-    /// <param name="entityIndex">The player.</param>
-    /// <param name="serial">Which object in the slot he is.</param>
-    /// <param name="frames">
-    /// Each skip frame since he was created: the eye yaw and the three-dimensional speed it hands the anim state, or null
-    /// where it does not update him (dead, or a custom model's branch), which leaves the feet as they stood
-    /// (`ShouldUpdateAnimState`, `multiplayer_animstate.cpp:1381-1395`; `ClearAnimationState` does not touch them).
-    /// </param>
-    internal void Replay(int entityIndex, int serial, IReadOnlyList<(float EyeYaw, float Travel)?> frames)
-    {
-        // **Planted under the eyes at its first update, moving or not** (D268, above Valve): TF2's starts at 0 and turns
-        // round at 720 a second while he moves (`multiplayer_animstate.cpp:63-64`, `:1726-1731`), so a seek would draw
-        // other feet than playing through, which plants him on first sight.
-        FeetYaw feet = default;
-
-        foreach ((float EyeYaw, float Travel)? frame in frames)
-        {
-            if (frame is { } updated)
-            {
-                feet.Advance(updated.EyeYaw, updated.Travel, _frameSeconds);
-            }
-        }
-
-        // NaN: no frame, so this frame's `Advance` turns him.
-        _players[entityIndex] = (feet, double.NaN, feet.Current, serial);
-    }
-
     /// <summary>The feet as they stand, for <see cref="Restore"/> (D270).</summary>
     /// <returns>A copy.</returns>
     public SavedFeet Save() => new(new(_players), _frame);
@@ -183,8 +119,6 @@ public sealed class PlayerFeet
     public void Restore(SavedFeet? saved)
     {
         _players.Clear();
-        _pending = default;
-        _replays = false;
         _frame = double.NaN;
 
         if (saved is null)
@@ -208,20 +142,16 @@ public sealed class PlayerFeet
             return;
         }
 
-        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone, as a reload does.
+        // NaN (no frame yet) and a backward move both fail this; a backward move restarts everyone. A seek restores the feet
+        // first (`Restore`), so its pre-roll runs forward from the checkpoint by each frame's ticks (D270).
         bool back = !(tick >= _frame);
-        (bool reload, bool skipping, float? real) = _pending;
-        _pending = default;
-        reload |= back;
-        float? seconds = reload || skipping ? real : null;
-        _replays = reload && seconds is not null;
 
-        if (back || _replays)
+        if (back)
         {
             _players.Clear();
         }
 
-        _frameSeconds = seconds ?? (back ? 0f : (float)(tick - _frame) * intervalPerTick);
+        _frameSeconds = back ? 0f : (float)(tick - _frame) * intervalPerTick;
         _frame = tick;
     }
 
