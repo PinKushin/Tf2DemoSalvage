@@ -847,22 +847,24 @@ internal static class SyntheticPlayer
     public static byte[] DemoOfANemesis(string tournament, string hide)
     {
         DemoSchema gestures = SchemaWithGestures();
-        int resourceClassId = gestures.ServerClasses.Count;
+
+        // The gesture schema's own resource, with `m_bConnected` appended.
+        int resourceClassId = GestureResourceClassId;
         DemoSchema schema = new(
             [
-                .. gestures.Tables.Select(table => table.Name == "DT_TFPlayerShared"
-                    ? table with { Properties = [.. table.Properties, Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe")] }
-                    : table),
+                .. gestures.Tables.Select(table => table.Name switch
+                {
+                    "DT_TFPlayerShared" => table with { Properties = [.. table.Properties, Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe")] },
+                    "DT_TFPlayerResource" => table with { Properties = [.. table.Properties, Table("m_bConnected", "m_bConnected")] },
+                    _ => table,
+                }),
 
                 // tf_player_shared.cpp:523: one bool per player slot, `MAX_PLAYERS_ARRAY_SAFE` (102) of them.
                 new SendTable("m_bPlayerDominatingMe", NeedsDecoder: true,
                     [.. Enumerable.Range(0, 102).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 1))]),
-                ArrayTable("m_iTeam"),
                 ArrayTable("m_bConnected", bits: 2),
-                new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
-                    [Table("m_iTeam", "m_iTeam"), Table("m_bConnected", "m_bConnected")]),
             ],
-            [.. gestures.ServerClasses, new ServerClass(resourceClassId, "CTFPlayerResource", "DT_TFPlayerResource")]);
+            gestures.ServerClasses);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         ServerInfoMessage serverInfo = ServerInfo(0.015f, playerSlot: 0, sourceTv: false);
         GestureSnapshot standing = new(100, 0f, PlayerActivityState.OnGround);
