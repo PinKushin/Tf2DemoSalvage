@@ -470,12 +470,6 @@ public sealed partial class EntityModelSet
             posed.Controllers = skinned.Controllers;
             posed.BoneControllers = where.BoneControllers;
 
-            // **`CTFMinigun::StandardBlendingRules`, which overwrites one bone after everything
-            // else** (B347). The barrel's angle is not on the wire — the client integrates it from
-            // `m_iWeaponState` alone — so this is the same shape as the burn clock: watch the
-            // networked state and run the engine's own arithmetic from it.
-            SpinBarrel(prop, skinned, posed);
-
             // **The grenade launcher's chamber, the other weapon in this override family** (B348).
             // A different mechanism from the minigun's — a fixed-length keyframed animation rather
             // than an integrated velocity — and it runs after, because only one of the two can
@@ -908,5 +902,11 @@ public sealed partial class EntityModelSet
         }
 
         posed.IkErrors = asked;
+
+        // **`CTFMinigun::StandardBlendingRules`, which overwrites one bone after everything else** (B347): the barrel's angle
+        // is not on the wire — the client integrates it from `m_iWeaponState` alone. **Here, at the setup, and only for an
+        // entity whose bones are set up** (B876 review 7 A): `UpdateBarrelMovement` runs from `StandardBlendingRules`
+        // (`tf_weapon_minigun.cpp:1068-1074`), inside `SetupBones`, so a culled minigun's barrel neither winds nor turns.
+        SpinBarrel(prop, skinned, posed);
     }
 }

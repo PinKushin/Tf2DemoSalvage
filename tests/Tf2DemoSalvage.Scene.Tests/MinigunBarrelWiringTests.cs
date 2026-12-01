@@ -88,6 +88,37 @@ public sealed class MinigunBarrelWiringTests
         models.SpunBarrels.ShouldBe(0, "nothing said this entity was a minigun");
     }
 
+    /// <summary>
+    /// **A culled minigun's barrel neither winds nor turns** (B876 review 7 A): `UpdateBarrelMovement` runs from
+    /// `CTFMinigun::StandardBlendingRules` (`tf_weapon_minigun.cpp:1068-1074`), inside `SetupBones`, which only what is drawn
+    /// reaches. Spinning for three frames under the view that sees nothing, then drawn for two: the barrel's velocity is two
+    /// frames' approach, not five's. The control: drawn all five, it is further.
+    /// </summary>
+    [Test]
+    public void Instances_ForAMinigunCulledThenDrawn_SpinsOnlyOnItsDrawnFrames()
+    {
+        static float Velocity(int culled)
+        {
+            PropModels.ModelFrames model = Frames(barrel: true);
+            EntityModelSet models = new() { Geometry = _ => model };
+            List<SceneProp> drawn = [Minigun(Spinning)];
+
+            models.Add(drawn, _ => model);
+
+            for (int frame = 0; frame < 5; frame++)
+            {
+                models.Instances(drawn, [], seconds: frame * 0.1d, frustum: frame < culled ? ViewFrustum.Nothing : default);
+            }
+
+            return models.BarrelSpinOf(Weapon).ShouldNotBeNull().Velocity;
+        }
+
+        float afterTwo = Velocity(culled: 3);
+
+        afterTwo.ShouldBe(Posed(Minigun(Spinning), frames: 2).BarrelSpinOf(Weapon).ShouldNotBeNull().Velocity, "two drawn frames' approach");
+        Velocity(culled: 0).ShouldBeGreaterThan(afterTwo, "the control: five drawn frames wind it further");
+    }
+
     /// <summary>Poses the prop across several frames, so time passes.</summary>
     private static EntityModelSet Posed(SceneProp prop, int frames, bool barrel = true)
     {
