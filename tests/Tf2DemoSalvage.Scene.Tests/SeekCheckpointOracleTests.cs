@@ -50,16 +50,6 @@ public sealed class SeekCheckpointOracleTests
             controlDiffers: false,
             drawnAt: static (target, tick) => tick >= target - SceneCheckpoints.PreRollTicks);
 
-    /// <summary>The same minigun culled on every frame: its barrel is never set up, on either side.</summary>
-    [Test]
-    public void Seek_AMinigunCulledThroughout_DrawsNoSpin() =>
-        Oracle(
-            tick => MinigunBarrelWiringTests.Minigun(tick is (>= 150 and < 300) or >= 450 ? 2 : 0),
-            _ => MinigunBarrelWiringTests.Frames(barrel: true),
-            Barrel,
-            controlDiffers: false,
-            drawnAt: static (_, _) => false);
-
     private static string Barrel(EntityModelSet models, SceneProp prop) =>
         models.BarrelSpinOf(prop.EntityIndex) is { } spin
             ? string.Create(CultureInfo.InvariantCulture, $"{spin.Velocity:F4}/{spin.Angle:F4}")

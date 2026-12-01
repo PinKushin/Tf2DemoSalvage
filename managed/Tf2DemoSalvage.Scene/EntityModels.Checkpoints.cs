@@ -56,7 +56,7 @@ public sealed partial class EntityModelSet
             _slotChecks[entity] = [.. answers];
         }
 
-        (_barrelSeconds, _previousFrameSeconds) = saved.BarrelClock;
+        (_barrelSeconds, _previousFrameSeconds) = saved.FrameClock;
 
         static void Fill<TKey, TValue>(Dictionary<TKey, TValue> into, Dictionary<TKey, TValue> from)
             where TKey : notnull
@@ -91,7 +91,7 @@ public sealed class SavedEntityState
         Dictionary<int, (int Sequence, double Tick, string Model, int Restarts)> mainSequences,
         Dictionary<(int Entity, GestureSlot Slot), (long Started, double Behind, double Run, long Frame)> gestureClocks,
         Dictionary<int, List<(long Command, bool Active)>> slotChecks,
-        (double Seconds, double Previous) barrelClock)
+        (double Seconds, double Previous) frameClock)
     {
         ClientCycles = clientCycles;
         PropClocks = propClocks;
@@ -99,7 +99,7 @@ public sealed class SavedEntityState
         MainSequences = mainSequences;
         GestureClocks = gestureClocks;
         SlotChecks = slotChecks;
-        BarrelClock = barrelClock;
+        FrameClock = frameClock;
     }
 
     internal Dictionary<int, (double Seconds, double Cycle, double Ran)> ClientCycles { get; }
@@ -114,7 +114,8 @@ public sealed class SavedEntityState
 
     internal Dictionary<int, List<(long Command, bool Active)>> SlotChecks { get; }
 
-    internal (double Seconds, double Previous) BarrelClock { get; }
+    /// <summary>The frame clock and the frame's before it: the flip seeds' and creations' clock, and the barrel's.</summary>
+    internal (double Seconds, double Previous) FrameClock { get; }
 
     /// <summary>Every value held, in key order, as text that round-trips each number: two equal fingerprints are two equal states.</summary>
     /// <returns>One line per map, named.</returns>
@@ -128,7 +129,7 @@ public sealed class SavedEntityState
             Line("sequences", MainSequences),
             Line("gestures", GestureClocks.ToDictionary(static pair => pair.Key.ToString(), static pair => pair.Value)),
             Line("slots", SlotChecks.ToDictionary(static pair => pair.Key, static pair => string.Join(',', pair.Value))),
-            "barrel clock " + BarrelClock);
+            "frame clock " + FrameClock);
 
     private static string Line<TKey, TValue>(string name, Dictionary<TKey, TValue> values)
         where TKey : notnull =>

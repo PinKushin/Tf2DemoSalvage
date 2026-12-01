@@ -35,25 +35,17 @@ public sealed partial class SoundPresenter
     /// <param name="timeline">The demo, whose flag list a footstep reads; null steps no foot.</param>
     /// <returns>The presenter.</returns>
     internal static SoundPresenter DealsOnly(
-        SoundScriptCatalog scripts, IReadOnlyList<SceneSound> sounds, ClientSoundWorld? world = null, DemoTimeline? timeline = null)
-    {
-        SoundPresenter deals = new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
+        SoundScriptCatalog scripts, IReadOnlyList<SceneSound> sounds, ClientSoundWorld? world = null, DemoTimeline? timeline = null) =>
+        new(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance)
         {
             Scripts = scripts,
             Schedule = new SoundSchedule(sounds),
             _dealsTimeline = timeline,
+            _world = world ?? NoWorld,
         };
-
-        deals._world = world ?? deals._world;
-
-        return deals;
-    }
 
     /// <summary>The demo a deals-only presenter's footsteps read their flag list from (<see cref="DealsOnly"/>).</summary>
     private DemoTimeline? _dealsTimeline;
-
-    /// <summary>The map and install the last frame's client sounds were decided against: a pre-roll's deals read the same.</summary>
-    internal ClientSoundWorld World => _world;
 
     /// <summary>The deck's flags and every foot, copied: what a checkpoint keeps (review 7 I: one mechanism for both).</summary>
     /// <returns>The copy.</returns>

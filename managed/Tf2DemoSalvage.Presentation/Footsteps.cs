@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
@@ -254,7 +256,7 @@ public sealed record SavedFootsteps(
     /// <returns>The text.</returns>
     public string Fingerprint() =>
         string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
-            $"steps skip {SkipStep} sides {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Sides, static pair => pair.Key), static pair => $"{pair.Key}={pair.Value}"))} " +
-            $"cache {string.Join(' ', System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(Cache, static pair => pair.Key), static pair => $"{pair.Key.Entity}/{pair.Key.Side}={pair.Value.Name}"))}");
+            CultureInfo.InvariantCulture,
+            $"steps skip {SkipStep} sides {string.Join(' ', Sides.OrderBy(static pair => pair.Key).Select(static pair => $"{pair.Key}={pair.Value}"))} " +
+            $"cache {string.Join(' ', Cache.OrderBy(static pair => pair.Key).Select(static pair => $"{pair.Key.Entity}/{pair.Key.Side}={pair.Value.Name}"))}");
 }

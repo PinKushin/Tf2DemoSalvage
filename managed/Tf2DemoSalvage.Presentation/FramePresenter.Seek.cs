@@ -404,6 +404,20 @@ public sealed partial class FramePresenter
     }
 
     /// <summary>
+    /// **A seek under way begins again over the store now followed** (review 8, 5a): the pass was restarted for a `demo_*`
+    /// change, and the seek had restored a checkpoint kept under the old setting, whose light ticks would keep into the new
+    /// pass's store. Begun again, it is approximate until the new pass reaches it. Nothing under way, nothing done.
+    /// </summary>
+    public void RestartSeek()
+    {
+        if (_rebuild is { } rebuilding)
+        {
+            DropRebuild();
+            BeginRebuild(rebuilding.Timeline, rebuilding.Target, rebuilding.Tick);
+        }
+    }
+
+    /// <summary>
     /// The exact rebuild an approximate seek is owed, run in this call once the pass has reached its tick (D271); false with
     /// none owed or none due yet. A pass that ended short of it owes nothing more: the approximate frame stands until the next
     /// seek, which poses from what it kept.
@@ -430,6 +444,10 @@ public sealed partial class FramePresenter
         // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks mid-playback.
         _snap = null;
         _frame = frame;
+
+        // The snap runs in `Simulate`, before this frame's `ShowMoment` sets the flag from its own frame: the transport now
+        // (`ViewerPresenter.StepSkip`), or a seek made paused and then played on lands one tick past its target (review 8, 5c).
+        _models.Paused = !frame.Playing;
         BeginRebuild(owed.Timeline, owed.Target, owed.Tick);
 
         return true;
@@ -551,8 +569,9 @@ public sealed partial class FramePresenter
             return null;
         }
 
-        // The window's map and install, which its footsteps' ground trace reads (review 7 I).
-        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds, _sound.World, timeline);
+        // The window's map and install, which its footsteps' ground trace reads (review 7 I): the frame's, read now, never the
+        // last one the client sounds stepped, which after a load is the previous map's (review 8, item 5f).
+        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds, _sound.WorldOf(_frame.Loaded, _frame.Game, _models), timeline);
 
         if (first > timeline.FirstTick)
         {
@@ -731,6 +750,9 @@ public sealed partial class FramePresenter
     /// <summary>Forgets a rewind's pre-roll unlanded: what it posed stays, and whoever drops it rebuilds or shows what it needs.</summary>
     private void DropRebuild()
     {
+        // An owed exact rebuild belongs to the seek dropped with it: a demo switch owes the next demo nothing (review 8, 5d).
+        _snap = null;
+
         if (_rebuild is not { } rebuild)
         {
             return;

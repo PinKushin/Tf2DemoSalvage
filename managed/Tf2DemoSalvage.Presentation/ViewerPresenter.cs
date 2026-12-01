@@ -771,7 +771,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
             return new Posing(timeline, models, moment, moments)
             {
-                // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I); no corpses here.
+                // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their
+                // impacts only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4).
                 Deals = deck is { } dealing
                     ? SoundPresenter.DealsOnly(
                         dealing.Scripts,
@@ -805,6 +806,9 @@ public sealed partial class ViewerPresenter : IDisposable
         }
 
         StartCheckpointPass();
+
+        // A seek under way restored a checkpoint kept under the old setting: begun again over the new pass's store (review 8, 5a).
+        _effects.RestartSeek();
         return true;
     }
 

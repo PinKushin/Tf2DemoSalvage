@@ -90,7 +90,10 @@ public sealed partial class SoundPresenter
     private ClientSoundFrame _frame;
 
     /// <summary>What that frame's map, install and corpses hold.</summary>
-    private ClientSoundWorld _world = new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
+    private ClientSoundWorld _world = NoWorld;
+
+    /// <summary>No map, no install, no corpses: what a presenter steps against before its first frame.</summary>
+    private static readonly ClientSoundWorld NoWorld = new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
 
     /// <summary>The posed entities the frame's events fired on.</summary>
     private IPosedEntities? _models;
@@ -106,14 +109,28 @@ public sealed partial class SoundPresenter
     {
         ArgumentNullException.ThrowIfNull(models);
 
-        if (!ReferenceEquals(frame.Loaded, _worldOf.Loaded) || !ReferenceEquals(frame.Game, _worldOf.Game) ||
+        StepClientSoundsOver(frame, WorldOf(frame.Loaded, frame.Game, models), models);
+    }
+
+    /// <summary>
+    /// What a map, an install and a model set's corpses hold, read out once per change of any: the frame's client sounds and a
+    /// seek's pre-roll deals (its footsteps' ground trace) read the same, so a seek in the first frame after a load reads the
+    /// new map, not the last one the client sounds stepped (B876 review 8, item 5f).
+    /// </summary>
+    /// <param name="loaded">The map, or null.</param>
+    /// <param name="game">The install, or null.</param>
+    /// <param name="models">The model set, whose corpses' surfaces are read.</param>
+    /// <returns>The world.</returns>
+    internal ClientSoundWorld WorldOf(LoadedMap? loaded, GameContent? game, EntityModelSet models)
+    {
+        if (!ReferenceEquals(loaded, _worldOf.Loaded) || !ReferenceEquals(game, _worldOf.Game) ||
             !ReferenceEquals(models.Corpses.Surfaces, _worldOf.Corpses))
         {
-            _worldOf = (frame.Loaded, frame.Game, models.Corpses.Surfaces);
-            _world = ClientSoundWorld.Of(frame.Loaded, frame.Game, models.Corpses.Surfaces, models.Corpses.Roots);
+            _worldOf = (loaded, game, models.Corpses.Surfaces);
+            _world = ClientSoundWorld.Of(loaded, game, models.Corpses.Surfaces, models.Corpses.Roots);
         }
 
-        StepClientSoundsOver(frame, _world, models);
+        return _world;
     }
 
     /// <summary>The same, over what the map, the install and the corpses hold as data and any posed entities (D214).</summary>

@@ -180,8 +180,10 @@ public sealed partial class ViewerPresenter
 
     /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
+    /// <param name="playing">Whether the transport plays now: the frame's own, which the window's last placed frame does not yet
+    /// know (B876 review 8, 5c — an owed rebuild begun here reads it).</param>
     /// <remarks>Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1).</remarks>
-    public bool StepSkip() => _effects.StepSkip(ViewFrameNow);
+    public bool StepSkip(bool playing) => _effects.StepSkip(ViewFrameNow with { Playing = playing });
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>

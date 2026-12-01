@@ -3600,6 +3600,97 @@ public sealed class ViewerSessionTests
         rig.Log.Count("ticks before 700 ").ShouldBe(before + 1, "one exact rebuild");
     }
 
+    /// <summary>A scout from tick 100 to <paramref name="last"/> on the map the synthetic demos name, written beside the rig's map.</summary>
+    private async Task<string> WriteScoutDemo(string name, int last)
+    {
+        string demo = Path.Combine(_folder, name + ".dem");
+        string map = Path.Combine(_folder, "maps", "cp_process_final.bsp");
+
+        if (!File.Exists(map))
+        {
+            File.Copy(Path.Combine(_folder, "maps", Map + ".bsp"), map);
+        }
+
+        await File.WriteAllBytesAsync(
+            demo,
+            Core.Tests.SyntheticPlayer.DemoOfGestures(
+                0.015f,
+                Core.Scene.SceneTeams.Red,
+                Core.Tests.SyntheticPlayer.ScoutClass,
+                rules: null,
+                alwaysLoser: false,
+                [.. Enumerable.Range(100, last - 99).Select(static tick => new Core.Tests.SyntheticPlayer.GestureSnapshot(tick, 0f, Core.Scene.PlayerActivityState.OnGround) { X = 64f + (tick % 200) })])).ConfigureAwait(false);
+
+        return demo;
+    }
+
+    /// <summary>
+    /// **A `demo_*` change restarts the checkpoint pass, and a seek under way begins again over the new store** (B876 review 8,
+    /// 5a and 5e; Fable L1): the session's own pass has covered the demo; a scrub to 700 restores its checkpoint and is under
+    /// way across frames when a bind sets `demo_interpolateview 0`. The next show restarts the pass under the new setting and
+    /// begins the seek again — approximate, the new pass not having reached it — so no light tick posed under the old setting
+    /// keeps into the new store. The controls: the seek was exact and under way before the change.
+    /// </summary>
+    [Test]
+    public async Task KeyPressed_ADemoViewConVarSetMidSeek_RestartsThePassAndTheSeek()
+    {
+        using Rig rig = BuildWithAutoexec("bind \"F6\" \"demo_interpolateview 0\"\n");
+        string demo = await WriteScoutDemo("restart", 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
+
+        first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
+        first.Covers(700).ShouldBeTrue("the control: it covers the seek");
+
+        rig.Transport.Scrub(700);
+        rig.Session.Presenter.Skipping.ShouldBeTrue("the control: the seek is under way across frames");
+        rig.Session.Presenter.Effects.Approximate.ShouldBeFalse("the control: exact, from the first pass's checkpoint");
+
+        rig.Session.KeyPressed(Key("F6", static _ => false));
+        rig.Session.ShowMoment(700);
+
+        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
+
+        second.ShouldNotBeSameAs(first, "the pass restarted under the new setting");
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the seek began again, ahead of the new pass");
+        rig.Session.Presenter.FinishSkip();
+        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
+    }
+
+    /// <summary>
+    /// **A restart cancels the running pass while it opens** (B876 review 8, 5e; review 7 Fable M3): the pass is restarted at
+    /// once after the load, while it decodes its own timeline (6000 ticks), and it ends while opening, having posed no tick. The
+    /// control: the restarted pass poses the demo to its end. **Not seen here**: whether the decode itself stops early (its
+    /// progress check) or only the check after it — this demo decodes too fast to tell, and removing the in-decode check
+    /// stays green.
+    /// </summary>
+    [Test]
+    public async Task KeyPressed_ADemoViewConVarSetWhileThePassDecodes_EndsItBeforeItPoses()
+    {
+        using Rig rig = BuildWithAutoexec("bind \"F6\" \"demo_interpolateview 0\"\n");
+        string demo = await WriteScoutDemo("decoding", 6000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        CheckpointPass first = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
+
+        rig.Session.KeyPressed(Key("F6", static _ => false));
+        rig.Session.ShowMoment(200);
+
+        CheckpointPass second = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull();
+
+        second.ShouldNotBeSameAs(first);
+        first.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the first pass ended");
+        first.Reached.ShouldBe(int.MinValue, "cancelled before its first tick");
+        rig.Log.Count($"{CheckpointPass.PassLine} cancelled while opening").ShouldBe(1, "while opening its pipeline");
+        second.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the second pass ended");
+        second.Reached.ShouldBe(rig.Session.Presenter.Timeline.ShouldNotBeNull().LastTick, "the control: a pass runs to the end");
+        rig.Session.Presenter.FinishSkip();
+    }
+
     /// <summary>The close path: a load that fails during a walk leaves nothing skipping, or every frame after it would wait for the landing.</summary>
     [Test]
     public async Task LoadDemo_AFailureDuringASkip_LeavesNothingSkipping()

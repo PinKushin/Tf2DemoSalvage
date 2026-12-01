@@ -323,6 +323,82 @@ public sealed class SoundPresenterClientSoundsTests
         presenter.Emitted.Count.ShouldBe(1, "consumed");
     }
 
+    /// <summary>
+    /// **A seek's deals read the frame's map, not the last one the client sounds stepped** (B876 review 8, 5f): after a load,
+    /// the first seek's pre-roll asks <see cref="SoundPresenter.WorldOf"/> with the new map before any frame has stepped it,
+    /// and gets the new map's world — where it read the previous map's (`World`, set only by a step). The control: the two
+    /// maps' levels are two.
+    /// </summary>
+    [Test]
+    public void WorldOf_ANewMapBeforeAnyFrameStepsIt_IsTheNewMaps()
+    {
+        SoundPresenter presenter = Presenter();
+        EntityModelSet models = new();
+        LoadedMap before = SyntheticMap.Read();
+        LoadedMap after = SyntheticMap.Read();
+
+        presenter.StepClientSounds(Frame() with { Loaded = before }, models);
+
+        after.Level.ShouldNotBeSameAs(before.Level, "the control: two maps");
+        presenter.WorldOf(after, null, models).Level.ShouldBeSameAs(after.Level);
+    }
+
+    /// <summary>
+    /// **A corpse's impacts deal nothing from the deck** (B876 review 8, item 4, found false): `physicssound::PlayImpactSounds`
+    /// reads its script with a plain `GetParametersForSound` and emits the wave it names (`vphysics_sound.h:61, 71, 77`), so
+    /// `PhysicsImpactSounds.For` draws with `emitted: false` (B503) and a playthrough's deck is the same with or without them —
+    /// which is why the checkpoint pass and a seek's pre-roll, which make no corpse, need not deal them. An impact every third
+    /// tick from 100 to 140 on a three-wave script, a frame a tick through the production step and update. The control: the
+    /// same script emitted by name (`emitted: true`) moves the deck.
+    /// </summary>
+    [Test]
+    public void Update_CorpseImpactsPlayedFrameAfterFrame_DealNothingFromTheDeck()
+    {
+        SoundPresenter played = ImpactPresenter();
+        string fresh = played.SaveDeck().Fingerprint();
+        int impacts = 0;
+
+        for (int tick = 100; tick <= 140; tick++)
+        {
+            if (tick % 3 == 0)
+            {
+                played.CorpseImpactHeard(tick, Impact(0.5f, new Vector3(tick, 0f, 0f)));
+            }
+
+            played.StepClientSoundsOver(Frame(tick), World(), new FakePosedEntities());
+            impacts += played.Emitted.Count;
+            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, (0f, 0f, 0f), (0f, -1f, 0f), 0d);
+        }
+
+        impacts.ShouldBe(13, "the control: every impact (102, 105 … 138) was emitted");
+        played.SaveDeck().Fingerprint().ShouldBe(fresh);
+
+        played.Emit(EntitySounds.Emit(141, 0, "Flesh.ImpactSoft", (0f, 0f, 0f), played.Scripts!.Entries, emitted: true, ClientSoundPhase.Physics).ShouldNotBeNull());
+        played.Update(new ScriptWaveDeckConformanceTests.Silent(), 141, (0f, 0f, 0f), (0f, -1f, 0f), 0d);
+
+        played.SaveDeck().Fingerprint().ShouldNotBe(fresh, "the control: the script emitted by name deals");
+    }
+
+    /// <summary>A presenter whose catalog has the corpse impact scripts with three waves each, so a deal moves the flags.</summary>
+    private static SoundPresenter ImpactPresenter()
+    {
+        SoundPresenter presenter = Presenter(scripts: false);
+        byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
+        byte[] script = Encoding.UTF8.GetBytes(string.Concat(
+            new[] { "Flesh.ImpactHard", "Flesh.ImpactSoft" }.Select(static name =>
+                $"\"{name}\"\n{{\n\t\"channel\" \"CHAN_STATIC\"\n\t\"rndwave\"\n\t{{\n\t\t\"wave\" \"{name}1.wav\"\n\t\t\"wave\" \"{name}2.wav\"\n\t\t\"wave\" \"{name}3.wav\"\n\t}}\n}}\n")));
+
+        presenter.Scripts = SoundScriptCatalog.Load(path => path switch
+        {
+            "scripts/game_sounds_manifest.txt" => manifest,
+            "scripts/test.txt" => script,
+            _ => null,
+        });
+        presenter.Schedule = new SoundSchedule([]);
+
+        return presenter;
+    }
+
     [TestCase(CorpsePhysics.HearingCatchUp - 1, 1, TestName = "StepClientSoundsOver_ACorpseImpactFifteenTicksOld_IsPlayed")]
     [TestCase(CorpsePhysics.HearingCatchUp, 0, TestName = "StepClientSoundsOver_ACorpseImpactOlderThanTheCatchUp_IsNotPlayed")]
     [TestCase(-1, 0, TestName = "StepClientSoundsOver_ACorpseImpactAheadOfTheFrame_IsNotPlayed")]

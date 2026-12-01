@@ -222,6 +222,114 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
+    /// **An owed exact rebuild reads the transport of the frame that begins it** (B876 review 8, 5c; Fable L3): an approximate
+    /// seek to 450 made paused, then played on; once the pass reaches it, the frame that snaps plays, so the window ends at
+    /// 449 and the landing is 450's played frame, shown once — where a snap that took the paused flag of the seek's frame
+    /// posed 450 as a window tick and showed it again as a paused landing. The control: the paused seek's own window showed
+    /// 450 twice (review 7 C).
+    /// </summary>
+    [Test]
+    public void Seek_ApproximatePausedThenPlayed_SnapsAsAPlayedFrame()
+    {
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new() { Playing = false };
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
+            },
+            NullLogger.Instance);
+
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        seek.Shown.Count(static shown => (int)shown == 450).ShouldBe(2, "the control: a paused seek plays 450, then pauses on it");
+
+        seek.Playing = true;
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Shown.Clear();
+
+        seek.Frames.StepSkip(seek.Frame(450d)).ShouldBeTrue("the exact frame, with nothing asked");
+        seek.Frames.Approximate.ShouldBeFalse();
+        seek.Shown.Count(static shown => (int)shown == 450).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **A seek under way when the pass restarts begins again over the new store** (B876 review 8, 5a; Fable L1): a pass that
+    /// ended short (cancelled before its first tick) leaves a seek to 900 posing from the demo's first tick, keeping every
+    /// checkpoint it crosses; a `demo_*` change restarts the pass, and the seek's light ticks, posed under the old setting,
+    /// must not keep into the new pass's store. Begun again, the seek is approximate (the new pass has not reached it) and
+    /// keeps nothing. The control: the seek was keeping checkpoints before the restart.
+    /// </summary>
+    [Test]
+    public void RestartSeek_ASeekKeepingCheckpointsWhenThePassRestarts_KeepsNoneIntoTheNewStore()
+    {
+        Seeker seek = new() { Playing = true };
+        CheckpointPass ended = new(seek.Timeline, static _ => null, NullLogger.Instance);
+
+        ended.Join(TimeSpan.FromMinutes(1)).ShouldBeTrue("the old pass ended short");
+        seek.Frames.Follow(ended);
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(900d);
+
+        for (int frame = 0; frame < 40; frame++)
+        {
+            seek.Frames.StepSkip(seek.Frame(900d));
+        }
+
+        seek.Frames.Checkpoints.ShouldBeGreaterThan(0, "the control: the seek keeps the checkpoints it crosses");
+
+        using ManualResetEventSlim gate = new();
+        using CheckpointPass restarted = new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
+            },
+            NullLogger.Instance);
+
+        seek.Frames.Follow(restarted);
+        seek.Frames.RestartSeek();
+        seek.Frames.FinishSkip();
+
+        restarted.Into.Count.ShouldBe(0);
+        seek.Frames.Approximate.ShouldBeTrue("begun again ahead of the new pass");
+        gate.Set();
+        ended.Dispose();
+    }
+
+    /// <summary>
+    /// **An owed exact rebuild goes with its demo** (B876 review 8, 5d; GLM 4): a demo or map change drops the seek
+    /// (`DropSkip`), and the approximate frame's owed rebuild with it. The control: owed before.
+    /// </summary>
+    [Test]
+    public void DropSkip_WithAnExactRebuildOwed_OwesNothing()
+    {
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new();
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
+            },
+            NullLogger.Instance);
+
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        seek.Frames.Approximate.ShouldBeTrue("the control: owed");
+
+        seek.Frames.DropSkip();
+
+        seek.Frames.Approximate.ShouldBeFalse();
+        gate.Set();
+    }
+
+    /// <summary>
     /// **A pre-roll's window is posed through the camera the view would have at each of its ticks** (D271, the lead's design):
     /// the camera is asked for 317 to 449 and no light tick, and each tick's world pass collates under that camera's frustum
     /// (the models' own record of the view they collated by, `EntityModelSet.WorldView`), where with no camera it collates
@@ -468,7 +576,7 @@ public sealed class CheckpointPassTests
     /// device-free pipeline the scout is never set up — `CycleOf` answers none, the kept state's cycles, sequences and
     /// gestures are empty on both sides, and the `AE_CL_PLAYSOUND` the fixture's sequences declare never fires (the deck is
     /// the explosions' alone) — the same instrument failure as B876's entity-level cull test (RISKS B876). So the compared
-    /// state is the feet, the barrel clock, the vision flags (none: built without facts) and the deck;
+    /// state is the feet, the frame clock, the vision flags (none: built without facts) and the deck;
     /// `SeekDrawsThePlaythroughTests` holds the posed cycle and layers at the scene level, and the animation-event sound's
     /// deal is held only by its shared code (`PlaySoundOf`, used by the played frame and the pre-roll alike). Also not here:
     /// corpses (no death; `SeekCorpseOracleTests` holds them at the scene
@@ -485,7 +593,7 @@ public sealed class CheckpointPassTests
         Seeker played = new(playedSound, eventSounds: true) { Playing = true };
         Dictionary<int, string> drew = [];
 
-        played.SimulateOnly();
+        played.EntitiesOnly();
 
         // Every frame inside a host frame, as production's are (review 7 D).
         for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
@@ -509,7 +617,7 @@ public sealed class CheckpointPassTests
         Seeker seek = new(sound, eventSounds: true) { Playing = true };
 
         seek.Frames.CameraAt = static _ => Watching;
-        seek.SimulateOnly();
+        seek.EntitiesOnly();
 
         string Seek(int tick)
         {
@@ -561,7 +669,7 @@ public sealed class CheckpointPassTests
         Dictionary<int, string> decks = [];
 
         played.Frames.Decals.Given = LandingMap(playedSound);
-        played.SimulateOnly();
+        played.EntitiesOnly();
 
         for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
         {
@@ -583,7 +691,7 @@ public sealed class CheckpointPassTests
 
         seek.Frames.Decals.Given = LandingMap(sound);
         seek.Frames.CameraAt = static _ => Watching;
-        seek.SimulateOnly();
+        seek.EntitiesOnly();
 
         string Seek(int tick)
         {
@@ -629,7 +737,7 @@ public sealed class CheckpointPassTests
         Seeker played = new(playedSound, eventSounds: true) { Playing = true };
         string playedFrame = string.Empty;
 
-        played.SimulateOnly();
+        played.EntitiesOnly();
 
         for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
         {
@@ -658,7 +766,7 @@ public sealed class CheckpointPassTests
         Seeker seek = new(sound, eventSounds: true) { Playing = false };
 
         seek.Frames.CameraAt = static _ => Watching;
-        seek.SimulateOnly();
+        seek.EntitiesOnly();
         seek.Frames.HostFrame(true);
         seek.Show(450);
         string sought = Landed(seek, sound, 450);
@@ -788,7 +896,7 @@ public sealed class CheckpointPassTests
         /// Entities only on every frame (no effects or HUD to build without an install). **Not simulating only** (B876 review
         /// 7 A): the played frames set bones up as production's do, and the seek's pre-roll sets its own flags.
         /// </summary>
-        public void SimulateOnly() => _pipe.Moment.EntitiesOnly = true;
+        public void EntitiesOnly() => _pipe.Moment.EntitiesOnly = true;
 
         public FramePresenter Frames { get; }
 
@@ -805,7 +913,7 @@ public sealed class CheckpointPassTests
         public void Play(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, _jumps);
 
         public ViewFrame Frame(double shown) =>
-            new(Timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, Playing ? Timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
+            new(Timeline, null, null, (int)shown, shown, Playing, false, null, 1280, 720, 0.016f, Playing ? Timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
 
         private ViewFrame Shows(double shown)
         {
