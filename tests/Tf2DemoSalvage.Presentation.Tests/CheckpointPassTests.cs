@@ -643,6 +643,63 @@ public sealed class CheckpointPassTests
         Seek(450).ShouldBe(drew[450], "a rewind to 450");
     }
 
+    /// <summary>
+    /// **A playing seek to a fraction draws its whole tick as its own frame first** (B876 review 8, 5b; Fable L2): the
+    /// playthrough's frames are one a tick, so the one before 450.5 is 450's; the window poses 450 as a played frame and the
+    /// landing is 450.5's. The control: a playthrough that went from 449 straight to 450.5 lands another frame.
+    /// </summary>
+    [Test]
+    public void Seek_PlayingToAFraction_LandsOnThePlaythroughThroughItsWholeTick()
+    {
+        string Played(bool throughTheWholeTick)
+        {
+            SoundPresenter playedSound = DeckPresenter();
+            Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+            string drew = string.Empty;
+
+            played.EntitiesOnly();
+
+            for (int tick = played.Timeline.FirstTick; tick <= (throughTheWholeTick ? 450 : 449); tick++)
+            {
+                played.Frames.HostFrame(true);
+
+                if (tick == played.Timeline.FirstTick)
+                {
+                    played.Show(tick);
+                }
+                else
+                {
+                    played.Play(tick);
+                }
+
+                Landed(played, playedSound, tick);
+                played.Frames.HostFrame(false);
+            }
+
+            played.Frames.HostFrame(true);
+            played.Play(450.5d);
+            drew = Landed(played, playedSound, 450);
+            played.Frames.HostFrame(false);
+
+            return drew;
+        }
+
+        SoundPresenter sound = DeckPresenter();
+        Seeker seek = new(sound, eventSounds: true) { Playing = true };
+
+        seek.Frames.CameraAt = static _ => Watching;
+        seek.EntitiesOnly();
+        seek.Frames.HostFrame(true);
+        seek.Show(450.5d);
+        string sought = Landed(seek, sound, 450);
+        seek.Frames.HostFrame(false);
+
+        string expected = Played(throughTheWholeTick: true);
+
+        Played(throughTheWholeTick: false).ShouldNotBe(expected, "the control: the frame at 450 is part of the picture");
+        sought.ShouldBe(expected);
+    }
+
     /// <summary>The tick the window's client bullet lands on: inside 450's window (317-449), between two explosions.</summary>
     private const int LandingTick = 400;
 

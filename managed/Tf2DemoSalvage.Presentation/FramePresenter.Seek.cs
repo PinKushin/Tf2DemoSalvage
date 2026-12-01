@@ -538,8 +538,9 @@ public sealed partial class FramePresenter
             Restored = !approximate && first > timeline.FirstTick,
 
             // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
-            // window's last played frame, and the landing the paused frame after it.
-            End = _models.Paused && target > first ? target + 1 : target,
+            // window's last played frame, and the landing the paused frame after it. **So is a seek to a fraction** (review 8,
+            // 5b): the playthrough's frame before 500.5 is 500's own, and the landing is the fraction's.
+            End = (_models.Paused || tick > target) && target > first ? target + 1 : target,
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
