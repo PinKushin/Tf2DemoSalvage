@@ -16,7 +16,7 @@
 - [[cheat-engine-is-for-live-tf2]] — attack live TF2 with it when disassembly stops answering; no ask.
 - [[credits-queue]] — API-credit jobs: JSON in `F:\credits-queue\pending`, owner runs the runner; [[api-jobs-get-the-tools-paragraph-from-the-wrapper]].
 - [[never-cancel-a-running-review]] — never cancel a running review/trial model; the free account's limits end runs.
-- [[three-reviews-every-merge]] (D263) — three models not the lead's, same brief, no shared findings, parallel; then the lead's integration pass; all four again on every fix.
+- [[three-reviews-every-merge]] (D263) — three models not the lead's, Grok in the Sonnet seat while its quota lasts (2026-12-01), same brief, no shared findings, parallel; then the lead's integration pass; all four again on every fix.
 - [[read-the-engine-while-the-bisect-runs]] — red parity test: read the deciding engine function at once, beside any bisect; ask if the expectation predates a parity fix.
 - [[a-seek-draws-the-playthrough]] (D270) — seek/scrub to T = playing to T, deterministic, above Valve; no per-seek clock; oracle = playthrough.
 - [[a-fifth-review-round-is-a-symptom]] (D269) — >3-4 rounds before clean = upstream fault; at round 5 name cause, change method; test rule on every path; no removal without reaching test.
