@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 using Microsoft.Extensions.Logging;
@@ -27,8 +28,9 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// 1. **ms a tick, full against light**: two pipelines over two timelines of the same file, one posing each tick in full
 ///    (entities only, the view that sees nothing — the pre-roll's step before D271) and one through `LightStep`, from the first
 ///    tick for <c>ticks</c>; each checkpoint's fingerprints compared (the control: the count compared, and that they move).
-/// 2. **The pass**: its own line (time, of it decoding) and the managed heap it leaves held once it has ended (its store),
-///    after a full collection, against before it started.
+/// 2. **The pass**, one window of a walk at a time as production runs it (B876): its own line (time, of it opening, windows)
+///    and the managed heap before it and at its sampled peak. With <c>whole</c>, then the pass over a second whole timeline it
+///    replaced, and every checkpoint the two kept compared.
 /// 3. **An approximate seek**: a seek to <c>tick</c> while a pass is held unstarted, timed by the presenter's own line.
 /// <code>
 ///   checkpoint-pass z1800 30000 2000
@@ -42,7 +44,7 @@ public sealed class CheckpointPassProbe : IProbe
     /// <inheritdoc/>
     public string Summary =>
         "D271: ms a tick full vs light (and their checkpoints equal), the background pass's time and retained heap, an approximate seek's ms: " +
-        "checkpoint-pass <demo> <seek tick> [compare ticks 2000]";
+        "checkpoint-pass <demo> <seek tick> [compare ticks 2000] [steps: no pass | whole: also the whole-timeline pass, every checkpoint compared]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -86,7 +88,15 @@ public sealed class CheckpointPassProbe : IProbe
             LevelSystems.BindGame(moment, appearances, game);
             moments.Appearances = appearances;
 
-            return new Posing(timeline, models, moment, moments);
+            // A window of the pass's walk bound as this pipeline binds its timeline (B876); unread for a whole pass.
+            return new Posing(timeline, models, moment, moments)
+            {
+                Bind = window =>
+                {
+                    moment.Viewmodels = new TimelineViewmodels(window);
+                    moments.Source = new TimelineMoments(window);
+                },
+            };
         }
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {live.FirstTick}-{live.LastTick}"));
@@ -100,23 +110,109 @@ public sealed class CheckpointPassProbe : IProbe
             return;
         }
 
-        // The heap the last collection left, before the pass and at its largest while it runs: what its own timeline and
-        // pipeline cost while they live (sampled each half second, so a peak between samples is missed).
-        long before = GC.GetGCMemoryInfo().HeapSizeBytes;
+        // The production pass, one window of a walk at a time (B876); then — `whole` — the pass over a second whole timeline
+        // it replaced, every checkpoint of the two compared; or — `restore` — the windowed pass's spans and restores over one
+        // whole timeline bound once, which isolates the restore at each span's start from the windows. A number after it stops
+        // each pass past that tick; `heap` after it samples the live heap (which pauses the pass, so its time is not the pass's).
+        string mode = arguments.Count > 3 ? arguments[3] : string.Empty;
+        int stop = arguments.Count > 4 && int.TryParse(arguments[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int past) ? past : int.MaxValue;
+        bool heap = arguments.Skip(4).Contains("heap");
+        Func<CancellationToken, TimelineWindows?> walk = token =>
+            TimelineWindows.Walk(file, CheckpointPass.WindowTicks, new WindowSettings(ProbeInstall.Interp()), game.ClassAnimation, ProbeInstall.LevelFacts(file, game), token);
+
+        using CheckpointPass windowed = mode == "restore"
+            ? RunPass(output, "restores only", live, token =>
+            {
+                DemoTimeline whole = ProbeInstall.Timeline(file, TextWriter.Null);
+
+                return Pipe(whole) with { Walk = walk(token), Bind = static _ => { } };
+            }, each, stop, heap)
+            : RunPass(output, "windowed", live, token => Pipe(live) with { Walk = walk(token) }, each, stop, heap);
+
+        if (mode is "whole" or "restore")
+        {
+            using CheckpointPass whole = RunPass(output, "whole", live, _ => Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), each, stop, heap);
+            int compared = 0;
+            int differ = 0;
+
+            for (int tick = live.FirstTick; tick <= Math.Min(live.LastTick, Math.Min(whole.Reached, windowed.Reached)); tick++)
+            {
+                if (whole.Into.FingerprintAt(tick) is not { } expected)
+                {
+                    continue;
+                }
+
+                compared++;
+
+                if (windowed.Into.FingerprintAt(tick) is { } got && got != expected)
+                {
+                    // The first difference, token by token, so its state can be named.
+                    if (differ++ == 0)
+                    {
+                        string[] want = (expected.Models + " | " + expected.Feet).Split(' ');
+                        string[] have = (got.Models + " | " + got.Feet).Split(' ');
+                        int at = 0;
+
+                        while (at < Math.Min(want.Length, have.Length) && want[at] == have[at])
+                        {
+                            at++;
+                        }
+
+                        output.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  first difference at {tick}, token {at}: whole [{string.Join(' ', want.Skip(Math.Max(0, at - 3)).Take(8))}] against [{string.Join(' ', have.Skip(Math.Max(0, at - 3)).Take(8))}]"));
+                    }
+
+                    output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  DIFFER at {tick}"));
+                }
+            }
+
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{mode} against whole: {compared} checkpoints compared, {differ} differing; kept {windowed.Into.Count}"));
+        }
+    }
+
+    /// <summary>
+    /// Runs a pass to its end, sampling the heap each half second — before it, and at its largest while it runs: what its own
+    /// timeline or walk and pipeline cost while they live (a peak between samples is missed) — and prints its own line.
+    /// </summary>
+    private static CheckpointPass RunPass(TextWriter output, string name, DemoTimeline live, Func<CancellationToken, Posing?> open, long each, int stop, bool heap)
+    {
+        long before = Live();
         long peak = before;
         LineLogger passLog = new();
-        using CheckpointPass pass = new(live, _ => Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), passLog);
+        CheckpointPass pass = new(live, open, passLog);
 
-        while (!pass.Join(TimeSpan.FromMilliseconds(500)))
+        // The live heap, after a full compacting collection, every five seconds: what the pass holds, not what it has yet to
+        // collect. The collections pause it, so a `heap` run's time is not the pass's; `whole` without it is.
+        while (!pass.Join(TimeSpan.FromSeconds(5)))
         {
-            peak = Math.Max(peak, GC.GetGCMemoryInfo().HeapSizeBytes);
+            peak = heap ? Math.Max(peak, Live()) : peak;
+
+            if (pass.Reached > stop)
+            {
+                pass.Cancel();
+            }
         }
 
         output.WriteLine(string.Join(Environment.NewLine, passLog.Lines));
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"pass: {pass.Into.Count} checkpoints, {each / 1024d:0.0} KiB each at the compare's last tick, {pass.Into.Count * each / 1048576d:0.00} MiB held for all at that size; " +
-            $"heap while it ran: {before / 1048576d:0} MiB before, {peak / 1048576d:0} MiB at its sampled peak; failed: {pass.Failed?.Message ?? "no"}"));
+            $"{name} pass: {pass.Into.Count} checkpoints, {each / 1024d:0.0} KiB each at the compare's last tick, {pass.Into.Count * each / 1048576d:0.00} MiB held for all at that size; " +
+            $"live heap: {before / 1048576d:0} MiB before, {peak / 1048576d:0} MiB at its sampled peak{(heap ? string.Empty : " (not sampled)")}; failed: {pass.Failed?.ToString() ?? "no"}"));
+
+        return pass;
+    }
+
+    /// <summary>The heap after a full compacting collection, as `timeline-windows` measures it.</summary>
+    private static long Live()
+    {
+#pragma warning disable S1215
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+#pragma warning restore S1215
+        GC.WaitForPendingFinalizers();
+        return GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes;
     }
 
     /// <summary>Times a full and a light step over the same ticks and compares every checkpoint they keep.</summary>

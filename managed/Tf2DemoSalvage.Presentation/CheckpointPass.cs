@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
@@ -17,10 +18,13 @@ namespace Tf2DemoSalvage.Presentation;
 /// <see cref="SceneCheckpoints.SpacingTicks"/>, so a seek behind it restores one and poses at most two windows.
 /// </summary>
 /// <remarks>
-/// **It shares nothing writable with the frame.** Its pipeline is its own — a <see cref="DemoTimeline"/> decoded again from
-/// the same file with the same inputs, and a model set, moment and presenter over it — because a timeline keeps its sample,
-/// its frame start and the players' feet between calls, and the frame's are those of the one the window draws. It is wired
-/// by the same methods as the window's (<see cref="Posing"/>), so a checkpoint it keeps is the one a seek's light ticks keep.
+/// **It shares nothing writable with the frame.** Its pipeline is its own — the demo walked into checkpoints
+/// (<see cref="TimelineWindows"/>) and posed one window of it at a time, and a model set, moment and presenter over each —
+/// because a timeline keeps its sample, its frame start and the players' feet between calls, and the frame's are those of the
+/// one the window draws. **One window, never a second whole timeline** (B876: a whole second timeline was +7.2 GB of heap on
+/// z1800): each window starts one tick after a checkpoint the pass kept, and the pass restores it there as a seek restores
+/// one (D270). It is wired by the same methods as the window's (<see cref="Posing"/>), so a checkpoint it keeps is the one a
+/// seek's light ticks keep.
 /// What it does share is read-only after a load (the map's model frames, the install's tables) or locked where it is lazy
 /// (`WeaponModels`), and the one store both write: <see cref="SceneCheckpoints"/>, under its own lock.
 ///
@@ -125,14 +129,46 @@ public sealed class CheckpointPass : IDisposable
                 return;
             }
 
-            DemoTimeline timeline = posing.Timeline;
             double opened = taken.Elapsed.TotalSeconds;
+            int first = Serves.FirstTick;
+            int last = Serves.LastTick;
+            int tick = first;
+            long windowing = 0;
+            int built = 0;
+            List<(int From, int Through)> spans = posing.Walk is { } walk ? Spans(walk.Ticks, first, last) : [(first, last)];
 
-            for (int tick = timeline.FirstTick; tick <= timeline.LastTick && !token.IsCancellationRequested; tick++)
+            foreach ((int from, int through) in spans)
             {
-                posing.Step.Step(tick);
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source) ? 1 : 0;
-                Volatile.Write(ref _reached, tick);
+                if (token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                if (posing.Walk is { } windows && posing.Bind is { } bind)
+                {
+                    long began = Stopwatch.GetTimestamp();
+                    DemoTimeline window = windows.Window(from, through, token);
+
+                    windowing += Stopwatch.GetTimestamp() - began;
+                    built++;
+
+                    // **One window at a time, never a second whole timeline** (B876, D271): the span's window bound in place
+                    // of the last, and the pass's own checkpoint at the span's start put back, as a seek restores one (D270).
+                    bind(window);
+
+                    if (from > first && Into.Restore(from - 1 + SceneCheckpoints.PreRollTicks, first, posing.Models, posing.Moments.Source) != from)
+                    {
+                        throw new InvalidOperationException(
+                            string.Create(CultureInfo.InvariantCulture, $"{PassLine}: no checkpoint of its own at {from - 1} to resume the window from {from}"));
+                    }
+                }
+
+                for (; tick <= through && !token.IsCancellationRequested; tick++)
+                {
+                    posing.Step.Step(tick);
+                    kept += Into.Keep(tick, posing.Models, posing.Moments.Source) ? 1 : 0;
+                    Volatile.Write(ref _reached, tick);
+                }
             }
 
             // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -140,8 +176,9 @@ public sealed class CheckpointPass : IDisposable
                 "{Message}",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{PassLine} to tick {Reached} of {timeline.LastTick}{(token.IsCancellationRequested ? " (cancelled)" : string.Empty)}: " +
-                    $"{kept} checkpoints kept in {taken.Elapsed.TotalSeconds:F1} s, {opened:F1} s of it decoding its own timeline"));
+                    $"{PassLine} to tick {Reached} of {last}{(token.IsCancellationRequested ? " (cancelled)" : string.Empty)}: " +
+                    $"{kept} checkpoints kept in {taken.Elapsed.TotalSeconds:F1} s, {opened:F1} s of it opening, " +
+                    $"{built} windows built in {Stopwatch.GetElapsedTime(0, windowing).TotalSeconds:F1} s"));
         }
         catch (OperationCanceledException cancelled) when (token.IsCancellationRequested)
         {
@@ -151,10 +188,50 @@ public sealed class CheckpointPass : IDisposable
 
     /// <summary>The start of the line the pass writes when it ends.</summary>
     public const string PassLine = "checkpoint pass";
+
+    /// <summary>The spacing of the walk a pass's windows are cut from: eight checkpoints, about 16 s at 66 ticks a second.</summary>
+    public const int WindowTicks = 8 * SceneCheckpoints.SpacingTicks;
+
+    /// <summary>
+    /// The spans a pass poses one window each: from the first tick to the last, cut at the checkpoint tick at or after each
+    /// tick the walk kept one at, so each window starts one tick after a checkpoint the pass has kept and decodes forward from
+    /// the walk's checkpoint just before it.
+    /// </summary>
+    /// <param name="walked">The walk's checkpoint ticks, rising.</param>
+    /// <param name="first">The demo's first tick.</param>
+    /// <param name="last">The demo's last tick.</param>
+    /// <returns>The spans, in order, covering every tick once.</returns>
+    internal static List<(int From, int Through)> Spans(IReadOnlyList<int> walked, int first, int last)
+    {
+        ArgumentNullException.ThrowIfNull(walked);
+
+        List<(int, int)> spans = [];
+        int from = first;
+
+        foreach (int at in walked)
+        {
+            if (at < from)
+            {
+                continue;
+            }
+
+            int cut = (int)Math.Ceiling(at / (double)SceneCheckpoints.SpacingTicks) * SceneCheckpoints.SpacingTicks;
+
+            if (cut >= from && cut < last)
+            {
+                spans.Add((from, cut));
+                from = cut + 1;
+            }
+        }
+
+        spans.Add((from, last));
+
+        return spans;
+    }
 }
 
 /// <summary>A posing pipeline of the pass's own, wired as the window's is (D271).</summary>
-/// <param name="Timeline">Its timeline.</param>
+/// <param name="Timeline">Its timeline; with <see cref="Walk"/>, the recording it serves, never sampled.</param>
 /// <param name="Models">Its models.</param>
 /// <param name="Moment">Its moment.</param>
 /// <param name="Moments">Its presenter.</param>
@@ -162,4 +239,10 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
 {
     /// <summary>Its light step.</summary>
     internal LightStep Step { get; } = new(Moments, Moment, Models);
+
+    /// <summary>The walk whose windows the pass poses one at a time (B876); null poses <see cref="Timeline"/> whole.</summary>
+    public TimelineWindows? Walk { get; init; }
+
+    /// <summary>Binds the pipeline to a window of <see cref="Walk"/>, as the window binds its demo (`DemoSystems.Bind`).</summary>
+    public Action<DemoTimeline>? Bind { get; init; }
 }

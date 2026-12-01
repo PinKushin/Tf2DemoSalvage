@@ -45,7 +45,7 @@ are shared, so the light step finds them warm. That favours light.
 | approximate seek (133 ticks, no restore) | to 30000: 1353 ms in all, 1278 ms posing | to 60000: 737 ms in all, 707 ms posing |
 | pass to the last tick | 76.3 s, 27.7 s of it decoding its own timeline; 433 checkpoints | 171.8 s, 102.9 s of it decoding; 727 checkpoints |
 | checkpoints held | 18.1 KiB each, 7.66 MiB | 11.5 KiB each, 8.18 MiB |
-| heap while the pass runs | 5472 MiB before, 12666 MiB at the sampled peak | 12103 MiB before, 14304 MiB at the sampled peak |
+| heap while the pass runs (**corrected**: no collection before each sample, so garbage included; live, +1.34 GB on z1800 — `2026-12-01-b876-pass-one-window.md`) | 5472 MiB before, 12666 MiB at the sampled peak | 12103 MiB before, 14304 MiB at the sampled peak |
 | cold seek, `rewind-cost` (no pass: light from 0, window full) | 30 716 ms at 30000 (1.02 ms a tick) | — |
 | rewind 600 back, median | 240 ms (1.8 ms a pre-roll tick, 191-262 ticks) | — |
 

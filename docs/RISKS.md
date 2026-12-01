@@ -51581,8 +51581,8 @@ loader it may share across threads. Until it exists, scrubbing into an unvisited
   after load), the install's weapon table and schema (each lazy part under its own lock); never the timeline, whose sample,
   frame start and feet are kept between calls. `CheckpointPassTests.Pass_EveryCheckpoint_EqualsAPlaythroughsFullStep` (a pass
   skipping every other tick reddens it). **z1800: 76 s, 27.7 s of it decoding; 433 checkpoints, 7.7 MiB held. f12: 172 s, 103 s
-  decoding; 727 checkpoints, 8.2 MiB.** **Open — the heap while it runs**: a second timeline and pipeline, 5.5 GB before to
-  12.7 GB at the sampled peak on z1800; released when it ends. **Open — the decode is most of f12's pass**: the pass could
+  decoding; 727 checkpoints, 8.2 MiB.** **The heap while it runs** (corrected below, "finishing the presenter side"): sampled
+  with no collection, 5.5 GB before to 12.7 GB on z1800, mostly garbage; live, +1.34 GB. **Open — the decode is most of f12's pass**: the pass could
   share the window's decoded timeline's immutable record with a sampler of its own instead of decoding it again.
 - **The approximate seek**, f12 at 60000: 0.74 s.
 - **The approximate seek** (D271): a seek past the pass's progress forgets every entity, restores nothing and poses the
@@ -51602,6 +51602,36 @@ loader it may share across threads. Until it exists, scrubbing into an unvisited
   watcher following an entity (not interpolated) or paused samples differently, and the integrated cycles a checkpoint holds
   read the sample; not measured. Sequence resets and voice answers advance only in a bone setup, which the light ticks and the
   pass never run, so a checkpoint holds none an earlier drawn frame made (they were never in a pre-roll's either).
+
+**D271, finishing the presenter side** (branch `fix/b876-d271b`; *measured*, `measurements/2026-12-01-b876-pass-one-window.md`):
+- **The pass, one window at a time** (`CheckpointPass` with a `Posing.Walk`): the demo walked into checkpoints every
+  `CheckpointPass.WindowTicks` (1064) and posed a window at a time, each span cut at the checkpoint tick at or after a walked
+  tick (`CheckpointPass.Spans`), its window bound in place of the last and the pass's own checkpoint restored at its start.
+  **The appearance stays the whole recording's** across the rebinds (`ViewerPresenter.StartCheckpointPass`): a window's frames
+  lost a voice command's scene and made 423 of 433 z1800 checkpoints differ. **z1800: 433 checkpoints, f12: 727, 0 differing
+  from the whole-timeline pass's** (`checkpoint-pass … whole`). `CheckpointPassTests.Pass_OneWindowAtATime_…` (a scout who jumps and
+  turns in every window; binding only the first window reddens it); **the restore at a span's start is not seen by it** —
+  restoring nothing there stays green on the synthetic demo — only by the probe. **The +7.2 GB was the instrument**: D271
+  sampled the heap with no collection, garbage included; live (after a compacting collection), the whole pass holds +1.34 GB
+  on z1800 and +1.98 GB on f12 at its sampled peak, the windowed one +1.11 and +1.20 GB, and the windowed pass takes 119 s
+  against 73 s on z1800 (the demo is decoded twice: the walk, then the windows). **Open, the lead's decision**: keep it or return to the whole timeline; a pass that
+  decodes once would finish a copy of the walk's builder at each window's end (Core). *Interpolated, not measured*: the first
+  frame after a rebind is a jump to the presenter (`MomentPresenter.Source` forgets its framing); carrying the framing across
+  changed no checkpoint to tick 4687.
+- **The pre-roll's cull is the draw's world list** (`ViewLeaves`, `MapLevel.ViewLeaves`, set at `FramePresenter.LevelInit`):
+  each window tick collates over the leaves its camera's main view lists — the same PVS and frustum walk
+  (`WorldVisibility.Leaves`) the device's world list comes from, the sky room's area left out — not every leaf.
+  `ViewLeavesTests` (a two-leaf one-way-PVS map: from above only its own leaf; from below both; with no vis data both) and
+  `CheckpointPassTests.Seek_TheWindowsTicks_CollateOverTheCamerasWorldList` (collating over every leaf reddens it). Not the
+  water views' pruning, the 3D sky view or the monitors'. **Not built**: an entity-level test (a prop behind the wall set up
+  neither playing nor in the pre-roll), which needs the models' tree and a recorded set-up.
+- **A checkpoint does not depend on the watcher's view** on the synthetic scout: a playthrough following him, behind or
+  through his eyes, keeps at every checkpoint what the light step's fixed view keeps
+  (`Checkpoint_UnderAWatcherFollowingTheScout_EqualsTheLightStepsView`; a paused view reddens it, and a pause is never a
+  one-frame-a-tick playthrough, so no checkpoint is kept under one). *Measured on one synthetic player only*; a real demo's
+  followed-entity interpolation is not.
+- **Not done on this branch** (the brief's items 4-7): sound decks into the checkpoint, the HUD feed and vision flags on a
+  forward skip, the presenter-level oracle, and the light step's unused model packing.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
