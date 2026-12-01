@@ -154,7 +154,7 @@ public sealed class SeekDrawsThePlaythroughTests
     }
 
     /// <summary>A stand, a reload gesture and a float, each one cycle a second (sequence 0 is never a gesture).</summary>
-    private static PropModels.ModelFrames Frames() =>
+    internal static PropModels.ModelFrames Frames() =>
         new(
             [
                 new PropVertex[]

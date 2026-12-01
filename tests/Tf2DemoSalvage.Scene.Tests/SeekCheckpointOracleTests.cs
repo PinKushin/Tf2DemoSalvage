@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
+using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -45,6 +47,49 @@ public sealed class SeekCheckpointOracleTests
                 ? string.Create(CultureInfo.InvariantCulture, $"{spin.Velocity:F4}/{spin.Angle:F4}")
                 : "none");
 
+    /// <summary>
+    /// A scout reloading (auto-kill, one cycle a second) from 160, and a voice command arriving at 200 that waits on the
+    /// slot: `IsGestureSlotActive` is asked once, on the first frame that sees it (`tf_playeranimstate.cpp:1053-1060`), and
+    /// the reload holds the slot then, so the command is dropped for good. **No control**: the pre-roll alone draws the
+    /// same — a holder first seen with the command is read at the command's arrival (`EntityModelSet.SlotActive`'s
+    /// fallback) on the gesture's closed form, so the answer is rebuilt and the checkpoint's copy of it is redundant here.
+    /// Kept as the equivalence guard for that fallback.
+    /// </summary>
+    [Test]
+    public void Seek_AVoiceCommandDroppedBehindABusySlot_StaysDropped() =>
+        Oracle(
+            tick => Scout(tick),
+            _ => SeekDrawsThePlaythroughTests.Frames(),
+            (models, prop) => string.Join(",", (models.LayersOf(prop.EntityIndex) ?? []).Select(layer =>
+                string.Create(CultureInfo.InvariantCulture, $"{layer.Sequence}:{layer.Cycle:F4}"))),
+            controlDiffers: false);
+
+    private static SceneProp Scout(int tick)
+    {
+        SceneGesture reload = new(GestureSlot.AttackAndReload, "ACT_MP_RELOAD_STAND", null, AutoKill: true, 160 * Interval);
+        SceneGesture command = reload with { StartedSeconds = 200 * Interval, OnlyIfSlotIdle = true };
+
+        return new(
+            4,
+            "models/player/scout.mdl",
+            ScenePropTrack.Classify("models/player/scout.mdl"),
+            new ScenePose
+            {
+                Sequence = 0,
+                Speed = 0f,
+                Flags = PlayerActivityState.OnGround,
+                Slot = "PRIMARY",
+                Gestures = tick switch
+                {
+                    < 160 => [],
+                    < 200 => [reload],
+                    _ => [reload, command],
+                },
+            },
+            null,
+            ClientSideAnimated: true);
+    }
+
     private static SceneProp Prop(int tick)
     {
         bool hasted = tick is >= 200 and < 240;
@@ -67,7 +112,10 @@ public sealed class SeekCheckpointOracleTests
     /// for every 13th target, restores and poses a dirty set to it and compares what <paramref name="drawn"/> reads.
     /// </summary>
     private static void Oracle(
-        Func<int, SceneProp> at, Func<string, PropModels.ModelFrames> frames, Func<EntityModelSet, SceneProp, string> drawn)
+        Func<int, SceneProp> at,
+        Func<string, PropModels.ModelFrames> frames,
+        Func<EntityModelSet, SceneProp, string> drawn,
+        bool controlDiffers = true)
     {
         EntityModelSet played = new() { Geometry = path => frames(path) };
         SceneCheckpoints checkpoints = new();
@@ -117,7 +165,10 @@ public sealed class SeekCheckpointOracleTests
             controlsDiffer += control == drew[target] ? 0 : 1;
         }
 
-        controlsDiffer.ShouldBeGreaterThan(0, "the control: the pre-roll alone draws another state somewhere");
+        if (controlDiffers)
+        {
+            controlsDiffer.ShouldBeGreaterThan(0, "the control: the pre-roll alone draws another state somewhere");
+        }
         mismatches.ShouldBeEmpty();
     }
 
