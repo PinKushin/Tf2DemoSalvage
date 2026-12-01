@@ -51492,6 +51492,72 @@ are the lead's; Animation 5454/5455, Presentation 2461/2461).
   it. **R2's hold** (`Math.Max(clock, flipFrom)`) is reached on the playthrough by a networked `m_flAnimTime` ahead of the
   packet (`SyntheticAnimatingProp.AnimTimedDemo`); sabotage `from = clock` reddens the lead case alone.
 
+**D270, the scene half** (branch `fix/b876-d270-scene`, design the lead's: checkpoint the accumulated scene state and pose
+one frame a tick; above Valve). **The oracle is a playthrough one frame a tick from the demo's first tick**; a seek — a
+rewind, a forward skip's landing, a seek with nothing to deal — forgets every entity, restores the newest checkpoint at
+least `SceneCheckpoints.PreRollTicks` (133) before its target, or nothing from the first tick, and poses every tick from
+there (`FramePresenter.BeginRebuild`), keeping a checkpoint every 133 ticks it crosses. Only such a pass keeps one, never a
+played frame: playback's frame rate is the viewer's. One mechanism (`SceneCheckpoints`, `EntityModelSet.Save`/`Restore`,
+`PlayerFeet.Save`/`Restore`), holding only what has no bound on its memory; the rest is posed again by the 133-tick window,
+as B527's rewind always was.
+
+Inventory — what the scene carries from frame to frame that changes what is drawn, whether a seek equals the playthrough,
+and how a seek rebuilds it (*read* in the code; tested where named):
+
+| State | Memory | A seek, now | Held by |
+|---|---|---|---|
+| player main cycle `_clientCycles`, restarts `_restartCycles`, `_mainSequences` (restart count, rolled sequence) | unbounded (integral since the last restart or first sight) | checkpoint | `SeekDrawsThePlaythroughTests` (a 3x rate burst; a landing on the first pre-roll tick) |
+| gesture clocks `_gestureClocks` | none since D270 (closed form on the run clock: `Behind` is always 0) | checkpoint (harmless) | the same oracle's layers |
+| players' feet `PlayerFeet` | unbounded (standing feet keep an old turn) | checkpoint | `PlayerFeetTests.Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
+| client-side prop cycle `_propClocks` | unbounded | checkpoint | **no oracle case** (open) |
+| minigun barrel `_barrelSpin` and its frame clock | unbounded (the angle) | checkpoint | **no oracle case** (open) |
+| voice commands answered `_slotChecks`, sequence resets `_sequenceResets` | long (the feed's 8 commands; a reset until the wire changes) | checkpoint | **no oracle case** (open) |
+| transitions, event walk, per-frame pose/controller/layer latches, duck jumps, faces and flex delays, `_cycles`, `_stateFor`, animation flags | bounded below 133 ticks (B527's reading) | forgotten, posed again | B527's tests; **no per-state oracle** (open) |
+| light average (`r_lightaverage`) | converges, not bit-exact | forgotten, posed again | not tested (open) |
+| B878 bone setups (`TimelineMomentSource._setups`) | which updates reset a cycle depends on what was drawn | the pre-roll poses `ViewFrustum.Nothing`: **differs** from a drawn playthrough | open |
+| corpses | a ragdoll's life | the pre-roll holds corpses (no ragdoll made): **differs** for a corpse alive at the target, as before D270 | open |
+| model decals | their own replay window (`DecalEffects.Replay`) | unchanged | existing |
+| particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
+| HUD feed, vision flags heard in a skip | the forward walk's batches (`VisionHeardInSkip`) | **TF2's skip**, unchanged | open |
+| sounds dealt (decks) | every sound played since the start | the forward walk deals TF2's batches, a rewind deals nothing: **differs** | open |
+| viewmodels | none (closed form) | — | — |
+| client clock | the playthrough's (Core, above) | — | `EveryPathConformanceTests` |
+
+**Removed**, each giving a seek only TF2's skip frames (each with the oracle green): `EntityModelSet.SkipFrameSeconds`,
+`SkipFramesSince`, `SkipLatchFrames`, `ReplaySkipLatch`, the reload (`FrameReadFrom` −∞) branches of `GestureBehind`,
+`SlotActive` (`_slotChecksReload`) and `MainSequence` — restoring that last reddens the oracle at nine targets, the
+landing on the first pre-roll tick; `MomentInfo`'s three fields; `IMomentSource.FrameClock`/`FrameTime`/
+`SkipLatchFramesAt`/`SkipFramesSinceAt` and the source's `_frameClock`; `PlayerFeet.NoteFrame`/`ReplaysAt`/`Replay`;
+`DemoTimeline.SkipFeetFrames`/`SkipFramesSince`/`SkipLatchFrames`/`ClockAfter`; `ScenePropTrack.SkipLatchFrames`,
+`SkipLatchFrame`; `ClientClock.NoteRead`/`SkipCurTickAfter`/`KnowRecording`. **Kept**: `ScenePropTrack.Grid` (R9's
+several-packet tick reads it), `DemoSkip.Frames`/`SkipWalk` (the forward walk still deals HUD and animation-event sounds),
+`VisionHeardInSkip`/`HeardInSkip`. Superseded tests deleted, each asserting a TF2 skip-frame value: Scene 22 cases, Core
+19, Presentation 4, Corpus 1 (the commit body says 12 and 17: miscounted); `ClientClockSeekConformanceTests.cs` and Scene
+`SeekClockConformanceTests.cs` are left empty for deletion.
+
+**Measured** (*measured*, `measurements/2026-11-30-d270-seek-checkpoints.md`: `rewind-cost <demo> <tick> 600 5 30 20`,
+Release, through `FramePresenter`, no device, no sound scripts, so the opening is a cold seek with no walk; base
+`c686c95d5` and this branch, the base runs sharing the machine, so their absolute times are inflated — compare the
+per-tick and the shapes):
+
+| | z1800 at 30000 (ticks 0-57549) | f12 `demostf-cp_process` at 60000 (0-96628) |
+|---|---|---|
+| cold seek, base (shows at once, no pre-roll) | 3409 ms | 3723 ms |
+| cold seek, D270 (every tick from 0) | **42 048 ms** (1.40 ms a tick) | **55 025 ms** (0.92 ms a tick) |
+| rewind 600 back, base (133 ticks) | median 399 ms | median 294 ms |
+| rewind 600 back, D270 (from a checkpoint: 191-262 ticks) | median 282 ms | median 147 ms |
+| backward drag, over frames, D270 | median 52 ms an event and its frame; last landed after 31 frames | 32 ms; 24 frames |
+| checkpoints kept after the cold seek | 226, 23.4 KiB each, 5.2 MiB | 452, 14.8 KiB each, 6.5 MiB |
+
+A checkpoint's size is the bytes `Save` allocates (the least of five copies; every byte of a copy is kept) at the last
+tick's population. **The cold seek is the cost**: every first seek past the furthest checkpoint poses every tick from the
+first, spread over drawn frames at `RewindTicksPerFrame` (8) — f12 at 60000 is about 7 500 frames. Once a pass has crossed a
+region, a seek anywhere in it poses 133 to 266 ticks. **Open — the background pass** (the lead's step 2): a second,
+undrawn pipeline one frame a tick from load, keeping checkpoints ahead of the user; on f12 it would take about 90 s of
+posing at the measured rate. Not built here: the pass needs every collaborator `LevelSystems` wires into the live models
+(weapons, appearances, faces, `ModelResolved`), or its checkpoints are not the live pre-roll's state, and a model-geometry
+loader it may share across threads. Until it exists, scrubbing into an unvisited region is not smooth.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
