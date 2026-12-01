@@ -523,7 +523,8 @@ public sealed class FramePresenterHudTests
 
         SoundPresenter played = SoundPresenter.DealsOnly(window.Sound.Scripts!, []);
 
-        foreach (int tick in new[] { 400, 450 })
+        // A paused seek's window runs through its target, the played frame before the paused landing (review 7 C).
+        foreach (int tick in new[] { 400, 450, 500 })
         {
             played.Emit(HudSounds.Emit(tick, "Hud.Hint", window.Sound.Scripts!.Entries).ShouldNotBeNull());
             played.DealOnly(tick);
@@ -550,7 +551,8 @@ public sealed class FramePresenterHudTests
         window.Asked.Clear();
         window.Seek(500d);
 
-        window.Asked.ShouldBe([.. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks)]);
+        // Paused: the window runs through the target (review 7 C).
+        window.Asked.ShouldBe([.. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks + 1)]);
         window.Asked.Clear();
         window.Overlay(500);
         window.Asked.ShouldBe([500]);
@@ -656,9 +658,9 @@ public sealed class FramePresenterHudTests
 
     /// <summary>
     /// **A paused rewind's window renders a frame a tick, and the landing as a jump** (D270, above Valve; B876): the window
-    /// (167-299) is the playthrough's frames, each reading on from the tick before, so the landing's held flags are what
-    /// playing through computed; the landing is a jump (D246's rewind). Paused at 400, a rewind to 300 asks the vision flags
-    /// 133 times reading 166 to 298, then once with negative infinity. Superseded: B873 review 12, item 7's "renders once, at
+    /// (167-300, through the target because the seek is paused: review 7 C) is the playthrough's frames, each reading on from
+    /// the tick before, so the landing's held flags are what playing through computed; the landing is a jump (D246's rewind).
+    /// Paused at 400, a rewind to 300 asks the vision flags 134 times reading 166 to 299, then once with negative infinity. Superseded: B873 review 12, item 7's "renders once, at
     /// its landing", which held TF2's loading plaque until then.
     /// </summary>
     [Test]
@@ -676,8 +678,33 @@ public sealed class FramePresenterHudTests
         List<double> reads = [.. source.VisionReads.Skip(before)];
 
         window.ShouldSatisfyAllConditions(
-            () => reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks).Select(static read => (double)read), double.NegativeInfinity]),
+            // The window runs through the target, the played frame before the paused landing (review 7 C).
+            () => reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks + 1).Select(static read => (double)read), double.NegativeInfinity]),
             () => window.Moments.ShowsSkipFrames.ShouldBeFalse());
+    }
+
+    /// <summary>
+    /// **A paused seek's window samples as playing, and only its landing as paused** (D270; B876 review 7 C): the window's
+    /// ticks are the playthrough's played frames, so every sample of the rewind to 300 interpolates, through the target,
+    /// and the landing — the paused frame after it — does not. The control: the landing is sampled paused.
+    /// </summary>
+    [Test]
+    public void ShowMoment_APausedRewind_SamplesItsWindowAsPlayingAndItsLandingPaused()
+    {
+        Window window = new();
+        int target = Timeline.FirstTick + 300;
+        MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
+        window.Moments.Source = source;
+        window.Frames.RewindsAtOnce = true;
+
+        window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
+        int before = source.PlayerSamples.Count;
+        window.Seek(target, showsMoments: true, playing: false);
+        List<(double Tick, bool Interpolating)> samples = [.. source.PlayerSamples.Skip(before)];
+
+        samples[^1].ShouldBe((target, false), "the control: the landing is paused");
+        samples[..^1].ShouldAllBe(static sample => sample.Interpolating);
+        samples[^2].Tick.ShouldBe(target, "the window's last played frame is the target");
     }
 
     /// <summary>
@@ -711,7 +738,8 @@ public sealed class FramePresenterHudTests
 
         List<double> reads = [.. source.VisionReads.Skip(before)];
 
-        reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks).Select(static read => (double)read), double.NegativeInfinity]);
+        // Paused: the window runs through the target (review 7 C).
+        reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks + 1).Select(static read => (double)read), double.NegativeInfinity]);
     }
 
     /// <summary>

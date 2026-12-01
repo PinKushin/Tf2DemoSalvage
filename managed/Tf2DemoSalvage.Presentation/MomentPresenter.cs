@@ -303,6 +303,18 @@ public sealed class MomentPresenter
     /// </remarks>
     public bool PreRolls { get; set; }
 
+    /// <summary>
+    /// A seek forgets this view's bone-setup bookkeeping (B878; B876 review 7 E): what the frame before it posed is no frame of
+    /// the playthrough its window poses again, so nothing of it is reported — as for a new source.
+    /// </summary>
+    public void ForgetSetUps()
+    {
+        _setUpAt = null;
+        _bonesSetUp.Clear();
+        _viewReported = false;
+        _untaken = false;
+    }
+
     /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
     public void Jump()
     {
@@ -364,6 +376,12 @@ public sealed class MomentPresenter
     /// <summary>Whether this host frame has computed its flags once.</summary>
     private bool _hostFrameDrawn;
 
+    /// <summary>
+    /// While true, every show samples as a playing frame whatever the transport says: a seek's window ticks, which are the
+    /// playthrough's played frames even when the seek was made paused (D270; B876 review 7 C). The landing keeps its own.
+    /// </summary>
+    public bool PlaysThrough { get; set; }
+
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="view">What the window knows and the recording does not.</param>
@@ -372,6 +390,19 @@ public sealed class MomentPresenter
     /// is open — a resize or a repaint arrives before anything is loaded.
     /// </remarks>
     public void Show(double tick, in MomentView view)
+    {
+        if (PlaysThrough && !view.Playing)
+        {
+            ShowAs(tick, view with { Playing = true });
+        }
+        else
+        {
+            ShowAs(tick, view);
+        }
+    }
+
+    /// <summary><see cref="Show"/>'s body, under the view it settled on.</summary>
+    private void ShowAs(double tick, in MomentView view)
     {
         // Stryker disable once : a mutant that empties the guard body leaves 'source'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.

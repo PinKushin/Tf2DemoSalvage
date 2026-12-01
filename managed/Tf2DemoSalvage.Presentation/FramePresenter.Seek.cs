@@ -365,6 +365,9 @@ public sealed partial class FramePresenter
         /// <summary>The next tick to pose.</summary>
         public int Next { get; set; } = first;
 
+        /// <summary>The tick after the window's last: the target, or the one after it for a paused landing.</summary>
+        public int End { get; init; } = target;
+
         /// <summary>Stopwatch ticks spent posing, added up batch by batch: what the rewind waits on, frames between excluded.</summary>
         public long PosingTicks { get; set; }
 
@@ -460,8 +463,11 @@ public sealed partial class FramePresenter
     /// <summary>How many checkpoints the pre-rolls have kept for the open demo, for a test or a measurement.</summary>
     public int Checkpoints => _checkpoints.Count;
 
+    /// <summary>The store the pre-rolls keep into, for a test that compares it with the pass's.</summary>
+    internal SceneCheckpoints CheckpointStore => _checkpoints;
+
     /// <summary>The ticks a pre-roll under way has still to pose, or null with none under way: a test's step to its landing frame.</summary>
-    internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.Target - rebuilding.Next : null;
+    internal int? PreRollLeft => _rebuild is { } rebuilding ? rebuilding.End - rebuilding.Next : null;
 
     /// <summary>The camera the view would be seen through at a tick, which a pre-roll's window culls by (D271); null draws nothing.</summary>
     /// <remarks>
@@ -514,6 +520,9 @@ public sealed partial class FramePresenter
         int first;
         object? sounds = null;
 
+        // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
+        _moments.ForgetSetUps();
+
         if (approximate)
         {
             _models.Restore(null);
@@ -534,6 +543,10 @@ public sealed partial class FramePresenter
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             LandsAsAJump = landsAsAJump,
             Deals = PreRollDeals(timeline, first, sounds as SavedScriptWaves),
+
+            // **A seek made paused is playing to the target, then pausing** (D270; review 7 C): the target itself is the
+            // window's last played frame, and the landing the paused frame after it.
+            End = _models.Paused && target > first ? target + 1 : target,
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
@@ -580,7 +593,7 @@ public sealed partial class FramePresenter
         _seekQueue?.Lock();
 
         long began = Stopwatch.GetTimestamp();
-        int end = (int)Math.Min(rebuild.Target, (long)rebuild.Next + ticks);
+        int end = (int)Math.Min(rebuild.End, (long)rebuild.Next + ticks);
         bool paused = _models.Paused;
         bool posed = false;
 
@@ -620,6 +633,9 @@ public sealed partial class FramePresenter
                 _moments.PreRolls = false;
                 _moments.NextPreRollFrame();
 
+                // A played frame of the playthrough, even for a seek made paused (review 7 C): the landing stays paused.
+                _moments.PlaysThrough = true;
+
                 try
                 {
                     ShowOnly(rebuild.Next);
@@ -627,6 +643,7 @@ public sealed partial class FramePresenter
                 finally
                 {
                     _moments.PreRolls = true;
+                    _moments.PlaysThrough = false;
                 }
 
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
@@ -685,7 +702,7 @@ public sealed partial class FramePresenter
             }
         }
 
-        if (rebuild.Next >= rebuild.Target)
+        if (rebuild.Next >= rebuild.End)
         {
             LandRebuild(rebuild);
         }
@@ -711,7 +728,7 @@ public sealed partial class FramePresenter
         // **The deck is the pre-roll's** (B876): the frame's update lands it, dealing the target's own frame silently.
         if (rebuild.Deals is { } deals)
         {
-            _sound.AdoptDeck(deals, rebuild.Target - 1);
+            _sound.AdoptDeck(deals, rebuild.End - 1);
 
             // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
             _audioLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"wave deck: a seek to {rebuild.Target} lands with its pre-roll's deck, dealt from {rebuild.First}"));

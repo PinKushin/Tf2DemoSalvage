@@ -121,6 +121,30 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A seek's light ticks inside one host frame keep the pass's checkpoints** (D271; B876 review 7 D): production poses a
+    /// seek's batch inside a host frame, and each light tick is its own frame of the playthrough, reading on from the one
+    /// before — not the batch's first read. The seek to 500 from the demo's start keeps 133 and 266, each equal to the pass's.
+    /// The control: the two checkpoints differ.
+    /// </summary>
+    [Test]
+    public void Seek_InsideAHostFrame_KeepsThePassesCheckpoints()
+    {
+        using CheckpointPass pass = new(DemoTimeline.Build(JumpingInEveryWindow), static _ => Pipe.Over(DemoTimeline.Build(JumpingInEveryWindow)).Posing, NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+
+        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = true };
+
+        seek.Frames.HostFrame(true);
+        seek.Show(500d);
+        seek.Frames.HostFrame(false);
+
+        pass.Into.FingerprintAt(133).ShouldNotBe(pass.Into.FingerprintAt(266), "the control: the state moves");
+        seek.Frames.CheckpointStore.FingerprintAt(133).ShouldBe(pass.Into.FingerprintAt(133));
+        seek.Frames.CheckpointStore.FingerprintAt(266).ShouldBe(pass.Into.FingerprintAt(266));
+    }
+
+    /// <summary>
     /// A seek past the pass's progress draws at once — every entity forgotten, nothing restored, the target's own window posed
     /// (133 ticks) — keeps nothing, and is owed its exact frame; once the pass has reached it, the next frame rebuilds it from
     /// the pass's checkpoint at 266 (183 ticks) and redraws 450 with nothing more asked. A seek behind the pass is exact at
@@ -192,7 +216,8 @@ public sealed class CheckpointPassTests
         };
         seek.Show(450d);
 
-        asked.ShouldBe([.. Enumerable.Range(317, 450 - 317)]);
+        // Paused: the window runs through the target (review 7 C).
+        asked.ShouldBe([.. Enumerable.Range(317, 450 - 317 + 1)]);
         collatedByACamera.Skip(1).ShouldAllBe(static camera => camera, "every window tick after the first collated by its camera");
         seek.Models.WorldView.ShouldNotBeNull().Frustum.SeesNothing.ShouldBeFalse();
     }
@@ -430,8 +455,11 @@ public sealed class CheckpointPassTests
 
         played.SimulateOnly();
 
+        // Every frame inside a host frame, as production's are (review 7 D).
         for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
         {
+            played.Frames.HostFrame(true);
+
             if (tick == played.Timeline.FirstTick)
             {
                 played.Show(tick);
@@ -442,6 +470,7 @@ public sealed class CheckpointPassTests
             }
 
             drew[tick] = Landed(played, playedSound, tick);
+            played.Frames.HostFrame(false);
         }
 
         SoundPresenter sound = DeckPresenter();
@@ -452,9 +481,18 @@ public sealed class CheckpointPassTests
 
         string Seek(int tick)
         {
-            seek.Show(tick);
+            seek.Frames.HostFrame(true);
 
-            return Landed(seek, sound, tick);
+            try
+            {
+                seek.Show(tick);
+
+                return Landed(seek, sound, tick);
+            }
+            finally
+            {
+                seek.Frames.HostFrame(false);
+            }
         }
 
         drew[450].ShouldNotBe(drew[800], "the control: the two targets' frames differ");
@@ -548,6 +586,57 @@ public sealed class CheckpointPassTests
     /// <summary>The decals' synthetic map, one client bullet landing on its world at <see cref="LandingTick"/>, heard through <paramref name="sound"/>'s catalog.</summary>
     private static DecalContent LandingMap(SoundPresenter sound) =>
         DecalEffectsTests.Content([DecalEffectsTests.Pellet() with { Tick = LandingTick, BrushOnly = true }]) with { Scripts = sound.Scripts!.Entries };
+
+    /// <summary>
+    /// **A seek made paused lands on what playing to the tick and then pausing draws** (D270; B876 review 7 C): the window's
+    /// ticks are the playthrough's played frames, so they sample as playing whatever the transport says, and only the landing
+    /// is paused. Each side in host frames, as production's are. The control: the paused frame differs from the played one.
+    /// </summary>
+    [Test]
+    public void Seek_WhilePaused_LandsOnPlayingToItThenPausing()
+    {
+        SoundPresenter playedSound = DeckPresenter();
+        Seeker played = new(playedSound, eventSounds: true) { Playing = true };
+        string playedFrame = string.Empty;
+
+        played.SimulateOnly();
+
+        for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
+        {
+            played.Frames.HostFrame(true);
+
+            if (tick == played.Timeline.FirstTick)
+            {
+                played.Show(tick);
+            }
+            else
+            {
+                played.Play(tick);
+            }
+
+            playedFrame = Landed(played, playedSound, tick);
+            played.Frames.HostFrame(false);
+        }
+
+        played.Playing = false;
+        played.Frames.HostFrame(true);
+        played.Play(450);
+        string paused = Landed(played, playedSound, 450);
+        played.Frames.HostFrame(false);
+
+        SoundPresenter sound = DeckPresenter();
+        Seeker seek = new(sound, eventSounds: true) { Playing = false };
+
+        seek.Frames.CameraAt = static _ => Watching;
+        seek.SimulateOnly();
+        seek.Frames.HostFrame(true);
+        seek.Show(450);
+        string sought = Landed(seek, sound, 450);
+        seek.Frames.HostFrame(false);
+
+        paused.ShouldNotBe(playedFrame, "the control: a paused frame is another frame");
+        sought.ShouldBe(paused);
+    }
 
     /// <summary>The camera both sides watch through: behind the scout, looking along x at him.</summary>
     private static readonly FreeCamera Watching = new() { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
@@ -646,9 +735,9 @@ public sealed class CheckpointPassTests
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, bool eventSounds = false)
+        public Seeker(SoundPresenter? sound = null, bool eventSounds = false, byte[]? bytes = null)
         {
-            _pipe = Pipe.Over(DemoTimeline.Build(Bytes), eventSounds);
+            _pipe = Pipe.Over(DemoTimeline.Build(bytes ?? Bytes), eventSounds);
             Frames = new FramePresenter(
                 _pipe.Models,
                 _pipe.Moment,
@@ -685,7 +774,7 @@ public sealed class CheckpointPassTests
         public List<double> Shown { get; } = [];
 
         /// <summary>Whether the transport plays: each frame then covers a tick of demo time, and its moment is a playing one.</summary>
-        public bool Playing { get; init; }
+        public bool Playing { get; set; }
 
         public void Show(double tick) => Frames.ShowMomentOver(Frame(tick), tick, null, Shows, ++_jumps);
 

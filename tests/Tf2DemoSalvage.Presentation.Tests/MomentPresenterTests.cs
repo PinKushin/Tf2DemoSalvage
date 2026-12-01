@@ -1330,11 +1330,15 @@ public sealed class MomentPresenterTests
 
         public void BonesSetUp(IReadOnlySet<int> entities, double tick) => SetUpReports.Add((tick, PropCalls));
 
+        /// <summary>Every player sample's tick and whether it interpolated, in order (B876 review 7 C).</summary>
+        public List<(double Tick, bool Interpolating)> PlayerSamples { get; } = [];
+
         public void PlayersAt(double tick, ICollection<ScenePlayer> into, bool interpolating = true)
         {
             PlayerCalls++;
             LastTick = tick;
             LastPlayersInterpolating = interpolating;
+            PlayerSamples.Add((tick, interpolating));
 
             if (_firstBuffer is null)
             {

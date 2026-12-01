@@ -44,6 +44,49 @@ public sealed class TimelineMomentsBoneSetupTests
         return props.Single(sampled => sampled.EntityIndex == SyntheticAnimatingProp.EntityIndex).Pose.Cycle;
     }
 
+    /// <summary>
+    /// **A seek forgets the view's bone setups** (D270, B876 review 7 E): played to 45 posing the prop throughout, then sought
+    /// back (the production restore, <see cref="TimelineMoments.RestoreFeet"/>) and played from 10 posing nothing, the cycle at
+    /// 40 is the one a playthrough from 10 posing nothing samples — not one judged against the setup at 45 kept from before.
+    /// The control: the playthrough's differs from one that posed the prop at 39.
+    /// </summary>
+    [Test]
+    public void PropsAt_AfterARewindThatPosesNothing_SamplesAsThePlaythrough()
+    {
+        static TimelineMoments Moments() => new(DemoTimeline.Build(SyntheticAnimatingProp.Demo(
+            [string.Empty, "models/props_gameplay/door.mdl"],
+            animationLag: 3,
+            (10, 1, [], 0.2f, 0),
+            (20, 1, [], 0.4f, 0),
+            (30, 1, [], 0.6f, 1),
+            (40, 1, [], 0.8f, 1))));
+
+        static float Played(TimelineMoments moments, int from, int to, HashSet<int> posed)
+        {
+            List<SceneProp> props = [];
+
+            for (int tick = from; tick < to; tick++)
+            {
+                moments.PropsAt(tick, props);
+                moments.BonesSetUp(posed, tick);
+            }
+
+            moments.PropsAt(to, props);
+
+            return props.Single(sampled => sampled.EntityIndex == SyntheticAnimatingProp.EntityIndex).Pose.Cycle;
+        }
+
+        HashSet<int> prop = [SyntheticAnimatingProp.EntityIndex];
+        float playthrough = Played(Moments(), 10, 40, []);
+        TimelineMoments sought = Moments();
+
+        Played(sought, 10, 46, prop);
+        sought.RestoreFeet(null);
+
+        Played(sought, 10, 40, []).ShouldBe(playthrough);
+        Played(Moments(), 10, 40, prop).ShouldNotBe(playthrough, "the control: a setup changes the sample");
+    }
+
     [Test]
     public void PropsAt_AfterReportsThatStopPosingAProp_HoldsTheCycleItsUnseenResetLeft()
     {

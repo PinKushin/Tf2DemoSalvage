@@ -412,7 +412,16 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public SavedFeet? SaveFeet() => _playerFeet.Save();
 
     /// <inheritdoc/>
-    public void RestoreFeet(SavedFeet? saved) => _playerFeet.Restore(saved);
+    /// <remarks>
+    /// **And the view's bone setups forgotten** (B876 review 7 E): a seek's window sets them up again as playing through it
+    /// would (each is remembered for less than the window), where a setup kept from after the target would judge the window's
+    /// samples against a frame the playthrough never drew. Made again at the next report, as a new source's.
+    /// </remarks>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+        _playerFeet.Restore(saved);
+        _setups = null;
+    }
 
     /// <summary>
     /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
