@@ -11860,3 +11860,30 @@ time"*.
   (`docs/memory/an-above-valve-rule-holds-on-every-path.md` says the rule; this makes it the test's shape).
 - **No removal without a reaching test**: before deleting code as redundant, write the case it exists for and show it
   reddens with the code gone.
+
+## D270 — a seek or scrub to a tick draws what playing to that tick draws, above Valve (2026-11-30)
+
+**The question.** B873 and B876 built TF2's own seek: `SkipToTick` reads 99 commands a frame, so after a jump the client's
+clock lags or leads the one playing through would have, and every clock-stamped animation (a client-side cycle, a flip's
+seed, a frame reset, an interpolation target) can land a few ticks off what a playthrough to the same tick draws. That
+made a seek's draw depend on how the tick was reached, and B876 spent review rounds 3 to 7 making every rule agree on
+every such clock (D269). The lead put the conflict to the owner: TF2's seek, or a video file's.
+
+**The owner** (2026-11-30): *"this is probably over the 3rd time we have changed the seek behavior. I wanted us to be
+able to scrub over the demo like it was a raw video file in adobe or something. smotth frame by frame seeking, and
+scubbing. but i also know how we did it originally worked great, but basically required 32+ gigs of ram, and even then a
+long demo would max out"* — then chose **"Same as playing to it"**, offered against "What TF2 draws after a seek". And then: *"thats honestly a tf2 bug, im sure thats not what valve
+really wanted to happen, so i want our seeks to be determinite really"*.
+
+**Why it follows.** It is a visible behaviour above the engine, so it stands on the owner's word and goes in
+`docs/ABOVE-VALVE.md` with its test. The memory cost that ended the whole-timeline design (D217) is not the reason to
+choose either way: checkpoints plus decode-forward serve both.
+
+**How to apply.**
+- Tick T draws one picture whatever path reached it — playback, a reload, a forward skip, a rewind, a checkpoint window.
+  The oracle is the playthrough: every seek path is tested equal to playing to T.
+- Everything that exists only to give a seek its own client clock or its own frame grouping comes out, each removal with a
+  test that a seek still equals the playthrough. Rules about playback itself stay at full parity (the latch, flips, frame
+  resets per played frame, two-packet ticks).
+- Supersedes B873's and B876's per-seek clock (`ClientClock.AfterReload`/`AfterSkip` and their readers) and the
+  "seek's clock" parts of D267 where they differ from playback.
