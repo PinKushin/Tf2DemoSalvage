@@ -51558,6 +51558,51 @@ posing at the measured rate. Not built here: the pass needs every collaborator `
 (weapons, appearances, faces, `ModelResolved`), or its checkpoints are not the live pre-roll's state, and a model-geometry
 loader it may share across threads. Until it exists, scrubbing into an unvisited region is not smooth.
 
+**D271, the light step, the pass and the approximate seek** (branch `fix/b876-d271`; *measured*,
+`measurements/2026-12-01-d271-light-step-and-pass.md`):
+- **Light step** (`Presentation/LightStep.cs`, `MomentScene.LightStep`, `EntityModelSet.LightStep`): a pre-roll's ticks before
+  its target's own window build and pose only what a checkpoint keeps — no econ particle inputs, no dynamic lights, no faces,
+  no world collation — through one fixed view (playing, third person, following nobody), and only those ticks keep a
+  checkpoint. `LightStepTests` (Scene) holds it bit for bit against the full step at 133, 266 and 399 (skipping
+  `UpdateClientSideAnimations` or the simulation in the light step reddens it); on z1800's first 3000 ticks 23 checkpoints
+  agreed on each of z1800 and f12, 0 differing. **ms a tick** (ticks 0-3000, light favoured by warm caches): z1800 full
+2.58, light 1.94; f12 full 1.71, light 1.03. Most of a
+  light step is still `PackModels` growing the packed vertex list and players into props: **open** — a step that draws
+  nothing needs the models' resolution, not their vertices.
+- **The view that sees nothing collates nothing** (`ViewFrustum.SeesNothing`, `ClientLeafSystem.BuildRenderablesList`): an
+  unplaced renderable used to join it, so a pre-roll set up bones for every entity touching no leaf (every entity, with no
+  tree bound — the D270 probe's case, whose 42 s cold seek this inflated).
+- **The background pass** (`CheckpointPass`, started beside the corpse record in `ViewerPresenter.PrecacheTheDemosLevel`,
+  stopped on a demo or map change and on close, never waited for): a long-running thread below normal priority decodes the
+  demo again and walks the light step from the first tick to the last over a pipeline of its own, bound by the window's own
+  methods (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), keeping a checkpoint
+  every 133 ticks into its own `SceneCheckpoints` (one `System.Threading.Lock`, held for a lookup or an insert), which the
+  window's seeks then read and keep into (`FramePresenter.Follow`). Shared with the frame: the map's model frames (read-only
+  after load), the install's weapon table and schema (each lazy part under its own lock); never the timeline, whose sample,
+  frame start and feet are kept between calls. `CheckpointPassTests.Pass_EveryCheckpoint_EqualsAPlaythroughsFullStep` (a pass
+  skipping every other tick reddens it). **z1800: 76 s, 27.7 s of it decoding; 433 checkpoints, 7.7 MiB held. f12: 172 s, 103 s
+  decoding; 727 checkpoints, 8.2 MiB.** **Open — the heap while it runs**: a second timeline and pipeline, 5.5 GB before to
+  12.7 GB at the sampled peak on z1800; released when it ends. **Open — the decode is most of f12's pass**: the pass could
+  share the window's decoded timeline's immutable record with a sampler of its own instead of decoding it again.
+- **The approximate seek**, f12 at 60000: 0.74 s.
+- **The approximate seek** (D271): a seek past the pass's progress forgets every entity, restores nothing and poses the
+  target's window (z1800 at 30000: 1.35 s); the exact rebuild is owed (`FramePresenter.Approximate`) and run in one call on
+  the first frame after the pass covers the target (`Snap`), redrawing it; playing on moves the owed tick with the transport.
+  Nothing of it is kept. `CheckpointPassTests.Seek_BeforeThePassReachesIt_IsApproximateThenExactOnceItHas` (never snapping,
+  or keeping a window tick, reddens it).
+- **The window's ticks are culled by the camera at each** (the lead's design): `FramePresenter.CameraAt`, the
+  `CameraPresenter.ViewCameraAt` of the mode on now (the free camera is the user's now; zero seconds, so no chase recovery
+  advances), so B878's bone setups and `r_lightaverage` remember what playing through the window would have drawn; the light
+  ticks and the pass stay camera-free. `CheckpointPassTests.Seek_TheWindowsTicks_ArePosedThroughTheCameraAtEach` (posing the
+  window with nothing reddens it). **Open**: the frustum alone — every leaf, not the device's visible set from the camera's
+  cluster — so an entity behind a wall inside the frustum is set up here and not in playing; no sky, water or monitor view;
+  and the lead's oracle (a prop culled then drawn, a model's light average pixel-equal at 8 bits, max channel difference) is
+  not built: no synthetic map with a tree and lighting to hold it at Presentation level.
+- **Open — a checkpoint depends on the view it was kept under**: the light step's fixed view is a playthrough's, but a
+  watcher following an entity (not interpolated) or paused samples differently, and the integrated cycles a checkpoint holds
+  read the sample; not measured. Sequence resets and voice answers advance only in a bone setup, which the light ticks and the
+  pass never run, so a checkpoint holds none an earlier drawn frame made (they were never in a pre-roll's either).
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
