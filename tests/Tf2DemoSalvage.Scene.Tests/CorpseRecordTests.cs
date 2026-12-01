@@ -125,6 +125,31 @@ public sealed class CorpseRecordTests
     }
 
     /// <remarks>
+    /// **A record started already cancelled still ends** (B876 review 9, Sonnet 2): a task cancelled before its body ran never
+    /// ran it, so <see cref="CorpseRecord.Ended"/> stayed false and a reader with no cancellation of its own waited forever.
+    /// Started with a cancelled token: the start completes having run nothing, the record has ended, and a reader asking for a
+    /// tick it never reached is let go with no corpse. The control: nothing was recorded.
+    /// </remarks>
+    [Test]
+    public void Start_WithATokenCancelledBeforeItRuns_EndsTheRecordAndLetsItsReadersGo()
+    {
+        SceneProp corpse = CorpsePhysicsWiringTests.Corpse() with { EntityIndex = RagdollProps.FirstCorpseEntityIndex, FirstTick = Death };
+        SceneRagdoll[] corpses = [new(100, 0, 3, SceneTeams.Red, 0f, 0f, 0f, false, false, false, false, Death, End, PlayerIndex: 7)];
+        CorpseRecord record = new([new RecordedCorpse(corpse, End)]);
+        using CancellationTokenSource cancelled = new();
+
+        cancelled.Cancel();
+
+        System.Threading.Tasks.Task started = record.Start(_ => CorpsePhysicsWiringTests.Frames(), createWorld: null, surfaces: new([]), intervalPerTick: 1f / 66f, cancelled.Token);
+
+        ((System.IAsyncResult)started).AsyncWaitHandle.WaitOne(System.TimeSpan.FromMinutes(1)).ShouldBeTrue("the start completed");
+        record.Ended.ShouldBeTrue();
+        record.Reached.ShouldBe(int.MinValue, "the control: it recorded nothing");
+        new RecordedObserverRagdolls(record, corpses, _ => CorpsePhysicsWiringTests.Frames(), CancellationToken.None)
+            .Of(7, 100).ShouldBeNull("a reader with no cancellation of its own is let go");
+    }
+
+    /// <remarks>
     /// **The record's set forgets what it resolved, tick by tick** (finding 82): it has no world collation, and every
     /// tick hands it a new corpse object, so a resolution kept until a collation swept it was kept for the whole demo —
     /// 0.7 GB of heap on f12 and a GC pause about 1 ms a frame higher. Three hundred ticks hold the last two.

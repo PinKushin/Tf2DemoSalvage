@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
@@ -189,6 +190,28 @@ public sealed class CorpseRecord
         tick <= Reached && tick >= born && _updates.TryGetValue((entity, born), out CorpseUpdate?[]? track) && tick - born < track.Length
             ? track[tick - born]
             : null;
+
+    /// <summary>Runs <see cref="Run"/> on the pool: the background pass the viewer starts.</summary>
+    /// <param name="geometry">The map's loaded model frames, by path — read only.</param>
+    /// <param name="createWorld">The environment with the map loaded; null for none.</param>
+    /// <param name="surfaces">The game's surfaces.</param>
+    /// <param name="intervalPerTick">The demo's seconds per tick.</param>
+    /// <param name="token">Stops the pass between ticks.</param>
+    /// <param name="clock">The demo's client clock; null for none.</param>
+    /// <returns>The pass: cancelled, failed or finished, it has ended (<see cref="Ended"/>) by the time this completes.</returns>
+    /// <remarks>
+    /// **The token is not the task's** (B876 review 9, Sonnet 2): a task cancelled before its body runs never runs it, so
+    /// <see cref="Ended"/> stayed false and a <see cref="WaitFor"/> with no token of its own waited forever. The body always
+    /// runs, and <see cref="Run"/> ends at once on a cancelled token.
+    /// </remarks>
+    public Task Start(
+        Func<string, PropModels.ModelFrames?> geometry,
+        Func<float, IvpRagdollWorld>? createWorld,
+        VphysicsSurfaceProps surfaces,
+        float intervalPerTick,
+        CancellationToken token,
+        ClientClock? clock = null) =>
+        Task.Run(() => Run(geometry, createWorld, surfaces, intervalPerTick, token, clock), CancellationToken.None);
 
     /// <summary>Simulates every corpse straight through, recording as it goes — the background pass.</summary>
     /// <param name="geometry">The map's loaded model frames, by path — read only.</param>
