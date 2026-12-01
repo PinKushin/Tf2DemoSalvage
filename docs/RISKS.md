@@ -49056,6 +49056,14 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B900 — a player's class is read from the player resource, where the engine reads the entity's own class (2026-12-01) — OPEN
+
+Found by B876 fix round 8 (the synthetic scout was never posed because the gesture demo sent no player resource).
+`ScenePlayer.PlayerClass` comes only from the player resource; `C_TFPlayer::ValidateModelIndex` picks the model from
+`GetPlayerClass()`, the entity's own networked `m_PlayerClass` (`c_tf_player.cpp:9017-9020`), and every class read on the
+client (`IsPlayerClass`, the anim state) is the same member. *Read*, not measured: where the two can differ on a real demo
+(a class change between resource updates, a resource lagging the entity) is unmeasured. *Not fixed*.
+
 ## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN
 
 Found in B876 part 2 (session 5m), *read* in the SDK, *not measured*, not built (out of B876's scope). Three pieces of

@@ -11920,6 +11920,11 @@ the last two seconds only (as built), or as if always on screen (above Valve, pl
 camera (POV first-person, SourceTV director); seeks are exact watching with that camera; with a free or other camera the last
 two seconds before the target are rebuilt with the viewer's camera. A picked option, no reasoning stated (D183).
 
+**A correction to the question as asked**: the option said "SourceTV director's shot", but this viewer opens a SourceTV demo
+in the free camera and has no director camera, so "the demo's own camera" is the camera a fresh viewer opens the demo with —
+for SourceTV, the free camera at its opening place (built so in `DemoCamera`, B876 fix round 8). The lead's wording was wrong,
+not the owner's pick; flagged to the owner to confirm.
+
 **How to apply.** The pass culls, sets up bones and deals the view's sounds with the camera the demo itself gives at each
 tick, and keeps the draw-dependent state in its checkpoints, keyed to that camera. A seek watched with the demo's camera
 restores it; with any other camera the 133-tick window rebuilds it with the viewer's camera, as before.
