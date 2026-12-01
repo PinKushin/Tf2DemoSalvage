@@ -15,19 +15,15 @@ namespace Tf2DemoSalvage.Presentation;
 /// reads, and kept in the scene's checkpoints; the window's deck adopts the pre-roll's at the landing.
 /// </summary>
 /// <remarks>
-/// **A script a view-dependent source deals is left out of the checkpoint** (<see cref="NoteHeardByView"/>): the HUD's
-/// script sounds, which follow the watched player, and a client bullet's landing, which the drawn frame's hitboxes decide.
-/// A pre-roll puts it back with every wave available and deals it from there — what a playthrough whose camera never heard it
-/// before the pre-roll would hold — so a seek to T is deterministic for a given camera, and a free camera's earlier path is
-/// not part of the picture at T (D270). The tracer whiz and every other read with <c>isbeingemitted</c> false change no
-/// flag, so they need no exclusion.
+/// **The checkpoint holds the deck exactly as the camera-free pass deals it** (B876 review 7 H, the lead's design): the
+/// schedule and the world's animation sounds, nothing a view decides. The view's own deals — the HUD's script sounds, a
+/// client bullet's landing, a first-person viewmodel's sounds — are added on top by the window's camera ticks, so the deck a
+/// seek lands with is a function of its tick and its camera alone; a free camera's path before the window is not part of
+/// the picture at T (D270). It replaced a set of scripts "heard by the view", left out of every checkpoint, which grew with
+/// what the session heard, so one seek landed two decks.
 /// </remarks>
 public sealed partial class SoundPresenter
 {
-    /// <summary>Scripts a view-dependent source has dealt or may deal, which no checkpoint carries (B876).</summary>
-    /// <remarks>The shrapnel from the start: only a client bullet's landing deals it beside the schedule's.</remarks>
-    private readonly HashSet<string> _heardByView = new(StringComparer.OrdinalIgnoreCase) { ImpactSounds.Shrapnel };
-
     /// <summary>The tick a seek's pre-roll dealt the deck through, for the update that lands it; null otherwise.</summary>
     private int? _rebuiltTo;
 
@@ -42,39 +38,13 @@ public sealed partial class SoundPresenter
             Schedule = new SoundSchedule(sounds),
         };
 
-    /// <summary>A sound a view-dependent source made: its script, and the one its draw follows, are left out of every seek's deck.</summary>
-    /// <param name="sound">The sound.</param>
-    public void NoteHeardByView(SceneSound sound)
-    {
-        if (sound.WaveDraw is { } draw)
-        {
-            _heardByView.Add(draw.Script);
-
-            if (draw.After is { } before)
-            {
-                _heardByView.Add(before.Script);
-            }
-        }
-    }
-
-    /// <summary>Whether a script is left out of a seek's deck.</summary>
-    /// <param name="script">The script.</param>
-    /// <returns>True for one a view-dependent source deals.</returns>
-    public bool HeardByView(string script) => _heardByView.Contains(script);
-
     /// <summary>The deck's flags, copied: what a checkpoint keeps.</summary>
     /// <returns>The copy.</returns>
     public SavedScriptWaves SaveDeck() => _deck.Save();
 
     /// <summary>A checkpoint's flags put back, every patch forgotten: a pre-roll's own deck.</summary>
     /// <param name="saved">The copy, or null for a deck that has dealt nothing.</param>
-    /// <param name="leaveOut">Scripts left with every wave available — those the view deals (<see cref="HeardByView"/>), so
-    /// the pre-roll deals them from the checkpoint as a playthrough whose camera never heard them would; null for none.</param>
-    public void RestoreDeck(SavedScriptWaves? saved, Func<string, bool>? leaveOut = null)
-    {
-        _deck.Clear();
-        _deck.ReplaceWaves(saved, leaveOut);
-    }
+    public void RestoreDeck(SavedScriptWaves? saved) => _deck.Restore(saved);
 
     /// <summary>
     /// Adopts a pre-roll's deck (B876): its flags, the patches playing here kept; the next <see cref="Update"/> deals what a
@@ -86,7 +56,7 @@ public sealed partial class SoundPresenter
     {
         ArgumentNullException.ThrowIfNull(from);
 
-        _deck.ReplaceWaves(from._deck.Save(), leaveOut: null);
+        _deck.ReplaceWaves(from._deck.Save());
         _rebuiltTo = dealtThrough;
     }
 
@@ -116,7 +86,6 @@ public sealed partial class SoundPresenter
             // Where it plays decides nothing the deck keeps: its stream is seeded by tick and entity (`EntitySounds`).
             if (PlaySoundOf(tick, one, one.Origin, scripts) is { } sound)
             {
-                NoteIfTheViewsAlone(one, sound);
                 Emit(sound);
             }
         }

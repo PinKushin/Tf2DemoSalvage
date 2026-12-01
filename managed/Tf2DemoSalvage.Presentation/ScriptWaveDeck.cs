@@ -215,7 +215,7 @@ public sealed class ScriptWaveDeck
     public void Restore(SavedScriptWaves? saved)
     {
         Clear();
-        ReplaceWaves(saved, leaveOut: null);
+        ReplaceWaves(saved);
     }
 
     /// <summary>
@@ -223,18 +223,13 @@ public sealed class ScriptWaveDeck
     /// lead's call): what a seek's pre-roll dealt, adopted by the deck the window plays from.
     /// </summary>
     /// <param name="saved">The copy; null leaves every wave available.</param>
-    /// <param name="leaveOut">Scripts left with every wave available whatever the copy holds — those a view-dependent
-    /// source deals, which no checkpoint keeps; null for none.</param>
-    public void ReplaceWaves(SavedScriptWaves? saved, Func<string, bool>? leaveOut)
+    public void ReplaceWaves(SavedScriptWaves? saved)
     {
         _available.Clear();
 
         foreach (KeyValuePair<string, bool[]> pair in saved?.Available ?? new Dictionary<string, bool[]>())
         {
-            if (leaveOut?.Invoke(pair.Key) != true)
-            {
-                _available[pair.Key] = (bool[])pair.Value.Clone();
-            }
+            _available[pair.Key] = (bool[])pair.Value.Clone();
         }
     }
 

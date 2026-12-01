@@ -51703,6 +51703,18 @@ viewmodel's `AE_CL_PLAYSOUND`s** (the viewmodel pass fires events, `EntityModels
   `DemoSkip.Frames`, `HeardInSkip`, `VisionHeardInSkip`) still deals the HUD feed and vision flags TF2's batches give, and the
   presenter-level oracle covers the deck only — props, players, corpses, the feed and the vision flags are not in it. Item 7
   and the entity-level cull test are skipped (reasons above).
+- **The lead's call refined (review 7 H, 2026-12-01; Sonnet MED, Gemini MED): the view set is deleted.**
+  `_heardByView` grew with what the session heard, so the same seek to T with the same camera landed two decks (measured:
+  a seek to 450, a HUD sound of the schedule's own script at 800, the seek to 450 again — `TEST.EXPLODE=110` where the first
+  landed `000`); and the viewmodel's deals in a pre-roll noted into the temporary deals' set, never merged. Now the checkpoint
+  holds the deck exactly as the camera-free pass deals it (the schedule and the world's animation sounds), and the window's
+  camera ticks add the view's deals (HUD, client bullet landings, the viewmodel's `AE_CL_PLAYSOUND`s) on top, so the landing
+  deck is a function of T and the camera alone. A script both a view source and the schedule deal takes the schedule's flags
+  at the checkpoint plus the window's view deals. Removed: `NoteHeardByView`, `HeardByView`, `NoteIfTheViewsAlone`,
+  `RestoreDeck`'s and `ReplaceWaves`' leave-out. `FiredAnimationEvent.Viewmodel` is now read by no production code.
+  Tests: `CheckpointPassTests.Seek_TheSameTwiceWithAHudSoundHeardBetween_LandsTheSameDeck` (red before, the deck above)
+  replaces `Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh`; `Seek_AClientBulletLandingInTheWindow_…` keeps its
+  cold-seek and rewind equalities without the view-set asserts.
 
 **D270, the presenter side finished, part 3** (branch `fix/b876-d271d`; the lead's per-script call; not verified by looking —
 synthetic demos through `FramePresenter`, no device or HUD scheme):

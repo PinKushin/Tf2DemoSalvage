@@ -111,22 +111,21 @@ public sealed class SoundPresenterClientSoundsTests
         new(entity, new StudioEvent(0.5f, SoundPresenter.FootstepEvent, StudioEvent.ClientType, "left"), (0f, 0f, 0f));
 
     /// <summary>
-    /// **A first-person viewmodel's `AE_CL_PLAYSOUND` is the view's alone** (D270, B876 item 3): only that view poses the
-    /// viewmodel, so its script is left out of every seek's checkpoint, as the HUD's are; a world model's is not. The event
-    /// names no source of its own, so the pass that fired it (<c>FiredAnimationEvent.Viewmodel</c>) decides.
+    /// **A viewmodel's `AE_CL_PLAYSOUND` sounds as a world model's does** (B876 review 7 H): which pass fired it no longer
+    /// decides anything about the deck — the checkpoint holds the camera-free pass's deals, and the window's camera ticks add
+    /// the view's on top.
     /// </summary>
     /// <param name="viewmodel">Whether the viewmodel's pass fired it.</param>
     [TestCase(true)]
     [TestCase(false)]
-    public void StepClientSoundsOver_AViewmodelsPlaySound_IsHeardByTheViewAlone(bool viewmodel)
+    public void StepClientSoundsOver_APlaySoundFromEitherPass_Sounds(bool viewmodel)
     {
         SoundPresenter presenter = Presenter();
         FakePosedEntities models = new() { Fired = { PlaySound() with { Viewmodel = viewmodel } } };
 
         presenter.StepClientSoundsOver(Frame(), World(), models);
 
-        presenter.Emitted.ShouldHaveSingleItem("the control: it sounded");
-        presenter.HeardByView("Test.Reload").ShouldBe(viewmodel);
+        presenter.Emitted.ShouldHaveSingleItem("it sounded");
     }
 
     [Test]

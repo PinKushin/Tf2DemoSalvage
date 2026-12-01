@@ -238,7 +238,6 @@ public sealed partial class FramePresenter
         {
             if (_preRollHud && rebuilding.Deals is { } deals && HudSounds.Emit(rebuilding.Next, scriptName, scripts.Entries) is { } dealt)
             {
-                _sound.NoteHeardByView(dealt);
                 deals.Emit(dealt);
             }
 
@@ -247,8 +246,6 @@ public sealed partial class FramePresenter
 
         if (HudSounds.Emit(tick, scriptName, scripts.Entries) is { } sound)
         {
-            // The HUD follows the watched player: its scripts are no checkpoint's (B876).
-            _sound.NoteHeardByView(sound);
             _sound.Emit(sound);
         }
     }
@@ -584,7 +581,7 @@ public sealed partial class FramePresenter
 
         if (first > timeline.FirstTick)
         {
-            deals.RestoreDeck(kept, _sound.HeardByView);
+            deals.RestoreDeck(kept);
             deals.PositionAt(first - 1);
         }
 
@@ -686,7 +683,6 @@ public sealed partial class FramePresenter
                 {
                     foreach (SceneSound landed in _decals.LandingSounds(DecalFrameAt(rebuild.Next)))
                     {
-                        _sound.NoteHeardByView(landed);
                         landings.Emit(landed);
                     }
                 }

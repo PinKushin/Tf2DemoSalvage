@@ -313,11 +313,9 @@ public sealed class CheckpointPassTests
 
     /// <summary>
     /// **The oracle**: the deck a playthrough one frame a tick from the demo's first tick leaves after each tick's update,
-    /// through the production <see cref="SoundPresenter.Update"/>; with <paramref name="freshAfter"/>, the script's flags
-    /// put back to every wave available after that tick's update — a playthrough whose camera never heard a view-dependent
-    /// script before the pre-roll's checkpoint.
+    /// through the production <see cref="SoundPresenter.Update"/>.
     /// </summary>
-    private static Dictionary<int, string> PlayedDecks(int? freshAfter = null)
+    private static Dictionary<int, string> PlayedDecks()
     {
         SoundPresenter played = DeckPresenter();
         DemoTimeline timeline = DemoTimeline.Build(Bytes);
@@ -326,11 +324,6 @@ public sealed class CheckpointPassTests
         for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
         {
             played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d);
-
-            if (tick == freshAfter)
-            {
-                played.RestoreDeck(null);
-            }
 
             decks[tick] = played.SaveDeck().Fingerprint();
         }
@@ -398,28 +391,34 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
-    /// **A script the view deals is no checkpoint's** (B876, the lead's call): once the window has heard the script from a
-    /// view-dependent source, a rewind to 450 restores the checkpoint at 266 with that script's every wave available and
-    /// deals it on from there — the deck of a playthrough whose flags for it were fresh after 266. The control: that deck is
-    /// not the plain playthrough's.
+    /// **A seek's deck is a function of its tick and its camera alone** (D270; B876 review 7 H, the lead's design): the same
+    /// seek to 450 twice in one session, with the HUD dealing the schedule's own script at 800 in between, lands the same deck
+    /// — the checkpoint's as the camera-free pass dealt it, plus the window's view deals (none here). It replaced a set of
+    /// scripts heard by the view, which the HUD sound grew, so the second seek left that script out of the checkpoint. The
+    /// control: the HUD sound moved the deck.
     /// </summary>
     [Test]
-    public void Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh()
+    public void Seek_TheSameTwiceWithAHudSoundHeardBetween_LandsTheSameDeck()
     {
-        Dictionary<int, string> fresh = PlayedDecks(freshAfter: 266);
         SoundPresenter sound = DeckPresenter();
         Seeker seek = new(sound);
 
-        seek.Show(800d);
+        string Land(double tick)
+        {
+            seek.Show(tick);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+
+            return sound.SaveDeck().Fingerprint();
+        }
+
+        string first = Land(450d);
+        string before = Land(800d);
+
+        seek.Frames.HudSound(800, ScriptWaveDeckConformanceTests.Script, hudReplaying: false);
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
-        sound.NoteHeardByView(Explosions[0]);
-        sound.HeardByView(ScriptWaveDeckConformanceTests.Script).ShouldBeTrue();
+        sound.SaveDeck().Fingerprint().ShouldNotBe(before, "the control: the HUD's sound was dealt");
 
-        seek.Show(450d);
-        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 450, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
-
-        fresh[450].ShouldNotBe(PlayedDecks()[450], "the control: fresh at 266 is another deck");
-        sound.SaveDeck().Fingerprint().ShouldBe(fresh[450]);
+        Land(450d).ShouldBe(first);
     }
 
     /// <summary>
@@ -563,9 +562,7 @@ public sealed class CheckpointPassTests
 
         decks[LandingTick].ShouldNotBe(decks[LandingTick - 1], "the control: the landing deals at 400");
 
-        sound.HeardByView(LandingScript).ShouldBeFalse("the control: nothing has heard the landing yet");
         Seek(450).ShouldBe(decks[450], "a cold seek to 450");
-        sound.HeardByView(LandingScript).ShouldBeTrue("the window's landing is the view's, no checkpoint's");
         Seek(800);
         Seek(450).ShouldBe(decks[450], "a rewind to 450");
     }
