@@ -456,6 +456,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|Sent|Private static|(System.Int32,Sys
 Tf2DemoSalvage.Scene.EntityModelSet|method|SequenceByActivity|Public|(System.String,System.String)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|SequenceFor|Public|(System.String,System.Single,System.Nullable`1[System.Int32],System.Boolean,System.String,System.Nullable`1[Tf2DemoSalvage.Core.Scene.PlayerActivity],System.Nullable`1[System.Int32],Tf2DemoSalvage.Core.Scene.PlayerActivityOverride,System.Nullable`1[System.Int32],System.Collections.Generic.IReadOnlyDictionary`2[System.String,System.String],Tf2DemoSalvage.Core.Scene.TfPosture)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|SetBodygroup|Public|(System.String,System.Int32,System.Int32,System.Int32)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|SetUpWhatACheckpointKeeps|Private|(System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|SetsViewTarget|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SettleEach|Private|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ShadowAnimation|Public|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`2[System.Int32,System.Single]
@@ -500,6 +501,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponValue|Private static|(System.Co
 Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponWrites|Private static|(System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]],System.String)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|WithBodygroup|Public|(System.String,System.String,System.Int32,System.Int32)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|WorldBoxFor|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`6[System.Single,System.Single,System.Single,System.Single,System.Single,System.Single]
+Tf2DemoSalvage.Scene.EntityModelSet|method|WritesDrawnState|Private|(Tf2DemoSalvage.Scene.PendingBlend)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_AppliedIkLocks|Public|()|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Counters|Public|()|Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Count|Public|()|System.Int32

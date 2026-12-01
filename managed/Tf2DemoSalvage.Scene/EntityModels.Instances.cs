@@ -259,8 +259,8 @@ public sealed partial class EntityModelSet
 
         // **A light step's world pass ends with its simulation** (D271): it draws nothing, so nothing is collated or posed. The
         // resolutions are swept as the collation would, or every prop object of every light tick stays held. **Under the
-        // demo's own camera it collates and sets bones up as a drawn frame does** (D272): what that camera draws advances the
-        // draw-dependent state a checkpoint keeps; faces, lights and particles stay unbuilt.
+        // demo's own camera it collates as a drawn frame does** (D272) and sets bones up only where a checkpoint's draw-dependent
+        // state can change (below); faces, lights and particles stay unbuilt.
         if (world && LightStep && frustum.SeesNothing)
         {
             SweepResolved();
@@ -277,6 +277,15 @@ public sealed partial class EntityModelSet
         Collate(props, frustum, views, pass);
 
         CollateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collatedAt;
+
+        // **Under the demo's camera a light step sets up only what can write a checkpoint's draw-dependent state** (B876 fix 8c
+        // item 1, the lead's call: setting up all it drew made the z1800 pass four times longer). Culled exactly as the draw
+        // below culls — collated, drawn, with geometry — so what is kept equals a full setup's.
+        if (world && LightStep)
+        {
+            SetUpWhatACheckpointKeeps(seconds);
+            return;
+        }
 
         // The static props the gather reached, and no others (finding 83 item 1).
         if (world)
@@ -1160,6 +1169,33 @@ public sealed partial class EntityModelSet
         _ = _roots[index].Entity.SetupBonesFromPreviousMask(_prePoseSeconds);
 
         _rootTicks[index] = System.Diagnostics.Stopwatch.GetTimestamp() - at;
+    }
+
+    /// <summary>
+    /// A light step's draw under the demo's camera (D272; B876 fix 8c item 1): `SetupBones` for each collated entity whose setup
+    /// can write what a checkpoint keeps (<see cref="WritesDrawnState"/>), with the draw loop's own refusals, and nothing else —
+    /// no lighting, skinning or instance. A bone merge builds its parent here as it does there.
+    /// </summary>
+    private void SetUpWhatACheckpointKeeps(double seconds)
+    {
+        foreach ((SceneProp prop, _, _, _, _, _) in _ordered)
+        {
+            // The draw loop's own refusals, in its order: `kRenderNone`, no animating entity, no geometry at its frame.
+            if (prop.Pose.RenderMode == RenderModes.None ||
+                !_pendingBlends.TryGetValue(prop.EntityIndex, out PendingBlend? pending) ||
+                !WritesDrawnState(pending) ||
+                !_entities.TryGetValue(prop.EntityIndex, out AnimatingEntity? animating))
+            {
+                continue;
+            }
+
+            ResolvedModel resolved = ResolvedFor(prop);
+
+            if (resolved.Frames?.Skinned is not null && HasGeometry(resolved, SelectWith(resolved.Frames, prop, seconds).Frame))
+            {
+                _ = animating.SetupBones(StudioBoneFlags.UsedByAnything, seconds);
+            }
+        }
     }
 
     /// <summary>Poses every eligible root the draw loop is about to reach, before it does (finding 105 A7.2).</summary>

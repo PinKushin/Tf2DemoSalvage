@@ -909,4 +909,14 @@ public sealed partial class EntityModelSet
         // (`tf_weapon_minigun.cpp:1068-1074`), inside `SetupBones`, so a culled minigun's barrel neither winds nor turns.
         SpinBarrel(prop, skinned, posed);
     }
+
+    /// <summary>
+    /// Whether this frame's setup of the entity can write what a checkpoint keeps of the draw (D272): <see cref="BuildBlend"/>'s
+    /// own guards — a sequence reset where the sequence posed is not the wire's, a barrel's spin where <see cref="SpinBarrel"/>
+    /// finds a minigun state and a `barrel` bone. A light tick under the demo's camera sets up only these (B876 fix 8c item 1).
+    /// </summary>
+    private bool WritesDrawnState(PendingBlend pending) =>
+        pending is { Ready: true, Still: false, Prop: { } prop, Skinned: { } skinned } &&
+        (pending.Sequence != prop.Pose.Sequence ||
+            (prop.Pose.MinigunState is not null && BoneNamed(skinned, prop.ModelPath, "barrel") >= 0));
 }

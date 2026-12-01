@@ -77,6 +77,41 @@ public sealed class DemoCameraSeekTests
         other.ShouldNotContain($"resets {SyntheticProp.PropEntityIndex}=", Case.Sensitive);
     }
 
+    /// <summary>
+    /// **A light tick under the demo's camera sets up only what can change a checkpoint's draw-dependent state** (B876 fix 8c
+    /// item 1, the lead's call: the full setup made the z1800 pass four times longer): an entity the camera draws is set up when
+    /// its setup could write a barrel's spin (`SpinBarrel`'s own guard: a minigun state and a `barrel` bone) or a sequence reset
+    /// (`BuildBlend`'s: the sequence posed is not the wire's), and no other; one the camera does not draw is not, as a full
+    /// setup would not.
+    /// </summary>
+    /// <param name="barrel">Whether the model has a barrel bone.</param>
+    /// <param name="sequence">The wire's sequence: 1 is one the one-sequence model lacks.</param>
+    /// <param name="seen">Whether the demo's camera faces the prop.</param>
+    /// <returns>Whether the light tick set the prop up.</returns>
+    [TestCase(true, 0, true, ExpectedResult = true)]
+    [TestCase(false, 1, true, ExpectedResult = true)]
+    [TestCase(false, 0, true, ExpectedResult = false)]
+    [TestCase(true, 1, false, ExpectedResult = false)]
+    public bool Step_UnderTheDemosCamera_SetsUpOnlyWhatAKeptStateWriterReaches(bool barrel, int sequence, bool seen)
+    {
+        byte[] bytes = SyntheticProp.Demo(
+            clientSideAnimation: true,
+            [.. Enumerable.Range(1, 20).Select(tick => (tick, sequence, 0, 0))]);
+        Pipeline pipe = Pipe(DemoTimeline.Build(bytes), barrel ? Minigun : Plain);
+        FreeCamera camera = seen ? Sees : Away;
+        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models) { Camera = _ => new DemoShot(camera, FirstPerson: false, Followed: null) };
+        System.Collections.Generic.HashSet<int> setUp = [];
+
+        for (int tick = pipe.Posing.Timeline.FirstTick; tick <= 20; tick++)
+        {
+            step.Step(tick);
+        }
+
+        pipe.Moment.BonesSetUp(setUp);
+
+        return setUp.Contains(SyntheticProp.PropEntityIndex);
+    }
+
     /// <summary>The playthrough one frame a tick to the target, under the demo's camera: the models' kept state there, and at 399.</summary>
     private static string Playthrough(out string at399)
     {
@@ -141,9 +176,11 @@ public sealed class DemoCameraSeekTests
         return pipe.Models.Save().Fingerprint();
     }
 
-    private static Pipeline Pipe(DemoTimeline timeline)
+    private static Pipeline Pipe(DemoTimeline timeline) => Pipe(timeline, Minigun);
+
+    private static Pipeline Pipe(DemoTimeline timeline, Func<PropModels.ModelFrames> geometry)
     {
-        EntityModelSet models = new() { Geometry = static _ => Minigun() };
+        EntityModelSet models = new() { Geometry = _ => geometry() };
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
         MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance) { Source = new TimelineMoments(timeline) };
 
@@ -153,7 +190,12 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>A one-sequence model with a barrel bone, as `MinigunBarrelWiringTests.Frames` builds it.</summary>
-    private static PropModels.ModelFrames Minigun() =>
+    private static PropModels.ModelFrames Minigun() => Model(SyntheticSkinnedModel.WithBones("weapon_bone", "barrel"));
+
+    /// <summary>The same model without a barrel bone, which `SpinBarrel` never turns.</summary>
+    private static PropModels.ModelFrames Plain() => Model(SyntheticSkinnedModel.WithBones("weapon_bone", "stock"));
+
+    private static PropModels.ModelFrames Model(PropModels.SkinnedModel skinned) =>
         new(
             [
                 new PropVertex[]
@@ -166,7 +208,7 @@ public sealed class DemoCameraSeekTests
             new System.Collections.Generic.Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
             [0],
             [true],
-            Skinned: SyntheticSkinnedModel.WithBones("weapon_bone", "barrel"))
+            Skinned: skinned)
         {
             // Bounds, so a camera turned away culls it (an empty box never culls).
             HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f),
