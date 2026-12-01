@@ -11905,3 +11905,22 @@ first stretch after a load, and it is replaced by the exact one, never kept.
 
 **How to apply.** A seek past the pass's progress draws the approximate rebuild at once and re-draws exactly when the pass
 reaches that tick; once the pass is done every seek restores a checkpoint. Nothing approximate is cached as a checkpoint.
+
+## D272 — the checkpoint pass culls with the demo's own camera (2026-12-01)
+
+**The question.** Some state advances only while its entity is drawn, as in TF2: a minigun's barrel spin
+(`CTFMinigun::StandardBlendingRules`, `tf_weapon_minigun.cpp:1068`), the missing-sequence reset (`c_baseanimating.cpp:
+1967-1970`), the view's sound deals (HUD sounds, client bullet landings, viewmodel `AE_CL_PLAYSOUND`). The camera-free pass
+could not keep it, so a seek rebuilt it from the 133 ticks before the target with the viewer's camera — exact for a free
+camera, but in a point-of-view demo watched first-person a seek could draw a firing heavy's barrel spinning slower than
+playing there (B876 review 8, Sonnet). The lead asked which camera the pass should assume: the demo's own, the viewer's for
+the last two seconds only (as built), or as if always on screen (above Valve, playback too).
+
+**The owner** (2026-12-01) picked **"The demo's own camera (Recommended)"** — offered as: the pass culls with the recording's
+camera (POV first-person, SourceTV director); seeks are exact watching with that camera; with a free or other camera the last
+two seconds before the target are rebuilt with the viewer's camera. A picked option, no reasoning stated (D183).
+
+**How to apply.** The pass culls, sets up bones and deals the view's sounds with the camera the demo itself gives at each
+tick, and keeps the draw-dependent state in its checkpoints, keyed to that camera. A seek watched with the demo's camera
+restores it; with any other camera the 133-tick window rebuilds it with the viewer's camera, as before.
+
