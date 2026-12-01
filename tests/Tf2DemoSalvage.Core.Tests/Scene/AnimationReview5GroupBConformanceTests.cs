@@ -18,16 +18,12 @@ public sealed class AnimationReview5GroupBConformanceTests
     private const double Interval = (float)ScenePropTrack.Tf2TickInterval;
 
     /// <summary>
-    /// **Every stamp of the client's clock is taken on the clock the frame runs** (C1, Sonnet 4): a stamp is
-    /// `gpGlobals->curtime` at the frame that set it (<c>c_baseanimating.cpp:5480-5525</c>), and a reload's frames run on
-    /// the reload's client tick, not the playthrough's (`CL_ReadPackets`/`SetServerTick`, B880). A prop created
-    /// client-side at 100, updated every tick to 260: a reload to 250 lands 6 behind the packets
-    /// (<see cref="ClientClockSeekConformanceTests"/>), and every moment before the landing reads that lag. So the creation's
-    /// stamp drawn on the reload's clock is its curtime there, and the creation is still named a creation — the stamp
-    /// taken on the playthrough's clock and compared with the reload's curtime named it a frame reset.
+    /// **A creation's stamp is `gpGlobals->curtime` at the frame that created it, and is named a creation** (C1, Sonnet 4;
+    /// <c>c_baseanimating.cpp:5480-5525</c>): a prop created client-side at 100, updated every tick to 260. Re-pointed at
+    /// the playthrough by D270 — it asserted the stamp on a reload's own clock, which a seek no longer has.
     /// </summary>
     [Test]
-    public void PropsAt_ACreationDrawnOnASeeksClock_StampsAndNamesItOnThatClock()
+    public void PropsAt_ACreation_StampsAndNamesItOnThePlaythroughsClock()
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
         DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
@@ -38,26 +34,22 @@ public sealed class AnimationReview5GroupBConformanceTests
             [.. ticks.Select(_ => (bool?)false)],
             [.. ticks.Select(_ => (int?)0)],
             [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]));
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
         List<SceneProp> props = [];
 
-        timeline.PropsAt(252, props, clock: seek);
+        timeline.PropsAt(252, props);
         ScenePose pose = props.ShouldHaveSingleItem().Pose;
 
-        seek.CurTickAt(100).ShouldNotBe(timeline.Clock.CurTickAt(100), "the instrument: the two clocks part at the creation");
-        pose.AnimationStartSeconds.ShouldBe(seek.CurTickAt(100) * Interval);
-        timeline.PropsAt(252, props);
-        props.ShouldHaveSingleItem().Pose.ClockStart.ShouldBe(ClientClockStart.Creation, "the control: the playthrough's");
+        pose.AnimationStartSeconds.ShouldBe(timeline.Clock.CurTickAt(100) * Interval);
         pose.ClockStart.ShouldBe(ClientClockStart.Creation);
     }
 
     /// <summary>
-    /// **A flip's stamp is the flip frame's curtime on the frame's own clock** (C1): server-animated 100 to 196, flipped
-    /// to client-side at 197 — not a read loop's end, so its stamp is the client's curtime there
-    /// (<see cref="ScenePropTrack.StampAt"/>), which the reload's clock puts 6 ticks earlier than the playthrough's.
+    /// **A flip's stamp is the flip frame's curtime** (C1): server-animated 100 to 196, flipped to client-side at 197, so
+    /// its stamp is the client's curtime there (<see cref="ScenePropTrack.StampAt"/>). Re-pointed at the playthrough by
+    /// D270 — it asserted the stamp on a reload's own clock.
     /// </summary>
     [Test]
-    public void PropsAt_AFlipDrawnOnASeeksClock_StartsItsClockOnThatClock()
+    public void PropsAt_AFlip_StartsItsClockAtTheFlipFramesCurtime()
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
         DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
@@ -68,30 +60,22 @@ public sealed class AnimationReview5GroupBConformanceTests
             [.. ticks.Select(_ => (bool?)false)],
             [.. ticks.Select(_ => (int?)0)],
             [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]));
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
         List<SceneProp> props = [];
 
         timeline.PropsAt(252, props);
         ScenePose played = props.ShouldHaveSingleItem().Pose;
-        timeline.PropsAt(252, props, clock: seek);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
 
-        played.ClockStart.ShouldBe(ClientClockStart.Flip, "the control: the playthrough's clock starts at the flip");
-        played.ClockStartSeconds.ShouldBe(timeline.Clock.CurTickAt(197) * Interval, "the control");
-        pose.ClockStart.ShouldBe(ClientClockStart.Flip);
-        pose.ClockStartSeconds.ShouldBe(seek.CurTickAt(197) * Interval);
+        played.ClockStart.ShouldBe(ClientClockStart.Flip);
+        played.ClockStartSeconds.ShouldBe(timeline.Clock.CurTickAt(197) * Interval);
     }
 
     /// <summary>
-    /// **A rate change's stamp and the integral run over it are the frame's clock's** (C1): server-animated 100 to 149,
-    /// flipped at 150 and its rate raised from 1 to 2 at 170 — both inside the first read loop, whose frames are not grid
-    /// frames, so each is stamped at its own curtime. **On the reload's clock one frame reads both** (B876 review 6, R10:
-    /// a moment before the landing is the skip frame that drew it, not the landing's lag carried back): the first read loop
-    /// reads the flip and the rate, and its one `FrameAdvance` runs from the last networked `m_flAnimTime` to that loop's
-    /// curtime at the rate it read, 2 (<c>c_baseanimating.cpp:5480-5493</c>). The control is the playthrough itself.
+    /// **A rate change's stamp is the curtime of the frame that read it** (C1): server-animated 100 to 149, flipped at 150
+    /// and its rate raised from 1 to 2 at 170, so the clock has played rate 1 from the flip to 170 and rate 2 since. Re-pointed
+    /// at the playthrough by D270 — it asserted one reload read loop drawing both at that loop's curtime.
     /// </summary>
     [Test]
-    public void PropsAt_ARateChangeDrawnOnASeeksClock_PlaysToItOnThatClock()
+    public void PropsAt_ARateChange_PlaysFromTheFrameThatReadIt()
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
         DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
@@ -102,49 +86,12 @@ public sealed class AnimationReview5GroupBConformanceTests
             [.. ticks.Select(_ => (bool?)false)],
             [.. ticks.Select(_ => (int?)0)],
             [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]));
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
         List<SceneProp> props = [];
 
         timeline.PropsAt(252, props);
         ScenePose played = props.ShouldHaveSingleItem().Pose;
-        timeline.PropsAt(252, props, clock: seek);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
 
-        timeline.Props.ShouldHaveSingleItem().FrameBefore(170).ShouldBe(170d, "the instrument: 170 is inside the first loop");
-        played.PlayedSeconds!.Value.ShouldBe((170 * Interval) - played.FlipAnimTimeSeconds, 1e-9, "the control");
-        seek.CurTickAt(150).ShouldBe(seek.CurTickAt(170), "the instrument: one skip frame drew the flip and the rate");
-        pose.PlayedSeconds!.Value.ShouldBe(2d * ((seek.CurTickAt(170) * Interval) - pose.FlipAnimTimeSeconds), 1e-9);
-    }
-
-    /// <summary>
-    /// **A frame reset's cold `m_flAnimTime` is the frame clock's** (C1): server-animated 100 to 229, flipped at 230 and
-    /// reset (`m_bClientSideFrameReset` toggled) at 240, both in the second read loop (197 on), so the frame reading the
-    /// reset integrates from the later of the grid frame before (196) and the join — the join, 230, not a grid frame, whose
-    /// stamp is its curtime on the frame's clock (`SetCycle( 0 )` alone, <c>c_baseanimating.h:348</c>).
-    /// </summary>
-    [Test]
-    public void PropsAt_AFrameResetDrawnOnASeeksClock_IntegratesFromThatClocksStamp()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 161)];
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= 230))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(tick => (bool?)(tick >= 240))],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]));
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
-        List<SceneProp> props = [];
-
-        timeline.PropsAt(252, props);
-        ScenePose played = props.ShouldHaveSingleItem().Pose;
-        timeline.PropsAt(252, props, clock: seek);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
-
-        played.ClockStart.ShouldBe(ClientClockStart.FrameReset, "the instrument: the reset owns the clock");
-        played.PlayedAtSeconds.ShouldBe(230 * Interval, "the control");
-        pose.PlayedAtSeconds.ShouldBe(seek.CurTickAt(230) * Interval);
+        played.PlayedSeconds!.Value.ShouldBe((170 * Interval) - played.FlipAnimTimeSeconds, 1e-9);
     }
 
     /// <summary>

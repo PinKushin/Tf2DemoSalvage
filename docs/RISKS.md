@@ -51468,6 +51468,22 @@ client-side cold clock reads it too** (session 5m, the grid step, above): `Scene
 latch on the packet tick (`DemoTimeline.RecordProp`, `track.ClientSideAnimated`) rather than any networked time it may
 hold; the per-FRAME latch the engine runs is this entry's, when the animation histories are built.
 
+**D270: the per-seek clock removed** (owner, 2026-11-30, above Valve; branch `fix/b876-d270-core`). A seek, scrub, skip,
+rewind or window at tick T draws what playing through to T draws, so everything that existed only to give a seek its own
+client clock or its own frame grouping is gone from Core, and the cold clock is the played frames' on every path, not the
+skip grid's. Removed: `ClientClock.AfterReload`/`AfterSkip`/`Landed`/`SkipRun`/`Skips`/`FrameOf`'s skip loop/
+`SkipFrameCurTick` and the run-length packet log they replayed, the `played` slam filter in `HighestCurTickBetween`;
+`ScenePropTrack`'s thread-static frame clock, per-clock reset/rate/seed caches, `StartSecondsOnClock`, the grid branches
+of `FrameBefore`/`FrameAtOrAfter`/`FlipSampleAt`/`StampAt` (and `GridCurTickAt`, `_keptFlipSample`); `DemoTimeline`'s
+`HistoryCut` (its +170 MB was for a seek's own flip seed), `_sampledClock` rebuild; `InterpolatedHistory`'s per-clock
+settle cursors. Kept, read by the skip-frame replay the lead owns: `ClientClock.NoteRead`/`SkipCurTickAfter`/
+`KnowRecording`, `ScenePropTrack.Grid`/`SkipLatchFrames`. **Playback changed with it**: the grid step's cold clock was the
+playthrough's too (one stateless rule for every sampler), so a rate change, frame reset, creation and flip seed are now
+counted from the played frame that reads them — the closed form — where they were counted from the skip grid's frame
+before. `EveryPathConformanceTests` green; the seek-clock and grid-walk tests deleted or re-pointed at the playthrough (Core 4173
+cases to 4140, 4100 passed; Scene 5649/5651 — its two `SeekClockConformanceTests` cases assert a seek's own clock and
+are the lead's; Animation 5454/5455, Presentation 2461/2461).
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

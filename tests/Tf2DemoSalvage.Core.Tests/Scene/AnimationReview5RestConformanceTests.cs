@@ -80,13 +80,13 @@ public sealed class AnimationReview5RestConformanceTests
     }
 
     /// <summary>
-    /// **A seek's clock reads the recording's last read loop, which no later command has closed** (C1's branch of
-    /// `ClientClock.SkipCurTickAfter`): a grid frame's curtime is the drift test over its loop's packets, the same on every
-    /// clock. A packet a tick, server 1000 ahead, sized so the file's reads end exactly at the second loop's 198th: a
-    /// reload's clock answers that frame as the recording's does. Without the branch the seek's clock answered nothing.
+    /// **The recording's last read loop, which no later command has closed, has a curtime** (C1's branch of
+    /// `ClientClock.SkipCurTickAfter`, read by the skip-frame replay): a packet a tick, server 1000 ahead, sized so the
+    /// file's reads end exactly at the second loop's 198th. Re-pointed by D270: it asserted a reload's own clock answered as
+    /// the recording's, and a seek has no clock of its own now.
     /// </summary>
     [Test]
-    public void SkipCurTickAfter_TheRecordingsUnclosedLastLoopOnASeeksClock_IsTheRecordingsAnswer()
+    public void SkipCurTickAfter_TheRecordingsUnclosedLastLoop_IsAnswered()
     {
         static DemoTimeline Of(int packets) => DemoTimeline.Build(SyntheticPlayer.DemoOfAServerPause(
             0.015f, [.. Enumerable.Range(0, packets).Select(tick => (tick, 1000 + tick, (float)tick, (bool?)null))]));
@@ -94,10 +94,8 @@ public sealed class AnimationReview5RestConformanceTests
         int other = Of(198).LocalVision.Reads - 198;
         DemoTimeline timeline = Of(198 - other);
         timeline.LocalVision.Reads.ShouldBe(198, "the instrument: the file's reads end at the second loop's last");
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 190, skipping: true);
 
-        double recording = timeline.Clock.SkipCurTickAfter(198).ShouldNotBeNull("the control: the recording's own clock");
-        seek.SkipCurTickAfter(198).ShouldBe(recording);
+        timeline.Clock.SkipCurTickAfter(198).ShouldNotBeNull();
     }
 
     /// <summary>
@@ -135,12 +133,10 @@ public sealed class AnimationReview5RestConformanceTests
 
     /// <summary>
     /// **A window answers a creation's clock as the whole timeline does** (B876 "Window vs whole"; z1800's entity 656): a
-    /// client-side prop created at 100 is first advanced by the frame ending the read loop that reads it
-    /// (<c>c_baseanimating.cpp:5487-5490</c> on the skip grid), which has not been read at 102. The whole timeline knows that
-    /// loop's end (tick 188, 2.82 s) from the commands after 102; a window decoded to 103 said +∞, "the file ends first".
-    /// The walk read the whole file, so its windows take the whole recording's loop ends. (A rule keyed on the moment asked
-    /// was tried and refused: the clock is fixed from one update to the next, and `ClientSideCycleCorpusTests` caught a
-    /// stepped timeline answering differently from a cold one.)
+    /// client-side prop created at 100 is first advanced by the played frame that creates it
+    /// (<c>c_baseanimating.cpp:5487-5490</c>), drawn from a window decoded to 103 as from the whole file. (Under the skip
+    /// grid this frame was the end of the creating read loop, past the window's decode; D270 put every path on the played
+    /// frames, and the equality stands.)
     /// </summary>
     [Test]
     public void Window_ACreationWhoseLoopEndsAfterTheMoment_AnswersTheClockAsTheWholeTimeline()
@@ -163,7 +159,7 @@ public sealed class AnimationReview5RestConformanceTests
         ScenePose expected = drawn.ShouldHaveSingleItem().Pose;
         checkpoints.Window(102, 103).PropsAt(102.37, drawn);
 
-        double.IsFinite(expected.PlayedAtSeconds).ShouldBeTrue("the instrument: the whole timeline knows the loop's end");
+        double.IsFinite(expected.PlayedAtSeconds).ShouldBeTrue("the instrument: the clock has started");
         drawn.ShouldHaveSingleItem().Pose.PlayedAtSeconds.ShouldBe(expected.PlayedAtSeconds);
     }
 
@@ -177,19 +173,16 @@ public sealed class AnimationReview5RestConformanceTests
 
     /// <summary>
     /// **A window draws a flip's seed under a view's unseen reset as the whole timeline does** (C2, A3's view half): a prop
-    /// server-animated 100 to 196, cycle (tick − 100) / 200, silent until it flips to client-side at 290, so its seed is the
-    /// cycle drawn at the grid frame 196 (<c>c_baseanimating.cpp:4648</c>), 94 ticks back. A view that never set the entity
-    /// up has every update reset its cycle history (B878), so the seed is sampled under that view's setup, which a trim
-    /// cannot answer ahead. The checkpoint at 292 trims to 16 ticks of track reach, 276. The control is the view-less draw.
-    /// **An equality, not a proof of the extra history**: the seed under the reset is 196's own update, which a trim's
-    /// eight-entry tail keeps — which is why the extra checkpoint history built for this (+168.5 MB on z1800) was removed by
-    /// the lead: with it or without it this holds (B876 review 5, the rest).
+    /// server-animated every tick from 100, cycle (tick − 100) / 200, flipped to client-side at 290, so its seed is the
+    /// cycle drawn the frame before the flip (the fixture was silent 197-289 while the seed was a grid frame's, 196; D270) (<c>c_baseanimating.cpp:4648</c>). A view that never set the entity up has every
+    /// update reset its cycle history (B878), so the seed is sampled under that view's setup, which a trim cannot answer
+    /// ahead. The checkpoint at 292 trims to 16 ticks of track reach, 276. The control is the view-less draw.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
     public void Window_AFlipAfterACheckpointUnderAnUnseenReset_SeedsWhatTheWholeTimelineSeeds(bool view)
     {
-        int[] ticks = [.. Enumerable.Range(100, 97), .. Enumerable.Range(290, 11)];
+        int[] ticks = [.. Enumerable.Range(100, 201)];
         byte[] demo = SyntheticAnimatingProp.SlammedDemo(
             tick => tick,
             ["", "models/props_gameplay/resupply_locker.mdl"],
@@ -203,7 +196,6 @@ public sealed class AnimationReview5RestConformanceTests
         DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!;
         List<SceneProp> drawn = [];
 
-        whole.Props.ShouldHaveSingleItem().FrameBefore(290).ShouldBe(196d, "the instrument: the grid frame before 290's loop");
         whole.PropsAt(293, drawn, setups: view ? new BoneSetups() : null);
         float expected = drawn.ShouldHaveSingleItem().Pose.Cycle;
         whole.PropsAt(293, drawn);

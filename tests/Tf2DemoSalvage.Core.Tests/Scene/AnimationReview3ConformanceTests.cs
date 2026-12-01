@@ -338,11 +338,10 @@ public sealed class AnimationReview3ConformanceTests
     /// 116 (0.7), flipped at 120. `PreDataUpdate` saves `m_flOldCycle` (<c>c_baseanimating.cpp:4648</c>), the cycle drawn
     /// the frame before, and the flip's `PostDataUpdate` puts it back (<c>:4689-4692</c>); `FrameAdvance` reads
     /// <c>curtime − m_flAnimTime</c> (<c>:5480</c>) from the last time the server sent, not the flip's (review 4 item 5(a);
-    /// the stamp is <c>:5525</c>). **A cold seek reads all three updates in the skip's first read loop** (B876 session 5m,
-    /// open part (a)): no frame runs between them, and each update restores and unpacks `m_flCycle`
-    /// (<c>c_baseentity.cpp:2164-2167</c>), so the flip finds 116's 0.7 — not the blend a stepped frame before 120 drew,
-    /// 0.3 + 0.4 × (20 − delay) / 16, which this asserted until then. The control stays server-animated and draws the wire's
-    /// blend between 116 and 120, with no integrated clock.
+    /// the stamp is <c>:5525</c>). The frame played before 120 drew the wire's blend at its target, 0.3 + 0.4 × (20 − delay)
+    /// / 16 = 0.6. (B876 session 5m asserted TF2's cold seek here — all three updates in one skip read loop, seeding 116's
+    /// 0.7; D270 put every path on the playthrough's frames.) The control stays server-animated and draws the wire's blend
+    /// between 116 and 120, with no integrated clock.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
@@ -367,10 +366,9 @@ public sealed class AnimationReview3ConformanceTests
 
         if (flips)
         {
-            timeline.LocalVision.LoopEndAfter(0).ShouldBeNull("the instrument: one read loop holds the whole file");
-            drawn.Cycle.ShouldBe(0.7f, 1e-3f);
+            drawn.Cycle.ShouldBe(Wire(120 - Delay), 1e-3f);
             AnimationReview4ConformanceTests.PlayedBy(drawn, 125 * Interval).ShouldBe(5 * Interval, 1e-6);
-            Math.Abs(Wire(120 - Delay) - 0.7f).ShouldBeGreaterThan(1e-2f, "the control: the stepped frame before drew another cycle");
+            Math.Abs(Wire(120 - Delay) - 0.7f).ShouldBeGreaterThan(1e-2f, "the control: not 116's wire value");
         }
         else
         {
@@ -383,12 +381,11 @@ public sealed class AnimationReview3ConformanceTests
     /// <summary>
     /// **A playback-rate change mid-sequence bends the cycle where it arrived** (item 8(b)): client-side animated from 100
     /// at rate 1, rate 2 stated at 110. `FrameAdvance` adds `flInterval * cyclerate * m_flPlaybackRate` per frame with the
-    /// rate last received (<c>c_baseanimating.cpp:5492-5493</c>). **This is the cold seek's clock, so its frames are the skip
-    /// grid's** (B876, the grid step): the padding ends the first read loop at 100, where the frame stamps; the frame drawing
-    /// 115 reads the change and applies rate 2 to its whole interval: 30 rate-weighted ticks. A viewer stepping a frame a
-    /// tick plays 10 at 1 and 5 at 2, 20 — the scene's per-frame rule, not this. The control keeps rate 1: 15.
+    /// rate last received (<c>c_baseanimating.cpp:5492-5493</c>). Played through, 10 ticks at 1 and 5 at 2: 20. (The grid
+    /// step had a cold seek's one frame apply rate 2 to its whole interval, 30; D270 put every path on the playthrough's
+    /// frames.) The control keeps rate 1: 15.
     /// </summary>
-    [TestCase(2f, 30)]
+    [TestCase(2f, 20)]
     [TestCase(1f, 15)]
     public void PropsAt_ARateChangeMidSequence_IntegratesTheRateThatWasInForce(float later, int playedTicks)
     {

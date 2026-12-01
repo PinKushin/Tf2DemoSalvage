@@ -6,7 +6,7 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// B876 review 6, R10's open part: a frame reset exists per clock, because a frame is the clock's.
+/// B876 review 6, R10: a frame reset is a played frame's, and every path draws the playthrough's (D270).
 /// </summary>
 /// <remarks>
 /// **The engine** (read by the lead): `PreDataUpdate` calls `OnPreDataChanged` only on the frame's first
@@ -14,13 +14,11 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// (<c>c_baseanimating.cpp:4760</c>); `OnDataChanged` runs once the frame's packets are read
 /// (`ProcessOnDataChangedEvents`, <c>cdll_client_int.cpp:2052-2067</c>) and resets when the toggle differs under the
 /// frame-end `m_bClientSideAnimation` (<c>c_baseanimating.cpp:5022-5028</c>), stamped at that frame's curtime. A
-/// playthrough's frame is a tick; a seek's frames before its landing read 99 commands each (`SkipToTick`, engine.dll x64
-/// <c>0x180074e10</c>), and its landing frame reads the rest.
+/// playthrough's frame is a tick. These tests asserted TF2's seek — 99 commands a skip frame, so a seek's resets differed
+/// from the playthrough's — and were re-pointed by D270: a seek draws what playing there draws.
 ///
-/// **The fixture**: a locker stating every tick 100 to 400, one packet a tick, so a reload's read loops end at
-/// <c>LoopEnd(1)</c> and <c>LoopEnd(2)</c> (a hundred ticks apart, after the header's commands). Every path is asked at
-/// once (D269): the playthrough, a reload, a forward skip, a rewind (a reload from a later clock) and a checkpoint window
-/// on the reload's clock. The control of each case is the same demo with no toggle.
+/// **The fixture**: a locker stating every tick 100 to 400, one packet a tick. Every path is asked at once (D269): a
+/// reload, a forward skip, a rewind and a checkpoint window, each against the playthrough at the landing.
 /// </remarks>
 public sealed class FrameResetPerClockConformanceTests
 {
@@ -29,101 +27,49 @@ public sealed class FrameResetPerClockConformanceTests
     private static readonly string[] Models = ["", "models/props_gameplay/resupply_locker.mdl"];
 
     /// <summary>
-    /// **Two toggles in one skip frame are none on the seek's clock, two resets on the playthrough's**: client-side from
-    /// 100, `m_bClientSideFrameReset` toggled at loop 2's start + 10 and back at + 20. Drawn at the landing (loop 2's end +
-    /// 5): the playthrough's clock starts at the second reset's curtime; every seek's — a reload, a rewind, a forward skip
-    /// from loop 1's end, a window — draws what the demo without toggles draws on it.
+    /// **Two toggles in two played frames are two resets**: client-side from 100, `m_bClientSideFrameReset` toggled at
+    /// loop 2's start + 10 and back at + 20. The playthrough's clock starts at the second reset's curtime, and every path
+    /// draws it.
     /// </summary>
     [Test]
-    public void PropsAt_TwoTogglesInOneSkipFrame_ResetOnlyOnThePlaythrough()
+    public void PropsAt_TwoTogglesInTwoFrames_ResetTwiceOnEveryPath()
     {
         Locker scene = Built((tick, first, _) => tick >= first + 10 && tick < first + 20, clientSideFrom: 100);
-        Locker control = Built((_, _, _) => false, clientSideFrom: 100);
 
         ScenePose played = scene.Played();
         played.ClockStart.ShouldBe(ClientClockStart.FrameReset);
         played.ClockStartSeconds.ShouldBe((scene.LoopEnd1 + 1 + 20) * (double)Interval);
-
-        foreach ((string path, ScenePose pose, ScenePose expected) in scene.Seeks().Zip(control.Seeks(), (one, other) => (one.Path, one.Pose, other.Pose)))
-        {
-            control.Played().ClockStart.ShouldBe(ClientClockStart.Creation, "the control");
-            (pose.ClockStart, pose.ClockStartSeconds, pose.Cycle).ShouldBe((expected.ClockStart, expected.ClockStartSeconds, expected.Cycle), path);
-        }
+        scene.ShouldDrawThePlaythroughOnEveryPath(played);
     }
 
     /// <summary>
-    /// **A toggle while server-animated, then a flip client-side, in one skip frame, resets on the seek's clock**: toggled
-    /// at loop 2's start + 10 while server-animated, flipped at + 20. The playthrough's frame at + 10 is server-animated at
-    /// its end, so no reset, and + 20 flips: the flip owns its clock. Every seek's frame holding both ends client-side with
-    /// the toggle changed: a reset after the flip's `PostDataUpdate`, stamped at the skip frame's curtime.
+    /// **A toggle while server-animated, then a flip client-side a frame later, is a flip**: toggled at loop 2's start + 10
+    /// while server-animated, flipped at + 20. The frame at + 10 is server-animated at its end, so no reset, and + 20 flips:
+    /// the flip owns its clock, on every path.
     /// </summary>
     [Test]
-    public void PropsAt_AToggleWhileServerAnimatedThenAFlipInOneSkipFrame_ResetsOnlyOnTheSeeksClock()
+    public void PropsAt_AToggleWhileServerAnimatedThenALaterFlip_IsAFlipOnEveryPath()
     {
         Locker scene = Built((tick, first, _) => tick >= first + 10, clientSideFrom: null);
 
-        scene.Played().ClockStart.ShouldBe(ClientClockStart.Flip);
-
-        foreach ((string path, ScenePose pose) in scene.Seeks())
-        {
-            pose.ClockStart.ShouldBe(ClientClockStart.FrameReset, path);
-        }
-
-        (ClientClock reload, _) = scene.Reload();
-        scene.SeekPose(reload).ClockStartSeconds.ShouldBe(reload.SkipCurTickAfter(2 * LocalVisionHistory.SkipBatchCommands)!.Value * Interval);
+        ScenePose played = scene.Played();
+        played.ClockStart.ShouldBe(ClientClockStart.Flip);
+        scene.ShouldDrawThePlaythroughOnEveryPath(played);
     }
 
     /// <summary>
-    /// **A toggle at the landing tick resets on every clock, stamped at the landing frame's curtime**: client-side from 100,
-    /// toggled at the landing. The landing frame reads it: a reset on the seek's clock at the landing's curtime, as the
-    /// playthrough's at its own.
+    /// **A toggle at the landing tick resets at that frame's curtime**: client-side from 100, toggled at the landing, on
+    /// every path.
     /// </summary>
     [Test]
-    public void PropsAt_AToggleAtTheLandingTick_ResetsOnEveryClockAtItsCurtime()
+    public void PropsAt_AToggleAtTheLandingTick_ResetsAtItsCurtimeOnEveryPath()
     {
         Locker scene = Built((tick, _, landing) => tick >= landing, clientSideFrom: 100);
 
         ScenePose played = scene.Played();
         played.ClockStart.ShouldBe(ClientClockStart.FrameReset);
         played.ClockStartSeconds.ShouldBe(scene.Landing * (double)Interval);
-
-        foreach ((string path, ScenePose pose) in scene.Seeks())
-        {
-            pose.ClockStart.ShouldBe(ClientClockStart.FrameReset, path);
-        }
-
-        (ClientClock reload, _) = scene.Reload();
-        scene.SeekPose(reload).ClockStartSeconds.ShouldBe(reload.HighestCurTickBetween(100, scene.Landing) * Interval);
-    }
-
-    /// <summary>
-    /// **A reset in a forward skip's read loop is stamped at that loop's curtime** (R10): client-side from 100, toggled at
-    /// 250, skipped forward from 200 to 400 with the server jumping 40 ahead at 320, so the first loop (to 299) and the
-    /// landing lag differently. The reset is the first loop's, at its curtime — the oracle: a skip from 200 to 299 is that
-    /// one frame. Stamped on the landing's lag carried back, it was another.
-    /// </summary>
-    [Test]
-    public void PropsAt_AResetInAForwardSkipsReadLoop_IsStampedAtThatLoopsCurtime()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 301)];
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
-            server => server >= 320 ? server + 40 : server,
-            Models,
-            [.. ticks.Select(_ => (bool?)true)],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(tick => (bool?)(tick >= 250))],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0))]));
-        ClientClock skipped = timeline.ClockAfter(timeline.Clock, 200, 400, skipping: true);
-        double firstLoop = timeline.ClockAfter(timeline.Clock, 200, 299, skipping: true).CurTickAt(299);
-        List<SceneProp> props = [];
-
-        timeline.PropsAt(400, props, clock: skipped);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
-
-        (299 - (400 - (int)skipped.CurTickAt(400))).ShouldNotBe((int)firstLoop, "the control: the landing's lag carried back");
-        pose.ClockStart.ShouldBe(ClientClockStart.FrameReset);
-        pose.ClockStartSeconds.ShouldBe(firstLoop * Interval);
+        scene.ShouldDrawThePlaythroughOnEveryPath(played);
     }
 
     /// <summary>Builds the locker: <paramref name="toggled"/>(tick, loop 2's first tick, the landing) gives the toggle each tick.</summary>
@@ -156,35 +102,33 @@ public sealed class FrameResetPerClockConformanceTests
     {
         public int Landing => LoopEnd2 + 5;
 
-        public ScenePose Played()
+        public ScenePose Played() => PoseOn(Whole, Whole.Clock);
+
+        /// <summary>Every seek path to the landing draws <paramref name="played"/>: its clock start, stamp and cycle.</summary>
+        public void ShouldDrawThePlaythroughOnEveryPath(ScenePose played)
         {
-            List<SceneProp> props = [];
-            Whole.PropsAt(Landing, props);
-            return props.ShouldHaveSingleItem().Pose;
-        }
-
-        public (ClientClock Clock, DemoTimeline Timeline) Reload() =>
-            (Whole.ClockAfter(Whole.Clock, double.NegativeInfinity, Landing, skipping: true), Whole);
-
-        public ScenePose SeekPose(ClientClock clock, DemoTimeline? timeline = null)
-        {
-            List<SceneProp> props = [];
-            (timeline ?? Whole).PropsAt(Landing, props, clock: clock);
-            return props.ShouldHaveSingleItem().Pose;
-        }
-
-        /// <summary>Every seek path to the landing, each on its own clock.</summary>
-        public IEnumerable<(string Path, ScenePose Pose)> Seeks()
-        {
-            yield return ("reload", SeekPose(Reload().Clock));
-
             ClientClock later = Whole.ClockAfter(Whole.Clock, double.NegativeInfinity, 390, skipping: true);
-            yield return ("rewind", SeekPose(Whole.ClockAfter(later, double.NegativeInfinity, Landing, skipping: true)));
-
-            yield return ("forward skip", SeekPose(Whole.ClockAfter(Whole.Clock, LoopEnd1, Landing, skipping: true)));
-
             DemoTimeline window = DemoTimeline.Checkpoints.Walk(Bytes, 2, 16)!.Window(Landing, Landing + 1);
-            yield return ("window", SeekPose(window.ClockAfter(window.Clock, double.NegativeInfinity, Landing, skipping: true), window));
+
+            (string Path, ScenePose Pose)[] seeks =
+            [
+                ("reload", PoseOn(Whole, Whole.ClockAfter(Whole.Clock, double.NegativeInfinity, Landing, skipping: true))),
+                ("rewind", PoseOn(Whole, Whole.ClockAfter(later, double.NegativeInfinity, Landing, skipping: true))),
+                ("forward skip", PoseOn(Whole, Whole.ClockAfter(Whole.Clock, LoopEnd1, Landing, skipping: true))),
+                ("window", PoseOn(window, window.ClockAfter(window.Clock, double.NegativeInfinity, Landing, skipping: true))),
+            ];
+
+            foreach ((string path, ScenePose pose) in seeks)
+            {
+                (pose.ClockStart, pose.ClockStartSeconds, pose.Cycle).ShouldBe((played.ClockStart, played.ClockStartSeconds, played.Cycle), path);
+            }
+        }
+
+        private ScenePose PoseOn(DemoTimeline timeline, ClientClock clock)
+        {
+            List<SceneProp> props = [];
+            timeline.PropsAt(Landing, props, clock: clock);
+            return props.ShouldHaveSingleItem().Pose;
         }
     }
 }

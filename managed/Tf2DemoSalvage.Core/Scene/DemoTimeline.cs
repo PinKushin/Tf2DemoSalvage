@@ -2785,9 +2785,8 @@ public sealed class DemoTimeline
     public double CurTickAt(double tick) => Clock.CurTickAt(tick);
 
     /// <summary>
-    /// The client's clock for a frame, from the one the frame before ran on (B876 session 5m, (A)): a reload's
-    /// (<see cref="ClientClock.AfterReload"/>), a forward skip's (<see cref="ClientClock.AfterSkip"/>), else the same clock
-    /// played on, a tick a frame.
+    /// The client's clock for a frame: the playthrough's, <see cref="Clock"/>, on every path — a reload, a forward skip or a
+    /// played frame (D270, above Valve).
     /// </summary>
     /// <param name="current">The clock the frame before ran on; <see cref="Clock"/> before the first.</param>
     /// <param name="frameRead">The tick read through when the frame began: negative infinity for a reload from the file's start.</param>
@@ -3571,8 +3570,7 @@ public sealed class DemoTimeline
                     // The reach under the settings and the server's bounds as they stand at this checkpoint.
                     WindowReach reach = reachAt(builder);
                     least = new WindowReach(Math.Min(least.TrackTicks, reach.TrackTicks), Math.Min(least.OutputTicks, reach.OutputTicks));
-                    int trackCut = Cut(tick, reach.TrackTicks);
-                    builder.Trim(Cut(tick, reach.OutputTicks), trackCut, builder.HistoryCut(trackCut, reach.TrackTicks));
+                    builder.Trim(Cut(tick, reach.OutputTicks), Cut(tick, reach.TrackTicks));
                     checkpoints.Add((index, tick, builder.Checkpoint(prior, out prior, created)));
                     next = tick + everyTicks;
                 }
@@ -6171,35 +6169,6 @@ public sealed class DemoTimeline
         }
 
         /// <summary>
-        /// Where a checkpoint cuts its track histories (B876 review 5, C2, C3; restored by review 6, R3): the track cut,
-        /// moved back to the grid frame before it less the track reach — up to one read loop (99 packets) more than the reach.
-        /// </summary>
-        /// <param name="trackCut">The track cut: the checkpoint's tick less <paramref name="reach"/>.</param>
-        /// <param name="reach">The track reach, in ticks.</param>
-        /// <returns>The history cut, at or before <paramref name="trackCut"/>.</returns>
-        /// <remarks>
-        /// **A flip after the cut seeds from the grid frame before it** (<c>c_baseanimating.cpp:4648</c>; `FlipSeed`), up to a
-        /// read loop before the flip, sampled at `curtime − lerp` on the frame's own clock — so a seek's clock samples it on
-        /// its own lag and needs the history there; a seed primed at the trim is the build's clock's.
-        /// `Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline` (0.44 for 0.41 cut at the reach).
-        /// Memory is not a reason to diverge (standing decision); the cost (+168.5 MB retained on z1800) is in RISKS B876.
-        /// </remarks>
-        public int HistoryCut(int trackCut, int reach)
-        {
-            if (weaponModels.Vision is not { Reads: > 0 } grid)
-            {
-                return trackCut;
-            }
-
-            // A flip after the cut whose loop started before it seeds from a grid frame at or after the cut — the earliest
-            // frame any flip still answered seeds from is that one or the one before the cut, so both less the reach.
-            double before = grid.SkipReadBefore(trackCut);
-            double earliest = double.IsNegativeInfinity(before) ? trackCut : Math.Min(trackCut, Math.Floor(before));
-
-            return (int)Math.Max(int.MinValue, earliest - reach);
-        }
-
-        /// <summary>
         /// Drops every piece of output no question at or after <paramref name="cut"/> can read (D217 step 3): track
         /// histories, tracks that ended before it, and the front of the tick-ordered output lists.
         /// </summary>
@@ -6221,11 +6190,10 @@ public sealed class DemoTimeline
         /// the spline's older samples). Measured on f12, histories kept for a 4 s lookback were most of what every
         /// checkpoint copied afresh, because every moving track's histories change between two checkpoints.
         /// </param>
-        /// <param name="historyCut">Where the track histories are cut, at or before <paramref name="trackCut"/> (<see cref="HistoryCut"/>); null for there.</param>
-        public void Trim(int cut, int trackCut, int? historyCut = null)
+        public void Trim(int cut, int trackCut)
         {
             lease.Refuse("trim");
-            int tracksFrom = historyCut ?? trackCut;
+            int tracksFrom = trackCut;
 
             // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
             // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
@@ -8096,15 +8064,14 @@ public sealed class DemoTimeline
         // not at the recording's start. A track's first update is the client's creation of the entity. **Its stamp is the
         // join's** (above, curtime at the creating update; item 5(e)): the demo tick it was before parted from every other
         // stamp of the clock wherever a slam or a pause had moved curtime.
-        // The recording's skip grid, which the cold clock runs on (B876, the grid step): read as noted through this update.
+        // The recording's skip grid, for the skip-frame replay (`ScenePropTrack.SkipLatchFrames`).
         track.Grid ??= weaponModels.Vision;
 
-        // **Asked once per frame, after its packets, and a frame is the CLOCK's** (B876 review 6, R10): `OnPreDataChanged`
-        // saves the toggle at the frame's first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4760`) and the
-        // deferred `OnDataChanged` (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2052-2067`) compares the frame's last
-        // value under its last `m_bClientSideAnimation` (`c_baseanimating.cpp:5022-5028`). A played frame is a tick, a
-        // seek's a read loop, so which resets exist differs by clock: the track keeps each change with its read and every
-        // clock finds its own (`ScenePropTrack.ResetsOnClock`), where the start is put on it.
+        // **Asked once per frame, after its packets** (B876 review 6, R10): `OnPreDataChanged` saves the toggle at the frame's
+        // first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4760`) and the deferred `OnDataChanged`
+        // (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2052-2067`) compares the frame's last value under its last
+        // `m_bClientSideAnimation` (`c_baseanimating.cpp:5022-5028`). A frame is a played tick on every path (D270): the track
+        // keeps each change and finds the resets (`ScenePropTrack.ResetsOnClock`), where the start is put on it.
         if (state.ClientSideFrameReset() is { } reset)
         {
             track.LastFrameReset = reset;
@@ -9131,8 +9098,8 @@ public sealed class DemoTimeline
     /// resyncs, as another view entity does.
     /// </param>
     /// <param name="clock">
-    /// The client's clock the frame runs on (<see cref="ClockAfter"/>, B876 session 5m): a seek's own, which the
-    /// interpolation targets lag by; null for the playthrough's, <see cref="Clock"/>.
+    /// Unread: every frame runs the playthrough's clock, <see cref="Clock"/> (D270). Kept until the scene stops passing
+    /// <see cref="ClockAfter"/>'s answer.
     /// </param>
     public void PropsAt(
         double tick,
@@ -9156,10 +9123,7 @@ public sealed class DemoTimeline
 
         lock (_sampling)
         {
-            using (ScenePropTrack.UnderFrameClock(clock))
-            {
-                Sample(tick, into, viewEntity, interpolating, setups, clock ?? Clock);
-            }
+            Sample(tick, into, viewEntity, interpolating, setups);
         }
     }
 
@@ -9181,7 +9145,6 @@ public sealed class DemoTimeline
             // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
             // brackets the pair the frame drew, which between ticks is not the whole tick's.
             double read = FrameRead(tick);
-            using ScenePropTrack.FrameClockScope scope = ScenePropTrack.UnderFrameClock(_sampledClock);
 
             foreach (int ordinal in _live)
             {
@@ -9201,9 +9164,6 @@ public sealed class DemoTimeline
     /// <summary>The viewer's resume the kept sample was taken under (<see cref="ViewerResumedAt"/>).</summary>
     private int? _sampledResumed;
 
-    /// <summary>The client's clock the kept sample was taken under (B876 session 5m): a seek's own, or the playthrough's.</summary>
-    private ClientClock? _sampledClock;
-
     /// <summary>
     /// The frame the viewer last resumed playing on after its own pause, or null: from there, as after a server pause, an
     /// entity stays off the interpolation list until its next latch (B880 review 15, item 7;
@@ -9221,18 +9181,11 @@ public sealed class DemoTimeline
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
     private void Sample(
-        double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups, ClientClock clock)
+        double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
     {
         bool newSetups = !ReferenceEquals(setups, _sampledSetups);
 
-        // **A new clock rebuilds** (B876 review 5, A1, reversing session 5m's `f4c6913af`): `Motion` re-samples a track whose
-        // INTERPOLATION the clock moves, but a client-side prop's flip seed is drawn on the clock too and its kept prop names no
-        // wake for it — `PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn`. A seek makes the new clock,
-        // so this costs one rebuild per seek; a played frame keeps the instance.
-        bool newClock = !ReferenceEquals(clock, _sampledClock);
-
         _sampledSetups = setups;
-        _sampledClock = clock;
 
         into.Clear();
 
@@ -9289,7 +9242,7 @@ public sealed class DemoTimeline
         _sampledResumed = resumed;
 
         if (!_sampleSynced || tick < _sampledTo || recorderTeam != _sampledTeam ||
-            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume || newClock)
+            interpolating != _sampledInterpolating || viewEntity != _sampledView || newSchedule || newSetups || newResume)
         {
             ResyncSample(tick, viewEntity, recorderTeam, interpolating);
         }
@@ -10456,7 +10409,7 @@ public sealed class DemoTimeline
     /// Prediction's <c>m_vecVelocity</c> and ground for the local player this frame (D205, B768), or null when it did not
     /// run — the networked ones stand then.
     /// </param>
-    /// <param name="clock">The client's clock the frame runs on, a seek's own (B876 session 5m); null for the playthrough's.</param>
+    /// <param name="clock">Unread: every frame runs the playthrough's clock (D270), as <see cref="PropsAt"/>'s.</param>
     public void PlayersAt(
         double tick,
         ICollection<ScenePlayer> into,
@@ -10475,9 +10428,6 @@ public sealed class DemoTimeline
 
         // A server pause is the viewer's pause to the interpolation: `engine->IsPaused()` (B880 review 13, item 1).
         interpolating &= !Clock.ServerPausedAt(tick);
-
-        // The frame's clock, a seek's own (B876 session 5m, as `PropsAt` takes it).
-        using ScenePropTrack.FrameClockScope scope = ScenePropTrack.UnderFrameClock(clock);
 
         for (int at = 0; at < players.Count; at++)
         {

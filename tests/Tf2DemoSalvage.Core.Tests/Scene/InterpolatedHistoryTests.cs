@@ -29,19 +29,18 @@ public sealed class InterpolatedHistoryTests
     {
         InterpolatedHistory history = Twenty();
         object schedule = new();
-        object clock = new();
         System.Collections.Generic.List<int> asked = [];
 
-        history.SettleFrame(schedule, clock, 0, -1, 10, 50, asked, static (frame, list) => { list.Add(frame); return false; }).ShouldBeNull();
+        history.SettleFrame(schedule, 0, -1, 10, 50, asked, static (frame, list) => { list.Add(frame); return false; }).ShouldBeNull();
         int firstScan = asked.Count;
-        history.SettleFrame(schedule, clock, 0, -1, 10, 60, asked, static (frame, list) => { list.Add(frame); return frame == 55; }).ShouldBe(55);
+        history.SettleFrame(schedule, 0, -1, 10, 60, asked, static (frame, list) => { list.Add(frame); return frame == 55; }).ShouldBe(55);
         int secondScan = asked.Count - firstScan;
-        history.SettleFrame(schedule, clock, 0, -1, 10, 70, asked, static (frame, list) => { list.Add(frame); return true; }).ShouldBe(55);
+        history.SettleFrame(schedule, 0, -1, 10, 70, asked, static (frame, list) => { list.Add(frame); return true; }).ShouldBe(55);
         int thirdScan = asked.Count - firstScan - secondScan;
-        history.SettleFrame(schedule, clock, 0, -1, 10, 54, asked, static (frame, list) => { list.Add(frame); return true; }).ShouldBeNull();
+        history.SettleFrame(schedule, 0, -1, 10, 54, asked, static (frame, list) => { list.Add(frame); return true; }).ShouldBeNull();
 
         history.DropReceivedBefore(5, tail: 2);
-        history.SettleFrame(schedule, clock, 0, -1, 10, 12, asked, static (frame, list) => { list.Add(frame); return false; }).ShouldBeNull();
+        history.SettleFrame(schedule, 0, -1, 10, 12, asked, static (frame, list) => { list.Add(frame); return false; }).ShouldBeNull();
 
         (firstScan, secondScan, thirdScan, asked[^1]).ShouldBe((41, 5, 0, 12));
     }
@@ -75,8 +74,8 @@ public sealed class InterpolatedHistoryTests
     /// <summary>
     /// **The memos are keyed by variable and by schedule** (B860 review 18, Sonnet). Two components, the first changing
     /// every tick to 20 and the second fixed after 5: the first's latest change is 20, the second's 5. And one change
-    /// asked under two schedules settles where each says, not where the first one asked found. **And under two client
-    /// clocks** (B876 review 5, A1): a frame's target lags by the clock's, so one change settles where each clock says.
+    /// asked under two schedules settles where each says, not where the first one asked found. (The client-clock key went
+    /// with the per-seek clock, D270.)
     /// </summary>
     [Test]
     public void LatestChangeAndSettleFrame_EachKeyPartVaried_AnswerTheirOwn()
@@ -90,21 +89,19 @@ public sealed class InterpolatedHistoryTests
 
         (int?, int?) latest = (history.LatestChange(20, 0, 1), history.LatestChange(20, 1, 1));
         object schedule = new();
-        object clock = new();
 
         // Each part of the key varied from the first call alone, each predicting another frame (review 19, Sonnet).
         int?[] settled =
         [
-            history.SettleFrame(schedule, clock, 0, 1, 10, 50, 30, static (frame, at) => frame == at),
-            history.SettleFrame(new object(), clock, 0, 1, 10, 50, 40, static (frame, at) => frame == at),
-            history.SettleFrame(schedule, clock, 1, 1, 10, 50, 41, static (frame, at) => frame == at),
-            history.SettleFrame(schedule, clock, 0, -1, 10, 50, 42, static (frame, at) => frame == at),
-            history.SettleFrame(schedule, clock, 0, 1, 11, 50, 43, static (frame, at) => frame == at),
-            history.SettleFrame(schedule, new object(), 0, 1, 10, 50, 44, static (frame, at) => frame == at),
+            history.SettleFrame(schedule, 0, 1, 10, 50, 30, static (frame, at) => frame == at),
+            history.SettleFrame(new object(), 0, 1, 10, 50, 40, static (frame, at) => frame == at),
+            history.SettleFrame(schedule, 1, 1, 10, 50, 41, static (frame, at) => frame == at),
+            history.SettleFrame(schedule, 0, -1, 10, 50, 42, static (frame, at) => frame == at),
+            history.SettleFrame(schedule, 0, 1, 11, 50, 43, static (frame, at) => frame == at),
         ];
 
-        (latest, settled[0], settled[1], settled[2], settled[3], settled[4], settled[5])
-            .ShouldBe(((20, 5), 30, 40, 41, 42, 43, 44));
+        (latest, settled[0], settled[1], settled[2], settled[3], settled[4])
+            .ShouldBe(((20, 5), 30, 40, 41, 42, 43));
     }
 
     /// <summary>

@@ -9,151 +9,11 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// B876 review 6: a window answers on a seek's clock as the whole timeline does; the cases the four seats found on
-/// <c>0291f6108</c>.
+/// B876 review 6: the cases the four seats found on <c>0291f6108</c>. (The window-on-a-seek's-clock tests went with the
+/// per-seek clock, D270.)
 /// </summary>
 public sealed class AnimationReview6ConformanceTests
 {
-    /// <summary>
-    /// **A window primes only the flips whose seed frame the trim drops** (R1, Sonnet 1, Fable 1, GLM F3): the scene of
-    /// <see cref="AnimationReview5GroupAConformanceTests.PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn"/>
-    /// — server-animated every tick 100 to 260, flipped at 197, seeded at the grid frame 196 (`c_baseanimating.cpp:4648`,
-    /// `:4689-4692`) — drawn through a window whose track history reaches back past 196 by more than the interpolation's
-    /// reach. The seek's clock lags the packets by 6, so its seed is its own sample of 196, which the window still holds; a
-    /// trim that primed every flip handed it the playthrough's.
-    /// </summary>
-    [Test]
-    public void Window_AFlipSeedFrameTheTrimKept_SeedsOnTheSeeksClockAsTheWholeTimeline() =>
-        WindowFlipOnASeeksClock(80);
-
-    /// <summary>
-    /// **A checkpoint keeps the history back to the grid frame a flip after its cut seeds from** (R3, all four seats): the
-    /// scene above through a window whose track reach (16) puts its cut at 236, forty ticks after the flip's grid frame
-    /// 196, with an update every tick between — far more than the trim's eight-entry tail. The seek's clock samples 196 on
-    /// its own lag (`c_baseanimating.cpp:4648`, the target `curtime − lerp` on that clock), so the window must keep what
-    /// that sample reads; cut at the track reach, it can only hand the playthrough's primed seed.
-    /// </summary>
-    [Test]
-    public void Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline() =>
-        WindowFlipOnASeeksClock(16);
-
-    private static void WindowFlipOnASeeksClock(int lookback)
-    {
-        int[] ticks = [.. Enumerable.Range(100, 161)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= 197))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
-
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        List<SceneProp> props = [];
-        whole.PropsAt(252, props, clock: whole.ClockAfter(whole.Clock, double.NegativeInfinity, 250, skipping: true));
-        float expected = props.ShouldHaveSingleItem().Pose.Cycle;
-        whole.PropsAt(252, props);
-        float played = props.ShouldHaveSingleItem().Pose.Cycle;
-
-        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, lookback)!.Window(252, 253);
-        window.PropsAt(252, props, clock: window.ClockAfter(window.Clock, double.NegativeInfinity, 250, skipping: true));
-
-        System.Math.Abs(expected - played).ShouldBeGreaterThan(1e-4f, "the control: the two clocks seed differently");
-        props.ShouldHaveSingleItem().Pose.Cycle.ShouldBe(expected);
-    }
-
-    /// <summary>
-    /// **A flip whose networked `m_flAnimTime` is ahead of its frame's curtime holds the seed until curtime passes it**
-    /// (R2, Sonnet 2, Gemini, Fable 6): `FrameAdvance` returns before advancing or restamping while
-    /// <c>curtime − m_flAnimTime &lt;= 0.001</c> (<c>c_baseanimating.cpp:5480-5485</c>), so the first advance runs from
-    /// `m_flAnimTime`, not from the flip. Server-animated 100 to 194 (each update stating its own time), flipped at 195,
-    /// inside a reload's first read loop (it ends at 196): on a reload to 250 that loop's frame draws the flip at its
-    /// curtime, 188 (B876 review 6, R10 — the skip frame's, not the landing's lag carried back), and the last networked
-    /// time is 194. The cold pose must play nothing before 194: its integral 0, measured to 194. A negative lead drew the
-    /// seed less 6 ticks there. The control is the playthrough, with no gap: measured from the flip.
-    /// </summary>
-    [Test]
-    public void PropsAt_AFlipBehindTheNetworkedAnimTimeOnASeeksClock_HoldsTheSeedUntilThatTime()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 161)];
-        DemoTimeline timeline = DemoTimeline.Build(SyntheticAnimatingProp.SlammedDemo(
-            tick => tick,
-            ["", "models/props_gameplay/resupply_locker.mdl"],
-            [.. ticks.Select(tick => (bool?)(tick >= 195))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(_ => (bool?)false)],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]));
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
-        List<SceneProp> props = [];
-
-        timeline.PropsAt(252, props);
-        ScenePose played = props.ShouldHaveSingleItem().Pose;
-        timeline.PropsAt(252, props, clock: seek);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
-
-        played.FlipAnimTimeSeconds.ShouldBeLessThan(played.ClockStartSeconds, "the control: no gap on the playthrough");
-        played.PlayedAtSeconds.ShouldBe(played.ClockStartSeconds, "the control: measured from the flip");
-        pose.ClockStartSeconds.ShouldBeLessThan(pose.FlipAnimTimeSeconds, "the instrument: the flip frame is behind the networked time");
-        pose.PlayedSeconds!.Value.ShouldBe(0d);
-        pose.PlayedAtSeconds.ShouldBe(pose.FlipAnimTimeSeconds);
-    }
-
-    /// <summary>
-    /// **A flip's stamp is one answer on every clock, read with every command at its tick** (R8, Fable 7): a frame draws a
-    /// tick once all its commands are read, so whether the flip's tick is a skip grid frame — a read loop ending at it —
-    /// is a question about all of them (`LocalVisionHistory.SkipReadBefore`; B873 review 11, item 6). Five packets at 150,
-    /// the flip in the first, padded so a loop ends at a later packet of that tick: the build noted the flip with only the
-    /// first read, saw no loop ending at 150 and stamped the playthrough's curtime there, where a seek's clock, asking with
-    /// every command, stamps the grid frame's (`StampAt`). Both must be the grid frame's.
-    /// </summary>
-    [Test]
-    public void PropsAt_AFlipInABurstALoopEndsInside_StampsTheSameOnEveryClock()
-    {
-        static byte[] Demo(int pad)
-        {
-            (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames =
-            [
-                .. Enumerable.Range(100, 50).Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0)),
-                .. Enumerable.Repeat((150, 1, System.Array.Empty<float>(), (float?)null, (int?)0), 5),
-                .. Enumerable.Range(151, 110).Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)null, (int?)0)),
-            ];
-
-            return SyntheticAnimatingProp.PaddedServerFaithfulDemo(
-                pad,
-                ["", "models/props_gameplay/resupply_locker.mdl"],
-                [.. frames.Select(frame => (bool?)(frame.Tick >= 150))],
-                [.. frames.Select(_ => (float?)1f)],
-                frames);
-        }
-
-        // The padding that puts a loop's end at the third or fourth packet of 150: after the flip's, at its tick.
-        DemoTimeline? timeline = null;
-
-        for (int pad = 0; pad < LocalVisionHistory.SkipBatchCommands && timeline is null; pad++)
-        {
-            DemoTimeline built = DemoTimeline.Build(Demo(pad));
-            int before = built.LocalVision.ReadsThrough(149);
-            int into = (before + 3) % LocalVisionHistory.SkipBatchCommands;
-
-            timeline = into is 0 or 1 && built.LocalVision.ReadsThrough(150) == before + 5 ? built : null;
-        }
-
-        timeline.ShouldNotBeNull("the instrument: a padding puts a loop end inside the burst");
-        ClientClock seek = timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, 250, skipping: true);
-        List<SceneProp> props = [];
-
-        timeline.PropsAt(252, props);
-        ScenePose played = props.ShouldHaveSingleItem().Pose;
-        timeline.PropsAt(252, props, clock: seek);
-        ScenePose pose = props.ShouldHaveSingleItem().Pose;
-
-        played.ClockStart.ShouldBe(ClientClockStart.Flip, "the instrument: the flip owns the clock");
-        timeline.Props.ShouldHaveSingleItem().FrameBefore(151).ShouldBe(150d, "the instrument: a loop ends at 150");
-        played.ClockStartSeconds.ShouldBe(pose.ClockStartSeconds);
-    }
-
     /// <summary>
     /// **A TF weapon's `OnNewModel` question reads the state before its update** (R9, Fable 8; C5): `CTFWeaponBase::
     /// PostDataUpdate` runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelPointer` asks
@@ -186,12 +46,12 @@ public sealed class AnimationReview6ConformanceTests
 
     /// <summary>
     /// **A window's grid answers past its own decode end** (R6, Fable 4): a window's reads are the whole recording's
-    /// (B876 "Window vs whole"), but its inputs and its clock's loop starts are its own, so a reload landing past the
-    /// window's last command, or a vision replay reading past it, indexed past them. The reload's clock is then the walk's,
-    /// whose answer the whole timeline's is; inputs the window never decoded are none. The control is the whole timeline.
+    /// (B876 "Window vs whole"), but its inputs are its own, so a vision replay reading past the window's last command
+    /// indexed past them; inputs the window never decoded are none. Re-pointed by D270: it also asserted a reload's own
+    /// clock past the decode end was the walk's, and a seek has no clock of its own now.
     /// </summary>
     [Test]
-    public void ClockAfter_AReloadPastTheWindowsDecodeEnd_IsTheWholeTimelines()
+    public void InputsOf_ReadsPastTheWindowsDecodeEnd_AreNone()
     {
         int[] ticks = [.. Enumerable.Range(100, 400)];
         byte[] demo = SyntheticAnimatingProp.SlammedDemo(
@@ -203,14 +63,10 @@ public sealed class AnimationReview6ConformanceTests
             [.. ticks.Select(_ => (int?)0)],
             [.. ticks.Select(tick => (tick, 1, System.Array.Empty<float>(), (float?)0.5f, (int?)0))]);
 
-        DemoTimeline whole = DemoTimeline.Build(demo);
         DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, 16)!.Window(150, 151);
-        ClientClock expected = whole.ClockAfter(whole.Clock, double.NegativeInfinity, 450, skipping: true);
-        ClientClock reloaded = window.ClockAfter(window.Clock, double.NegativeInfinity, 450, skipping: true);
 
         window.LocalVision.ReadsThrough(450).ShouldBeGreaterThan(window.LocalVision.Reads, "the instrument: past the window's own reads");
         window.LocalVision.InputsOf(window.LocalVision.Reads + 5).Length.ShouldBe(0);
-        reloaded.CurTickAt(450).ShouldBe(expected.CurTickAt(450));
     }
 
     /// <summary>
@@ -244,53 +100,6 @@ public sealed class AnimationReview6ConformanceTests
 
         pose.ClockStart.ShouldBe(start);
         pose.Cycle.ShouldBe(cycle, 1e-4f);
-    }
-
-    /// <summary>
-    /// **A window answers a seek's clock as the whole timeline does with the arm behind its cut** (R3, the settle half): a
-    /// sentry's pose parameter 0.2, latched 0.6 at <paramref name="arm"/> (the arming) and unchanged every tick after, then
-    /// 0.9 written without a new time at <paramref name="write"/>. The checkpoint's track reach is 7 ticks — the
-    /// interpolation delay `WindowReach` gives a 0.1 s `cl_interp` — so the trim drops the arm's keyframe and carries its
-    /// settle (`ScenePropTrack.TrimBefore`). A reload just before <paramref name="write"/> runs on a lagging clock (the
-    /// skip frames' curtime), whose target has not reached the arm: 0.2, where the playthrough draws 0.6. The window must
-    /// draw the seek's answer. **It is the history tail that answers it, not the carry**: priming removed, still green; the
-    /// tail cut from 8 entries to 2, both cases draw the playthrough's side. A sweep of every arm 150-210 and write 2-22
-    /// ticks after it at reaches 7, 8 and 10 found no case where the live write lands between the two clocks' settle frames
-    /// with the arm already behind the kept history — the one a playthrough-clock carry could answer wrongly.
-    /// </summary>
-    [TestCase(150, 166)]
-    [TestCase(162, 178)]
-    public void Window_AnArmBehindTheCut_DrawsOnASeeksClockAsTheWholeTimeline(int arm, int write)
-    {
-        int[] ticks = [.. Enumerable.Range(100, write - 94)];
-        byte[] demo = SyntheticAnimatingProp.EffectsDemo(
-            ["", "models/buildables/sentry1.mdl"],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (int?)(tick == write ? write - 1 : tick))],
-            [.. ticks.Select(tick => (tick, 1, new[] { Stated(tick), 0f }, (float?)null, (int?)null))]);
-
-        float Stated(int tick)
-        {
-            if (tick < arm)
-            {
-                return 0.2f;
-            }
-
-            return tick < write ? 0.6f : 0.9f;
-        }
-
-        DemoTimeline whole = DemoTimeline.Build(demo);
-        DemoTimeline window = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: 7)!.Window(write, write + 1);
-        List<SceneProp> props = [];
-        whole.PropsAt(write, props);
-        float played = props.ShouldHaveSingleItem().Pose.PoseParameters[0];
-        whole.PropsAt(write, props, clock: whole.ClockAfter(whole.Clock, double.NegativeInfinity, write - 2, skipping: true));
-        float expected = props.ShouldHaveSingleItem().Pose.PoseParameters[0];
-        window.PropsAt(write, props, clock: window.ClockAfter(window.Clock, double.NegativeInfinity, write - 2, skipping: true));
-
-        window.Props.ShouldHaveSingleItem().Keyframes.Min(keyframe => keyframe.Tick).ShouldBeGreaterThan(arm, "the instrument: the arm is behind the cut");
-        played.ShouldNotBe(expected, "the control: the two clocks draw differently");
-        props.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
     }
 
     /// <summary>

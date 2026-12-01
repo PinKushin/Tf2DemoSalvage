@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -81,7 +80,6 @@ public sealed class ClientClock
         int paused = PausedThrough(demoTick);
 
         FirstOffset ??= offset;
-        NotePacket(demoTick == int.MinValue ? 0 : demoTick, serverTick);
 
         // The same test on a skip frame's client tick, which no packet advances (`NoteRead`).
         if (_skipClient is not { } skip || Math.Abs(serverTick - skip) > maxDriftTicks)
@@ -139,12 +137,9 @@ public sealed class ClientClock
             {
                 _skipClient = client + 1;
             }
-
-            _loopStarts.Add(_skipClient ?? int.MinValue);
         }
 
         _loopReads++;
-        _reads++;
     }
 
     /// <summary>`gpGlobals->curtime` in ticks at the skip frame that rendered after <paramref name="reads"/> commands (<see cref="NoteRead"/>).</summary>
@@ -159,17 +154,16 @@ public sealed class ClientClock
         {
             client = _skipClients[loop];
         }
-        else if (loop >= 0 && _recording._whole is { } whole)
+        else if (loop >= 0 && _whole is { } whole)
         {
             // A window decoded short of the file's end: the loop closes where the whole recording closes it (B876 "Window vs
             // whole").
             return whole.SkipCurTickAfter(reads);
         }
-        else if (loop == _skipClients.Count && _recording._loopReads == LocalVisionHistory.SkipBatchCommands)
+        else if (loop == _skipClients.Count && _loopReads == LocalVisionHistory.SkipBatchCommands)
         {
-            // The last loop, which no later command has closed: the recording's, which a seek's clock shares (B876 review
-            // 5, C1 — a grid frame's curtime is the same on every clock).
-            client = _recording._skipClient;
+            // The last loop, which no later command has closed.
+            client = _skipClient;
         }
 
         return client is { } server && server != int.MinValue && FirstOffset is { } first ? server + (double)first : null;
@@ -178,407 +172,12 @@ public sealed class ClientClock
     /// <summary>The drift limit in ticks: <c>(int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)</c>.</summary>
     private int MaxDriftTicks => (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
 
-    /// <summary>Commands read so far (<see cref="NoteRead"/>): the ordinal of the one a <c>net_Tick</c> now noted came in.</summary>
-    private int _reads;
-
-    /// <summary>The client tick each skip loop after the first starts at, on the server's axis: the last's end, advanced unless paused.</summary>
-    private readonly ChunkedList<int> _loopStarts = new();
-
-    /// <summary>
-    /// Every <c>net_Tick</c> read, run-length coded (a seek's clock runs the drift test over them again): a run is packets
-    /// one command, one demo tick and one server tick apart, kept as its first's command ordinal, demo tick, server tick
-    /// and its length — a packet a tick at a steady offset is one run however long.
-    /// </summary>
-    private readonly ChunkedList<int> _runReads = new();
-
-    private readonly ChunkedList<int> _runTicks = new();
-    private readonly ChunkedList<int> _runServers = new();
-    private readonly ChunkedList<int> _runCounts = new();
-
-    private void NotePacket(int demoTick, int serverTick)
-    {
-        if (_runReads.Count > 0)
-        {
-            int count = _runCounts[^1];
-
-            if (_reads == _runReads[^1] + count && demoTick == _runTicks[^1] + count && serverTick == _runServers[^1] + count)
-            {
-                _runCounts.RemoveLast();
-                _runCounts.Add(count + 1);
-                return;
-            }
-        }
-
-        _runReads.Add(_reads);
-        _runTicks.Add(demoTick);
-        _runServers.Add(serverTick);
-        _runCounts.Add(1);
-    }
-
-    /// <summary>The first run holding a packet read after command <paramref name="read"/>.</summary>
-    private int RunAfter(int read)
-    {
-        int low = 0;
-        int high = _runReads.Count;
-
-        while (low < high)
-        {
-            int middle = low + ((high - low) >> 1);
-
-            if (_runReads[middle] + _runCounts[middle] - 1 <= read)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-
-        return low;
-    }
-
-    /// <summary>The playthrough's clock a seek's is made from; this one for a playthrough.</summary>
-    private readonly ClientClock _recording;
-
-    /// <summary>The walk's clock over the whole file, for a window's playthrough clock (B876 "Window vs whole"); null otherwise.</summary>
+    /// <summary>The walk's clock over the whole file, for a window's skip frames (B876 "Window vs whole"); null otherwise.</summary>
     private ClientClock? _whole;
 
     /// <summary>Hands a window's clock the walk's, finished, for the skip frames past the window's last command.</summary>
     /// <param name="whole">The walk's clock.</param>
     internal void KnowRecording(ClientClock whole) => _whole = whole;
-
-    /// <summary>A playthrough's clock, empty until its recording's packets are noted.</summary>
-    public ClientClock()
-    {
-        _recording = this;
-    }
-
-    /// <summary>A seek's clock over <paramref name="recording"/>'s packets and pauses, with slams of its own.</summary>
-    private ClientClock(ClientClock recording)
-    {
-        _recording = recording;
-        IntervalPerTick = recording.IntervalPerTick;
-        FirstOffset = recording.FirstOffset;
-        _skipClients = recording._skipClients;
-        _loopStarts = recording._loopStarts;
-        _runReads = recording._runReads;
-        _runTicks = recording._runTicks;
-        _runServers = recording._runServers;
-        _runCounts = recording._runCounts;
-        _pauseStarts = recording._pauseStarts;
-        _pauseEnds = recording._pauseEnds;
-    }
-
-    /// <summary>
-    /// The clock a reload leaves at <paramref name="tick"/>: a skip from the file's start, ninety-nine commands a frame,
-    /// whose last frame reads the rest through <paramref name="tick"/> — and from there, the client tick run on a tick a
-    /// frame through the drift test (B876 session 5m, (A)).
-    /// </summary>
-    /// <param name="grid">The commands' ticks (<see cref="LocalVisionHistory"/>).</param>
-    /// <param name="tick">The moment the reload lands on.</param>
-    /// <returns>The seek's clock; the playthrough's own when the landing leaves the client where playing through would.</returns>
-    /// <remarks>
-    /// `CL_ReadPackets` (engine.dll x64 PE stamp <c>0x6AC41507</c>, <c>0x18008e4f0</c>) advances the client tick once a host
-    /// frame, unless paused, before its packets; each packet's <c>net_Tick</c> runs `SetServerTick` (<c>0x180165fa0</c>),
-    /// which slams only past the drift limit (<see cref="Note"/>). The landing frame is one such frame over the commands
-    /// after the last whole loop (<see cref="NoteRead"/>): it ends at its last slam. Every frame after it is played, so it
-    /// advances one tick and compares its packets with where the landing left the client — the lag is the seek's until a
-    /// packet slams it, which may be never (a steady offset within the limit). Nothing resets the client to the clock
-    /// playing through would have. **Moments before the landing read the skip frame that drew them** (B876 review 6, R10;
-    /// <see cref="SkipFrameCurTick"/>): a read loop's curtime, the landing frame's for what it read — no longer the
-    /// landing's lag carried back.
-    /// </remarks>
-    public ClientClock AfterReload(LocalVisionHistory grid, double tick)
-    {
-        ArgumentNullException.ThrowIfNull(grid);
-
-        int reads = grid.ReadsThrough(tick);
-
-        if (FirstOffset is null || reads <= 0)
-        {
-            return this;
-        }
-
-        int loop = (reads - 1) / LocalVisionHistory.SkipBatchCommands;
-
-        // A window's reads are the recording's (B876 "Window vs whole"): a landing past its own decode is the walk's (review 6, R6).
-        if (_recording._whole is { } whole && (loop > _recording._loopStarts.Count || reads > _recording._reads))
-        {
-            return whole.AfterReload(grid, tick);
-        }
-
-        int? client = loop == 0 || _recording._loopStarts[loop - 1] == int.MinValue ? null : _recording._loopStarts[loop - 1];
-        int after = loop * LocalVisionHistory.SkipBatchCommands;
-
-        // A reload's read loops are the recording's, whose curtimes every clock shares (`SkipCurTickAfter`).
-        double?[] curtimes = new double?[loop];
-
-        for (int index = 0; index < loop; index++)
-        {
-            curtimes[index] = _recording.SkipCurTickAfter((index + 1) * LocalVisionHistory.SkipBatchCommands);
-        }
-
-        return _recording.Landed(client, after, reads, (int)Math.Floor(tick), _recording)
-            .Skipped([], new SkipRun(0, after, reads, grid, curtimes, Before: null), grid);
-    }
-
-    /// <summary>
-    /// A skip a clock's frames ran (B876 review 6, R10): its origin (the commands read before it), the commands read before
-    /// its landing frame, and through it; the grid it read; each read loop's curtime as that loop's frame left it, on the
-    /// stamp axis (null before any `net_Tick`); and the clock it skipped from, which drew every moment before its origin
-    /// (null for a reload, which starts at the file).
-    /// </summary>
-    internal sealed record SkipRun(int Origin, int After, int Reads, LocalVisionHistory Grid, IReadOnlyList<double?> LoopCurTicks, ClientClock? Before);
-
-    /// <summary>
-    /// The skips this clock's frames ran before it played on, oldest first (B876 review 6, R10). Empty for a playthrough. A
-    /// reload's is one from the file's start; a forward skip adds one to the clock it skipped from.
-    /// </summary>
-    internal IReadOnlyList<SkipRun> Skips { get; private set; } = [];
-
-    /// <summary>
-    /// `gpGlobals->curtime` of the skip frame that drew a moment before this clock's landing, in ticks: the read loop that
-    /// read the moment's last command, the landing frame's own curtime for a moment it read, the clock skipped from for a
-    /// moment before the skip (B876 review 6, R10 — the engine's frames, not the landing's lag carried back). Null for a
-    /// moment the clock plays: at or after the landing, or with no skip.
-    /// </summary>
-    private double? SkipFrameCurTick(double tick)
-    {
-        if (Skips.Count == 0)
-        {
-            return null;
-        }
-
-        SkipRun run = Skips[^1];
-        int reads = run.Grid.ReadsThrough(tick);
-
-        if (reads >= run.Reads)
-        {
-            return null;
-        }
-
-        if (reads <= run.Origin)
-        {
-            return run.Before?.CurTickAt(tick);
-        }
-
-        if (reads > run.After)
-        {
-            return PlayedCurTickAt(run.Grid.TickOfRead(run.Reads));
-        }
-
-        return run.LoopCurTicks[(reads - run.Origin - 1) / LocalVisionHistory.SkipBatchCommands];
-    }
-
-    /// <summary>
-    /// The frame of this clock that read command <paramref name="read"/>, as the reads before it and through it: a skip's
-    /// read loop or landing (<see cref="Skips"/>), else the tick's — a played frame draws a tick once all its commands
-    /// are read.
-    /// </summary>
-    /// <param name="grid">The commands' ticks.</param>
-    /// <param name="read">The command's ordinal.</param>
-    /// <returns>
-    /// The frame's bounds, and a read loop's curtime as its frame left it (<see cref="SkipRun.LoopCurTicks"/>); null for a
-    /// landing or a played frame.
-    /// </returns>
-    internal (int After, int Through, double? LoopCurTick) FrameOf(LocalVisionHistory grid, int read)
-    {
-        for (int index = Skips.Count - 1; index >= 0; index--)
-        {
-            SkipRun run = Skips[index];
-
-            if (read > run.Origin && read <= run.Reads)
-            {
-                if (read > run.After)
-                {
-                    return (run.After, run.Reads, null);
-                }
-
-                int start = LocalVisionHistory.LoopStart(read, run.Origin);
-                return (start, start + LocalVisionHistory.SkipBatchCommands, run.LoopCurTicks[(start - run.Origin) / LocalVisionHistory.SkipBatchCommands]);
-            }
-        }
-
-        double tick = grid.TickOfRead(read);
-        return (grid.ReadsThrough(tick - 1d), grid.ReadsThrough(tick), null);
-    }
-
-    /// <summary>
-    /// This clock with <paramref name="skip"/> after <paramref name="before"/>: the same instance where every frame of the
-    /// skip reads one whole tick, as a played frame does (a skip of one tick), else a copy carrying them — a reload whose
-    /// landing leaves the client where playing through would still grouped its commands differently.
-    /// </summary>
-    private ClientClock Skipped(IReadOnlyList<SkipRun> before, SkipRun skip, LocalVisionHistory grid) =>
-        Carrying(OneTickFrames(skip, grid) ? before : [.. before, skip]);
-
-    /// <summary>This clock carrying <paramref name="skips"/>: itself when it already does or is new, else a copy.</summary>
-    private ClientClock Carrying(IReadOnlyList<SkipRun> skips)
-    {
-        if (Skips.SequenceEqual(skips))
-        {
-            return this;
-        }
-
-        // A clock already handed out (the playthrough's, or the one the frame before ran on) is never changed.
-        ClientClock copy = (ClientClock)MemberwiseClone();
-        copy.Skips = skips;
-        return copy;
-    }
-
-    /// <summary>Whether every frame of a skip reads exactly one tick's commands.</summary>
-    private static bool OneTickFrames(SkipRun skip, LocalVisionHistory grid)
-    {
-        for (int start = skip.Origin; start < skip.Reads;)
-        {
-            int through = start >= skip.After ? skip.Reads : start + LocalVisionHistory.SkipBatchCommands;
-            double tick = grid.TickOfRead(through);
-
-            if (grid.ReadsThrough(tick - 1d) != start || grid.ReadsThrough(tick) != through)
-            {
-                return false;
-            }
-
-            start = through;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// The clock a forward skip leaves at <paramref name="tick"/>, from this clock at <paramref name="frameRead"/>: a skip
-    /// does not reload for a target ahead (`SkipToTick`, <c>0x180074e10</c>), so its frames run on from the client tick
-    /// playback had, ninety-nine commands each, the last reading the rest (<see cref="AfterReload"/>).
-    /// </summary>
-    /// <param name="grid">The commands' ticks.</param>
-    /// <param name="frameRead">The tick read through when the skip began.</param>
-    /// <param name="tick">The moment it lands on.</param>
-    /// <returns>The seek's clock, or this one when nothing is read.</returns>
-    public ClientClock AfterSkip(LocalVisionHistory grid, double frameRead, double tick)
-    {
-        ArgumentNullException.ThrowIfNull(grid);
-
-        int start = grid.ReadsThrough(frameRead);
-        int reads = grid.ReadsThrough(tick);
-
-        if (FirstOffset is not { } first || reads <= start)
-        {
-            return this;
-        }
-
-        int client = (int)Math.Floor(CurTickAt(Math.Floor(frameRead))) - first;
-        int origin = start;
-        List<double?> curtimes = [];
-
-        // Each whole loop is a frame of its own, its curtime the client tick its packets left (R10); the landing reads the rest.
-        for (; reads - start > LocalVisionHistory.SkipBatchCommands; start += LocalVisionHistory.SkipBatchCommands)
-        {
-            client = SkipDrift(Advanced(client, grid, start), start, start + LocalVisionHistory.SkipBatchCommands) ?? client;
-            curtimes.Add(client + (double)first);
-        }
-
-        return _recording.Landed(Advanced(client, grid, start), start, reads, (int)Math.Floor(tick), this)
-            .Skipped(Skips, new SkipRun(origin, start, reads, grid, curtimes, Before: this), grid);
-    }
-
-    /// <summary>A frame's one advance of the client tick before its packets, held while a pause read by then is open.</summary>
-    private int Advanced(int client, LocalVisionHistory grid, int read) =>
-        read > 0 && ServerPausedAt(grid.TickOfRead(read)) ? client : client + 1;
-
-    /// <summary>A skip frame's drift test over the packets read after command <paramref name="after"/> through <paramref name="through"/>.</summary>
-    private int? SkipDrift(int? client, int after, int through)
-    {
-        int max = MaxDriftTicks;
-
-        for (int run = RunAfter(after); run < _runReads.Count && _runReads[run] <= through; run++)
-        {
-            for (int at = Math.Max(0, after + 1 - _runReads[run]); at < _runCounts[run] && _runReads[run] + at <= through; at++)
-            {
-                int server = _runServers[run] + at;
-
-                if (client is not { } held || Math.Abs(server - held) > max)
-                {
-                    client = server;
-                }
-            }
-        }
-
-        return client;
-    }
-
-    /// <summary>
-    /// The landing frame's drift test from <paramref name="client"/>, then the played rule (<see cref="Note"/>'s) over every
-    /// later packet until the clock is this one's again.
-    /// </summary>
-    /// <param name="client">The client tick on the server's axis as the landing frame starts, advanced; null before any net_Tick.</param>
-    /// <param name="after">The commands read before the landing frame.</param>
-    /// <param name="reads">The commands read through the landing.</param>
-    /// <param name="tick">The demo tick the landing draws.</param>
-    /// <param name="current">
-    /// The clock the frame before ran on, kept — the same instance — when the landing leaves the client where it would
-    /// have been (a skip frame of one tick is a played frame): every later frame runs the same rule from the same tick, so
-    /// a sample kept under it stays good.
-    /// </param>
-    private ClientClock Landed(int? client, int after, int reads, int tick, ClientClock current)
-    {
-        if (SkipDrift(client, after, reads) is not { } landed || FirstOffset is not { } first)
-        {
-            return current;
-        }
-
-        // Stored as `Note` stores its offset: without the pauses, which `LagAt` adds back by tick.
-        int held = tick - PausedThrough(tick) - landed;
-
-        if (held - first == current.SlamLagAt(tick))
-        {
-            return current;
-        }
-
-        if (held - first == SlamLagAt(tick))
-        {
-            return this;
-        }
-
-        ClientClock clock = new(this);
-        int max = MaxDriftTicks;
-        int last = tick;
-
-        // The moments before the landing read its lag (`AfterReload`): one entry no walk counts as a slam.
-        clock._ticks.Add(int.MinValue);
-        clock._lags.Add(held - first);
-
-        for (int run = RunAfter(reads); run < _runReads.Count; run++)
-        {
-            for (int at = Math.Max(0, reads + 1 - _runReads[run]); at < _runCounts[run]; at++)
-            {
-                int demo = _runTicks[run] + at;
-
-                // Every packet through `last` read by both: the same client from here on, so the same clock.
-                if (demo != last && held - first == SlamLagAt(last))
-                {
-                    for (int index = LastAtOrBefore(last) + 1; index < _ticks.Count; index++)
-                    {
-                        clock.Slam(_ticks[index], _lags[index]);
-                    }
-
-                    return clock;
-                }
-
-                last = demo;
-
-                int offset = demo - (_runServers[run] + at);
-                int paused = PausedThrough(demo);
-
-                if (Math.Abs(offset - (held + paused)) > max)
-                {
-                    held = offset - paused;
-                    clock.Slam(demo, held - first);
-                }
-            }
-        }
-
-        return clock;
-    }
 
     /// <summary>A slam at a demo tick, as <see cref="Note"/> keeps one: a second in one frame replaces the first.</summary>
     private void Slam(int at, int lag)
@@ -604,13 +203,6 @@ public sealed class ClientClock
     public int LagAt(double tick)
     {
         int whole = (int)Math.Floor(tick);
-
-        // A moment a skip frame drew lags by that frame's curtime (R10), as `CurTickAt` reads it.
-        if (SkipFrameCurTick(whole) is { } skipped)
-        {
-            return whole - (int)Math.Floor(skipped);
-        }
-
         int index = LastAtOrBefore(whole);
 
         return (index < 0 ? 0 : _lags[index]) + PausedThrough(whole);
@@ -789,10 +381,7 @@ public sealed class ClientClock
     /// `host_frametime` (`Host_FilterTime`, <c>0x1801a1920</c>), and a consumer that sums it reads <see cref="ClientTickAt"/>.
     /// This is the clock a frame's interpolation target already lags by (<see cref="LagAt"/>): <c>tick − LagAt(tick)</c>.
     /// </remarks>
-    public double CurTickAt(double tick) => SkipFrameCurTick(tick) ?? PlayedCurTickAt(tick);
-
-    /// <summary>Curtime at a moment the clock plays (<see cref="CurTickAt"/> without a skip frame's).</summary>
-    private double PlayedCurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
+    public double CurTickAt(double tick) => ClientTickAt(tick) - SlamLagAt(tick);
 
     /// <summary>
     /// The highest <see cref="CurTickAt"/> the frames from one demo tick to a moment drew: the `m_flAnimTime` a
@@ -815,26 +404,12 @@ public sealed class ClientClock
     {
         int whole = (int)Math.Floor(tick);
         double highest = CurTickAt(tick);
-        int played = int.MinValue;
-
-        // **A seek's frames before its landing are its skip's** (R10): each read loop's curtime, the landing's, and the clock
-        // skipped from before the skip's origin; only a slam after the landing was approached by a frame this clock played.
-        if (Skips.Count > 0)
-        {
-            highest = Math.Max(highest, SkipFramesHighest(Skips[^1], from, whole));
-            played = (int)Skips[^1].Grid.TickOfRead(Skips[^1].Reads);
-
-            if (from < played && played <= whole)
-            {
-                highest = Math.Max(highest, PlayedCurTickAt(played));
-            }
-        }
 
         for (int index = 0; index < _ticks.Count && _ticks[index] <= whole; index++)
         {
             // A slam no frame preceded — at or before the first frame asked about, or a signon's at `int.MinValue`, whose
             // frame before would wrap — leaves no peak behind it (B880 review 15, item 13).
-            if (_ticks[index] <= from || _ticks[index] == int.MinValue || _ticks[index] <= played)
+            if (_ticks[index] <= from || _ticks[index] == int.MinValue)
             {
                 continue;
             }
@@ -846,51 +421,6 @@ public sealed class ClientClock
 
         return highest;
     }
-
-    /// <summary>The highest curtime a skip's frames drew after tick <paramref name="from"/> through <paramref name="whole"/>.</summary>
-    // ponytail: walks the skip's loops in range; a running maximum per loop if a long skip asked often ever profiles.
-    private static double SkipFramesHighest(SkipRun run, int from, int whole)
-    {
-        double highest = double.NegativeInfinity;
-        double origin = run.Grid.TickOfRead(run.Origin);
-
-        if (run.Before is { } before && from < origin)
-        {
-            highest = before.HighestCurTickBetween(from, Math.Min(whole, origin));
-        }
-
-        // The first loop ending after `from`, by its end's tick (they rise with the loops).
-        int low = 0;
-        int high = run.LoopCurTicks.Count;
-
-        while (low < high)
-        {
-            int middle = low + ((high - low) >> 1);
-
-            if (LoopEndTick(run, middle) <= from)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-
-        for (int loop = low; loop < run.LoopCurTicks.Count && LoopEndTick(run, loop) <= whole; loop++)
-        {
-            if (run.LoopCurTicks[loop] is { } curtime)
-            {
-                highest = Math.Max(highest, curtime);
-            }
-        }
-
-        return highest;
-    }
-
-    /// <summary>The tick a skip's read loop ends at.</summary>
-    private static double LoopEndTick(SkipRun run, int loop) =>
-        run.Grid.TickOfRead(run.Origin + ((loop + 1) * LocalVisionHistory.SkipBatchCommands));
 
     /// <summary>The slams' share of <see cref="LagAt"/>: the client tick's offset since the first <c>net_Tick</c>, without the pauses.</summary>
     private int SlamLagAt(double tick)

@@ -238,9 +238,8 @@ public sealed class ClientFrameTimeTests
     }
 
     /// <summary>
-    /// The frames playback draws to a moment: each whole tick from the demo's first, then the moment. **Played, because a
-    /// first frame at the moment is a reload** (B876 session 5m, (A)): its clock is the skip's read loop's
-    /// (<see cref="ClientClock.AfterReload"/>), which these tests' playthrough numbers are not.
+    /// The frames playback draws to a moment: each whole tick from the demo's first, then the moment. Played, as these
+    /// tests' numbers are the playthrough's (a seek draws the same since D270).
     /// </summary>
     private static void PlayTo(MomentPresenter presenter, double tick, int current)
     {
