@@ -51966,6 +51966,24 @@ parts; not verified by looking — synthetic demos, no device, no probe run):
   scheme stack per demo for a wave choice. A seek can therefore deal a HUD beep's other wave than playing through would have.
   Recorded, not filed: it is the decided behaviour, not a gap.
 
+**Review 8 item 3's regression, fixed** (2026-12-01, `fix/b876-statics` from `970655c61`; bisected by the lead to
+`75ecf1501`): `WiringUiTests.TheOpaqueModels_BeforeBeingDrawn_WereSpreadAcrossMoreThanOneSizeBucket` read a frame drawn
+between a seek's batches, `21 of 23 models kept (0 of them static props)`. With the between-batch show gone, that frame draws
+what the last batch's pose wrote into the lists the draw reads, and every batch pose is entities only (`StepRebuild` and
+`LightStep` set `EntitiesOnly`, so no static prop is gathered; a light tick with no camera clears the world list outright). So
+the map's props flickered out for the length of a spread seek. **The lead's reading was half of it** (*read*): a batch ending
+on a window tick does the same — that is the `21 of 23` the line shows, entities collated and no statics — so the fix is on
+every entities-only pose, not the light tick's. **Fix**: an entities-only pose writes a third copy of every per-half buffer
+(`PoseHalves.Undrawn`: the instance lists, the viewmodel camera, skinning, face streams, the light average's locals) and moves
+no half; `MomentScene`'s drawn lists read the last full pose's half. A frame between batches therefore draws the last full
+frame's lists exactly, statics included, and still poses nothing (review 8 item 3 and Fable M2 hold). Test
+`DemoCameraSeekTests.StepSkip_TheFrameBetweenBatches_DrawsTheLastFullFramesListsStaticPropsIncluded` (posed at 100 with a
+static crate and the minigun in view, a seek to 600 spread over frames; after a light-tick batch and after a window-tick batch
+the drawn lists are 100's; red before the fix at the light-tick batch). Sabotage: the drawn half following every pose reddens
+it at the light-tick batch; following every pose but a light tick's reddens it at the window-tick batch. **Not reached by a
+test**: the frame's other readers of the moment between batches (`Drawn`, the decals' and shadows' inputs) still see the
+batch's build; nothing drawn from them was seen to flicker, not looked at on a device.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

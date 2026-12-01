@@ -392,7 +392,7 @@ public sealed class ModelLightAverage
 
         public (float Red, float Green, float Blue)[] Colours { get; } = new (float, float, float)[Stored];
 
-        public LocalsList[] Lists { get; } = [new(), new()];
+        public LocalsList[] Lists { get; } = [new(), new(), new()];
 
         /// <summary>`FUN_1800f2570`: the state, each slot's colour, and the time.</summary>
         public void Store(AmbientCube cube, ReadOnlySpan<BspWorldLight> lights, int count, double seconds)

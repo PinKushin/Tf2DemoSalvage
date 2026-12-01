@@ -153,6 +153,73 @@ public sealed class DemoCameraSeekTests
         return pipe.Models.Save().Fingerprint().Contains($"barrels {SyntheticProp.PropEntityIndex}=", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// **A frame between a seek's batches draws the last fully drawn frame's lists** (B876, the regression 75ecf1501 made
+    /// visible): a batch's poses — a light tick's, under the demo's camera, and a window tick's — are entities only, so had they
+    /// written the lists the frame draws, a frame between batches would draw no static prop (the map's props flickering out
+    /// for the length of a seek; `WiringUiTests`' `0 of them static props`). Posed at 100 with a static crate and the minigun in
+    /// view, then a seek to 600 spread over frames: after a batch of light ticks and after a batch ending in the window, the
+    /// drawn lists are the 100 frame's. The controls: the crate was drawn at 100, and each frame is between batches.
+    /// </summary>
+    [Test]
+    public void StepSkip_TheFrameBetweenBatches_DrawsTheLastFullFramesListsStaticPropsIncluded()
+    {
+        const string Crate = "models/props/crate.mdl";
+        Pipeline pipe = Pipe(DemoTimeline.Build(Bytes));
+
+        pipe.Moment.StaticProps = [PropModels.StaticModel(new Content.Bsp.BspStaticProp(Crate, 0f, 40f, 0f, 0f, 0f, 0f, 1f), 0)];
+
+        FramePresenter frames = new(
+            pipe.Models,
+            pipe.Moment,
+            pipe.Moments,
+            new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
+            NullLogger.Instance,
+            NullLogger.Instance,
+            NullLogger.Instance)
+        {
+            CameraAt = static _ => Sees,
+            DemoCameraAt = static _ => new DemoShot(Sees, FirstPerson: false, Followed: null),
+        };
+
+        ViewFrame Frame(double shown) =>
+            new(pipe.Posing.Timeline, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pipe.Posing.Timeline.IntervalPerTick, true, true, true, 2048, 50);
+
+        ViewFrame Show(double shown)
+        {
+            pipe.Moments.Show(shown, LightStep.View((int)shown));
+            return Frame(shown);
+        }
+
+        frames.ShowMomentOver(Frame(100), 100, null, Show, jumps: 1);
+        pipe.Moments.PoseNow(Sees.Frustum(), default, eye: Sees.Origin);
+
+        string[] full = [.. pipe.Moment.Instances.Select(static instance => instance.ModelPath)];
+
+        full.ShouldContain(Crate, "the control: the full frame at 100 drew the static crate");
+        full.Length.ShouldBe(2, "the control: and the minigun");
+
+        frames.SkipsAcrossFrames = true;
+        frames.ShowMomentOver(Frame(Target), Target, null, Show, jumps: 2);
+        frames.StepSkip(Frame(Target));
+
+        frames.Skipping.ShouldBeTrue("the control: between batches, after light ticks");
+        pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "a light tick's batch");
+
+        while (frames.PreRollLeft > SceneCheckpoints.PreRollTicks - FramePresenter.RewindTicksPerFrame)
+        {
+            frames.StepSkip(Frame(Target));
+        }
+
+        frames.Skipping.ShouldBeTrue("the control: between batches, after window ticks");
+        pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "a window tick's batch");
+
+        frames.FinishSkip();
+        pipe.Moments.PoseNow(Sees.Frustum(), default, eye: Sees.Origin);
+
+        pipe.Moment.Instances.Select(static instance => instance.ModelPath).ShouldBe(full, "the landing draws its own, the crate included");
+    }
+
     /// <summary>The playthrough one frame a tick to the target, under the demo's camera: the models' kept state there, and at 399.</summary>
     private static string Playthrough(out string at399)
     {

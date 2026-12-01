@@ -186,8 +186,10 @@ public sealed class MomentScene : IGameSystemPerFrame
         _econOwners.Clear();
         _econAwake.Clear();
         _econTick = null;
-        _instancesByHalf[0].Clear();
-        _instancesByHalf[1].Clear();
+        foreach (List<ModelInstance> instances in _instancesByHalf)
+        {
+            instances.Clear();
+        }
 
         // **The model set forgets the level with the level** (the outside audit's finding 1). Its
         // caches are path-keyed and a path is a map-scoped name — `*3` is a different door on the
@@ -277,14 +279,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     public Func<long>? HandOffs { get; set; }
 
-    /// <summary>The world pass's list, one per pose half; <see cref="_instances"/> is the half last posed.</summary>
-    private readonly List<ModelInstance>[] _instancesByHalf = [[], []];
+    /// <summary>The world pass's list, one per pose half and <see cref="PoseHalves.Undrawn"/>; <see cref="_instances"/> is the one last posed.</summary>
+    private readonly List<ModelInstance>[] _instancesByHalf = [[], [], []];
 
     /// <summary>The undrawn pass's, likewise: a monitor draws it, so it is read by the frame in flight too.</summary>
-    private readonly List<ModelInstance>[] _undrawnByHalf = [[], []];
+    private readonly List<ModelInstance>[] _undrawnByHalf = [[], [], []];
 
     /// <summary>The viewmodel pass's, likewise.</summary>
-    private readonly List<ModelInstance>[] _viewmodelByHalf = [[], []];
+    private readonly List<ModelInstance>[] _viewmodelByHalf = [[], [], []];
+
+    /// <summary>The viewmodel pass's camera, likewise.</summary>
+    private readonly FreeCamera?[] _viewmodelCameraByHalf = new FreeCamera?[PoseHalves.Count];
+
+    /// <summary>
+    /// The half the draw reads: the last pose's, unless that pose was entities only (B876). **A seek's pre-roll batch poses
+    /// into <see cref="PoseHalves.Undrawn"/>**, so a frame drawn between its batches — which poses nothing of its own (review 8
+    /// item 3) — draws the last full frame's lists, its static props included, and not a batch's entities-only collation.
+    /// </summary>
+    private int _drawnHalf;
+
+    /// <summary>The half the pose in progress writes.</summary>
+    private int _posingHalf;
 
     private List<ModelInstance> _instances;
     /// <summary>The followed player's own model in first person: posed so it can take a decal, never drawn.</summary>
@@ -359,12 +374,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The viewmodel wearables the last <see cref="Build"/> handed the first-person pass (B771).</summary>
     public IReadOnlyList<SceneProp> ViewmodelWearables => _viewmodelWearables;
 
-    /// <summary>Where the undrawn pass writes its instances: the half last posed.</summary>
-    private List<ModelInstance> _undrawnInstances;
-
     /// <summary>The followed player in first person, posed but not in the main view: what a monitor view adds (B511).</summary>
     /// <remarks>Never the zoomed recorder, whom a monitor does not bring back (B598); a followed other player, yes.</remarks>
-    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawn.Count > 0 ? _undrawnInstances : [];
+    public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawn.Count > 0 ? _undrawnByHalf[_drawnHalf] : [];
 
     /// <summary>The zoomed recorder and what goes with him: in no view, a monitor's included, but kept for a decal (B598).</summary>
     private readonly List<SceneProp> _hidden = [];
@@ -394,7 +406,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         _render = render;
         _models.PlayerPropAt = EarlierPlayerProp;
         _instances = _instancesByHalf[0];
-        _undrawnInstances = _undrawnByHalf[0];
         _viewmodelInstances = _viewmodelByHalf[0];
     }
 
@@ -542,19 +553,23 @@ public sealed class MomentScene : IGameSystemPerFrame
     public IReadOnlySet<int> InView => _models.InView;
 
     /// <summary>One matrix per drawn entity.</summary>
-    public IReadOnlyList<ModelInstance> Instances => _instances;
+    public IReadOnlyList<ModelInstance> Instances => _instancesByHalf[_drawnHalf];
 
-    /// <summary>The water views' renderables for the half last posed, indices into <see cref="Instances"/> (B711).</summary>
-    public IReadOnlyList<IReadOnlyList<ViewEntry>> WaterEntries => _models.WaterEntriesOf(_instances);
+    /// <summary>The water views' renderables for the half drawn, indices into <see cref="Instances"/> (B711).</summary>
+    public IReadOnlyList<IReadOnlyList<ViewEntry>> WaterEntries => _models.WaterEntriesOf(_instancesByHalf[_drawnHalf]);
 
-    /// <summary>Each monitor view's renderables for the half last posed, indices into <see cref="Instances"/> (B711, B715).</summary>
-    public IReadOnlyList<IReadOnlyList<ViewEntry>> MonitorEntries => _models.MonitorEntriesOf(_instances);
+    /// <summary>Each monitor view's renderables for the half drawn, indices into <see cref="Instances"/> (B711, B715).</summary>
+    public IReadOnlyList<IReadOnlyList<ViewEntry>> MonitorEntries => _models.MonitorEntriesOf(_instancesByHalf[_drawnHalf]);
 
     /// <summary>The first-person pass's own instances, drawn with their own camera.</summary>
-    public IReadOnlyList<ModelInstance> ViewmodelInstances => _viewmodelInstances;
+    public IReadOnlyList<ModelInstance> ViewmodelInstances => _viewmodelByHalf[_drawnHalf];
 
-    /// <summary>The camera the viewmodel pass draws with, or null when it draws none.</summary>
-    public FreeCamera? ViewmodelCamera { get; private set; }
+    /// <summary>The camera the viewmodel pass draws with, or null when it draws none; the half drawn, written by the half posing.</summary>
+    public FreeCamera? ViewmodelCamera
+    {
+        get => _viewmodelCameraByHalf[_drawnHalf];
+        private set => _viewmodelCameraByHalf[_posingHalf] = value;
+    }
 
     // **`Uploaded` was here and is gone** (B219). It said whether the packed set had reached a
     // device, and callers had to reset it whenever the device's world was cleared — a belief about
@@ -1146,11 +1161,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **This frame's pose half** (B581 rung 3): every list and per-entity buffer the draw reads by reference comes from
         // it, so the frame in flight, which was handed the other, keeps drawing while this one is posed. The count is the
         // scene's own source, never a caller's argument, so a seek's pose cannot pass a wrong one (review of rung 3).
-        int half = _halves.Next(HandOffs?.Invoke() ?? 0);
+        // **An entities-only pose is never drawn** (B876): a pre-roll batch's writes the third copy and moves no half, so the
+        // frame between batches draws the last full frame's lists and the next full pose picks its half as before.
+        int half = EntitiesOnly ? PoseHalves.Undrawn : _halves.Next(HandOffs?.Invoke() ?? 0);
 
+        _posingHalf = half;
+        _drawnHalf = EntitiesOnly ? _drawnHalf : half;
         _models.PoseHalf = half;
         _instances = _instancesByHalf[half];
-        _undrawnInstances = _undrawnByHalf[half];
         _viewmodelInstances = _viewmodelByHalf[half];
 
         // Only a monitor draws the first-person player (B511); without one his pass simulates and is not posed.
@@ -1255,7 +1273,7 @@ public sealed class MomentScene : IGameSystemPerFrame
             // A monitor draws it as an ordinary model, so it lights through the light cache with dynamic lights, as the
             // world pass does (model draws pass LightcacheGet flags 0xf, `0x1800f1bd0` → `0x1801b9cd0`).
             _models.Instances(
-                _undrawn, _undrawnInstances, Lighting.ModelLightingAt, Lighting.ModelSunAt, info.Seconds,
+                _undrawn, _undrawnByHalf[half], Lighting.ModelLightingAt, Lighting.ModelSunAt, info.Seconds,
                 pass: EntityModelSet.UndrawnPass);
         }
 
