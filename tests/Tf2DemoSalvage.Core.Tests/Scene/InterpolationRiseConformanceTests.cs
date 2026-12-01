@@ -799,6 +799,38 @@ public sealed class InterpolationRiseConformanceTests
     }
 
     /// <summary>
+    /// **A jump to a fraction starts as the playthrough's frame there does** (D270; B876 review 7 F, Gemini L, Fable L1): the
+    /// playthrough's frame drawing 50.5 follows one at or after 50, so it had read 50, where the delay rose to 34 — 50.5 − 34
+    /// = 16.5 floored at 30, 300 — not 49.5, before the rise, aiming at 50.5 − 8 = 42.5, 425 (the control, read through 49).
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpToAFraction_StartsAsThePlaythroughsFrameThere()
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
+
+        for (int tick = 0; tick <= 99; tick += 3)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForTracks([crate]);
+        List<SceneProp> props = [];
+
+        timeline.FrameStart(49, 50.5);
+        timeline.PropsAt(50.5, props);
+        props.ShouldHaveSingleItem().Pose.X.ShouldBe(425f, 0.01f, "the control: a frame that had read only 49");
+
+        timeline.FrameStart(50, 50.5);
+        timeline.PropsAt(50.5, props);
+        float played = props.ShouldHaveSingleItem().Pose.X;
+
+        timeline.FrameStart(double.NegativeInfinity, 50.5);
+        timeline.PropsAt(50.5, props);
+
+        (props.ShouldHaveSingleItem().Pose.X, played).ShouldBe((300f, 300f));
+    }
+
+    /// <summary>
     /// **The grid counts from where the reading began** (B873 review 12, item 1): any `ReadPacket` call made while not
     /// skipping resets the counter (engine.dll `0x1800741e0`), and a played frame reads every packet up to its tick
     /// (`CL_ReadPackets`), so it starts where it read, whatever any skip grid would say — and since D270 no seek lands on a

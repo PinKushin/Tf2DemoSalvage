@@ -9296,7 +9296,8 @@ public sealed class DemoTimeline
     /// <paramref name="lastRead"/>, so it interpolates under the delay as that tick left it (B860).
     /// </summary>
     /// <param name="lastRead">
-    /// The tick the previous frame was drawn at while playing on, or negative infinity after a jump.
+    /// The tick the previous frame was drawn at while playing on, or negative infinity after a jump, which reads as the
+    /// playthrough's frame at <paramref name="frameTick"/> had (<see cref="ScenePropTrack.UnannouncedRead"/>).
     /// </param>
     /// <param name="frameTick">The tick this frame draws: only a sample at exactly this tick is the frame's.</param>
     /// <remarks>
@@ -9318,8 +9319,9 @@ public sealed class DemoTimeline
         // covers — TF2's own rule for a frame that reads several ticks (`CL_ReadPackets`).
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
         // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
-        // packets at all a jump reads through the tick before, as any reader that names no frame does (B860 review 4).
-        double start = double.IsNegativeInfinity(lastRead) ? frameTick - 1d : lastRead;
+        // packets at all a jump reads through the tick before, as any reader that names no frame does (B860 review 4). A
+        // fraction's playthrough frame follows one at or after the tick below it, so it had read that tick (B876 review 7 F).
+        double start = double.IsNegativeInfinity(lastRead) ? ScenePropTrack.UnannouncedRead(frameTick) : lastRead;
 
         if (_frames.Count > 0)
         {

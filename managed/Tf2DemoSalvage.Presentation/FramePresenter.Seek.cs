@@ -100,8 +100,8 @@ public sealed partial class FramePresenter
     {
         // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
         // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
-        // decides its own below. Not from inside a seek's own shows.
-        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && (int)tick != owed.Target)
+        // decides its own below. Not from inside a seek's own shows. A fraction of the same tick is another frame (review 7 F).
+        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0)
         {
             _snap = ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick } : null;
         }
@@ -374,7 +374,7 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// A seek drawn approximately because the pass had not reached it, to rebuild exactly once it has (D271): its demo, its
-    /// tick, and whether its landing was a jump; null with none owed.
+    /// whole tick, and the tick shown; null with none owed.
     /// </summary>
     private (DemoTimeline Timeline, int Target, double Tick)? _snap;
 

@@ -189,6 +189,39 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
+    /// **The owed exact frame is the one shown** (D271; B876 review 7 F, Fable L1): an approximate seek to 450, then a played
+    /// frame at 450.5 inside the same whole tick; once the pass reaches it, the exact rebuild redraws 450.5, not 450. The
+    /// control: the approximate seek drew 450.
+    /// </summary>
+    [Test]
+    public void Seek_ApproximateThenPlayedOnInsideItsTick_SnapsToTheFractionShown()
+    {
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new() { Playing = true };
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
+            },
+            NullLogger.Instance);
+
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        seek.Shown[^1].ShouldBe(450d, "the control: the approximate seek drew 450");
+        seek.Play(450.5d);
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Shown.Clear();
+
+        seek.Frames.StepSkip(seek.Frame(450.5d)).ShouldBeTrue("the exact frame, with nothing asked");
+        seek.Frames.Approximate.ShouldBeFalse();
+        seek.Shown[^1].ShouldBe(450.5d);
+    }
+
+    /// <summary>
     /// **A pre-roll's window is posed through the camera the view would have at each of its ticks** (D271, the lead's design):
     /// the camera is asked for 317 to 449 and no light tick, and each tick's world pass collates under that camera's frustum
     /// (the models' own record of the view they collated by, `EntityModelSet.WorldView`), where with no camera it collates
