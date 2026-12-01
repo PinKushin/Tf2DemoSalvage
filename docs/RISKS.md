@@ -51468,6 +51468,15 @@ client-side cold clock reads it too** (session 5m, the grid step, above): `Scene
 latch on the packet tick (`DemoTimeline.RecordProp`, `track.ClientSideAnimated`) rather than any networked time it may
 hold; the per-FRAME latch the engine runs is this entry's, when the animation histories are built.
 
+**A corpus expectation the B5 fix out-dated, found by the gate** (2026-12-01): `KeptSimulationTimeCorpusTests` (z1800
+entity 739 at 11204) drew 660.031 where it asserted 660.256. Bisected to `84521188b` (review 5 B5); not a regression.
+*Measured* with an instrument in `AtTheLatch`: the sentry's track runs from 1886, it was out of the PVS at 10998 and
+re-entered at 11202, so its latch there is asked dormant and it is listed only from 11206 — the engine's order
+(`CL_ProcessPacketEntities` `0x180089550`: every `PostDataUpdate` before `SHOULDTRANSMIT_START`, `c_baseentity.cpp:2082-2085`;
+no interpolation reset on START). The test (B880 review 9) read the slide from where it left the PVS as "a still prop
+starting to move under a kept time"; re-pointed to the network origin with 660.256 as its control. The owner asked whether
+the test had out-dated before the code was blamed; it had.
+
 **D270: the per-seek clock removed** (owner, 2026-11-30, above Valve; branch `fix/b876-d270-core`). A seek, scrub, skip,
 rewind or window at tick T draws what playing through to T draws, so everything that existed only to give a seek its own
 client clock or its own frame grouping is gone from Core, and the cold clock is the played frames' on every path, not the
