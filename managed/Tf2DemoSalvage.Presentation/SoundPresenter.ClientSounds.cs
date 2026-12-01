@@ -228,7 +228,7 @@ public sealed partial class SoundPresenter
                         ? (point.At.X, point.At.Y, point.At.Z)
                         : fired.Origin;
 
-                    if (EntitySounds.Emit(tick, fired.EntityIndex, fired.Event.Options, at, scripts.Entries, emitted: true, ClientSoundPhase.Simulate) is { } sound)
+                    if (PlaySoundOf(tick, fired, at, scripts) is { } sound)
                     {
                         Emit(sound);
                     }
@@ -269,6 +269,12 @@ public sealed partial class SoundPresenter
             }
         }
     }
+
+    /// <summary>An `AE_CL_PLAYSOUND`'s sound, or null for another event or a script the catalog lacks.</summary>
+    private static SceneSound? PlaySoundOf(int tick, FiredAnimationEvent fired, (float X, float Y, float Z) at, SoundScriptCatalog scripts) =>
+        fired.Event.Id == PlaySoundEvent
+            ? EntitySounds.Emit(tick, fired.EntityIndex, fired.Event.Options, at, scripts.Entries, emitted: true, ClientSoundPhase.Simulate)
+            : null;
 
     /// <summary>Impacts the corpse pass raised this frame, by tick — from the record or the live replay, whichever posed them.</summary>
     private readonly Dictionary<int, List<Tf2DemoSalvage.Animation.Animating.PhysicsImpactSound>> _heardCorpseSounds = [];

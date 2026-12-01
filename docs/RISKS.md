@@ -51668,6 +51668,41 @@ full step's one frame a tick from the first tick, every checkpoint — **z1800 4
   `HeardInSkip`) removes the deals they make, so the sound half of 5 is this decision, and the oracle of 6 asserts its
   result.
 
+**The lead's call on item 4 (2026-12-01; the owner to see it): option (a), per script.** A deck's flags are per script, so
+every script no view-dependent source deals is dealt by the pass and checkpointed exactly; the view-dependent ones are left
+out of the checkpoint and dealt over the pre-roll, so a seek to T is deterministic for a given camera. **D270: a free camera's
+earlier path is not part of the picture at T.** Correction to the list above, *read in the code*: the tracer whiz is not
+view-dependent for the deck — `TracerWhiz.SoundAt` draws with `emitted: false`, which clears no flag (a read's refill of an
+empty list is what the next emitted pick would do first, so no read changes what any later deal sees). The view-dependent
+sources that deal: **the HUD's script sounds** (`FramePresenter.HudSound`), **a client bullet's landing**
+(`DecalEffects.Step` → `ImpactSounds`, decided by the drawn frame's hitboxes), and — *found, not handled* — **a first-person
+viewmodel's `AE_CL_PLAYSOUND`s** (the viewmodel pass fires events, `EntityModels.FiresEvents`; nothing in a
+`FiredAnimationEvent` says which pass fired it, so they are not yet registered).
+- **Built** (branch `fix/b876-d271c`): `SoundPresenter.DealOnly` deals what a played frame at a tick deals — the schedule's
+  sounds and the `AE_CL_PLAYSOUND`s its pose fired, in frame order, the first call the opening's skip — starting nothing;
+  the pass (`Posing.Deals`, `SoundPresenter.DealsOnly` over its own cursor into the window's schedule's sounds) and a seek's
+  pre-roll (`FramePresenter.PreRollDeals`, light and window ticks alike) deal through it, and `SceneCheckpoints` keeps the
+  deck beside the models and feet (one mechanism). A pre-roll restores the checkpoint's deck with every script the window has
+  heard from a view-dependent source (`SoundPresenter.NoteHeardByView`; `Bounce.Shrapnel` from the start) put back with
+  every wave available, and deals on from there; the window's deck adopts it at the landing (`AdoptDeck`, patches kept), and
+  the landing's update deals the target's own frame silently and none of a skip's batches.
+- **Tests** (`CheckpointPassTests`; the oracle is the production `SoundPresenter.Update` one frame a tick from the first
+  tick): `Pass_EveryCheckpointsDeck_EqualsAPlaythroughs`, `Seek_ColdRewindAndForward_LandWithThePlaythroughsDeck` (a cold
+  seek, a forward skip and a rewind), `Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh` (the playthrough whose flags
+  for the script were fresh after the restored checkpoint). Sabotage, each restored by the inverse edit: the light step
+  dealing nothing reddens the pass and seek tests; the landing never taking the pre-roll's deals (the skip's batches dealt
+  instead) reddens both seek tests; no leave-out at the restore reddens the view test; no adoption reddens both seek tests;
+  the window ticks dealing nothing reddens the seek test only (the view test's deck coincides).
+- **Open**: the viewmodel's events (above); the view-dependent sources are not dealt over the pre-roll's window under
+  `CameraAt` — the HUD paints and the decals step only on drawn frames, not per pre-roll tick — so such a script lands dealt
+  only by the schedule and animation events since the checkpoint; the synthetic oracle has no animation event that plays a
+  sound, so the `AE_CL_PLAYSOUND` half is held only by reading `PlaySoundOf`, shared with the played frame's
+  `StepAnimationSounds`; a spread skip's first update still deals TF2's batches before the landing replaces the flags (the
+  patches those deals keep stay held). **Items 5 and 6 are otherwise not done**: the forward skip's walk (`SkipWalk`,
+  `DemoSkip.Frames`, `HeardInSkip`, `VisionHeardInSkip`) still deals the HUD feed and vision flags TF2's batches give, and the
+  presenter-level oracle covers the deck only — props, players, corpses, the feed and the vision flags are not in it. Item 7
+  and the entity-level cull test are skipped (reasons above).
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

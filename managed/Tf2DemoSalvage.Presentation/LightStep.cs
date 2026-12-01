@@ -28,8 +28,9 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
 
     /// <summary>Builds and poses one tick, light, entities only, with every flag the step sets put back afterwards.</summary>
     /// <param name="tick">The tick.</param>
+    /// <param name="deals">Deals what a played frame at the tick deals, silently, from the events this pose fired (B876); null deals nothing.</param>
     /// <remarks>The caller sets what a pre-roll holds around its ticks (corpses, the skip frames' reading on); this sets the step's own.</remarks>
-    public void Step(int tick)
+    public void Step(int tick, SoundPresenter? deals = null)
     {
         (bool light, bool entities, bool simulates, bool walks, bool paused, bool preRolls) =
             (moment.LightStep, moment.EntitiesOnly, models.SimulatesOnly, models.WalksEvents, models.Paused, moments.PreRolls);
@@ -46,9 +47,11 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             moments.Show(tick, View(tick));
             moments.PoseNow(ViewFrustum.Nothing);
 
-            // Walked, so each entity's place in its events moves as playing moves it; never dealt.
+            // Walked, so each entity's place in its events moves as playing moves it; dealt silently, never played (B876).
             _fired.Clear();
             models.TakeFiredEvents(_fired);
+            deals?.EmitAnimationSounds(tick, _fired);
+            deals?.DealOnly(tick);
         }
         finally
         {

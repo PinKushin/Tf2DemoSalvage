@@ -588,6 +588,8 @@ public sealed partial class FramePresenter
         // A client bullet's landing sound comes back for the sound presenter: presenters do not reach sideways (D92).
         foreach (SceneSound landed in _decals.Step(DecalFrameAt(tick), device))
         {
+            // Decided by the drawn frame's hitboxes: its scripts are no checkpoint's (B876).
+            _sound.NoteHeardByView(landed);
             _sound.Emit(landed);
         }
 

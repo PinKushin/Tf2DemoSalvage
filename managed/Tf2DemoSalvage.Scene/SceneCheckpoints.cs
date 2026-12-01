@@ -23,7 +23,11 @@ public sealed class SceneCheckpoints
     /// <summary>How many ticks a restore poses at least before its target, so every short-lived state is built again (B527).</summary>
     public const int PreRollTicks = 133;
 
-    private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet)> _kept = [];
+    /// <remarks>
+    /// `Sounds` is the sound deck's flags as its presenter copied them (B876; a Presentation type, which Scene cannot name):
+    /// opaque here, handed back by <see cref="Restore(int, int, EntityModelSet, IMomentSource?, out object?)"/>.
+    /// </remarks>
+    private readonly SortedList<int, (SavedEntityState Models, SavedFeet? Feet, object? Sounds)> _kept = [];
 
     /// <summary>
     /// **One lock over the list** (D271): the background pass keeps from its own thread while the window's seeks keep and
@@ -52,8 +56,9 @@ public sealed class SceneCheckpoints
     /// <param name="tick">The frame's whole tick, posed.</param>
     /// <param name="models">The models it posed.</param>
     /// <param name="source">Where its players came from, whose feet it turned; null for none.</param>
+    /// <param name="sounds">Copies the sound deck's flags (B876); null keeps none.</param>
     /// <returns>Whether this call kept one.</returns>
-    public bool Keep(int tick, EntityModelSet models, IMomentSource? source)
+    public bool Keep(int tick, EntityModelSet models, IMomentSource? source, System.Func<object?>? sounds = null)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
@@ -62,7 +67,7 @@ public sealed class SceneCheckpoints
             return false;
         }
 
-        (SavedEntityState, SavedFeet?) saved = (models.Save(), source?.SaveFeet());
+        (SavedEntityState, SavedFeet?, object?) saved = (models.Save(), source?.SaveFeet(), sounds?.Invoke());
 
         lock (_gate)
         {
@@ -88,9 +93,20 @@ public sealed class SceneCheckpoints
     {
         lock (_gate)
         {
-            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet) kept)
+            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds) kept)
                 ? (kept.Models.Fingerprint(), kept.Feet?.Fingerprint())
                 : null;
+        }
+    }
+
+    /// <summary>The sound deck kept at <paramref name="tick"/>, or null: for a test comparing it with a playthrough's.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>What the keeper's copy made, or null.</returns>
+    public object? SoundsAt(int tick)
+    {
+        lock (_gate)
+        {
+            return _kept.TryGetValue(tick, out (SavedEntityState Models, SavedFeet? Feet, object? Sounds) kept) ? kept.Sounds : null;
         }
     }
 
@@ -103,12 +119,23 @@ public sealed class SceneCheckpoints
     /// <param name="models">The models, restored.</param>
     /// <param name="source">The source, whose feet are restored; null for none.</param>
     /// <returns>The first tick to pose: the one after the checkpoint, or <paramref name="firstTick"/>.</returns>
-    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source)
+    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source) =>
+        Restore(target, firstTick, models, source, out _);
+
+    /// <summary>The same, handing back the sound deck the checkpoint kept, or null with none restored.</summary>
+    /// <param name="target">The tick the seek shows.</param>
+    /// <param name="firstTick">The demo's first tick.</param>
+    /// <param name="models">The models, restored.</param>
+    /// <param name="source">The source, whose feet are restored; null for none.</param>
+    /// <param name="sounds">The deck it kept (B876), or null.</param>
+    /// <returns>The first tick to pose.</returns>
+    public int Restore(int target, int firstTick, EntityModelSet models, IMomentSource? source, out object? sounds)
     {
         System.ArgumentNullException.ThrowIfNull(models);
 
         int? found = null;
-        (SavedEntityState Models, SavedFeet? Feet)? kept = null;
+        (SavedEntityState Models, SavedFeet? Feet, object? Sounds)? kept = null;
+        sounds = null;
 
         lock (_gate)
         {
@@ -132,6 +159,7 @@ public sealed class SceneCheckpoints
         {
             models.Restore(restored.Models);
             source?.RestoreFeet(restored.Feet);
+            sounds = restored.Sounds;
 
             return at + 1;
         }

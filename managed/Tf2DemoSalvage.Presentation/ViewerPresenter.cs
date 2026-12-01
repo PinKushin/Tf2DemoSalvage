@@ -732,6 +732,10 @@ public sealed partial class ViewerPresenter : IDisposable
         GameContent? game = _game;
         DemoSystems demos = _demoSystems;
 
+        // The window's schedule and catalog, read here on its thread: the pass deals from its own cursor into them (B876).
+        (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
+            _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
+
         Posing? Open(CancellationToken token)
         {
             // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
@@ -756,7 +760,10 @@ public sealed partial class ViewerPresenter : IDisposable
             moments.Appearances = appearances;
             demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = demos.ViewConVars });
 
-            return new Posing(timeline, models, moment, moments);
+            return new Posing(timeline, models, moment, moments)
+            {
+                Deals = deck is { } dealing ? SoundPresenter.DealsOnly(dealing.Scripts, dealing.Sounds) : null,
+            };
         }
 
         _checkpointPass = new CheckpointPass(serves, Open, _renderLog, _shutdown);

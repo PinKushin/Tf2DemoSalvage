@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </remarks>
 public sealed class ScriptWaveDeckConformanceTests
 {
-    private const string Script = "Test.Explode";
+    internal const string Script = "Test.Explode";
 
     [Test]
     public void Pick_FourEmittedDealsOfThreeWaves_DealEachWaveOnceBeforeAnyRepeats()
@@ -950,7 +950,7 @@ public sealed class ScriptWaveDeckConformanceTests
     private static readonly (float X, float Y, float Z) Right = (0f, -1f, 0f);
 
     /// <summary>A sound whose wave's number is <paramref name="draw"/> modulo 6 — so modulo 1, 2 and 3 alike.</summary>
-    private static SceneSound Dealt(int tick, int draw, bool emitted = true) =>
+    internal static SceneSound Dealt(int tick, int draw, bool emitted = true) =>
         new SceneSound(tick, "a.wav", ExplosionSounds.NotPrecached, ExplosionSounds.FromWorld, 0, 1f, 75, 100, 0f, 0f, 0f, 0f)
         {
             WaveDraw = new ScriptWaveDraw(Script, emitted, StreamWhoseWaveNumberIs(draw)),
@@ -978,7 +978,7 @@ public sealed class ScriptWaveDeckConformanceTests
     /// <summary>A sound from a reliable temp entity, which a skip still fires.</summary>
     private static SceneSound Reliable(int tick, int draw, bool emitted = true) => Dealt(tick, draw, emitted) with { DealtBySkip = true };
 
-    private static SoundScriptEntry Entry(int channel, params string[] waves) =>
+    internal static SoundScriptEntry Entry(int channel, params string[] waves) =>
         new(Script, channel,new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), waves);
 
     /// <summary>One sample per wave name — its own array, which is what its equality compares — so a sample says its wave.</summary>
@@ -1002,7 +1002,7 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     /// <summary>A presenter whose samples record the name each start asked for, resolving through a catalog of one entry.</summary>
-    private static SoundPresenter Presenter(List<string> played, SoundScriptEntry entry) => Presenter(played, entry, arrived: null);
+    internal static SoundPresenter Presenter(List<string> played, SoundScriptEntry entry) => Presenter(played, entry, arrived: null);
 
     /// <param name="played">Every name the presenter asked to open.</param>
     /// <param name="entry">The catalog's one entry.</param>
@@ -1042,7 +1042,7 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     /// <summary>Plays nothing; records the wave each named stop silences.</summary>
-    private sealed class Silent : IAudioSink
+    internal sealed class Silent : IAudioSink
     {
         public float MasterGain { get; set; } = 1f;
 

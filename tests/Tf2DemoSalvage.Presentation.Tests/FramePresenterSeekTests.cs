@@ -203,40 +203,6 @@ public sealed class FramePresenterSeekTests
         /// <summary>One frame's step of the walk: the host's frame, one batch long, over the open demo.</summary>
         public bool Step() =>
             Frames.StepSkip(new ViewFrame(Demo, null, null, 0, 0d, false, false, null, 1280, 720, 0f, 0d, true, true, true, 2048, 50));
-
-        /// <summary>Hands the deck what the walk made, as the update on the frame it lands on does.</summary>
-        public void Landed(int tick) =>
-            Sound.Update(new NoSink(), tick, (0f, 0f, 0f), (0f, -1f, 0f), 0d, move: Frames.Skip);
-    }
-
-    /// <summary>Plays nothing.</summary>
-    private sealed class NoSink : IAudioSink
-    {
-        public float MasterGain { get; set; } = 1f;
-
-        public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel) => 0;
-
-        public bool SetVoiceGain(int voice, float gain) => false;
-
-        public bool SetVoicePitch(int voice, float pitch) => false;
-
-        public bool SetGain(int entity, int channel, float gain) => false;
-
-        public bool SetPitch(int entity, int channel, float pitch) => false;
-
-        public void SilenceAll()
-        {
-            // Nothing is held.
-        }
-
-        public int Reclaim() => 0;
-
-        public void Silence(int entity, int channel)
-        {
-            // Nothing is held.
-        }
-
-        public int Silence(int entity, int channel, SoundSample sample) => 0;
     }
 
     /// <remarks>
@@ -293,62 +259,6 @@ public sealed class FramePresenterSeekTests
         seek.Audio.Count("skip: to 500").ShouldBe(0);
         (seek.Models.HoldsCorpses, seek.Models.WalksEvents).ShouldBe((false, true));
         seek.Step().ShouldBeFalse("nothing is left to step");
-    }
-
-    /// <remarks>
-    /// `SkipToTick` (engine.dll FUN_180073b10) with a target ahead only writes it (+0x5bc), so the read goes on and everything it read
-    /// stands, whichever target it was read towards (B504's deck, B708).
-    /// </remarks>
-    [Test]
-    public void ShowMomentOver_ATargetAheadDuringASkip_DealsEveryFrameOfBothLegs()
-    {
-        Seeking seek = new();
-
-        seek.Sound.Schedule = new SoundSchedule([]);
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.InHudFrame = _ => seek.Frames.HudSound(0, HudScript, hudReplaying: false);
-        seek.Show(500d);
-        seek.Step();
-        seek.Step();
-        seek.Show(700d);
-        seek.Frames.FinishSkip();
-        seek.Landed(700);
-
-        int frames = DemoSkip.Frames(Timeline.LocalVision, null, 700).Count;
-
-        seek.HudFrames.Count.ShouldBe(frames, "the control: the read went on through both");
-        seek.Audio.Count($"skip: to 700 from the start in {frames} frames made {frames} HUD").ShouldBe(1);
-        seek.Audio.Count($"wave deck: a skip to tick 700 from the start over {frames + 1} frames dealt {frames} script sounds").ShouldBe(1, "the landing's frame closes the list");
-    }
-
-    /// <remarks>
-    /// A target behind what it has read reloads and reads from the start (FUN_180073b10), and what the first read dealt stays dealt: the
-    /// flags live in soundemittersystem.dll, which a reload does not touch (B504). So the deck takes the first read, ended at the last
-    /// batch it reached and not at the target it was going to, and then the second.
-    /// </remarks>
-    [Test]
-    public void ShowMomentOver_ATargetBehindDuringASkip_DealsWhatItReadUpToTheLastBatchAndThenTheNewRead()
-    {
-        Seeking seek = new();
-
-        seek.Sound.Schedule = new SoundSchedule([]);
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.InHudFrame = _ => seek.Frames.HudSound(0, HudScript, hudReplaying: false);
-        seek.Show(800d);
-        seek.Step();
-        seek.Step();
-        seek.Step();
-
-        int reached = seek.HudFrames[^1];
-
-        seek.Show(reached - 150d);
-        seek.Frames.FinishSkip();
-        seek.Landed(reached - 150);
-
-        int second = DemoSkip.Frames(Timeline.LocalVision, null, reached - 150).Count;
-
-        seek.Audio.Count($"wave deck: a skip to tick {reached} from the start over 3 frames dealt 3 script sounds").ShouldBe(1);
-        seek.Audio.Count($"wave deck: a skip to tick {reached - 150} from the start over {second + 1} frames dealt {second} script sounds").ShouldBe(1);
     }
 
     /// <summary>A jump a walk takes is that walk's: the next played tick is no skip of its own, and there is one landing (D221).</summary>
@@ -518,28 +428,6 @@ public sealed class FramePresenterSeekTests
         seek.Paused[^1].ShouldBeTrue("the frame it lands on has the flag's frametime");
         seek.Paused.ShouldContain(false, "the batches do not");
         seek.Models.Paused.ShouldBeTrue();
-    }
-
-    /// <summary>A sound the HUD asks for while painting a frame drawn during a skip is that batch's, dealt with the skip, not played at the landing.</summary>
-    [Test]
-    public void HudSound_OnAFrameDrawnDuringASkip_IsDealtWithTheSkipAndNotPlayed()
-    {
-        Seeking seek = new();
-
-        seek.Sound.Schedule = new SoundSchedule([]);
-        seek.Frames.SkipsAcrossFrames = true;
-        seek.Show(500d);
-        seek.Step();
-
-        seek.Frames.HudSound(500, HudScript, hudReplaying: false);
-
-        seek.Sound.Emitted.ShouldBeEmpty();
-
-        seek.Frames.FinishSkip();
-        seek.Landed(500);
-
-        seek.Audio.Count("made 1 HUD and 0 animation script sounds").ShouldBe(1);
-        seek.Audio.Count(" dealt 1 script sounds").ShouldBe(1);
     }
 
     /// <summary>The one count the walk's line carries of its per-frame cap: the batches it actually read, at their largest.</summary>

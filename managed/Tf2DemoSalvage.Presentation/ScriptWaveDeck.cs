@@ -215,15 +215,26 @@ public sealed class ScriptWaveDeck
     public void Restore(SavedScriptWaves? saved)
     {
         Clear();
+        ReplaceWaves(saved, leaveOut: null);
+    }
 
-        if (saved is null)
-        {
-            return;
-        }
+    /// <summary>
+    /// Every script's available waves replaced by <paramref name="saved"/>'s, the patches and chains in flight kept (B876, the
+    /// lead's call): what a seek's pre-roll dealt, adopted by the deck the window plays from.
+    /// </summary>
+    /// <param name="saved">The copy; null leaves every wave available.</param>
+    /// <param name="leaveOut">Scripts left with every wave available whatever the copy holds — those a view-dependent
+    /// source deals, which no checkpoint keeps; null for none.</param>
+    public void ReplaceWaves(SavedScriptWaves? saved, Func<string, bool>? leaveOut)
+    {
+        _available.Clear();
 
-        foreach (KeyValuePair<string, bool[]> pair in saved.Available)
+        foreach (KeyValuePair<string, bool[]> pair in saved?.Available ?? new Dictionary<string, bool[]>())
         {
-            _available[pair.Key] = (bool[])pair.Value.Clone();
+            if (leaveOut?.Invoke(pair.Key) != true)
+            {
+                _available[pair.Key] = (bool[])pair.Value.Clone();
+            }
         }
     }
 
@@ -321,4 +332,35 @@ public sealed class ScriptWaveDeck
 
 /// <summary>A deck's available waves at one tick (<see cref="ScriptWaveDeck.Save"/>, D270).</summary>
 /// <param name="Available">Each script's flags.</param>
-public sealed record SavedScriptWaves(IReadOnlyDictionary<string, bool[]> Available);
+public sealed record SavedScriptWaves(IReadOnlyDictionary<string, bool[]> Available)
+{
+    /// <summary>
+    /// The flags as text, script by script in ordinal order, for a test comparing two decks; a script with every wave available
+    /// is left out, since a read makes one and it deals as no entry does.
+    /// </summary>
+    /// <param name="only">Which scripts to print; null for all.</param>
+    /// <returns>The text.</returns>
+    public string Fingerprint(Func<string, bool>? only = null)
+    {
+        System.Text.StringBuilder text = new();
+
+        foreach (KeyValuePair<string, bool[]> pair in System.Linq.Enumerable.OrderBy(Available, static pair => pair.Key.ToUpperInvariant(), StringComparer.Ordinal))
+        {
+            if (Array.TrueForAll(pair.Value, static one => one) || only?.Invoke(pair.Key) == false)
+            {
+                continue;
+            }
+
+            text.Append(pair.Key.ToUpperInvariant()).Append('=');
+
+            foreach (bool one in pair.Value)
+            {
+                text.Append(one ? '1' : '0');
+            }
+
+            text.Append(' ');
+        }
+
+        return text.ToString();
+    }
+}

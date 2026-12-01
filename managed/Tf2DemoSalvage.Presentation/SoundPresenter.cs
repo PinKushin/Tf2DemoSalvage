@@ -551,6 +551,15 @@ public sealed partial class SoundPresenter(
 
         IReadOnlyList<SceneSound> starting = schedule.Advance(tick, skipped);
 
+        // **A seek whose pre-roll dealt the deck lands here** (B876): its frame's deals are made silently, once, and no skip
+        // batch deals on top of the playthrough's deck.
+        bool landsARebuild = DealRebuiltLanding(schedule, tick);
+
+        if (landsARebuild && !schedule.Repositioned)
+        {
+            starting = [];
+        }
+
         // **The engine cannot seek; it skips, and only a skip back reloads** (B550). `CDemoPlayer::SkipToTick` (engine.dll
         // FUN_180074e10) reloads the demo through `StartPlayback` (FUN_180074ed0) when the target is behind, and only sets
         // the skip tick when it is ahead. Opening a demo is a `StartPlayback` too. A reload read before a later one (B708)
@@ -576,9 +585,14 @@ public sealed partial class SoundPresenter(
                 ? walked is null
                 : tick < was || (walked is null && _skip is { Reloaded.Count: > 0 } skip && skip.To <= tick && skip.To > was));
 
-        if (schedule.Repositioned)
+        if (schedule.Repositioned && !landsARebuild)
         {
             Skip(schedule, _playedTo, tick);
+        }
+        else if (landsARebuild)
+        {
+            // A forward skip's frames handed over: the pre-roll's deck stands for them.
+            _skip = null;
         }
 
         _playedTo = tick;

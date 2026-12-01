@@ -133,8 +133,11 @@ public sealed class CheckpointPass : IDisposable
 
             for (int tick = timeline.FirstTick; tick <= timeline.LastTick && !token.IsCancellationRequested; tick++)
             {
-                posing.Step.Step(tick);
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source) ? 1 : 0;
+                posing.Step.Step(tick, posing.Deals);
+
+                Func<object?>? deck = posing.Deals is { } deals ? deals.SaveDeck : null;
+
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, deck) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -165,4 +168,7 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
 {
     /// <summary>Its light step.</summary>
     internal LightStep Step { get; } = new(Moments, Moment, Models);
+
+    /// <summary>Deals what each tick's played frame deals, silently, into the deck each checkpoint keeps (B876); null keeps none.</summary>
+    public SoundPresenter? Deals { get; init; }
 }

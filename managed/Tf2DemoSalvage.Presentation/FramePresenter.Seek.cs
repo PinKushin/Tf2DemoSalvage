@@ -433,6 +433,7 @@ public sealed partial class FramePresenter
         {
             if (HudSounds.Emit(_skipFrameTick, scriptName, scripts.Entries) is { } dealt)
             {
+                _sound.NoteHeardByView(dealt);
                 skipping.Add(dealt);
 
                 // A batch counts its own at its end; this one's end has passed.
@@ -447,6 +448,8 @@ public sealed partial class FramePresenter
 
         if (HudSounds.Emit(tick, scriptName, scripts.Entries) is { } sound)
         {
+            // The HUD follows the watched player: its scripts are no checkpoint's (B876).
+            _sound.NoteHeardByView(sound);
             _sound.Emit(sound);
         }
     }
@@ -611,6 +614,9 @@ public sealed partial class FramePresenter
 
         /// <summary>Whether the landing is a jump from the file's start (a rewind's), or reads on from the pre-roll's last tick.</summary>
         public bool LandsAsAJump { get; init; } = true;
+
+        /// <summary>Deals what each pre-roll tick's played frame deals, silently, for the window's deck to adopt at the landing (B876); null with no schedule.</summary>
+        public SoundPresenter? Deals { get; init; }
     }
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
@@ -743,6 +749,7 @@ public sealed partial class FramePresenter
         // owed for when the pass reaches the target (`Snap`). Nothing of it is kept: its ticks are all the window's.
         bool approximate = _pass is { Ended: false } pass && ReferenceEquals(pass.Serves, timeline) && !pass.Covers(target);
         int first;
+        object? sounds = null;
 
         if (approximate)
         {
@@ -755,7 +762,7 @@ public sealed partial class FramePresenter
         {
             // **From the newest checkpoint at least a pre-roll before the target, or from the demo's first tick** (D270, above
             // Valve): every entity forgotten, what has no bound on its memory put back, and every tick from there posed.
-            first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source), target);
+            first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source, out sounds), target);
             _snap = null;
         }
 
@@ -763,6 +770,7 @@ public sealed partial class FramePresenter
         {
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             LandsAsAJump = landsAsAJump,
+            Deals = PreRollDeals(timeline, first, sounds as SavedScriptWaves),
         };
 
         // Held between batches as a skip holds its frames (B708): no corpse made, and only a batch walks events.
@@ -779,6 +787,29 @@ public sealed partial class FramePresenter
         {
             FinishSkip();
         }
+    }
+
+    /// <summary>
+    /// The pre-roll's own deck (B876, the lead's call): the checkpoint's put back and its cursor after the checkpoint's tick,
+    /// or — from the demo's first tick — a deck that has dealt nothing, whose first tick is the opening's skip as a played
+    /// frame's is. Null with no schedule or no catalog.
+    /// </summary>
+    private SoundPresenter? PreRollDeals(DemoTimeline timeline, int first, SavedScriptWaves? kept)
+    {
+        if (_sound.Scripts is not { } scripts || _sound.Schedule is not { } schedule)
+        {
+            return null;
+        }
+
+        SoundPresenter deals = SoundPresenter.DealsOnly(scripts, schedule.Sounds);
+
+        if (first > timeline.FirstTick)
+        {
+            deals.RestoreDeck(kept, _sound.HeardByView);
+            deals.PositionAt(first - 1);
+        }
+
+        return deals;
     }
 
     /// <summary>Up to <paramref name="ticks"/> of the pre-roll, then the landing once the window is posed.</summary>
@@ -810,8 +841,8 @@ public sealed partial class FramePresenter
                 // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
                 if (rebuild.Next < rebuild.Target - RewindPreRollTicks)
                 {
-                    _lightStep.Step(rebuild.Next);
-                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source);
+                    _lightStep.Step(rebuild.Next, rebuild.Deals);
+                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source, rebuild.Deals is { } deals ? deals.SaveDeck : null);
                     continue;
                 }
 
@@ -830,9 +861,12 @@ public sealed partial class FramePresenter
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
 
-                // Walked, so each entity's place in its events moves as playing moves it; not dealt, because they fired before the target.
+                // Walked, so each entity's place in its events moves as playing moves it; dealt silently, never played, because
+                // they fired before the target (B876).
                 _firedEvents.Clear();
                 _models.TakeFiredEvents(_firedEvents);
+                rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents);
+                rebuild.Deals?.DealOnly(rebuild.Next);
             }
 
             posed = true;
@@ -878,6 +912,12 @@ public sealed partial class FramePresenter
                 $"{RewindRebuiltLine} {rebuild.Target - Math.Min(rebuild.First, rebuild.Target)} ticks before {rebuild.Target} in {rebuild.PosingTicks * 1000d / Stopwatch.Frequency:0.0} ms over {rebuild.Frames} frames"));
 
         ReplayModelDecals(rebuild.Target);
+
+        // **The deck is the pre-roll's** (B876): the frame's update lands it, dealing the target's own frame silently.
+        if (rebuild.Deals is { } deals)
+        {
+            _sound.AdoptDeck(deals, rebuild.Target - 1);
+        }
 
         // The landing is the last read loop of a skip from the file's start (`SkipToTick` `0x180074e10`): a jump,
         // `At(target, −∞)`, never a read on from the pre-roll, which is this viewer's own (B873 review 12, item 7). It renders

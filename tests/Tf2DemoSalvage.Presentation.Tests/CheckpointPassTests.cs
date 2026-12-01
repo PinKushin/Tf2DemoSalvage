@@ -268,6 +268,135 @@ public sealed class CheckpointPassTests
         seek.Models.WorldView.ShouldNotBeNull().Views.MainLeaves.ShouldBe([OneWayLeaves.Above], "the leaf below is out of the camera's PVS");
     }
 
+    /// <summary>A three-wave script's sounds every 20 ticks from 110, each drawing a wave number of its own.</summary>
+    private static readonly SceneSound[] Explosions =
+        [.. Enumerable.Range(0, 45).Select(static at => ScriptWaveDeckConformanceTests.Dealt(110 + (at * 20), at % 6))];
+
+    private static readonly (float X, float Y, float Z) Ears = (0f, 0f, 0f);
+
+    private static readonly (float X, float Y, float Z) EarsRight = (0f, -1f, 0f);
+
+    /// <summary>A sound presenter over <see cref="Explosions"/>, its catalog the script's three waves.</summary>
+    private static SoundPresenter DeckPresenter()
+    {
+        SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter([], ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"));
+
+        sound.Schedule = new SoundSchedule(Explosions);
+
+        return sound;
+    }
+
+    /// <summary>
+    /// **The oracle**: the deck a playthrough one frame a tick from the demo's first tick leaves after each tick's update,
+    /// through the production <see cref="SoundPresenter.Update"/>; with <paramref name="freshAfter"/>, the script's flags
+    /// put back to every wave available after that tick's update — a playthrough whose camera never heard a view-dependent
+    /// script before the pre-roll's checkpoint.
+    /// </summary>
+    private static Dictionary<int, string> PlayedDecks(int? freshAfter = null)
+    {
+        SoundPresenter played = DeckPresenter();
+        DemoTimeline timeline = DemoTimeline.Build(Bytes);
+        Dictionary<int, string> decks = [];
+
+        for (int tick = timeline.FirstTick; tick <= timeline.LastTick; tick++)
+        {
+            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d);
+
+            if (tick == freshAfter)
+            {
+                played.RestoreDeck(null);
+            }
+
+            decks[tick] = played.SaveDeck().Fingerprint();
+        }
+
+        return decks;
+    }
+
+    /// <summary>
+    /// **The pass deals what a playthrough deals, silently, and every checkpoint keeps its deck** (B876 item 4, the lead's
+    /// call): each checkpoint's deck equals the deck a playthrough's sound updates leave at that tick. The control: the decks
+    /// move from one checkpoint to the next.
+    /// </summary>
+    [Test]
+    public void Pass_EveryCheckpointsDeck_EqualsAPlaythroughs()
+    {
+        Dictionary<int, string> played = PlayedDecks();
+        using CheckpointPass pass = new(
+            DemoTimeline.Build(Bytes),
+            static _ => Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions) },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        List<string> kept = [];
+
+        for (int tick = SceneCheckpoints.SpacingTicks; tick <= 1000; tick += SceneCheckpoints.SpacingTicks)
+        {
+            string deck = pass.Into.SoundsAt(tick).ShouldBeOfType<SavedScriptWaves>().Fingerprint();
+
+            deck.ShouldBe(played[tick], $"the deck at {tick}");
+            kept.Add(deck);
+        }
+
+        kept.Count.ShouldBeGreaterThanOrEqualTo(6, "the control: the demo runs past 900");
+        kept.Distinct().Count().ShouldBeGreaterThan(1, "the control: the deck moves");
+    }
+
+    /// <summary>
+    /// **A seek lands with the playthrough's deck** (B876 items 4 and 6): a cold seek forward to 450 (TF2's skip walk, then
+    /// the pre-roll from the first tick), a rewind from 800 to 450 (from the checkpoint at 266) and a forward skip from 450 to
+    /// 800 (from 665) each leave, after the landing's update, the deck a playthrough's updates leave there. The control: the
+    /// two targets' decks differ, so a seek landing with the wrong one reddens.
+    /// </summary>
+    [Test]
+    public void Seek_ColdRewindAndForward_LandWithThePlaythroughsDeck()
+    {
+        Dictionary<int, string> played = PlayedDecks();
+        SoundPresenter sound = DeckPresenter();
+        Seeker seek = new(sound);
+
+        string Land(double tick)
+        {
+            seek.Show(tick);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)tick, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+
+            return sound.SaveDeck().Fingerprint();
+        }
+
+        played[450].ShouldNotBe(played[800], "the control: the decks at the two targets differ");
+
+        Land(450d).ShouldBe(played[450], "a cold seek to 450");
+        Land(800d).ShouldBe(played[800], "a forward skip to 800");
+        Land(450d).ShouldBe(played[450], "a rewind to 450");
+    }
+
+    /// <summary>
+    /// **A script the view deals is no checkpoint's** (B876, the lead's call): once the window has heard the script from a
+    /// view-dependent source, a rewind to 450 restores the checkpoint at 266 with that script's every wave available and
+    /// deals it on from there — the deck of a playthrough whose flags for it were fresh after 266. The control: that deck is
+    /// not the plain playthrough's.
+    /// </summary>
+    [Test]
+    public void Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh()
+    {
+        Dictionary<int, string> fresh = PlayedDecks(freshAfter: 266);
+        SoundPresenter sound = DeckPresenter();
+        Seeker seek = new(sound);
+
+        seek.Show(800d);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 800, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+        sound.NoteHeardByView(Explosions[0]);
+        sound.HeardByView(ScriptWaveDeckConformanceTests.Script).ShouldBeTrue();
+
+        seek.Show(450d);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), 450, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+
+        fresh[450].ShouldNotBe(PlayedDecks()[450], "the control: fresh at 266 is another deck");
+        sound.SaveDeck().Fingerprint().ShouldBe(fresh[450]);
+    }
+
     /// <summary>A pipeline of the test's own, wired as the window's and the pass's are.</summary>
     private sealed class Pipe
     {
@@ -322,13 +451,13 @@ public sealed class CheckpointPassTests
         private readonly Pipe _pipe = Pipe.Over(DemoTimeline.Build(Bytes));
         private int _jumps;
 
-        public Seeker()
+        public Seeker(SoundPresenter? sound = null)
         {
             Frames = new FramePresenter(
                 _pipe.Models,
                 _pipe.Moment,
                 _pipe.Moments,
-                new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
+                sound ?? new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
                 Render,
                 NullLogger.Instance,
                 NullLogger.Instance)
