@@ -131,6 +131,45 @@ public sealed partial class FramePresenter
     /// </remarks>
     internal IReadOnlyList<HudGameEvent> HudEventsHeard { get; private set; } = [];
 
+    /// <summary>Whether a pre-roll's HUD frame is running, whose script sounds <see cref="HudSound"/> deals (B876).</summary>
+    private bool _preRollHud;
+
+    /// <summary>
+    /// One tick of a seek's pre-roll window heard by the HUD, not painted (D270, above Valve; B876): its events and user
+    /// messages, each with the flags the window's frame before computed, its script sounds dealt into the pre-roll's deck. The
+    /// first window tick resets the feed (the seek forgot it), replaying the window before it silently, as every reset does.
+    /// </summary>
+    /// <remarks>
+    /// The HUD follows the watched player, so this is a view-dependent source of deals (its scripts are no checkpoint's); with
+    /// the HUD heard over the window, the landing's overlay reads on from the tick before, as the playthrough's frame does.
+    /// No callouts, as a skip had none (B752): the freeze cam places them from a drawn view.
+    /// </remarks>
+    private void PreRollHud(Rebuild rebuild)
+    {
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_vguiHud is not { } hud)
+        {
+            return;
+        }
+
+        int tick = rebuild.Next;
+        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(rebuild.Timeline, tick);
+
+        HudEventsHeard = HudEventFeed.ResolveFrame(rebuild.Timeline, crossed, _window?.MapName() ?? string.Empty, reset, _moments.Source, _moments.VisionHeld);
+        _preRollHud = true;
+        _hudReplaying = reset;
+
+        try
+        {
+            hud.Frame(HudStateAt(tick) with { FreezeCallouts = null }, HudEventsHeard, reset, messages, paint: false);
+        }
+        finally
+        {
+            _preRollHud = false;
+            _hudReplaying = false;
+        }
+    }
+
     /// <summary>
     /// The files the HUD reads: the install's <see cref="GameContent.HudArchives"/> — the chosen HUD over the stock files, the
     /// one view the level's preload reads too (B779 review 20 item 1) — remade there when the choice changes.
@@ -223,7 +262,8 @@ public sealed partial class FramePresenter
         IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
         bool hudReset = false;
 
-        if (_overlay.Timeline is { } hudTimeline)
+        // A frame drawn between a pre-roll's batches hears nothing: its window's ticks hear their own (`PreRollHud`).
+        if (_overlay.Timeline is { } hudTimeline && _rebuild is null)
         {
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
             // The moment was shown first this frame, so the events find the frame before's flags; a reset window's, the

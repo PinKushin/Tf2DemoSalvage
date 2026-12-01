@@ -226,15 +226,22 @@ public sealed partial class FramePresenter
     /// <param name="hudReplaying">Whether the HUD is handling a seek's replayed events.</param>
     public void HudSound(int tick, string scriptName, bool hudReplaying)
     {
-        // A pre-roll plays nothing (D246): the HUD painted on a frame drawn during it is at a tick before the target.
-        if (_rebuild is not null)
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (hudReplaying || _sound.Scripts is not { } scripts)
         {
             return;
         }
 
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (hudReplaying || _sound.Scripts is not { } scripts)
+        // A pre-roll plays nothing (D246); its window's HUD frames deal what the played frame at their tick would (B876), and
+        // the HUD painted on a frame drawn between its batches is no frame of the playthrough.
+        if (_rebuild is { } rebuilding)
         {
+            if (_preRollHud && rebuilding.Deals is { } deals && HudSounds.Emit(rebuilding.Next, scriptName, scripts.Entries) is { } dealt)
+            {
+                _sound.NoteHeardByView(dealt);
+                deals.Emit(dealt);
+            }
+
             return;
         }
 
@@ -601,7 +608,26 @@ public sealed partial class FramePresenter
                     continue;
                 }
 
-                ShowOnly(rebuild.Next);
+                // **The window's ticks are the playthrough's frames, vision flags included** (D270, B876): each renders its
+                // `OnRenderStart` one a tick, so the landing's held flags, and the HUD's events below, are what playing
+                // through computed. A window posed from its first tick, with no light tick shown before it, starts as a jump:
+                // every entity was forgotten, and the tick shown before the seek is no frame of this one.
+                if (rebuild.Next == rebuild.First)
+                {
+                    _moments.Jump();
+                }
+
+                _moments.PreRolls = false;
+                _moments.NextPreRollFrame();
+
+                try
+                {
+                    ShowOnly(rebuild.Next);
+                }
+                finally
+                {
+                    _moments.PreRolls = true;
+                }
 
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
@@ -621,6 +647,9 @@ public sealed partial class FramePresenter
                 _firedEvents.Clear();
                 _models.TakeFiredEvents(_firedEvents);
                 rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents);
+
+                // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
+                PreRollHud(rebuild);
                 rebuild.Deals?.DealOnly(rebuild.Next);
             }
 

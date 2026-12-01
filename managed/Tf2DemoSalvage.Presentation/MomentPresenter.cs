@@ -335,6 +335,20 @@ public sealed class MomentPresenter
         }
     }
 
+    /// <summary>
+    /// A seek's pre-roll window tick is its own frame of the playthrough (D270, B876), though several are posed inside one host
+    /// frame of the viewer's: the next show reads on from the last and renders its own `OnRenderStart`.
+    /// </summary>
+    public void NextPreRollFrame()
+    {
+        if (_inHostFrame)
+        {
+            _hostFrameRead = null;
+            _hostFrameDrawn = false;
+            _hostFrames++;
+        }
+    }
+
     /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
     private bool _inHostFrame;
 
