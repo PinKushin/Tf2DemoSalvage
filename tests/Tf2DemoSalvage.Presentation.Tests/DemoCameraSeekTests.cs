@@ -112,6 +112,47 @@ public sealed class DemoCameraSeekTests
         return setUp.Contains(SyntheticProp.PropEntityIndex);
     }
 
+    /// <summary>
+    /// **The demo camera's death cam aims at the recorder's corpse, and what it draws follows** (B876 fix 8d item 3): a
+    /// point-of-view recorder standing at x 1000 facing +X dies at tick 5; his corpse, given at x -400, is where
+    /// `CalcDeathCamView` looks over from (`GetDeathViewPosition`, `c_tf_player.cpp:7149`), so the demo's camera backs off
+    /// behind it facing +X and sees a minigun at the origin, whose barrel then spins in the light ticks' kept state. The
+    /// control: with no corpse the death cam looks over the recorder's own place at x 1000, the minigun behind it, and
+    /// nothing spins.
+    /// </summary>
+    /// <param name="corpse">Whether the death cam is given his corpse.</param>
+    /// <returns>Whether the light ticks spun the barrel.</returns>
+    [TestCase(true, ExpectedResult = true)]
+    [TestCase(false, ExpectedResult = false)]
+    public bool Step_UnderTheDemosDeathCam_DrawsWhatItsCorpseAims(bool corpse)
+    {
+        const int Last = 40;
+        DemoTimeline dying = DemoTimeline.Build(SyntheticPlayer.DemoOfADeathCam(1000f, deathTick: 5, lastTick: Last));
+        DemoCamera demo = new(
+            dying,
+            null,
+            1280,
+            720,
+            new ViewerSettings(),
+            corpse ? static (player, tick) => player == 1 && tick >= 5 ? new ObserverRagdoll(DeathAnimation: false, new System.Numerics.Vector3(-400f, 0f, 0f)) : null : null);
+        byte[] bytes = SyntheticProp.Demo(clientSideAnimation: true, [.. Enumerable.Range(1, Last).Select(static tick => (tick, 0, 0, 0))]);
+        Pipeline pipe = Pipe(DemoTimeline.Build(bytes));
+        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models) { Camera = demo.At };
+
+        for (int tick = pipe.Posing.Timeline.FirstTick; tick <= Last; tick++)
+        {
+            step.Step(tick);
+        }
+
+        DemoShot shot = demo.At(Last);
+
+        shot.FirstPerson.ShouldBeFalse("the death cam is a third-person view");
+        (shot.Camera.Origin.X < -400f).ShouldBe(corpse, $"the death cam looks over the corpse, not the recorder: {shot.Camera.Origin}");
+        shot.Camera.Angles.Yaw.ShouldBe(0f, "facing +X, his eyes' yaw");
+
+        return pipe.Models.Save().Fingerprint().Contains($"barrels {SyntheticProp.PropEntityIndex}=", StringComparison.Ordinal);
+    }
+
     /// <summary>The playthrough one frame a tick to the target, under the demo's camera: the models' kept state there, and at 399.</summary>
     private static string Playthrough(out string at399)
     {

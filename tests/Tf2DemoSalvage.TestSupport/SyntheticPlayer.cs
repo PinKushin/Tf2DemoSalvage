@@ -3034,6 +3034,95 @@ internal static class SyntheticPlayer
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
+    /// <summary>
+    /// A point-of-view recorder (entity 1) standing at <paramref name="x"/> facing +X, who dies at <paramref name="deathTick"/>
+    /// and watches his death cam from then to <paramref name="lastTick"/>: `m_lifeState` 2, `m_iObserverMode`
+    /// `OBS_MODE_DEATHCAM`, `m_flDeathTime` the death's (B876 fix 8d item 3). Every packet carries his recorded view at his eye,
+    /// local yaw zero. No corpse entity: what the death cam aims at is the test's to give (`SpectatorView.RagdollOf`).
+    /// </summary>
+    /// <param name="x">Where he stands along X.</param>
+    /// <param name="deathTick">The tick he dies.</param>
+    /// <param name="lastTick">The last packet's tick; the first is 1.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfADeathCam(float x, int deathTick, int lastTick)
+    {
+        const float Interval = 0.015f;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        List<SendTable> tables = [];
+
+        foreach (SendTable table in baseline.Tables)
+        {
+            tables.Add(table.Name == "DT_BasePlayer"
+                ? table with
+                {
+                    Properties =
+                    [
+                        .. table.Properties,
+                        Table("localdata", "DT_LocalPlayerExclusive"),
+                        UnsignedInt("m_iObserverMode", bits: 3),
+                    ],
+                }
+                : table);
+        }
+
+        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, [NoScaleFloat("m_flDeathTime")]));
+
+        DemoSchema schema = new(tables, baseline.ServerClasses);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(Interval, sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int tick = 1; tick <= lastTick; tick++)
+        {
+            bool enter = tick == 1;
+            Dictionary<string, PropertyValue> values = [];
+
+            if (enter)
+            {
+                values["m_vecOrigin"] = PropertyValue.FromVectorXY(x, 0f);
+                values["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[1]"] = PropertyValue.FromFloat(0f);
+                values["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+                values["m_lifeState"] = PropertyValue.FromInt(0);
+            }
+
+            if (tick == deathTick)
+            {
+                values["m_lifeState"] = PropertyValue.FromInt(2);
+                values["m_iObserverMode"] = PropertyValue.FromInt(ObserverModes.DeathCam);
+                values["m_flDeathTime"] = PropertyValue.FromFloat(deathTick * Interval);
+            }
+
+            EntityUpdateType update = enter ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+            DecodedEntity[] updated = values.Count == 0 ? [] : [Entity(decoder, PlayerClassId, 1, values) with { UpdateType = update }];
+            byte[] body = decoder.EncodeEntities(updated, [], isDelta: !enter, 0, out int bits);
+
+            commands.Add(
+                SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol,
+                    tick,
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64,
+                        IsDelta: !enter,
+                        DeltaFromTick: enter ? null : tick - 1,
+                        BaselineIndex: false,
+                        UpdatedEntries: updated.Length,
+                        LengthBits: bits,
+                        UpdateBaseline: false,
+                        Body: body)) with
+                {
+                    Prologue = ViewPrologue((x, 0f, 64f)),
+                });
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
     /// <summary>A packet prologue whose <c>democmdinfo_t</c> is a view at an origin, angles derived from it.</summary>
     /// <remarks>
     /// Flags zero, so the ORIGINAL copy is the live one rather than the resampled; see <see cref="DemoWithRecordedViews"/>.
