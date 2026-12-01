@@ -51515,7 +51515,7 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | transitions, event walk, per-frame pose/controller/layer latches, duck jumps, faces and flex delays, `_cycles`, `_stateFor`, animation flags | bounded below 133 ticks (B527's reading) | forgotten, posed again | B527's tests; **no per-state oracle** (open) |
 | light average (`r_lightaverage`) | converges, not bit-exact | forgotten, posed again | not tested (open) |
 | B878 bone setups (`TimelineMomentSource._setups`) | which updates reset a cycle depends on what was drawn | the pre-roll poses `ViewFrustum.Nothing`: **differs** from a drawn playthrough | open |
-| corpses | a ragdoll's life | the pre-roll holds corpses (no ragdoll made): **differs** for a corpse alive at the target, as before D270 | open |
+| corpses | a ragdoll's life | seeded at its death moment and stepped from there whatever tick first meets it: **equal at the scene level** with or without a pre-roll (`SeekCorpseOracleTests`, control: a seed at the meeting tick stands elsewhere); the presenter's pre-roll hold is still unmeasured | presenter-level oracle open |
 | model decals | their own replay window (`DecalEffects.Replay`) | unchanged | existing |
 | particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
 | HUD feed, vision flags heard in a skip | the forward walk's batches (`VisionHeardInSkip`) | **TF2's skip**, unchanged | open |
