@@ -101,7 +101,7 @@ public sealed partial class FramePresenter
         // **An approximate frame owed its exact rebuild goes where the transport goes** (D271): playing on from it carries its
         // state forward, so the rebuild owed is the tick shown when the pass gets there; another demo owes nothing. A jump
         // decides its own below. Not from inside a seek's own shows. A fraction of the same tick is another frame (review 7 F).
-        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0)
+        if (_snap is { } owed && _rebuild is null && !_posingBatch && !Replaying && tick.CompareTo(owed.Tick) != 0 && !AdoptCrossed(owed, tick))
         {
             _snap = ReferenceEquals(_frame.Timeline, owed.Timeline) ? owed with { Target = (int)tick, Tick = tick } : null;
         }
@@ -365,9 +365,58 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// A seek drawn approximately because the pass had not reached it, to rebuild exactly once it has (D271): its demo, its
-    /// whole tick, and the tick shown; null with none owed.
+    /// whole tick, the tick shown, and the tick the approximate seek landed on; null with none owed.
     /// </summary>
-    private (DemoTimeline Timeline, int Target, double Tick)? _snap;
+    private (DemoTimeline Timeline, int Target, double Tick, int Landed)? _snap;
+
+    /// <summary>
+    /// **While playing, the exact state arrives without replaying the past** (B876 review 8 item 2; Fable H2, the lead's
+    /// design): a played frame that crosses a checkpoint tick the pass has kept, at least <see cref="SceneCheckpoints.PreRollTicks"/>
+    /// after the approximate landing, puts that checkpoint's unbounded state into the live models in place — playing has
+    /// rebuilt every bounded state by then (B527) — so this frame reads on from the checkpoint and is exact, with no clock held
+    /// and the sounds going on. False with nothing crossed or nothing kept there, or when paused (the full rebuild, `Snap`).
+    /// </summary>
+    /// <param name="owed">The approximate seek owed its exact state.</param>
+    /// <param name="tick">The moment this played frame shows.</param>
+    /// <returns>Whether it was adopted, and nothing more is owed.</returns>
+    /// <remarks>
+    /// The frame's own moment then reads on from the transport's last frame, not the checkpoint's tick: the bounded state is
+    /// playing's, as it would be for any played frame after a checkpoint. *Reasoned*: a frame crossing several ticks between
+    /// the checkpoint and its own advances the integrated cycles from the checkpoint's frame clock, as a playthrough frame at
+    /// the same tick reading on from the checkpoint would.
+    /// </remarks>
+    private bool AdoptCrossed((DemoTimeline Timeline, int Target, double Tick, int Landed) owed, double tick)
+    {
+        if (!_frame.Playing || _jumpsNow != _jumpsSkipped || !ReferenceEquals(_frame.Timeline, owed.Timeline) ||
+            _pass is not { } pass || !ReferenceEquals(pass.Serves, owed.Timeline))
+        {
+            return false;
+        }
+
+        // The first checkpoint tick past the last frame shown and at least a pre-roll after the landing.
+        int after = Math.Max((int)Math.Floor(owed.Tick) + 1, owed.Landed + SceneCheckpoints.PreRollTicks);
+        int at = (after + SceneCheckpoints.SpacingTicks - 1) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
+
+        if (at > (int)Math.Floor(tick) || !_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, WatchesWithTheDemosCamera(at)))
+        {
+            return false;
+        }
+
+        // The deck's flags are the checkpoint's from its tick on (`SoundPresenter.AdoptCheckpointDeck`): this frame's sounds
+        // up to it are dealt from the deck playing built.
+        _sound.AdoptCheckpointDeck(sounds as SavedDeals, at);
+        _snap = null;
+
+        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+        _renderLog.LogInformation(
+            "{Message}",
+            string.Create(CultureInfo.InvariantCulture, $"{AdoptedLine} {at}, landed approximately at {owed.Landed}, shown {tick:0.###}"));
+
+        return true;
+    }
+
+    /// <summary>The start of the line a played frame writes when it adopts a checkpoint for an approximate seek (B876 review 8 item 2).</summary>
+    public const string AdoptedLine = "approximate seek made exact in place from the checkpoint at";
 
     /// <summary>Whether the moment shown is the approximate one a seek drew ahead of the pass, still owed its exact rebuild.</summary>
     public bool Approximate => _snap is not null;
@@ -427,18 +476,20 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        if (!pass.Covers(owed.Target))
+        // **Playing, nothing is rebuilt here** (B876 review 8 item 2): the frame that crosses a kept checkpoint adopts it in place
+        // (`AdoptCrossed`), with no clock held and no frame drawn behind the transport. Paused, the full rebuild below.
+        if (frame.Playing || !pass.Covers(owed.Target))
         {
             return false;
         }
 
-        // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks mid-playback.
+        // Spread over frames as a cold seek's pre-roll is (review 7): in one call it was up to ~265 ticks.
         _snap = null;
         _frame = frame;
 
-        // The snap runs in `Simulate`, before this frame's `ShowMoment` sets the flag from its own frame: the transport now
-        // (`ViewerPresenter.StepSkip`), or a seek made paused and then played on lands one tick past its target (review 8, 5c).
-        _models.Paused = !frame.Playing;
+        // The snap runs in `Simulate`, before this frame's `ShowMoment` sets the flag from its own frame: paused, as the
+        // transport is (`ViewerPresenter.StepSkip`; review 8, 5c).
+        _models.Paused = true;
         BeginRebuild(owed.Timeline, owed.Target, owed.Tick);
 
         return true;
@@ -534,7 +585,7 @@ public sealed partial class FramePresenter
             _models.Restore(null);
             _moments.Source?.RestoreFeet(null);
             first = Math.Min(Math.Max(timeline.FirstTick, target - SceneCheckpoints.PreRollTicks), target);
-            _snap = (timeline, target, tick);
+            _snap = (timeline, target, tick, target);
         }
         else
         {

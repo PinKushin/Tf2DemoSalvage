@@ -189,28 +189,22 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
-    /// **The owed exact frame is the one shown** (D271; B876 review 7 F, Fable L1): an approximate seek to 450, then a played
-    /// frame at 450.5 inside the same whole tick; once the pass reaches it, the exact rebuild redraws 450.5, not 450. The
-    /// control: the approximate seek drew 450.
+    /// **The owed exact frame is the one shown** (D271; B876 review 7 F, Fable L1): an approximate seek to 450, a played frame
+    /// at 450.5 inside the same whole tick, then paused; once the pass reaches it, the exact rebuild — paused, so the full one —
+    /// redraws 450.5, not 450. The control: the approximate seek drew 450.
     /// </summary>
     [Test]
-    public void Seek_ApproximateThenPlayedOnInsideItsTick_SnapsToTheFractionShown()
+    public void Seek_ApproximateThenPlayedOnInsideItsTickThenPaused_SnapsToTheFractionShown()
     {
         using ManualResetEventSlim gate = new();
         Seeker seek = new() { Playing = true };
-        using CheckpointPass pass = new(
-            seek.Timeline,
-            token =>
-            {
-                gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
-            },
-            NullLogger.Instance);
+        using CheckpointPass pass = Gated(seek, gate, Bytes);
 
         seek.Frames.Follow(pass);
         seek.Show(450d);
         seek.Shown[^1].ShouldBe(450d, "the control: the approximate seek drew 450");
         seek.Play(450.5d);
+        seek.Playing = false;
 
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
@@ -222,38 +216,150 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
-    /// **An owed exact rebuild reads the transport of the frame that begins it** (B876 review 8, 5c; Fable L3): an approximate
-    /// seek to 450 made paused, then played on; once the pass reaches it, the frame that snaps plays, so the window ends at
-    /// 449 and the landing is 450's played frame, shown once — where a snap that took the paused flag of the seek's frame
-    /// posed 450 as a window tick and showed it again as a paused landing. The control: the paused seek's own window showed
-    /// 450 twice (review 7 C).
+    /// **While playing, an approximate seek is made exact without replaying the past** (B876 review 8 item 2; Fable H2, the
+    /// lead's design): the pass reaches the seek's tick while the transport plays on from 450, a frame of 2.5 ticks at a
+    /// time. No frame holds the clock or draws other than the transport's moment; the first frame crossing a checkpoint tick a
+    /// pre-roll past the landing (665) puts the checkpoint's state into the live models in place, and from there the models
+    /// equal a playthrough one frame a tick to 665 that then plays the same frames. The controls: approximate until then; the
+    /// state moves (the scout jumps and turns every 150 ticks); with no adoption the models would differ from the playthrough.
     /// </summary>
-    [Test]
-    public void Seek_ApproximatePausedThenPlayed_SnapsAsAPlayedFrame()
+    /// <param name="pausedFirst">Whether the seek was made paused and played on after (review 8, 5c's case).</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Seek_ApproximateWhilePlaying_AdoptsTheFirstKeptCheckpointItCrosses(bool pausedFirst)
     {
         using ManualResetEventSlim gate = new();
-        Seeker seek = new() { Playing = false };
+        Seeker seek = new(bytes: JumpingInEveryWindow) { Playing = !pausedFirst };
+        using CheckpointPass pass = Gated(seek, gate, JumpingInEveryWindow);
+
+        seek.EntitiesOnly();
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        seek.Frames.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        seek.Playing = true;
+
+        string? adopted = null;
+        double[] frames = [.. Enumerable.Range(1, 120).Select(static frame => 450d + (frame * 2.5d))];
+
+        foreach (double shown in frames)
+        {
+            seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse($"no clock held at {shown}");
+            seek.Shown.Clear();
+            seek.Play(shown);
+            seek.Shown.ShouldBe([shown], $"the transport's moment alone at {shown}");
+
+            if (adopted is null && !seek.Frames.Approximate)
+            {
+                shown.ShouldBe(665d, "the first frame at or past 665");
+                adopted = seek.Models.Save().Fingerprint();
+            }
+
+            seek.Frames.Approximate.ShouldBe(shown < 665d, $"exact from 665 on, at {shown}");
+            Pose(seek);
+        }
+
+        adopted.ShouldBe(pass.Into.FingerprintAt(665)?.Models, "the checkpoint's state, in place");
+        seek.Render.Count(FramePresenter.AdoptedLine).ShouldBe(1);
+        seek.Render.Count(FramePresenter.RewindRebuiltLine).ShouldBe(1, "the approximate seek's own window, and nothing replayed after");
+
+        // The playthrough: one frame a tick to 665, then the session's frames.
+        Seeker played = new(bytes: JumpingInEveryWindow) { Playing = true };
+
+        played.EntitiesOnly();
+        played.Show(seek.Timeline.FirstTick);
+        Pose(played);
+
+        foreach (double shown in Enumerable.Range(seek.Timeline.FirstTick + 1, 665 - seek.Timeline.FirstTick).Select(static tick => (double)tick).Concat(frames.Where(static shown => shown > 665d)))
+        {
+            played.Play(shown);
+            Pose(played);
+        }
+
+        string after = seek.Models.Save().Fingerprint();
+
+        after.ShouldBe(played.Models.Save().Fingerprint());
+        after.ShouldNotBe(adopted, "the control: the state moved after the adoption");
+    }
+
+    /// <summary>
+    /// **The adoption takes the checkpoint's deck from its tick on** (B876 review 8 item 2): an approximate seek to 450 deals
+    /// only its window, so its deck is not the playthrough's; played on two and a half ticks a frame, the frame crossing 665
+    /// adopts the pass's deck there, and every frame's update from then on leaves the deck a playthrough's updates leave at
+    /// that tick — nothing dealt twice across the crossing frame. The second case crosses 798 on a frame from 780 to 800, whose
+    /// sound at 790 the checkpoint has dealt and whose sound at 800 it has not. The control (the first case): before it, the
+    /// deck differed; the second's approximate deck happens to match the playthrough's, so its control is the sabotage that
+    /// takes the checkpoint's deck at the frame's start (790 dealt twice), which reddens it.
+    /// </summary>
+    /// <param name="target">The approximate seek's tick.</param>
+    /// <param name="step">The ticks each played frame covers.</param>
+    /// <param name="crossed">The checkpoint the frames cross first, a pre-roll past the landing.</param>
+    /// <param name="differs">Whether the approximate deck differs from the playthrough's before the crossing.</param>
+    [TestCase(450, 2.5d, 665, true)]
+    [TestCase(540, 20d, 798, false)]
+    public void Seek_ApproximateWhilePlaying_AdoptsTheCheckpointsDeck(int target, double step, int crossed, bool differs)
+    {
+        Dictionary<int, string> played = PlayedDecks();
+        SoundPresenter sound = DeckPresenter();
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new(sound) { Playing = true };
         using CheckpointPass pass = new(
             seek.Timeline,
             token =>
             {
                 gate.Wait(token);
-                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing;
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions) };
             },
             NullLogger.Instance);
 
         seek.Frames.Follow(pass);
-        seek.Show(450d);
-        seek.Shown.Count(static shown => (int)shown == 450).ShouldBe(2, "the control: a paused seek plays 450, then pauses on it");
-
-        seek.Playing = true;
+        seek.Show(target);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), target, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
         gate.Set();
         pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
-        seek.Shown.Clear();
 
-        seek.Frames.StepSkip(seek.Frame(450d)).ShouldBeTrue("the exact frame, with nothing asked");
-        seek.Frames.Approximate.ShouldBeFalse();
-        seek.Shown.Count(static shown => (int)shown == 450).ShouldBe(1);
+        bool differedBefore = false;
+
+        foreach (double shown in Enumerable.Range(1, 120).Select(frame => target + (frame * step)).Where(static shown => shown <= 1000d))
+        {
+            seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse();
+            seek.Play(shown);
+            sound.Update(new ScriptWaveDeckConformanceTests.Silent(), (int)shown, Ears, EarsRight, now: 0d, move: seek.Frames.Skip);
+
+            string deck = sound.SaveDeck().Fingerprint();
+
+            seek.Frames.Approximate.ShouldBe(shown < crossed, $"exact from {crossed} on, at {shown}");
+
+            if (shown >= crossed)
+            {
+                deck.ShouldBe(played[(int)shown], $"the playthrough's deck at {shown}");
+            }
+            else
+            {
+                differedBefore |= deck != played[(int)shown];
+            }
+        }
+
+        differedBefore.ShouldBe(differs, "the control: whether the approximate seek's deck was the playthrough's");
+    }
+
+    private static CheckpointPass Gated(Seeker seek, ManualResetEventSlim gate, byte[] bytes) =>
+        new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(bytes)).Posing;
+            },
+            NullLogger.Instance);
+
+    /// <summary>A played frame's pose and event walk under the watching camera.</summary>
+    private static void Pose(Seeker seeker)
+    {
+        seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
+        seeker.Models.TakeFiredEvents([]);
     }
 
     /// <summary>

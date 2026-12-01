@@ -569,6 +569,9 @@ public sealed partial class SoundPresenter(
 
         foreach ((SceneSound next, bool scheduled) in InFrameOrder(starting, emitted))
         {
+            // An adopted checkpoint's deck from its tick on (B876 review 8 item 2).
+            TakeCheckpointDeckBefore(next.Tick);
+
             if (scheduled)
             {
                 // A skip dispatches only `svc_Sounds`, which name their wave (`SkipDispatched`): nothing to deal.
@@ -607,6 +610,7 @@ public sealed partial class SoundPresenter(
         }
 
         _emitted.Clear();
+        TakeCheckpointDeckBefore(tick + 1);
 
         return new SoundPhases(
             advanced - began,

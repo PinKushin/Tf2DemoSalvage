@@ -72,6 +72,38 @@ public sealed partial class SoundPresenter
         _deck.ReplaceWaves(from._deck.Save());
         _footsteps.Restore(from._footsteps.Save());
         _rebuiltTo = dealtThrough;
+        _checkpointDeck = null;
+    }
+
+    /// <summary>The deck a checkpoint kept, taken in place of this one's from the first sound past its tick (B876 review 8 item 2).</summary>
+    private (SavedDeals Deck, int Through)? _checkpointDeck;
+
+    /// <summary>
+    /// **An approximate seek made exact while playing** (B876 review 8 item 2): the feet are the checkpoint's now, and the
+    /// deck's flags are from the first sound this frame deals past <paramref name="keptAt"/> — the ones up to it were dealt by
+    /// the deck playing built, the checkpoint's deck having dealt them already — so nothing is dealt twice and nothing stops.
+    /// </summary>
+    /// <param name="saved">The checkpoint's deck, or null with none kept (no schedule): nothing changes.</param>
+    /// <param name="keptAt">The checkpoint's tick.</param>
+    public void AdoptCheckpointDeck(SavedDeals? saved, int keptAt)
+    {
+        if (saved is null)
+        {
+            return;
+        }
+
+        _footsteps.Restore(saved.Feet);
+        _checkpointDeck = (saved, keptAt);
+    }
+
+    /// <summary>Takes the checkpoint's deck before a sound of <paramref name="tick"/> is dealt, once past its tick.</summary>
+    private void TakeCheckpointDeckBefore(int tick)
+    {
+        if (_checkpointDeck is { } adopted && tick > adopted.Through)
+        {
+            _deck.ReplaceWaves(adopted.Deck.Waves);
+            _checkpointDeck = null;
+        }
     }
 
     /// <summary>Puts the cursor at a tick dealing nothing, as if a played frame had just dealt it: a pre-roll from a checkpoint.</summary>

@@ -3600,6 +3600,97 @@ public sealed class ViewerSessionTests
         rig.Log.Count("ticks before 700 ").ShouldBe(before + 1, "one exact rebuild");
     }
 
+    /// <summary>
+    /// **While playing, an approximate seek is made exact without replaying the past** (B876 review 8 item 2; Fable H2): the
+    /// session's own frames play on from an approximate scrub to 300 once the pass has reached it. Every frame moves the
+    /// playback on (no clock held), none is a seek's batch (nothing drawn behind the transport), and the first frame at or
+    /// past the checkpoint at 532 (a pre-roll past the landing) adopts it in place, with no rebuild after the scrub's own.
+    /// The controls: approximate before that frame, and the pass covers the seek.
+    /// </summary>
+    [Test]
+    public async Task RenderFrame_PlayingOnFromAnApproximateSeek_AdoptsTheCheckpointWithoutHoldingTheClock()
+    {
+        using Rig rig = Build().WithDevice();
+        string demo = await WriteScoutDemo("adopt", 1000).ConfigureAwait(false);
+
+        // The synthetic header says 66 ticks, which the playback clock clamps to: this one says the demo's thousand.
+        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
+        DemoHeader header = DemoHeader.Parse(bytes.AsSpan(0, DemoHeader.SizeBytes)) with { PlaybackTicks = 1000, PlaybackTimeSeconds = 15f };
+
+        DemoWriter.Write(header, [new DemoCommand(DemoCommandType.Stop, 0, default)]).AsSpan(0, DemoHeader.SizeBytes).CopyTo(bytes);
+        await File.WriteAllBytesAsync(demo, bytes).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        // The opening's own frames, which apply the opening (finding 82), before the scrub.
+        for (int frame = 0; frame < 5; frame++)
+        {
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        Core.Scene.DemoTimeline timeline = rig.Session.Presenter.Timeline.ShouldNotBeNull();
+        using System.Threading.ManualResetEventSlim gate = new();
+        using CheckpointPass pass = new(
+            timeline,
+            token =>
+            {
+                gate.Wait(token);
+
+                Core.Scene.DemoTimeline own = Core.Scene.DemoTimeline.Build(File.ReadAllBytes(demo));
+                EntityModelSet models = new();
+                MomentScene moment = new(models, new ViewmodelScene(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+                MomentPresenter moments = new(moment, new FrameLedger(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+                {
+                    Source = new TimelineMoments(own),
+                };
+
+                return new Posing(own, models, moment, moments);
+            },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        rig.Session.Presenter.Effects.Follow(pass);
+        rig.Transport.Scrub(300);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.Presenter.Effects.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
+
+        int rebuilt = rig.Log.Count(FramePresenter.RewindRebuiltLine);
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Covers(300).ShouldBeTrue("the control: the pass reached 300");
+        rig.Transport.PressPlayPause(true);
+
+        double last = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+        last.ShouldBe(300d, "the control: the scrub's landing");
+        bool adopted = false;
+
+        for (int frame = 0; frame < 400 && last < 600d; frame++)
+        {
+            rig.Session.RenderFrame();
+
+            double now = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+            now.ShouldBeGreaterThan(last, $"frame {frame} moved the playback on");
+            rig.Session.Presenter.Skipping.ShouldBeFalse($"frame {frame} is no seek's batch");
+
+            if (!adopted && !rig.Session.Presenter.Effects.Approximate)
+            {
+                adopted = true;
+                last.ShouldBeLessThan(532d, "adopted by the frame crossing 532");
+                now.ShouldBeGreaterThanOrEqualTo(532d);
+            }
+
+            last = now;
+        }
+
+        adopted.ShouldBeTrue();
+        rig.Log.Count($"{FramePresenter.AdoptedLine} 532,").ShouldBe(1);
+        rig.Log.Count(FramePresenter.RewindRebuiltLine).ShouldBe(rebuilt, "nothing replayed");
+    }
+
     /// <summary>A scout from tick 100 to <paramref name="last"/> on the map the synthetic demos name, written beside the rig's map.</summary>
     private async Task<string> WriteScoutDemo(string name, int last)
     {
