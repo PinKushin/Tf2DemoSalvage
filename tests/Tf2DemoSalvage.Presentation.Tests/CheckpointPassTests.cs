@@ -418,7 +418,8 @@ public sealed class CheckpointPassTests
     /// level), the HUD feed's entries (no HUD scheme outside an install; its events and flags are held by
     /// `FramePresenterHudTests`), vision flags that move (the scout demo is built without the install's facts, so both
     /// sides draw none — `FrameAt_AJump_DrawsAndHearsThePlaythrough` holds them in Core), B878's camera-dependent bone setups
-    /// and `r_lightaverage` (no map with leaves and lighting), and a client bullet's landing sound (no map to land on).
+    /// and `r_lightaverage` (no map with leaves and lighting), and a client bullet's landing sound (the decals' synthetic map,
+    /// <see cref="Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck"/>).
     /// </remarks>
     [Test]
     public void Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame()
@@ -464,17 +465,110 @@ public sealed class CheckpointPassTests
         Seek(450).ShouldBe(drew[450], "a rewind to 450");
     }
 
+    /// <summary>The tick the window's client bullet lands on: inside 450's window (317-449), between two explosions.</summary>
+    private const int LandingTick = 400;
+
+    /// <summary>The world's bullet impact in the decals' synthetic surfaces (`DecalEffectsTests`).</summary>
+    private const string LandingScript = "Default.BulletImpact";
+
+    /// <summary>
+    /// **A client bullet's landing in the window is dealt as the played frame deals it** (B876, D270): a cold seek to 450 and
+    /// a rewind to it land with the deck of a playthrough whose drawn frames (`DrawOver`, the decals' step) heard a bullet
+    /// land on the world at 400 — the landing's own script dealt there, silently, by the pre-roll tick posed through the
+    /// camera at 400. The map is the decals' synthetic one (`DecalEffectsTests.Content`, no install): the bullet is a brush
+    /// trace, so no hitbox is asked. The control: the playthrough's deck moves at 400, where no explosion is scheduled.
+    /// </summary>
+    /// <remarks>
+    /// The forward skip to 800 between them is not compared: its checkpoint (665) is after the landing, and the landing's
+    /// script, heard by the view, is put back fresh there (the lead's call) where the playthrough dealt it at 400.
+    /// </remarks>
+    [Test]
+    public void Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck()
+    {
+        SoundPresenter playedSound = LandingPresenter();
+        Seeker played = new(playedSound) { Playing = true };
+        FakeFrameDevice device = new();
+        Dictionary<int, string> decks = [];
+
+        played.Frames.Decals.Given = LandingMap(playedSound);
+        played.SimulateOnly();
+
+        for (int tick = played.Timeline.FirstTick; tick <= 450; tick++)
+        {
+            if (tick == played.Timeline.FirstTick)
+            {
+                played.Show(tick);
+            }
+            else
+            {
+                played.Play(tick);
+            }
+
+            Landed(played, playedSound, tick, device);
+            decks[tick] = playedSound.SaveDeck().Fingerprint();
+        }
+
+        SoundPresenter sound = LandingPresenter();
+        Seeker seek = new(sound) { Playing = true };
+
+        seek.Frames.Decals.Given = LandingMap(sound);
+        seek.Frames.CameraAt = static _ => Watching;
+        seek.SimulateOnly();
+
+        string Seek(int tick)
+        {
+            seek.Show(tick);
+            Landed(seek, sound, tick, device);
+
+            return sound.SaveDeck().Fingerprint();
+        }
+
+        decks[LandingTick].ShouldNotBe(decks[LandingTick - 1], "the control: the landing deals at 400");
+
+        sound.HeardByView(LandingScript).ShouldBeFalse("the control: nothing has heard the landing yet");
+        Seek(450).ShouldBe(decks[450], "a cold seek to 450");
+        sound.HeardByView(LandingScript).ShouldBeTrue("the window's landing is the view's, no checkpoint's");
+        Seek(800);
+        Seek(450).ShouldBe(decks[450], "a rewind to 450");
+    }
+
+    /// <summary>A sound presenter over <see cref="Explosions"/>, its catalog the explosion's script and the world's bullet impact.</summary>
+    private static SoundPresenter LandingPresenter()
+    {
+        SoundPresenter sound = ScriptWaveDeckConformanceTests.Presenter(
+            [],
+            ScriptWaveDeckConformanceTests.Entry(0, "a.wav", "b.wav", "c.wav"),
+            ScriptWaveDeckConformanceTests.Entry(0, "d.wav", "e.wav", "f.wav") with { Name = LandingScript });
+
+        sound.Schedule = new SoundSchedule(Explosions);
+
+        return sound;
+    }
+
+    /// <summary>The decals' synthetic map, one client bullet landing on its world at <see cref="LandingTick"/>, heard through <paramref name="sound"/>'s catalog.</summary>
+    private static DecalContent LandingMap(SoundPresenter sound) =>
+        DecalEffectsTests.Content([DecalEffectsTests.Pellet() with { Tick = LandingTick, BrushOnly = true }]) with { Scripts = sound.Scripts!.Entries };
+
     /// <summary>The camera both sides watch through: behind the scout, looking along x at him.</summary>
     private static readonly FreeCamera Watching = new() { Origin = (-400f, 0f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
 
-    /// <summary>One frame's pose, events and sound update after its show, and everything the oracle compares.</summary>
-    private static string Landed(Seeker seeker, SoundPresenter sound, int tick)
+    /// <summary>
+    /// One frame's pose, events and sound update after its show, and everything the oracle compares; with a device, the
+    /// frame is drawn too (its decals' step) before the update.
+    /// </summary>
+    private static string Landed(Seeker seeker, SoundPresenter sound, int tick, FakeFrameDevice? device = null)
     {
         seeker.Moments.PoseNow(Watching.Frustum(), default, eye: Watching.Origin);
 
         List<FiredAnimationEvent> fired = [];
         seeker.Models.TakeFiredEvents(fired);
         sound.EmitAnimationSounds(tick, fired);
+
+        if (device is not null)
+        {
+            seeker.Frames.DrawOver(seeker.Frame(tick), Watching, device);
+        }
+
         sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d, move: seeker.Frames.Skip);
 
         return $"{seeker.Models.Save().Fingerprint()} {seeker.Moments.Source?.SaveFeet()?.Fingerprint()} " +

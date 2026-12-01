@@ -876,11 +876,17 @@ public sealed class ScriptWaveDeckConformanceTests
     /// <summary>A presenter whose samples record the name each start asked for, resolving through a catalog of one entry.</summary>
     internal static SoundPresenter Presenter(List<string> played, SoundScriptEntry entry) => Presenter(played, entry, arrived: null);
 
+    /// <summary>The same, its catalog <paramref name="entry"/> and <paramref name="also"/>.</summary>
+    internal static SoundPresenter Presenter(List<string> played, SoundScriptEntry entry, SoundScriptEntry also) =>
+        Presenter(played, entry, arrived: null, also: also);
+
     /// <param name="played">Every name the presenter asked to open.</param>
-    /// <param name="entry">The catalog's one entry.</param>
+    /// <param name="entry">The catalog's first entry.</param>
     /// <param name="arrived">While its one value is false, every wave is still loading: opening answers null.</param>
     /// <param name="loops">The loop tracking the presenter is given, for a test to read; a new one when null.</param>
-    private static SoundPresenter Presenter(List<string> played, SoundScriptEntry entry, bool[]? arrived, ActiveLoops? loops = null)
+    /// <param name="also">A second entry, or null for a catalog of one.</param>
+    private static SoundPresenter Presenter(
+        List<string> played, SoundScriptEntry entry, bool[]? arrived, ActiveLoops? loops = null, SoundScriptEntry? also = null)
     {
         SoundPresenter presenter = new(
             new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
@@ -897,9 +903,11 @@ public sealed class ScriptWaveDeckConformanceTests
             Loading = _ => arrived is not null && !arrived[0],
         };
 
-        string waves = string.Concat(Array.ConvertAll([.. entry.Waves], wave => $"\t\t\"wave\" \"{wave}\"\n"));
+        static string Text(SoundScriptEntry one) =>
+            $"\"{one.Name}\"\n{{\n\t\"rndwave\"\n\t{{\n{string.Concat(Array.ConvertAll([.. one.Waves], wave => $"\t\t\"wave\" \"{wave}\"\n"))}\t}}\n}}\n";
+
         byte[] manifest = System.Text.Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
-        byte[] script = System.Text.Encoding.UTF8.GetBytes($"\"{entry.Name}\"\n{{\n\t\"rndwave\"\n\t{{\n{waves}\t}}\n}}\n");
+        byte[] script = System.Text.Encoding.UTF8.GetBytes(Text(entry) + (also is { } second ? Text(second) : string.Empty));
 
         presenter.Scripts = SoundScriptCatalog.Load(path => path switch
         {

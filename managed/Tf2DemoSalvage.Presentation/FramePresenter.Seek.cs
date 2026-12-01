@@ -648,6 +648,17 @@ public sealed partial class FramePresenter
                 _models.TakeFiredEvents(_firedEvents);
                 rebuild.Deals?.EmitAnimationSounds(rebuild.Next, _firedEvents);
 
+                // A client bullet's landing, decided by the hitboxes just posed under the camera, as the played frame's decal
+                // step decides it — the decals' own logic, placing nothing (B876, D270).
+                if (rebuild.Deals is { } landings)
+                {
+                    foreach (SceneSound landed in _decals.LandingSounds(DecalFrameAt(rebuild.Next)))
+                    {
+                        _sound.NoteHeardByView(landed);
+                        landings.Emit(landed);
+                    }
+                }
+
                 // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
                 PreRollHud(rebuild);
                 rebuild.Deals?.DealOnly(rebuild.Next);

@@ -150,6 +150,9 @@ public sealed partial class FramePresenter
     /// <summary>The decals on the world, its props and the players' models (B415, B421).</summary>
     private readonly DecalEffects _decals;
 
+    /// <summary>The decals, for a test to give a map without an install (<see cref="DecalEffects.Given"/>).</summary>
+    internal DecalEffects Decals => _decals;
+
     /// <summary>The light styles, the lightmaps they rebuild and the faces under the dynamic lights (B424, B425).</summary>
     private readonly LightStyleEffects _lights;
 

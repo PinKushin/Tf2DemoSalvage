@@ -325,9 +325,17 @@ public sealed class DecalEffects
     /// <summary>The model set's late decal lighting, <see cref="EntityModelSet.LightDecalHolders"/>; null over a fake.</summary>
     private readonly Action? _lightDecalHolders;
 
+    /// <summary>What every frame's map and game hold, in place of its loaded map's: a test's map without an install; null reads the frame's.</summary>
+    internal DecalContent? Given { get; set; }
+
     /// <summary>What a frame's map and game hold, the map read out once.</summary>
     private DecalContent ContentOf(in DecalFrame frame)
     {
+        if (Given is { } given)
+        {
+            return given;
+        }
+
         if (!ReferenceEquals(frame.Loaded, _mapOf))
         {
             _mapOf = frame.Loaded;
@@ -412,11 +420,6 @@ public sealed class DecalEffects
         IReadOnlyList<(int Index, SceneEffectDispatch Dispatch)> entityImpacts = EntityImpacts(timeline);
         (int firstImpact, int impactsEnd) = LandedWindow.Landed(
             entityImpacts, static impact => impact.Dispatch.Tick, ref _impactsOrderOf, ref _impactsInOrder, from, tick);
-        (int firstBullet, int bulletsEnd) = LandedWindow.Landed(
-            loaded.Impacts, static bullet => bullet.Tick, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
-
-        ModelDecalExamined = (impactsEnd - firstImpact, bulletsEnd - firstBullet);
-
         for (int at = firstImpact; at < impactsEnd; at++)
         {
             (int index, SceneEffectDispatch impact) = entityImpacts[at];
@@ -429,6 +432,45 @@ public sealed class DecalEffects
 
             PlaceModelDecal(impact, struck, SeededDraw.For(SeededDraw.Of(-1 - index, 0)), impacts, assets, device);
         }
+
+        ModelDecalExamined = (impactsEnd - firstImpact, LandBullets(from, tick, players, loaded, impacts, assets, device));
+    }
+
+    /// <summary>
+    /// The client bullets that land in a pre-roll tick, their landing sounds only (B876, D270): what <see cref="Step"/> hands
+    /// back for a played frame at <paramref name="frame"/>'s tick — the same landing logic over the bullets of that one tick —
+    /// placing no decal and moving none of the decals' state, which the landing's replay rebuilds (<see cref="Replay"/>).
+    /// </summary>
+    /// <param name="frame">The pre-roll tick, posed as the played frame's would be; heard whatever its <see cref="DecalFrame.Silent"/>.</param>
+    /// <returns>The landing sounds, as <see cref="Step"/> returns them.</returns>
+    public IReadOnlyList<SceneSound> LandingSounds(in DecalFrame frame) => LandingSoundsOver(frame, ContentOf(frame));
+
+    /// <summary>The same, over what the frame's map and game hold as data (D214).</summary>
+    /// <param name="frame">The pre-roll tick.</param>
+    /// <param name="content">What its map and game hold.</param>
+    /// <returns>The landing sounds.</returns>
+    internal IReadOnlyList<SceneSound> LandingSoundsOver(in DecalFrame frame, in DecalContent content)
+    {
+        _frame = frame with { Silent = false };
+        _content = content;
+        _landed.Clear();
+
+        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+        if (_frame.Timeline is { } timeline && _content.Map is { ImpactDecals: { } impacts, Assets: { } assets } loaded)
+        {
+            LandBullets(frame.Tick - 1, frame.Tick, _frame.PlayersShown ?? timeline.PlayersAt(frame.Tick), loaded, impacts, assets, device: null);
+        }
+
+        return _landed;
+    }
+
+    /// <summary>The client's own bullets landing in (<paramref name="from"/>, <paramref name="tick"/>]: their sounds, and their decals on a device.</summary>
+    /// <returns>How many bullets the window held.</returns>
+    private int LandBullets(
+        int from, int tick, IReadOnlyList<ScenePlayer> players, DecalMap loaded, ImpactDecals impacts, DecalAssets assets, IDecalUpload? device)
+    {
+        (int firstBullet, int bulletsEnd) = LandedWindow.Landed(
+            loaded.Impacts, static bullet => bullet.Tick, ref _bulletsOrderOf, ref _bulletsInOrder, from, tick);
 
         // **The client's own bullets, where one ends on an enemy's hitboxes** — `FireBullet` calls `UTIL_ImpactTrace` on
         // any struck entity not on the shooter's team (`tf_player_shared.cpp:10524`), and `C_BaseEntity::ImpactTrace`
@@ -471,6 +513,11 @@ public sealed class DecalEffects
                 bullet,
                 new BulletLanding(bullet.Tick, hit.End, _content.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound, bullet.DamageType == Bullet));
 
+            if (device is null)
+            {
+                continue;
+            }
+
             PlaceModelDecal(
                 new SceneEffectDispatch(
                     bullet.Tick, 0, hit.End, bullet.Start, default, default, 0, 0f, 0, flesh, 0, bullet.DamageType, 0, who, 0),
@@ -480,6 +527,12 @@ public sealed class DecalEffects
                 assets,
                 device);
         }
+
+        // **A shot's group closes with its landing** (`EndGroupingSounds`, `tf_fx_shared.cpp:99`): its pellets all land on
+        // its own tick, so none is held past this step, and a shot landing again after a seek back is heard again (B876).
+        _shotSounds.End();
+
+        return bulletsEnd - firstBullet;
     }
 
     /// <summary>Puts one impact's decal on the struck player's model, or logs why not.</summary>
