@@ -48,6 +48,19 @@ public sealed class SeekCheckpointOracleTests
                 : "none");
 
     /// <summary>
+    /// The locker at rate 1, its wire sequence 1 from 200 on, a sequence its one-sequence model lacks: the first frame
+    /// reading it advances at `SequenceDuration`'s 0.1 s (`c_baseanimating.cpp:5604-5608`), its bones reset the client's
+    /// sequence to 0 (`StandardBlendingRules`, `:1967-1970`) and every frame after runs at sequence 0's rate. A pre-roll that
+    /// forgot the reset would run its first frame at 10 cycles a second again.
+    /// </summary>
+    [Test]
+    public void Seek_AWireSequenceTheModelLacks_DrawsThePlaythroughsCycle() =>
+        Oracle(
+            tick => Prop(tick) with { Pose = Prop(tick).Pose with { PlaybackRate = 1f, Sequence = tick >= 200 ? 1 : 0 } },
+            path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new StudioBox(-16f, -16f, 0f, 16f, 16f, 64f) },
+            (models, prop) => models.ShadowAnimation(prop).Item2.ToString("F4", CultureInfo.InvariantCulture));
+
+    /// <summary>
     /// A scout reloading (auto-kill, one cycle a second) from 160, and a voice command arriving at 200 that waits on the
     /// slot: `IsGestureSlotActive` is asked once, on the first frame that sees it (`tf_playeranimstate.cpp:1053-1060`), and
     /// the reload holds the slot then, so the command is dropped for good. **No control**: the pre-roll alone draws the
