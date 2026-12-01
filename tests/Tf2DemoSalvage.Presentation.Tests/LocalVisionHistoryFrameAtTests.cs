@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// cases about the renders' log and checkpoints, which hold on any grid.
 /// </remarks>
 [TestFixture]
-public sealed class DemoSkipTests
+public sealed class LocalVisionHistoryFrameAtTests
 {
     private const int Local = 1;
 
