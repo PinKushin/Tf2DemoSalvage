@@ -263,10 +263,7 @@ public sealed class CheckpointPassProbe : IProbe
             new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
             render,
             NullLogger.Instance,
-            NullLogger.Instance)
-        {
-            RewindsAtOnce = true,
-        };
+            NullLogger.Instance);
 
         using CheckpointPass held = new(
             live.Timeline,

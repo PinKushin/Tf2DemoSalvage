@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
 /// What a rewind (D246) waits on, through the production path: `FramePresenter`'s rebuild, a pre-roll of
-/// <see cref="FramePresenter.RewindPreRollTicks"/> ticks, timed by the presenter's own log line, and a backward scrub drag
+/// <see cref="SceneCheckpoints.PreRollTicks"/> ticks, timed by the presenter's own log line, and a backward scrub drag
 /// whose every event is a jump (B727).
 /// </summary>
 /// <remarks>
@@ -106,10 +106,7 @@ public sealed class RewindCostProbe : IProbe
             static _ => null,
             NullLogger.Instance);
         LineLogger render = new();
-        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance, NullLogger.Instance)
-        {
-            RewindsAtOnce = true,
-        };
+        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance, NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
             new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
@@ -137,7 +134,7 @@ public sealed class RewindCostProbe : IProbe
             return (wall, render.Lines.FirstOrDefault(static line => line.StartsWith(FramePresenter.RewindRebuiltLine, StringComparison.Ordinal)));
         }
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {timeline.FirstTick}-{timeline.LastTick}, pre-roll {FramePresenter.RewindPreRollTicks}"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {timeline.FirstTick}-{timeline.LastTick}, pre-roll {SceneCheckpoints.PreRollTicks}"));
 
         // The opening seek: a forward jump from nothing, shown at once with no scripts to deal.
         (double opening, _) = Move(tick, jump: true);
@@ -178,7 +175,7 @@ public sealed class RewindCostProbe : IProbe
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"rewind rebuild: median {Median(rebuilds):0.0} ms, {Median(rebuilds) / FramePresenter.RewindPreRollTicks:0.000} ms a pre-roll tick, first {rebuilds[0]:0.0} ms"));
+                $"rewind rebuild: median {Median(rebuilds):0.0} ms, {Median(rebuilds) / SceneCheckpoints.PreRollTicks:0.000} ms a pre-roll tick, first {rebuilds[0]:0.0} ms"));
         }
 
         // A backward scrub drag: every event a jump (`OnScrubbed`), each its own rewind.

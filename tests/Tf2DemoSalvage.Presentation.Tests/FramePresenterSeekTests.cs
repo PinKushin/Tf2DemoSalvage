@@ -374,7 +374,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -382,7 +381,7 @@ public sealed class FramePresenterSeekTests
         seek.Show(490d);
         seek.Frames.FinishSkip();
 
-        seek.Shown.ShouldAllBe(tick => tick >= 490 - FramePresenter.RewindPreRollTicks, "a step back shows only its window");
+        seek.Shown.ShouldAllBe(tick => tick >= 490 - SceneCheckpoints.PreRollTicks, "a step back shows only its window");
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {490 - 267} ticks before 490 ").ShouldBe(1, "posed from the checkpoint at 266");
         seek.Shown[^1].ShouldBe(490d);
     }
@@ -400,7 +399,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -414,7 +412,7 @@ public sealed class FramePresenterSeekTests
         List<double> preRoll = seek.Shown[..^1];
 
         // A paused seek's window ends on its target, the played frame before the paused landing (review 7 C).
-        preRoll.ShouldBe([.. Enumerable.Range(400 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks + 1).Select(static tick => (double)tick)]);
+        preRoll.ShouldBe([.. Enumerable.Range(400 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
         seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && held.SimulatesOnly && held.WalksEvents && held.Corpses);
 
         // Everything put back as it was before the rewind: the target is shown whole, walking its events, its corpses stepped.
@@ -435,7 +433,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Frames.Checkpoints.ShouldBe(2, "the control: the first seek's light ticks kept 133 and 266");
@@ -469,7 +466,6 @@ public sealed class FramePresenterSeekTests
         List<bool> skipping = [];
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -479,7 +475,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         // Paused: the window runs through the target, then the landing (review 7 C).
-        seek.Shown.Count.ShouldBe(FramePresenter.RewindPreRollTicks + 2, "the control: the pre-roll ran");
+        seek.Shown.Count.ShouldBe(SceneCheckpoints.PreRollTicks + 2, "the control: the pre-roll ran");
         skipping[..^1].ShouldAllBe(static skipped => skipped);
         skipping[^1].ShouldBeFalse();
         seek.Frames.Skipping.ShouldBeFalse();
@@ -497,7 +493,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -518,11 +513,11 @@ public sealed class FramePresenterSeekTests
 
         seek.Frames.FinishSkip();
 
-        int posed = seek.Shown.LastIndexOf(410d - FramePresenter.RewindPreRollTicks);
+        int posed = seek.Shown.LastIndexOf(410d - SceneCheckpoints.PreRollTicks);
 
         // A drawn frame between two batches shows the tick its batch posed last, so the window's ticks repeat but never go back.
         seek.Shown[posed..].ShouldBeInOrder();
-        seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks + 1).Select(static tick => (double)tick)]);
+        seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick)]);
         seek.Held[^1].ShouldBe((false, false, false, false, true, false), "the target is shown with nothing held");
         seek.Frames.Skipping.ShouldBeFalse();
     }
@@ -538,7 +533,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -565,12 +559,11 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Show(400d);
         seek.Frames.Skipping.ShouldBeTrue("the control: the rebuild is under way");
-        seek.ThrowAt = 400 - FramePresenter.RewindPreRollTicks + 2;
+        seek.ThrowAt = 400 - SceneCheckpoints.PreRollTicks + 2;
 
         Should.Throw<InvalidOperationException>(() => seek.Step());
 
@@ -593,7 +586,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d, demoFrameSeconds: 0.015);
         seek.Frames.FinishSkip();
         seek.Show(400d, demoFrameSeconds: 0.015);
@@ -619,7 +611,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Shown.Clear();
@@ -636,7 +627,6 @@ public sealed class FramePresenterSeekTests
         Seeking seek = new();
 
         seek.Frames.SkipsAcrossFrames = true;
-        seek.Frames.RewindsAtOnce = true;
         seek.Show(500d);
         seek.Frames.FinishSkip();
         seek.Show(600d);
@@ -816,7 +806,7 @@ public sealed class FramePresenterSeekTests
         seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {500 - Timeline.FirstTick} ticks before 500 ").ShouldBe(1);
         seek.Frames.Checkpoints.ShouldBe(2);
         // Paused: the window runs through the target, then the landing (review 7 C).
-        seek.Shown.ShouldBe([.. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks + 1).Select(static tick => (double)tick), 500d]);
+        seek.Shown.ShouldBe([.. Enumerable.Range(500 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1).Select(static tick => (double)tick), 500d]);
     }
 
     /// <summary>A HUD sound asked for while a seek's pre-roll shows is neither played nor dealt there (D246): it is at a tick before the target.</summary>

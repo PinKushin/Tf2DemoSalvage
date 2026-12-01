@@ -552,7 +552,7 @@ public sealed class FramePresenterHudTests
         window.Seek(500d);
 
         // Paused: the window runs through the target (review 7 C).
-        window.Asked.ShouldBe([.. Enumerable.Range(500 - FramePresenter.RewindPreRollTicks, FramePresenter.RewindPreRollTicks + 1)]);
+        window.Asked.ShouldBe([.. Enumerable.Range(500 - SceneCheckpoints.PreRollTicks, SceneCheckpoints.PreRollTicks + 1)]);
         window.Asked.Clear();
         window.Overlay(500);
         window.Asked.ShouldBe([500]);
@@ -657,20 +657,20 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A paused rewind's window renders a frame a tick, and the landing as a jump** (D270, above Valve; B876): the window
-    /// (167-300, through the target because the seek is paused: review 7 C) is the playthrough's frames, each reading on from
-    /// the tick before, so the landing's held flags are what playing through computed; the landing is a jump (D246's rewind).
-    /// Paused at 400, a rewind to 300 asks the vision flags 134 times reading 166 to 299, then once with negative infinity. Superseded: B873 review 12, item 7's "renders once, at
-    /// its landing", which held TF2's loading plaque until then.
+    /// **A paused rewind's window renders a frame a tick, and the landing is the paused frame after it** (D270, above Valve;
+    /// B876): the window (167-300, through the target because the seek is paused: review 7 C) is the playthrough's frames, each
+    /// reading on from the tick before, so the landing's held flags are what playing through computed; the landing is what
+    /// pausing there draws, a paused frame reading its own tick (review 7 G: no longer D246's jump, which no playthrough
+    /// frame is). Paused at 400, a rewind to 300 asks the vision flags 134 times reading 166 to 299, then once reading 300.
+    /// Superseded: B873 review 12, item 7's "renders once, at its landing", and the landing as a jump.
     /// </summary>
     [Test]
-    public void ShowMoment_APausedRewind_RendersItsWindowATickAFrameAndLandsAsAJump()
+    public void ShowMoment_APausedRewind_RendersItsWindowATickAFrameAndLandsPaused()
     {
         Window window = new();
         int target = Timeline.FirstTick + 300;
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
-        window.Frames.RewindsAtOnce = true;
 
         window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
         int before = source.VisionReads.Count;
@@ -679,7 +679,7 @@ public sealed class FramePresenterHudTests
 
         window.ShouldSatisfyAllConditions(
             // The window runs through the target, the played frame before the paused landing (review 7 C).
-            () => reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks + 1).Select(static read => (double)read), double.NegativeInfinity]),
+            () => reads.ShouldBe([.. Enumerable.Range(target - SceneCheckpoints.PreRollTicks - 1, SceneCheckpoints.PreRollTicks + 2).Select(static read => (double)read)]),
             () => window.Moments.ShowsSkipFrames.ShouldBeFalse());
     }
 
@@ -687,7 +687,8 @@ public sealed class FramePresenterHudTests
     /// **Every pre-roll tick in a host frame reads on from the one before, as the pass's do** (D271; B876 review 7 D): the
     /// seek's batch is posed inside one host frame, but each light tick, like each window tick, is its own frame of the
     /// playthrough. A cold seek to 400 starts as a jump (the pass's first frame); a rewind to 350, restored from the checkpoint
-    /// at 133, reads its first tick on from 133, as the pass did when it reached 134. The control: the seeks posed light ticks.
+    /// at 133, reads its first tick on from 133, as the pass did when it reached 134; each landing reads on from the tick
+    /// before, as the playthrough's frame there does. The control: the seeks posed light ticks.
     /// </summary>
     [Test]
     public void ShowMoment_ASeekInAHostFrame_ReadsEveryPreRollTickOnFromTheOneBefore()
@@ -695,7 +696,6 @@ public sealed class FramePresenterHudTests
         Window window = new();
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
-        window.Frames.RewindsAtOnce = true;
 
         List<(double Read, double Tick)> Seek(int target)
         {
@@ -712,9 +712,15 @@ public sealed class FramePresenterHudTests
         int rewindTarget = Timeline.FirstTick + 350;
         int restored = (rewindTarget - SceneCheckpoints.PreRollTicks) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
 
-        // The pre-roll's own frames: the landing is the seek's (a rewind's lands as a jump, D246).
-        List<(double Read, double Tick)> cold = [.. Seek(coldTarget).Where(frame => frame.Tick < coldTarget)];
-        List<(double Read, double Tick)> rewind = [.. Seek(rewindTarget).Where(frame => frame.Tick < rewindTarget)];
+        // The landing included: it is the playthrough's frame at the target, reading on as well (review 7 G).
+        List<(double Read, double Tick)> cold = Seek(coldTarget);
+        List<(double Read, double Tick)> rewind = Seek(rewindTarget);
+
+        // The rig's frames cover no demo time, so each seek is paused: its window runs through the target, and the landing is
+        // the frame after it at the same tick (review 7 C).
+        cold[^2].ShouldBe((coldTarget - 1d, coldTarget), "the cold seek's window ends on its target");
+        cold[^1].ShouldBe((coldTarget, coldTarget), "the cold seek's landing");
+        rewind[^1].ShouldBe((rewindTarget, rewindTarget), "the rewind's landing");
 
         restored.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the rewind restores a checkpoint");
         cold.Count.ShouldBeGreaterThan(SceneCheckpoints.PreRollTicks + 1, "the control: light ticks were posed");
@@ -742,7 +748,6 @@ public sealed class FramePresenterHudTests
         int target = Timeline.FirstTick + 300;
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
-        window.Frames.RewindsAtOnce = true;
 
         window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
         int before = source.PlayerSamples.Count;
@@ -757,7 +762,7 @@ public sealed class FramePresenterHudTests
     /// <summary>
     /// **A rewind spread over host frames renders nothing between its pre-roll batches** (B873 review 13, item 4, Fable):
     /// with `SkipsAcrossFrames`, `StepSkip` shows the tick posed last after each batch, which is no frame of the playthrough,
-    /// so it asks no vision flags; the window's ticks render one a tick (D270, B876) and the landing asks once, as a jump.
+    /// so it asks no vision flags; the window's ticks render one a tick (D270, B876) and the landing asks once, paused.
     /// </summary>
     [Test]
     public void StepSkip_ARewindAcrossFrames_RendersOnlyItsWindowAndItsLanding()
@@ -766,7 +771,6 @@ public sealed class FramePresenterHudTests
         int target = Timeline.FirstTick + 300;
         MomentPresenterTests.StubSource source = new() { Recorder = null, VisionFlags = 0 };
         window.Moments.Source = source;
-        window.Frames.RewindsAtOnce = true;
         window.Frames.SkipsAcrossFrames = true;
         window.Seek(Timeline.FirstTick + 400, showsMoments: true, playing: false);
 
@@ -785,8 +789,8 @@ public sealed class FramePresenterHudTests
 
         List<double> reads = [.. source.VisionReads.Skip(before)];
 
-        // Paused: the window runs through the target (review 7 C).
-        reads.ShouldBe([.. Enumerable.Range(target - FramePresenter.RewindPreRollTicks - 1, FramePresenter.RewindPreRollTicks + 1).Select(static read => (double)read), double.NegativeInfinity]);
+        // Paused: the window runs through the target (review 7 C), and the landing is the paused frame reading its own tick (G).
+        reads.ShouldBe([.. Enumerable.Range(target - SceneCheckpoints.PreRollTicks - 1, SceneCheckpoints.PreRollTicks + 2).Select(static read => (double)read)]);
     }
 
     /// <summary>

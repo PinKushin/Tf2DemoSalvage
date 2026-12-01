@@ -742,10 +742,7 @@ public sealed class CheckpointPassTests
                 sound ?? new SoundPresenter(new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), static _ => null, NullLogger.Instance),
                 Render,
                 NullLogger.Instance,
-                NullLogger.Instance)
-            {
-                RewindsAtOnce = true,
-            };
+                NullLogger.Instance);
         }
 
         public DemoTimeline Timeline => _pipe.Posing.Timeline;
