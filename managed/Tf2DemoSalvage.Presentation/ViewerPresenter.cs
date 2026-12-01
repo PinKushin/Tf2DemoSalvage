@@ -740,7 +740,10 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             // Decoded whole, once (B876, the lead's call): a pass one window at a time held 0.2-0.8 GB less live heap but
             // took 63-77% longer, keeping D271's approximate frames up longer; this timeline's heap is released when it ends.
-            DemoTimeline timeline = DemoTimeline.Build(File.ReadAllBytes(inputs.Path), null, inputs.Interp, inputs.Classes, inputs.Models);
+            // Cancelled inside the decode too (B876 review 7, Sonnet, Fable M3): a demo switch while it decodes (28-103 s) must
+            // not keep a second timeline alive, nor stack one decode per switch. The decode reports progress throughout.
+            DemoTimeline timeline = DemoTimeline.Build(
+                File.ReadAllBytes(inputs.Path), _ => token.ThrowIfCancellationRequested(), inputs.Interp, inputs.Classes, inputs.Models);
 
             token.ThrowIfCancellationRequested();
 
