@@ -2798,12 +2798,9 @@ public sealed class DemoTimeline
     {
         ArgumentNullException.ThrowIfNull(current);
 
-        if (double.IsNegativeInfinity(frameRead))
-        {
-            return Clock.AfterReload(LocalVision, tick);
-        }
-
-        return skipping ? current.AfterSkip(LocalVision, frameRead, tick) : current;
+        // **A seek draws what playing there draws** (D270, above Valve): TF2's `SkipToTick` leaves the clock its read loops
+        // slammed, so its seek can draw a few ticks off its playthrough; the owner chose deterministic scrubbing.
+        return Clock;
     }
 
     /// <summary>The first tick with positions, or zero when the demo has none.</summary>

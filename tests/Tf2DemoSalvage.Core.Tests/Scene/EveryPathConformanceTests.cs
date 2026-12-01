@@ -7,17 +7,16 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
-/// **One answer per clock, whatever path reaches it** (D269; B876 review rounds 1-6). The engine is one client running
-/// forward; this project samples a built timeline on several paths, so every re-expressed rule must give a clock's frame
-/// the same draw whether that frame is reached by a fresh sample, by stepping a timeline already sampled elsewhere, or
-/// through a checkpoint window. Review after review found a rule held on the path its finding named and not on a sibling.
-/// These sweeps ask all paths at once, on every clock a frame can run on: the playthrough's, a reload's, a forward skip's
-/// and a rewind's (`SkipToTick` reloads for a target behind, so a rewind's clock is a reload's).
+/// **A seek draws what playing there draws** (D270, above Valve): tick T is one picture whatever path reached it — played
+/// to, reloaded to, skipped forward to, rewound to, through a checkpoint window, or stepped onto by a timeline already
+/// sampled elsewhere. TF2's own `SkipToTick` leaves a lagging client clock, so a TF2 seek can draw a few ticks off its
+/// playthrough; the owner chose video-file scrubbing instead (*"i want our seeks to be determinite really"*). The oracle
+/// is the playthrough: a fresh timeline sampled at T on its own clock.
 /// </summary>
 /// <remarks>
-/// They are consistency checks, not an oracle for any one rule's value: each rule's value on each clock is its own
-/// conformance test. What these catch is the class the reviews kept finding — a cache, a trim or a window answering one
-/// clock with another clock's state.
+/// Before D270 these sweeps asked only that each seek clock agree with itself across paths (D269), which let a seek draw
+/// differently from playing through by design. The fixtures are the cases B876's review rounds found: a client-side flip,
+/// a server jump, an `EF_NODRAW` toggle, a listing a trim drops, frame-reset toggles inside one skip frame.
 /// </remarks>
 public sealed class EveryPathConformanceTests
 {
@@ -26,20 +25,20 @@ public sealed class EveryPathConformanceTests
 
     /// <summary>A client-side flip at 197 on a server animating every tick: the flip's seed and stamp (R1, R2, R8).</summary>
     [Test]
-    public void EveryPath_AFlipToClientSideAnimation_DrawsOneAnswerPerClock() =>
-        AllPathsAgree(Flip(197, server => server), 180, 250);
+    public void EveryPath_AFlipToClientSideAnimation_DrawsWhatPlayingThereDraws() =>
+        AllPathsDrawThePlaythrough(Flip(197, server => server), 180, 250);
 
-    /// <summary>The same flip with the server jumping 40 ahead at 220: a slam both clocks take after the flip.</summary>
+    /// <summary>The same flip with the server jumping 40 ahead at 220: a slam inside a skip's read loops.</summary>
     [Test]
-    public void EveryPath_AFlipThenAServerJump_DrawsOneAnswerPerClock() =>
-        AllPathsAgree(Flip(197, server => server >= 220 ? server + 40 : server), 180, 250);
+    public void EveryPath_AFlipThenAServerJump_DrawsWhatPlayingThereDraws() =>
+        AllPathsDrawThePlaythrough(Flip(197, server => server >= 220 ? server + 40 : server), 180, 250, skipBack: 150);
 
     /// <summary>
     /// A sentry's pose parameter ramping while `EF_NODRAW` toggles every 13 ticks: the interpolation list and the latch's
     /// `ShouldInterpolate` (B876 items 7, 10, 12), on every path.
     /// </summary>
     [Test]
-    public void EveryPath_AnEffectToggledWhileAPoseRamps_DrawsOneAnswerPerClock()
+    public void EveryPath_AnEffectToggledWhileAPoseRamps_DrawsWhatPlayingThereDraws()
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
         byte[] demo = SyntheticAnimatingProp.EffectsDemo(
@@ -48,7 +47,7 @@ public sealed class EveryPathConformanceTests
             [.. ticks.Select(tick => (int?)tick)],
             [.. ticks.Select(tick => (tick, 1, new[] { (tick - 100) / 160f, 0f }, (float?)null, (int?)null))]);
 
-        AllPathsAgree(demo, 180, 250);
+        AllPathsDrawThePlaythrough(demo, 180, 250);
     }
 
     /// <summary>
@@ -68,48 +67,35 @@ public sealed class EveryPathConformanceTests
             (44, 1, [0.8f, 0f], null, null),
             (60, 1, [0.8f, 0f], null, null));
 
-        AllPathsAgree(demo, 43, 59, lookback: 1, clocksDiffer: false);
+        AllPathsDrawThePlaythrough(demo, 43, 59, lookback: 1);
     }
 
     /// <summary>
     /// A client-side locker whose frame-reset toggle flips at 205 and back at 215, then server-animated from 225 and
-    /// toggled at 230 before flipping client-side again at 235: two toggles one skip frame can hold, and a toggle while
-    /// server-animated before a flip (B876 review 6, R10) — which resets exist is each clock's own.
+    /// toggled at 230 before flipping client-side again at 235: two toggles one skip frame could hold, and a toggle while
+    /// server-animated before a flip (B876 review 6, R10) — a seek resets exactly where playing through does.
     /// </summary>
     [Test]
-    public void EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsOneAnswerPerClock()
+    public void EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsWhatPlayingThereDraws() =>
+        AllPathsDrawThePlaythrough(Toggles(server => server), 180, 250, skipBack: 150);
+
+    /// <summary>The toggles above with the server jumping 40 ahead at 200, inside a forward skip's read loops.</summary>
+    [Test]
+    public void EveryPath_AFrameResetAcrossAServerJump_DrawsWhatPlayingThereDraws() =>
+        AllPathsDrawThePlaythrough(Toggles(server => server >= 200 ? server + 40 : server), 250, 259, skipBack: 150);
+
+    private static byte[] Toggles(Func<int, int> serverTick)
     {
         int[] ticks = [.. Enumerable.Range(100, 161)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            server => server,
+
+        return SyntheticAnimatingProp.SlammedDemo(
+            serverTick,
             Models,
             [.. ticks.Select(tick => (bool?)(tick is < 225 or >= 235))],
             [.. ticks.Select(_ => (float?)1f)],
             [.. ticks.Select(tick => (bool?)(tick is (>= 205 and < 215) or >= 230))],
             [.. ticks.Select(_ => (int?)0)],
             [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
-
-        AllPathsAgree(demo, 180, 250);
-    }
-
-    /// <summary>
-    /// The toggles above with the server jumping 40 ahead at 200, and the forward skip starting 150 ticks back, so it runs
-    /// read loops before its landing: each loop draws at its own curtime (R10), which the jump parts from the landing's.
-    /// </summary>
-    [Test]
-    public void EveryPath_AFrameResetAcrossAServerJumpInsideAForwardSkipsLoops_DrawsOneAnswerPerClock()
-    {
-        int[] ticks = [.. Enumerable.Range(100, 161)];
-        byte[] demo = SyntheticAnimatingProp.SlammedDemo(
-            server => server >= 200 ? server + 40 : server,
-            Models,
-            [.. ticks.Select(tick => (bool?)(tick is < 225 or >= 235))],
-            [.. ticks.Select(_ => (float?)1f)],
-            [.. ticks.Select(tick => (bool?)(tick is (>= 205 and < 215) or >= 230))],
-            [.. ticks.Select(_ => (int?)0)],
-            [.. ticks.Select(tick => (tick, 1, Array.Empty<float>(), (float?)((tick - 100) / 200f), (int?)0))]);
-
-        AllPathsAgree(demo, 250, 259, skipBack: 150);
     }
 
     private static byte[] Flip(int at, Func<int, int> serverTick)
@@ -127,75 +113,61 @@ public sealed class EveryPathConformanceTests
     }
 
     /// <summary>
-    /// For every target from <paramref name="from"/> to <paramref name="through"/>: on each clock a frame at the target can
-    /// run on, a fresh timeline's draw is the reference; a timeline stepped there from the playthrough's previous frame,
-    /// and a checkpoint window over the target (playthrough and reload clocks: the two a window is asked on), must draw it.
-    /// The window's tracks must also stand on the interpolation list as the fresh timeline's do: a listing is not always
-    /// visible in a draw (a settled pose), and a trim that loses one draws wrongly only once something moves.
+    /// For every target from <paramref name="from"/> to <paramref name="through"/>: a fresh timeline played to the target is
+    /// the reference; every seek path — a fresh timeline on a reload's, a forward skip's or a rewind's clock, a timeline
+    /// stepped there from the frame before, and a checkpoint window over the target — must draw it, and the window's tracks
+    /// stand on the interpolation list as the playthrough's do (a listing is not always visible in a draw).
     /// </summary>
     /// <param name="demo">The recording.</param>
     /// <param name="from">The first target.</param>
     /// <param name="through">The last target.</param>
     /// <param name="lookback">The checkpoints' track reach, in ticks: how much history a window's trim keeps.</param>
-    /// <param name="clocksDiffer">Whether the fixture is one where some seek's clock must draw unlike the playthrough's (the control).</param>
     /// <param name="skipBack">How far before the target the forward skip starts: past 99 commands it runs read loops.</param>
-    private static void AllPathsAgree(byte[] demo, int from, int through, int lookback = 16, bool clocksDiffer = true, int skipBack = 60)
+    private static void AllPathsDrawThePlaythrough(byte[] demo, int from, int through, int lookback = 16, int skipBack = 60)
     {
         DemoTimeline stepped = DemoTimeline.Build(demo);
         DemoTimeline.Checkpoints walk = DemoTimeline.Checkpoints.Walk(demo, 2, 16, trackLookbackTicks: lookback).ShouldNotBeNull();
         List<SceneProp> props = [];
         int compared = 0;
-        int differing = 0;
 
         for (int target = from; target <= through; target++)
         {
-            List<SceneProp>? played = null;
+            DemoTimeline played = DemoTimeline.Build(demo);
+            played.PropsAt(target, props);
+            List<SceneProp> expected = [.. props];
 
             foreach ((string path, Func<DemoTimeline, ClientClock> clockOf, bool windowed) in Clocks(target, skipBack))
             {
                 DemoTimeline fresh = DemoTimeline.Build(demo);
                 fresh.PropsAt(target, props, clock: clockOf(fresh));
-                List<SceneProp> expected = [.. props];
-
-                if (played is null)
-                {
-                    played = expected;
-                }
-                else if (!played.Zip(expected).All(pair => PoseKeyframes.SameValues(pair.First.Pose, pair.Second.Pose)))
-                {
-                    differing++;
-                }
+                Same(props, expected, $"{path} at {target}");
 
                 stepped.PropsAt(target - 1, props);
                 stepped.PropsAt(target, props, clock: clockOf(stepped));
-                Same(props, expected, $"{path} at {target}, stepped from the playthrough's frame before");
+                Same(props, expected, $"{path} at {target}, stepped from the frame before");
 
                 if (windowed)
                 {
                     DemoTimeline window = walk.Window(target, target + 1);
                     window.PropsAt(target, props, clock: clockOf(window));
                     Same(props, expected, $"{path} at {target}, through a checkpoint window");
-                    SameListing(window, fresh, target, $"{path} at {target}, through a checkpoint window");
+                    SameListing(window, played, target, $"{path} at {target}, through a checkpoint window");
                 }
 
                 compared++;
             }
         }
 
-        compared.ShouldBe((through - from + 1) * 4, "the instrument: every target on every clock");
-        if (clocksDiffer)
-        {
-            differing.ShouldBeGreaterThan(0, "the control: some seek's clock draws differently from the playthrough's");
-        }
+        compared.ShouldBe((through - from + 1) * 4, "the instrument: every target on every path");
     }
 
-    private static void SameListing(DemoTimeline window, DemoTimeline fresh, int target, string where)
+    private static void SameListing(DemoTimeline window, DemoTimeline played, int target, string where)
     {
         int asked = 0;
 
         foreach (ScenePropTrack track in window.Props.Where(track => track.EndTick > target))
         {
-            ScenePropTrack whole = fresh.Props.Single(candidate =>
+            ScenePropTrack whole = played.Props.Single(candidate =>
                 candidate.EntityIndex == track.EntityIndex && candidate.SerialNumber == track.SerialNumber && candidate.EndTick == track.EndTick);
 
             track.OnTheListAt(target, track.Interpolation).ShouldBe(whole.OnTheListAt(target, whole.Interpolation), $"{where}: entity {track.EntityIndex} listed");
@@ -207,7 +179,7 @@ public sealed class EveryPathConformanceTests
 
     private static IEnumerable<(string Path, Func<DemoTimeline, ClientClock> ClockOf, bool Windowed)> Clocks(int target, int skipBack)
     {
-        yield return ("playthrough", timeline => timeline.Clock, true);
+        yield return ("played", timeline => timeline.Clock, true);
         yield return ("reload", timeline => timeline.ClockAfter(timeline.Clock, double.NegativeInfinity, target - 2, skipping: true), true);
         yield return ("forward skip", timeline => timeline.ClockAfter(timeline.Clock, target - skipBack, target - 2, skipping: true), false);
         yield return ("rewind", timeline => timeline.ClockAfter(timeline.Clock, target + 30, target - 2, skipping: true), false);
