@@ -51958,6 +51958,13 @@ parts; not verified by looking — synthetic demos, no device, no probe run):
   lines, which ride the window's real-time 100 ms tick, are not a function of the tick even for playing, and need deciding first.
   The HUD wiring now inside `FramePresenter.BuildOverlay` (scripts, hooks, event feed, emitters) would move to one class both
   use. A CI test cannot reach it: with no install the HUD has no scheme and `VguiHud.Think` returns before any element hears.
+  **Closed by the lead's call** (2026-12-01): no HUD on the pass; the HUD's script sounds are not kept in either checkpoint
+  deck and are dealt by the 133-tick window under the viewer's camera, as the pass already behaves. Why: a deck's flags decide
+  only which wave a script deals, and only for a script with several; the cap countdown that would need the HUD's state rides the
+  window's real-time 100 ms VGUI tick, so even playing through has no tick-determined answer to match (D270 asks a seek to equal
+  the playthrough, and here the playthrough is not a function of the tick); and a second HUD on the pass thread is a GDI and
+  scheme stack per demo for a wave choice. A seek can therefore deal a HUD beep's other wave than playing through would have.
+  Recorded, not filed: it is the decided behaviour, not a gap.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
