@@ -40,8 +40,9 @@ public readonly record struct DemoShot(FreeCamera Camera, bool FirstPerson, int?
 /// viewer opens a SourceTV demo in the free camera, and this viewer has no director camera; the auto-director only picks whom
 /// a chase or first-person camera follows. D272's "the director's shot" is recorded as read that way (RISKS B876).
 ///
-/// **What it does not have**: the window's corpses (a death cam aimed at the recorder's corpse finds none) and the buildings
-/// a death cam can look at (`EntityOf`) — the pass makes no corpses, and the buildings' track is the window's.
+/// **Its death and freeze cams aim as the window's** (B876 fix 8c item 3): the buildings from the timeline, the corpses from the
+/// window's corpse record (the pass makes none), read as the window reads its own. A tick the record has not reached has no
+/// corpse here.
 /// </remarks>
 public sealed class DemoCamera
 {
@@ -54,14 +55,22 @@ public sealed class DemoCamera
     /// <param name="width">The viewport's width when made.</param>
     /// <param name="height">The viewport's height when made.</param>
     /// <param name="settings">The settings when made.</param>
+    /// <param name="corpses">
+    /// The corpses a death cam aims at, by player and tick — a <see cref="RecordedObserverRagdolls"/> of this rig's own over the
+    /// window's corpse record (B876 fix 8c item 3); null aims at none.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public DemoCamera(DemoTimeline timeline, LoadedMap? map, int width, int height, ViewerSettings settings)
+    public DemoCamera(DemoTimeline timeline, LoadedMap? map, int width, int height, ViewerSettings settings, Func<int, int, ObserverRagdoll?>? corpses = null)
     {
         ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(settings);
 
         SpectatorView spectator = new(NullLogger.Instance)
         {
+            // What the window's death and freeze cams read (`ViewerPresenter`'s `CorpseOf`, `ObjectOf`): the record's corpses and
+            // the timeline's buildings, so the demo's camera aims as the window's does (B876 fix 8c item 3).
+            RagdollOf = corpses,
+            EntityOf = (entity, tick) => ObserverRagdolls.BuildingOf(timeline, entity, tick),
             ServerTickAt = timeline.ServerTickAt,
             ClientTickAt = timeline.ClientTickAt,
             World = map is null ? null : (from, to, extent) => map.Level.Sweep(from, to, extent),

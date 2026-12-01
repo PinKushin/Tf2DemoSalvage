@@ -51527,7 +51527,7 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | gesture clocks `_gestureClocks` | none since D270 (closed form on the run clock: `Behind` is always 0) | checkpoint (harmless) | the same oracle's layers |
 | players' feet `PlayerFeet` | unbounded (standing feet keep an old turn) | checkpoint | `PlayerFeetTests.Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
 | client-side prop cycle `_propClocks` | unbounded | checkpoint | **no oracle case** (open) |
-| minigun barrel `_barrelSpin` | unbounded (the angle) | **checkpointed under the demo's own camera** (D272, `fix/b876-fix8b`): the pass and a seek's light ticks set bones up for what that camera draws; restored for a seek watched with it, otherwise forgotten at the window's first tick and rebuilt over the window under `CameraAt` | `DemoCameraSeekTests.Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`; `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_…` |
+| minigun barrel `_barrelSpin` | unbounded (the angle) | **checkpointed under the demo's own camera** (D272, `fix/b876-fix8b`): the pass and a seek's light ticks set bones up for what that camera draws — since `fix/b876-fix8c`, only an entity whose setup can write this or the reset (`EntityModelSet.WritesDrawnState`, the writers' own guards); restored for a seek watched with it, otherwise forgotten at the window's first tick and rebuilt over the window under `CameraAt` | `DemoCameraSeekTests.Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`; `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_…` |
 | the frame clock (`_barrelSeconds`, `_previousFrameSeconds`; `SavedEntityState.FrameClock`) | one frame | checkpoint | `CheckpointPassTests` oracles (the fingerprint's `frame clock` line) |
 | voice commands answered `_slotChecks` | long (the feed's 8 commands) | checkpoint | `SeekCheckpointOracleTests.Seek_AVoiceCommandDroppedBehindABusySlot_StaysDropped` (no control: the fallback rebuilds it) |
 | sequence resets `_sequenceResets` | a reset until the wire changes | **checkpointed under the demo's own camera**, as the barrel (D272); with another camera a reset made before the window is still lost | the same `DemoCameraSeekTests` oracle; `SeekCheckpointOracleTests.Seek_AWireSequenceTheModelLacks_…` |
@@ -51539,7 +51539,7 @@ and how a seek rebuilds it (*read* in the code; tested where named):
 | particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
 | HUD feed | bounded by the feed's window | **the playthrough's** (`fix/b876-d271d`): every seek forgets the feed; the pre-roll window's ticks hear it a frame a tick, the first replaying the window before it, each event with the playthrough's flags (`VisionPlayedBefore`) | `ShowMoment_ASeeksWindow_…`, `ShowMoment_ASeekOverTwoPacketsATick_…` |
 | vision flags (`VisionStep`) | unbounded (entities, providers, opt-in caches) | **the playthrough's**: a frame that does not read on replays one render a tick from the renders' own checkpoints (every 256); the window's ticks render | `FrameAt_AJump_DrawsAndHearsThePlaythrough`, the paused/spread rewind tests |
-| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; view-dependent scripts (HUD, viewmodel `AE_CL_PLAYSOUND`, bullet landing) fresh at the checkpoint, the HUD's and the viewmodel's dealt over the window | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; bullet landings over the window: done (`fcf77852e`, `Seek_AClientBulletLandingInTheWindow_…`); corpse impacts deal nothing (review 8 item 4, found false) |
+| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; **two decks per checkpoint since `fix/b876-fix8c`**: the camera-free one and the demo camera's (plus its bullet landings and viewmodel `AE_CL_PLAYSOUND`s), restored by camera; the HUD's script sounds are in neither (open), dealt over the window only | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; bullet landings over the window: done (`fcf77852e`, `Seek_AClientBulletLandingInTheWindow_…`); corpse impacts deal nothing (review 8 item 4, found false) |
 | viewmodels | none (closed form) | — | — |
 | client clock | the playthrough's (Core, above) | — | `EveryPathConformanceTests` |
 
@@ -51893,6 +51893,30 @@ verified by looking — synthetic demos through `FramePresenter` and `ViewerSess
   and `Seek_AFootstepEventInThePreRoll_LandsThePlaythroughsFeet` (a scout waist deep, so each step turns `iSkipStep` with no map).
   **Observed, not filed**: `ScenePlayer.PlayerClass` comes only from the resource, where `C_TFPlayer::ValidateModelIndex` reads the
   entity's own `m_PlayerClass` (`c_tf_player.cpp:8998`); for the lead to judge whether it is a divergence.
+
+**Review 8 fixes, part 3** (2026-12-01, `fix/b876-fix8c` from `b0920b951`; the lead's list `b876-fix-8c.md`, finishing D272; not
+verified by looking — synthetic demos through `FramePresenter`, probe runs on z1800 and f12):
+- **Item 1, the pass's cost, done**: under the demo's camera a light tick collates as before but sets up only an entity whose
+  setup can write a kept draw-dependent state — `EntityModelSet.WritesDrawnState`, the writers' own guards (`BuildBlend`'s
+  sequence-not-the-wire's, `SpinBarrel`'s minigun state and `barrel` bone), with the draw loop's refusals. *Measured*
+  (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`, addendum): every checkpoint equals a full setup's on z1800
+  (433) and f12 (727), 0 differing; the z1800 pass **343.8 → 154.4 s** (camera-free 84.7 s), f12 535.7 s. Test
+  `DemoCameraSeekTests.Step_UnderTheDemosCamera_SetsUpOnlyWhatAKeptStateWriterReaches` (4 cases).
+- **Item 2, two decks per checkpoint, done but two parts**: `SavedDeals.View` is the demo camera's deck (the camera-free deals
+  plus its bullet landings and a first-person viewmodel's `AE_CL_PLAYSOUND`s, which the camera-free deck no longer takes); a
+  seek watched with the demo's camera deals on from it at the window's first tick, any other from the camera-free deck plus its
+  own window's; an approximate seek's adoption takes the watching camera's. Test
+  `CheckpointPassTests.Seek_ALandingBeforeTheWindow_LandsTheDeckOfTheCameraWatching` (cold and from a checkpoint, both cameras).
+  **Open**: (a) the HUD's script sounds before the window are in neither deck — the pass has no HUD, and one would be a second
+  `VguiHud` on the pass thread over the window's GDI and a `HudView` from the demo camera's rig (*reasoned*, not tried); (b) the
+  viewmodel filter has no reaching test (no synthetic first-person viewmodel fires an event through `LightStep`).
+- **Item 3, the death cam's targets, done in part**: `DemoCamera` reads the window's corpse record (`RecordedObserverRagdolls`, a
+  reader of its own per rig, read as `ObserverRagdolls.Of` reads the window's live corpses) and the timeline's buildings
+  (`ObserverRagdolls.BuildingOf`, now the window's `ObjectOf` too). The brief's alternative — that the aim changes no kept state —
+  is false: the aim decides the culling, which decides the barrel and the reset. Test
+  `CorpseRecordTests.Of_RecordedCorpses_AreWhatTheWindowsDeathCamReads` (sabotage: never showing the record's tick reddens it).
+  **Open**: no `DemoCamera`-level death-cam test (no synthetic POV death-cam fixture); a tick the record has not reached has no
+  corpse in the demo camera (the pass outrunning the record).
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

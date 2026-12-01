@@ -232,7 +232,11 @@ public sealed partial class FramePresenter
         _shadows = new ShadowEffects(models);
         _walk = _decals.WorldOf;
         _styleScale = _lights.Scale;
-        _lightStep = new LightStep(moments, moment, models);
+        _lightStep = new LightStep(moments, moment, models)
+        {
+            // A light tick's landings under the demo's camera, as the window's pre-roll hears its own (D272, B876 fix 8c item 2).
+            Landings = tick => _decals.LandingSounds(LightDecalFrameAt(tick)),
+        };
     }
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
@@ -473,6 +477,10 @@ public sealed partial class FramePresenter
             _frame.MaxModelDecals,
             _sound.Scripts,
             Replaying);
+
+    /// <summary>The same for a light tick, which shows no frame of its own: its bullets traced at the tick, playing.</summary>
+    private DecalFrame LightDecalFrameAt(int tick) =>
+        DecalFrameAt(tick) with { Bullets = new BulletScene(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, tick, Playing: true) };
 
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)

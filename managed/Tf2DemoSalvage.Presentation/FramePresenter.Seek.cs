@@ -350,7 +350,17 @@ public sealed partial class FramePresenter
         public (bool Corpses, bool Walks, bool EntitiesOnly, bool SimulatesOnly) Was { get; init; }
 
         /// <summary>Deals what each pre-roll tick's played frame deals, silently, for the window's deck to adopt at the landing (B876); null with no schedule.</summary>
-        public SoundPresenter? Deals { get; init; }
+        /// <remarks>At the window's first tick it becomes <see cref="ViewDeals"/> for a seek watched with the demo's camera (D272).</remarks>
+        public SoundPresenter? Deals { get; set; }
+
+        /// <summary>
+        /// The demo camera's deck over the light ticks, beside <see cref="Deals"/> (D272; B876 fix 8c item 2): what a seek
+        /// watched with that camera goes on dealing from the window's first tick; null with no demo camera or no schedule.
+        /// </summary>
+        public SoundPresenter? ViewDeals { get; set; }
+
+        /// <summary>What a checkpoint keeps of the two decks, or null with none.</summary>
+        public Func<object?>? SaveDecks => Deals is { } deals ? () => deals.SaveDeck() with { View = ViewDeals?.SaveDeck() } : null;
     }
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
@@ -397,14 +407,16 @@ public sealed partial class FramePresenter
         int after = Math.Max((int)Math.Floor(owed.Tick) + 1, owed.Landed + SceneCheckpoints.PreRollTicks);
         int at = (after + SceneCheckpoints.SpacingTicks - 1) / SceneCheckpoints.SpacingTicks * SceneCheckpoints.SpacingTicks;
 
-        if (at > (int)Math.Floor(tick) || !_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, WatchesWithTheDemosCamera(at)))
+        bool demoCamera = WatchesWithTheDemosCamera(at);
+
+        if (at > (int)Math.Floor(tick) || !_checkpoints.Adopt(at, _models, _moments.Source, out object? sounds, demoCamera))
         {
             return false;
         }
 
         // The deck's flags are the checkpoint's from its tick on (`SoundPresenter.AdoptCheckpointDeck`): this frame's sounds
-        // up to it are dealt from the deck playing built.
-        _sound.AdoptCheckpointDeck(sounds as SavedDeals, at);
+        // up to it are dealt from the deck playing built. The demo camera's deck for a frame watched with it (D272).
+        _sound.AdoptCheckpointDeck((sounds as SavedDeals)?.Under(demoCamera), at);
         _snap = null;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -600,6 +612,7 @@ public sealed partial class FramePresenter
         {
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
+            ViewDeals = DemoCameraAt is null ? null : PreRollDeals(timeline, first, (sounds as SavedDeals)?.Under(demoCamera: true)),
             Restored = !approximate && first > timeline.FirstTick,
             DemoCamera = demoCamera,
 
@@ -697,17 +710,24 @@ public sealed partial class FramePresenter
                 // the same state. The window's ticks rebuild everything that forgets its past, under the watcher's view.
                 if (rebuild.Next < rebuild.Target - SceneCheckpoints.PreRollTicks)
                 {
-                    _lightStep.Step(rebuild.Next, rebuild.Deals);
-                    _checkpoints.Keep(
-                        rebuild.Next, _models, _moments.Source, rebuild.Deals is { } deals ? deals.SaveDeck : null, drawn: DemoCameraAt is not null);
+                    _lightStep.Step(rebuild.Next, rebuild.Deals, rebuild.ViewDeals);
+                    _checkpoints.Keep(rebuild.Next, _models, _moments.Source, rebuild.SaveDecks, drawn: DemoCameraAt is not null);
                     continue;
                 }
 
-                // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272): what
-                // the light ticks drew under the demo's camera is not this view's.
-                if (!rebuild.DemoCamera && rebuild.Next == Math.Max(rebuild.First, rebuild.Target - SceneCheckpoints.PreRollTicks))
+                if (rebuild.Next == Math.Max(rebuild.First, rebuild.Target - SceneCheckpoints.PreRollTicks))
                 {
-                    _models.ForgetDrawn();
+                    // **Watched with another camera, the window rebuilds what only a bone setup writes with that camera** (D272):
+                    // what the light ticks drew under the demo's camera is not this view's.
+                    if (!rebuild.DemoCamera)
+                    {
+                        _models.ForgetDrawn();
+                    }
+
+                    // **And deals on from the deck of the camera watching** (B876 fix 8c item 2): the demo camera's, its view's
+                    // sounds before the window included, or the camera-free one, which the window adds its own view's to.
+                    rebuild.Deals = rebuild.DemoCamera ?rebuild.ViewDeals ?? rebuild.Deals : rebuild.Deals;
+                    rebuild.ViewDeals = null;
                 }
 
                 // **The window's ticks are the playthrough's frames, vision flags included** (D270, B876): each renders its

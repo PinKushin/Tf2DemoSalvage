@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
@@ -133,11 +134,9 @@ public sealed class CheckpointPass : IDisposable
 
             for (int tick = timeline.FirstTick; tick <= timeline.LastTick && !token.IsCancellationRequested; tick++)
             {
-                posing.Step.Step(tick, posing.Deals);
+                posing.Step.Step(tick, posing.Deals, posing.ViewDeals);
 
-                Func<object?>? deck = posing.Deals is { } deals ? deals.SaveDeck : null;
-
-                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, deck, drawn: posing.Camera is not null) ? 1 : 0;
+                kept += Into.Keep(tick, posing.Models, posing.Moments.Source, posing.SaveDecks, drawn: posing.Camera is not null) ? 1 : 0;
                 Volatile.Write(ref _reached, tick);
             }
 
@@ -171,6 +170,22 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
 
     /// <summary>Deals what each tick's played frame deals, silently, into the deck each checkpoint keeps (B876); null keeps none.</summary>
     public SoundPresenter? Deals { get; init; }
+
+    /// <summary>
+    /// The demo camera's deck beside <see cref="Deals"/> (D272; B876 fix 8c item 2): the same deals plus the view's, kept in
+    /// each checkpoint for a seek watched with that camera; null keeps none. Its own presenter, never <see cref="Deals"/>.
+    /// </summary>
+    public SoundPresenter? ViewDeals { get; init; }
+
+    /// <summary>The client bullets landing at a tick as the demo's camera posed it (`DecalEffects.LandingSounds` of the pass's own); null hears none.</summary>
+    public Func<int, IReadOnlyList<SceneSound>>? Landings
+    {
+        get => Step.Landings;
+        init => Step.Landings = value;
+    }
+
+    /// <summary>What a checkpoint keeps of the decks: the camera-free one, the demo camera's beside it; null with no deck.</summary>
+    internal Func<object?>? SaveDecks => Deals is { } deals ? () => deals.SaveDeck() with { View = ViewDeals?.SaveDeck() } : null;
 
     /// <summary>
     /// The demo's own camera, which the pass culls, sets bones up and deals by (D272); a `DemoCamera` of the pass's own, never

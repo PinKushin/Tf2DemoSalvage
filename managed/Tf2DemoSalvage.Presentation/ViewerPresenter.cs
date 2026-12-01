@@ -568,28 +568,8 @@ public sealed partial class ViewerPresenter : IDisposable
             : null;
 
     /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
-    private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick)
-    {
-        if (_timeline is not { } timeline)
-        {
-            return null;
-        }
-
-        foreach (SceneBuilding building in timeline.BuildingsAt(tick))
-        {
-            // Where the building is drawn, `GetAbsOrigin()` (B860 review 13, Fable).
-            if (building.EntityIndex == entity && timeline.TrackFor(entity, tick) is { } track &&
-                timeline.DrawnPose(entity, track, tick) is { } pose)
-            {
-                return (
-                    new Vector3(pose.X, pose.Y, pose.Z),
-                    building.MiniBuilding ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
-                    pose.Scale);
-            }
-        }
-
-        return null;
-    }
+    private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
+        _timeline is { } timeline ? ObserverRagdolls.BuildingOf(timeline, entity, tick) : null;
 
     /// <summary>Lets go of the background corpse pass. The window cancels its shutdown token first, which the pass is linked to.</summary>
     public void ReleaseCorpseRecord()
@@ -748,7 +728,14 @@ public sealed partial class ViewerPresenter : IDisposable
         CameraWindow shape = _window();
         ViewerSettings settings = _settingsOwner.Current;
 
-        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings).At;
+        // Its death cam reads the window's corpse record, each rig through a reader of its own (B876 fix 8c item 3).
+        CorpseRecord? record = _models.Corpses.Record;
+        Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
+
+        Func<int, int, ObserverRagdoll?>? Corpses() =>
+            record is not null && serves.Corpses is { } corpses ? new RecordedObserverRagdolls(record, corpses, geometry).Of : null;
+
+        _effects.DemoCameraAt = new DemoCamera(serves, map, shape.Width, shape.Height, settings, Corpses()).At;
 
         Posing? Open(CancellationToken token)
         {
@@ -777,21 +764,30 @@ public sealed partial class ViewerPresenter : IDisposable
             moments.Appearances = appearances;
             demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
 
-            return new Posing(timeline, models, moment, moments)
-            {
-                // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
-                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings).At,
-                Leaves = map.Level.ViewLeaves(),
-
-                // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their
-                // impacts only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4).
-                Deals = deck is { } dealing
+            // Bound to the map and install for the footsteps' ground trace and surfaces (review 7 I). No corpses: their impacts
+            // only read the deck (`PhysicsImpactSounds`, B503; B876 review 8, item 4). Two decks (B876 fix 8c item 2): the
+            // camera-free one, and the demo camera's with its view's sounds on top.
+            SoundPresenter? Dealing() =>
+                deck is { } dealing
                     ? SoundPresenter.DealsOnly(
                         dealing.Scripts,
                         dealing.Sounds,
                         ClientSoundWorld.Of(map, game, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, Vector3>()),
                         timeline)
-                    : null,
+                    : null;
+
+            // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).
+            DecalEffects decals = new(models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+
+            return new Posing(timeline, models, moment, moments)
+            {
+                // The demo's own camera and the level's main-view walk, the pass's own instances (D272).
+                Camera = new DemoCamera(timeline, map, shape.Width, shape.Height, settings, Corpses()).At,
+                Leaves = map.Level.ViewLeaves(),
+                Deals = Dealing(),
+                ViewDeals = Dealing(),
+                Landings = tick => decals.LandingSounds(new DecalFrame(
+                    timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck?.Scripts, Silent: false)),
             };
         }
 

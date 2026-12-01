@@ -82,6 +82,9 @@ public sealed class CorpseRecord
     public IReadOnlyList<CorpseFriction> FrictionsAt(int tick) =>
         tick <= Reached && _frictions.TryGetValue(tick, out CorpseFriction[]? heard) ? heard : [];
 
+    /// <summary>Every corpse the record holds.</summary>
+    public IReadOnlyList<RecordedCorpse> Corpses => _corpses;
+
     /// <summary>The last tick every corpse's pose has been recorded for, or <see cref="int.MinValue"/> before the first.</summary>
     public int Reached => Volatile.Read(ref _reached);
 

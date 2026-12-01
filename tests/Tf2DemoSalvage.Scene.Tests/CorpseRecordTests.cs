@@ -49,6 +49,42 @@ public sealed class CorpseRecordTests
     }
 
     /// <remarks>
+    /// **The demo's own camera finds the corpse the window's death cam finds** (D272; B876 fix 8c item 3): read from the record
+    /// alone, through a reader of its own, at every tick out of order, it is what `ObserverRagdolls.Of` reads over the live
+    /// corpses straight-through play simulated. The controls: the corpse moves, and a record not yet run gives none.
+    /// </remarks>
+    [Test]
+    public void Of_RecordedCorpses_AreWhatTheWindowsDeathCamReads()
+    {
+        SceneProp corpse = CorpsePhysicsWiringTests.Corpse() with { EntityIndex = RagdollProps.FirstCorpseEntityIndex, FirstTick = Death };
+        SceneRagdoll[] corpses = [new(100, 0, 3, SceneTeams.Red, 0f, 0f, 0f, false, false, false, false, Death, End, PlayerIndex: 7)];
+        CorpseRecord record = Recorded(corpse);
+        RecordedObserverRagdolls reader = new(record, corpses, _ => CorpsePhysicsWiringTests.Frames());
+
+        EntityModelSet live = new() { Geometry = _ => CorpsePhysicsWiringTests.Frames() };
+        List<SceneProp> drawn = [corpse];
+        Dictionary<int, ObserverRagdoll?> expected = [];
+        live.Add(drawn, _ => CorpsePhysicsWiringTests.Frames());
+
+        for (int tick = Death; tick <= End; tick++)
+        {
+            live.CurrentTick = tick;
+            live.UpdateClientSideAnimations(drawn);
+            live.Instances(drawn, [], seconds: tick * (double)live.IntervalPerTick);
+            expected[tick] = ObserverRagdolls.Of(corpses, live.Corpses.Roots, 7, tick, live.Corpses.MassCentres, live.Corpses.Placements);
+        }
+
+        foreach (int tick in new[] { End, Death, 100, Death + 1, 101 })
+        {
+            reader.Of(7, tick).ShouldBe(expected[tick], $"tick {tick}");
+        }
+
+        expected[End].ShouldNotBe(expected[Death], "the control: the corpse fell");
+        new RecordedObserverRagdolls(new CorpseRecord([new RecordedCorpse(corpse, End)]), corpses, _ => CorpsePhysicsWiringTests.Frames())
+            .Of(7, Death).ShouldBeNull("the control: a record that has reached nothing gives no corpse");
+    }
+
+    /// <remarks>
     /// **The record's set forgets what it resolved, tick by tick** (finding 82): it has no world collation, and every
     /// tick hands it a new corpse object, so a resolution kept until a collation swept it was kept for the whole demo —
     /// 0.7 GB of heap on f12 and a GC pause about 1 ms a frame higher. Three hundred ticks hold the last two.

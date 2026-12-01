@@ -979,6 +979,86 @@ public sealed class CheckpointPassTests
         Seek(450).ShouldBe(decks[450], "a rewind to 450");
     }
 
+    /// <summary>
+    /// **A landing before the window is the demo camera's deal** (D272; B876 fix 8c item 2, two decks per checkpoint): the
+    /// light ticks deal the demo camera's view sounds into a deck of their own beside the camera-free one, so a seek to 800
+    /// watched with the demo's camera — cold, then again from the checkpoint at 665 after a rewind to 450 — lands with the deck
+    /// of a playthrough that heard the bullet land at 400, before the window (667-799). Watched with another camera, it lands
+    /// the camera-free deck plus its window's: a playthrough's that heard no landing at all.
+    /// </summary>
+    [Test]
+    public void Seek_ALandingBeforeTheWindow_LandsTheDeckOfTheCameraWatching()
+    {
+        string Played(bool landing)
+        {
+            SoundPresenter playedSound = LandingPresenter();
+            Seeker played = new(playedSound) { Playing = true };
+            FakeFrameDevice device = new();
+
+            played.Frames.Decals.Given = landing ? LandingMap(playedSound) : NoLandingMap(playedSound);
+            played.EntitiesOnly();
+
+            for (int tick = played.Timeline.FirstTick; tick <= 800; tick++)
+            {
+                if (tick == played.Timeline.FirstTick)
+                {
+                    played.Show(tick);
+                }
+                else
+                {
+                    played.Play(tick);
+                }
+
+                Landed(played, playedSound, tick, device);
+            }
+
+            return playedSound.SaveDeck().Fingerprint();
+        }
+
+        Func<double, string> Seeking(FreeCamera watched)
+        {
+            SoundPresenter sound = LandingPresenter();
+            Seeker seek = new(sound) { Playing = true };
+            FakeFrameDevice device = new();
+
+            seek.Frames.Decals.Given = LandingMap(sound);
+            seek.Frames.CameraAt = _ => watched;
+            seek.Frames.DemoCameraAt = static _ => new DemoShot(Watching, FirstPerson: false, Followed: null);
+            seek.EntitiesOnly();
+
+            return tick =>
+            {
+                seek.Show(tick);
+                Landed(seek, sound, (int)tick, device);
+
+                return sound.SaveDeck().Fingerprint();
+            };
+        }
+
+        string heard = Played(landing: true);
+        string unheard = Played(landing: false);
+
+        heard.ShouldNotBe(unheard, "the control: the landing at 400 is in the playthrough's deck at 800");
+
+        Func<double, string> demo = Seeking(Watching);
+
+        demo(800).ShouldBe(heard, "a cold seek watched with the demo's camera");
+        demo(450);
+        demo(800).ShouldBe(heard, "from the checkpoint at 665, watched with the demo's camera");
+
+        Func<double, string> other = Seeking(Beside);
+
+        other(800).ShouldBe(unheard, "a cold seek watched with another camera: the camera-free deck and its window's");
+        other(450);
+        other(800).ShouldBe(unheard, "from the checkpoint at 665, watched with another camera");
+    }
+
+    /// <summary>Another camera than the demo's: a unit aside, drawing the same.</summary>
+    private static readonly FreeCamera Beside = new() { Origin = (-400f, 1f, 40f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+
+    /// <summary>The decals' synthetic map with no client bullet.</summary>
+    private static DecalContent NoLandingMap(SoundPresenter sound) => DecalEffectsTests.Content([]) with { Scripts = sound.Scripts!.Entries };
+
     /// <summary>A sound presenter over <see cref="Explosions"/>, its catalog the explosion's script and the world's bullet impact.</summary>
     private static SoundPresenter LandingPresenter()
     {

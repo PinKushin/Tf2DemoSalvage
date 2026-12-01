@@ -215,7 +215,18 @@ public sealed partial class SoundPresenter
 /// <param name="Feet">Every foot's side, step cache and the shared skip counter.</param>
 public sealed record SavedDeals(SavedScriptWaves Waves, SavedFootsteps Feet)
 {
+    /// <summary>
+    /// The demo camera's deck beside this camera-free one (D272; B876 fix 8c item 2): the same deals plus the view's — client
+    /// bullet landings and a first-person viewmodel's `AE_CL_PLAYSOUND`s — as that camera saw them; null when none was kept.
+    /// </summary>
+    public SavedDeals? View { get; init; }
+
+    /// <summary>The deck a seek restores: the demo camera's for a seek watched with it, the camera-free one otherwise.</summary>
+    /// <param name="demoCamera">Whether the seek is watched with the demo's own camera.</param>
+    /// <returns>The deck.</returns>
+    public SavedDeals Under(bool demoCamera) => demoCamera && View is { } view ? view : this;
+
     /// <summary>Both as text, for a test comparing two.</summary>
     /// <returns>The text.</returns>
-    public string Fingerprint() => $"{Waves.Fingerprint()} {Feet.Fingerprint()}";
+    public string Fingerprint() => $"{Waves.Fingerprint()} {Feet.Fingerprint()}{(View is { } view ? " view " + view.Fingerprint() : string.Empty)}";
 }

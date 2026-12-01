@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
@@ -14,7 +15,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// **Its own view, not the window's**: the pass has no window, and a checkpoint kept under the watcher's camera of the
 /// moment would differ from the pass's at the same tick wherever the sample depends on the view (the followed entity is not
 /// interpolated; a paused transport interpolates nothing). So every light step reads one view for every caller: **the demo's
-/// own camera** where one is given (<see cref="Camera"/>, D272) — culling, setting bones up for what it draws, and firing
+/// own camera** where one is given (<see cref="Camera"/>, D272) — culling, setting bones up for what it draws whose setup can write a kept state (B876 fix 8c item 1), and firing
 /// what its viewmodel fires, so the draw-dependent state a checkpoint keeps is that camera's — or, with none, <see cref="View"/>:
 /// playing, third person, following nobody, drawing nothing. The ticks a target's own window poses
 /// (<see cref="SceneCheckpoints.PreRollTicks"/>) go through the window's show as before, under the watcher's view. That the
@@ -37,11 +38,21 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
 
+    /// <summary>The client bullets landing at a tick as the demo's camera posed it, their sounds only (`DecalEffects.LandingSounds`); null hears none.</summary>
+    public Func<int, IReadOnlyList<SceneSound>>? Landings { get; set; }
+
     /// <summary>Builds and poses one tick, light, entities only, with every flag the step sets put back afterwards.</summary>
     /// <param name="tick">The tick.</param>
-    /// <param name="deals">Deals what a played frame at the tick deals, silently, from the events this pose fired (B876); null deals nothing.</param>
+    /// <param name="deals">
+    /// Deals what a played frame at the tick deals, silently, from the events this pose fired (B876), **the view's own
+    /// excepted** — a viewmodel's: the camera-free deck every seek starts from; null deals nothing.
+    /// </param>
+    /// <param name="viewDeals">
+    /// The demo camera's deck (D272; B876 fix 8c item 2): the same deals plus the view's — the viewmodel's events and
+    /// <see cref="Landings"/> — which a seek watched with that camera restores; null keeps none.
+    /// </param>
     /// <remarks>The caller sets what a pre-roll holds around its ticks (corpses, the skip frames' reading on); this sets the step's own.</remarks>
-    public void Step(int tick, SoundPresenter? deals = null)
+    public void Step(int tick, SoundPresenter? deals = null, SoundPresenter? viewDeals = null)
     {
         (bool light, bool entities, bool simulates, bool walks, bool paused, bool preRolls) =
             (moment.LightStep, moment.EntitiesOnly, models.SimulatesOnly, models.WalksEvents, models.Paused, moments.PreRolls);
@@ -51,7 +62,7 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
         moment.LightStep = true;
         moment.EntitiesOnly = true;
 
-        // Under the demo's camera what it draws sets bones up, as a played frame's draw does (D272).
+        // Under the demo's camera what it draws is simulated in full, and set up where a kept state can change (D272).
         models.SimulatesOnly = shot is null;
         models.WalksEvents = true;
         models.Paused = false;
@@ -73,6 +84,24 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
             // Walked, so each entity's place in its events moves as playing moves it; dealt silently, never played (B876).
             _fired.Clear();
             models.TakeFiredEvents(_fired);
+
+            // After the pose, as the played frame's decal step: its hitbox traces set up whom they test, deck or none.
+            IReadOnlyList<SceneSound> landed = shot is not null && Landings is { } landings ? landings(tick) : [];
+
+            if (viewDeals is not null)
+            {
+                viewDeals.EmitAnimationSounds(tick, _fired, moments.Source);
+
+                foreach (SceneSound landing in landed)
+                {
+                    viewDeals.Emit(landing);
+                }
+
+                viewDeals.DealOnly(tick);
+            }
+
+            // The camera-free deck: the world's events alone, no viewmodel's (`ViewmodelScene`'s indices).
+            _fired.RemoveAll(static fired => fired.EntityIndex >= ViewmodelScene.ArmsEntityIndex);
             deals?.EmitAnimationSounds(tick, _fired, moments.Source);
             deals?.DealOnly(tick);
         }

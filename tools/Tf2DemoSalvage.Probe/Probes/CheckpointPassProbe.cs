@@ -100,10 +100,21 @@ public sealed class CheckpointPassProbe : IProbe
         // and set bones up through it, each pipeline its own rig. `nocamera` leaves the pass camera-free, for the comparison.
         bool camera = !arguments.Skip(3).Contains("nocamera");
 
-        Posing Drawn(DemoTimeline timeline) =>
-            camera
-                ? Pipe(timeline) with { Camera = new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At, Leaves = map.Level.ViewLeaves() }
-                : Pipe(timeline);
+        // With the landings the demo's camera hears, as production's pass has them (B876 fix 8c item 2): their hitbox traces
+        // set up whom they test, so they are part of both the cost and the kept state.
+        Posing Drawn(DemoTimeline timeline)
+        {
+            Posing piped = Pipe(timeline);
+
+            return camera
+                ? piped with
+                {
+                    Camera = new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At,
+                    Leaves = map.Level.ViewLeaves(),
+                    Landings = Landings(piped, map, game),
+                }
+                : piped;
+        }
 
         // `snap`: the approximate seek, then playback while the pass catches up, and the frame that makes it exact.
         if (arguments.Count > 3 && arguments[3] == "snap")
@@ -112,7 +123,7 @@ public sealed class CheckpointPassProbe : IProbe
             return;
         }
 
-        (long each, SceneCheckpoints played) = CompareSteps(output, Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), compare);
+        (long each, SceneCheckpoints played) = CompareSteps(output, Pipe(ProbeInstall.Timeline(file, TextWriter.Null)), Drawn(ProbeInstall.Timeline(file, TextWriter.Null)), compare, camera ? map : null);
         ApproximateSeek(output, Pipe(live), seekTo);
 
         // `steps`: the comparison and the seek only, for a profile of the steps.
@@ -190,43 +201,68 @@ public sealed class CheckpointPassProbe : IProbe
         return GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes;
     }
 
+    /// <summary>The landings at a tick through decals of the pipeline's own, as production's pass hears them.</summary>
+    private static Func<int, IReadOnlyList<Core.Scene.SceneSound>> Landings(Posing posing, LoadedMap map, GameContent game)
+    {
+        DecalEffects decals = new(posing.Models, new BulletStrikes(posing.Models, NullLogger.Instance), NullLogger.Instance);
+
+        return tick => decals.LandingSounds(new DecalFrame(
+            posing.Timeline, map, game, tick, posing.Moments.PlayersShownAt(tick),
+            new BulletScene(posing.Timeline, map.Level, posing.Moments.Source, tick, Playing: true), 0, 0, null, Silent: false));
+    }
+
     /// <summary>Times a full and a light step over the same ticks and compares every checkpoint they keep.</summary>
     /// <returns>
     /// The bytes one checkpoint of the light pipeline's last tick allocates (the least of five copies, every byte kept), and
     /// the full step's checkpoints: a playthrough's, which the pass is compared with.
     /// </returns>
-    private static (long Each, SceneCheckpoints Played) CompareSteps(TextWriter output, Posing full, Posing light, int ticks)
+    /// <remarks>
+    /// With a <paramref name="map"/>, both under the demo's own camera (D272), each its own rig: the full step is a played frame's
+    /// pose under it — every drawn entity set up, as the pass did before B876 fix 8c — and the light step is `LightStep`'s, which
+    /// sets up only what can change a kept state; the two must keep the same checkpoints.
+    /// </remarks>
+    private static (long Each, SceneCheckpoints Played) CompareSteps(TextWriter output, Posing full, Posing light, int ticks, LoadedMap? map)
     {
         SceneCheckpoints fullKept = new();
         SceneCheckpoints lightKept = new();
         DemoTimeline timeline = full.Timeline;
         int last = Math.Min(timeline.LastTick, timeline.FirstTick + ticks);
-        LightStep step = new(light.Moments, light.Moment, light.Models);
+        Func<double, DemoShot>? fullCamera = map is null ? null : new DemoCamera(timeline, map, 1280, 720, new ViewerSettings()).At;
+        ViewLeaves? leaves = map?.Level.ViewLeaves();
         long fullTicks = 0;
         long lightTicks = 0;
 
         full.Moment.EntitiesOnly = true;
-        full.Models.SimulatesOnly = true;
+        full.Models.SimulatesOnly = fullCamera is null;
         full.Moments.PreRolls = true;
 
         for (int tick = timeline.FirstTick; tick <= last; tick++)
         {
             long began = Stopwatch.GetTimestamp();
 
-            full.Moments.Show(tick, LightStep.View(tick));
-            full.Moments.PoseNow(ViewFrustum.Nothing);
+            if (fullCamera?.Invoke(tick) is { } shot)
+            {
+                full.Moments.Show(tick, LightStep.View(tick) with { FirstPerson = shot.FirstPerson, Followed = shot.Followed, Eye = shot.FirstPerson ? shot.Camera : null });
+                full.Moments.PoseNow(shot.Camera.Frustum(), leaves?.From(shot.Camera) ?? default, eye: shot.Camera.Origin);
+            }
+            else
+            {
+                full.Moments.Show(tick, LightStep.View(tick));
+                full.Moments.PoseNow(ViewFrustum.Nothing);
+            }
+
             full.Models.TakeFiredEvents([]);
 
             long between = Stopwatch.GetTimestamp();
 
-            step.Step(tick);
+            light.Step.Step(tick);
 
             long ended = Stopwatch.GetTimestamp();
 
             fullTicks += between - began;
             lightTicks += ended - between;
-            fullKept.Keep(tick, full.Models, full.Moments.Source);
-            lightKept.Keep(tick, light.Models, light.Moments.Source);
+            fullKept.Keep(tick, full.Models, full.Moments.Source, drawn: fullCamera is not null);
+            lightKept.Keep(tick, light.Models, light.Moments.Source, drawn: light.Camera is not null);
         }
 
         int compared = 0;
