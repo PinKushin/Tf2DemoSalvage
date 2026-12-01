@@ -158,6 +158,9 @@ public sealed partial class ViewerPresenter
             return;
         }
 
+        // A `demo_*` change since the pass began restarts it, so its checkpoints are kept under one setting (B876 review 7).
+        RestartCheckpointPassIfTheViewChanged();
+
         // What a seek rebuilds on the way is the frame presenter's (D214); it comes back to show each tick it needs.
         _effects.ShowMoment(
             ViewFrameNow,

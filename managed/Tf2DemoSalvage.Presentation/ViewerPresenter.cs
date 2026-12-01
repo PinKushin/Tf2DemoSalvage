@@ -732,6 +732,12 @@ public sealed partial class ViewerPresenter : IDisposable
         GameContent? game = _game;
         DemoSystems demos = _demoSystems;
 
+        // The `demo_*` ConVars as they stand, read here on the window's thread (B876 review 7, Sonnet, Fable M2): the pass
+        // thread must not read the console's store while the window writes it, and its checkpoints are kept under these
+        // values, so a change restarts it (`RestartCheckpointPassIfTheViewChanged`).
+        DemoViewConVars viewConVars = demos.ViewConVars();
+        _passViewConVars = viewConVars;
+
         // The window's schedule and catalog, read here on its thread: the pass deals from its own cursor into them (B876).
         (SoundScriptCatalog Scripts, IReadOnlyList<SceneSound> Sounds)? deck =
             _sound.Scripts is { } scripts && _sound.Schedule is { } schedule ? (scripts, schedule.Sounds) : null;
@@ -761,7 +767,7 @@ public sealed partial class ViewerPresenter : IDisposable
             }
 
             moments.Appearances = appearances;
-            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = demos.ViewConVars });
+            demos.Bind(moment, moments, appearances, timeline, new DemoPlayer(timeline) { ConVars = () => viewConVars });
 
             return new Posing(timeline, models, moment, moments)
             {
@@ -775,6 +781,25 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The background checkpoint pass over the open demo, or null (D271).</summary>
     private CheckpointPass? _checkpointPass;
+
+    /// <summary>The `demo_*` ConVars the running pass keeps its checkpoints under, or null with no pass.</summary>
+    private DemoViewConVars? _passViewConVars;
+
+    /// <summary>
+    /// Restarts the checkpoint pass when the window's `demo_*` ConVars no longer match the ones it keeps under (B876 review 7):
+    /// its checkpoints would otherwise mix two settings. Called once a frame on the window's thread.
+    /// </summary>
+    /// <returns>Whether it restarted.</returns>
+    internal bool RestartCheckpointPassIfTheViewChanged()
+    {
+        if (_checkpointPass is null || _passViewConVars is not { } kept || _demoSystems.ViewConVars() == kept)
+        {
+            return false;
+        }
+
+        StartCheckpointPass();
+        return true;
+    }
 
     /// <summary>The pass, for a test or a probe that waits on it; null with none.</summary>
     public CheckpointPass? CheckpointPass => _checkpointPass;
