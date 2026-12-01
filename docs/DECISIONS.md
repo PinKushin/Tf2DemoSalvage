@@ -11887,3 +11887,21 @@ choose either way: checkpoints plus decode-forward serve both.
   resets per played frame, two-packet ticks).
 - Supersedes B873's and B876's per-seek clock (`ClientClock.AfterReload`/`AfterSkip` and their readers) and the
   "seek's clock" parts of D267 where they differ from playback.
+
+## D271 — a seek the checkpoint pass has not reached draws now, then snaps to the exact frame (2026-11-30)
+
+**The question.** D270's exact seek restores the scene state saved at a checkpoint and poses one frame a tick from there.
+A seek into a stretch no checkpoint covers yet replayed from the demo's start: measured 42 s on z1800 at 30000 and 55 s
+on f12 at 60000, against 3-4 s before (`docs/measurements/2026-11-30-d270-seek-checkpoints.md`). The plan is a lighter
+replay plus a background pass that fills every checkpoint after load; the lead asked what a seek shows before that pass
+reaches its tick: draw at once with the approximate rebuild and snap to the exact frame when the pass arrives; hold the
+frame until it is exact; or run the pass during the load.
+
+**The owner** (2026-11-30): first *"ok keep going"* to the lead's recommendation of the first, then *"yes thats fine, its
+what i would have picked"*.
+
+**Why it follows.** Scrubbing stays instant, which is what D270 was for; the approximate frame is only possible in the
+first stretch after a load, and it is replaced by the exact one, never kept.
+
+**How to apply.** A seek past the pass's progress draws the approximate rebuild at once and re-draws exactly when the pass
+reaches that tick; once the pass is done every seek restores a checkpoint. Nothing approximate is cached as a checkpoint.
