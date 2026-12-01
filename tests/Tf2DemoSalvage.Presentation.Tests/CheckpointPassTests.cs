@@ -433,6 +433,49 @@ public sealed class CheckpointPassTests
     }
 
     /// <summary>
+    /// **A first-person viewmodel's `AE_CL_PLAYSOUND` is the demo camera's deal alone** (D272; B876 fix 8d item 2): a
+    /// point-of-view demo's recorder holding one viewmodel whose sequences fire the deck's script at a quarter cycle, stepped
+    /// by the light step under a first-person demo camera following him, deals that script into the demo camera's deck and
+    /// not into the camera-free deck every seek starts from. The control: the same steps under a third-person shot (no
+    /// viewmodel drawn) leave both decks as they started.
+    /// </summary>
+    /// <param name="firstPerson">Whether the demo's camera is the recorder's eyes.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Step_AFirstPersonViewmodelsPlaySound_DealsIntoTheDemoCamerasDeckAlone(bool firstPerson)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithViewmodel(owner: null));
+        Pipe pipe = Pipe.Over(timeline, sounds: true);
+
+        // As `DemoSystems.Bind` sets it for the window's and the pass's moments.
+        pipe.Moment.Viewmodels = new TimelineViewmodels(timeline);
+
+        SoundPresenter deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, [], timeline: timeline);
+        SoundPresenter view = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, [], timeline: timeline);
+        string fresh = deals.SaveDeck().Fingerprint();
+        LightStep step = new(pipe.Moments, pipe.Moment, pipe.Models)
+        {
+            Camera = _ => new DemoShot(Watching, FirstPerson: firstPerson, Followed: firstPerson ? 1 : null),
+        };
+
+        for (int tick = timeline.FirstTick; tick <= timeline.FirstTick + 200; tick++)
+        {
+            step.Step(tick, deals, view);
+        }
+
+        deals.SaveDeck().Fingerprint().ShouldBe(fresh, "the camera-free deck takes no view's sound");
+
+        if (firstPerson)
+        {
+            view.SaveDeck().Fingerprint().ShouldNotBe(fresh, "the demo camera's deck dealt the viewmodel's sound");
+        }
+        else
+        {
+            view.SaveDeck().Fingerprint().ShouldBe(fresh, "the control: no viewmodel drawn, nothing dealt");
+        }
+    }
+
+    /// <summary>
     /// **A footstep fired through a seek's window** (B876 review 8 item 4; D261): a cold seek to 450 through
     /// `FramePresenter`, playing, poses the scout from the first tick — light ticks, then the window under the watching
     /// camera — deals each 7001, and lands with the playthrough's feet after 449. The control: with no footstep event the
