@@ -468,6 +468,13 @@ rewrite: every behaviour lives in Presentation, Scene and Render, so a Dear ImGu
 presenters. Windows keeps the WinForms view and offers Dear ImGui as a choice; Linux, which has no WinForms, gets Dear ImGui
 only. The renderer's Direct3D half is Windows-only today, so Linux also needs a portable renderer — a separate decision.
 
+**Linux comes up tool windows first** (owner, 2026-12-02: *"we need to tool windows to be up, so we know the program is
+running at all, before we worry about making the rendering window exist"*): Dear ImGui's panels on the smallest backend that
+draws them (a window and a GL or Vulkan context for the UI only), driving the presenters with an empty viewport — the
+program proven to load and play a demo before any scene renderer exists there; the portable scene renderer comes after,
+into that shell. **Tested on this machine through WSL** (owner: *"we have WSL to test the linux stuff"*), whose WSLg runs
+Linux GUI windows.
+
 ### Surround sound (owner-stated, 2026-11-13)
 
 The owner: *"can we put that surround sound on the roadmap. like is it possible to do surround sound with winforms and
