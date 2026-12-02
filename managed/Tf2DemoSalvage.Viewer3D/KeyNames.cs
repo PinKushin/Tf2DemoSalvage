@@ -222,7 +222,7 @@ internal static class KeyNames
         >= Keys.D0 and <= Keys.D9 => ((char)('0' + (key & Keys.KeyCode) - Keys.D0)).ToString(),
 
         Keys.None => string.Empty,
-        var code => Tf2Names.FirstOrDefault(pair => pair.Key == code).Name ?? Enum.GetName(code) ?? string.Empty,
+        Keys code => Tf2Names.FirstOrDefault(pair => pair.Key == code).Name ?? Enum.GetName(code) ?? string.Empty,
     };
 
     /// <summary>What a config would call this mouse button.</summary>

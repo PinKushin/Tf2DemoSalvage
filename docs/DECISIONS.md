@@ -11929,3 +11929,21 @@ not the owner's pick; flagged to the owner to confirm.
 tick, and keeps the draw-dependent state in its checkpoints, keyed to that camera. A seek watched with the demo's camera
 restores it; with any other camera the 133-tick window rebuilds it with the viewer's camera, as before.
 
+## D273 — no `var` in C#, anywhere, and the build alone does not hold it (2026-12-01)
+
+**The owner** (2026-12-01), when an edit of the lead's failed the build on IDE0008: *"nothing should be a var really, i hate
+var usage"*, then *"thats been a rule since the get go, but never been a hook, so it might have been forgotten"*; and, asked
+later whether the lead had followed it up: *"you said nothing about var usage earlier?"* No further reasoning was given.
+
+**What the lead had wrongly assumed.** That `.editorconfig`'s `csharp_style_var_* = false:error` (IDE0008) made the rule
+whole. It does not: a sweep that day found `var` the analyzer never reports —
+- **`var` patterns** — `is var x`, `is not var (a, b)`, `{ Speed: var speed }`, a switch's `var code =>`: about 85 sites in
+  production, tests and probes;
+- **an anonymous type's** `var` and its `foreach` (`NetworkedPropertyCoverageTests`), which IDE0008 cannot ask to name;
+- **a file outside every project** (`tools/differential/DumpFlattened.cs`), which no build compiles.
+
+**How to apply.** Name the type everywhere: a declaration pattern (`is Keys code`, `is (int, int) pair`), a small named
+record for an anonymous type. A hook on Edit/Write (`tf2-no-var.ps1`, drafted for the owner to install: hook files are
+protected config) refuses `var` in a `.cs` file's written text, comments and string literals aside; the build keeps
+IDE0008 as the second net.
+

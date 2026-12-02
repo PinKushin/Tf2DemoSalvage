@@ -104,7 +104,7 @@ if (mode == "stops")
     }
 
     Console.WriteLine($"packets={packets} stopped={lostAfter}");
-    foreach (var kv in stops.OrderByDescending(k => k.Value)) { Console.WriteLine($"  {kv.Key}	{kv.Value}"); }
+    foreach (KeyValuePair<string, int> kv in stops.OrderByDescending(k => k.Value)) { Console.WriteLine($"  {kv.Key}	{kv.Value}"); }
     return;
 }
 
