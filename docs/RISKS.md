@@ -52224,11 +52224,16 @@ after the approximate landing, all logged by played frames; Grok "chat and kill 
 **Recorded as D272's limit**: Grok's whiz wait before the window under another camera — another camera rebuilds only
 over the window, as D272 chose.
 
-**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Fable M2 (the item walk's span on the common
-POV case), Gemini's first-show reload after a seek, Grok's tracers re-aimed by `ForgetTracers`, GLM F2 (merge order
+**Fixed later by the lead**: Fable M2 (`177c3a407`): the item walk's span is found in a per-demo ledger (`HudStep`,
+`FramePresenter.ItemWalkSeed`) — back over the shown ticks to the last one watching another player than the next shown
+tick, or past a whole walk of the same player, else the demo's start; GUI-down ticks with nobody watched are not built.
+Gemini's first-show reload cannot arise under that seed (always a shown tick or before the demo). Fable L5 (`d56a9afe7`,
+wording), the L4 test (`de7fbd822`), the 8 s step's reuse (`b1a96fce5`).
+
+**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Grok's tracers re-aimed by `ForgetTracers`, GLM F2 (merge order
 across a multi-tick frame), the HUD panels' `Reset`s (flag, robot destruction, Pass Time, training, freeze,
 `ItemEffectMeters`, the animation controller), the duck level-up's random stream, Fable L2 (the tip walk on the window
-thread), Fable L3's stale pass and adoption figures, L5's wording, the L4 test, Grok's server-pause chat ageing, and the
+thread), Fable L3's stale pass and adoption figures, Grok's server-pause chat ageing, and the rest of the
 reviewers' ponytail items.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
