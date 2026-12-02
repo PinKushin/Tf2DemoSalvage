@@ -1086,7 +1086,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         }
 
         // "Check for kill streak data".
-        if (target.KillStreak is > 0 and var streak)
+        if (target.KillStreak is > 0 and int streak)
         {
             return (VguiLocalize.ConstructString(Find("#TF_playerid_ammo"), IdChars, streak.ToString(CultureInfo.InvariantCulture)), DataKind.KillStreak);
         }
@@ -1514,7 +1514,7 @@ public sealed class TfSecondaryTargetId : TfTargetId
 
         foreach (ScenePlayer medic in state.Players ?? [])
         {
-            if (medic.ActiveMedigun is not { HealTarget: { } target, Charge: var charge } || target != state.LocalIndex || !medic.IsAlive)
+            if (medic.ActiveMedigun is not { HealTarget: { } target, Charge: float charge } || target != state.LocalIndex || !medic.IsAlive)
             {
                 continue;
             }

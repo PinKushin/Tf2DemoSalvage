@@ -536,7 +536,7 @@ internal sealed class VisionStep(IModelFacts facts)
     /// <summary>`RemoveProvider`: `m_Providers.FindAndFastRemove( pProvider )` (`attribute_manager.cpp:232-249`).</summary>
     private void RemoveProvider(int providee, int item)
     {
-        if (_providers.TryGetValue(providee, out List<int>? list) && list.IndexOf(item) is var at and >= 0)
+        if (_providers.TryGetValue(providee, out List<int>? list) && list.IndexOf(item) is int at and >= 0)
         {
             list[at] = list[^1];
             list.RemoveAt(list.Count - 1);

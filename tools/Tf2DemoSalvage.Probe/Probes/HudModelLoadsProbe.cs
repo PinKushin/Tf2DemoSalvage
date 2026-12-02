@@ -227,7 +227,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
             frames++;
             local += state.HasLocalPlayer ? 1 : 0;
-            if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and var playerClass })
+            if (state.HasLocalPlayer && state.Player(state.LocalIndex) is { PlayerClass: > 0 and int playerClass })
             {
                 withClass++;
                 classesSeen.Add(playerClass);

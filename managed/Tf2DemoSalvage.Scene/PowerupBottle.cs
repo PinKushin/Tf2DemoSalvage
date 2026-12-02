@@ -61,7 +61,7 @@ public static class PowerupBottle
             SceneProp prop = props[index];
 
             if (!string.Equals(prop.ClassName, ClassName, StringComparison.Ordinal) ||
-                Held(prop, players) is not var (wearer, item))
+                Held(prop, players) is not (ScenePlayer wearer, SceneItem item))
             {
                 continue;
             }

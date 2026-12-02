@@ -538,7 +538,7 @@ public static class TfItemDescription
 
             string duckBadge = string.Empty;
 
-            if (Attribute("duck rating") is { } duck && unchecked((uint)duck.RawBits) is var duckLevel && duckLevel != 0
+            if (Attribute("duck rating") is { } duck && unchecked((uint)duck.RawBits) is uint duckLevel && duckLevel != 0
                 && Schema.ItemLevelRankName("Journal_DuckBadge", duckLevel) is { } badge)
             {
                 duckBadge = (Find(badge) ?? string.Empty) + " ";
@@ -550,7 +550,7 @@ public static class TfItemDescription
             string craftIndex = string.Empty;
 
             if (Find("ItemNameCraftNumberFormat") is { } craftFormat && Attribute("unique craft index") is { } craft
-                && unchecked((uint)craft.RawBits) is var craftNumber && craftNumber is > 0 and <= 100)
+                && unchecked((uint)craft.RawBits) is uint craftNumber && craftNumber is > 0 and <= 100)
             {
                 craftIndex = VguiLocalize.ConstructString(craftFormat, 128, craftNumber.ToString(CultureInfo.InvariantCulture));
             }
@@ -665,7 +665,7 @@ public static class TfItemDescription
 
             if (Attribute(KillEaterAttributes[slot].Restriction) is { } restriction
                 && Attribute(KillEaterAttributes[slot].RestrictionValue) is { } value
-                && unchecked((uint)restriction.RawBits) is var type && type != 0)
+                && unchecked((uint)restriction.RawBits) is uint type && type != 0)
             {
                 // The map case falls through to the competitive one when the map is unknown (:1120-1129).
                 text = type switch

@@ -273,7 +273,7 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         int nameStart = 0;
         int nameLength = 0;
 
-        if (name.Length > 0 && text.IndexOf(name, StringComparison.Ordinal) is >= 0 and var found)
+        if (name.Length > 0 && text.IndexOf(name, StringComparison.Ordinal) is >= 0 and int found)
         {
             nameStart = found;
             nameLength = name.Length;

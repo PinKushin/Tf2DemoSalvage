@@ -1167,7 +1167,7 @@ public sealed class ItemSchema
                 // `BInitAttributeControlledParticleSystems` (econ_item_schema.cpp:6126-6149): one system per positive index.
                 case 3 when entry is null && value is null
                     && string.Equals(section, ParticlesSection, StringComparison.OrdinalIgnoreCase):
-                    particle = GetInt(key, 0) is var id and > 0 ? new AttributeParticleSystem(id) : null;
+                    particle = GetInt(key, 0) is int id and > 0 ? new AttributeParticleSystem(id) : null;
 
                     if (particle is not null)
                     {
@@ -2096,7 +2096,7 @@ public sealed class ItemSchema
         {
             if (value == named.Value)
             {
-                string colorDef = Array.IndexOf(AttribColorDefs, color) is var index and >= 0 ? AttribColorDefs[index] : AttribColorDefs[0];
+                string colorDef = Array.IndexOf(AttribColorDefs, color) is int index and >= 0 ? AttribColorDefs[index] : AttribColorDefs[0];
 
                 return _colorNames.GetValueOrDefault(colorDef, "ItemAttribNeutral");
             }

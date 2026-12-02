@@ -196,7 +196,7 @@ public sealed class StudioAnimationTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Pose_WithAFixedAlignmentBone_AlignsTheRotationToTheBonesOwnOrientation()
     {
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;
@@ -226,7 +226,7 @@ public sealed class StudioAnimationTests
     {
         // The same track the test above uses, so "unchanged" here means the alignment DECLINED to
         // flip rather than that the branch was never entered.
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;
@@ -259,7 +259,7 @@ public sealed class StudioAnimationTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Pose_WithAnAlignmentButNoFlag_IgnoresTheAlignmentEntirely()
     {
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;

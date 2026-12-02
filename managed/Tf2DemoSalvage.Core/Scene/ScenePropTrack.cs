@@ -1505,12 +1505,12 @@ public sealed class ScenePropTrack
         public bool NotedBy(int update) => IndexAtOrBefore(update) >= 0;
 
         /// <summary>The live value an update left when it differs from the history's newest entry, else null.</summary>
-        public float[]? LiveAt(int update) => IndexAtOrBefore(update) is var index and >= 0 ? _writes[index].Live : null;
+        public float[]? LiveAt(int update) => IndexAtOrBefore(update) is int index and >= 0 ? _writes[index].Live : null;
 
         /// <summary>The first record after a tick, or null (a wake for <see cref="Motion"/>; a latch's is an arrival anyway).</summary>
         /// <remarks>A binary search (review 3): the records ascend by arrival, and this ran from the first per track per wake.</remarks>
         public int? WriteAfter(int now) =>
-            IndexAtOrBefore(now) + 1 is var next && next < _writes.Count ? _writes[next].From : null;
+            IndexAtOrBefore(now) + 1 is int next && next < _writes.Count ? _writes[next].From : null;
 
         /// <summary>The newest record at or before a tick, or −1.</summary>
         private int IndexAtOrBefore(int tick)
@@ -2470,7 +2470,7 @@ public sealed class ScenePropTrack
         // below is. **A frame reset in the flip's own frame owns it** (R10): `OnDataChanged` runs after every
         // `PostDataUpdate` of the frame, so `ResetClientsideFrame` zeroes the cycle the flip put back.
         if (FlipAtOrBefore(now) is { } flip && FlipOwns(flip, reset, stated)
-            && FlipSeconds(flip, interval) is var flipSeconds)
+            && FlipSeconds(flip, interval) is double flipSeconds)
         {
             cycle = FlipSeed(flip, setup);
             prior = flip.Prior;
@@ -2489,7 +2489,7 @@ public sealed class ScenePropTrack
         // The rate the update left in force runs from the frame that read it, or from the clock where that is later (item 8(b)).
         double since = from;
 
-        if (_rates.Count > 0 && RateIndexAt(double.PositiveInfinity, now) is var changed && _rates[changed].Tick <= now)
+        if (_rates.Count > 0 && RateIndexAt(double.PositiveInfinity, now) is int changed && _rates[changed].Tick <= now)
         {
             since = Math.Max(from, RateOnClock(changed).Seconds);
         }
@@ -4343,7 +4343,7 @@ public sealed class ScenePropTrack
             // one tick a frame never turns its sign. **The frame drawn before the fall is the last interpolated one**
             // (B880 review 13, item 6): a slam inside a server pause falls after the frame before the pause, as paused
             // frames prune and settle nothing.
-            if (Clock.LagAt(at) > Clock.LagAt(at - 1) && Clock.LastUnpausedAtOrBefore(at - 1) is var before &&
+            if (Clock.LagAt(at) > Clock.LagAt(at - 1) && Clock.LastUnpausedAtOrBefore(at - 1) is int before &&
                 (rise is not { } so || before > so))
             {
                 rise = before;
@@ -5673,7 +5673,7 @@ public sealed class ScenePropTrack
         int? kept = setup.AnchoredAt is { } anchored && anchored <= arrivedBy ? anchored : null;
         int newest = NewestRunAtOrBefore(arrivedBy);
 
-        if (newest < 0 || _updates[newest].NewestAtOrBefore(arrivedBy) is var tick && tick <= setup.SetUpAt)
+        if (newest < 0 || _updates[newest].NewestAtOrBefore(arrivedBy) is int tick && tick <= setup.SetUpAt)
         {
             return kept;
         }
@@ -5694,7 +5694,7 @@ public sealed class ScenePropTrack
     /// <param name="arrivedBy">The tick of the setup.</param>
     /// <returns>The parity, or the constructor's −1 when nothing has arrived.</returns>
     internal int SequenceParityAt(int arrivedBy) =>
-        NewestRunAtOrBefore(arrivedBy) is var newest && newest >= 0 ? _updates[newest].Parity : -1;
+        NewestRunAtOrBefore(arrivedBy) is int newest && newest >= 0 ? _updates[newest].Parity : -1;
 
     /// <summary>The newest run of updates begun by a tick, or −1.</summary>
     private int NewestRunAtOrBefore(int tick)
@@ -7121,7 +7121,7 @@ public sealed class ScenePropTrack
 
     /// <summary>The arrival of the newest update by a tick, or null before any.</summary>
     private int? NewestUpdateAtOrBefore(int tick) =>
-        NewestRunAtOrBefore(tick) is var run && run >= 0 ? _updates[run].NewestAtOrBefore(tick) : null;
+        NewestRunAtOrBefore(tick) is int run && run >= 0 ? _updates[run].NewestAtOrBefore(tick) : null;
 
     /// <summary>A pair's fraction on its own changetimes, zero across an empty span (`interpolatedvar.h:842-847`).</summary>
     private static float Fraction(InterpolatedHistory history, Bracketing? pair, double target)
@@ -7485,7 +7485,7 @@ public sealed class ScenePropTrack
                 continue;
             }
 
-            if (life.History.NewestReceivedBy(changes[index]) is var changed && changed >= 0 &&
+            if (life.History.NewestReceivedBy(changes[index]) is int changed && changed >= 0 &&
                 FramesBracket(life.History, changes[index], tick, changed, older: null, schedule) is { } sequence)
             {
                 return _sequenceLooping?.Invoke(sequence) ?? false;
@@ -7528,8 +7528,8 @@ public sealed class ScenePropTrack
 
             if (history.Bracket(target, frame) is { } pair && pair.Older != pair.Newer &&
                 (older is null || (pair.Older == older && pair.Newer == newer)) &&
-                (int)history.ValuesAt(pair.Older)[LayerSequence] is var was &&
-                (int)history.ValuesAt(pair.Newer)[LayerSequence] is var playing && was != playing)
+                (int)history.ValuesAt(pair.Older)[LayerSequence] is int was &&
+                (int)history.ValuesAt(pair.Newer)[LayerSequence] is int playing && was != playing)
             {
                 found = playing;
             }

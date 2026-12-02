@@ -1433,7 +1433,7 @@ public sealed class TfPlayerModelPanel : VguiBaseModelPanel
         {
             foreach (string? name in particleSystem.ControlPoints)
             {
-                if (name is { Length: > 0 } && FindAttachment(studioHdr, name) is var found and >= 0)
+                if (name is { Length: > 0 } && FindAttachment(studioHdr, name) is int found and >= 0)
                 {
                     attachments.Add(found);
                 }

@@ -501,7 +501,7 @@ public sealed partial class SoundPresenter
     }
 
     private StepSurface? NamedSurface(string name) =>
-        _world.GameSurfaces is { } surfaces && surfaces.GetSurfaceIndex(name) is >= 0 and var index ? SurfaceAt(index) : null;
+        _world.GameSurfaces is { } surfaces && surfaces.GetSurfaceIndex(name) is >= 0 and int index ? SurfaceAt(index) : null;
 
     private StepSurface? SurfaceAt(int index) =>
         _world.GameSurfaces?.GetSurfaceData(index) is { } surface

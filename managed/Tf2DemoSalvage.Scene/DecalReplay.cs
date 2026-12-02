@@ -204,7 +204,7 @@ public sealed class DecalReplay
             return "prop not drawn";
         }
 
-        if (props.Material(material) is not (>= 0 and var index))
+        if (props.Material(material) is not (>= 0 and int index))
         {
             return $"model material not loaded: {material.ModelMaterial ?? material.Draws ?? material.Name}";
         }

@@ -117,7 +117,7 @@ public sealed class CpuTraceProbe : IProbe
             // `callers:<method>`: who called that method, wherever it sits on the stack; for a copy or a wait that is never
             // the leaf because the sampler lands on the safepoint inside it.
             if (focus is { } of && of.StartsWith("callers:", StringComparison.Ordinal) &&
-                frames.FindIndex(name => name.Contains(of[8..], StringComparison.Ordinal)) is var found and >= 0)
+                frames.FindIndex(name => name.Contains(of[8..], StringComparison.Ordinal)) is int found and >= 0)
             {
                 string path = string.Join(" <- ", frames.Skip(found + 1).Take(3).Select(static name => name.Split('(')[0]));
                 callers[path] = callers.GetValueOrDefault(path) + 1;

@@ -327,7 +327,7 @@ public sealed class RecorderPrediction
 
         player.PassingThroughEnemies =
             world.Trace(player.Origin, player.Origin, new Vector3(-24f, -24f, 0f), maxs, MovementWorld.MaskPlayerSolid | EnemyContents(player.Team))
-            is { StartSolid: true, BrushEntity: > 0 and var entity } && entity <= _timeline.MaxClients;
+            is { StartSolid: true, BrushEntity: > 0 and int entity } && entity <= _timeline.MaxClients;
 
         // The movement modes' inputs (B450).
         int flags = recorder.Flags ?? 0;
@@ -373,7 +373,7 @@ public sealed class RecorderPrediction
         foreach (RecordedUserCommand command in pending)
         {
             // RunCommand's weapon selection, before the movement (prediction.cpp:903-910); Deploy stamps the time.
-            if (command.Command.WeaponSelect is not 0 and var selected && selected != recorder.ActiveWeapon &&
+            if (command.Command.WeaponSelect is not 0 and int selected && selected != recorder.ActiveWeapon &&
                 recorder.Items?.FirstOrDefault(item => item.IsWeapon && item.EntityIndex == selected) is { } weapon)
             {
                 recorder = recorder with { ActiveWeapon = selected };

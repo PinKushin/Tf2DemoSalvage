@@ -353,7 +353,7 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
         string name = PlayerName(state, killer.EntityIndex);
 
         // `IsCarryingRune()`: `GetCarryingRuneType() != RUNE_NONE`.
-        if (TfAmmo.CarryingRuneType(killer.Conditions) is var rune and >= 0)
+        if (TfAmmo.CarryingRuneType(killer.Conditions) is int rune and >= 0)
         {
             if (rune < PowerupItems.Length && schema.ItemDefinitionIndex(PowerupItems[rune]) is { } powerup)
             {

@@ -317,7 +317,7 @@ public sealed class IvpFrictionSystem(IvpImpactEnvironment environment)
 
         for (int index = Cores.Count - 1; index >= 0; index--)
         {
-            if (!Cores[index].Immovable && RootOf(Cores[index]) is var root && !ReferenceEquals(root, kept))
+            if (!Cores[index].Immovable && RootOf(Cores[index]) is IvpRigidBody root &&!ReferenceEquals(root, kept))
             {
                 detached = root;
             }

@@ -154,7 +154,7 @@ public sealed class TfHudCrosshair : VguiPanel, IHudElement
 
         // "restart_timer_time" in a competitive-mode match, 1 to 10 seconds: hidden until it runs out (:124-133).
         if (fired.Event.Name == "restart_timer_time" && TfMatchGroupDescription.IsCompetitiveMode(fired.Rules.MatchGroup)
-            && fired.Event.GetInt("time") is <= 10 and > 0 and var time)
+            && fired.Event.GetInt("time") is <= 10 and > 0 and int time)
         {
             TimeToHideUntil = fired.CurTime + time;
             return;

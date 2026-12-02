@@ -348,7 +348,7 @@ public sealed class RagdollBody
             (List<Vector3> Points, List<(int A, int B, int C)> Faces, IReadOnlyList<PhysicsLedge> Ledges) shape =
                 HullInBoneSpace(physics, index);
 
-            if (MassInBoneSpace(physics, index) is not var (massCenter, hullInertia))
+            if (MassInBoneSpace(physics, index) is not (Vector3 massCenter, Vector3 hullInertia))
             {
                 // See the remarks: the engine made no collide for this solid.
                 return null;
@@ -635,7 +635,7 @@ public sealed class RagdollBody
             return null;
         }
 
-        if (MassInBoneSpace(physics, 0) is not var (massCenter, hullInertia))
+        if (MassInBoneSpace(physics, 0) is not (Vector3 massCenter, Vector3 hullInertia))
         {
             // No mass properties is no collide (B403): `FUN_18000a100` made none, so there is no object to copy.
             return null;

@@ -112,7 +112,7 @@ internal sealed class AccumulatePathReference
             (float X, float Y, float Z, float W) rotation = rest.Rotation;
             (float X, float Y, float Z) position = rest.Position;
 
-            if (_overrideOf[bone] is var entry && entry >= 0)
+            if (_overrideOf[bone] is int entry && entry >= 0)
             {
                 StudioBonePose moved = animated[entry];
 

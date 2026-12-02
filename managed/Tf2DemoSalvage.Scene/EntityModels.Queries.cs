@@ -332,7 +332,7 @@ public sealed partial class EntityModelSet
 
         foreach (string name in HeadBones)
         {
-            if (BoneNamed(skinned, model, name) is >= 0 and var found)
+            if (BoneNamed(skinned, model, name) is >= 0 and int found)
             {
                 bone = found;
                 break;
