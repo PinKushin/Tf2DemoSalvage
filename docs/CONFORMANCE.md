@@ -379,7 +379,7 @@ says exactly what to do: *"delete the test, its row here, and its section in doc
 The test went, the row went, the section stayed. Four times.
 
 **So the document is now policed on the same terms as the tests.**
-`TheCostOrderedGapList_NamesNoParameterThatIsImplemented` reads the `###` headings inside this
+`ConformanceDoc_TheCostOrderedGapList_NamesNoParameterThatIsImplemented` reads the `###` headings inside this
 section and fails when one names a parameter that `MaterialCensus.ImplementedParameters` contains —
 two documents contradicting each other, with one of them enforced. A heading may say **IMPLEMENTED**
 in as many words, which is how a section outliving its gap is kept for the history instead of being

@@ -51,7 +51,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void SomethingStraightAhead_LandsInTheMiddle()
+    public void Project_SomethingStraightAhead_LandsInTheMiddle()
     {
         // At zero angles a Source camera looks down +X. A point directly along it belongs dead
         // centre, whatever the field of view is.
@@ -64,7 +64,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void SomethingHigher_LandsHigherUpTheScreen()
+    public void Project_SomethingHigher_LandsHigherUpTheScreen()
     {
         FreeCamera camera = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
 
@@ -75,7 +75,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void SomethingToTheWorldsLeft_LandsOnTheLeftOfTheScreen()
+    public void Project_SomethingToTheWorldsLeft_LandsOnTheLeftOfTheScreen()
     {
         // **The mirror check, and the reason this file asserts on positions.** Source's +Y axis
         // points LEFT, so a point at +Y must appear on the LEFT of the screen — negative X in
@@ -90,7 +90,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void TurningToFaceSomething_BringsItToTheMiddle()
+    public void Project_TurningToFaceSomething_BringsItToTheMiddle()
     {
         // Yaw is counterclockwise about Z, so a point at +Y is reached by yawing +90 degrees.
         FreeCamera camera = new() { Origin = (0f, 0f, 0f), Angles = (0f, 90f, 0f) };
@@ -102,7 +102,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void LookingDown_PutsTheGroundAheadInTheMiddle()
+    public void Project_LookingDown_PutsTheGroundAheadInTheMiddle()
     {
         // **The view this project has been missing.** Positive pitch is DOWNWARD in Valve's
         // convention — AngleVectors gives forward.z = -sin(pitch) — so a camera above the world
@@ -117,7 +117,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void SomethingNearer_HasSmallerDepth()
+    public void Project_SomethingNearer_HasSmallerDepth()
     {
         // Depth has to increase away from the camera or everything sorts backwards.
         FreeCamera camera = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
@@ -131,7 +131,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void AnOrbitingCamera_KeepsItsFocusInTheMiddle()
+    public void Orbiting_AnyPitchAndYaw_KeepsItsFocusInTheMiddle()
     {
         // Whatever angle it is swung to, the thing being orbited stays dead centre -- that is what
         // makes it usable for looking at a player from the side.
@@ -152,7 +152,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void OrbitingAtNinetyDegrees_DoesNotCollapse()
+    public void Orbiting_AtNinetyDegreesPitch_DoesNotCollapse()
     {
         // **Straight down is the degenerate case**, where forward is parallel to the world up axis
         // and the basis has no meaning. Clamped just inside it, as the engine clamps player pitch,
@@ -166,7 +166,7 @@ public sealed class FreeCameraTests
     }
 
     [Test]
-    public void AWiderFieldOfView_ShrinksWhatIsOnScreen()
+    public void Project_AWiderFieldOfView_ShrinksWhatIsOnScreen()
     {
         // The control on the projection: the same point must move TOWARD the middle as the view
         // widens, and a field of view that did nothing would leave it exactly where it was.

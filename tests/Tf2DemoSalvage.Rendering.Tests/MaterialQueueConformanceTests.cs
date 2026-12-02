@@ -27,12 +27,12 @@ public sealed class MaterialQueueConformanceTests
     }
 
     [Test]
-    public void HelpText_IsTheShippedRegistrations() =>
+    public void HelpText_AsRegistered_IsTheShippedText() =>
         MaterialQueueMode.HelpText.ShouldBe(
             "The queue/thread mode the material system should use: -1=default, 0=synchronous single thread, 2=queued multithreaded");
 
     [Test]
-    public void Command_IsMatQueueMode() => MaterialQueueMode.Command.ShouldBe("mat_queue_mode");
+    public void Command_AsAConfigNamesIt_IsMatQueueMode() => MaterialQueueMode.Command.ShouldBe("mat_queue_mode");
 
     /// <remarks>`EndFrame`: -2 → 2, 1 → 0 (queued-single is never used on PC), 0 and 2 pass through.</remarks>
     [TestCase(-2, 1, MaterialThreadMode.QueuedThreaded)]

@@ -37,7 +37,7 @@ public sealed class LightmapAtlasTests
     }
 
     [Test]
-    public void Pack_EachFacesPixelsLandUnderItsOwnRectangle()
+    public void Pack_TwoFaces_EachFacesPixelsLandUnderItsOwnRectangle()
     {
         // **The measurement that matters.** Two faces with distinct constant colours: sampling the
         // atlas at the centre of each rectangle must return that face's colour. A packer that
@@ -65,7 +65,7 @@ public sealed class LightmapAtlasTests
     }
 
     [Test]
-    public void Pack_RectanglesAreInsetFromTheTexelEdges()
+    public void Pack_OneFace_ItsRectangleIsInsetFromTheTexelEdges()
     {
         // A lightmap sample sits at its texel's centre, so a rectangle running to the exact edge
         // lets bilinear filtering reach the neighbouring face - a bright seam along every edge in

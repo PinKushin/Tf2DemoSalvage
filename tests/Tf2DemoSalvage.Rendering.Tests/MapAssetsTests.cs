@@ -52,7 +52,7 @@ public sealed class MapAssetsTests
     }
 
     [Test]
-    public void Read_PrefersACustomFolderOverTheGamesOwnLooseFile()
+    public void Read_ACustomFolderAndALooseFile_PrefersTheCustomFolder()
     {
         // **The engine's own order, and the reason it matters.** A file under tf/custom REPLACES
         // the game's copy, so a viewer that searched the other way round would show the stock
@@ -96,7 +96,7 @@ public sealed class MapAssetsTests
     }
 
     [Test]
-    public void Read_FindsALooseFileWithNoArchivesAtAll()
+    public void Read_NoArchivesAtAll_FindsALooseFile()
     {
         // A pre-VPK install's content, extracted, or simply a folder of custom materials. Source
         // read loose files long before VPK existed and still does.

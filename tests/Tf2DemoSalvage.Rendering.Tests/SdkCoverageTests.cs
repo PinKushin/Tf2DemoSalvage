@@ -144,7 +144,7 @@ public sealed class SdkCoverageTests
     }
 
     [Test]
-    public void EveryMaterialParameterWeClaim_IsOneTheEngineDeclares()
+    public void MaterialParameters_EveryOneWeClaim_IsOneTheEngineDeclares()
     {
         // **The claim checked in the other direction.** A parameter in our implemented set that the
         // engine never declares is a typo, and a typo there is invisible: the census stops

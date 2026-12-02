@@ -39,7 +39,7 @@ public sealed class ModelFramesTests
             [true]);
 
     [Test]
-    public void OneWholePeriodLater_TheSameFrameIsDrawn()
+    public void Frame_OneWholePeriodLater_IsTheSameFrame()
     {
         // **The measurement that a wrong rate cannot survive.** Any cycle rate makes the frame
         // change over time, so "it moved" proves nothing. Returning to the SAME frame exactly one
@@ -90,7 +90,7 @@ public sealed class ModelFramesTests
     }
 
     [Test]
-    public void HalfAPeriodLater_TheFrameIsAsFarAwayAsItCanBe()
+    public void Frame_HalfAPeriodLater_IsAsFarAwayAsItCanBe()
     {
         // Half a loop is the maximum separation, and choosing it deliberately is the difference
         // between a test that detects the animation and one that might alias onto the same frame.
@@ -106,7 +106,7 @@ public sealed class ModelFramesTests
     }
 
     [Test]
-    public void AFrozenCycleStillAdvances_BecauseTheServerNeverSendsOne()
+    public void Frame_AFrozenCycle_StillAdvancesBecauseTheServerNeverSendsOne()
     {
         // Every prop in the corpus reports cycle exactly zero at every tick. If the drawn frame
         // followed only that, nothing would ever animate - which is the defect this fixes, stated
@@ -118,7 +118,7 @@ public sealed class ModelFramesTests
     }
 
     [Test]
-    public void AnUnsentSequence_IsSequenceZeroRatherThanNothing()
+    public void Frame_AnUnsentSequence_IsSequenceZeroRatherThanNothing()
     {
         // **Absent is not unknown.** A property that never changes from its default is never sent,
         // so every health pack in the corpus reports sequence -1 while animating perfectly well in
@@ -130,7 +130,7 @@ public sealed class ModelFramesTests
     }
 
     [Test]
-    public void ASequenceTheModelDoesNotHave_DrawsItsFirstFrame()
+    public void Frame_ASequenceTheModelDoesNotHave_IsItsFirstFrame()
     {
         // Reached when a demo names a sequence added in a later game version than the model on
         // this machine. A prop that vanishes is a worse answer than one standing still.
@@ -138,7 +138,7 @@ public sealed class ModelFramesTests
     }
 
     [Test]
-    public void AModelThatDoesNotAnimate_StaysOnItsOnlyFrame()
+    public void Frame_AModelThatDoesNotAnimate_StaysOnItsOnlyFrame()
     {
         // A static prop has one frame and a zero cycle rate. Advancing time must not walk off it,
         // and the frame count must not become a divisor.

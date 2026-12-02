@@ -1956,7 +1956,7 @@ had that defect — it asked "does the feature work" and so failed for ever once
 removed — and its second version caught two dead rows on the first run.
 
 **What it cannot do.** A marker with no cheap probe — jiggle bones, ragdolls, particles — has no row,
-and `TheAudit_CoversEveryMarkerThatCanBeChecked` pins the count so a new marker has to be classified
+and `Markers_EveryCheckableGap_HasExactlyOneRow` pins the count so a new marker has to be classified
 rather than silently unpoliced. That is a smaller claim than "every marker is policed", and it is
 made deliberately: the alternative is a probe that measures the wrong quantity, which the audit did
 once already and which accused a correct entry (`MaterialProxies_AreNotEvaluated`, whose real gap was

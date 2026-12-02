@@ -9992,7 +9992,7 @@ white otherwise), which let a longer header through and kept going past a mismat
 (`PropModels.FillUnfilled`), or the whole prop is lit per draw when there is none. **Reading picked:** the engine's
 value there is undefined, so the CPU bake is our choice, not a port.
 
-**Census** (measured 2026-09-29, `UnwrittenVhvMeshesDiagnostic`): koth_harvest_final 652 placements, 644 `.vhv`, 8
+**Census** (measured 2026-09-29, `Report_UnwrittenVhvMeshes_CountsThemPerMap`): koth_harvest_final 652 placements, 644 `.vhv`, 8
 refused (all eight CPU-baked, `$staticprop` 0x11), 0 with unwritten meshes; cp_process_final 1631/1625/0/0;
 cp_badlands 1232/1186/0/0; koth_dryfield 2443/2399/0/0. So the white fallback was never reached on these maps, and
 nothing drawn changes on them.
@@ -26600,7 +26600,7 @@ noticed the moment `$basetexturetransform` entered `MaterialCensus.ImplementedPa
 **All three steps were done in this change** — the marker, its row, and the `CONFORMANCE.md`
 section — which is the first time. The four previous firings each did the first two and left the
 prose, and that is precisely why the document itself is now policed by
-`TheCostOrderedGapList_NamesNoParameterThatIsImplemented`. The two checks caught the same feature
+`ConformanceDoc_TheCostOrderedGapList_NamesNoParameterThatIsImplemented`. The two checks caught the same feature
 from opposite ends this run: the audit named the test to delete, and the document police would have
 named the section had it survived.
 

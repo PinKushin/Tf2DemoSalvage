@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class MaterialCensusTests
 {
     [Test]
-    public void AParameterTheRendererIgnores_IsCountedByHowManyMaterialsAskForIt()
+    public void Unimplemented_AParameterTheRendererIgnores_IsCountedByHowManyMaterialsAskForIt()
     {
         // The real finding this was written for, in miniature: two materials want an authored
         // lighting curve and one wants a rim light, and neither is implemented.
@@ -69,7 +69,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void AParameterTheRendererImplements_IsNotReported()
+    public void Unimplemented_AParameterTheRendererImplements_IsNotReported()
     {
         // **The control, and without it the census is worthless.** A report that named every
         // parameter would list $basetexture at the top of every map and bury the one that matters.
@@ -80,7 +80,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void AParameterWithNoRenderingEffect_IsNotReportedEither()
+    public void Unimplemented_AParameterWithNoRenderingEffect_IsNotReportedEither()
     {
         // $surfaceprop picks a footstep sound and %keywords is a search tag for Hammer. Neither is
         // unimplemented in any sense worth a line of log - they are not ours to implement - and
@@ -89,7 +89,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void ParametersAreCountedOncePerMaterial_NotOncePerDeclaration()
+    public void Unimplemented_AParameterDeclaredThrice_IsCountedOncePerMaterial()
     {
         // A patched material can name the same key in the patch and in what it includes. Counting
         // declarations rather than materials would report more materials than the map contains,
@@ -102,7 +102,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void AShaderTheRendererDoesNotReproduce_IsCounted()
+    public void UnimplementedShaders_AShaderTheRendererDoesNotReproduce_IsCounted()
     {
         // **The case the parameter census could not see.** Modulate multiplies the framebuffer
         // purely by BEING Modulate — it declares nothing the renderer did not already know — so it
@@ -120,7 +120,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void TheShadersThisProjectImplements_AreNotReported()
+    public void UnimplementedShaders_TheShadersThisProjectImplements_AreNotReported()
     {
         // **The control, and it is the assertion that decays.** Every entry here is a shader whose
         // behaviour is actually reproduced; when one stops being reproduced, or a new one is
@@ -139,7 +139,7 @@ public sealed class MaterialCensusTests
     }
 
     [Test]
-    public void AMaterialWithNoShaderName_IsNotCounted()
+    public void UnimplementedShaders_AMaterialWithNoShaderName_IsNotCounted()
     {
         // A material that failed to parse has no shader, and reporting it as an unimplemented one
         // named "" would put a blank entry at the top of a log people are meant to read.

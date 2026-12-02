@@ -272,7 +272,7 @@ public sealed class ScenePassOrderConformanceTests
     }
 
     [Test]
-    public void DrawOpaqueRenderables_IsWhereStaticPropsAreDrawn()
+    public void DrawOpaqueRenderables_InTheSdk_IsWhereStaticPropsAreDrawn()
     {
         if (!SourceSdk.Available)
         {

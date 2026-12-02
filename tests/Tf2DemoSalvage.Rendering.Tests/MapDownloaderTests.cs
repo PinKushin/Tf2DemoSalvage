@@ -69,7 +69,7 @@ public sealed class MapDownloaderTests
     }
 
     [Test]
-    public async Task Download_RequestsTheMapByName()
+    public async Task TryDownloadAsync_AMapName_RequestsItByNameFromTheMirror()
     {
         RecordingHandler handler = new(FakeBsp(1024));
         using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);

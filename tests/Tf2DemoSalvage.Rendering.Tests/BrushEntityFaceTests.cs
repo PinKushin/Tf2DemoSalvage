@@ -51,7 +51,7 @@ public sealed class BrushEntityFaceTests
     ];
 
     [Test]
-    public void TheStaticWorld_ExcludesABrushEntitysFaces()
+    public void Build_ADoorFaceBesideAWorldFace_ExcludesTheBrushEntitysFace()
     {
         // A triangle each, so a surface that is built contributes three vertices and one that is
         // not contributes zero. Distinct materials so the batches can be told apart.
