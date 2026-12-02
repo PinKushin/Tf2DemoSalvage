@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Scene;
@@ -137,6 +140,151 @@ public sealed partial class CheckpointPassTests
         }
 
         compared.ShouldBeGreaterThan(30, "the control: the frames after the adoption deal on (670, 690, …)");
+    }
+
+    /// <summary>A prop of the world whose sequence fires `AE_CL_PLAYSOUND`: the camera-free pass hears it.</summary>
+    private const int WorldProp = 9;
+
+    /// <summary>The tick the animation events below fire on: inside the window before the checkpoint at 665, between two impacts.</summary>
+    private const int EventTick = 600;
+
+    /// <summary>`AE_CL_PLAYSOUND` fired by <paramref name="entity"/>, naming <paramref name="script"/>: by default the landings' (<see cref="LandingScript"/>), the schedule's too.</summary>
+    private static FiredAnimationEvent PlaySoundOn(int entity, string script = LandingScript) =>
+        new(entity, new StudioEvent(0.5f, SoundPresenter.PlaySoundEvent, StudioEvent.ClientType, script), (0f, 0f, 0f));
+
+    /// <summary>
+    /// The tie's script: the explosions' three waves, which the landings' schedule never deals, so the two tied deals alone
+    /// move its flags and the order they leave lasts past the checkpoint (on the schedule's script a later impact's reset
+    /// brings both orders to one deck by 665, measured: no tick from 534 to 664 differs there).
+    /// </summary>
+    private const string TiedScript = ScriptWaveDeckConformanceTests.Script;
+
+    /// <summary>No map, no install, no corpse: where the frame's client sounds are stepped.</summary>
+    private static readonly ClientSoundWorld NoSoundWorld =
+        new(null, null, SolidBrushEntities.None, null, new VphysicsSurfaceProps([]), new Dictionary<int, Vector3>());
+
+    /// <summary>
+    /// One played frame at <paramref name="tick"/> through the sound presenter's production steps: the client sounds of the
+    /// events the pose fired (<see cref="SoundPresenter.StepClientSoundsOver"/>, as `StepClientSounds` calls it), then the
+    /// update that deals them with the schedule's.
+    /// </summary>
+    private static void PlayFrame(SoundPresenter sound, int tick, FiredAnimationEvent[] fired)
+    {
+        FakePosedEntities models = new();
+
+        models.Fired.AddRange(fired);
+        sound.StepClientSoundsOver(new ClientSoundFrame(null, null, null, tick, Vector3.Zero, null, tick, true, false, 0.015d), NoSoundWorld, models);
+        sound.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, Ears, EarsRight, now: 0d);
+    }
+
+    /// <summary>The deck after each tick of a playthrough one frame a tick from 100 to 760, each frame's pose firing <paramref name="fired"/>'s events.</summary>
+    private static Dictionary<int, string> PlayedWith(Func<int, FiredAnimationEvent[]> fired)
+    {
+        SoundPresenter sound = SharedPresenter();
+        Dictionary<int, string> decks = [];
+
+        for (int tick = 100; tick <= 760; tick++)
+        {
+            PlayFrame(sound, tick, fired(tick));
+            decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+        }
+
+        return decks;
+    }
+
+    /// <summary>
+    /// The decks of an approximate seek to 450 played one frame a tick — each frame's pose firing <paramref name="fired"/>'s
+    /// events — that adopts in place, under another camera than the demo's, the checkpoint at 665 of a camera-free pass whose
+    /// ticks fired <paramref name="passFired"/>'s; each from 666 to 760.
+    /// </summary>
+    private static (SavedDeals Checkpoint, Dictionary<int, string> Decks) AdoptedWith(
+        Func<int, FiredAnimationEvent[]> fired, Func<int, FiredAnimationEvent[]> passFired)
+    {
+        SoundPresenter pass = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts);
+
+        for (int tick = 100; tick <= 665; tick++)
+        {
+            pass.EmitAnimationSounds(tick, passFired(tick), null);
+            pass.DealOnly(tick);
+        }
+
+        SavedDeals checkpoint = pass.SaveDeck();
+        SoundPresenter sound = SharedPresenter();
+        Dictionary<int, string> decks = [];
+
+        for (int tick = 450; tick <= 760; tick++)
+        {
+            if (tick == 666)
+            {
+                sound.AdoptCheckpointDeck(checkpoint, 665);
+            }
+
+            PlayFrame(sound, tick, fired(tick));
+
+            if (tick > 665)
+            {
+                decks[tick] = sound.SaveDeck().Waves.Fingerprint();
+            }
+        }
+
+        return (checkpoint, decks);
+    }
+
+    /// <summary>
+    /// **The tie rule** (B876 fix 12, L4): a world prop and the first-person viewmodel fire `AE_CL_PLAYSOUND` of one script
+    /// (<see cref="TiedScript"/>) at 600, a key `InFrameOrder` cannot split (both `Simulate`, no temp entity, place 0). Its stable sort keeps the
+    /// emission order, and the frame emits the world's first — `MomentScene.Pose` poses the world (`_models.Instances`)
+    /// before `AddViewmodel` — so the camera-free deal comes before the view's. An approximate seek adopting the camera-free
+    /// pass's checkpoint at 665 in place under another camera deals the two in that order again, and from 666 every deck is
+    /// the playthrough's. The control: a playthrough whose frame emitted the viewmodel's first leaves another deck, so the
+    /// tie's order decides it.
+    /// </summary>
+    [Test]
+    public void Seek_ACameraFreeAndAViewDealTiedInOneTickBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
+    {
+        static FiredAnimationEvent[] Tied(int tick) =>
+            tick == EventTick ? [PlaySoundOn(WorldProp, TiedScript), PlaySoundOn(ViewmodelScene.ArmsEntityIndex, TiedScript)] : [];
+
+        Dictionary<int, string> played = PlayedWith(Tied);
+        Dictionary<int, string> reversed = PlayedWith(static tick => [.. Enumerable.Reverse(Tied(tick))]);
+
+        reversed[665].ShouldNotBe(played[665], "the control: the tie's order decides the deck");
+
+        (SavedDeals checkpoint, Dictionary<int, string> adopted) = AdoptedWith(
+            Tied, static tick => tick == EventTick ? [PlaySoundOn(WorldProp, TiedScript)] : []);
+
+        checkpoint.Waves.Fingerprint().ShouldNotBe(played[665], "the control: the viewmodel's deal is in the playthrough's deck");
+        adopted.Count.ShouldBe(95);
+
+        foreach ((int tick, string deck) in adopted)
+        {
+            deck.ShouldBe(played[tick], $"the playthrough's deck at {tick}");
+        }
+    }
+
+    /// <summary>
+    /// **A first-person viewmodel's `AE_CL_PLAYSOUND` is the view's deal** (B876 fix 12, L4): the arms fire one at 600, in the
+    /// window before the checkpoint at 665, naming the script the camera-free pass deals at 550, 570, … 650. Tagged as the
+    /// view's where it is emitted (`ViewmodelScene.ArmsEntityIndex`), it is logged by the seek's played frames and dealt again
+    /// onto the camera-free checkpoint's deck when the seek adopts it in place under another camera; from 666 every deck is
+    /// the playthrough's. The control: the checkpoint's own deck is not the playthrough's.
+    /// </summary>
+    [Test]
+    public void Seek_AViewmodelsPlaySoundBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
+    {
+        Dictionary<int, string> played = PlayedWith(static tick => tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex)] : []);
+
+        (SavedDeals checkpoint, Dictionary<int, string> adopted) = AdoptedWith(
+            static tick => tick == EventTick ? [PlaySoundOn(ViewmodelScene.ArmsEntityIndex)] : [],
+            static _ => []);
+
+        checkpoint.Waves.Fingerprint().ShouldNotBe(played[665], "the control: the viewmodel's deal is in the playthrough's deck");
+        adopted.Count.ShouldBe(95);
+
+        foreach ((int tick, string deck) in adopted)
+        {
+            deck.ShouldBe(played[tick], $"the playthrough's deck at {tick}");
+        }
     }
 
     /// <summary>The camera that hears the tracers: ten units beside their path.</summary>

@@ -52154,8 +52154,19 @@ items built). Not verified by listening — synthetic demos through `FramePresen
   HUD sound at 610 on the script the pass deals at 550, 570, … 650; every deck from 665 on equals a playthrough's one frame a
   tick; control: the pass's camera-free deck at 665 is not the playthrough's). Sabotage, each restored: no merge (the old
   behaviour), the view's deals appended after the camera-free ones, the window's start taken a tick late, the HUD's and the
-  landings' tags dropped — each reddens it. **Not reached by a test**: the tie rule (no fixture deals two sounds of one key in
-  one tick) and the viewmodel's tag (no synthetic first-person viewmodel fires an event in this pipeline). Memory: one window of
+  landings' tags dropped — each reddens it. **The tie rule and the viewmodel's tag, tested in fix 12** (`fix/b876-fix12`):
+  `Seek_ACameraFreeAndAViewDealTiedInOneTickBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (a world prop and the arms fire
+  `AE_CL_PLAYSOUND` of one script at 600, a key `InFrameOrder` cannot split; the pass hears the world's; control: the
+  playthrough emitting the arms' first leaves another deck at 665) and
+  `Seek_AViewmodelsPlaySoundBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (the arms alone at 600 on the schedule's script;
+  control: the checkpoint's deck is not the playthrough's). Both drive the played frame's client sounds through
+  `SoundPresenter.StepClientSoundsOver` with hand-filled fired events (`FakePosedEntities`), the seam `StepClientSounds` calls:
+  no synthetic first-person viewmodel is posed in the device-free pipeline, so the pose's world-before-viewmodel order is the
+  fixture's, read from `MomentScene.Pose` (`_models.Instances`, then `AddViewmodel`), not measured. The rule read against the
+  frame code holds as built. Sabotage, each restored: the tie reversed (`< 0` for `<= 0` in `WithTheViewsDeals`) reddens the
+  tie test; the tag dropped (`view: false` in `SoundEvents`) reddens both. *Measured on the way*: on the schedule's own
+  script a tied pair's order is gone by 665 at every tick from 534 to 664 (a later impact's reset), which is why the existing
+  L4 test, whose HUD at 610 ties the impact at 610, stayed green with the tie reversed. Memory: one window of
   deals per checkpoint, the deals that clear a wave only, *interpolated* at a few MB on z1800 — not measured.
 - **The tracer whiz through one decision — done.** `TracerWhizGate` owns the whiz (`Hears`, the 0.1 s wait on curtime, the
   seek-back reset); each sound deck holds one (`SoundPresenter.Whizzes`), saved, restored and adopted with it (`SavedDeals.Whiz`).
