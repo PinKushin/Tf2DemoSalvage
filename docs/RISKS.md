@@ -41906,6 +41906,8 @@ included), on show, and hides for a won round or `cl_spec_carrieditems 0`.
 - **A point-of-view recorder in `OBS_MODE_ROAMING` has no observer target**: `GetObserverTarget` answers NULL there
   (c_baseplayer.cpp:556-559), so `HudStates` no longer passes the stale handle on, for every HUD reader.
 - A seek starts the walk afresh (`ResetItemPanel`): *interpolated*, a game played to that tick would be part-way through.
+  **Superseded by B876 fix 10 (D270)**: a seek replays the walk over the ticks before its window (`VguiHud.ItemWalkBefore`,
+  `TfSpectatorGui.ReplayItemPanel`); its limit is recorded in B876.
 - Observed: `--shot` at tick 24150 draws "slugmundo is carrying:" over his Wrap Assassin, its attributes and set, at the
   bottom right. The white "[unknown]" over the name, which TF2 also drew, is there too.
 - Tests: `TfSpectatorItemPanelConformanceTests` (11) and `CorpusSpectatorItemPanelTests` (lcor), which drives the panel
@@ -52041,6 +52043,61 @@ cannot see a defect in a rig's state.
 - **Gate phase 1** at `a1308f6c7` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
   Presentation 2480, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed; solution build 0 warnings. No UI
   test was touched; phase 2 not run here.
+
+**Review 10 fixes** (2026-12-01, `fix/b876-fix10` from `3886dbfbb`; the lead's list `b876-fix-10.md`, from his look at z1800
+first-person, a `--shot` at 20011 against a played frame at 20010: the kill feed matched, these did not). Each oracle is a
+playthrough a played frame a tick from the demo's start, the seek through production, playing unless pause is the subject.
+
+- **Chat after a seek — fixed.** *Measured red*: a seek replayed the window's lines at the seek's own wall clock, so a line
+  10.5 s old at the target was drawn fresh (alpha 255) by a quick seek and long faded (0) by a slow one, against the
+  playthrough's 153 — the lead's cold shot took ~30 s. Both readings of the brief were the one cause. **Fix**: the HUD's clock
+  (`gpGlobals->realtime`, which `InsertFade` runs on) is the window's wall clock plus a shift; a seek's window is heard at its
+  landing's clock less the demo time to each tick, and the landing sets the shift so the HUD goes on from there
+  (`FramePresenter.HudClockAt`); a reset frame's replayed items are each heard at the frame's clock less their demo age
+  (`VguiHud.ReplayedRealTime`; the kill streak's banner clock too); and a reset ends every history line's fade
+  (`VguiRichText.EndFades` — `ResetAllFades` passes over the first item, so a rewind kept the first line ever printed). Tests:
+  `FramePresenterHudTests.Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage` (quick and two-seconds-a-frame
+  seeks; the HUD heard through a chosen HUD folder holding an empty `ClientScheme.res`, the production HUD), and
+  `Seek_BackBeforeAChatLine_DrawsTheLineNoMore`. *Reasoned*: the playthrough's wall time between two ticks is their demo time
+  at 1x; a server pause, which stops the ticks and not the wall clock, is not added.
+- **The "is carrying" panel — fixed, with a limit.** *Read*, correcting the brief: a change of another player's observer
+  target does not restart a walk — the eight-second gate holds for the same player (tf_spectatorgui.cpp:946) — so the walk's
+  start is the last switch of the watched player. **Fix**: a reset HUD frame replays the walk over the ticks before it
+  (`FramePresenter.ItemWalkBefore`): one eight-second step per item the watched player carries and two more, from a seed at
+  the tick before (the GUI shown as then, every target taken as seen), each tick doing what `Update` does to the walk
+  (`TfSpectatorGui.ReplayItemPanel`); a span reaching the demo's first tick seeds from before it, so the first show's scheme
+  reload (SpectatorGUI.cpp:607-613) is made again as the playthrough made it. Tests:
+  `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel` (eight ticks across two walks and two
+  target changes, each item predicted), `FramePresenterHudTests.ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow`.
+  **Limit**: a walk stalled longer than the span behind a hidden GUI restarts (ponytail note at `ItemWalkBefore`). **Not
+  measured**: the replay's cost, `HudStates.At` for every tick of the span (about 1,100 ticks watching no one, 3,700 for a
+  twelve-item player) on each reset frame.
+- **Other time-stepped HUD state a seek resets** (inventory, *read*): the death notices and the crosshair's restart-timer hide
+  come from feed events the window replays (equal; the kill feed matched in the lead's check); the spectator player panels are
+  rebuilt whole from the state every 0.1 s (equal within a step); the countdowns' `SeekLanded` spends the announcer lines a
+  seek skips (a sound, deliberately not replayed; the panels read the state). **OPEN**: the spectator tip (`_nextTipChangeTime`,
+  ten seconds, `TfTips` drawing from a random stream) is not replayed, so a seek's tip is the session's next draw and a
+  playthrough's the stream's Nth — neither is TF2's (the engine's stream is unrecoverable, `TfTips`), but D270 asks the two to
+  agree. **Not looked at this round**: the freeze panel's, flag panel's, robot destruction's, Pass Time ball's and training
+  panel's `Reset`s.
+- **L4 — OPEN.** *Read*: under another camera the window's deck for a script only the view deals is fresh plus that view's
+  deals over the 133 ticks before the target; the in-place adoption takes the checkpoint's camera-free flags at its tick and
+  deals on, dropping the view's deals between the target less 133 and the checkpoint. The merge that would match needs the
+  view's deals told apart where they are emitted while playing — the HUD's (`FramePresenter.HudSound`), client bullet
+  landings (`FramePresenter.cs:602`), a viewmodel's `AE_CL_PLAYSOUND`s (`SoundPresenter.ClientSounds`) — logged for a
+  pre-roll's length and dealt again onto the adopted flags; exact for a script only the view deals, an interleaving guess for
+  one both deal. Not built. **Found writing it** (*read*, not measured): a tracer's near-miss whiz (`FramePresenter.cs:684`) is
+  dealt by a played frame and by neither the pass nor a pre-roll, so a whiz script's next wave after any seek can differ from
+  the playthrough's.
+- **The paused first-person camera — not confirmed, OPEN.** A synthetic run (recorded eye moving a unit a tick, sampled every
+  third tick; not committed, its fixture's timeline was empty — first and last tick 0 — so the session clamped a scrub to 0 and
+  the instrument is doubtful) drew the recorded eye *interpolated* at the moment on both paths — paused after playing at 60.003,
+  60.003; a paused seek to 60, between samples at 58 and 61, 60.0 — not the latest network sample. The lead's two shots were
+  different moments (a seek to 20011, the first played frame at or after 20010), which alone moves the eye. No test pins
+  either reading yet.
+- **Gate phase 1** at `b91bb7222` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2492, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
+  2 not run here.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
