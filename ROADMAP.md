@@ -460,6 +460,14 @@ root on a worker without shared mutable caches (the model cache, the bone cache,
 same bits whatever the thread count, so a parallel frame equals a serial one. Expected gain is perhaps 1–2 ms, unmeasured.
 Evidence for the current split: `docs/measurements/2026-11-06-detail-sprites-visible-leaves.md`.
 
+### Two front ends: WinForms or Dear ImGui on Windows, Dear ImGui on Linux (owner-stated, 2026-12-02)
+
+*"windows should have the option of choosing winforms or dearimgui, while linux just auto gets imgui"* — after D277: not
+started until playback matches TF2 completely. The thin view (D214) is what makes it a second front end rather than a
+rewrite: every behaviour lives in Presentation, Scene and Render, so a Dear ImGui view is another caller of the same
+presenters. Windows keeps the WinForms view and offers Dear ImGui as a choice; Linux, which has no WinForms, gets Dear ImGui
+only. The renderer's Direct3D half is Windows-only today, so Linux also needs a portable renderer — a separate decision.
+
 ### Surround sound (owner-stated, 2026-11-13)
 
 The owner: *"can we put that surround sound on the roadmap. like is it possible to do surround sound with winforms and
