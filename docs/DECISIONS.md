@@ -11969,3 +11969,24 @@ in the convention, and an analyzer suppression must state its reason on its line
 re-point every document that names the test (`docs/ABOVE-VALVE.md` lists one per feature, and RISKS and findings quote
 them), because nothing compiles a document.
 
+## D275 — a seek's HUD is rebuilt by a HUD-only pre-roll, not by a replay per element (2026-12-02)
+
+**The question.** B876's seek (D270) was exact for the scene and sound, but each review round found more HUD state a
+seek had to rebuild — chat ages, the item walk, the tip, the speaker list, the streak banner, Pass Time, the HUD's
+schedules — and each got a replay of its own. Three remained after round 15: a looping pulse begun before the window keeps
+the earlier moment's phase, the freeze panel's `freezecam_started` follows the reset frame instead of the death, and robot
+destruction misses events from before the 133-tick window. The lead named the cause (D269): per-element replays find one
+state at a time, and the HUD has more.
+
+**The owner** (2026-12-02) picked **"HUD-only pre-roll (Recommended)"**, offered as: on a seek, run only the HUD — not the
+3D scene — over a longer stretch before the target (about 60 s, the length set by the longest HUD effect), catching these
+three and any HUD state not yet found, without a replay per element; the extra seek work spread over frames and measured
+first; replacing the chat, item-walk and speaker-list replays. A picked option, no reasoning stated (D183).
+
+**How to apply.** A seek's HUD frames run from (target − the HUD reach) through the window, one a tick, painted or not, on
+the seek's HUD clock, so every HUD element — present and future — reaches the playthrough's state by the frame it
+inherits. The reach is ONE function of the settings, as `WindowReach` is for the scene (the longest feed line, a loop's
+period, the freeze cam's length, the item walk's span…). State that outlives any reach (the tip's stream, a finished item
+walk) keeps its per-demo ledger. The per-element replays a HUD pre-roll covers are deleted, each only once a test shows
+the pre-roll reaching its case.
+
