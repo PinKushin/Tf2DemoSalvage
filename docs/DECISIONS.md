@@ -11990,3 +11990,19 @@ period, the freeze cam's length, the item walk's span…). State that outlives a
 walk) keeps its per-demo ledger. The per-element replays a HUD pre-roll covers are deleted, each only once a test shows
 the pre-roll reaching its case.
 
+## D276 — reverse play's HUD is exact when it stops, not on every frame (2026-12-02)
+
+**The question.** Under D275 every reverse-play frame is a seek, so each reruns the HUD's 12 s pre-roll to stay exact:
+measured (fix 16, `reversehud` probe, Release) a median 21.4 ms a frame on z1800 and 54.1 ms on the live granary POV,
+against 0.2 ms playing forwards. The HUD runs only forwards, so a cheap exact step back would need a snapshot of the whole
+HUD. The lead offered: exact when stopped; always exact and slower (~20-45 fps on busy demos); or a whole-HUD snapshot.
+
+**The owner** (2026-12-02) picked **"Exact when stopped (Recommended)"**, offered as: while reverse play is running the HUD
+shows each frame's events through a cheap reset, as before D275 — roughly right while moving — and the moment reverse
+stops, or the viewer pauses, the full pre-roll runs once and the HUD is exact; reverse play back to about its pre-D275
+cost. A picked option, no reasoning stated (D183).
+
+**How to apply.** D270's equality holds for every frame that is not mid-reverse: a landed seek, a pause, the first frame
+after reverse ends. A reverse-play frame's HUD is the cheap reset (the window's events, the ledgers for unbounded
+state); the scene stays exact on every frame as before. Recorded in `docs/ABOVE-VALVE.md` beside D270's row.
+
