@@ -345,8 +345,10 @@ public sealed partial class SoundPresenter(
         }
     }
 
-    /// <summary>Sounds the client emitted since the last pass, started by the next.</summary>
-    private readonly List<SceneSound> _emitted = [];
+    /// <summary>
+    /// Sounds the client emitted since the last pass, started by the next, each with whether it is the view's (<see cref="Emit"/>).
+    /// </summary>
+    private readonly List<(SceneSound Sound, bool View)> _emitted = [];
 
     /// <summary>Every script's wave flags, as the sounds played so far left them (B503), and what each draw was dealt (B782).</summary>
     private readonly ScriptWaveDeck _deck = new();
@@ -363,19 +365,11 @@ public sealed partial class SoundPresenter(
     /// <remarks>A seek before that pass drops it, as it silences everything in flight.</remarks>
     public void Emit(SceneSound sound, bool view = false)
     {
-        _emitted.Add(sound);
-        _emittedView.Add(view);
+        _emitted.Add((sound, view));
     }
-
-    /// <summary>Whether each of <see cref="_emitted"/> is the view's (<see cref="Emit"/>).</summary>
-    private readonly List<bool> _emittedView = [];
 
     /// <summary>Forgets what was emitted, dealt or dropped.</summary>
-    private void ClearEmitted()
-    {
-        _emitted.Clear();
-        _emittedView.Clear();
-    }
+    private void ClearEmitted() => _emitted.Clear();
 
     /// <summary>The frames of a skip go on with what is playing: every channel follows the ears and its entity, and nothing starts (B708, B724).</summary>
     /// <param name="output">Where sound goes.</param>
@@ -583,7 +577,7 @@ public sealed partial class SoundPresenter(
         // **Scheduled and emitted sounds are dealt in ONE order, the frame's**, because a script's waves are one deck whoever
         // emits them (B503) — and before the camera gate, since `GetParametersForSoundEx` deals in `EmitSoundByHandle`
         // before the engine decides anything about audibility. The scheduled go first on a tie.
-        List<SceneSound> emitted = schedule.Jumped ? [] : _emitted;
+        List<(SceneSound Sound, bool View)> emitted = schedule.Jumped ? [] : _emitted;
 
         // The view's deals older than an adoption's window are no longer asked for (L4); the log is in deal order, so one left
         // behind a later tick's is excluded by the window instead. **Never past a pending adoption's window** (B876 review 10,
@@ -598,7 +592,7 @@ public sealed partial class SoundPresenter(
 
         ForgetDealtThrough(forgetThrough);
 
-        foreach ((SceneSound next, bool scheduled, bool view) in InFrameOrder(starting, emitted, _emittedView))
+        foreach ((SceneSound next, bool scheduled, bool view) in InFrameOrder(starting, emitted))
         {
             // An adopted checkpoint's deck from its tick on (B876 review 8 item 2).
             TakeCheckpointDeckBefore(next.Tick);
@@ -655,8 +649,7 @@ public sealed partial class SoundPresenter(
 
     /// <summary>One frame's sounds in the order the client makes them: phase first, then tick, then place (B505).</summary>
     /// <param name="scheduled">The schedule's sounds this frame crossed, in tick order.</param>
-    /// <param name="emitted">The sounds the client emitted this frame, in tick order.</param>
-    /// <param name="views">Whether each emitted one is the view's (<see cref="Emit"/>), or null for none.</param>
+    /// <param name="emitted">The sounds the client emitted this frame, in tick order, each with whether it is the view's (<see cref="Emit"/>).</param>
     /// <returns>Each sound, whether it came from the schedule, and whether it is the view's; a scheduled one first on a tie.</returns>
     /// <remarks>
     /// **A frame that crosses several ticks parses every one of them before it renders once.** `_Host_RunFrame` (engine.dll
@@ -667,7 +660,7 @@ public sealed partial class SoundPresenter(
     /// this is the tick order it replaced.
     /// </remarks>
     private static IEnumerable<(SceneSound Sound, bool Scheduled, bool View)> InFrameOrder(
-        IReadOnlyList<SceneSound> scheduled, List<SceneSound> emitted, List<bool>? views = null)
+        IReadOnlyList<SceneSound> scheduled, List<(SceneSound Sound, bool View)> emitted)
     {
         List<(SceneSound Sound, bool Scheduled, bool View)> frame = new(scheduled.Count + emitted.Count);
 
@@ -676,9 +669,9 @@ public sealed partial class SoundPresenter(
             frame.Add((sound, true, false));
         }
 
-        for (int at = 0; at < emitted.Count; at++)
+        foreach ((SceneSound sound, bool view) in emitted)
         {
-            frame.Add((emitted[at], false, views is not null && at < views.Count && views[at]));
+            frame.Add((sound, false, view));
         }
 
         // `OrderBy` is stable, so a tie keeps the schedule first. *Interpolated, and untested:* a true tie is two sounds of

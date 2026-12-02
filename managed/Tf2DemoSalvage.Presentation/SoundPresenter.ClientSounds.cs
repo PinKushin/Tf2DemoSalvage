@@ -84,7 +84,7 @@ public sealed partial class SoundPresenter
     public ILogger ClientSoundLog { get; set; } = NullLogger.Instance;
 
     /// <summary>The sounds emitted and not yet started, for a test of what a frame emitted.</summary>
-    internal IReadOnlyList<SceneSound> Emitted => _emitted;
+    internal IReadOnlyList<SceneSound> Emitted => [.. _emitted.Select(static emitted => emitted.Sound)];
 
     /// <summary>The frame being stepped, for the methods <see cref="StepClientSounds"/> calls.</summary>
     private ClientSoundFrame _frame;

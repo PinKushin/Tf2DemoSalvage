@@ -326,9 +326,9 @@ public sealed partial class SoundPresenter
     }
 
     /// <summary>Deals one frame's sounds in its order (<see cref="InFrameOrder"/>), starting none: <see cref="Update"/>'s deal without its start.</summary>
-    private void DealSilently(IReadOnlyList<SceneSound> scheduled, List<SceneSound> emitted, int frame)
+    private void DealSilently(IReadOnlyList<SceneSound> scheduled, List<(SceneSound Sound, bool View)> emitted, int frame)
     {
-        foreach ((SceneSound next, _, bool view) in InFrameOrder(scheduled, emitted, _emittedView))
+        foreach ((SceneSound next, _, bool view) in InFrameOrder(scheduled, emitted))
         {
             if (Dealt(next) is null)
             {

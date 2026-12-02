@@ -181,7 +181,12 @@ public sealed class MomentScene : IGameSystemPerFrame
         _dynamic.Clear();
         _decayedAt = null;
 
-        foreach (List<SceneProp> list in (ReadOnlySpan<List<SceneProp>>)[.. _drawnBy, .. _viewmodelWearablesBy])
+        foreach (List<SceneProp> list in _drawnBy)
+        {
+            list.Clear();
+        }
+
+        foreach (List<SceneProp> list in _viewmodelWearablesBy)
         {
             list.Clear();
         }
