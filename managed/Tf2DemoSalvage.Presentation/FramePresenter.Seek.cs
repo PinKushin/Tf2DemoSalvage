@@ -910,6 +910,10 @@ public sealed partial class FramePresenter
         // An owed exact rebuild belongs to the seek dropped with it: a demo switch owes the next demo nothing (review 8, 5d).
         _snap = null;
 
+        // So does the HUD clock its landing would have read (B876 review 10, Fable L4): kept, the next frame — another demo's,
+        // at another tick — would shift the HUD's clock by the distance between the two.
+        _hudLanding = null;
+
         if (_rebuild is not { } rebuild)
         {
             return;

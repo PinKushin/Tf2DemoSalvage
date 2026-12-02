@@ -102,7 +102,8 @@ public sealed class CheckpointPass : IDisposable
     /// and their window cull by this, so they draw what the pass drew there whatever order the seeks come in. The window had a
     /// rig of its own, asked at the seek's target and then from the checkpoint on — a jump back of more than a second, which
     /// `SpectatorView.Eye` takes as a reload — so a death cam crossing a checkpoint aimed otherwise than the pass's, played
-    /// once a tick from the first. Its memory is one shot a tick (*measured* in RISKS B876).
+    /// once a tick from the first. Its memory is one shot a tick, a `FreeCamera` each (*interpolated*, about 5 MB on z1800 in
+    /// RISKS B876; not measured).
     /// </summary>
     /// <param name="tick">The tick; its fraction is ignored, as a light tick has none.</param>
     /// <returns>The shot, or null: no camera, a tick the pass has not reached, or one outside the demo.</returns>
