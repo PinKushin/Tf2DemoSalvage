@@ -52169,7 +52169,11 @@ items built). Not verified by listening — synthetic demos through `FramePresen
   L4 test, whose HUD at 610 ties the impact at 610, stayed green with the tie reversed. Memory: one window of
   deals per checkpoint, the deals that clear a wave only, *interpolated* at a few MB on z1800 — not measured.
 - **The tracer whiz through one decision — done.** `TracerWhizGate` owns the whiz (`Hears`, the 0.1 s wait on curtime, the
-  seek-back reset); each sound deck holds one (`SoundPresenter.Whizzes`), saved, restored and adopted with it (`SavedDeals.Whiz`).
+  seek-back reset); each sound deck holds one (`SoundPresenter.Whizzes`), saved and restored with it (`SavedDeals.Whiz`), and
+  handed to the played frames by an exact seek's landing (`AdoptDeck`). **An in-place adoption does not take it**
+  (`AdoptCheckpointDeck` takes waves and feet; review 10, Fable L5 corrected this line), and need not: it comes at least a
+  pre-roll after the landing, so the played frames' gate has heard every tracer of the last 0.1 s under the watching camera,
+  as the playthrough's had (*reasoned*).
   The played frames ask the window's (`BurstEffects.Whizzes`, wired by `FramePresenter`); a seek's window ticks ask the
   pre-roll deck's under `CameraAt`, and its light ticks and the pass's the demo camera's deck under the demo camera's shot
   (`LightStep.Whizzes`, beside `Landings`), all through the played frame's own tracer walk with no burst offered
