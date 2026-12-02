@@ -134,7 +134,7 @@ public sealed class KeyBindingsTests
     }
 
     [Test]
-    public void Bind_ReplacesADefault()
+    public void Bind_AnActionWithADefaultKey_ReplacesTheDefault()
     {
         KeyBindings bindings = new();
 
@@ -202,7 +202,7 @@ public sealed class KeyBindingsTests
     }
 
     [Test]
-    public void ActionsFor_IsCaseInsensitive()
+    public void ActionsFor_LowerOrUpperCaseKey_FindsTheSameActions()
     {
         // Bindings come from a text file a person edits by hand, and "space" is what they will
         // type. Rejecting it would look like the setting being ignored.
@@ -217,7 +217,7 @@ public sealed class KeyBindingsTests
     }
 
     [Test]
-    public void All_IsOrderedSoASettingsFileCanBeDiffed()
+    public void All_TwoFreshBindings_ListEveryActionInTheSameOrder()
     {
         // A settings file that reorders itself between runs is one nobody can diff, and every
         // save looks like a change.

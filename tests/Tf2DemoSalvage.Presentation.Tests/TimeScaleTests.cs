@@ -118,7 +118,7 @@ public sealed class TimeScaleTests
     }
 
     [Test]
-    public void IsReverse_TellsTheDirectionsApart()
+    public void IsReverse_NegativeAndPositiveScales_TellsTheDirectionsApart()
     {
         TimeScale.From(-1d).IsReverse.ShouldBeTrue();
         TimeScale.From(1d).IsReverse.ShouldBeFalse();

@@ -39,7 +39,7 @@ public sealed class MeasureLogTests
     }
 
     [Test]
-    public void Clear_ResetsBothCounts()
+    public void Clear_AfterARateAndACost_ResetsBothCounts()
     {
         MeasureLog log = new();
         log.AddRate("r");

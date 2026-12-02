@@ -18,7 +18,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A chosen HUD is kept | D91 | `SaveThenLoad_ACustomHudPath_KeepsTheChosenHud` |
 | A rewind during a forward seek | D246 | `Rewind_DuringAForwardSeek_ShowsItsTick` |
 | Reverse play | D246 | `ANegativeTimeScale_PlaysBackwards` |
-| Scrubbing | D217 | `Scrub_SeeksTheClockAndReportsTheMomentWithoutPlaying` |
+| Scrubbing | D217 | `Scrub_ToATick_SeeksTheClockAndReportsTheMomentWithoutPlaying` |
 | A seek back samples what a fresh timeline samples | D217 | `PropsAt_AfterASeekBackwards_MatchesAFreshTimelineFromThereOn` |
 | A first-person view retimed by the server's tick | D238 | `Declarations_DemoRetimeView_IsOursOnByDefaultAndTheWatchers` |
 | A player's first-stated team, before the demo states it | D217 | `Build_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeamAtEntry` |
