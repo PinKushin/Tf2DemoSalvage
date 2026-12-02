@@ -92,3 +92,29 @@ another job on the machine, so its times are not quoted. Timing: a second run ea
 and on f12 the landings' hitbox traces add to the light step (4.5 against z1800's 2.4 ms a tick). f12's pass has no before
 number on this branch's base; the approximate stretch after a load is ~9 minutes there. Not measured: which of collation,
 simulate and the landings' setups dominates the remaining posing.
+
+## Addendum: after review 9's fixes (B876, 2026-12-01)
+
+**Change** (`fix/b876-fix9` at `a1308f6c7`): the pass records each tick's demo-camera shot and the window's light ticks cull by
+that record (no window rig); the adoption tests the crossing before asking anything and adopts the newest checkpoint crossed;
+an entities-only build fills lists of its own. No prediction was written down before the runs.
+
+**Method**: as above, Release, each under `run-exclusive.ps1` (exclusive; it waited on another agent's viewer run, which
+had ended before each started). `checkpoint-pass <z1800> 30000 1` (the pass, a one-tick compare) and
+`checkpoint-pass <z1800> 30000 0 snap` (the probe's window side now follows the pass with no rig of its own). One run each.
+
+| z1800 | before (fix 8c/8d) | after |
+|---|---|---|
+| whole pass, demo camera | 154.4 s | **145.4 s** |
+| of it decoding its own timeline | 33.3 s | 31.7 s |
+| posing | 121.1 s | 113.7 s |
+| the approximate seek's first call (drawn) | 56 ms | 18 ms |
+| its window, spread | 17 frames, 3456.8 ms posing | 17 frames, 3354.1 ms posing, worst frame 1495.2 ms (the first after load) |
+| played frames while the pass caught up | median 7.51 ms, worst 89.09 ms (7571 frames) | median 7.84 ms, worst 82.04 ms (3581 frames) |
+| the frame that made it exact | 19.00 ms, at 37506 | **21.31 ms**, at 33516 |
+
+**Verdict**: one run each, so the pass's 9 s difference and the adoption frame's 2.3 ms are within what a single run on a
+shared machine can move; neither is claimed as a change. The adoption still costs one ordinary frame and nothing replays.
+Why it came at 33516 rather than 37506 was not examined: when a crossed checkpoint is kept depends on how far the pass
+has got as the frames reach it, which these runs do not log. The per-tick shot record's memory is
+not in these numbers (*interpolated* in RISKS B876 at ~5 MB on z1800).

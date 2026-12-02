@@ -51982,7 +51982,65 @@ static crate and the minigun in view, a seek to 600 spread over frames; after a 
 the drawn lists are 100's; red before the fix at the light-tick batch). Sabotage: the drawn half following every pose reddens
 it at the light-tick batch; following every pose but a light tick's reddens it at the window-tick batch. **Not reached by a
 test**: the frame's other readers of the moment between batches (`Drawn`, the decals' and shadows' inputs) still see the
-batch's build; nothing drawn from them was seen to flicker, not looked at on a device.
+batch's build; nothing drawn from them was seen to flicker, not looked at on a device. *(Closed by review 9 fixes, below.)*
+
+**Review 9 fixes** (2026-12-01, `fix/b876-fix9` from `5dc48860b`; the lead's list `b876-fix-9.md`). The method this round
+added: **stateful collaborators real on both sides** — the round-8 oracles stubbed the camera with a pure function, which
+cannot see a defect in a rig's state.
+
+- **Fable H1, Fable M1 — one cause: the window had a demo-camera rig of its own, and asked rigs about other ticks.** *Measured
+  red*: after an approximate seek, every played frame's `AdoptCrossed` asked the window's live camera (`CameraAt`, the real
+  `CameraPresenter` → `SpectatorView.Eye`) about the next checkpoint's tick, two seconds ahead, before testing whether the frame
+  crossed it; the frame's own camera at its own tick was then a jump back of more than a second, which `Eye` takes as a reload
+  (`B738`): a POV death cam's chase distance went 96, 16, 16, 16… on every frame while the seek was owed. And the window's own
+  `DemoCamera` rig, asked at the target first and then from the restored checkpoint on, was a reload too, so a death cam across a
+  checkpoint aimed otherwise than the pass's rig, played once a tick from the first. **Fix**: the pass records the shot its rig
+  culled each tick by (`CheckpointPass.ShotAt`, written before `Reached`), and a seek's light ticks cull by that record, a lookup
+  with no state; the window has no demo-camera rig. "Watched with the demo's camera" is the camera's kind, decided without asking
+  the live rig about another tick: the frame's `FirstPerson`/`Followed` against the pass's shot (the same eyes are the same camera
+  at every tick once the field of view and shape match, which L2 keeps), and for a free camera — which no tick moves — the camera
+  at the frame's own tick. Tests: `ViewerSessionTests.RenderFrame_PlayingOnFromAnApproximateSeekInADeathCam_TheDeathCamKeepsItsChaseDistance`
+  (the session's real camera, a held pass over a real `DemoCamera`, playing); `DemoCameraSeekTests.StepSkip_LightTicksUnderADeathCamAcrossCheckpoints_CullByThePlaythroughsShots`
+  (real `DemoCamera`s on both sides, a recorder dead from 300, seeks to 790 and 620 spread over playing frames across the
+  checkpoints at 532 and 399; every light tick's shot is the playthrough's). Memory: one shot a tick, *interpolated* at about
+  90 bytes (a `FreeCamera` and the nullable struct) — some 5 MB on z1800, 9 MB on f12 — not measured. **Limit**: the barrel and
+  reset oracle (`Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`) keeps a pure camera on the pass's side: its
+  synthetic prop demo has no recorded view, and the real rig's opening free camera over no map is not placed to see the prop. The
+  window's side of it is now the pass's record, so it shares no shortcut the window takes.
+- **Fable L1, L3**: a restore puts back the draw-dependent state whenever the checkpoint was kept under the demo's camera, and the
+  window forgets it for another camera, deciding once, at the last tick the demo's camera drew before the window
+  (`SceneCheckpoints.Restore` lost its `demoCamera` argument; the adoption decides at the checkpoint's tick). Sabotage of the
+  window's forget reddens the barrel oracle's other-camera control.
+- **Fable L2, GLM 4**: the pass's camera is opened with the window's shape and `demo_fov_override`; a change of the viewport,
+  of exclusive full screen or of that setting now restarts the pass, as a `demo_*` change does
+  (`ShowMoment_AfterTheViewportIsResized_RestartsThePass`). The restart's cost is the pass's whole re-decode (28-103 s, above):
+  a window dragged through many sizes restarts once per frame it changed, each cancelling the last.
+- **Fable L4 — OPEN**: an adoption under another camera takes the checkpoint's camera-free deck from its tick on, dropping the
+  view's own deals playing had made since the landing (`SoundPresenter.AdoptCheckpointDeck`). The exact seek adds them by dealing
+  its window under the viewer's camera; an in-place adoption has no window to deal, and merging two decks' flags per script is
+  not designed. Consequence: after such an adoption a script with several waves can deal another wave than playing through.
+- **Sonnet 3, 4**: the adoption tests the crossing first, adopts the newest checkpoint the frame crossed, and is a step of its
+  own rather than a guard's side effect (`Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest`: 931 of 665, 798,
+  931). *Read*: a played frame crosses at most one spacing (133 ticks against `Host_FilterTime`'s 0.1 s cap times the
+  timescale) unless the timescale passes 20, so the case is reached through the presenter, not the session.
+- **Fable M3, Gemini, GLM — between batches, the frame reads the last full build**: an entities-only build (a seek's batch)
+  now fills its own `Drawn`, undrawn, hidden, hidden-instance and viewmodel-wearable lists, and an entities-only show its own
+  players; read outside a batch, `MomentScene.Drawn`, `UndrawnInstances`' gate, `ViewmodelWearables` and
+  `MomentPresenter.PlayersShownAt` give the last full build's — so shadows (`ShadowEffects` gathers from `Drawn` and the
+  players), head labels, effects and monitor models match the instances drawn. Test: the between-batches oracle now also
+  asserts `Drawn` and `PlayersShownAt`. **`InView` is not split** (*read*): its one reader is the corpse fade at a show
+  (`DemoSystems`' `InView`), and a frame between batches shows nothing. Not looked at on a device.
+- **Sonnet 2** (playback, `fix:`): `CorpseRecord.Start` runs the record with no token on the task, so a record cancelled
+  before its body ran still ends and lets its readers go (`Start_WithATokenCancelledBeforeItRuns_EndsTheRecordAndLetsItsReadersGo`).
+  **Fable L5**: its end is logged, `corpse record: … (cancelled)` or an error with the tick it stopped at; not tested.
+- **Ponytail**: the demo camera's deck is made at the first tick that needs it; one `LightStep.SaveDecks` for the pass and
+  the seek; the window's deck choice is one line.
+- **Measured** (`docs/measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`, addendum; z1800, one run each): the pass
+  145.4 s (was 154.4 s), the adoption frame 21.31 ms against a 7.84 ms median and 82.04 ms worst played frame (was 19.00 ms);
+  neither difference is claimed as a change.
+- **Gate phase 1** at `a1308f6c7` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2480, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed; solution build 0 warnings. No UI
+  test was touched; phase 2 not run here.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
