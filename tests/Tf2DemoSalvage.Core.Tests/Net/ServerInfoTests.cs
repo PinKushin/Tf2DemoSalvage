@@ -68,7 +68,7 @@ public sealed class ServerInfoTests
     }
 
     [Test]
-    public void ServerInfo_DecodesEveryField()
+    public void Read_ServerInfo_DecodesEveryField()
     {
         NetMessageReadResult result = NetMessageReader.Read(Build());
 
@@ -90,7 +90,7 @@ public sealed class ServerInfoTests
     }
 
     [Test]
-    public void NonAsciiStrings_SurviveAsUtf8()
+    public void Read_ServerInfoWithNonAsciiStrings_KeepsThemAsUtf8()
     {
         // These four go through the message layer's NUL-terminated string reader, which every
         // string on the wire uses - map and model precache tables, console commands, string table
@@ -112,7 +112,7 @@ public sealed class ServerInfoTests
     }
 
     [Test]
-    public void ServerInfo_ExposesTickRateDerivedFromTheInterval()
+    public void Read_ServerInfo_ExposesTickRateDerivedFromTheInterval()
     {
         // TF2's 66.67 tick rate is 1 / 0.015. The interval is what is transmitted; the rate
         // is what everyone actually talks about.
@@ -131,7 +131,7 @@ public sealed class ServerInfoTests
     }
 
     [Test]
-    public void ServerInfo_LeavesTheReaderPositionedForTheNextMessage()
+    public void Read_ServerInfo_LeavesTheReaderPositionedForTheNextMessage()
     {
         // ServerInfo has no length prefix, so every field width must be exactly right or
         // everything after it is noise. This is the assertion that proves the whole layout.
@@ -167,7 +167,7 @@ public sealed class ServerInfoTests
     [TestCase((ushort)18, 16)]
     [TestCase((ushort)17, 4)]
     [TestCase((ushort)14, 4)]
-    public void MapHashWidth_FollowsTheProtocolVersion(ushort protocol, int expectedBytes)
+    public void Read_ServerInfoAtEachProtocol_MapHashWidthFollowsTheVersion(ushort protocol, int expectedBytes)
     {
         // Protocol 18 replaced a 4-byte CRC with a 16-byte hash. Our corpus is entirely
         // protocol 24, so the older branch has no specimen behind it - this pins the intended
@@ -186,7 +186,7 @@ public sealed class ServerInfoTests
     [TestCase((ushort)16, true)]
     [TestCase((ushort)15, false)]
     [TestCase((ushort)14, false)]
-    public void ReplayFlag_IsOnlyReadFromProtocolSixteenOnward(ushort protocol, bool present)
+    public void Read_ServerInfoAtEachProtocol_ReadsTheReplayFlagOnlyFromSixteenOnward(ushort protocol, bool present)
     {
         // Same caveat: only protocol 24 is corpus-verified. Reading a bit that is not there
         // would not throw - it would silently consume a bit belonging to whatever follows.

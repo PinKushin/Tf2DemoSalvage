@@ -140,7 +140,7 @@ public sealed class UserMessageNamesTests
     }
 
     [Test]
-    public void ProtocolTwentyFourOffersTheMarch2013NameAsAnAlternate()
+    public void Alternate_AtProtocolTwentyFour_OffersTheMarch2013Name()
     {
         // Protocol 24 spans thirteen years and two incompatible tables, so an id above 50 has two
         // candidate meanings. RDTeamPointsChanged was inserted at 51 after March 2013 and shifts
@@ -159,7 +159,7 @@ public sealed class UserMessageNamesTests
     }
 
     [Test]
-    public void AnIdPastTheTable_IsUnnamedAtEveryProtocol()
+    public void Lookup_AnIdPastTheTable_IsUnnamedAtEveryProtocol()
     {
         UserMessageNames.Lookup(500, Modern).ShouldBeNull();
         UserMessageNames.Lookup(-1, Modern).ShouldBeNull();

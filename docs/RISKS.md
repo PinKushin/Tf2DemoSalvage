@@ -8693,7 +8693,7 @@ so the text writer had nothing to render.
 - **Tests**: a packet laid by hand pins the width (the `svc_SetView` after it is what a second bit would
   misalign); writer and text round trips in both states; the every-kind demo carries one; the trace names the
   direction (red first — the line did not exist). **Sabotaged**: a 2-bit read reddens 8 tests, among them the
-  pre-existing `SetPause_IsASingleBit`; an inverted text parse reddens the text round trip and the every-kind
+  pre-existing `Read_SetPause_IsASingleBit`; an inverted text parse reddens the text round trip and the every-kind
   assembly, where the writer's own check fell back to raw.
 - **Knock-on, and why it is right**: the every-kind demo's packet stopped ending on a byte boundary once seven
   more bits joined it, so a `padding` line appeared and `Assemble_EveryWritableKind_LeavesOnlyKnownKindsAsBits`

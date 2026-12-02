@@ -21,7 +21,7 @@ public sealed class ClassInfoTests
     /// Deliberately the production function rather than a second copy. A fixture helper that
     /// recomputes the width shares whatever the reader believes, so the two agree by construction
     /// and the test cannot fail — which is how the ceiling form survived here.
-    /// <see cref="ClassInfo_ReadsEntryIdsAtFloorLogTwoPlusOne"/> states the widths as literals and
+    /// <see cref="Read_ClassInfoForEachClassCount_ReadsEntryIdsAtFloorLogTwoPlusOne"/> states the widths as literals and
     /// is what actually pins them.
     /// </remarks>
     private static int BitsFor(int count) => WireWidths.ClassId(count);
@@ -49,7 +49,7 @@ public sealed class ClassInfoTests
     [TestCase(4, 3)]
     [TestCase(256, 9)]
     [TestCase(362, 9)]
-    public void ClassInfo_ReadsEntryIdsAtFloorLogTwoPlusOne(int count, int idBits)
+    public void Read_ClassInfoForEachClassCount_ReadsEntryIdsAtFloorLogTwoPlusOne(int count, int idBits)
     {
         // Same width the entity decoder already uses - floor(log2(n)) + 1, the engine's
         // GetServerClassBits - and this message is where it is first established. Two formulas
@@ -86,7 +86,7 @@ public sealed class ClassInfoTests
     }
 
     [Test]
-    public void ClassInfo_DecodesEveryClass()
+    public void Read_ClassInfo_DecodesEveryClass()
     {
         byte[] packet = Build(
             (0, "CTFPlayer", "DT_TFPlayer"),
@@ -105,7 +105,7 @@ public sealed class ClassInfoTests
     }
 
     [Test]
-    public void ClassInfo_ReportsTheClassIdBitWidthEntitiesWillUse()
+    public void Read_ClassInfo_ReportsTheClassIdBitWidthEntitiesWillUse()
     {
         // The entity decoder reads class ids at this width. It is derived, not transmitted,
         // so it is exposed here rather than recomputed at every use site.
@@ -142,7 +142,7 @@ public sealed class ClassInfoTests
     }
 
     [Test]
-    public void ClassInfo_LeavesTheReaderPositionedForTheNextMessage()
+    public void Read_ClassInfo_LeavesTheReaderPositionedForTheNextMessage()
     {
         BitWriter writer = new();
         WriteInto(writer, (0, "CTFPlayer", "DT_TFPlayer"), (1, "CWorld", "DT_World"));
@@ -165,7 +165,7 @@ public sealed class ClassInfoTests
     }
 
     [Test]
-    public void ClassInfo_IsRememberedInDecodeState()
+    public void Read_ClassInfo_IsRememberedInDecodeState()
     {
         // Entity decoding needs the class list and its bit width, so it has to outlive the
         // packet that carried it.

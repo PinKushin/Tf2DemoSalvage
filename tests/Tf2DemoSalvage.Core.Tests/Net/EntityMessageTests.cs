@@ -32,7 +32,7 @@ public sealed class EntityMessageTests
     }
 
     [Test]
-    public void ABodyLongerThanOneByte_StillReportsOnlyTheLeadingByte()
+    public void MessageType_ABodyLongerThanOneByte_IsOnlyTheLeadingByte()
     {
         // The type byte is the dispatch, and whatever follows belongs to the case it selects.
         // Reading further would need the handler, which needs the class resolved to a name.
@@ -42,7 +42,7 @@ public sealed class EntityMessageTests
     }
 
     [Test]
-    public void AnEmptyBody_ReportsNoMessageType()
+    public void MessageType_AnEmptyBody_IsNull()
     {
         // A zero-length body has no byte to dispatch on. Reporting 0 would invent a message type,
         // and 0 is a plausible one - the switch cases start at 1, so a fabricated 0 looks like a
@@ -52,7 +52,7 @@ public sealed class EntityMessageTests
     }
 
     [Test]
-    public void ABodyShorterThanAByte_ReportsNoMessageType()
+    public void MessageType_ABodyShorterThanAByte_IsNull()
     {
         // A stated length below 8 bits cannot contain the dispatch byte. The buffer may still
         // hold a byte - CopyBits rounds up to whole bytes - so reading it would report padding
