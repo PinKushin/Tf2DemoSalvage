@@ -52190,6 +52190,43 @@ items built). Not verified by listening — synthetic demos through `FramePresen
   Presentation 2496 (2493 + the three above), Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed;
   solution build 0 warnings. No UI test was touched; phase 2 not run here.
 
+### Review 10 (2026-12-02): four seats — Fable, Gemini, GLM, Grok (Grok in the Sonnet seat, D263 memory)
+
+**Why ten rounds** (D269, the lead): the defects past round 7 were seek state outside the checkpointed scene — HUD and
+sound state running on time or a stream (chat ages, the item walk, the tip, the voice channels and speaker list, the
+streak banner, the whiz wait, the view's deals) — found only when the lead compared captures of a seek against a
+playthrough. Round 10's brief asked each seat for that family by name; the fixes below came from it.
+
+**Fixed by the lead** (each with a red-first or sabotaged test):
+- **Fable H1 (high)**: on SourceTV every free camera was the demo's — a shot names the spectator view's followed entity
+  in every mode. A free camera is compared as a camera (`WatchesWithTheDemosCamera`); `cc28a74df`,
+  `DemoCameraSeekTests.Seek_AnotherFreeCameraNamingTheDemosTarget_RebuildsWithItsOwnCamera`.
+- **Fable M1 / Grok**: first person compared the frame's eyes with a shot two seconds away; it asks whose eyes the view
+  looks through at the shot's own tick (`FollowedAt`, the spectator view's stateless choice); `876152709`.
+- **Gemini, Fable L1, Grok (three seats)**: `Update` forgot the view's deals before a pending adoption's merge read them;
+  forgetting stops at the pending window. The L4 test runs at 2.5 and 3 ticks a frame with a landing at 533 (its HUD
+  sound is asked by the frame reaching 610, which a 3-tick frame never showed exactly — a test fault found on the way).
+- **Fable M3**: the streak banner survived a seek; `TfStreakNotice.Forget` at the reset frame (`65624e562`).
+- **GLM F1**: a jump re-queued each voice spurt at its next packet (the engine's reload); it lands the playthrough's
+  channel — `VoicePlan.Build` closes a channel where it drains, so a spurt is one channel played out at normal speed
+  (`d025ef824`); and the HUD speaker list is replayed from where it was last empty, the window's thinks hearing the
+  playthrough's speakers (`7e0ce2302`). *Interpolated*: every replayed think counts as drawn.
+- **Fable L4** (`_hudLanding` forgotten by `DropRebuild`) and **L3** (a memory claim marked interpolated): `bf58d5885`;
+  the landing's forget is **not reached by a test yet**.
+
+**Judged false, with evidence**: Grok "an in-place adoption loses the seek window's deals" — the merge reads only ticks
+after the approximate landing, all logged by played frames; Grok "chat and kill feed replay only the pre-roll" — fix 10's
+`Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage` draws a 10.5 s old line at the playthrough's fade.
+**Recorded as D272's limit**: Grok's whiz wait before the window under another camera — another camera rebuilds only
+over the window, as D272 chose.
+
+**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Fable M2 (the item walk's span on the common
+POV case), Gemini's first-show reload after a seek, Grok's tracers re-aimed by `ForgetTracers`, GLM F2 (merge order
+across a multi-tick frame), the HUD panels' `Reset`s (flag, robot destruction, Pass Time, training, freeze,
+`ItemEffectMeters`, the animation controller), the duck level-up's random stream, Fable L2 (the tip walk on the window
+thread), Fable L3's stale pass and adoption figures, L5's wording, the L4 test, Grok's server-pause chat ageing, and the
+reviewers' ponytail items.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).
