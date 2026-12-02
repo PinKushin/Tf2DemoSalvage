@@ -30,7 +30,7 @@ public sealed class SendPropEncoderTests
         new(SendPropType.Float, "coord", CoordFlag, string.Empty, 0f, 0f, 0, 0);
 
     [Test]
-    public void AnyCoordinate_ComesBackSnappedToTheNearestThirtySecond()
+    public void WriteCoord_AnyCoordinate_ComesBackSnappedToTheNearestThirtySecond()
     {
         Gen.Float[-8192f, 8192f].Sample(value =>
         {
@@ -67,7 +67,7 @@ public sealed class SendPropEncoderTests
     }
 
     [Test]
-    public void AFractionThatRoundsToAWholeUnit_CarriesIntoTheIntegerPart()
+    public void WriteCoord_AFractionThatRoundsToAWholeUnit_CarriesIntoTheIntegerPart()
     {
         // 0.9999 is 31.997 thirty-seconds. Rounding gives 32, which is not a fraction at all -
         // left as one it would be written into a five-bit field as 0 and read back as 0.0.
