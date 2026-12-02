@@ -363,6 +363,9 @@ public sealed class VguiHud
         // particles step by `gpGlobals->frametime` (basemodel_panel.cpp:908), the game clock's step, 0 when paused.
         TfPlayerModelPanel modelPanel = PlayerStatus.PlayerClass.PlayerModelPanel;
 
+        // A seek's step of both clocks, from the moment drawn before (`HudViewport.ShiftClocks`).
+        (float curTimeStep, float realTimeBefore) = (state.CurTime - _lastCurTime, Viewport.State.RealTime);
+
         modelPanel.RealTimeSeconds = state.RealTime;
         modelPanel.FrameTime = Math.Max(0f, state.CurTime - _lastCurTime);
         MatchStatus.MatchStartModelPanel.FrameTime = modelPanel.FrameTime;
@@ -406,6 +409,7 @@ public sealed class VguiHud
 
         if (reset)
         {
+            Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.RealTime);
             DeathNotice.Clear();
             DeathNotice.Streak?.Forget();
 
