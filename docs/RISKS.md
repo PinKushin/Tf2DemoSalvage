@@ -52372,6 +52372,9 @@ unpainted frame a tick, on the seek's HUD clock; the scene's 133-tick pre-roll i
   landing — *read*, not traced: the transport's tick there is not the seek's target — running the overlay's pre-roll and the
   item walk once more (245.0 ms, measurements/2026-12-02-b876-d275-hud-preroll.md). **Reverse play** steps back a tick a frame, and each step is a reset:
   each now runs the 800-tick pre-roll (before D275, each ran the window replay and the item walk), *not measured*.
+- **Gate phase 1** at `81424606a` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5663, Audio 672,
+  Presentation 2527, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
+  2 not run here. Not verified by looking.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
