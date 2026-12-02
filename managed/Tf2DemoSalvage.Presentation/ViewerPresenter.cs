@@ -778,7 +778,11 @@ public sealed partial class ViewerPresenter : IDisposable
                     : null;
 
             // The landings the demo's camera hears, through decals of the pass's own over its own models (D272).
-            DecalEffects decals = new(models, new BulletStrikes(models, NullLogger.Instance), NullLogger.Instance);
+            BulletStrikes strikes = new(models, NullLogger.Instance);
+            DecalEffects decals = new(models, strikes, NullLogger.Instance);
+
+            // And the tracers' whizzes it hears, through bursts of the pass's own offering nothing (B876 fix 11).
+            BurstEffects bursts = new(new ParticleEffects(), models, strikes, NullLogger.Instance);
 
             return new Posing(timeline, models, moment, moments)
             {
@@ -789,6 +793,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 ViewDeals = Dealing(),
                 Landings = tick => decals.LandingSounds(new DecalFrame(
                     timeline, map, game, tick, moments.PlayersShownAt(tick), new BulletScene(timeline, map.Level, moments.Source, tick, Playing: true), 0, 0, deck?.Scripts, Silent: false)),
+                Whizzes = (tick, camera, gate) => bursts.WhizzesAt(FramePresenter.LightBurstFrame(timeline, map, game, tick, camera, moments.Source, deck?.Scripts), gate),
             };
         }
 

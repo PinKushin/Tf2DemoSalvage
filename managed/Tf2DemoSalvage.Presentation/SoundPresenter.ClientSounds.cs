@@ -259,9 +259,10 @@ public sealed partial class SoundPresenter
                         ? (point.At.X, point.At.Y, point.At.Z)
                         : fired.Origin;
 
+                    // A first-person viewmodel's is the view's (`ViewmodelScene`'s indices; L4).
                     if (PlaySoundOf(tick, fired, at, scripts) is { } sound)
                     {
-                        Emit(sound);
+                        Emit(sound, view: fired.EntityIndex >= ViewmodelScene.ArmsEntityIndex);
                     }
 
                     break;

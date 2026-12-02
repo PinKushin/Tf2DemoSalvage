@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+using Microsoft.Extensions.Logging.Abstractions;
+
+using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>
+/// **What the view deals, after a seek** (B876 fix 11): the view's own deals before an in-place adoption under another camera
+/// (L4), and the tracers' near-miss whiz, whose 0.1 s wait a seek's pre-roll and the checkpoint pass decide as playing does.
+/// </summary>
+public sealed partial class CheckpointPassTests
+{
+    /// <summary><see cref="Explosions"/>, each dealing the world's bullet impact: a script the pass deals and the view's landings deal too.</summary>
+    /// <remarks>A property: <see cref="Explosions"/> is another part's field, whose initializer may not have run.</remarks>
+    private static SceneSound[] Impacts =>
+        [.. Explosions.Select(static sound => sound with { WaveDraw = sound.WaveDraw! with { Script = LandingScript } })];
+
+    /// <summary>The client bullets landing on the world, heard only by the view: after the approximate landing at 450, before the checkpoint at 665, between the schedule's impacts.</summary>
+    private static readonly int[] ViewLandings = [560, 600, 640];
+
+    /// <summary>A sound presenter whose schedule deals the landing's own script (<see cref="Impacts"/>).</summary>
+    private static SoundPresenter SharedPresenter()
+    {
+        SoundPresenter sound = LandingPresenter();
+
+        sound.Schedule = new SoundSchedule(Impacts);
+
+        return sound;
+    }
+
+    /// <summary>The decals' synthetic map, a client bullet landing at each of <see cref="ViewLandings"/>.</summary>
+    private static DecalContent ViewLandingMap(SoundPresenter sound) =>
+        DecalEffectsTests.Content([.. ViewLandings.Select(static (tick, bullet) => DecalEffectsTests.Pellet(bullet) with { Tick = tick, BrushOnly = true })]) with
+        {
+            Scripts = sound.Scripts!.Entries,
+        };
+
+    /// <summary>The tick the HUD asks for the landings' script: the view's too, between two of them.</summary>
+    private const int HudTick = 610;
+
+    /// <summary>The HUD's script sound at <see cref="HudTick"/>, asked before the frame's update as a paint asks.</summary>
+    private static void HearTheHud(Seeker seeker, int tick)
+    {
+        if (tick == HudTick)
+        {
+            seeker.Frames.HudSound(tick, LandingScript, hudReplaying: false);
+        }
+    }
+
+    /// <summary>
+    /// **L4: an adoption in place under another camera keeps the view's deals** (B876 fix 11): an approximate seek to 450
+    /// watched with a camera other than the demo's, played on two and a half ticks a frame, hears three client bullets land at
+    /// 560, 600 and 640 and the HUD ask for their script at 610 — a script the camera-free pass also deals, at 550, 570, …
+    /// 650. The frame crossing 665 adopts the pass's
+    /// deck; from there every frame's deck is the deck a playthrough one frame a tick with that view leaves at that tick: the
+    /// camera-free deck at 532, then the window's deals of both halves in the playthrough's order. The control: the pass's
+    /// camera-free deck at 665 is not the playthrough's, so dropping the view's deals reddens it.
+    /// </summary>
+    [Test]
+    public void Seek_ApproximateUnderAnotherCameraWithViewDealsBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
+    {
+        Dictionary<int, string> played = [];
+        SoundPresenter playedSound = SharedPresenter();
+        Seeker player = new(playedSound) { Playing = true };
+        FakeFrameDevice playedDevice = new();
+
+        player.Frames.Decals.Given = ViewLandingMap(playedSound);
+        player.EntitiesOnly();
+
+        for (int tick = player.Timeline.FirstTick; tick <= 760; tick++)
+        {
+            if (tick == player.Timeline.FirstTick)
+            {
+                player.Show(tick);
+            }
+            else
+            {
+                player.Play(tick);
+            }
+
+            HearTheHud(player, tick);
+            Landed(player, playedSound, tick, playedDevice);
+            played[tick] = playedSound.SaveDeck().Waves.Fingerprint();
+        }
+
+        SoundPresenter sound = SharedPresenter();
+        using ManualResetEventSlim gate = new();
+        Seeker seek = new(sound) { Playing = true };
+        FakeFrameDevice device = new();
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            token =>
+            {
+                gate.Wait(token);
+                return Pipe.Over(DemoTimeline.Build(Bytes)).Posing with { Deals = SoundPresenter.DealsOnly(SharedPresenter().Scripts!, Impacts) };
+            },
+            NullLogger.Instance);
+
+        seek.Frames.Decals.Given = ViewLandingMap(sound);
+        seek.Frames.CameraAt = static _ => Beside;
+        seek.EntitiesOnly();
+        seek.Frames.Follow(pass);
+        seek.Show(450d);
+        Landed(seek, sound, 450, device);
+        seek.Frames.Approximate.ShouldBeTrue("the control: drawn ahead of the pass");
+
+        gate.Set();
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+
+        pass.Into.SoundsAt(665).ShouldBeOfType<SavedDeals>().Waves.Fingerprint().ShouldNotBe(played[665], "the control: the view's landings are in the playthrough's deck");
+
+        int compared = 0;
+
+        foreach (double shown in Enumerable.Range(1, 124).Select(static frame => 450d + (frame * 2.5d)))
+        {
+            seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse();
+            seek.Play(shown);
+            HearTheHud(seek, (int)shown);
+            Landed(seek, sound, (int)shown, device);
+
+            seek.Frames.Approximate.ShouldBe(shown < 665d, $"exact from 665 on, at {shown}");
+
+            if (shown >= 665d)
+            {
+                sound.SaveDeck().Waves.Fingerprint().ShouldBe(played[(int)shown], $"the playthrough's deck at {shown}");
+                compared++;
+            }
+        }
+
+        compared.ShouldBeGreaterThan(30, "the control: the frames after the adoption deal on (670, 690, …)");
+    }
+
+    /// <summary>The camera that hears the tracers: ten units beside their path.</summary>
+    private static readonly FreeCamera Listening = new() { Origin = (250f, 510f, 64f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+
+    /// <summary>The whiz's catalog: one wave.</summary>
+    private static readonly Dictionary<string, SoundScriptEntry> WhizScripts = new(StringComparer.Ordinal)
+    {
+        [TracerWhiz.Sound] = new SoundScriptEntry(
+            TracerWhiz.Sound, 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["whiz.wav"]),
+    };
+
+    /// <summary>
+    /// A tracer every four ticks over <paramref name="from"/>..<paramref name="to"/>, each passing <see cref="Listening"/> —
+    /// 0.06 s apart, inside the 0.1 s wait, so every other one whizzes and which ones is the wait carried from the first —
+    /// clear of the scout, shot by nobody posed: tracers with no map (`BurstEffects.Given`, as `DecalEffects.Given`).
+    /// </summary>
+    private static BurstWorld TracerWorld(int from, int to) =>
+        new(
+            new Dictionary<string, ParticleSystem>(StringComparer.Ordinal)
+            {
+                ["bullet_tracer01_red"] = new ParticleSystem("bullet_tracer01_red", [], [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
+            },
+            [.. Enumerable.Range(0, ((to - from) / 4) + 1).Select(static at => at).Select(at => new ShotTracer(at, 0, from + (at * 4), 1, 50, "bullet_tracer01_red", (0f, 500f, 64f), (500f, 500f, 64f), (1000f, 500f, 64f)))],
+            null,
+            null,
+            static _ => null,
+            null,
+            WhizScripts);
+
+    /// <summary>What a frame's bursts are stepped against at a tick, heard from <see cref="Listening"/>.</summary>
+    private static BurstFrame Bursting(Seeker seeker, int tick, bool seeked = false) =>
+        new(seeker.Timeline, null, null, tick, Listening, [], null, tick, true, false, null, false, false, null, false, seeked);
+
+    /// <summary>The ticks a playthrough one frame a tick with <see cref="Listening"/> hears a whiz at, from <paramref name="after"/> to <paramref name="through"/>: the played frames' own burst step.</summary>
+    private static List<int> PlayedWhizzes(BurstWorld world, int after, int through)
+    {
+        Seeker played = new(DeckPresenter()) { Playing = true };
+        List<int> heard = [];
+
+        for (int tick = played.Timeline.FirstTick; tick <= through; tick++)
+        {
+            if (played.Frames.Bursts.StepOver(Bursting(played, tick), world).Count > 0 && tick >= after)
+            {
+                heard.Add(tick);
+            }
+        }
+
+        return heard;
+    }
+
+    /// <summary>The ticks the seeker's played frames hear a whiz at from its landing, one frame a tick: the landing's own frame first.</summary>
+    private static List<int> WhizzesFrom(Seeker seek, BurstWorld world, int landed, int through)
+    {
+        List<int> heard = [];
+
+        for (int tick = landed; tick <= through; tick++)
+        {
+            if (seek.Frames.Bursts.StepOver(Bursting(seek, tick, seeked: tick == landed), world).Count > 0)
+            {
+                heard.Add(tick);
+            }
+        }
+
+        return heard;
+    }
+
+    /// <summary>
+    /// **A seek's window decides the whizzes, and its landing hands their wait to the played frames** (B876 fix 11): tracers
+    /// every four ticks from 400 pass the camera, so a playthrough hears 400, 408, … 448 and then 456 — 452 is inside 448's
+    /// 0.1 s. A cold seek to 450 with that camera meets each in its window (317-449) on its own tick, through the pre-roll
+    /// deck's wait, and the played frames from the landing hear what the playthrough hears; so does a rewind to 450 after
+    /// playing to 480, whose window meets the tracers playing already met. Before, nothing in a pre-roll asked, and the
+    /// landing went on with a wait that had heard nothing: 452 whizzed.
+    /// </summary>
+    [Test]
+    public void Seek_TracersWhizzingThroughItsWindow_HandsThePlaythroughsWaitToThePlayedFrames()
+    {
+        BurstWorld world = TracerWorld(400, 480);
+        List<int> played = PlayedWhizzes(world, 450, 480);
+
+        played.ShouldBe([456, 464, 472, 480], "the control: 448 whizzed, so 452 is inside its wait");
+
+        Seeker seek = new(DeckPresenter()) { Playing = true };
+
+        seek.Frames.Bursts.Given = world;
+        seek.Frames.CameraAt = static _ => Listening;
+        seek.EntitiesOnly();
+        seek.Show(450d);
+
+        WhizzesFrom(seek, world, 450, 480).ShouldBe(played, "a cold seek");
+
+        // Back over the tracers played: the window meets each again, as the playthrough did, whatever playing fixed.
+        seek.Show(450d);
+
+        WhizzesFrom(seek, world, 450, 480).ShouldBe(played, "a rewind");
+    }
+
+    /// <summary>
+    /// **The pass's light ticks decide the whizzes the demo's camera hears, and a checkpoint keeps their wait** (B876 fix
+    /// 11): tracers every four ticks from 380 to 640 pass the demo's own camera, so a playthrough with it whizzes at 380 + 8k
+    /// — 396 the last before the checkpoint at 399, whose wait runs past 400. A seek to 604 watched with the demo's camera
+    /// restores 399, poses its light ticks (400-470) under the pass's shots and its window (471-603) after them, and the
+    /// played frames from the landing hear 604, 612, … as the playthrough does. A checkpoint that kept no wait would whiz at
+    /// 400, and light ticks that heard none would leave the window to start the chain at 472: either shifts every later one
+    /// by four ticks, 600, 608, ….
+    /// </summary>
+    [Test]
+    public void Seek_FromACheckpointWithTheDemosCamera_HearsThePlaythroughsWhizzes()
+    {
+        BurstWorld world = TracerWorld(380, 640);
+        List<int> played = PlayedWhizzes(world, 604, 640);
+
+        played.ShouldBe([604, 612, 620, 628, 636], "the control: 596 whizzed, and the chain runs from 380");
+
+        DemoShot shot = new(Listening, FirstPerson: false, Followed: null);
+        Seeker seek = new(DeckPresenter()) { Playing = true };
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            _ =>
+            {
+                Pipe pipe = Pipe.Over(DemoTimeline.Build(Bytes));
+                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, new BulletStrikes(pipe.Models, NullLogger.Instance), NullLogger.Instance)
+                {
+                    Given = world,
+                };
+
+                return pipe.Posing with
+                {
+                    Camera = _ => shot,
+                    Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    ViewDeals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
+                        FramePresenter.LightBurstFrame(pipe.Posing.Timeline, null, null, tick, camera, pipe.Moments.Source, null), gate),
+                };
+            },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        seek.Frames.Bursts.Given = world;
+        seek.Frames.CameraAt = static _ => Listening;
+        seek.EntitiesOnly();
+        seek.Frames.Follow(pass);
+        seek.Show(604d);
+
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 204 ticks before 604").ShouldBe(1, "the control: from the checkpoint at 399");
+        WhizzesFrom(seek, world, 604, 640).ShouldBe(played);
+    }
+}

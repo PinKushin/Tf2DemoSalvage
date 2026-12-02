@@ -206,6 +206,8 @@ public sealed partial class FramePresenter
         ILogger map,
         ILogger audio)
     {
+        ArgumentNullException.ThrowIfNull(sound);
+
         _models = models;
         _moment = moment;
         _moments = moments;
@@ -236,8 +238,31 @@ public sealed partial class FramePresenter
         {
             // A light tick's landings under the demo's camera, as the window's pre-roll hears its own (D272, B876 fix 8c item 2).
             Landings = tick => _decals.LandingSounds(LightDecalFrameAt(tick)),
+
+            // And its tracers' whizzes, through the pre-roll deck's wait (B876 fix 11).
+            Whizzes = (tick, camera, gate) => _bursts.WhizzesAt(
+                LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, tick, camera, _moments.Source, _sound.Scripts), gate),
         };
+
+        // A played frame's whizzes go through the sound presenter's wait, which a seek's landing hands its pre-roll's (fix 11).
+        _bursts.Whizzes = sound.Whizzes;
     }
+
+    /// <summary>
+    /// What the bursts read at a tick nobody draws (B876 fix 11): a pre-roll's or the checkpoint pass's, heard from
+    /// <paramref name="camera"/>, playing.
+    /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="loaded">The map.</param>
+    /// <param name="game">The install.</param>
+    /// <param name="tick">The tick.</param>
+    /// <param name="camera">The ears.</param>
+    /// <param name="source">Where the tick's players come from, for a tracer's hitbox test.</param>
+    /// <param name="scripts">The level's catalog.</param>
+    /// <returns>The frame.</returns>
+    internal static BurstFrame LightBurstFrame(
+        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
+        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts, Silent: false);
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
@@ -599,7 +624,7 @@ public sealed partial class FramePresenter
         // A client bullet's landing sound comes back for the sound presenter: presenters do not reach sideways (D92).
         foreach (SceneSound landed in _decals.Step(DecalFrameAt(tick), device))
         {
-            _sound.Emit(landed);
+            _sound.Emit(landed, view: true);
         }
 
         partAt = Part("camera particles/decals", partAt);
@@ -681,7 +706,7 @@ public sealed partial class FramePresenter
                          Replaying,
                          seeked)))
             {
-                _sound.Emit(whiz);
+                _sound.Emit(whiz, view: true);
             }
 
             _seekPending = false;

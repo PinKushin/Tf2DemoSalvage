@@ -230,7 +230,7 @@ public sealed partial class FramePresenter
 
         if (HudSounds.Emit(tick, scriptName, scripts.Entries) is { } sound)
         {
-            _sound.Emit(sound);
+            _sound.Emit(sound, view: true);
         }
     }
 
@@ -430,7 +430,7 @@ public sealed partial class FramePresenter
 
         // The deck's flags are the checkpoint's from its tick on (`SoundPresenter.AdoptCheckpointDeck`): this frame's sounds
         // up to it are dealt from the deck playing built. The demo camera's deck for a frame watched with it (D272).
-        _sound.AdoptCheckpointDeck((sounds as SavedDeals)?.Under(demoCamera), at);
+        _sound.AdoptCheckpointDeck(sounds as SavedDeals, at, demoCamera);
         _snap = null;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -621,6 +621,9 @@ public sealed partial class FramePresenter
         // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
         _moments.ForgetSetUps();
 
+        // So are the tracers' paths, each met on its own tick and its whiz decided there (fix 11).
+        _bursts.ForgetTracers();
+
         // Its HUD heard at its own landing's clock (`HudClockAt`), taken at the first tick heard.
         _hudLanding = null;
 
@@ -788,7 +791,9 @@ public sealed partial class FramePresenter
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
                 // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
-                if (CameraAt?.Invoke(rebuild.Next) is { } camera)
+                FreeCamera? watching = CameraAt?.Invoke(rebuild.Next);
+
+                if (watching is { } camera)
                 {
                     // Over the leaves that camera's main view lists, as the draw collates (B876); every leaf with no map.
                     _moments.PoseNow(camera.Frustum(), ViewLeaves?.From(camera) ?? default, eye: camera.Origin);
@@ -811,6 +816,17 @@ public sealed partial class FramePresenter
                     foreach (SceneSound landed in _decals.LandingSounds(DecalFrameAt(rebuild.Next)))
                     {
                         landings.Emit(landed);
+                    }
+
+                    // And its tracers' whizzes under that camera, through the pre-roll deck's wait, which the landing hands to
+                    // the played frames (B876 fix 11): the played frame's own walk, offering nothing.
+                    if (watching is { } ears)
+                    {
+                        foreach (SceneSound whiz in _bursts.WhizzesAt(
+                                     LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, rebuild.Next, ears, _moments.Source, _sound.Scripts), landings.Whizzes))
+                        {
+                            landings.Emit(whiz);
+                        }
                     }
                 }
 

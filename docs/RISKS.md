@@ -52017,7 +52017,7 @@ cannot see a defect in a rig's state.
   of exclusive full screen or of that setting now restarts the pass, as a `demo_*` change does
   (`ShowMoment_AfterTheViewportIsResized_RestartsThePass`). The restart's cost is the pass's whole re-decode (28-103 s, above):
   a window dragged through many sizes restarts once per frame it changed, each cancelling the last.
-- **Fable L4 — OPEN**: an adoption under another camera takes the checkpoint's camera-free deck from its tick on, dropping the
+- **Fable L4 — OPEN** *(closed by review 11 fixes, below)*: an adoption under another camera takes the checkpoint's camera-free deck from its tick on, dropping the
   view's own deals playing had made since the landing (`SoundPresenter.AdoptCheckpointDeck`). The exact seek adds them by dealing
   its window under the viewer's camera; an in-place adoption has no window to deal, and merging two decks' flags per script is
   not designed. Consequence: after such an adoption a script with several waves can deal another wave than playing through.
@@ -52079,7 +52079,7 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   playthrough's the stream's Nth — neither is TF2's (the engine's stream is unrecoverable, `TfTips`), but D270 asks the two to
   agree. **Not looked at this round**: the freeze panel's, flag panel's, robot destruction's, Pass Time ball's and training
   panel's `Reset`s.
-- **L4 — OPEN.** *Read*: under another camera the window's deck for a script only the view deals is fresh plus that view's
+- **L4 — OPEN** *(closed, with the whiz below, by review 11 fixes)*. *Read*: under another camera the window's deck for a script only the view deals is fresh plus that view's
   deals over the 133 ticks before the target; the in-place adoption takes the checkpoint's camera-free flags at its tick and
   deals on, dropping the view's deals between the target less 133 and the checkpoint. The merge that would match needs the
   view's deals told apart where they are emitted while playing — the HUD's (`FramePresenter.HudSound`), client bullet
@@ -52130,6 +52130,51 @@ playthrough a played frame a tick from the demo's start, the seek through produc
 - **Gate phase 1** at `6695fcf77` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
   Presentation 2493, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
   2 not run here.
+
+**Review 11 fixes** (2026-12-01, `fix/b876-fix11` from `00ba21e57`; the lead's list `b876-fix-11.md`, both review 10 OPEN
+items built). Not verified by listening — synthetic demos through `FramePresenter` and the pass, no device.
+
+- **L4, an in-place adoption under another camera keeps the view's deals — done.** *Read, the exact rule*: a deck is one
+  sequence of deals and a pick depends on the flags it meets, so the seek's deck at a checkpoint tick `at` under a camera other
+  than the demo's — the camera-free deck at `at − 133`, then the window's deals of both halves one frame a tick — is not the
+  camera-free deck at `at` with the view's deals added after it, for a script both deal. The window's order, from the frame
+  code: across ticks the frame; within one, `InFrameOrder`'s stable sort by phase, tick, temp entity and place over the
+  scheduled sounds then the emitted ones in emission order; a pre-roll tick emits its fired events' sounds first (the world
+  pass's before the viewmodel's — `MomentScene.Pose` poses the world before `AddViewmodel`), then the landings, the HUD's,
+  the whizzes. So on a tie the camera-free deal comes first. **Built**: the view's deals are tagged where a played frame emits
+  them (`SoundPresenter.Emit(…, view: true)`: the HUD's `FramePresenter.HudSound`, the decals' landings, a viewmodel's
+  `AE_CL_PLAYSOUND` by `ViewmodelScene.ArmsEntityIndex`, the whiz) and logged as dealt, with their tick, for one pre-roll; a
+  deals-only deck (the pass's, a pre-roll's) logs every deal and, at each checkpoint, keeps the flags at the window's start and
+  the window's deals (`SavedDeals.WindowStart`, `Window`; the demo camera's deck keeps neither, `LightStep.SaveDecks`). The
+  adoption (`AdoptCheckpointDeck(…, demoCamera)`) under another camera replaces the flags, at the first sound past `at`, with
+  the window's start plus the stable merge of the two sequences, camera-free first on a tie (`WithTheViewsDeals`); under the
+  demo's camera its own deck as before. A seek's landing clears the view's log. Test
+  `CheckpointPassTests.Seek_ApproximateUnderAnotherCameraWithViewDealsBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (an
+  approximate seek to 450 under another camera, played 2.5 ticks a frame, three client bullets landing at 560, 600, 640 and a
+  HUD sound at 610 on the script the pass deals at 550, 570, … 650; every deck from 665 on equals a playthrough's one frame a
+  tick; control: the pass's camera-free deck at 665 is not the playthrough's). Sabotage, each restored: no merge (the old
+  behaviour), the view's deals appended after the camera-free ones, the window's start taken a tick late, the HUD's and the
+  landings' tags dropped — each reddens it. **Not reached by a test**: the tie rule (no fixture deals two sounds of one key in
+  one tick) and the viewmodel's tag (no synthetic first-person viewmodel fires an event in this pipeline). Memory: one window of
+  deals per checkpoint, the deals that clear a wave only, *interpolated* at a few MB on z1800 — not measured.
+- **The tracer whiz through one decision — done.** `TracerWhizGate` owns the whiz (`Hears`, the 0.1 s wait on curtime, the
+  seek-back reset); each sound deck holds one (`SoundPresenter.Whizzes`), saved, restored and adopted with it (`SavedDeals.Whiz`).
+  The played frames ask the window's (`BurstEffects.Whizzes`, wired by `FramePresenter`); a seek's window ticks ask the
+  pre-roll deck's under `CameraAt`, and its light ticks and the pass's the demo camera's deck under the demo camera's shot
+  (`LightStep.Whizzes`, beside `Landings`), all through the played frame's own tracer walk with no burst offered
+  (`BurstEffects.WhizzesAt`, `AddTracers(…, offer: false)`); the landing hands the pre-roll's wait to the played frames
+  (`AdoptDeck`). The camera-free deck hears none, so another camera's window starts with no wait (D270). **Found on the way,
+  fixed (seek only)**: a tracer's path, once fixed, was never met again, so after a rewind the tracers playing had met never
+  whizzed; a seek now forgets them (`BurstEffects.ForgetTracers`) and its pre-roll meets each on its own tick. The pass gets
+  bursts of its own (`ViewerPresenter`). Tests: `CheckpointPassTests.Seek_TracersWhizzingThroughItsWindow_HandsThePlaythroughsWaitToThePlayedFrames`
+  (tracers every four ticks, inside the wait, so every other one whizzes; a cold seek and a rewind to 450 hear what a
+  playthrough's played frames hear after it — red before: 452 whizzed) and `…Seek_FromACheckpointWithTheDemosCamera_HearsThePlaythroughsWhizzes`
+  (the chain from 380 across the checkpoint at 399 and the light ticks 400-470). Seam: `BurstEffects.Given`, tracers with no
+  map. Sabotage, each restored: no hand-over at the landing reddens both; a checkpoint keeping no wait, and light ticks
+  hearing none, redden the second; a window hearing none reddens the first; no forget at a seek reddens the rewind. **Limit**:
+  the played frames' whiz rides the particle frame (`FramePresenter.DrawOver` steps the bursts only when the map has a rocket
+  trail), which no synthetic pipeline has, so both tests read the played side through `BurstEffects.StepOver` — the played
+  frame's own step — not `DrawOver`.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 

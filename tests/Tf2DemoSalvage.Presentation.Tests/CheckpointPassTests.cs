@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// when the pass reaches it, keeping nothing approximate. Over a synthetic demo of one scout, whose feet and the frame clock
 /// are state a checkpoint holds; that a light step keeps the models' own state is `LightStepTests` (Scene).
 /// </summary>
-public sealed class CheckpointPassTests
+public sealed partial class CheckpointPassTests
 {
     private const int Looping = 1;
 

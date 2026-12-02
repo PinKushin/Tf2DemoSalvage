@@ -214,11 +214,17 @@ public sealed class BurstEffects
     /// <summary>Where each tracer was drawn from and to, by its index in the map's list, fixed at first sight.</summary>
     private readonly Dictionary<int, ((float X, float Y, float Z) From, (float X, float Y, float Z) To)> _tracerStarts = [];
 
-    /// <summary>`g_BulletWhiz.m_nextWhizTime`, in demo seconds.</summary>
-    private double _nextWhizSeconds;
+    /// <summary>
+    /// The whiz decision a played frame asks (B876 fix 11): the sound presenter's own (`SoundPresenter.Whizzes`, wired by
+    /// `FramePresenter`), which a seek's landing hands its pre-roll's wait to; one of its own otherwise.
+    /// </summary>
+    internal TracerWhizGate Whizzes { get; set; } = new();
 
-    /// <summary>The client's run time, in ticks, a whiz was last asked about, so a seek back can reset the wait.</summary>
-    private double _lastWhizAsked;
+    /// <summary>
+    /// Forgets every tracer's fixed path (B876 fix 11): a seek's pre-roll meets the tracers of its ticks again, each on its own
+    /// tick as the playthrough did, and decides their whizzes; a path fixed by playing elsewhere would keep a tracer from it.
+    /// </summary>
+    public void ForgetTracers() => _tracerStarts.Clear();
 
     /// <summary>The whizzes this frame's tracers made, handed back by <see cref="Step"/>; reused.</summary>
     private readonly List<SceneSound> _whizzes = [];
@@ -427,27 +433,36 @@ public sealed class BurstEffects
     /// </remarks>
     public IReadOnlyList<SceneSound> Step(in BurstFrame frame)
     {
-        // The game's reader as one delegate, made when the game changes and not every frame.
-        if (!ReferenceEquals(frame.Game, _readOf))
+        ReadFrom(frame.Game);
+
+        return StepOver(frame, WorldOf(frame));
+    }
+
+    /// <summary>The game's reader as one delegate, made when the game changes and not every frame.</summary>
+    private void ReadFrom(GameContent? game)
+    {
+        if (!ReferenceEquals(game, _readOf))
         {
-            _readOf = frame.Game;
-            _read = frame.Game is { } content ? content.Archives.Read : null;
+            _readOf = game;
+            _read = game is { } content ? content.Archives.Read : null;
 
             // The game's own, its scripts read before play by `LevelSystems.OpenGame` (B595 part 6).
-            _weaponMuzzles = frame.Game?.MuzzleFlashes;
+            _weaponMuzzles = game?.MuzzleFlashes;
         }
-
-        return StepOver(
-            frame,
-            new BurstWorld(
-                frame.Loaded?.Assets?.ParticleSystemsByName,
-                frame.Loaded?.Tracers,
-                frame.Loaded?.Impacts,
-                frame.Loaded?.Level,
-                _read,
-                frame.Game?.Weapons.Items,
-                frame.Scripts?.Entries));
     }
+
+    /// <summary>What a test gives in place of a map and a game (tracers without a map, as `DecalEffects.Given`); null reads the frame's.</summary>
+    internal BurstWorld? Given { get; set; }
+
+    /// <summary>What a frame's map and game hold, as data.</summary>
+    private BurstWorld WorldOf(in BurstFrame frame) => Given ?? new BurstWorld(
+            frame.Loaded?.Assets?.ParticleSystemsByName,
+            frame.Loaded?.Tracers,
+            frame.Loaded?.Impacts,
+            frame.Loaded?.Level,
+            _read,
+            frame.Game?.Weapons.Items,
+            frame.Scripts?.Entries);
 
     /// <summary>The rate line's parts under `--measure`, else null.</summary>
     internal FrameParts? Parts { get; set; }
@@ -646,36 +661,59 @@ public sealed class BurstEffects
             return;
         }
 
-        // `gpGlobals->curtime` for the check and the set (`FX_TracerSound`, clientsideeffects_test.cpp:262,288): the
-        // client's curtime, which a server pause holds and a slam moves (B880 review 14, items 1 and 5).
-        double interval = _frame.Timeline?.IntervalPerTick ?? (1f / 66f);
-        double now = (_frame.Timeline?.CurTickAt(tick) ?? tick) * interval;
-
-        // A seek back is the client's RUN time going back, not curtime: a slam's back-step leaves the timer set, as the
-        // engine's static does, so no whiz plays until curtime passes it again.
-        double ran = _frame.Timeline?.ClientTickAt(tick) ?? tick;
-
-        if (ran < _lastWhizAsked)
-        {
-            // A seek back: the timer belongs to a future this playback has not reached.
-            _nextWhizSeconds = 0d;
-        }
-
-        _lastWhizAsked = ran;
-
-        Vector3 start = new(from.X, from.Y, from.Z);
-
-        if (now < _nextWhizSeconds || !TracerWhiz.Hears(start, new Vector3(to.X, to.Y, to.Z), eye))
-        {
-            return;
-        }
-
-        if (TracerWhiz.SoundAt(tick, from, scripts, order) is { } whiz)
+        if (Whizzes.Ask(_frame.Timeline, tick, from, to, eye, scripts, order) is { } whiz)
         {
             _whizzes.Add(whiz);
         }
+    }
 
-        _nextWhizSeconds = now + TracerWhiz.CooldownSeconds;
+    /// <summary>
+    /// **The whizzes the tracers of a tick nobody draws make** (B876 fix 11, D270): a seek's pre-roll tick or the checkpoint
+    /// pass's, posed as the played frame at the tick would be, its tracers met and their paths fixed by the played frame's own
+    /// walk (<see cref="AddTracers"/>) and their whizzes decided through <paramref name="gate"/>, from <paramref name="frame"/>'s
+    /// camera — starting no effect.
+    /// </summary>
+    /// <param name="frame">The tick, posed; <see cref="BurstFrame.Viewing"/> is the ears.</param>
+    /// <param name="gate">The deck's whiz decision.</param>
+    /// <returns>The whizzes, valid until the next call.</returns>
+    public IReadOnlyList<SceneSound> WhizzesAt(in BurstFrame frame, TracerWhizGate gate)
+    {
+        ReadFrom(frame.Game);
+
+        return WhizzesOver(frame, WorldOf(frame), gate);
+    }
+
+    /// <summary>The same, over what the frame's map and game hold as data, which a test can supply (D214).</summary>
+    /// <param name="frame">The tick.</param>
+    /// <param name="world">What its map and game hold.</param>
+    /// <param name="gate">The deck's whiz decision.</param>
+    /// <returns>The whizzes.</returns>
+    internal IReadOnlyList<SceneSound> WhizzesOver(in BurstFrame frame, in BurstWorld world, TracerWhizGate gate)
+    {
+        _frame = frame;
+        _world = world;
+        _whizzes.Clear();
+
+        // The played frame's own guards (`StepOver`): no whiz where it would offer no tracer.
+        if (frame.Timeline is null || world.Read is null || world.Systems is not { Count: > 0 } systems)
+        {
+            return _whizzes;
+        }
+
+        TracerWhizGate played = Whizzes;
+
+        Whizzes = gate;
+
+        try
+        {
+            AddTracers(frame.Tick, systems, new Vector3(frame.Viewing.Origin.X, frame.Viewing.Origin.Y, frame.Viewing.Origin.Z), offer: false);
+        }
+        finally
+        {
+            Whizzes = played;
+        }
+
+        return _whizzes;
     }
 
     /// <summary>Adds a burst for every tracer in the window — `ParticleTracerCallback` (B415).</summary>
@@ -690,7 +728,12 @@ public sealed class BurstEffects
     /// offered, as the engine reads it once when the shot arrives: re-read every frame, a tracer would follow the gun.
     /// A seek that lands mid-flight reads the gun where it is then, which is the nearest pose there is.
     /// </remarks>
-    private void AddTracers(int tick, IReadOnlyDictionary<string, ParticleSystem> systems, Vector3 eye)
+    /// <param name="tick">The tick.</param>
+    /// <param name="systems">The map's particle systems.</param>
+    /// <param name="eye">The ears, for the whiz.</param>
+    /// <param name="offer">False for a tick nobody draws (<see cref="WhizzesOver"/>): the paths are fixed and the whizzes
+    /// decided as a played frame's, and no burst is offered.</param>
+    private void AddTracers(int tick, IReadOnlyDictionary<string, ParticleSystem> systems, Vector3 eye, bool offer = true)
     {
         IReadOnlyList<ShotTracer>? tracers = _world.Tracers;
 
@@ -758,6 +801,11 @@ public sealed class BurstEffects
                             $"{(_models.IsPosed(tracer.Weapon) ? string.Empty : "; weapon not posed yet")}; " +
                             $"ends {shortened:0.0} units short of the world"));
                 }
+            }
+
+            if (!offer)
+            {
+                continue;
             }
 
             (float X, float Y, float Z) from = path.From;

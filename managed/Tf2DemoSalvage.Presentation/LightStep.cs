@@ -45,14 +45,21 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
     /// <param name="deals">The camera-free deck, or null.</param>
     /// <param name="viewDeals">The demo camera's, or null.</param>
     /// <returns>The copy to keep, or null.</returns>
+    /// <remarks>The demo camera's deck keeps no window: only an adoption under another camera merges one (L4).</remarks>
     public static Func<object?>? SaveDecks(SoundPresenter? deals, SoundPresenter? viewDeals) =>
-        deals is null ? null : () => deals.SaveDeck() with { View = viewDeals?.SaveDeck() };
+        deals is null ? null : () => deals.SaveDeck() with { View = viewDeals is null ? null : viewDeals.SaveDeck() with { Window = null, WindowStart = null } };
 
     /// <summary>The level's main-view walk the camera's tick collates over, or null for every leaf (B876).</summary>
     public ViewLeaves? Leaves { get; set; }
 
     /// <summary>The client bullets landing at a tick as the demo's camera posed it, their sounds only (`DecalEffects.LandingSounds`); null hears none.</summary>
     public Func<int, IReadOnlyList<SceneSound>>? Landings { get; set; }
+
+    /// <summary>
+    /// The whizzes the tracers made at a tick make, heard from a camera through a deck's whiz decision (`BurstEffects.WhizzesAt`,
+    /// B876 fix 11): beside <see cref="Landings"/>, under the demo's camera; null hears none.
+    /// </summary>
+    public Func<int, FreeCamera, TracerWhizGate, IReadOnlyList<SceneSound>>? Whizzes { get; set; }
 
     /// <summary>Builds and poses one tick, light, entities only, with every flag the step sets put back afterwards.</summary>
     /// <param name="tick">The tick.</param>
@@ -110,6 +117,15 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
                 foreach (SceneSound landing in landed)
                 {
                     viewDeals.Emit(landing);
+                }
+
+                // The tracers' whizzes through the demo camera's own wait, as its played frame hears them (fix 11).
+                if (shot is { } heard && Whizzes is { } whizzes)
+                {
+                    foreach (SceneSound whiz in whizzes(tick, heard.Camera, viewDeals.Whizzes))
+                    {
+                        viewDeals.Emit(whiz);
+                    }
                 }
 
                 viewDeals.DealOnly(tick);

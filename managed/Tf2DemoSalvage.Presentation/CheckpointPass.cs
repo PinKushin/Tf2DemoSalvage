@@ -213,6 +213,13 @@ public sealed record Posing(DemoTimeline Timeline, EntityModelSet Models, Moment
         init => Step.Landings = value;
     }
 
+    /// <summary>The whizzes the demo's camera hears at a tick (`BurstEffects.WhizzesAt` of the pass's own, B876 fix 11); null hears none.</summary>
+    public Func<int, FreeCamera, TracerWhizGate, IReadOnlyList<SceneSound>>? Whizzes
+    {
+        get => Step.Whizzes;
+        init => Step.Whizzes = value;
+    }
+
     /// <summary>
     /// The demo's own camera, which the pass culls, sets bones up and deals by (D272); a `DemoCamera` of the pass's own, never
     /// the window's, asked once a tick in order. Null draws nothing, and the checkpoints then hold no draw-dependent state.
