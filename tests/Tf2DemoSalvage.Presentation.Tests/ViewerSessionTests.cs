@@ -3774,6 +3774,72 @@ public sealed class ViewerSessionTests
         (1000f - eyes[^1].Eye.X).ShouldBeGreaterThan(16f, "the control: off its minimum");
     }
 
+    /// <summary>
+    /// **Paused at T, the in-eye camera is the same reached by playing or by a seek** (B876 fix 10, item 4; D270): a SourceTV
+    /// recording of one player moving a unit in x a tick, sent every third tick (2, 5, … 218, 221, …), watched in his eyes
+    /// through the session's own camera (`SpectatorView` → `PlayersAt( tick, into, interpolating )`). Played from 200 three
+    /// frames to 220.001 and paused, against a paused seek to 220: both eyes are 218, the newest packet's — the network
+    /// sample, as a paused frame takes (B399). The control: a played frame interpolates, eight ticks behind and between
+    /// packets. So the lead's shots (a paused seek against a played frame) differed by pause, not by the seek.
+    /// </summary>
+    [Test]
+    public async Task RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye()
+    {
+        using Rig rig = Build().WithDevice();
+        string demo = await WriteDemoBesideTheMap(
+            "ineye",
+            Core.Tests.SyntheticPlayer.DemoOverTicks(0.015f, [.. Enumerable.Range(0, 200).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]),
+            599).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        rig.Transport.Scrub(200);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+        rig.Session.Presenter.Camera.Spectate(1, autoDirector: false);
+        rig.Session.Presenter.Camera.EnterFirstPerson().ShouldBeTrue("the control: in his eyes");
+        rig.Transport.PressPlayPause(true);
+
+        List<(double Tick, float Eye)> played = [];
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            rig.Session.RenderFrame();
+            played.Add((rig.Session.PlaybackPosition.ShouldNotBeNull(), InEyeX(rig)));
+        }
+
+        rig.Transport.PressPlayPause(false);
+        rig.Session.RenderFrame();
+
+        double pausedAt = rig.Session.PlaybackPosition.ShouldNotBeNull();
+        float paused = InEyeX(rig);
+
+        rig.Transport.Scrub(220);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+
+        float sought = InEyeX(rig);
+
+        pausedAt.ShouldBe(220d, 0.01d, "the control: the frames played to 220");
+        rig.Session.PlaybackPosition.ShouldBe(220d, "the control: the seek landed");
+
+        // Playing, the eye is interpolated eight ticks behind (`cl_interp` 0.1 s): 206.667 draws 198.667, between packets.
+        played[0].Eye.ShouldBe(198.667f, 0.001f, "the control: a played frame interpolates");
+
+        // Paused, both draw the newest packet at or before 220, the one at 218: the network sample, not interpolated.
+        (paused, sought).ShouldBe((218f, 218f));
+    }
+
+    /// <summary>The in-eye camera's x at the frame's moment: `SpectatorView.Eye`, which the first-person view draws through.</summary>
+    private static float InEyeX(Rig rig) => rig.Session.Presenter.Camera.FirstPersonCamera().ShouldNotBeNull().Origin.X;
+
     /// <summary>A demo's bytes written beside the rig's map, its header saying <paramref name="ticks"/> (the playback clock clamps to it).</summary>
     private async Task<string> WriteDemoBesideTheMap(string name, byte[] bytes, int ticks)
     {
