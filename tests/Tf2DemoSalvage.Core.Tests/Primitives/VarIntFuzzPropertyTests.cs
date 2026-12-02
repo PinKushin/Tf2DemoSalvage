@@ -80,7 +80,7 @@ public sealed class VarIntFuzzPropertyTests
     /// at all. Measured, not assumed - same trap as the bit reader's field widths.
     /// </summary>
     [Test]
-    public void SeededCorpus_ReachesEveryDecoder()
+    public void FuzzTarget_TheSeededCorpus_ReachesEveryDecoder()
     {
         HashSet<int> modes = new();
         Random random = new(Seed);
@@ -117,7 +117,7 @@ public sealed class VarIntFuzzPropertyTests
     }
 
     [Test]
-    public void ConsumeAndCountReads_ActuallyDecodes()
+    public void ConsumeAndCountReads_KnownBytes_ActuallyDecodes()
     {
         // 16 zero bytes: mode 0 every time, one byte consumed per decode.
         VarIntFuzzTarget.ConsumeAndCountReads(new byte[16], null).ShouldBe(16);

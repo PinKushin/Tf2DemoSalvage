@@ -246,7 +246,7 @@ being re-found rather than re-fixed.
 |---|---|---|---|
 | 2026-08-11 | `container` | `dem_stop` tick truncation | `ContainerFuzzPropertyTests` |
 | 2026-08-11 | `snappy` | Declared length overflow in the stream header | `SnappyTests` |
-| 2026-08-11 | `snappy` | **Literal length accumulated signed, so a fourth byte ≥ 0x80 goes negative** | `SnappyTests.ALiteralLengthWithItsTopBitSet_IsRejectedRatherThanGoingNegative` |
+| 2026-08-11 | `snappy` | **Literal length accumulated signed, so a fourth byte ≥ 0x80 goes negative** | `SnappyTests.Decompress_ALiteralLengthWithItsTopBitSet_IsRejectedRatherThanGoingNegative` |
 
 The third one is the most instructive, and it was found in under sixty seconds on `fuzz-box`
 (gone, D212; the fuzz workflow now runs these targets: `.github/workflows/fuzz.yml`).

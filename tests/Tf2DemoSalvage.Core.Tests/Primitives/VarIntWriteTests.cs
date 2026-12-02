@@ -20,7 +20,7 @@ namespace Tf2DemoSalvage.Core.Tests.Primitives;
 public sealed class VarIntWriteTests
 {
     [Test]
-    public void AnyValue_SurvivesARoundTrip()
+    public void WriteVarInt_AnyValue_SurvivesARoundTrip()
     {
         Gen.UInt.Sample(value =>
         {
@@ -33,7 +33,7 @@ public sealed class VarIntWriteTests
     }
 
     [Test]
-    public void EveryValue_EncodesInTheFewestGroupsThatHoldIt()
+    public void WriteVarInt_EveryValue_EncodesInTheFewestGroupsThatHoldIt()
     {
         // A decoder accepts a padded encoding, so a writer that emitted five bytes for the value
         // 1 would round-trip through the previous test and still produce bytes no demo contains.

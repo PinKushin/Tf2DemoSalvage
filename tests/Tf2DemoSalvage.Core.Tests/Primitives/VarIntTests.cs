@@ -34,7 +34,7 @@ public sealed class VarIntTests
     }
 
     [Test]
-    public void ReadUInt32_ConsumesOnlyTheBytesTheEncodingNeeds()
+    public void ReadUInt32_AOneByteValueBeforeMoreBytes_ConsumesOnlyTheBytesTheEncodingNeeds()
     {
         // 0x01 terminates immediately; the 0xFF after it must be left for the next reader.
         BitReader reader = new([0x01, 0xFF]);
