@@ -84,7 +84,7 @@ public sealed class FramePresenterHudTests
                     Asked.Add(tick);
                     InAsk?.Invoke(tick);
 
-                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, CameraMode.Free, null), [], Frame(tick));
+                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)), [], Frame(tick));
                 },
                 () =>
                 {
@@ -98,10 +98,17 @@ public sealed class FramePresenterHudTests
 
                     return 2.5d;
                 },
-                static () => null));
+                static () => null,
+                tick => FollowedAt(tick)));
         }
 
         public GameContent? Game { get; }
+
+        /// <summary>The camera the window draws through: free by default.</summary>
+        public CameraMode Mode { get; set; } = CameraMode.Free;
+
+        /// <summary>Whom the camera follows at a tick (`CameraPresenter.Followed`): nobody by default.</summary>
+        public Func<int, int?> FollowedAt { get; set; } = static _ => null;
 
         /// <summary>The window's wall clock in seconds, which the HUD's view reads as `gpGlobals->realtime`.</summary>
         public double Wall { get; set; } = 1d;
@@ -969,8 +976,9 @@ public sealed class FramePresenterHudTests
     /// one, so no item — about the seed, one walk of two eight-second steps and a tick before it (1467 - ⌈16 / interval⌉ -
     /// 1), and every tick from there to the window, then the window's ticks; the walk's values are
     /// `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel`'s. Red with the span a tick short.
-    /// Since review 10 (Fable M2) the span is found in the per-demo ledger, walked once from the demo's first tick before the
-    /// span's own states: on this SourceTV demo the GUI is up throughout watching nobody, so the span is the same whole walk.
+    /// Since review 10 (Fable M2) the span is found walking back from the window; on SourceTV (this demo) each tick's target
+    /// is the camera's, asked of the window's `Followed`, so no ledger is built and the window is asked about no tick before
+    /// the span (B876 fix 15): the GUI is up throughout watching nobody, so the span is the same whole walk.
     /// </summary>
     [Test]
     public void ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow()
@@ -987,22 +995,22 @@ public sealed class FramePresenterHudTests
         seed.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the walk starts after the demo does");
         window.Asked.ShouldBe(
         [
-            // The frame's state, the demo for the duck level-ups (review 10), the voice list's, the item walk's own.
-            first, first, first, first,
-            .. Enumerable.Range(Timeline.FirstTick, first - Timeline.FirstTick),
+            // The reset frame's own asks of its tick; the ledger's, a fourth, went with the ledger on SourceTV (fix 15).
+            first, first, first,
             .. Enumerable.Range(seed, first - seed),
             .. Enumerable.Range(first + 1, target - first),
         ]);
         window.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - seed, "the measurement's count is the span replayed");
+        window.Frames.HudStepsBuilt.ShouldBe(0, "SourceTV keeps no ledger: its targets are the camera's (fix 15)");
     }
 
     /// <summary>
     /// **A point-of-view seek's reset frame replays the spectator tip from the demo's first tick, and a second seek reuses what
-    /// the first walked** (D270, above Valve; B876 fix 10 (d)): the tip's inputs at every tick before the window are asked
-    /// once — the first seek asks every tick from the demo's first, the second, to an earlier target, none before its own
-    /// item walk's seed. The replay's values are `TfSpectatorGuiTipReplayTests`'. Red with no cache (the second seek asks from
-    /// the first tick again) and with no tip replay (the first asks nothing before the item walk's seed); replaying on SourceTV
-    /// instead reddens <see cref="ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow"/>, whose demo is one.
+    /// the first walked** (D270, above Valve; B876 fix 10 (d)): the tip's inputs at every tick are built once per demo —
+    /// since fix 15 the whole demo's ledger, read from the demo off the window thread and begun by the demo's first HUD state,
+    /// so the count is the presenter's own (`HudStepsBuilt`), and neither seek builds again. The replay's values are
+    /// `TfSpectatorGuiTipReplayTests`'. Red with no cache (each seek begins it again, *sabotaged*); building on SourceTV
+    /// reddens <see cref="ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow"/>, whose demo is one.
     /// </summary>
     [Test]
     public void ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce()
@@ -1012,20 +1020,105 @@ public sealed class FramePresenterHudTests
             [])));
         Window window = new(pov, hud: SchemeHud());
         int target = pov.FirstTick + 1600;
-        int first = target - SceneCheckpoints.PreRollTicks;
-        int itemSeed = first - (int)Math.Ceiling(16d / pov.IntervalPerTick) - 1;
+        int whole = pov.LastTick - pov.FirstTick + 1;
 
         window.Overlay(pov.FirstTick);
-        window.Asked.Clear();
+
+        window.Frames.HudStepsBuilt.ShouldBe(whole, "the demo's first HUD state begins the whole ledger, before any seek");
+
         window.Seek(target);
-
-        Enumerable.Range(pov.FirstTick, itemSeed - pov.FirstTick).ShouldAllBe(
-            tick => window.Asked.Contains(tick), "the first seek walks the tip's inputs from the demo's first tick");
-
-        window.Asked.Clear();
         window.Seek(target - 200);
 
-        window.Asked.Where(tick => tick < itemSeed - 200).ShouldBeEmpty("the second seek reuses the walk");
+        window.Frames.HudStepsBuilt.ShouldBe(whole, "both seeks reuse it");
+    }
+
+    /// <summary>
+    /// **A point-of-view seek past the demo's last tick replays from a ledger of the whole demo** (B876 fix 15): the transport
+    /// runs on past the last recorded tick (a `--tick 20000` of a 17,493-tick demo threw `ArgumentOutOfRangeException` from
+    /// the item walk's span), and the ticks beyond read as any tick does. The recorder is alive throughout, the GUI down and
+    /// nobody watched, so the walk is the seed alone, before the demo: one tick, watching nobody.
+    /// </summary>
+    [Test]
+    public void Seek_OnAPovDemoPastItsLastTick_ReplaysTheItemWalkFromTheWholeLedger()
+    {
+        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
+            [])));
+        Window window = new(pov, hud: SchemeHud());
+
+        window.Overlay(pov.FirstTick);
+        window.Seek(pov.LastTick + 300);
+
+        window.Frames.Hud.ShouldNotBeNull().LastItemWalk.ShouldSatisfyAllConditions(
+            walk => walk.Ticks.ShouldBe(1),
+            walk => walk.Target.ShouldBe(0));
+    }
+
+    /// <summary>
+    /// **A ledger step read straight from the demo is the one a whole HUD state gives** (B876 fix 15): `HudStates.Step`, with a
+    /// SourceTV camera's target put in by `ObserverTargetOf`, equals `HudStep.Of( HudStates.At( … ) )` at every tick of a
+    /// point-of-view demo, a SourceTV one, and one whose local player sends `m_iDesiredPlayerClass` 4, the observer target in
+    /// first person following player 1. Red with the cheap route handed no players (desired class 0 at tick 100).
+    /// </summary>
+    [Test]
+    public void Step_AtEveryTickOfPovAndSourceTv_EqualsTheWholeStates()
+    {
+        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
+            [])));
+        DemoTimeline desired = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields());
+
+        HudStep.Of(HudStates.For(desired, desired.LastTick)).DesiredClass.ShouldBe(4, "the control: a recorder whose fields the step reads");
+
+        foreach (DemoTimeline demo in new[] { pov, desired, Timeline })
+        {
+            for (int tick = demo.FirstTick; tick <= demo.LastTick; tick++)
+            {
+                HudStep whole = HudStep.Of(HudStates.At(
+                    new HudView(demo, tick, null, null, null, null, 0f, 90f, CameraMode.FirstPerson, 1), null, []));
+                HudStep cheap = HudStates.Step(demo, tick, null);
+
+                if (!demo.HasRecordedView)
+                {
+                    cheap = cheap with { ObserverTarget = HudStates.ObserverTargetOf(CameraMode.FirstPerson, 1) };
+                }
+
+                cheap.ShouldBe(whole, $"tick {tick} of the demo with first tick {demo.FirstTick}, recorded view {demo.HasRecordedView}");
+            }
+        }
+
+        HudStates.Step(Timeline, Timeline.FirstTick, null).Hltv.ShouldBeTrue("the control: the second demo is SourceTV's");
+    }
+
+    /// <summary>
+    /// **On SourceTV a seek's item walk is found under the camera the viewer watches with now** (B876 fix 15, the lead): the
+    /// spectator's observer target is the viewer's camera's (`HudStates.At`), which `--spectate`, a spectate key or
+    /// `spec_autodirector` changes, so a span found from an earlier seek's camera is another playthrough's. A first seek
+    /// follows player 1 throughout; then the camera follows 2 before <c>change</c> and 1 from there, and a second seek's
+    /// span starts at the tick before the change — <c>first - change + 1</c> ticks, the seed and every tick to the window —
+    /// as a fresh viewer's does under that camera. Red with the first camera's targets kept: a whole walk, 1,068 ticks.
+    /// </summary>
+    [Test]
+    public void Seek_OnSourceTvAfterTheCameraChangedWhomItFollows_FindsTheItemWalkUnderTheNewCamera()
+    {
+        int target = Timeline.FirstTick + 1600;
+        int first = target - SceneCheckpoints.PreRollTicks;
+        int change = first - 100;
+        Window seeker = new(hud: SchemeHud()) { Mode = CameraMode.FirstPerson, FollowedAt = static _ => 1 };
+        Window fresh = new(hud: SchemeHud()) { Mode = CameraMode.FirstPerson, FollowedAt = tick => tick < change ? 2 : 1 };
+
+        seeker.Overlay(Timeline.FirstTick);
+        seeker.Seek(target);
+        (int ticksBefore, _, int targetBefore, _) = seeker.Frames.Hud.ShouldNotBeNull().LastItemWalk;
+        seeker.FollowedAt = fresh.FollowedAt;
+        seeker.Seek(target);
+        fresh.Overlay(Timeline.FirstTick);
+        fresh.Seek(target);
+
+        (ticksBefore, targetBefore).ShouldBe(((int)Math.Ceiling(16d / Timeline.IntervalPerTick) + 1, 1), "the control: the first camera's span is a whole walk");
+        seeker.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - change + 1);
+        seeker.Frames.Hud.ShouldNotBeNull().LastItemWalk.Target.ShouldBe(1);
+        fresh.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - change + 1, "a fresh viewer under the new camera");
     }
 
     /// <summary>

@@ -160,7 +160,7 @@ public sealed class VguiHudSpectatorGuiTests
             HudState now = at(first);
             List<HudStep> steps = [.. Enumerable.Range(0, first).Select(tick => HudStep.Of(at(tick)))];
             int seed = FramePresenter.ItemWalkSeed(
-                steps, first, 0, player => (int)System.Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * 8d / Interval));
+                index => steps[index], first, 0, player => (int)System.Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * 8d / Interval));
             int from = System.Math.Max(seed + 1, 0);
 
             return ([seed < 0 ? default : at(seed), .. Enumerable.Range(from, first - from).Where(tick => FramePresenter.MovesTheItemWalk(steps[tick])).Select(at)], now.ObserverTarget, 0);

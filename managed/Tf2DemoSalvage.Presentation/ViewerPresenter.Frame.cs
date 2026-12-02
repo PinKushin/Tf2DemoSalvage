@@ -67,7 +67,7 @@ public sealed partial class ViewerPresenter
 
         _viewerWindow = window;
         _effects.AttachHud(new HudWindow(
-            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera));
+            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera, _camera.Followed));
     }
 
     /// <summary>Whether a demo is open.</summary>
