@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Audio.Tests;
 public sealed class OpusVoiceDecoderTests
 {
     [Test]
-    public void Construction_LoadsTheNativeLibraryAndSucceeds()
+    public void Construct_WithTheBundledNativeLibrary_Succeeds()
     {
         // The cheapest possible proof that the libopus native asset actually resolved for this
         // RID: opus_decoder_create either returns a real handle or this throws.
@@ -25,7 +25,7 @@ public sealed class OpusVoiceDecoderTests
     }
 
     [Test]
-    public void Dispose_IsIdempotent()
+    public void Dispose_CalledTwice_DoesNotThrow()
     {
         OpusVoiceDecoder decoder = new();
         decoder.Dispose();
@@ -80,7 +80,7 @@ public sealed class OpusVoiceDecoderTests
     }
 
     [Test]
-    public void ConcealLoss_ProducesAudioFromNothing()
+    public void ConcealLoss_WithNoPacket_ProducesAFullFrameOfAudio()
     {
         // The property that makes this worth having at all: concealment does not need a frame,
         // only a duration and the decoder's own running state. A freshly constructed decoder has

@@ -87,7 +87,7 @@ public sealed class SoundAttenuationConformanceTests
     }
 
     [Test]
-    public void AudibleRadius_IsTwiceTheClipDistanceOverAttenuation()
+    public void AudibleRadius_AtNormalAndZeroLevels_IsTwiceTheClipDistanceOverAttenuation()
     {
         // The expression, from the server's own recipient filter — the code that decides who is
         // sent a sound at all:
@@ -145,7 +145,7 @@ public sealed class SoundAttenuationConformanceTests
     }
 
     [Test]
-    public void MaximumAttenuation_IsWhatEightBitsCanCarry()
+    public void Maximum_AsTheSdkDefinesIt_IsWhatEightBitsCanCarry()
     {
         // 255 / 64 = 3.984375, and Valve's comment says exactly that: the wire sends
         // attenuation * 64 in eight bits.
