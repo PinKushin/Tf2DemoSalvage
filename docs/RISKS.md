@@ -52069,9 +52069,8 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   reload (SpectatorGUI.cpp:607-613) is made again as the playthrough made it. Tests:
   `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel` (eight ticks across two walks and two
   target changes, each item predicted), `FramePresenterHudTests.ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow`.
-  **Limit**: a walk stalled longer than the span behind a hidden GUI restarts (ponytail note at `ItemWalkBefore`). **Not
-  measured**: the replay's cost, `HudStates.At` for every tick of the span (about 1,100 ticks watching no one, 3,700 for a
-  twelve-item player) on each reset frame.
+  **Limit**: a walk stalled longer than the span behind a hidden GUI restarts (ponytail note at `ItemWalkBefore`). Its cost
+  is (e) below.
 - **Other time-stepped HUD state a seek resets** (inventory, *read*): the death notices and the crosshair's restart-timer hide
   come from feed events the window replays (equal; the kill feed matched in the lead's check); the spectator player panels are
   rebuilt whole from the state every 0.1 s (equal within a step); the countdowns' `SeekLanded` spends the announcer lines a
@@ -52086,17 +52085,39 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   view's deals told apart where they are emitted while playing — the HUD's (`FramePresenter.HudSound`), client bullet
   landings (`FramePresenter.cs:602`), a viewmodel's `AE_CL_PLAYSOUND`s (`SoundPresenter.ClientSounds`) — logged for a
   pre-roll's length and dealt again onto the adopted flags; exact for a script only the view deals, an interleaving guess for
-  one both deal. Not built. **Found writing it** (*read*, not measured): a tracer's near-miss whiz (`FramePresenter.cs:684`) is
-  dealt by a played frame and by neither the pass nor a pre-roll, so a whiz script's next wave after any seek can differ from
-  the playthrough's.
-- **The paused first-person camera — not confirmed, OPEN.** A synthetic run (recorded eye moving a unit a tick, sampled every
-  third tick; not committed, its fixture's timeline was empty — first and last tick 0 — so the session clamped a scrub to 0 and
-  the instrument is doubtful) drew the recorded eye *interpolated* at the moment on both paths — paused after playing at 60.003,
-  60.003; a paused seek to 60, between samples at 58 and 61, 60.0 — not the latest network sample. The lead's two shots were
-  different moments (a seek to 20011, the first played frame at or after 20010), which alone moves the eye. No test pins
-  either reading yet.
-- **Gate phase 1** at `b91bb7222` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
-  Presentation 2492, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
+  one both deal. Not built; the coordinator asked for it built, with a script both sides deal shown equal by test or its exact
+  rule found. **Found writing it** (*read*, not measured): a tracer's near-miss whiz (`FramePresenter.cs:684`) is dealt by a
+  played frame and by neither the pass nor a pre-roll, so a whiz script's next wave after any seek can differ from the
+  playthrough's. **OPEN, designed, not built**: the whiz decision (`BurstEffects.Whiz`, with its 0.1 s cooldown) moves to one
+  helper over the tracers of a tick, the muzzle (`EntityModelSet.AttachmentPosition`), `BulletStrikes.End` and the eye; the
+  played frame, the window's ticks (under `CameraAt`) and the pass's light ticks (under the demo camera's shot, beside
+  `LightStep.Landings`) all deal through it, and the landing hands the window's cooldown to the played frames. The red test
+  needs tracers without a loaded map — a seam like `DecalEffects.LandingSoundsOver`.
+- **The paused first-person camera — equal, the network sample** (the coordinator's correction: z1800 is SourceTV, so
+  `--first-person` is the in-eye camera, `SpectatorView.SpectatingEye` → `PlayersAt( tick, into, interpolating )`, not the
+  recorded view my first, uncommitted run had tried). *Measured*, synthetic:
+  `ViewerSessionTests.RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye` — one player sent every third tick,
+  played from 200 to 220 and paused, against a paused seek to 220: both eyes 218, the newest packet at or before 220, not
+  interpolated (B399). The control: a played frame interpolates, eight ticks behind and between packets (206.667 draws
+  198.667). Red (212, 212) with `SpectatingEye` interpolating while paused. So the lead's shots differed by pause — a paused
+  seek against a played frame — not by the seek. **A side finding**: run with its whole class, the test's first played frames
+  did not move the clock (alone they did); the test plays until the clock reaches 220. Cause not found.
+- **The z1800 shot's flamethrower is the camera's history, not the walk** (*measured*, `measurements/2026-12-01-b876-item-walk-replay.md`):
+  `--first-person` is entered after the opening seek (`ViewerSession.Capture.cs:277-288`), so the seek's window is heard in the
+  free camera, watching no one — "hud item walk: replayed 1068 ticks in 37.3 ms, watching 0 with 0 items" — and the first
+  person view then restarts the walk at its first item, as a playthrough in the free camera that switched at 20011 would. The
+  lead's played comparison had been in first person for 600 ticks: another camera history (D272). The chat lines are drawn in
+  the same shot.
+- **(e) The item walk's replay cost** (*measured*, `measurements/2026-12-01-b876-item-walk-replay.md`; z1800, Debug, one landed seek to 20011): 1,068 ticks in 37.3 ms (a first run
+  35.9 ms), about 35 µs a tick; a twelve-item player's 3,734-tick span would be about 130 ms (*interpolated*).
+- **(d) The spectator tip after a seek.** *Read*: on SourceTV the tip is the constant `Tip_HLTV` (`TfSpectatorGui.UpdateKeyLabels`,
+  tf_spectatorgui.cpp:470-490), so a seek already draws the playthrough's — z1800's case. **OPEN for a point-of-view demo**:
+  `TfTips` walks one class-tip index and draws from one random stream (class 0, the abuse chance) per tip change, and changes
+  happen every ten seconds of curtime while the GUI is up and on each desired-class change; so the tip at T is a function of
+  every change since the HUD was made. Equality needs that schedule from the demo's first tick (the GUI's shown spans, the
+  class, the tournament gate, curtime's holds) — a pass over the demo, or keyed into the checkpoints. Not built.
+- **Gate phase 1** at `6695fcf77` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2493, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
   2 not run here.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
