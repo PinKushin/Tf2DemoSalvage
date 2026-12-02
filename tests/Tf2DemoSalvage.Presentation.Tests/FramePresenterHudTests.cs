@@ -1004,6 +1004,38 @@ public sealed class FramePresenterHudTests
         window.Asked.Where(tick => tick < itemSeed - 200).ShouldBeEmpty("the second seek reuses the walk");
     }
 
+    /// <summary>
+    /// **A seek dropped before it lands leaves the HUD's clock alone** (B876 review 10, Fable L4): a seek to 800 ticks in is
+    /// dropped while its window is heard (`DropSkip`, what a demo switch does), and the next frame, at the wall clock's 50 s,
+    /// reads 50 s — the clock the window was given until then. Red with `DropRebuild` keeping `_hudLanding`: that frame took
+    /// the dropped landing's clock plus the ticks between, a clock of another moment.
+    /// </summary>
+    [Test]
+    public void Overlay_AfterASeekDroppedInItsWindow_ReadsTheWallClock()
+    {
+        Window sought = new(hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+        bool dropped = false;
+
+        sought.Overlay(Timeline.FirstTick);
+        sought.Seek(
+            Timeline.FirstTick + 800,
+            showsMoments: true,
+            afterEachShow: () =>
+            {
+                if (!dropped && sought.Frames.Skipping)
+                {
+                    sought.Overlay(Timeline.FirstTick + 700);
+                    dropped = true;
+                    sought.Frames.DropSkip();
+                }
+            });
+        sought.Wall = 50d;
+        sought.Overlay(Timeline.FirstTick + 5);
+
+        dropped.ShouldBeTrue("the control: the seek was dropped in its window");
+        sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime.ShouldBe(50f);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
