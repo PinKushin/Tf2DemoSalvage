@@ -170,7 +170,7 @@ public sealed partial class FramePresenter
         int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
 
         _itemWalkFor = (now.ObserverTarget, items);
-        int seed = tick - (int)Math.Ceiling((items + 2) * ItemPanelStepSeconds / interval) - 1;
+        int seed = tick - (int)Math.Ceiling((items + 2) * TfSpectatorGui.ItemPanelInterval / interval) - 1;
 
         // From the demo's first tick, the seed is the moment before it: nothing shown, no target seen (`SeedItemPanel`).
         List<HudState> walk = [seed < demo.FirstTick ? default : ItemWalkStateAt(window, seed).State];
@@ -185,9 +185,6 @@ public sealed partial class FramePresenter
 
     /// <summary>Whom the last item-walk span was taken for, and how many items he carried: the span's two inputs, for its log line.</summary>
     private (int Target, int Items) _itemWalkFor;
-
-    /// <summary>`m_flNextItemPanelUpdate`'s step: `curtime + 8.0` (tf_spectatorgui.cpp:959).</summary>
-    private const double ItemPanelStepSeconds = 8d;
 
     /// <summary>The HUD's state at a tick as the item walk reads it, no target ID traces or freeze callouts, and its demo.</summary>
     private (DemoTimeline? Timeline, HudState State) ItemWalkStateAt(HudWindow window, int tick)

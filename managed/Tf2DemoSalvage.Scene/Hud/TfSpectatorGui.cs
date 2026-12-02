@@ -113,8 +113,8 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private readonly Dictionary<int, int> _observerTargets = [];
     private bool _reloadedOnFirstShow;
 
-    /// <summary>`curtime + 8.0` (:959).</summary>
-    private const float ItemPanelInterval = 8f;
+    /// <summary>`curtime + 8.0` (:959): the item walk's step, which a seek's replay span is measured in too.</summary>
+    public const float ItemPanelInterval = 8f;
 
     /// <summary>`GR_STATE_TEAM_WIN`.</summary>
     private const int RoundTeamWin = 5;
