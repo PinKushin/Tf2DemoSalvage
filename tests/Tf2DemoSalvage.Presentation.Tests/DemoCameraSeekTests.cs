@@ -108,6 +108,39 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>
+    /// **In first person the demo's camera is judged at the shot's own tick** (B876 review 10, Fable M1): a point-of-view
+    /// recorder's eyes move from entity 3 to entity 4 at tick 500, between the window's last light tick (466, where the decision
+    /// is made) and the target (600). The window's view looks through 3 at 466 as the demo's camera did, so the checkpoint's
+    /// barrel and reset are this view's and the seek lands the playthrough's. Red before the fix: the frame's eyes at 600 (4)
+    /// against the shot's at 466 (3) called the demo's own camera another, and the window rebuilt with no spin. The control:
+    /// a view that looks through 4 at 466 is another camera.
+    /// </summary>
+    [Test]
+    public void Seek_FirstPersonWhoseEyesChangeBeforeTheTarget_IsTheDemosCameraAtTheDecisionTick()
+    {
+        const int Changes = 500;
+        static int? Eyes(int tick) => tick < Changes ? 3 : 4;
+        string played = Playthrough(out _);
+
+        using CheckpointPass pass = new(
+            DemoTimeline.Build(Bytes),
+            static _ => Pipe(DemoTimeline.Build(Bytes)).Posing with
+            {
+                Camera = static tick => new DemoShot(DemoCamera(tick), FirstPerson: true, Followed: Eyes((int)tick)),
+            },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        Seek(pass, DemoCamera, followed: Eyes(Target), firstPerson: true, followedAt: Eyes).ShouldBe(played);
+
+        string other = Seek(pass, DemoCamera, followed: Eyes(Target), firstPerson: true, followedAt: static _ => 4);
+
+        other.ShouldNotContain($"barrels {SyntheticProp.PropEntityIndex}=", Case.Sensitive, "the control: other eyes rebuild");
+    }
+
+    /// <summary>
     /// **A light tick under the demo's camera sets up only what can change a checkpoint's draw-dependent state** (B876 fix 8c
     /// item 1, the lead's call: the full setup made the z1800 pass four times longer): an entity the camera draws is set up when
     /// its setup could write a barrel's spin (`SpinBarrel`'s own guard: a minigun state and a `barrel` bone) or a sequence reset
@@ -368,7 +401,8 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>A seek to the target through `FramePresenter`, playing, following the pass, watched with <paramref name="watched"/>.</summary>
-    private static string Seek(CheckpointPass pass, Func<double, FreeCamera> watched, int? followed = null)
+    private static string Seek(
+        CheckpointPass pass, Func<double, FreeCamera> watched, int? followed = null, bool firstPerson = false, Func<int, int?>? followedAt = null)
     {
         Pipeline pipe = Pipe(pass.Serves);
         FramePresenter frames = new(
@@ -381,13 +415,14 @@ public sealed class DemoCameraSeekTests
             NullLogger.Instance)
         {
             CameraAt = watched,
+            FollowedAt = followedAt,
         };
 
         pipe.Moment.EntitiesOnly = true;
         frames.Follow(pass);
 
         ViewFrame Frame(double shown) =>
-            new(pass.Serves, null, null, (int)shown, shown, true, false, followed, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50);
+            new(pass.Serves, null, null, (int)shown, shown, true, firstPerson, followed, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50);
 
         frames.ShowMomentOver(
             Frame(Target),
