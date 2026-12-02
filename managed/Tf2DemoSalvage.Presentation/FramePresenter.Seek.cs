@@ -760,12 +760,13 @@ public sealed partial class FramePresenter
         try
         {
             // **The HUD's ticks before the window first, a frame a tick** (D275): they read the demo and the HUD's own state,
-            // never the scene's, so they run ahead of the scene's pre-roll, a frame's share at a time when spread.
-            // A session's opening seek waits a frame for the HUD the first overlay builds, so it hears its first tick: heard
-            // late, the ticks before would reach it as one frame's.
-            int hudEnd = ticks == int.MaxValue ? rebuild.WindowFirst : (int)Math.Min(rebuild.WindowFirst, (long)rebuild.HudNext + HudTicksPerFrame);
+            // never the scene's, so they run ahead of the scene's pre-roll, a frame's share at a time when spread. With no
+            // window to build a HUD there is none to hear. A session's opening seek waits a frame for
+            // the HUD the first overlay builds, so it hears its first tick: heard late, the ticks before would reach it as one
+            // frame's.
+            int hudEnd = ticks == int.MaxValue || _window is null ? rebuild.WindowFirst : (int)Math.Min(rebuild.WindowFirst, (long)rebuild.HudNext + HudTicksPerFrame);
 
-            if (ticks != int.MaxValue && _vguiHud is null && rebuild.Frames < 2)
+            if (ticks != int.MaxValue && _window is not null && _vguiHud is null && rebuild.Frames < 2)
             {
                 hudEnd = rebuild.HudNext;
             }
