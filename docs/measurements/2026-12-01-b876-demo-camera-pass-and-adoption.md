@@ -118,3 +118,35 @@ shared machine can move; neither is claimed as a change. The adoption still cost
 Why it came at 33516 rather than 37506 was not examined: when a crossed checkpoint is kept depends on how far the pass
 has got as the frames reach it, which these runs do not log. The per-tick shot record's memory is
 not in these numbers (*interpolated* in RISKS B876 at ~5 MB on z1800).
+
+## Addendum: again after fix 11's per-tick tracer walk and deal logging (B876 review 10, Fable L3; 2026-12-02)
+
+**Why**: the figures above were taken before fix 11 added the pass's per-tick tracer walk (whizzes) and the deal log.
+
+**Method**: as the review 9 addendum, Release, each under `run-exclusive.ps1` (exclusive), branch `fix/b876-fix14` at
+`25c27e960`; `checkpoint-pass <z1800> 30000 1` then `checkpoint-pass <z1800> 30000 0 snap`, one run each. No prediction was
+written before them.
+
+**Raw lines**:
+
+```
+steps over 2 ticks from 0: full 757.313 ms a tick, light 279.755 ms a tick; checkpoints compared 1 (1 distinct), differing 0
+checkpoint pass to tick 57549 of 57549: 433 checkpoints kept in 145.5 s, 33.4 s of it decoding its own timeline
+whole, demo camera pass: 433 checkpoints, 10.1 KiB each at the compare's last tick, 4.26 MiB held for all at that size; live heap: 4358 MiB before, 4358 MiB at its sampled peak, 4358 MiB once it ended (not sampled); failed: no
+approximate seek to 30000 (drawn): 17 ms, approximate True
+played 3448 drawn frames to 33449: median 8.17 ms, worst 97.02 ms; the frame that made it exact (at 33383): 20.34 ms; frames a skip took: 17, worst 2348.83 ms; pass reached 35307; rewind rebuilt entities from 133 ticks before 30000 in 4451.9 ms over 17 frames
+```
+
+| z1800 | review 9 (`a1308f6c7`) | now (`25c27e960`) |
+|---|---|---|
+| whole pass, demo camera | 145.4 s | **145.5 s** |
+| of it decoding its own timeline | 31.7 s | 33.4 s |
+| the approximate seek's first call (drawn) | 18 ms | 17 ms |
+| its window, spread | 17 frames, 3354.1 ms posing | 17 frames, 4451.9 ms posing, worst frame 2348.83 ms (the first after load) |
+| played frames while the pass caught up | median 7.84 ms, worst 82.04 ms (3581 frames) | median 8.17 ms, worst 97.02 ms (3448 frames) |
+| the frame that made it exact | 21.31 ms, at 33516 | **20.34 ms**, at 33383 |
+
+**Verdict**: fix 11's tracer walk and deal log moved neither the pass (145.5 s against 145.4 s) nor the adoption frame (20.34
+against 21.31 ms) past what one run on a shared machine moves; the adoption still costs about two median frames and nothing
+replays. The window's posing (4451.9 against 3354.1 ms, its worst the cold first frame) is one run each and not claimed as a
+change.

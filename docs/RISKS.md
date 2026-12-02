@@ -52236,10 +52236,43 @@ rate: a frame covering several ticks sorts `InFrameOrder` by phase across them (
 merged deck equals the oracle's; a played frame spanning ticks orders its own deals by phase, as playback always has. The
 L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and passes on both.
 
-**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Grok's tracers re-aimed by `ForgetTracers`, the HUD panels' `Reset`s (flag, robot destruction, Pass Time, training, freeze,
-`ItemEffectMeters`, the animation controller), the duck level-up's random stream, Fable L2 (the tip walk on the window
-thread), Fable L3's stale pass and adoption figures, Grok's server-pause chat ageing, and the rest of the
-reviewers' ponytail items.
+**Round 14** (brief `F:\credits-queue\prompts\b876-fix-14.md`, `fix/b876-fix14` from `187fe95c3`):
+- **Grok, tracers re-aimed by `ForgetTracers`: fixed** (`2b25e682e`). A tracer fired on the restored checkpoint's tick was met
+  again at the pre-roll's first tick, a tick late, and its whiz judged from that tick's camera; `ForgetTracers(first)` now
+  keeps any tracer fired before the pre-roll from whizzing. Test
+  `CheckpointPassTests.Seek_ATracerFiredOnTheRestoredTick_IsNotWhizzedAgain`, red with the restored tick's tracer let through.
+- **The duck level-up stream: fixed** (`ad143d35a`): the reset frame starts `TfStreakNotice`'s stream again and draws once per
+  banner `AddStreakMsg` passed before the window (`VguiHud.DuckBannersBefore`), as the tip walk is replayed. Test
+  `VguiHudStreakTests.Frame_ASeeksResetFrame_DrawsThePlaythroughsDuckLevelUps`, red with no restart and one draw short.
+- **Grok's server-pause chat ageing: judged false** (`25c27e960`): a recording's demo ticks run on through a pause, only the
+  client's tick is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo time already. The chat fade test gained
+  a paused case; red only when `ReplayedRealTime` is made to drop the paused ticks. `HudClockAt`'s remark had said the reverse.
+- **Fable L3, the stale figures: measured again** at `25c27e960` (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`,
+  `measurements/2026-12-01-b876-item-walk-replay.md`, addenda): the pass 145.5 s, the adoption frame 20.34 ms (median 8.17 ms),
+  neither moved by fix 11; a watched player's (2, seven items) item walk 1,001 ticks in 184.1 ms (measurements/2026-12-01-b876-item-walk-replay.md).
+- **The HUD panels a seek resets, in part** (`b81f5304f`). *Found*: a reset frame is heard about two seconds of `realtime`
+  before the moment drawn last and on the window's own `curtime`, and the tick schedules and the animation controller were left
+  on the old clocks — no interval panel ticked until `realtime` came round again (the landing showed the moment before's flag
+  panel), and after a seek back every running animation waited for a `curtime` minutes away. **Fixed**: `HudViewport.ShiftClocks`
+  moves the schedules and the controller by the step; tests `VguiHudSeekClockTests` (red: 77, and alpha 255). The flag panel is
+  state-driven on its tick, so its window rebuilds it (the first test). **Shown false**: the static `Flicker` stream is drawn by
+  no stock animation (none of the manifest's three files has an uncommented `Flicker`). **OPEN, found, not fixed**: (a) Pass
+  Time's event text — the reset sets `_reset`, and the ball status's next tick (every frame, after the reset frame's replayed
+  events) clears the queue, so the window's notices are lost but the first; and the replayed notices are queued at once, not
+  at their own ticks' `curtime`; (b) the loops (`HudHealthDyingPulse`, `HudHealthBonusPulse`, `HudLowAmmoPulse`,
+  `HudMedicCharged`, `HudCartAlarmPulse`, `TrainingPressSpacebarBlink`) run on with the moment before's phase, where the
+  playthrough's runs from its own edge; (c) a window's HUD frames are unpainted, so no tick signal or animation steps in them
+  (`VguiLayout.SolveTraverse` runs only in `Paint`) — the landing steps everything once; (d) robot destruction's, training's,
+  the freeze panel's and the item effect meters' resets have no test of their own (training's goal is always empty in a demo,
+  tf_hud_trainingmessage.cpp:83/:101; the meters are rebuilt from the reset frame's player by `LocalPlayerLifecycle`).
+- **Fable L2, the ledger walk on the window thread: measured, OPEN.** z1800's first seek near its end: 697.4 ms (measurements/2026-12-01-b876-item-walk-replay.md),
+  56,867 ledger ticks at about 12 µs (arithmetic). Not moved off the thread: the
+  ledger is built from `HudStates.For` over the window's timeline, whose lazy caches are not safe off the window thread, so a
+  background build belongs to the checkpoint pass's own timeline; and two of its fields are not the pass's to know — `Updates`
+  reads the watcher's `cl_use_tournament_specgui`, and on SourceTV `ObserverTarget` is the viewer's camera's.
+- **Ponytail: done** (`d267e7c3c`, `ad143d35a`): one emitted list of (sound, view) pairs; two plain loops in
+  `MomentScene.LevelShutdownPreEntity`; the item walk's target and items returned from `ItemWalkBefore` and carried in
+  `VguiHud.LastItemWalk`. `ItemPanelStepSeconds`' reuse was the lead's (`b1a96fce5`).
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
