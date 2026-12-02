@@ -30,7 +30,7 @@ public sealed class PeriodMapChecksumDiagnostic
     private const string Builds = @"F:\tf2-builds";
 
     [Test]
-    public void ReportWhichPeriodMapsMatchWhichDemos()
+    public void Report_PeriodMaps_ListsWhichMatchWhichDemos()
     {
         Dictionary<uint, string> wanted = [];
 

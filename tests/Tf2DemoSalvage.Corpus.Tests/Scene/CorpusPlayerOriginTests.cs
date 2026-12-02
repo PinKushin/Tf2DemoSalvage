@@ -70,7 +70,7 @@ public sealed class CorpusPlayerOriginTests
     ];
 
     [Test]
-    public void EveryDemo_ReportsHowManyPlayersSitAtTheWorldOrigin()
+    public void Origin_EverySampledDemo_ReportsHowManyPlayersSitAtTheWorldOrigin()
     {
         List<string> found = [];
         int demos = 0;

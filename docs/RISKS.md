@@ -1261,7 +1261,7 @@ that makes a demo look decoded while every value is wrong.
 
 Everything else about the file works — 3,903 commands, all messages, chat, events, string tables.
 Only entities are unavailable. `Corpus.FilesWithSchema()` excludes it from tests that need a
-schema, and `LaunchBuildSourceTv_TruncatesItsSchemaAtSixtyFourKilobytes` asserts the truncation
+schema, and `DataTables_LaunchBuildSourceTv_IsTruncatedAtSixtyFourKilobytes` asserts the truncation
 directly so the exclusion is a recorded finding rather than a silent skip.
 
 **Confirmed on a second recording, and the cap is map-independent.** A separate protocol-11
@@ -8734,7 +8734,7 @@ rebuilt every array at shape 0 — so PASS Time's 16-element `m_trackPoints` re-
 
 ### B445 — the assembly round trip held each demo's whole text as one string, and the largest outgrew it — FIXED 2026-09-30
 
-**Found when B440 let `EveryDemo_CompilesBackToItsOwnBytes` run past the CEVO demo.** In B439's superset
+**Found when B440 let `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes` run past the CEVO demo.** In B439's superset
 the test stopped at that demo's byte mismatch — the loop asserts per demo, so every demo sorted after it
 was never compared. With B440 fixed the loop carried on, and the full pool (49 lcor demos plus gcor) threw
 `OutOfMemoryException` from `StringBuilder.ToString()`: a demo's text runs to hundreds of megabytes (one
@@ -9231,7 +9231,7 @@ a 2-byte tail — which is a buffered writer that flushed whole blocks and never
 remark records the same shape across another ESEA archive (159 of 370). *Measured for the files named; the
 flush is interpolated.*
 
-**Why no gate saw it.** `EveryDemo_CompilesBackToItsOwnBytes` asserts `rebuilt.Length <= original.Length` and
+**Why no gate saw it.** `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes` asserts `rebuilt.Length <= original.Length` and
 compares `original[..rebuilt.Length]` — the reasoning beside it is from the command cap that was removed — so a
 tail that is never rebuilt passes. And lcor holds no cut demo (0 of its 49, census), so nothing the suite reads
 could have shown one.
@@ -9247,7 +9247,7 @@ the start of the command the file stops inside — the offset the walk was at, c
 The assembly writes them as one final `tail <HEX>` line, `DemoAssembly.Parse` returns them (and refuses any line
 after one), and `DemoWriter` appends them. Nothing decodes them: the engine stops at a short read
 (`CDemoFile::ReadRawData`), so decode, trace and timeline are unchanged. The CLI and `decode-census` carry the tail
-end to end. `EveryDemo_CompilesBackToItsOwnBytes` now compares the whole file, header to tail.
+end to end. `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes` now compares the whole file, header to tail.
 
 The specimen, after: `-a` then `-c` through the CLI rebuilds all 5,558,272 bytes, `cmp` identical, with a
 181-byte `tail` line. Header fields round-trip as written (zero playback ticks stay zero) — the byte compare
@@ -9318,7 +9318,7 @@ that happened to decode.
 
 ### B442 — `move_x` runs backward at two settled forward ticks of the movement POV — FIXED 2026-09-30
 
-**Found by `RunningForward_DrivesMoveXPositive` in the first full superset run** (B439). Its demo,
+**Found by `MoveX_RunningForward_IsPositive` in the first full superset run** (B439). Its demo,
 `movement-test-pov-cp_process.dem`, is lcor, so a gcor run never meets it. The recorded `CUserCmd` at
 every sampled tick is `forwardmove 450` with `IN_FORWARD` held, mid-way through an unbroken run of at
 least 60 forward ticks, and the recorder is the only player. Nine samples:
@@ -9389,7 +9389,7 @@ accessor beside it. Now each component is whichever table wrote it last.
 
 ### B441 — the 2012 gullywash demo's Speex voice is not fixed-width frames — FIXED 2026-10-01 (it is Steam Voice, SILK)
 
-**Found by `EverySpeexFrame_DecodesToPcm` in the first full superset run** (B439): "a 20-byte Speex
+**Found by `Decode_EverySpeexFrame_ProducesPcm` in the first full superset run** (B439): "a 20-byte Speex
 payload is not a whole number of 28-byte frames", in `20120909_1804_cp_gullywash_final1_red_fags.dem`
 (protocol 22, lcor).
 
@@ -9462,7 +9462,7 @@ measured.*
   developer.skype.com, SHA-256 checked) by `tools/native-audio/build.ps1`/`build.sh`, not committed, exactly like
   speex and celt. `SilkVoiceDecoder` decodes at 16 kHz, one decoder per steamID; a zero-length frame is
   concealed as loss, per the SDK's `test/Decoder.c`.
-- The two places Speex PCM goes — `EverySpeexFrame_DecodesToPcm` and the census's Speex stage — route a
+- The two places Speex PCM goes — `Decode_EverySpeexFrame_ProducesPcm` and the census's Speex stage — route a
   CRC32-tailed payload to SILK; the 2007 raw-Speex path is unchanged.
 - **Numbers:** gullywash 454 packets (13 without audio), 2,387 SILK frames (133 empty, concealed), 47.7 s;
   process 522 (22), 2,813 (162), 56.3 s; every frame decodes to whole 20 ms. All six census specimens (leeko,
@@ -9472,7 +9472,7 @@ measured.*
 | sabotage (each restored by an exact inverse edit) | red |
 |---|---|
 | `SilkType` 0x04 → 0x05 | 5 of 18 `SteamVoicePayload` tests (both SILK decodes, TryDecode's CRC pass, mixed-codec, overrun) |
-| SILK frames read with Opus's 4-byte header | `Decode_ASilkRecord_YieldsEachSelfLengthPrefixedFrame`, `Decode_OpusAndSilkInOnePacket_IsRejected`; on real bytes both corpus SILK cases and `EverySpeexFrame_DecodesToPcm` |
+| SILK frames read with Opus's 4-byte header | `Decode_ASilkRecord_YieldsEachSelfLengthPrefixedFrame`, `Decode_OpusAndSilkInOnePacket_IsRejected`; on real bytes both corpus SILK cases and `Decode_EverySpeexFrame_ProducesPcm` |
 | TryDecode skips the CRC check | `TryDecode_ATailThatIsNotTheCrc32_IsNotSteamVoice` alone |
 | the both-codecs guard disabled | `Decode_OpusAndSilkInOnePacket_IsRejected` alone |
 | one `SKP_Silk_SDK_Decode` per packet (ignore `moreInternalDecoderFrames`) | `Decode_AnEmptyPacket_ConcealsOnePacketOfLoss` (its 2-frame packet) |
@@ -9499,11 +9499,11 @@ protocol 15, and both wrong at every layer:
   tickrate -108.39` (esea: `max_classes 509 tickrate -7037294`), then nine `svc_empty`, a garbage
   `svc_entitymessage`, `svc_voiceinit codec ".pcf" quality 17`, and "Unrecognised message id 1 at bit
   1610". Every later signon block stops within bits; esea's trace carries 106,415 "stopped after" lines.
-- **Five tests fail on the CEVO demo:** `EveryWritableMessage_ReproducesItsOwnBitsExactly` (ServerInfo at
-  bit 0: 536 bits on the wire re-encode to 840), `NetTickRunsOnTheServerClock_AtAConstantOffsetFromTheDemoClock`
+- **Five tests fail on the CEVO demo:** `RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly` (ServerInfo at
+  bit 0: 536 bits on the wire re-encode to 840), `NetTick_EveryDemo_RunsOnTheServerClockAtAConstantOffsetFromTheDemoClock`
   (the offset spreads 790 inside an unbroken run of 192 packets), `PayloadRoundTrip_TheCorpus_IsReported`
-  (GameEvent 13,082 and SetPause 6 do not round-trip), `EveryDemo_TracesWithoutAnUnreadableBlock`, and
-  `EveryDemo_CompilesBackToItsOwnBytes` (10,914,237 bytes rebuilt from 10,914,193).
+  (GameEvent 13,082 and SetPause 6 do not round-trip), `Trace_EveryDemo_HasNoUnreadableBlock`, and
+  `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes` (10,914,237 bytes rebuilt from 10,914,193).
 - **The container fields differ between the two** — the CEVO demo's first `dem_signon` has tick
   `0x80000000` and sequence numbers `0xfc980252` in and out, esea's tick 337,777 and 120,405 — and both
   fail alike, so these are probably not the cause. *Not established.*
@@ -9592,8 +9592,8 @@ each time):
 | the assembly never states the width / compiles ignoring it / states the protocol's | `RoundTrip_AProtocol15DemoWrittenAtSixBits_ReproducesItsBytes` (the text, the bytes, the bytes) |
 | the verifying state assembles at five | 14, the protocol-15 round trip among them |
 | any stated width accepted | `Parse_AMessageTypeBitsThatIsNotFiveOrSix_NamesTheField("7")` |
-| the round-trip writer not told the width | `EveryWritableMessage_ReproducesItsOwnBitsExactly` |
-| an isolated packet read at the protocol's width | `NetTickRunsOnTheServerClock_AtAConstantOffsetFromTheDemoClock` |
+| the round-trip writer not told the width | `RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly` |
+| an isolated packet read at the protocol's width | `NetTick_EveryDemo_RunsOnTheServerClockAtAConstantOffsetFromTheDemoClock` |
 | `FilesWithSchema` silently drops a readable demo | `FilesWithSchema_EveryDemoItLeavesOut_HasASchemaCutOnTheWire`, naming it |
 | `SourceSdk.Enumerators` blind to `typedef enum` | the three conformance tests reading `SendPropType` |
 
@@ -9672,7 +9672,7 @@ build/gate.sh` on 9eadede9: the corpus assembly finished — 50 min, where the u
 at 43 — with its host at a 23.4 GB private peak (18.8 GB working set), and the machine's free memory
 touched 0.09 GB. The trx start and end times put the two rises on two tests:
 
-- **16 → 23 GB, 08:16–08:20, is `EveryDemo_CompilesBackToItsOwnBytes`**, which appended every demo's
+- **16 → 23 GB, 08:16–08:20, is `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes`**, which appended every demo's
   decompiled text to one `StringBuilder` for a report at the end. Over the superset that outgrew the
   longest string .NET holds, so it threw — having compared no demo after the one that overflowed it. It
   now tallies each demo's text as it is written, keeps one copy (the writer cleared, lines walked as
@@ -9797,13 +9797,13 @@ into the corpus assembly its host held 39 GB private with the commit charge 1.4 
 was stopped. Of the 178 tests it had finished, 13 failed, none through the sampler: eleven decode checks
 on lcor demos newer than their constants (four headers outside the protocol list, a Speex frame size, a
 voice codec, a trace that stops, the writer's round trips, the net tick clock);
-`RunningForward_DrivesMoveXPositive`, which builds its own timeline and reads only `PlayersAt`, failing
+`MoveX_RunningForward_IsPositive`, which builds its own timeline and reads only `PlayersAt`, failing
 alone; and `WearableTracks_Cosmetics_NameTheirWearer`, failing identically on 1eff3478's production — 70
 attached item tracks name no model on the wire (B379's shape) and the test's control still demands one.
 Rerun over gcor and the three lcor demos the sampling tests name: the corpus assembly 125 passed, 5
 failed, 14 skipped of 144, and all five fail identically on 1eff3478's production with the same demos —
 `WearableTracks_Cosmetics_NameTheirWearer` again, `Fog_AcrossTheCorpus_IsDecodedFromEveryDemo`,
-`EveryDemo_CompilesBackToItsOwnBytes`, `OneDecoderPerSpeaker_KeepsInterleavedStreamsInSync`,
+`RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes`, `Decode_OneDecoderPerSpeaker_KeepsInterleavedStreamsInSync`,
 `VoiceInit_EraSpecimens2007To2013_DeclareSpeex`. Every timeline sharer passed: `NoDrawTrackTests`,
 `WearableTracks_OrdinaryProps_NameNoWearer`, `CorpusEmptyModelWeaponTests` and the three
 `CorpusHeldWeaponWorldModelTests`, now on the cache.
@@ -13138,14 +13138,14 @@ a finding in their own right, so they are filed rather than mentioned.
 
     Container_EveryCorpusDemo_WalksCleanlyAndAgreesWithItsHeader   x4
     EntityRoundTrip_TheCorpus_IsReported
-    EveryDemo_CompilesBackToItsOwnBytes
-    EveryDemo_TracesWithoutAnUnreadableBlock
-    EverySpeexFrame_DecodesToPcm
-    EveryWritableMessage_ReproducesItsOwnBitsExactly
+    RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes
+    Trace_EveryDemo_HasNoUnreadableBlock
+    Decode_EverySpeexFrame_ProducesPcm
+    RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly
     Fog_AcrossTheCorpus_IsDecodedFromEveryDemo
-    NetTickRunsOnTheServerClock_AtAConstantOffsetFromTheDemoClock
+    NetTick_EveryDemo_RunsOnTheServerClockAtAConstantOffsetFromTheDemoClock
     PayloadRoundTrip_TheCorpus_IsReported
-    RunningForward_DrivesMoveXPositive
+    MoveX_RunningForward_IsPositive
     VoiceInit_EraSpecimens2007To2013_DeclareSpeex
     WearableTracks_Cosmetics_NameTheirWearer
 
@@ -36724,7 +36724,7 @@ model 58) stopped its packet with *"Unrecognised message id 42 at bit 9202"* whe
 21, 22 and 24 (build 5252, March 2013), 4096 in `z1800.dem`. So `NetDecodeState.ModelIndexBits` is
 `log2(capacity) + 1`, 13 until the table is seen; reader and writer both use it. Test:
 `SkippableMessageTests.BspDecal_WithA2048ModelPrecache_ReadsTwelveModelBits`; output level:
-`CorpusTraceTests.EveryDemo_TracesWithoutAnUnreadableBlock` over the specimen, which is what found it.
+`CorpusTraceTests.Trace_EveryDemo_HasNoUnreadableBlock` over the specimen, which is what found it.
 
 ## B490 — HUD particle and model panels created every collection with seed 0; the engine seeds each one distinctly — FIXED 2026-10-04
 
@@ -47245,7 +47245,7 @@ sets the wire's world model at `ValidateModelIndex` (no TF2 class is known to be
 `m_nModelIndexOverrides` (vision modes, `c_baseentity.cpp:2494-2530`), which the build reads for no entity; (8) a TF weapon
 whose wire states neither model nor item (the 2007 SourceTV specimen has them) is drawn by the engine with its script's
 world model, but the build lists it among the props only once one is named — `KindOf` has no answer for it, and listing it
-failed `DemoTimelinePropsTests.Build_FindsModelsOnEveryEra`; its histories are kept from creation. *Not fixed*.
+failed `DemoTimelinePropsTests.Build_EveryEra_FindsModels`; its histories are kept from creation. *Not fixed*.
 
 **Corrected by B873 review 2 (2026-11-27, `fix/b873-r2`), *read*.** "`OnDataChanged`'s override is then a no-op" above is
 wrong for a weapon whose owner the recorder watches in-eye: its else branch sets the world model after the parity block
@@ -60535,7 +60535,7 @@ Run 41805476486 attempt 1 (`ac838c42`): `Capture_AtATickOnACorpusDemo_ExitsClean
 
 As filed, 2026-11-03. Found when real lcor demos reached a worktree. **`RegressionLock_TheElement_MatchesTheFixedRender`, all three cases, red** (limit 2.0), **and red on `origin/main` `f7ec0bb6`** in a worktree with lcor junctioned, the same three. **Measured**, the lock's recipe, soldier at tick 1830, worst 16x16 cell against the lock image: ammo 20.5 and class and health 26.4 on `e6f8a67a` and to the digit the same on this branch, and 571 of 576 40x40 cells differ there. So B669 moved nothing in those boxes; the images date from 2026-10-19 and the world behind the panels has moved since. **Not regenerated here:** the recipe in the test's remarks wants the merged head, looked at.
 
-**`ContinuousDecoding_SurvivesAtLeastAHundredConsecutiveSnapshots`, also red on `origin/main`: a wrong assert, not a decoder.** It asked for 500 from every demo, and `golden_cp_granary2.dem` holds 498 from its first full snapshot, read the same uncapped, all decoded with no stop. The 500 is the walk's cap, not a claim: `ee40a336` "stop sizing a test to a demo" named the mistake. `Decoded == Available` cannot fail alone, so the test now asserts the end: on a demo up to 5 MiB, the walk uncapped, its last snapshot within 67 ticks of the container's last packet; on a larger one, all of the 500 past the skipped lead; and at least the hundred the name says. Stopping the walk at 2,000 commands turned it red.
+**`Decode_ConsecutiveSnapshots_SurvivesAtLeastAHundred`, also red on `origin/main`: a wrong assert, not a decoder.** It asked for 500 from every demo, and `golden_cp_granary2.dem` holds 498 from its first full snapshot, read the same uncapped, all decoded with no stop. The 500 is the walk's cap, not a claim: `ee40a336` "stop sizing a test to a demo" named the mistake. `Decoded == Available` cannot fail alone, so the test now asserts the end: on a demo up to 5 MiB, the walk uncapped, its last snapshot within 67 ticks of the container's last packet; on a larger one, all of the 500 past the skipped lead; and at least the hundred the name says. Stopping the walk at 2,000 commands turned it red.
 
 ## B687 — `BspSurface.Normal` points into the solid on every face its side flips (2026-11-03) — CLOSED 2026-11-11, audited: no reader is wrong
 
@@ -63249,7 +63249,7 @@ is the owner's to schedule. The swap's own record: `docs/measurements/2026-10-28
   re-recorded** (owner: *"Both are fine I guess"*); the prep change stays on file for a later re-record. The 4231, 4269,
   4604, 2013 and live engines' file reads were not read.
 - **`SilkVoiceDecoder` rejects one real Steam Voice packet** (*measured*): `SKP_Silk_SDK_Decode returned -12 for a 80-byte
-  packet`, from the lcor 2013 `spec4` pair (recorded while the owner was online on Steam). `EverySpeexFrame_DecodesToPcm`
+  packet`, from the lcor 2013 `spec4` pair (recorded while the owner was online on Steam). `Decode_EverySpeexFrame_ProducesPcm`
   passes over all 43 Speex demos of gcor plus lcor with `spec4` moved out, and fails with it in. lcor-only, so CI is
   unaffected; the owner's full local run is red on it until the packet is understood (a decoder gap or a damaged packet:
   not yet told apart).

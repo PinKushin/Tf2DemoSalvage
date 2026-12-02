@@ -35,7 +35,7 @@ public sealed class CorpusTraceTests
     }
 
     [Test]
-    public void EveryDemo_TracesWithoutAnUnreadableBlock()
+    public void Trace_EveryDemo_HasNoUnreadableBlock()
     {
         // The trace reports what it cannot read rather than throwing, so a failure shows up
         // here as text rather than as an exception. That is the point of the format.

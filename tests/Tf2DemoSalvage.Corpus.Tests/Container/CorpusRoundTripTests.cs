@@ -29,7 +29,7 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 public sealed class CorpusRoundTripTests
 {
     [Test]
-    public void EveryDemo_ReadsAndWritesBackToTheSameBytes()
+    public void RoundTrip_EveryDemo_WritesBackTheSameBytes()
     {
         foreach (string path in Corpus.Files())
         {
@@ -64,7 +64,7 @@ public sealed class CorpusRoundTripTests
     }
 
     [Test]
-    public void EveryDemo_RewritesEveryHeaderField()
+    public void Write_EveryDemosHeader_RewritesEveryField()
     {
         // The header's padding is not reproducible, but its fields are - and a header written
         // from decoded values must read back as the same values or the writer is lying about

@@ -24,15 +24,15 @@ the 369 seconds**, over half the suite, spent recomputing an identical result.
 Slowest ten:
 
 ```
- 37.43s  EveryDemo_CompilesBackToItsOwnBytes          <- the flagship; earns it
+ 37.43s  RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes  <- the flagship; earns it
  25.07s  PlayerFacing_SequenceAndCycle_AreReported    <- a report
  24.83s  PlayersAt_BetweenFrames_MovesThroughPositionsNoFrameContains
  21.89s  PlayersInAMatch_DoNotAllFaceTheSameWay
- 20.61s  Build_KeyframesCostFarLessThanAPosePerFrame
+ 20.61s  Build_EveryDemo_KeyframesCostFarLessThanAPosePerFrame
  20.40s  EntitiesAreHiddenAndComeBack_RatherThanLingering
  20.35s  PropsAt_ReturnsFewerModelsThanTheDemoEverHeldOf
  20.21s  Build_SomethingSomewhereMoves
- 20.15s  Build_FindsModelsOnEveryEra
+ 20.15s  Build_EveryEra_FindsModels
  20.00s  PlayersAt_CarriesTheYawTheTrackHolds
 ```
 
@@ -42,21 +42,21 @@ Slowest ten:
 decode is our defect. A synthetic body proves the decoder handles shapes someone thought to write;
 only a real file carries a shape nobody thought of.
 
-*Examples:* `EveryDemo_CompilesBackToItsOwnBytes`, `Container_EveryCorpusDemo_WalksCleanlyAndAgreesWithItsHeader`,
-`EveryUserCommand_DecodesAndReEncodesExactly`, `EveryWritableMessage_ReproducesItsOwnBitsExactly`,
-`OpeningSnapshot_DecodesEveryEntityItNames`, `EveryDemo_TracesWithoutAnUnreadableBlock`,
-every `*DecodesToPcm` (real codec payloads cannot be synthesised at all).
+*Examples:* `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes`, `Container_EveryCorpusDemo_WalksCleanlyAndAgreesWithItsHeader`,
+`RoundTrip_EveryUserCommand_ReEncodesExactly`, `RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly`,
+`Decode_TheOpeningSnapshot_YieldsEveryEntityItNames`, `Trace_EveryDemo_HasNoUnreadableBlock`,
+every voice `Decode_Every*` test (real codec payloads cannot be synthesised at all).
 
 **B — Corroboration between paths that share no code.** A sound index comes out of a delta-coded
 bit stream and the precache table out of `svc_CreateStringTable`; the index landing inside the
 table is a fact about the *file*. Write both sides synthetically and the test checks this project
 against its own beliefs.
 
-*Examples:* `HeaderFields_MatchAnIndependentParser` (the only true differential — against another
-parser entirely), `SoundNumbers_AddressTheSoundPrecacheTable`,
+*Examples:* `Parse_EveryDemosHeader_MatchesAnIndependentParser` (the only true differential — against another
+parser entirely), `SoundNumber_EveryDemo_AddressesTheSoundPrecacheTable`,
 `UserCommand_ViewAngles_AgreeWithTheCameraTrack`,
-`NetTickRunsOnTheServerClock_AtAConstantOffsetFromTheDemoClock`,
-`Schema_ServerClassCountMatchesWhatServerInfoReported`.
+`NetTick_EveryDemo_RunsOnTheServerClockAtAConstantOffsetFromTheDemoClock`,
+`Schema_EveryDemo_ServerClassCountMatchesWhatServerInfoReported`.
 
 **C — "The corpus exercises this path."** Most of the suite looks like it is in this category, and
 **most of it should not be.** These tests assert that a real recording contains a crouch, a death,

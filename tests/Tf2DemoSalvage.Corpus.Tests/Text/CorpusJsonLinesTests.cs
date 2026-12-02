@@ -25,7 +25,7 @@ public sealed class CorpusJsonLinesTests
     ];
 
     [Test]
-    public void EveryLineKind_IsProducedFromARealDemo()
+    public void Write_ARealSourceTvDemo_ProducesEveryLineKind()
     {
         // The other half of the 19.5%: 47 mutants with no coverage at all, because the player,
         // chat and event branches never ran. A hand-built fixture carrying a userinfo table, a

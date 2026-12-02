@@ -54,7 +54,7 @@ public sealed class CorpusMoveParameterGroundTruthTests
     private const int SettledRun = 60;
 
     [Test]
-    public void RunningForward_DrivesMoveXPositive()
+    public void MoveX_RunningForward_IsPositive()
     {
         string path = Corpus.Demo(MovementDemo);
 

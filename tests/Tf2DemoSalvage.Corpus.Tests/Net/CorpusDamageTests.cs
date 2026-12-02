@@ -31,7 +31,7 @@ public sealed class CorpusDamageTests
 
 
     [Test]
-    public void EveryDamageMessage_DecodesAtEveryProtocol()
+    public void Decode_EveryDamageMessage_SucceedsAtEveryProtocol()
     {
         // The regression this exists for is silent: before the protocol-14 layout existed, this
         // demo still produced fields for most of its damage messages. So counting decodes is not
@@ -65,7 +65,7 @@ public sealed class CorpusDamageTests
 
 
     [Test]
-    public void ProtocolFourteenAndBelow_SendNoDamageTypeField()
+    public void Decode_DamageAtProtocolFourteenAndBelow_HasNoDamageTypeField()
     {
         // The two layouts differ in what they carry, not only in how wide it is, and this is the
         // assertion that would fail if the boundary constant moved. The old form has no

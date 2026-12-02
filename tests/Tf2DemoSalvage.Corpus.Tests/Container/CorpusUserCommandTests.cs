@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Core.Tests.Container;
 public sealed class CorpusUserCommandTests
 {
     [Test]
-    public void EveryUserCommand_DecodesAndReEncodesExactly()
+    public void RoundTrip_EveryUserCommand_ReEncodesExactly()
     {
         int total = 0;
         int demosWithInput = 0;

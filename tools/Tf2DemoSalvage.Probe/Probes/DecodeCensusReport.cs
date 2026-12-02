@@ -388,7 +388,7 @@ internal static class CensusSummary
         text.Append(
             CultureInfo.InvariantCulture,
             $"{everyButTail} of {demos.Count} pass if a round trip that rebuilds all but a final command cut off mid-write " +
-            $"counts, which is how `EveryDemo_CompilesBackToItsOwnBytes` reads it (a prefix of the file).\n\n");
+            $"counts, which is how `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes` reads it (a prefix of the file).\n\n");
         text.Append(Invariant(
             $"{unmeasured} fail nothing but were not measured by every stage (a budget, unavailable or not-asked skip).\n\n"));
     }
