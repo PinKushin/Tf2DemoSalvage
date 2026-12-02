@@ -948,6 +948,29 @@ public sealed class FramePresenterHudTests
         window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBe([("\nhi", 0)]);
     }
 
+    /// <summary>
+    /// **A seek's reset frame replays the spectator item walk over the ticks before its window** (D270, above Valve; B876 fix
+    /// 10): the HUD at the window's first tick, 1467 of a seek to 1600, asks the window about that tick, then — watching no
+    /// one, so no item — about the seed, one walk of two eight-second steps and a tick before it (1467 - ⌈16 / interval⌉ -
+    /// 1), and every tick from there to the window, then the window's ticks; the walk's values are
+    /// `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel`'s. Red with the span a tick short.
+    /// </summary>
+    [Test]
+    public void ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow()
+    {
+        Window window = new(hud: SchemeHud());
+        int target = Timeline.FirstTick + 1600;
+        int first = target - SceneCheckpoints.PreRollTicks;
+        int seed = first - (int)Math.Ceiling(16d / Timeline.IntervalPerTick) - 1;
+
+        window.Overlay(Timeline.FirstTick);
+        window.Asked.Clear();
+        window.Seek(target);
+
+        seed.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the walk starts after the demo does");
+        window.Asked.ShouldBe([first, first, .. Enumerable.Range(seed, first - seed), .. Enumerable.Range(first + 1, target - first)]);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>

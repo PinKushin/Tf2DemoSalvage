@@ -159,6 +159,36 @@ public sealed class VguiHud
     /// </remarks>
     public Func<int, float>? ReplayedRealTime { get; set; }
 
+    /// <summary>
+    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed; null
+    /// or empty replays none (D270, above Valve; B876 fix 10).
+    /// </summary>
+    public Func<IReadOnlyList<HudState>>? ItemWalkBefore { get; set; }
+
+    /// <summary>
+    /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
+    /// of <paramref name="walk"/> replayed, with the viewport's state at that tick — `ShowPanel` reads it — so the eight-second
+    /// steps, the observer target changes and the show transitions land where playing to the frame put them.
+    /// </summary>
+    private void ReplayItemWalk(IReadOnlyList<HudState> walk)
+    {
+        SpectatorGui.ResetItemPanel();
+
+        for (int at = 0; at < walk.Count; at++)
+        {
+            Viewport.SetState(walk[at]);
+
+            if (at == 0)
+            {
+                SpectatorGui.SeedItemPanel(walk[at]);
+            }
+            else
+            {
+                SpectatorGui.ReplayItemPanel(walk[at]);
+            }
+        }
+    }
+
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
     /// <param name="events">The game events fired since the last frame, or null for none.</param>
@@ -334,7 +364,7 @@ public sealed class VguiHud
             ObjectiveStatus.Passtime.BallStatus.Reset();
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
-            SpectatorGui.ResetItemPanel();
+            ReplayItemWalk(ItemWalkBefore?.Invoke() ?? []);
         }
 
         // The host frame (engine.dll `_Host_RunFrame`, 0x1801a4570) runs `_Host_RunFrame_Input` (0x1801a5b90) first, whose

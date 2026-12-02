@@ -784,10 +784,9 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     }
 
     /// <summary>
-    /// The item walk after a seek, which rebuilds the HUD as the game's reloaded client would find it: no player walked, no
-    /// update due, and every observer target seen afresh.
+    /// The item walk forgotten for a seek: no player walked, no update due, every observer target seen afresh. A seek then
+    /// replays the walk the playthrough made (<see cref="SeedItemPanel"/>, <see cref="ReplayItemPanel"/>; D270, B876 fix 10).
     /// </summary>
-    /// <remarks>*Interpolated:* a game playing to the same tick would be part-way through some player's walk.</remarks>
     public void ResetItemPanel()
     {
         _nextItemPanelUpdate = 0f;
@@ -797,6 +796,49 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         _prevItemPlayer = null;
         _observerTargets.Clear();
         ItemPanel.Visible = false;
+    }
+
+    /// <summary>
+    /// A replayed walk's start (D270, above Valve; B876 fix 10): the GUI shown or hidden as the playthrough had it at the tick
+    /// before the replay, the walk forgotten, and every player's observer target taken as already seen then — so the replay's
+    /// first tick hears only a change the playthrough heard.
+    /// </summary>
+    /// <param name="state">
+    /// The state at the tick before the replay, the viewport's too; `default` — not in game — for a replay from the demo's first
+    /// tick, before which the playthrough had shown nothing, so its first show reloads the scheme again (SpectatorGUI.cpp:607-613).
+    /// </param>
+    public void SeedItemPanel(HudState state)
+    {
+        if (!state.InGame)
+        {
+            _reloadedOnFirstShow = false;
+        }
+
+        ShowPanel(IsShown(state));
+        ResetItemPanel();
+        _ = ObserverTargetsChanged(state);
+    }
+
+    /// <summary>
+    /// One tick of the playthrough's item walk replayed for a seek (D270, above Valve; B876 fix 10): what <see cref="Update"/>
+    /// does to the walk — a changed observer target, the show or hide, the eight-second step — and nothing else.
+    /// </summary>
+    /// <param name="state">The state at the tick, the viewport's too.</param>
+    public void ReplayItemPanel(HudState state)
+    {
+        if (ObserverTargetsChanged(state))
+        {
+            UpdateItemPanel(state);
+        }
+
+        bool shown = IsShown(state);
+
+        ShowPanel(shown);
+
+        if (shown && _nextItemPanelUpdate < state.CurTime)
+        {
+            UpdateItemPanel(state);
+        }
     }
 
     /// <summary>

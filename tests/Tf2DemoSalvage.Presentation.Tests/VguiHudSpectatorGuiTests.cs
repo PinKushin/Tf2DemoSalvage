@@ -78,4 +78,169 @@ public sealed class VguiHudSpectatorGuiTests
         cards.Select(card => card.ClassImage?.ImageName).ShouldBe(["class_portraits/soldier_alpha", "class_portraits/medic_blue_alpha"]);
         host.List.Quads.ShouldContain(quad => quad.Texture == "vgui/class_portraits/medic_blue_alpha");
     }
+
+    /// <summary>
+    /// **A seek draws the "is carrying" panel the playthrough draws** (D270, above Valve; B876 fix 10; B756): a dead
+    /// recorder watches the Spy (knife 200, a hidden 201, revolver 202, hat 300) to 18 s, the Pyro (400) to 27 s, then the Spy
+    /// again; `UpdateItemPanel` (tf_spectatorgui.cpp:928) steps a walk every eight seconds, restarts it for each new target,
+    /// and hides the panel when it comes round, and the first show's scheme reload hides it until the next step
+    /// (SpectatorGUI.cpp:609-613). A seek to each of eight ticks, its window (133 ticks) heard a played frame a
+    /// tick after a reset frame that replays the walk over the span production takes (`FramePresenter.ItemWalkBefore`), lands
+    /// on the playthrough's panel: shown or not, and which item. Red with no replay (the reset restarted the walk at the window)
+    /// at 300, 700, 1100, 2600 and 3000; with the first show's reload not made again for a replay from the demo's start, at 300.
+    /// </summary>
+    /// <param name="target">The tick sought.</param>
+    /// <param name="item">
+    /// The item the playthrough shows there, or null for none: the first frame updates twice — the Spy's target first seen,
+    /// then the show — so the walk is at the revolver, which the reload hides; the hat at 534 (8.01 s, past `curtime + 8`),
+    /// and round at 1068; the Pyro's starts at 1200 and comes round at 1734; the Spy's again at 1800, stepping at 2334 and 2868.
+    /// </param>
+    [TestCase(300, null)]
+    [TestCase(700, 300)]
+    [TestCase(1100, null)]
+    [TestCase(1250, 400)]
+    [TestCase(1700, 400)]
+    [TestCase(2000, 200)]
+    [TestCase(2600, 202)]
+    [TestCase(3000, 300)]
+    public void Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel(int target, int? item)
+    {
+        const int window = 133;
+        VguiHud played = ItemHud();
+        (bool, int?) playthrough = default;
+
+        for (int tick = 0; tick <= target; tick++)
+        {
+            playthrough = ItemFrame(played, Watching(tick), reset: false);
+        }
+
+        VguiHud sought = ItemHud();
+        int first = target - window;
+
+        // Whatever the viewer drew before: another moment entirely.
+        ItemFrame(sought, Watching(4000), reset: false);
+        sought.ItemWalkBefore = () =>
+        {
+            HudState now = Watching(first);
+            int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
+            int seed = first - (int)System.Math.Ceiling((items + 2) * 8d / Interval) - 1;
+            int from = System.Math.Max(seed + 1, 0);
+
+            return [seed < 0 ? default : Watching(seed), .. Enumerable.Range(from, first - from).Select(Watching)];
+        };
+
+        (bool, int?) seek = ItemFrame(sought, Watching(first), reset: true);
+
+        sought.ItemWalkBefore = null;
+
+        for (int tick = first + 1; tick <= target; tick++)
+        {
+            seek = ItemFrame(sought, Watching(tick), reset: false);
+        }
+
+        playthrough.ShouldBe((item is not null, item), "the control: the playthrough's walk");
+        seek.ShouldBe(playthrough);
+    }
+
+    /// <summary>The ticks' length: TF2's.</summary>
+    private const double Interval = 0.015d;
+
+    /// <summary>One HUD frame, unpainted; the item panel after it: whether shown, and the item.</summary>
+    private static (bool Shown, int? Item) ItemFrame(VguiHud hud, HudState state, bool reset)
+    {
+        hud.Frame(state, reset: reset, paint: false);
+
+        TfItemModelPanel panel = hud.SpectatorGui.ItemPanel;
+
+        return (panel.Visible, panel.Visible ? panel.ModelPanel?.Item?.DefinitionIndex : null);
+    }
+
+    /// <summary>The recorder, 1, dead, watching the Spy (2) to 1200, the Pyro (3) to 1800, then the Spy, the GUI shown.</summary>
+    private static HudState Watching(int tick)
+    {
+        int target = tick is >= 1200 and < 1800 ? 3 : 2;
+        Dictionary<string, string> client = new() { ["cl_spec_carrieditems"] = "1" };
+
+        return new HudState(InGame: true, HasLocalPlayer: true, HideHud: 0, Health: 0, Alive: false)
+        {
+            CurTime = (float)(tick * Interval),
+            RealTime = (float)(tick * Interval),
+            LocalIndex = 1,
+            ObserverMode = 4,
+            ObserverTarget = target,
+            SpectatorGuiShown = true,
+            ConVars = new HudConVars(null, client.GetValueOrDefault),
+            Players =
+            [
+                new ScenePlayer(1, 0f, 0f, 0f, 2, 0, 3) { LifeState = 2, ObserverMode = 4, ObserverTarget = target },
+                new ScenePlayer(2, 0f, 0f, 0f, 3, 125, 8)
+                {
+                    Items = [Item(30, 200, weapon: true), Item(31, 201, weapon: true), Item(32, 202, weapon: true), Item(40, 300, weapon: false)],
+                },
+                new ScenePlayer(3, 0f, 0f, 0f, 3, 175, 7) { Items = [Item(50, 400, weapon: true)] },
+            ],
+            Names = new Dictionary<int, string> { [1] = "Me", [2] = "Spy", [3] = "Pyro" },
+        };
+    }
+
+    private static SceneItem Item(int entity, int definition, bool weapon) =>
+        new(entity, weapon ? "CTFKnife" : "CTFWearable", definition, new EconAttributeWire([], [], HasValidItemId: false), IsWeapon: weapon)
+        {
+            Quality = 6,
+            Level = 1,
+            AccountId = 200u,
+        };
+
+    /// <summary>A HUD over an empty scheme with the spectator GUI's item panel and five items' schema.</summary>
+    private static VguiHud ItemHud()
+    {
+        Dictionary<string, byte[]> files = new()
+        {
+            ["resource/ClientScheme.res"] = [],
+            [TfSpectatorGui.SpectatorRes] = Encoding.UTF8.GetBytes("""
+                "Resource/UI/Spectator.res"
+                {
+                    "specgui" { }
+                    "itempanel"
+                    {
+                        "ControlName" "CItemModelPanel" "fieldName" "itempanel" "wide" "190" "tall" "100" "visible" "0"
+                        "model_wide" "90" "model_tall" "60" "text_xpos" "10" "text_ypos" "10" "text_wide" "170"
+                        "itemmodelpanel" { "fieldName" "itemmodelpanel" "use_item_rendertarget" "0" "useparentbg" "1" }
+                        "ItemLabel" { "ControlName" "Label" "fieldName" "ItemLabel" "wide" "270" "tall" "9" "labelText" "#FreezePanel_Item" }
+                    }
+                }
+                """),
+            ["Resource/UI/econ/ItemModelPanel.res"] = Encoding.UTF8.GetBytes("""
+                "Resource/UI/ItemModelPanel.res"
+                {
+                    "MainContentsContainer"
+                    {
+                        "ControlName" "EditablePanel" "fieldName" "MainContentsContainer" "wide" "f0" "tall" "f0" "visible" "1"
+                        "itemmodelpanel" { "ControlName" "CEmbeddedItemModelPanel" "fieldName" "itemmodelpanel" "wide" "140" "tall" "100" }
+                        "namelabel" { "ControlName" "CExLabel" "fieldName" "namelabel" "wide" "140" "tall" "30" "labelText" "%itemname%" }
+                        "attriblabel" { "ControlName" "CExLabel" "fieldName" "attriblabel" "ypos" "30" "wide" "140" "tall" "60" "labelText" "%attriblist%" }
+                    }
+                }
+                """),
+        };
+        VguiSurfaceHost host = new(files.GetValueOrDefault, _ => null, new FpsPanelTests.SolidGdi(), _ => (0, 0));
+        VguiHud hud = new(host, new EntityModelSet());
+
+        hud.Viewport.Items = Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
+            "items_game"
+            {
+                "items"
+                {
+                    "200" { "name" "Knife" "item_name" "#Knife" "item_slot" "melee" "model_player" "models/knife.mdl" }
+                    "201" { "name" "Hidden" "item_name" "#Hidden" "item_slot" "pda" "hidden" "1" }
+                    "202" { "name" "Revolver" "item_name" "#Revolver" "item_slot" "secondary" "model_player" "models/revolver.mdl" }
+                    "300" { "name" "Hat" "item_name" "#Hat" "item_slot" "head" "model_player" "models/hat.mdl" }
+                    "400" { "name" "Flamethrower" "item_name" "#Flamethrower" "item_slot" "primary" "model_player" "models/flamethrower.mdl" }
+                }
+            }
+            """));
+        host.BeginFrame(640, 480);
+
+        return hud;
+    }
 }

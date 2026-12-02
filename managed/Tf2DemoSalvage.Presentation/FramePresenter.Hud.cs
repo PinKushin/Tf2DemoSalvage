@@ -142,6 +142,53 @@ public sealed partial class FramePresenter
         return (float)clock;
     }
 
+    /// <summary>
+    /// The ticks before a reset HUD frame over which the spectator GUI's item walk is replayed (D270, above Valve; B876 fix 10),
+    /// as the HUD reads each — the tick before the span first, the seed: one eight-second step for every item the player
+    /// watched at the frame carries, and two more, the walk's whole length (`UpdateItemPanel`, tf_spectatorgui.cpp:928-1012:
+    /// an item a step until the walk comes round to the first) with a step either side. From further back the walk is done or
+    /// restarted by then either way.
+    /// </summary>
+    /// <returns>The states, oldest first; none with no window or no demo.</returns>
+    /// <remarks>
+    /// **ponytail:** a span fixed at the frame's player, not the walk's own start; exact when the walk the playthrough made at
+    /// the frame began inside the span, or finished, which needs the GUI shown for its steps. A walk stalled for longer behind a
+    /// hidden GUI restarts here. Found the start by walking back, if a case of it matters.
+    /// </remarks>
+    private List<HudState> ItemWalkBefore()
+    {
+        (int tick, _, double interval) = _hudFrame;
+
+        if (_window is not { } window || ItemWalkStateAt(window, tick) is not ({ } demo, HudState now))
+        {
+            return [];
+        }
+
+        int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
+        int seed = tick - (int)Math.Ceiling((items + 2) * ItemPanelStepSeconds / interval) - 1;
+
+        // From the demo's first tick, the seed is the moment before it: nothing shown, no target seen (`SeedItemPanel`).
+        List<HudState> walk = [seed < demo.FirstTick ? default : ItemWalkStateAt(window, seed).State];
+
+        for (int at = Math.Max(seed + 1, demo.FirstTick); at < tick; at++)
+        {
+            walk.Add(ItemWalkStateAt(window, at).State);
+        }
+
+        return walk;
+    }
+
+    /// <summary>`m_flNextItemPanelUpdate`'s step: `curtime + 8.0` (tf_spectatorgui.cpp:959).</summary>
+    private const double ItemPanelStepSeconds = 8d;
+
+    /// <summary>The HUD's state at a tick as the item walk reads it, no target ID traces or freeze callouts, and its demo.</summary>
+    private (DemoTimeline? Timeline, HudState State) ItemWalkStateAt(HudWindow window, int tick)
+    {
+        (HudView view, float[] worldToScreen, _) = window.At(tick);
+
+        return (view.Timeline, HudStates.At(view with { Scripts = _hudScripts, Hooks = _hudHooks }, null, worldToScreen));
+    }
+
     /// <summary>A replayed item's clock: the HUD frame's, less the demo time from the item's tick (<see cref="VguiHud.ReplayedRealTime"/>).</summary>
     private float ReplayedRealTime(int tick) => (float)(_hudFrame.Clock - ((_hudFrame.Tick - tick) * _hudFrame.Interval));
 
@@ -288,7 +335,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
