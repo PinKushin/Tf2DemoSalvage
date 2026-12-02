@@ -113,6 +113,20 @@ public sealed class TfStreakNotice : VguiEditablePanel
         (Wide, Tall) = (XRes(640), YRes(480));
     }
 
+    /// <summary>
+    /// **A seek's reset frame forgets the banner** (D270, above Valve; B876 review 10, Fable M3): the feed's window is replayed
+    /// after it, its events at their playthrough ages (`VguiHud.ReplayedRealTime`), so a banner the playthrough shows is made
+    /// again and one from before the seek neither stays up nor, through its count, holds back a lower streak the window
+    /// replays (`IsCurrentStreakHigherPriority`, :550).
+    /// </summary>
+    public void Forget()
+    {
+        _lastMessageTime = -10f;
+        CurrentStreakCount = 0;
+        CurrentStreakType = default;
+        Visible = false;
+    }
+
     /// <summary>`StreakUpdated` (:320).</summary>
     /// <param name="type">The streak.</param>
     /// <param name="player">Whose, by entity index.</param>

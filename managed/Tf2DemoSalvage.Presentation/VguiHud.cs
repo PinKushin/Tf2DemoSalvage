@@ -356,6 +356,7 @@ public sealed class VguiHud
         if (reset)
         {
             DeathNotice.Clear();
+            DeathNotice.Streak?.Forget();
 
             // The history's lines end now, so only the window's replay shows: what the playthrough shows (D270; B876 fix 10).
             // `Clear` never empties the history, and a line from before the seek kept its fade on the clock it was printed by.

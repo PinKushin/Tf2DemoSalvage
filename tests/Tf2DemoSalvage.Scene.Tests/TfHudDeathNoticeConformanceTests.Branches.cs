@@ -735,6 +735,30 @@ public sealed partial class TfHudDeathNoticeConformanceTests
         banner.Text.ShouldBe("\u0002Medic\u0001 is on a \u0003spree\u0001 (5)");
     }
 
+    /// <summary>
+    /// **A seek's reset frame forgets the streak banner** (D270, above Valve; B876 review 10, Fable M3): a 25th kill's banner
+    /// up (`#Msg_KillStreak5`, tier 5), then the window's fifth at the same moment. Without the forget the 25th's count holds the fifth back
+    /// (`IsCurrentStreakHigherPriority`, tf_hud_deathnotice.cpp:550 — the control); forgotten, the window's banner shows.
+    /// </summary>
+    [Test]
+    public void Forget_ABannerBeforeASeek_LetsTheWindowsLowerStreakShow()
+    {
+        TfHudDeathNotice kept = Feed();
+
+        kept.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 25 }));
+        kept.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 5 }));
+        kept.Streak!.CurrentStreakCount.ShouldBe(25, "the control: unforgotten, the 25th holds the fifth back");
+
+        TfHudDeathNotice sought = Feed();
+
+        sought.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 25 }));
+        sought.Streak!.Forget();
+        sought.Streak.Visible.ShouldBeFalse("forgotten, nothing from before the seek stays up");
+        sought.HandleGameEvent(Kill(12, 14, more: new() { ["kill_streak_total"] = 5 }));
+
+        (sought.Streak.CurrentStreakCount, sought.Streak.Visible).ShouldBe((5, true));
+    }
+
     [Test]
     public void HandleGameEvent_AFifthAssistWithNoAssister_ShowsNoBanner() =>
         Fed(Kill(12, 14, more: new() { ["kill_streak_assist"] = 5 })).Streak!.CurrentStreakCount.ShouldBe(0);
