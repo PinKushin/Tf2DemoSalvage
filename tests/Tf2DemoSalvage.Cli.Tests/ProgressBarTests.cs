@@ -19,7 +19,7 @@ public sealed class ProgressBarTests
     private static DumpProgress At(int completed) => new("Scanning", completed, 100);
 
     [Test]
-    public void Report_DrawsTheBarWithItsStage()
+    public void Report_HalfwayThroughAStage_DrawsTheBarWithItsStage()
     {
         StringWriter output = new();
         using ProgressBar bar = new(output, enabled: true);
@@ -31,7 +31,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void RepeatedIdenticalProgress_IsDrawnOnce()
+    public void Report_RepeatedIdenticalProgress_IsDrawnOnce()
     {
         // The throttle. A 120,000-command demo reports hundreds of times per visible percentage
         // point, so this is the difference between one line of output and a hundred thousand.
@@ -47,7 +47,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void ProgressThatChangesTheBar_IsDrawnAgain()
+    public void Report_ProgressThatChangesTheBar_IsDrawnAgain()
     {
         // The control for the test above. Without it, "drawn once" and "never drawn again"
         // are indistinguishable, and a bar that froze after its first report would pass.
@@ -63,7 +63,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void EachDraw_StartsWithACarriageReturn()
+    public void Report_TwoDraws_EachStartsWithACarriageReturn()
     {
         // What makes it overwrite itself rather than scroll. A bar drawn with newlines would
         // still show progress and would still pass every other test here.
@@ -77,7 +77,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void Disabled_DrawsNothing()
+    public void ReportAndFinish_WhenDisabled_DrawNothing()
     {
         StringWriter output = new();
         using ProgressBar bar = new(output, enabled: false);
@@ -89,7 +89,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void Finish_EndsTheLineOnlyIfSomethingWasDrawn()
+    public void Finish_WithAndWithoutADraw_EndsTheLineOnlyIfSomethingWasDrawn()
     {
         // A run that drew nothing must not leave a stray blank line behind - standard error is
         // shared with real diagnostics.
@@ -106,7 +106,7 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void Finish_IsIdempotent()
+    public void Finish_CalledTwice_WritesNothingMore()
     {
         // Dispose calls Finish, and Run calls it explicitly before printing its summary line,
         // so the two paths overlap by design.
@@ -122,13 +122,13 @@ public sealed class ProgressBarTests
     }
 
     [Test]
-    public void NullWriter_Throws()
+    public void Constructor_ANullWriter_Throws()
     {
         Should.Throw<ArgumentNullException>(() => new ProgressBar(null!, enabled: true));
     }
 
     [Test]
-    public void TheSingleArgumentConstructor_StaysSilentWhenErrorIsRedirected()
+    public void Constructor_SingleArgumentWithErrorRedirected_StaysSilent()
     {
         // The convenience constructor decides for itself from Console.IsErrorRedirected, and
         // nothing exercised that decision - dropping the negation survived mutation testing.
