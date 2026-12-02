@@ -176,9 +176,25 @@ public sealed class VoicePresenterConformanceTests
         played.Right.ShouldBe(right, 1e-6f);
     }
 
+    /// <summary>
+    /// **A jump into a spurt's pad lands the playthrough's channel** (D270, above Valve; B876 review 10, GLM F1 — before it,
+    /// `demo_gototick`'s reload: the next packet behind a fresh pad): jumped to 11, the channel is the one playing assigned at
+    /// the spurt's start, both packets from tick 17, so stepped to 18 it sounds one tick (120 samples) in. The control: played
+    /// through, the same channel starts at 17 with all 3,200 samples.
+    /// </summary>
     [Test]
-    public void Update_AJumpIntoASpurt_ResumesAtTheNextPacketBehindAFreshPad()
+    public void Update_AJumpIntoASpurtsPad_LandsThePlaythroughsChannel()
     {
+        Recording played = new();
+        VoicePresenter playing = Presenter(Spurt(proximity: false));
+
+        for (int tick = 10; tick <= 17; tick++)
+        {
+            Step(playing, played, tick, (tick - 10) * 0.015d);
+        }
+
+        played.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3200, "the control: both packets from the start");
+
         Recording sink = new();
         VoicePresenter presenter = Presenter(Spurt(proximity: false));
 
@@ -187,7 +203,34 @@ public sealed class VoicePresenterConformanceTests
 
         Step(presenter, sink, 18, 0.1d);
 
-        sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(1600, "packet two of two, from its own samples");
+        sink.Played.ShouldHaveSingleItem().Sample.FrameCount.ShouldBe(3080, "the playthrough's channel, a tick in");
+    }
+
+    /// <summary>
+    /// **A jump past a played-out spurt starts nothing; one into it speaks** (D270): the spurt from 17 holds 0.4 s, 26.7 ticks,
+    /// so jumped to 43 the playthrough is still sounding it — speaking, a tick before its end — and jumped to 44 it has played
+    /// out, nothing decoded again and nobody speaking. The control is the first jump's speaker.
+    /// </summary>
+    [TestCase(43, true)]
+    [TestCase(44, false)]
+    public void Update_AJumpNearASpurtsEnd_SpeaksOnlyWhileThePlaythroughSoundsIt(int tick, bool speaking)
+    {
+        Recording sink = new();
+        List<int> decodedFrom = [];
+        VoicePresenter presenter = new()
+        {
+            Plan = [Spurt(proximity: false)],
+            Decoders = _ => new Counting(decodedFrom),
+            Renderer = render => Task.FromResult(render()),
+        };
+
+        presenter.Update(sink, tick, jumped: true, Origin, Ears, 0d, View, Nowhere);
+
+        presenter.Speaking.Contains(3).ShouldBe(speaking);
+        sink.Played.Count.ShouldBe(speaking ? 1 : 0);
+
+        presenter.Dispose();
+        decodedFrom.Count.ShouldBe(speaking ? 1 : 0, "a spurt played out is not decoded again");
     }
 
     /// <summary>Stalled at 17, the packets of ticks 10–17 have arrived, 1.6 s, so 1.0 s into the stall it still plays.</summary>
@@ -299,9 +342,12 @@ public sealed class VoicePresenterConformanceTests
         sink.Silenced.ShouldBeEmpty();
     }
 
-    /// <summary>A resume decodes from its own packet with a fresh decoder: <c>Voice_AssignChannel</c> resets the codec.</summary>
+    /// <summary>
+    /// Two jumps into one spurt's pad land the one channel playing assigned at its start, decoded once from its first packet
+    /// (D270; before it each jump's reload started a fresh decoder at the next packet, 3 then 1).
+    /// </summary>
     [Test]
-    public void Update_AJumpIntoASpurt_DecodesFreshFromTheResumePacket()
+    public void Update_TwoJumpsIntoOneSpurtsPad_DecodeItOnceFromItsFirstPacket()
     {
         Recording sink = new();
         List<int> decodedFrom = [];
@@ -315,7 +361,9 @@ public sealed class VoicePresenterConformanceTests
         presenter.Update(sink, 10, jumped: true, Origin, Ears, 0d, View, Nowhere);
         presenter.Update(sink, 12, jumped: true, Origin, Ears, 0.03d, View, Nowhere);
 
-        decodedFrom.ShouldBe([3, 1], "a decoder per start, each fed only the packets from its own start");
+        presenter.Dispose();
+
+        decodedFrom.ShouldBe([3], "one start, the playthrough's, fed all three packets");
     }
 
     [Test]

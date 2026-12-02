@@ -452,17 +452,37 @@ public sealed class VoicePresenter : IDisposable
         while (_next < _plan.Count && _plan[_next].Packets[0].Tick <= tick)
         {
             VoiceSpurt spurt = _plan[_next++];
-            int next = NextPacket(spurt, tick);
 
             // A spurt still playing across a skip ahead goes on as it is (B550): queued again, it would start a second voice.
-            if (next >= 0 && !_playing.Exists(playing => ReferenceEquals(playing.Spurt, spurt)))
+            if (spurt.EndTick <= tick || _playing.Exists(playing => ReferenceEquals(playing.Spurt, spurt)))
             {
-                Queue(spurt, next, spurt.Packets[next].Tick + spurt.PadTicks);
+                continue;
             }
+
+            // **The playthrough's channel at this tick** (D270, above Valve; B876 review 10, GLM F1): the plan's spurt is the
+            // channel playing at normal speed assigns at its start and plays out (`VoicePlan.Build` closes a channel where it
+            // drains, so one spurt never starves in time), so a jump into it starts it part-way in, or waits out its pad —
+            // the voice heard, the HUD's speaker and the head label the playthrough's, not a fresh start at the next packet as
+            // `demo_gototick`'s reload leaves them. One already played out is left alone: nothing decodes it again.
+            if (PlaysOutBy(spurt, tick, Interval))
+            {
+                continue;
+            }
+
+            Queue(spurt, 0, spurt.StartTick);
         }
 
         Prune();
     }
+
+    /// <summary>Whether a spurt played from its start at normal speed has been read to its end by <paramref name="tick"/>.</summary>
+    /// <param name="spurt">The spurt.</param>
+    /// <param name="tick">The tick.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>True once the mixer has read everything it keeps.</returns>
+    internal static bool PlaysOutBy(VoiceSpurt spurt, int tick, float interval) =>
+        (tick - spurt.StartTick) * (double)interval >=
+        (double)(VoicePlan.KeptOffset(spurt, spurt.Length) - VoicePlan.KeptOffset(spurt, 0)) / spurt.SampleRate;
 
     /// <summary>The first packet arriving at or after a tick, or -1.</summary>
     private static int NextPacket(VoiceSpurt spurt, int tick)
