@@ -48,7 +48,7 @@ public sealed class TfStreakNotice : VguiEditablePanel
 
     private readonly VguiEditablePanel _background;
     private readonly TfExLabel _label;
-    private readonly UniformRandomStream _random = new();
+    private UniformRandomStream _random = new();
     private float _lastMessageTime = -10f;
     private int _labelY;
     private int _screenWide = 640;
@@ -126,6 +126,26 @@ public sealed class TfStreakNotice : VguiEditablePanel
         CurrentStreakType = default;
         Visible = false;
     }
+
+    /// <summary>
+    /// **A seek's reset frame puts the duck level-up stream where the playthrough left it** (D270, above Valve; B876 review 10):
+    /// `#Msg_DuckLevelup1-3` is the panel's own stream's draw, one per banner, so the stream starts again and draws once for each
+    /// duck level-up banner the playthrough made from the demo's first tick to the replayed window, as the tip's walk is
+    /// replayed (`TfSpectatorGui.ReplayTips`). The window's own then draw on from there.
+    /// </summary>
+    /// <param name="banners">The duck level-up banners before the window.</param>
+    public void ReplayDuckLevelUps(int banners)
+    {
+        _random = new UniformRandomStream();
+
+        for (int at = 0; at < banners; at++)
+        {
+            _ = DuckLevelUpKey();
+        }
+    }
+
+    /// <summary>The duck level-up banner's string: one draw of the panel's stream.</summary>
+    private string DuckLevelUpKey() => "#Msg_DuckLevelup" + Math.Min(_random.RandomInt(1, 3), 3).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>`StreakUpdated` (:320).</summary>
     /// <param name="type">The streak.</param>
@@ -205,7 +225,7 @@ public sealed class TfStreakNotice : VguiEditablePanel
 
         ((byte, byte, byte, byte) custom, string key) = type switch
         {
-            TfStreakType.DuckLevelUp => (((byte)255, (byte)215, (byte)0, (byte)255), "#Msg_DuckLevelup" + Math.Min(_random.RandomInt(1, 3), 3).ToString(CultureInfo.InvariantCulture)),
+            TfStreakType.DuckLevelUp => (((byte)255, (byte)215, (byte)0, (byte)255), DuckLevelUpKey()),
             TfStreakType.Ducks => (TierColor(tier), "#Msg_DuckStreak" + Math.Min(tier, 5).ToString(CultureInfo.InvariantCulture)),
             _ => (TierColor(tier), "#Msg_KillStreak" + Math.Min(tier, 5).ToString(CultureInfo.InvariantCulture)),
         };

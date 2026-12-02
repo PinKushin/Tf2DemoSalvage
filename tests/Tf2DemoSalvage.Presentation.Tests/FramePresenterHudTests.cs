@@ -972,7 +972,8 @@ public sealed class FramePresenterHudTests
         seed.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the walk starts after the demo does");
         window.Asked.ShouldBe(
         [
-            first, first, first,
+            // The frame's state, the demo for the duck level-ups (review 10), the voice list's, the item walk's own.
+            first, first, first, first,
             .. Enumerable.Range(Timeline.FirstTick, first - Timeline.FirstTick),
             .. Enumerable.Range(seed, first - seed),
             .. Enumerable.Range(first + 1, target - first),

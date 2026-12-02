@@ -160,10 +160,10 @@ public sealed class VguiHud
     public Func<int, float>? ReplayedRealTime { get; set; }
 
     /// <summary>
-    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed; null
-    /// or empty replays none (D270, above Valve; B876 fix 10).
+    /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed, and
+    /// whom the span was taken for with how many items he carried; null or empty replays none (D270, above Valve; B876 fix 10).
     /// </summary>
-    public Func<IReadOnlyList<HudState>>? ItemWalkBefore { get; set; }
+    public Func<(IReadOnlyList<HudState> States, int Target, int Items)>? ItemWalkBefore { get; set; }
 
     /// <summary>
     /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
@@ -178,14 +178,55 @@ public sealed class VguiHud
     public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
 
     /// <summary>
+    /// The demo's `duck_xp_level_up` events at or before a reset frame's tick, over which the streak banner's stream is replayed
+    /// (<see cref="TfStreakNotice.ReplayDuckLevelUps"/>; D270, above Valve; B876 review 10); null replays none.
+    /// </summary>
+    public Func<IReadOnlyList<Core.Scene.SceneGameEvent>>? DuckLevelUpsBefore { get; set; }
+
+    /// <summary>
+    /// How many duck level-up banners the playthrough made before a reset frame's replayed window: each event of
+    /// <paramref name="ducks"/> not in <paramref name="replayed"/> that `AddStreakMsg` passes — a level of at least one
+    /// (`MinStreakForType`) and `cl_hud_killstreak_display_time` above zero at its tick — since `StreakUpdated` never refuses one.
+    /// </summary>
+    /// <param name="ducks">The demo's duck level-ups at or before the frame.</param>
+    /// <param name="replayed">The window the frame replays, whose events draw for themselves.</param>
+    /// <param name="state">The frame's state, whose ConVars each tick's are read from.</param>
+    /// <returns>The banners.</returns>
+    internal static int DuckBannersBefore(IReadOnlyList<Core.Scene.SceneGameEvent> ducks, IReadOnlyList<HudGameEvent>? replayed, in HudState state)
+    {
+        ArgumentNullException.ThrowIfNull(ducks);
+
+        HashSet<Core.Scene.SceneGameEvent> window = new(ReferenceEqualityComparer.Instance);
+
+        foreach (HudGameEvent fired in replayed ?? [])
+        {
+            window.Add(fired.Event);
+        }
+
+        int banners = 0;
+
+        foreach (Core.Scene.SceneGameEvent duck in ducks)
+        {
+            if (!window.Contains(duck)
+                && duck.GetInt("level") >= TfStreakNotice.MinStreakForType(TfStreakType.DuckLevelUp, mannVsMachine: false)
+                && state.ConVars.At(duck.Tick).GetInt("cl_hud_killstreak_display_time") > 0)
+            {
+                banners++;
+            }
+        }
+
+        return banners;
+    }
+
+    /// <summary>
     /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
     /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
     /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
     /// </summary>
-    private void ReplayItemWalk(Func<IReadOnlyList<HudState>>? states)
+    private void ReplayItemWalk(Func<(IReadOnlyList<HudState> States, int Target, int Items)>? states)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        IReadOnlyList<HudState> walk = states?.Invoke() ?? [];
+        (IReadOnlyList<HudState> walk, int target, int items) = states?.Invoke() ?? ([], 0, 0);
 
         SpectatorGui.ResetItemPanel();
 
@@ -203,12 +244,16 @@ public sealed class VguiHud
             }
         }
 
-        // Carried from the replay itself (B243): its ticks, and the stopwatch over building their states and walking them.
-        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+        // Carried from the replay itself (B243): its ticks, the stopwatch over building their states and walking them, and the
+        // span's two inputs.
+        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds, target, items);
     }
 
-    /// <summary>The last reset frame's item-walk replay: how many ticks, and the milliseconds it took, states built included.</summary>
-    public (int Ticks, double Milliseconds) LastItemWalk { get; private set; }
+    /// <summary>
+    /// The last reset frame's item-walk replay: how many ticks, the milliseconds it took, states built included, and whom the
+    /// span was taken for with how many items.
+    /// </summary>
+    public (int Ticks, double Milliseconds, int Target, int Items) LastItemWalk { get; private set; }
 
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
@@ -363,6 +408,11 @@ public sealed class VguiHud
         {
             DeathNotice.Clear();
             DeathNotice.Streak?.Forget();
+
+            if (DeathNotice.Streak is { } streak && DuckLevelUpsBefore?.Invoke() is { } ducks)
+            {
+                streak.ReplayDuckLevelUps(DuckBannersBefore(ducks, events, state));
+            }
 
             // The history's lines end now, so only the window's replay shows: what the playthrough shows (D270; B876 fix 10).
             // `Clear` never empties the history, and a line from before the seek kept its fade on the clock it was printed by.

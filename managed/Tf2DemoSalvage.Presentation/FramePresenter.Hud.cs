@@ -161,19 +161,16 @@ public sealed partial class FramePresenter
     /// span: never after a shown seed, and from the demo's start by `SeedItemPanel`'s not-in-game rule (review 10, Gemini's
     /// case cannot arise).
     /// </remarks>
-    private List<HudState> ItemWalkBefore()
+    private (IReadOnlyList<HudState> States, int Target, int Items) ItemWalkBefore()
     {
         (int tick, _, double interval) = _hudFrame;
 
         if (_window is not { } window || ItemWalkStateAt(window, tick) is not ({ } demo, HudState now))
         {
-            return [];
+            return ([], 0, 0);
         }
 
         int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
-
-        _itemWalkFor = (now.ObserverTarget, items);
-
         (IReadOnlyList<HudStep> steps, int count) = HudStepsBefore(now);
         int seed = ItemWalkSeed(
             steps,
@@ -192,7 +189,7 @@ public sealed partial class FramePresenter
             }
         }
 
-        return walk;
+        return (walk, now.ObserverTarget, items);
     }
 
     /// <summary>
@@ -249,9 +246,6 @@ public sealed partial class FramePresenter
     /// <returns>False for a tick the replay skips.</returns>
     internal static bool MovesTheItemWalk(HudStep step) => step is not { Shown: false, ObserverTarget: 0 };
 
-    /// <summary>Whom the last item-walk span was taken for, and how many items he carried: the span's two inputs, for its log line.</summary>
-    private (int Target, int Items) _itemWalkFor;
-
     /// <summary>The HUD's state at a tick as the item walk reads it, no target ID traces or freeze callouts, and its demo.</summary>
     private (DemoTimeline? Timeline, HudState State) ItemWalkStateAt(HudWindow window, int tick)
     {
@@ -305,6 +299,29 @@ public sealed partial class FramePresenter
             ? (speakingAt, demo.FirstTick, tick, (float)interval)
             : null;
     }
+
+    /// <summary>The demo's duck level-ups at or before the reset frame's tick (<see cref="VguiHud.DuckLevelUpsBefore"/>): none with no demo.</summary>
+    private List<Core.Scene.SceneGameEvent> DuckLevelUpsBefore()
+    {
+        int tick = _hudFrame.Tick;
+        List<Core.Scene.SceneGameEvent> ducks = [];
+
+        if (_window?.At(tick).View.Timeline is { } demo)
+        {
+            foreach (Core.Scene.SceneGameEvent fired in demo.GameEvents)
+            {
+                if (fired.Tick <= tick && fired.Name == DuckLevelUp)
+                {
+                    ducks.Add(fired);
+                }
+            }
+        }
+
+        return ducks;
+    }
+
+    /// <summary>The duck level-up's game event.</summary>
+    private const string DuckLevelUp = "duck_xp_level_up";
 
     /// <summary>The tip's inputs from the demo's first tick, as far as a seek has needed them (<see cref="HudStepsBefore"/>).</summary>
     private readonly List<HudStep> _tipSteps = [];
@@ -412,10 +429,10 @@ public sealed partial class FramePresenter
             return;
         }
 
-        (int ticks, double milliseconds) = hud.LastItemWalk;
+        (int ticks, double milliseconds, int target, int items) = hud.LastItemWalk;
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-        _renderLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{ItemWalkLine} {ticks} ticks in {milliseconds:0.0} ms, watching {_itemWalkFor.Target} with {_itemWalkFor.Items} items"));
+        _renderLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{ItemWalkLine} {ticks} ticks in {milliseconds:0.0} ms, watching {target} with {items} items"));
     }
 
     /// <summary>
@@ -480,7 +497,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
