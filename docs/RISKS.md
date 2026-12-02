@@ -52175,6 +52175,9 @@ items built). Not verified by listening — synthetic demos through `FramePresen
   the played frames' whiz rides the particle frame (`FramePresenter.DrawOver` steps the bursts only when the map has a rocket
   trail), which no synthetic pipeline has, so both tests read the played side through `BurstEffects.StepOver` — the played
   frame's own step — not `DrawOver`.
+- **Gate phase 1** at `874c1e843` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2496 (2493 + the three above), Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed;
+  solution build 0 warnings. No UI test was touched; phase 2 not run here.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
