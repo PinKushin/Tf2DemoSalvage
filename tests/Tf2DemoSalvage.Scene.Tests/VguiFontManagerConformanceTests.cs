@@ -104,7 +104,7 @@ public sealed class VguiFontManagerConformanceTests
     }
 
     [Test]
-    public void GetFontTall_IsTheFirstFontsHeight()
+    public void GetFontTall_AnOutlinedFont_IsTheFirstFontsHeight()
     {
         VguiFontManager manager = new(new FakeGdi());
         VguiFontAmalgam handle = manager.CreateFont();

@@ -112,7 +112,7 @@ public sealed class TfHudPlayerHealthConformanceTests
     }
 
     [Test]
-    public void PlayerStatus_IsHiddenByHealthAndDeath()
+    public void Think_ZeroHealthAndDead_HidesThePlayerStatus()
     {
         HudViewport viewport = new();
         TfHudPlayerStatus status = new(viewport, new EntityModelSet());

@@ -95,7 +95,7 @@ public sealed class UpdateClientSideAnimationsTests
     }
 
     [Test]
-    public void UpdateClientSideAnimations_LeavesEveryOtherFieldOfThePoseUntouched()
+    public void UpdateClientSideAnimations_AMovingProp_LeavesEveryOtherFieldOfThePoseUntouched()
     {
         // **The bystander.** This rewrites a pose with `with`, so every other field is copied by
         // the compiler — and a hand-written copy that forgot one would lose it silently. Only the

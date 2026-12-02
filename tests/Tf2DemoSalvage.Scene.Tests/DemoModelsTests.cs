@@ -103,7 +103,7 @@ public sealed class DemoModelsTests
     }
 
     [Test]
-    public void Needed_IsCaseInsensitive()
+    public void Needed_WithNoTimeline_ComparesPathsIgnoringCase()
     {
         // A demo names models as the server sent them and the archives are case-insensitive, so a
         // set that treated `Models/Player/Scout.mdl` and `models/player/scout.mdl` as two would pack

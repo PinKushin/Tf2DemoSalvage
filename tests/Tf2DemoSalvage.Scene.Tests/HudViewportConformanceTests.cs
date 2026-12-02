@@ -72,7 +72,7 @@ public sealed class HudViewportConformanceTests
     }
 
     [Test]
-    public void Viewport_IsTheProportionalCBaseViewport()
+    public void Constructor_ANewViewport_IsTheProportionalCBaseViewport()
     {
         HudViewport viewport = new();
 

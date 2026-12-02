@@ -161,7 +161,7 @@ public sealed class ChamberRotationConformanceTests
     /// visible way this can be wrong while every other assertion here still passes.
     /// </remarks>
     [Test]
-    public void Fraction_IsTheElapsedShareOfTheRotationTime()
+    public void Fraction_AtStartHalfwayAndEnd_IsTheElapsedShareOfTheRotationTime()
     {
         ChamberRotation.Fraction(0d).ShouldBe(0f, 1e-5f);
         ChamberRotation.Fraction(0.2666d).ShouldBe(1f, 1e-4f);
