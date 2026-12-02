@@ -45,7 +45,7 @@ public sealed class MapFullScreenUiTests
     private static ViewerApplication _viewer => ViewerSession.App;
 
     [Test]
-    public void EnteringFullScreen_RepointsTheCameraWithoutRebuildingOrReuploading()
+    public void FullScreen_EnteredFromTheViewMenu_RepointsTheCameraWithoutRebuildingOrReuploading()
     {
         // **The measurement, and it inverted when the camera became a matrix.** This test used to
         // demand that going full screen REBUILD the world, because the projection was baked into
