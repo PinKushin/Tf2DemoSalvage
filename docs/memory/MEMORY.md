@@ -1,7 +1,9 @@
 - [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; two client clocks (`ClientTickAt` run time, `CurTickAt` curtime; `HighestCurTickBetween(join, …)` for `FrameAdvance`), each consumer on its engine line's; pause = no interpolation, off the interp list till next latch.
 - [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs, OnDataChanged once per render; weapon takes its update's render's flags; ValidateModelIndex at every DRAW, wire fallback; parity key DT_AttributeContainer.
-- [[handoff-2026-11-30]] READ FIRST — B876 redirected by D270/D271 (seek = playthrough, checkpoints); branch `fix/b876-d270`; pass implementer running, then the rest brief, then review 7.
+- [[handoff-2026-12-02]] READ FIRST — B876 fix 17 running; review 11, gates, merge; cleanup rebase; visible-gap audit; playback at 100% before the Dear ImGui frontend (D277).
+- [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
+- [[handoff-2026-11-30]] superseded — B876 redirected by D270/D271 (seek = playthrough, checkpoints).
 - [[handoff-2026-11-29]] superseded — B880 merged `e2bdcbae3`; B873 merged `185628094`; next B876, then B879+prune-floor; lead inline (owner 2026-11-28).
 - Older handoffs, newest first: [[handoff-2026-11-27]] [[handoff-2026-11-26]] [[handoff-2026-11-25]] [[handoff-2026-11-17]] [[handoff-2026-11-16]] [[handoff-2026-11-14]] [[handoff-2026-11-13]] [[handoff-2026-11-11]] [[handoff-2026-11-08]] [[handoff-2026-10-31]] (beta.57).
 - [[an-above-valve-rule-holds-on-every-path]] (D268) — playback, seek replay, skip, rewind at once; seek to T = playthrough to T.

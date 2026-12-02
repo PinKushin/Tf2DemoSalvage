@@ -12013,3 +12013,16 @@ default) and always-exact (the D275 behaviour) — picked by a user setting (`de
 switching needs no rebuild. The video-editor case was thinking aloud ("idk"), not a decision; the setting serves it if it
 comes.
 
+## D277 — playback at 100% before the Dear ImGui frontend or anything else (2026-12-02)
+
+**The owner** (2026-12-02), told that the large visible systems are drawn and that the open work is parity, performance and
+an unaudited list of unread networked properties: *"if we have basically everything we need to properly and 100% match tf2
+in playback, then we can go to adding the dear imgui frontend soon. but i want playback at 100% before we move to anything
+else really"*. No further reasoning given.
+
+**How to apply.** The Dear ImGui frontend, and every other new direction (the roadmap's free-cam player tags, compressed
+demos, fastdl maps), waits until playback matches TF2 completely. "Complete" is shown, not asserted: the visible-gap audit
+(what the demo carries that TF2 draws and this viewer does not, ranked, each closed or shown false), RISKS' open playback
+divergences closed, and captures compared against TF2's. Inside playback the order is unchanged: bugs, then measured speed,
+then parity, housekeeping in the gaps.
+
