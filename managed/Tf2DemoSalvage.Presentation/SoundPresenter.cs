@@ -586,8 +586,17 @@ public sealed partial class SoundPresenter(
         List<SceneSound> emitted = schedule.Jumped ? [] : _emitted;
 
         // The view's deals older than an adoption's window are no longer asked for (L4); the log is in deal order, so one left
-        // behind a later tick's is excluded by the window instead.
-        ForgetDealtThrough(tick - Scene.SceneCheckpoints.PreRollTicks);
+        // behind a later tick's is excluded by the window instead. **Never past a pending adoption's window** (B876 review 10,
+        // Gemini and Fable L1): a frame landing past the checkpoint's tick would forget the window's first deals before the
+        // merge below reads them.
+        int forgetThrough = tick - Scene.SceneCheckpoints.PreRollTicks;
+
+        if (_checkpointDeck is { WithTheView: true } pending)
+        {
+            forgetThrough = Math.Min(forgetThrough, pending.Through - Scene.SceneCheckpoints.PreRollTicks);
+        }
+
+        ForgetDealtThrough(forgetThrough);
 
         foreach ((SceneSound next, bool scheduled, bool view) in InFrameOrder(starting, emitted, _emittedView))
         {

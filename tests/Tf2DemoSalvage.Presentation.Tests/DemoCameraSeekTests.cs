@@ -78,6 +78,36 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>
+    /// **On SourceTV another free camera is not the demo's, though both name the director's target** (B876 review 10, Fable
+    /// H1): a free camera's shot carries whom the spectator view follows whatever the mode (`CameraPresenter.FollowedEntity`,
+    /// `SpectatorView.Followed` → `Target` on SourceTV), so a followed entity said nothing about which free camera it is. The
+    /// pass's shots and the window name the same target, 7; watched from a unit to the side the seek rebuilds with its own
+    /// camera, which draws nothing. Red before the fix: the target alone made it the demo's camera, barrel and reset restored.
+    /// The control: the demo's own free camera, the same target, lands the playthrough's.
+    /// </summary>
+    [Test]
+    public void Seek_AnotherFreeCameraNamingTheDemosTarget_RebuildsWithItsOwnCamera()
+    {
+        const int Director = 7;
+        string played = Playthrough(out _);
+
+        using CheckpointPass pass = new(
+            DemoTimeline.Build(Bytes),
+            static _ => Pipe(DemoTimeline.Build(Bytes)).Posing with { Camera = static tick => Shot(tick) with { Followed = Director } },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        Seek(pass, DemoCamera, Director).ShouldBe(played, "the control: the demo's own free camera is the demo's");
+
+        string other = Seek(pass, static tick => tick < TurnsAway ? SeesBeside : AwayBeside, Director);
+
+        other.ShouldNotContain($"barrels {SyntheticProp.PropEntityIndex}=", Case.Sensitive);
+        other.ShouldNotContain($"resets {SyntheticProp.PropEntityIndex}=", Case.Sensitive);
+    }
+
+    /// <summary>
     /// **A light tick under the demo's camera sets up only what can change a checkpoint's draw-dependent state** (B876 fix 8c
     /// item 1, the lead's call: the full setup made the z1800 pass four times longer): an entity the camera draws is set up when
     /// its setup could write a barrel's spin (`SpinBarrel`'s own guard: a minigun state and a `barrel` bone) or a sequence reset
@@ -338,7 +368,7 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>A seek to the target through `FramePresenter`, playing, following the pass, watched with <paramref name="watched"/>.</summary>
-    private static string Seek(CheckpointPass pass, Func<double, FreeCamera> watched)
+    private static string Seek(CheckpointPass pass, Func<double, FreeCamera> watched, int? followed = null)
     {
         Pipeline pipe = Pipe(pass.Serves);
         FramePresenter frames = new(
@@ -357,7 +387,7 @@ public sealed class DemoCameraSeekTests
         frames.Follow(pass);
 
         ViewFrame Frame(double shown) =>
-            new(pass.Serves, null, null, (int)shown, shown, true, false, null, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50);
+            new(pass.Serves, null, null, (int)shown, shown, true, false, followed, 1280, 720, 0.016f, pass.Serves.IntervalPerTick, true, true, true, 2048, 50);
 
         frames.ShowMomentOver(
             Frame(Target),

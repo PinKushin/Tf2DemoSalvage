@@ -27,8 +27,12 @@ public sealed partial class CheckpointPassTests
     private static SceneSound[] Impacts =>
         [.. Explosions.Select(static sound => sound with { WaveDraw = sound.WaveDraw! with { Script = LandingScript } })];
 
-    /// <summary>The client bullets landing on the world, heard only by the view: after the approximate landing at 450, before the checkpoint at 665, between the schedule's impacts.</summary>
-    private static readonly int[] ViewLandings = [560, 600, 640];
+    /// <summary>
+    /// The client bullets landing on the world, heard only by the view: after the approximate landing at 450, before the
+    /// checkpoint at 665, between the schedule's impacts — 533 the window's first tick after 532, which a frame crossing the
+    /// checkpoint at 666 forgot before the merge read it (B876 review 10, Gemini, Fable L1).
+    /// </summary>
+    private static readonly int[] ViewLandings = [533, 560, 600, 640];
 
     /// <summary>A sound presenter whose schedule deals the landing's own script (<see cref="Impacts"/>).</summary>
     private static SoundPresenter SharedPresenter()
@@ -50,12 +54,15 @@ public sealed partial class CheckpointPassTests
     /// <summary>The tick the HUD asks for the landings' script: the view's too, between two of them.</summary>
     private const int HudTick = 610;
 
-    /// <summary>The HUD's script sound at <see cref="HudTick"/>, asked before the frame's update as a paint asks.</summary>
-    private static void HearTheHud(Seeker seeker, int tick)
+    /// <summary>The HUD's script sound at <see cref="HudTick"/>, asked by the frame that reaches it, before its update as a paint asks.</summary>
+    /// <param name="seeker">The seek or the playthrough.</param>
+    /// <param name="before">The tick the last frame showed.</param>
+    /// <param name="tick">The tick this frame shows.</param>
+    private static void HearTheHud(Seeker seeker, int before, int tick)
     {
-        if (tick == HudTick)
+        if (before < HudTick && tick >= HudTick)
         {
-            seeker.Frames.HudSound(tick, LandingScript, hudReplaying: false);
+            seeker.Frames.HudSound(HudTick, LandingScript, hudReplaying: false);
         }
     }
 
@@ -66,10 +73,14 @@ public sealed partial class CheckpointPassTests
     /// 650. The frame crossing 665 adopts the pass's
     /// deck; from there every frame's deck is the deck a playthrough one frame a tick with that view leaves at that tick: the
     /// camera-free deck at 532, then the window's deals of both halves in the playthrough's order. The control: the pass's
-    /// camera-free deck at 665 is not the playthrough's, so dropping the view's deals reddens it.
+    /// camera-free deck at 665 is not the playthrough's, so dropping the view's deals reddens it. At three ticks a frame the
+    /// crossing frame is 666, past the checkpoint: red before review 10's fix, the frame's own forgetting having dropped the
+    /// landing at 533 before the merge.
     /// </summary>
-    [Test]
-    public void Seek_ApproximateUnderAnotherCameraWithViewDealsBeforeTheCheckpoint_AdoptsThePlaythroughsDeck()
+    /// <param name="step">Ticks a frame: 2.5 crosses the checkpoint on its tick, 3 a tick past it.</param>
+    [TestCase(2.5d)]
+    [TestCase(3d)]
+    public void Seek_ApproximateUnderAnotherCameraWithViewDealsBeforeTheCheckpoint_AdoptsThePlaythroughsDeck(double step)
     {
         Dictionary<int, string> played = [];
         SoundPresenter playedSound = SharedPresenter();
@@ -90,7 +101,7 @@ public sealed partial class CheckpointPassTests
                 player.Play(tick);
             }
 
-            HearTheHud(player, tick);
+            HearTheHud(player, tick - 1, tick);
             Landed(player, playedSound, tick, playedDevice);
             played[tick] = playedSound.SaveDeck().Waves.Fingerprint();
         }
@@ -123,11 +134,11 @@ public sealed partial class CheckpointPassTests
 
         int compared = 0;
 
-        foreach (double shown in Enumerable.Range(1, 124).Select(static frame => 450d + (frame * 2.5d)))
+        foreach (double shown in Enumerable.Range(1, (int)(310d / step)).Select(frame => 450d + (frame * step)))
         {
             seek.Frames.StepSkip(seek.Frame(shown)).ShouldBeFalse();
             seek.Play(shown);
-            HearTheHud(seek, (int)shown);
+            HearTheHud(seek, (int)(shown - step), (int)shown);
             Landed(seek, sound, (int)shown, device);
 
             seek.Frames.Approximate.ShouldBe(shown < 665d, $"exact from 665 on, at {shown}");

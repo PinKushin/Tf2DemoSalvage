@@ -320,6 +320,7 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
+            FollowedAt = _camera.Followed,
         };
 
         // **The one fact that travels from the models back to the demo** (B269). Only a model says
