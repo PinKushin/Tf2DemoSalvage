@@ -82,7 +82,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private const int TipLabelChars = 512;
 
     /// <summary>`g_TFTips` (tf_tips.cpp), which a POV recorder's tip is drawn from (:484).</summary>
-    private readonly TfTips _tips;
+    private TfTips _tips;
 
     /// <summary>`szMapName[32]` (:689), which `Q_strncpy` fills to one short of.</summary>
     private const int MapNameChars = 32;
@@ -141,8 +141,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     {
         _objectiveStatus = objectiveStatus;
 
-        // A fresh `RandomInt` stream and no hours played: see `TfTips` for why both are interpolated.
-        _tips = new TfTips(new Core.Primitives.UniformRandomStream());
+        _tips = NewTips();
 
         // `CSpectatorGUI` (spectatorgui.cpp:408): hidden, proportional, the bars and the hidden player label.
         Visible = false;
@@ -550,33 +549,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         bool hasPlayer = state.HasLocalPlayer || state.IsHltv;
         int localTeam = LocalTeam(state);
 
-        // `m_Shared.GetDesiredPlayerClassIndex()` (:466): the recorder's networked desired class; `TF_CLASS_UNDEFINED` for
-        // SourceTV's own client, which never asks for one.
-        int tipClass = state.DesiredPlayerClass;
-
-        // "if it's time to change the tip, or the player has changed desired class, update the tip" (:470) — and, as the
-        // player panels' timer does, when a seek back left the next change further off than one step.
-        if (state.CurTime >= _nextTipChangeTime || _nextTipChangeTime - state.CurTime > TipInterval || tipClass != _tipClass)
-        {
-            if (state.IsHltv)
-            {
-                if (localize?.Invoke("Tip_HLTV") is { } tip)
-                {
-                    SetDialogVariable("tip", tip);
-                }
-            }
-            else
-            {
-                // `GetNextClassTip( iClass )` under `#Tip_Fmt` into `wzTipLabel[512]` (:483-487).
-                string tip = _tips.NextClassTip(
-                    tipClass, state.Rules.GameType == Core.Scene.SceneGameRules.GameTypeArena, localize, state.KeyLookupBinding);
-
-                SetDialogVariable("tip", VguiLocalize.ConstructString(localize?.Invoke("Tip_Fmt"), TipLabelChars, tip));
-            }
-
-            _nextTipChangeTime = state.CurTime + TipInterval;
-            _tipClass = tipClass;
-        }
+        StepTip(TipStep.Of(state), localize, state.KeyLookupBinding);
 
         if (hasPlayer)
         {
@@ -781,6 +754,72 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         }
 
         return changed;
+    }
+
+    /// <summary>`g_TFTips` as the HUD made it: a fresh `RandomInt` stream and no hours played, both interpolated (<see cref="TfTips"/>).</summary>
+    private static TfTips NewTips() => new(new Core.Primitives.UniformRandomStream());
+
+    /// <summary>
+    /// The tip's step in `UpdateKeyLabels` (:466-490): "if it's time to change the tip, or the player has changed desired
+    /// class, update the tip" (:470) — and, as the player panels' timer does, when a seek back left the next change further off
+    /// than one step. SourceTV shows `#Tip_HLTV`; a point-of-view recorder `GetNextClassTip( iClass )` under `#Tip_Fmt` into
+    /// `wzTipLabel[512]` (:483-487).
+    /// </summary>
+    /// <param name="step">The tick's inputs.</param>
+    /// <param name="localize">The strings.</param>
+    /// <param name="lookupBinding">`engine->Key_LookupBinding`: the watcher's, the same at every tick.</param>
+    private void StepTip(TipStep step, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
+    {
+        if (step.CurTime < _nextTipChangeTime && _nextTipChangeTime - step.CurTime <= TipInterval && step.DesiredClass == _tipClass)
+        {
+            return;
+        }
+
+        if (step.Hltv)
+        {
+            if (localize?.Invoke("Tip_HLTV") is { } tip)
+            {
+                SetDialogVariable("tip", tip);
+            }
+        }
+        else
+        {
+            string tip = _tips.NextClassTip(step.DesiredClass, step.Arena, localize, lookupBinding);
+
+            SetDialogVariable("tip", VguiLocalize.ConstructString(localize?.Invoke("Tip_Fmt"), TipLabelChars, tip));
+        }
+
+        _nextTipChangeTime = step.CurTime + TipInterval;
+        _tipClass = step.DesiredClass;
+    }
+
+    /// <summary>
+    /// **A seek's tip is the playthrough's** (D270, above Valve; B876 fix 10 (d)): `g_TFTips` walks one class-tip index and one
+    /// random stream at every tip change since the HUD was made, so the tip walk is replayed from a fresh one over every tick
+    /// before the reset frame — the steps where `UpdateKeyLabels` ran, the class and the clock each read — and the frame's own
+    /// update then runs on it as the playthrough's did. SourceTV's `#Tip_HLTV` is one string and needs none.
+    /// </summary>
+    /// <param name="steps">The tip's inputs at every tick from the demo's first, oldest first.</param>
+    /// <param name="count">How many of them precede the reset frame.</param>
+    /// <param name="now">The reset frame's state: its strings and the watcher's key bindings.</param>
+    public void ReplayTips(IReadOnlyList<TipStep> steps, int count, HudState now)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+
+        _tips = NewTips();
+        _nextTipChangeTime = 0f;
+        _tipClass = 0;
+
+        Func<string, string?>? localize = HudViewport.Of(this)?.Context?.Localize;
+
+        // By index: an interface's `foreach` enumerator is a heap object.
+        for (int at = 0; at < count; at++)
+        {
+            if (steps[at] is { Updates: true } step)
+            {
+                StepTip(step, localize, now.KeyLookupBinding);
+            }
+        }
     }
 
     /// <summary>

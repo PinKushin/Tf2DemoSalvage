@@ -197,6 +197,48 @@ public sealed partial class FramePresenter
         return (view.Timeline, HudStates.At(view with { Scripts = _hudScripts, Hooks = _hudHooks }, null, worldToScreen));
     }
 
+    /// <summary>
+    /// The spectator tip's inputs at every tick from the demo's first to the reset frame's (D270, above Valve; B876 fix 10 (d)),
+    /// for <see cref="TfSpectatorGui.ReplayTips"/>: none on SourceTV, whose tip is one string. **Kept across seeks**: a tick's
+    /// inputs are the demo's plus `cl_use_tournament_specgui`, so the list is walked once per demo and that setting and only
+    /// extended after — a tick's HUD state costs about 35 µs (*measured*, the item walk's), a whole demo seconds.
+    /// </summary>
+    /// <param name="now">The reset frame's state; the caller asks only off SourceTV.</param>
+    /// <returns>The inputs, oldest first, and how many precede the frame.</returns>
+    private (IReadOnlyList<TipStep> Steps, int Count) TipStepsBefore(HudState now)
+    {
+        int tick = _hudFrame.Tick;
+
+        if (_window is not { } window || window.At(tick).View.Timeline is not { } demo)
+        {
+            return ([], 0);
+        }
+
+        bool tournamentGui = now.ConVars.GetBool("cl_use_tournament_specgui");
+
+        if (!ReferenceEquals(demo, _tipStepsOf) || tournamentGui != _tipStepsTournamentGui)
+        {
+            _tipSteps.Clear();
+            (_tipStepsOf, _tipStepsTournamentGui) = (demo, tournamentGui);
+        }
+
+        for (int at = demo.FirstTick + _tipSteps.Count; at < tick; at++)
+        {
+            _tipSteps.Add(TipStep.Of(ItemWalkStateAt(window, at).State));
+        }
+
+        return (_tipSteps, Math.Max(tick - demo.FirstTick, 0));
+    }
+
+    /// <summary>The tip's inputs from the demo's first tick, as far as a seek has needed them (<see cref="TipStepsBefore"/>).</summary>
+    private readonly List<TipStep> _tipSteps = [];
+
+    /// <summary>The demo <see cref="_tipSteps"/> were walked over.</summary>
+    private DemoTimeline? _tipStepsOf;
+
+    /// <summary>The `cl_use_tournament_specgui` <see cref="_tipSteps"/> were walked under.</summary>
+    private bool _tipStepsTournamentGui;
+
     /// <summary>A replayed item's clock: the HUD frame's, less the demo time from the item's tick (<see cref="VguiHud.ReplayedRealTime"/>).</summary>
     private float ReplayedRealTime(int tick) => (float)(_hudFrame.Clock - ((_hudFrame.Tick - tick) * _hudFrame.Interval));
 
@@ -362,7 +404,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, TipStepsBefore = TipStepsBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;

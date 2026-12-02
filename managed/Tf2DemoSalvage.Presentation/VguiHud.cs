@@ -166,6 +166,12 @@ public sealed class VguiHud
     public Func<IReadOnlyList<HudState>>? ItemWalkBefore { get; set; }
 
     /// <summary>
+    /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
+    /// replayed (<see cref="TfSpectatorGui.ReplayTips"/>; D270, above Valve; B876 fix 10 (d)); null replays none.
+    /// </summary>
+    public Func<HudState, (IReadOnlyList<TipStep> Steps, int Count)>? TipStepsBefore { get; set; }
+
+    /// <summary>
     /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
     /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
     /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
@@ -374,6 +380,12 @@ public sealed class VguiHud
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
             ReplayItemWalk(ItemWalkBefore);
+
+            // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
+            if (!state.IsHltv && TipStepsBefore?.Invoke(state) is ({ } steps, int count))
+            {
+                SpectatorGui.ReplayTips(steps, count, state);
+            }
         }
 
         // The host frame (engine.dll `_Host_RunFrame`, 0x1801a4570) runs `_Host_RunFrame_Input` (0x1801a5b90) first, whose

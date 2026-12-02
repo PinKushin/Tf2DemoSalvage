@@ -52074,7 +52074,7 @@ playthrough a played frame a tick from the demo's start, the seek through produc
 - **Other time-stepped HUD state a seek resets** (inventory, *read*): the death notices and the crosshair's restart-timer hide
   come from feed events the window replays (equal; the kill feed matched in the lead's check); the spectator player panels are
   rebuilt whole from the state every 0.1 s (equal within a step); the countdowns' `SeekLanded` spends the announcer lines a
-  seek skips (a sound, deliberately not replayed; the panels read the state). **OPEN**: the spectator tip (`_nextTipChangeTime`,
+  seek skips (a sound, deliberately not replayed; the panels read the state). **OPEN, since fixed (d, below)**: the spectator tip (`_nextTipChangeTime`,
   ten seconds, `TfTips` drawing from a random stream) is not replayed, so a seek's tip is the session's next draw and a
   playthrough's the stream's Nth — neither is TF2's (the engine's stream is unrecoverable, `TfTips`), but D270 asks the two to
   agree. **Not looked at this round**: the freeze panel's, flag panel's, robot destruction's, Pass Time ball's and training
@@ -52115,7 +52115,18 @@ playthrough a played frame a tick from the demo's start, the seek through produc
   `TfTips` walks one class-tip index and draws from one random stream (class 0, the abuse chance) per tip change, and changes
   happen every ten seconds of curtime while the GUI is up and on each desired-class change; so the tip at T is a function of
   every change since the HUD was made. Equality needs that schedule from the demo's first tick (the GUI's shown spans, the
-  class, the tournament gate, curtime's holds) — a pass over the demo, or keyed into the checkpoints. Not built.
+  class, the tournament gate, curtime's holds) — a pass over the demo, or keyed into the checkpoints. **Fixed by the lead**
+  (D270, above Valve): a reset frame off SourceTV replays the tip walk from a fresh `g_TFTips` over every tick before it
+  (`TfSpectatorGui.ReplayTips`, through the one `StepTip` that `UpdateKeyLabels` now calls), its inputs per tick
+  (`TipStep`: curtime, desired class, arena, whether the GUI updates there) walked once per demo and
+  `cl_use_tournament_specgui` and only extended after (`FramePresenter.TipStepsBefore`). Tests:
+  `TfSpectatorGuiTipReplayTests.ReplayTips_ASeeksResetFrame_LandsOnThePlaythroughsTip` (four seeks across a class change,
+  a random span and a hidden GUI over a due change; red with nothing replayed at 1400 and 2600, with the tips not fresh at
+  1400 and 3100, with the replay stepping where the GUI was hidden at 2850) and
+  `FramePresenterHudTests.ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce` (red with no cache,
+  and with no replay; replaying on SourceTV reddens the item-walk wiring test). *Interpolated:* a change lands on the first
+  tick past its time, where a playthrough's lands on the first frame — the same tip sequence, its times up to a tick apart.
+  *Not measured:* the first walk's cost on a long POV demo, at the item walk's ~35 µs a tick about a second for 30 000 ticks.
 - **Gate phase 1** at `6695fcf77` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
   Presentation 2493, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
   2 not run here.

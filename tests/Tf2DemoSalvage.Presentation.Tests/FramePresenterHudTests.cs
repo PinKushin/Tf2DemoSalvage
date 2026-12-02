@@ -972,6 +972,38 @@ public sealed class FramePresenterHudTests
         window.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - seed, "the measurement's count is the span replayed");
     }
 
+    /// <summary>
+    /// **A point-of-view seek's reset frame replays the spectator tip from the demo's first tick, and a second seek reuses what
+    /// the first walked** (D270, above Valve; B876 fix 10 (d)): the tip's inputs at every tick before the window are asked
+    /// once — the first seek asks every tick from the demo's first, the second, to an earlier target, none before its own
+    /// item walk's seed. The replay's values are `TfSpectatorGuiTipReplayTests`'. Red with no cache (the second seek asks from
+    /// the first tick again) and with no tip replay (the first asks nothing before the item walk's seed); replaying on SourceTV
+    /// instead reddens <see cref="ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow"/>, whose demo is one.
+    /// </summary>
+    [Test]
+    public void ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce()
+    {
+        DemoTimeline pov = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.PointOfViewDemo(
+            [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
+            [])));
+        Window window = new(pov, hud: SchemeHud());
+        int target = pov.FirstTick + 1600;
+        int first = target - SceneCheckpoints.PreRollTicks;
+        int itemSeed = first - (int)Math.Ceiling(16d / pov.IntervalPerTick) - 1;
+
+        window.Overlay(pov.FirstTick);
+        window.Asked.Clear();
+        window.Seek(target);
+
+        Enumerable.Range(pov.FirstTick, itemSeed - pov.FirstTick).ShouldAllBe(
+            tick => window.Asked.Contains(tick), "the first seek walks the tip's inputs from the demo's first tick");
+
+        window.Asked.Clear();
+        window.Seek(target - 200);
+
+        window.Asked.Where(tick => tick < itemSeed - 200).ShouldBeEmpty("the second seek reuses the walk");
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
