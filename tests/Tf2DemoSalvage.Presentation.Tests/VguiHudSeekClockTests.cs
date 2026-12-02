@@ -90,6 +90,78 @@ public sealed class VguiHudSeekClockTests
         panel.GetFloat("alpha").ShouldBe(0f);
     }
 
+    /// <summary>
+    /// **A seek's unpainted window frames step the animations as the playthrough's frames do** (D270, above Valve; B876 fix
+    /// 15, item 2 (c)): VGUI runs its tick signals and think traversal every host frame, painted or not (`CVGui::RunFrame`'s
+    /// `SolveTraverse`, separate from the paint), so a looping chain of `RunEvent`s — each link posted from the frame that ran
+    /// the last, as `HudLowAmmoPulse` is — advances a link a frame per half second through the window. Started 40 ticks into
+    /// the window on both sides, the playthrough's flag panel is at the phase its frames walked; the seek's matches. Red with
+    /// the window's frames left unstepped: the landing ran one link of the chain, not the playthrough's three.
+    /// </summary>
+    [Test]
+    public void Frame_ASeeksUnpaintedWindow_StepsALoopingChainAsThePlaythroughDoes()
+    {
+        const int target = 1000;
+        const int first = target - 133;
+        const int started = first + 40;
+
+        (VguiSurfaceHost played, VguiHud playthrough) = Blinking();
+
+        for (int tick = 0; tick <= target; tick++)
+        {
+            Frame(played, playthrough, At(tick, flag: 51), reset: tick == 0, paint: true);
+            StartAt(playthrough, tick, started);
+        }
+
+        (VguiSurfaceHost host, VguiHud sought) = Blinking();
+
+        Frame(host, sought, At(target, flag: 51), reset: false, paint: true);
+        Frame(host, sought, At(first, flag: 51), reset: true, paint: false);
+        StartAt(sought, first, started);
+
+        for (int tick = first + 1; tick < target; tick++)
+        {
+            Frame(host, sought, At(tick, flag: 51), reset: false, paint: false);
+            StartAt(sought, tick, started);
+        }
+
+        Frame(host, sought, At(target, flag: 51), reset: false, paint: true);
+
+        // 93 ticks of 15 ms from the start: links at 0, 0.5, 1.0 s — off, on, off.
+        playthrough.ObjectiveStatus.FlagPanel.GetFloat("alpha").ShouldBe(0f, "the control: the playthrough walked three links");
+        sought.ObjectiveStatus.FlagPanel.GetFloat("alpha").ShouldBe(playthrough.ObjectiveStatus.FlagPanel.GetFloat("alpha"));
+    }
+
+    /// <summary>A HUD whose animation scripts are one looping blink of the flag panel: off, then on half a second later.</summary>
+    private static (VguiSurfaceHost Host, VguiHud Hud) Blinking()
+    {
+        VguiSurfaceHost host = new(
+            path => path switch
+            {
+                "resource/ClientScheme.res" => [],
+                "scripts/hudanimations_manifest.txt" => "hudanimations_manifest { file scripts/blink.txt }"u8.ToArray(),
+                "scripts/blink.txt" => """
+                    event Blink { Animate ObjectiveStatusFlagPanel Alpha "0" Linear 0.0 0.0  RunEvent BlinkOn 0.5 }
+                    event BlinkOn { Animate ObjectiveStatusFlagPanel Alpha "255" Linear 0.0 0.0  RunEvent Blink 0.5 }
+                    """u8.ToArray(),
+                _ => null,
+            },
+            _ => null,
+            new FpsPanelTests.SolidGdi(),
+            _ => (0, 0));
+
+        return (host, new VguiHud(host, new EntityModelSet()));
+    }
+
+    /// <summary>Starts the blink after the frame of <paramref name="started"/>, as an element's think would.</summary>
+    private static void StartAt(VguiHud hud, int tick, int started)
+    {
+        if (tick == started)
+        {
+            hud.Viewport.Animations.StartAnimationSequence("Blink").ShouldBeTrue("the control: the script loaded");
+        }
+    }
+
     /// <summary>The ticks' length: TF2's.</summary>
     private const float Interval = 0.015f;
 

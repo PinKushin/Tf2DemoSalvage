@@ -282,6 +282,13 @@ public sealed class VguiHud
         {
             Paint(state, reset);
         }
+        else if (!paint && _context is { } context)
+        {
+            // **An unpainted frame still runs VGUI's frame** (B876 fix 15): `CVGui::RunFrame` dispatches the tick signals and
+            // solves the tree — the think traversal, `CBaseViewport::OnThink`'s `UpdateAnimations` — every host frame, apart
+            // from the paint. A seek's window steps its schedules and animations a frame at a time, as the playthrough did.
+            VguiLayout.SolveTraverse(Viewport, context);
+        }
     }
 
     /// <summary>
@@ -442,7 +449,7 @@ public sealed class VguiHud
                 icon.Countdown.SeekLanded = true;
             }
             ObjectiveStatus.RobotDestruction?.Reset();
-            ObjectiveStatus.Passtime.BallStatus.Reset();
+            ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
             ReplayItemWalk(ItemWalkBefore);
@@ -512,7 +519,7 @@ public sealed class VguiHud
 
             if (TfHudPasstimeBallStatus.ListensFor.Contains(fired.Event.Name))
             {
-                ObjectiveStatus.Passtime.BallStatus.HandleGameEvent(fired, heard);
+                ObjectiveStatus.Passtime.BallStatus.HandleGameEvent(fired, heard, replayed: reset);
             }
 
             if (TfHudFlagObjectives.ListensFor.Contains(fired.Event.Name))
@@ -548,6 +555,12 @@ public sealed class VguiHud
                     RealTime = state.RealTime,
                 },
                 state);
+        }
+
+        if (reset)
+        {
+            // The replayed events' last tick to this frame's, as the playthrough's frames between ticked it (B876 fix 15).
+            ObjectiveStatus.Passtime.BallStatus.CatchUpEventText(state.CurTime);
         }
 
         partAt = Part("hud gameevents", partAt);

@@ -163,8 +163,14 @@ public sealed class HudEventFeed
 
             IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(fired.Tick);
 
+            float interval = Interval(timeline);
+
             resolved.Add(new HudGameEvent(
-                fired, fired.Tick * Interval(timeline), players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired)));
+                fired, fired.Tick * interval, players, local, timeline.RulesAt(fired.Tick), $"maps/{mapName}.bsp", localVisionFlags(fired))
+            {
+                // `HudStates.For`'s `CurTime` at the event's tick.
+                Client = ((float)(timeline.CurTickAt(fired.Tick) * interval), interval),
+            });
         }
 
         return resolved;

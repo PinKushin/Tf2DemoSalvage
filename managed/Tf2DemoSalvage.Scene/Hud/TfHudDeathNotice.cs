@@ -26,6 +26,12 @@ public sealed record HudGameEvent(
     /// <summary>`gpGlobals->realtime` when it was handled — the frame's wall clock, which the streak banner runs on.</summary>
     public float RealTime { get; init; }
 
+    /// <summary>
+    /// The client's `gpGlobals->curtime` at its tick — what a frame there read as the HUD's `curtime` — and the tick's length,
+    /// for a seek's replay that steps a curtime schedule to it (B876 fix 15); 0 where the feed did not resolve it.
+    /// </summary>
+    public (float CurTime, float Interval) Client { get; init; }
+
     /// <summary>`MAX_PLAYERS` for TF (shareddefs.h:255).</summary>
     public const int MaxPlayers = 101;
 

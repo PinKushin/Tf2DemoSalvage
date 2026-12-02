@@ -108,6 +108,30 @@ public sealed class VguiAnimationControllerConformanceTests
         target.GetFloat("alpha").ShouldBe(0f);
     }
 
+    /// <summary>
+    /// **A clock step carries a posted `RunEvent` with it** (D270, above Valve; B876 review 10, `HudViewport.ShiftClocks`): an
+    /// event posted at 0 for 0.5 s, then a step of +2 s, fires at 2.5 s — not before, as it would on the clock it was posted on.
+    /// Red with `Shift` leaving the posted messages where they were (alpha 0 at 2.4 s).
+    /// </summary>
+    [Test]
+    public void Shift_APostedRunEvent_FiresAfterItsDelayOnTheSteppedClock()
+    {
+        (VguiAnimationController controller, VguiPanel target, VguiContext context) = Rig("""
+            event Outer { RunEvent Inner 0.5 }
+            event Inner { Animate Target Alpha "0" Linear 0.0 0.0 }
+            """);
+
+        controller.UpdateAnimations(0f, context);
+        controller.StartAnimationSequence("Outer");
+        controller.Shift(2f);
+        controller.UpdateAnimations(2.4f, context);
+        target.GetFloat("alpha").ShouldBe(255f);
+
+        controller.UpdateAnimations(2.5f, context);
+        controller.UpdateAnimations(2.5f, context);
+        target.GetFloat("alpha").ShouldBe(0f);
+    }
+
     [Test]
     public void SetVisible_HidesTheNamedChild()
     {
