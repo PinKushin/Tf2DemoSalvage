@@ -96,7 +96,7 @@ public sealed class ModelPrecacheTests
     }
 
     [Test]
-    public void ANegativeIndex_IsADynamicModelAndHasNoEntry()
+    public void Path_ANegativeIndex_IsADynamicModelAndHasNoEntry()
     {
         // Negative indices are models the client precached itself, which a recording of someone
         // else's session cannot resolve. Returning null says so; treating the number as an index

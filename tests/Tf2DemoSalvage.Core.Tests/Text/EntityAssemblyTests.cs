@@ -92,7 +92,7 @@ public sealed class EntityAssemblyTests
     }
 
     [Test]
-    public void AnEnteringEntity_RoundTripsToTheSameBits()
+    public void RoundTrip_AnEnteringEntity_ReproducesTheSameBits()
     {
         // The whole claim in one assertion: text carrying named properties is enough to rebuild
         // the exact bits the snapshot was decoded from.
@@ -127,7 +127,7 @@ public sealed class EntityAssemblyTests
     }
 
     [Test]
-    public void ASnapshotThatCannotBeDecoded_RendersAsNullRatherThanThrowing()
+    public void Write_ASnapshotThatCannotBeDecoded_RendersAsNullRatherThanThrowing()
     {
         // Deliberately truncated: the class id runs off the end. Returning null is what lets the
         // trace fall back to hex for one message instead of abandoning the demo, which is the
@@ -142,7 +142,7 @@ public sealed class EntityAssemblyTests
     }
 
     [Test]
-    public void Build_RefusesTextWhoseEntityBlockIsNeverClosed()
+    public void Build_AnEntityBlockThatIsNeverClosed_IsRefused()
     {
         // A truncated file must fail as bad input rather than reading past the end of the list.
         List<string> lines =
@@ -156,7 +156,7 @@ public sealed class EntityAssemblyTests
 
 
     [Test]
-    public void LeaveAndDelete_SurviveAsDistinctUpdateTypes()
+    public void RoundTrip_LeaveAndDelete_SurviveAsDistinctUpdateTypes()
     {
         // Leave and Delete are different events - one stops updating an entity, the other removes
         // it - and the text has to keep them apart. Collapsing them would be invisible in a
@@ -184,7 +184,7 @@ public sealed class EntityAssemblyTests
     }
 
     [Test]
-    public void ADeltaSnapshot_RoundTripsToTheSameBits()
+    public void RoundTrip_ADeltaSnapshot_ReproducesTheSameBits()
     {
         // A delta carries no class id - the decoder supplies it from when the entity entered - so
         // this exercises a different path through both directions than the entering case.
@@ -228,7 +228,7 @@ public sealed class EntityAssemblyTests
     }
 
     [Test]
-    public void Write_RejectsANullMessageOrDecoder()
+    public void Write_ANullMessageOrDecoder_IsRejected()
     {
         Should.Throw<ArgumentNullException>(() => EntityAssembly.Write(null!, Decoder()));
         Should.Throw<ArgumentNullException>(

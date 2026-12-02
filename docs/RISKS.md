@@ -24592,9 +24592,9 @@ found by guards that already existed** rather than by me:
 - `PlayerProps.Add` builds a player's pose field by field; a value with no assignment there never
   reaches the renderer. That is `docs/memory/output-level-assertion-or-it-is-not-done.md#a-moves-regressions-are-wiring` exactly.
 - `ScenePropTrack.At` rebuilds it again for interpolation.
-  `EveryFieldOfAPose_SurvivesInterpolation` caught that one, and its own message says why it would
+  `Interpolate_EveryFieldOfAPose_Survives` caught that one, and its own message says why it would
   otherwise be silent: **the default they fall back to is also a legitimate value.**
-- `EveryFieldOfAPlayer_HasADistinctiveValueInThisTest` caught the record additions immediately.
+- `Fixture_EveryFieldOfAPlayer_HasADistinctiveValue` caught the record additions immediately.
 
 **Held rather than blended through interpolation.** The engine's interpolated set is exactly what
 `AddVar` registers, which B277 enumerated; these three are not on it, and `BuildTransformations`
@@ -33035,7 +33035,7 @@ with a precise inverse edit:
 | sabotage | reddened |
 |---|---|
 | restore the entry collapse (`if (movedOrTurned)`) | `At_ARepeatedPose_HoldsUntilTheRestatementsAppliedTime`, `HermiteWindow_AClosingDoor_UndershootsExactlyAsTheEngineDoes` |
-| drop the arrival reach bound (`available = Count - 1`) | the same door test, `AGapWithNoRestatement_HoldsRatherThanSliding`, `PlayersAt_AKeyframeStatedAfterTheTickAsked_DoesNotPullThePosition` |
+| drop the arrival reach bound (`available = Count - 1`) | the same door test, `At_AGapWithNoRestatement_HoldsRatherThanSliding`, `PlayersAt_AKeyframeStatedAfterTheTickAsked_DoesNotPullThePosition` |
 | skip `TimeFixup`'s respacing loop | the same door test, `At_WithUnevenlySpacedSamples_RenormalisesTheOldest`, `At_KeyframesUnevenlySpaced_RenormalisesTheOlderSampleBeforeSplining` |
 
 The first sabotage did **not** redden `RestatedPoseSplineConformanceTests`, which is the suite written
@@ -51369,7 +51369,7 @@ the LEAD items are the lead's, inline). Base counts measured on `0291f6108`: Cor
   at the track cut, and `4bc6ddab1`'s first-loop branch, each redden R3's test alone; the negative lead, the leave
   branch, the pause arrival check each redden their own test (and R5's the eyes case); the toggle against the last
   packet's value reddens R10's case alone; the `InputsOf` guard removed throws in R6's test; the old dormancy inference
-  reddens R7's leaving case and the rebuild without the field `EveryFieldOfAPose_SurvivesInterpolation`; the build's own
+  reddens R7's leaving case and the rebuild without the field `Interpolate_EveryFieldOfAPose_Survives`; the build's own
   flip stamp reddens R8's test (2.25 for 2.16); the before-latch shortcut for every question reddens R9's listing case.
 - **Observed** (*measured*, gcor, console): Core 4113/4153 (sixteen new cases), Scene 5651/5651, Animation 5454/5455, Presentation 2460/2460; build warnings 0. *Not verified by looking.*
 

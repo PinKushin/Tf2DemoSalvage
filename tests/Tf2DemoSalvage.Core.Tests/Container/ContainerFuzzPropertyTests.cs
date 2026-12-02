@@ -81,7 +81,7 @@ public sealed class ContainerFuzzPropertyTests
     }
 
     [Test]
-    public void Snappy_AHugeDeclaredOutputIsRefusedRatherThanAllocated()
+    public void Decompress_AHugeDeclaredSnappyOutput_IsRefusedRatherThanAllocated()
     {
         // A Snappy stream opens with a varint of the decompressed size. Believing it is how a
         // few bytes of input turn into a multi-gigabyte allocation, and it is reachable from a

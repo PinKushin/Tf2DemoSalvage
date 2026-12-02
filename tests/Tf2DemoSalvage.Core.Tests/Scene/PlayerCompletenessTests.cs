@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class PlayerCompletenessTests
 {
     [Test]
-    public void EveryFieldOfAPlayer_SurvivesBeingRebuilt()
+    public void Rebuild_EveryFieldOfAPlayer_Survives()
     {
         // A `with` expression is the operation this checks, because it is what PlayersAt does to
         // attach position and movement to a player taken from a frame. Anything the rebuild drops
@@ -59,7 +59,7 @@ public sealed class PlayerCompletenessTests
     }
 
     [Test]
-    public void EveryFieldOfAPlayer_HasADistinctiveValueInThisTest()
+    public void Fixture_EveryFieldOfAPlayer_HasADistinctiveValue()
     {
         // **The control that keeps the test above honest**, and the one that fails when someone adds
         // a field. Without it a new property sits at its default on both sides of every comparison

@@ -21,7 +21,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 public sealed class DemoConformanceTests
 {
     [Test]
-    public void EveryNetMessage_IsDecoded()
+    public void NetMessages_InCore_AreEveryOneDecoded()
     {
         // The full svc_ list from inetmsghandler.h:160-184, plus the net_ messages at 90-93. This
         // project reads all of them: a message it did not know would stop the stream dead, because
@@ -32,7 +32,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void SendTablesAndEntityDeltas_AreDecoded()
+    public void SendTablesAndEntityDeltas_InCore_AreDecoded()
     {
         // dem_datatables carries the schema and svc_PacketEntities the deltas against it. This is
         // the project's founding insight: a demo embeds its own entity schema, so a parser that
@@ -44,7 +44,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void GameEvents_AreDecodedAgainstTheirDefinitions()
+    public void GameEvents_InCore_AreDecodedAgainstTheirDefinitions()
     {
         // svc_GameEventList declares the fields, svc_GameEvent carries them. Without the list the
         // events cannot be read at all, which is why both are needed before any of it means
@@ -54,7 +54,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void VoiceAndSounds_AreDecoded()
+    public void VoiceAndSounds_InCore_AreDecoded()
     {
         // svc_VoiceData through libopus, and svc_Sounds through its own decoder. Voice is decoded
         // to samples; sounds are decoded to their parameters.
@@ -62,7 +62,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void Sounds_AreNotPlayed()
+    public void Sounds_InCore_AreNotPlayed()
     {
         // svc_Sounds is decoded — origin, entity, sound index, volume, pitch — and nothing plays
         // it.
@@ -75,7 +75,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void UserMessages_AreOnlyPartlyInterpreted()
+    public void UserMessages_InCore_AreOnlyPartlyInterpreted()
     {
         // svc_UserMessage is a container: chat, hud text, kill notices, achievement popups and
         // several dozen others, each with its own layout and no length-prefixed shape to skip by.
@@ -90,7 +90,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void Interpolation_MatchesTheEnginesHermiteCurve()
+    public void Interpolation_InCore_MatchesTheEnginesHermiteCurve()
     {
         // The client stores a history of value-and-changetime entries and interpolates for the
         // moment being drawn, using _Interpolate_Hermite whenever a third sample exists and
@@ -100,7 +100,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void Prediction_IsNotSimulated()
+    public void Prediction_InCore_IsNotSimulated()
     {
         // A live client predicts the local player forward from usercmds and reconciles when the
         // server disagrees. A demo already contains the server's answer, so a viewer replaying it
@@ -113,7 +113,7 @@ public sealed class DemoConformanceTests
     }
 
     [Test]
-    public void DemoRepairForLiveReplay_IsNotAttempted()
+    public void DemoRepairForLiveReplay_InCore_IsNotAttempted()
     {
         // Phase 4: rewriting a demo so the current game client will play it. The project already
         // proves the harder half of this is possible — the 2007 client plays files this project

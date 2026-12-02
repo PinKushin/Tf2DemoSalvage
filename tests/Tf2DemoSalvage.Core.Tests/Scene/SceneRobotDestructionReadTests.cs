@@ -218,6 +218,6 @@ public sealed class SceneRobotDestructionReadTests
     public void Equals_Null_IsFalse() => Full().Equals(null).ShouldBeFalse();
 
     [Test]
-    public void GetHashCode_IsTheCombinationOfMaxPointsScoresAndGroupCount() =>
+    public void GetHashCode_AFullReading_IsTheCombinationOfMaxPointsScoresAndGroupCount() =>
         Full().GetHashCode().ShouldBe(System.HashCode.Combine(200, 10, 20, 0));
 }

@@ -47,7 +47,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void GameEventPlayerFields_ResolveToNames()
+    public void Write_GameEventPlayerFields_ResolveToNames()
     {
         // The trace printed `player_hurt userid 18 ... attacker 18` while the summary of the same
         // demo printed `userid=cutemobb(18) ... attacker=gummo(17)`. Two outputs of one file
@@ -106,7 +106,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void EachCommand_BecomesABlockInStreamOrder()
+    public void Write_EachCommand_BecomesABlockInStreamOrder()
     {
         string trace = Trace(
         [
@@ -125,7 +125,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void EachMessage_IsAKeywordWithFieldsEndingInASemicolon()
+    public void Write_EachMessage_IsAKeywordWithFieldsEndingInASemicolon()
     {
         // The lmpc shape: a keyword, its fields, a terminator. Machine-readable enough to
         // recompile, human-readable enough to scan.
@@ -136,7 +136,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void Blocks_AreBraceDelimited()
+    public void Write_APacketBlock_IsBraceDelimited()
     {
         string trace = Trace([new(DemoCommandType.Packet, 1, TickPacket(1))]);
 
@@ -172,7 +172,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void Header_IsWrittenBeforeAnyBlock()
+    public void Write_TheHeader_IsWrittenBeforeAnyBlock()
     {
         string trace = Trace([new(DemoCommandType.Packet, 1, TickPacket(1))]);
 
@@ -181,7 +181,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void LocalField_IsNamedInTheTraceRatherThanRenderedAsNothing()
+    public void Write_ALocalField_IsNamedInTheTraceRatherThanRenderedAsNothing()
     {
         // A `local` field is declared by the server and deliberately not transmitted, so it has
         // no value to print. Converting its null to a string produced an empty one, which came
@@ -208,7 +208,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void Output_IsDeterministicAndLineFeedOnly()
+    public void Write_TwiceOverTheSameCommands_IsDeterministicAndLineFeedOnly()
     {
         IReadOnlyList<DemoCommand> commands = [new(DemoCommandType.Packet, 1, TickPacket(7))];
 
@@ -217,7 +217,7 @@ public sealed class DemoTraceWriterTests
     }
 
     [Test]
-    public void AWholeSmallTrace_MatchesItsExpectedText()
+    public void Write_AWholeSmallDemo_MatchesItsExpectedText()
     {
         // A golden output, added because mutation testing scored this file at 48.8% - the
         // lowest in the project outside the JSON writer, and this is the primary deliverable

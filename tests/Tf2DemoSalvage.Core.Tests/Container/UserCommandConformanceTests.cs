@@ -70,7 +70,7 @@ public sealed class UserCommandConformanceTests
     }
 
     [Test]
-    public void TheCommandEndsAtMouseDyBecauseTf2IsNotHl2()
+    public void Write_TheLastField_IsMouseDyBecauseTf2IsNotHl2()
     {
         // **The trailing field that is NOT there, stated so it is not rediscovered as a bug.**
         // WriteUsercmd ends with an entitygroundcontact block — a presence bit, a count, and a

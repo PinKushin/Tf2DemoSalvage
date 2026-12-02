@@ -30,7 +30,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class SendPropConformanceTests
 {
     [Test]
-    public void EveryPropertyWeLookFor_IsOneTheEngineSends()
+    public void SentProperties_EveryOneWeLookFor_IsOneTheEngineSends()
     {
         HashSet<string> declared = SentProperties();
 

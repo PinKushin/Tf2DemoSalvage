@@ -241,7 +241,7 @@ public sealed class SceneFlagsReadTests
     public void Equals_Null_IsFalse() => new SceneFlags([], []).Equals(null).ShouldBeFalse();
 
     [Test]
-    public void GetHashCode_IsTheCombinationOfTheFlagAndZoneCounts()
+    public void GetHashCode_AFullReading_IsTheCombinationOfTheFlagAndZoneCounts()
     {
         EntityWorld world = new();
         world.Add("CCaptureFlag", 9, 1);

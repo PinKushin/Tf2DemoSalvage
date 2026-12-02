@@ -194,7 +194,7 @@ public sealed class OverheadEffectsConformanceTests
     [TestCase(5, true, TestName = "Dominates_TheEntityWhoseBitIsSet_IsTheNemesis")]
     [TestCase(4, false, TestName = "Dominates_TheEntityBelow_IsNot")]
     [TestCase(6, false, TestName = "Dominates_TheEntityAbove_IsNot")]
-    public void Dominates_ReadsTheBitAtTheEntityIndex(int entity, bool nemesis)
+    public void Dominates_EachEntityIndex_ReadsTheBitAtThatIndex(int entity, bool nemesis)
     {
         OverheadEffects.Dominates(System.UInt128.One << 5, entity).ShouldBe(nemesis);
         OverheadEffects.Dominates(null, entity).ShouldBeFalse();

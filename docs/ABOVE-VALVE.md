@@ -17,7 +17,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A demo decompiled to a text trace | ROADMAP Phase 1 | `Main_WithTraceAndAnOutputPath_WritesTheTraceFormatToTheGivenFile` |
 | A chosen HUD is kept | D91 | `SaveThenLoad_ACustomHudPath_KeepsTheChosenHud` |
 | A rewind during a forward seek | D246 | `Rewind_DuringAForwardSeek_ShowsItsTick` |
-| Reverse play | D246 | `ANegativeTimeScale_PlaysBackwards` |
+| Reverse play | D246 | `Advance_ANegativeTimeScale_PlaysBackwards` |
 | Scrubbing | D217 | `Scrub_ToATick_SeeksTheClockAndReportsTheMomentWithoutPlaying` |
 | A seek back samples what a fresh timeline samples | D217 | `PropsAt_AfterASeekBackwards_MatchesAFreshTimelineFromThereOn` |
 | A first-person view retimed by the server's tick | D238 | `Declarations_DemoRetimeView_IsOursOnByDefaultAndTheWatchers` |

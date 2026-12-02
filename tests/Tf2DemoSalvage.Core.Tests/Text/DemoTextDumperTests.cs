@@ -255,7 +255,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_ReportsProgressThroughTheEventScan()
+    public void Write_WithAProgressSink_ReportsProgressThroughTheEventScan()
     {
         // The event scan walks every packet, which on a full match is tens of thousands of
         // them and takes long enough that silence looks like a hang.
@@ -287,7 +287,7 @@ public sealed class DemoTextDumperTests
     [TestCase(0, 10, 0d)]
     [TestCase(5, 10, 0.5d)]
     [TestCase(10, 10, 1d)]
-    public void Fraction_HandlesItsRange(int completed, int total, double expected)
+    public void Fraction_AcrossItsRange_IsDoneOverTotal(int completed, int total, double expected)
     {
         new DumpProgress("s", completed, total).Fraction.ShouldBe(expected);
     }
@@ -303,7 +303,7 @@ public sealed class DemoTextDumperTests
     [TestCase(0, 4, "Scan [----]   0%")]
     [TestCase(2, 4, "Scan [##--]  50%")]
     [TestCase(4, 4, "Scan [####] 100%")]
-    public void ToBar_DrawsProportionally(int completed, int width, string expected)
+    public void ToBar_AcrossItsRange_DrawsProportionally(int completed, int width, string expected)
     {
         new DumpProgress("Scan", completed, 4).ToBar(width).ShouldBe(expected);
     }
@@ -316,7 +316,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_ProgressReportsAtTheIntervalAndAtTheEnd()
+    public void Write_ManyCommands_ReportsProgressAtTheIntervalAndAtTheEnd()
     {
         // 512 commands per report plus a final one. With 600 commands that is exactly two:
         // one at 512, one at 600. A wrong interval or a missing final report changes the count,
@@ -331,7 +331,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_SkippedCommandsStillAdvanceProgress()
+    public void Write_SkippedCommands_StillAdvanceProgress()
     {
         // Console commands are not scanned for events, but they must still count - otherwise a
         // demo with a long run of them shows a stalled bar and never reaches its total.
@@ -404,7 +404,7 @@ public sealed class DemoTextDumperTests
     ];
 
     [Test]
-    public void Write_IncludesEveryHeaderField()
+    public void Write_TheSampleDemo_IncludesEveryHeaderField()
     {
         string dump = Dump();
 
@@ -418,7 +418,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_SummarisesCommandCountsByType()
+    public void Write_TheSampleDemo_SummarisesCommandCountsByType()
     {
         string dump = Dump();
 
@@ -431,7 +431,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_ListsEveryCommandWithTickAndPayloadSize()
+    public void Write_TheSampleDemo_ListsEveryCommandWithTickAndPayloadSize()
     {
         string dump = Dump();
 
@@ -503,7 +503,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_ReportsWhenTheCommandCountDisagreesWithTheHeader()
+    public void Write_ACommandCountDisagreeingWithTheHeader_ReportsIt()
     {
         // The header declares 120,913 frames but the sample holds two packets. A dump that
         // stays silent about that is hiding the single most useful correctness signal we have.
@@ -513,7 +513,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_ReportsAgreementWhenCountsMatch()
+    public void Write_CountsThatMatch_ReportsAgreement()
     {
         DemoHeader header = SampleHeader() with { PlaybackFrames = 2, PlaybackTicks = 120935 };
 
@@ -533,7 +533,7 @@ public sealed class DemoTextDumperTests
     [TestCase("Signon length")]
     [TestCase("Command summary")]
     [TestCase("Frame check")]
-    public void Write_EmitsEveryLabel(string label)
+    public void Write_TheSampleDemo_EmitsEveryLabel(string label)
     {
         // Values alone are not the contract - an unlabelled column of numbers is not a
         // readable dump. Mutation testing found every one of these labels deletable without
@@ -560,7 +560,7 @@ public sealed class DemoTextDumperTests
     }
 
     [Test]
-    public void Write_HasTheExpectedSectionStructure()
+    public void Write_TheSampleDemo_HasTheExpectedSectionStructure()
     {
         string[] lines = Dump().Split('\n');
 
