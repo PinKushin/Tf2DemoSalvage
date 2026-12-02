@@ -475,6 +475,35 @@ public sealed class VoicePresenter : IDisposable
         Prune();
     }
 
+    /// <summary>
+    /// Who a playthrough at normal speed hears speaking at <paramref name="tick"/> (D270): each spurt from its start until it
+    /// plays out or a `Voice_Init` ends it — the plan's channels, which never starve in time — for a seek's HUD speaker list.
+    /// </summary>
+    /// <param name="tick">The tick.</param>
+    /// <returns>The speakers; one set, reused by the next call.</returns>
+    public IReadOnlySet<int> SpeakingAt(int tick)
+    {
+        _speakingAt.Clear();
+
+        foreach (VoiceSpurt spurt in _plan)
+        {
+            if (spurt.StartTick > tick)
+            {
+                // In order of first packet, so a later one's start is later still give or take a pad: pads are one length.
+                break;
+            }
+
+            if ((spurt.EndTick is not { } end || tick < end) && !PlaysOutBy(spurt, tick, Interval))
+            {
+                _speakingAt.Add(spurt.Entity);
+            }
+        }
+
+        return _speakingAt;
+    }
+
+    private readonly HashSet<int> _speakingAt = [];
+
     /// <summary>Whether a spurt played from its start at normal speed has been read to its end by <paramref name="tick"/>.</summary>
     /// <param name="spurt">The spurt.</param>
     /// <param name="tick">The tick.</param>

@@ -173,6 +173,9 @@ public sealed partial class ViewerPresenter
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice = new();
 
+    /// <summary>Nobody speaking: the answer for a demo whose voice plan is not laid out yet.</summary>
+    private static readonly System.Collections.Generic.IReadOnlySet<int> NoSpeakers = new System.Collections.Generic.HashSet<int>();
+
     /// <summary>The timeline <see cref="_voice"/>'s plan was laid out from.</summary>
     private DemoTimeline? _voiceTimeline;
 

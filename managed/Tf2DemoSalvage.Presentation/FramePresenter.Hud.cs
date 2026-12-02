@@ -230,6 +230,19 @@ public sealed partial class FramePresenter
         return (_tipSteps, Math.Max(tick - demo.FirstTick, 0));
     }
 
+    /// <summary>Who a playthrough hears speaking at a tick (`VoicePresenter.SpeakingAt`), or null with no voice: the window's.</summary>
+    public Func<int, IReadOnlySet<int>>? SpeakingAt { get; set; }
+
+    /// <summary>The voice speaker list's replay before a reset frame (<see cref="VguiHud.VoiceBefore"/>): none with no voice or no demo.</summary>
+    private (Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)? VoiceBefore()
+    {
+        (int tick, _, double interval) = _hudFrame;
+
+        return SpeakingAt is { } speakingAt && _window?.At(tick).View.Timeline is { } demo
+            ? (speakingAt, demo.FirstTick, tick, (float)interval)
+            : null;
+    }
+
     /// <summary>The tip's inputs from the demo's first tick, as far as a seek has needed them (<see cref="TipStepsBefore"/>).</summary>
     private readonly List<TipStep> _tipSteps = [];
 
@@ -404,7 +417,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, TipStepsBefore = TipStepsBefore };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, TipStepsBefore = TipStepsBefore, VoiceBefore = VoiceBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;

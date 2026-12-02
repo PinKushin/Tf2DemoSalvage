@@ -172,6 +172,12 @@ public sealed class VguiHud
     public Func<HudState, (IReadOnlyList<TipStep> Steps, int Count)>? TipStepsBefore { get; set; }
 
     /// <summary>
+    /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
+    /// voice speaker list is replayed (<see cref="TfHudVoiceStatus.Replay"/>; D270, above Valve; B876 review 10); null replays none.
+    /// </summary>
+    public Func<(Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)?>? VoiceBefore { get; set; }
+
+    /// <summary>
     /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
     /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
     /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
@@ -363,6 +369,11 @@ public sealed class VguiHud
             Chat.History.EndFades();
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
+
+            if (VoiceBefore?.Invoke() is ({ } speakingAt, int first, int at, float interval))
+            {
+                VoiceStatus.Replay(speakingAt, VoiceStatus.ReplayFrom(speakingAt, first, at, interval), at, interval, state.CurTime);
+            }
 
             // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot
             // destruction, then Pass Time, whose ball status guesses its state again. The training panel's own `Reset`

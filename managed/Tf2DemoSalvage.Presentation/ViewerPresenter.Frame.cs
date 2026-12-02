@@ -120,6 +120,13 @@ public sealed partial class ViewerPresenter
     /// </summary>
     private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.Speaking : null;
 
+    /// <summary>
+    /// Who the HUD hears speaking at a tick: the live channels at the transport's tick, and at any other — a seek's window, a
+    /// replay — who the playthrough heard (B876 review 10, GLM F1), the live set being another moment's.
+    /// </summary>
+    private System.Collections.Generic.IReadOnlySet<int>? SpeakingAtHud(int hudTick) =>
+        hudTick == Window.Frame().Tick || !ReferenceEquals(_voiceTimeline, _timeline) ? SpeakingNow : _voice.SpeakingAt(hudTick);
+
     /// <summary>What the HUD reads at a tick, its projection, and the frame — asked for by the HUD.</summary>
     private (HudView View, float[] WorldToScreen, ViewFrame Frame) HudWindowAt(int hudTick) =>
         (new HudView(
@@ -134,7 +141,7 @@ public sealed partial class ViewerPresenter
             _camera.EffectiveMode,
             _camera.Followed(hudTick),
             _lastViewing,
-            SpeakingNow,
+            SpeakingAtHud(hudTick),
             Window.ClientConVarsAt),
          _camera.ViewMatrix(),
          ViewFrameNow);
