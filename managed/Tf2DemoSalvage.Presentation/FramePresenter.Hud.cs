@@ -110,14 +110,17 @@ public sealed partial class FramePresenter
     /// <summary>While a seek's window is heard: the HUD clock its landing reads, and the moment it lands on.</summary>
     private (double Clock, double Tick)? _hudLanding;
 
-    /// <summary>The tick, clock and tick length of the HUD frame last asked for, which a replayed item's clock is taken from.</summary>
+    /// <summary>A HUD pre-roll an overlay runs before a reset frame no seek's pre-roll led to: its landing tick and reach (D275).</summary>
+    private (double Lands, int Reach)? _overlayPreRoll;
+
+    /// <summary>The tick, clock and tick length of the HUD frame last asked for, which the reset frame's replays read.</summary>
     private (int Tick, double Clock, double Interval) _hudFrame;
 
     /// <summary>
     /// The HUD's `gpGlobals->realtime` — which `system()->GetCurrentTime()`, a chat line's fade, runs on — at a tick (D270,
-    /// above Valve; B876 fix 10): the window's wall clock, as B530 has it, except that a seek's window is heard at the clock a
-    /// playthrough at 1x read there — its landing's, less the demo time between — and the landing goes on from that clock. So
-    /// a line's age after a seek is its playthrough age, however long the seek took.
+    /// above Valve; B876 fix 10): the window's wall clock, as B530 has it, except that a seek's HUD pre-roll is heard at the
+    /// clock a playthrough at 1x read there — its landing's, less the demo time between — and the landing goes on from that
+    /// clock. So a line's age after a seek is its playthrough age, however long the seek took.
     /// </summary>
     /// <param name="wall">The window's wall clock.</param>
     /// <param name="tick">The tick the HUD is heard at.</param>
@@ -127,15 +130,21 @@ public sealed partial class FramePresenter
     /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x. **A server pause is in it already**
     /// (B876 review 10, Grok's case judged false): a recording's demo ticks run on through a pause and only the client's tick
     /// is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo ticks the transport plays at 1x.
+    /// **The landing is a whole reach after the clock the seek began on** (D275): the pre-roll's first tick is never before
+    /// the HUD's clock then, and anything the moment before left — a chat line, a banner, a notice — has aged at least the
+    /// reach by the landing, the longest any lives (`WindowSettings.HudSeconds`), so it is gone without a forget of its own;
+    /// a pre-roll cut short by the demo's first tick still ages it the whole reach.
     /// </remarks>
     private float HudClockAt(float wall, int tick, DemoTimeline? timeline)
     {
         double interval = timeline is null ? ScenePropTrack.Tf2TickInterval : HudEventFeed.Interval(timeline);
         double clock;
 
-        if (_rebuild is { } rebuilding)
+        (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : _overlayPreRoll;
+
+        if (running is { } preRoll)
         {
-            _hudLanding ??= (wall + _hudClockShift, rebuilding.Tick);
+            _hudLanding ??= (wall + _hudClockShift + (preRoll.Reach * interval), preRoll.Lands);
             clock = _hudLanding.Value.Clock - ((_hudLanding.Value.Tick - tick) * interval);
         }
         else
@@ -435,9 +444,6 @@ public sealed partial class FramePresenter
     /// <summary>The duck level-up's game event.</summary>
     private const string DuckLevelUp = "duck_xp_level_up";
 
-    /// <summary>A replayed item's clock: the HUD frame's, less the demo time from the item's tick (<see cref="VguiHud.ReplayedRealTime"/>).</summary>
-    private float ReplayedRealTime(int tick) => (float)(_hudFrame.Clock - ((_hudFrame.Tick - tick) * _hudFrame.Interval));
-
     /// <summary>The engine's tools panel and `CFPSPanel` on it, drawn through VGUI; null until the game's files are open.</summary>
     /// <remarks>
     /// **Its scheme is `platform/resource/SourceScheme.res`, read live from the install**, which D85's table allows:
@@ -484,16 +490,24 @@ public sealed partial class FramePresenter
     private bool _preRollHud;
 
     /// <summary>
-    /// One tick of a seek's pre-roll window heard by the HUD, not painted (D270, above Valve; B876): its events and user
-    /// messages, each with the flags the window's frame before computed, its script sounds dealt into the pre-roll's deck. The
-    /// first window tick resets the feed (the seek forgot it), replaying the window before it silently, as every reset does.
+    /// One tick of a seek's HUD pre-roll, not painted (D270, D275, above Valve; B876): its events and user messages, as the
+    /// playthrough's frame at that tick heard them. The pre-roll's first tick resets the HUD (the seek forgot it).
     /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="tick">The tick heard.</param>
+    /// <param name="window">
+    /// Whether the tick is one of the scene's window (<see cref="SceneCheckpoints.PreRollTicks"/>), which renders its frame:
+    /// its events take the flags that frame before computed, and its script sounds are dealt into the pre-roll's deck. Before
+    /// the window nothing renders, so its events take the flags the playthrough's frame before each computed
+    /// (`VisionPlayedBefore`), and its sounds are no deck's: the HUD's are the view's, and no checkpoint keeps them (D272).
+    /// </param>
     /// <remarks>
-    /// The HUD follows the watched player, so this is a view-dependent source of deals (its scripts are no checkpoint's); with
-    /// the HUD heard over the window, the landing's overlay reads on from the tick before, as the playthrough's frame does.
-    /// No callouts, as a skip had none (B752): the freeze cam places them from a drawn view.
+    /// The HUD follows the watched player, so this is a view-dependent source of deals; with the HUD heard over the pre-roll,
+    /// the landing's overlay reads on from the tick before, as the playthrough's frame does. No callouts, as a skip had none
+    /// (B752): the freeze cam places them from a drawn view. *Interpolated*: a tick before the window is heard with the scene
+    /// as the pre-roll left it — no target ID traces it, and nothing in the HUD reads the posed scene but those.
     /// </remarks>
-    private void PreRollHud(Rebuild rebuild)
+    private void HearHud(DemoTimeline timeline, int tick, bool window)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_vguiHud is not { } hud)
@@ -501,12 +515,11 @@ public sealed partial class FramePresenter
             return;
         }
 
-        int tick = rebuild.Next;
-        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(rebuild.Timeline, tick);
+        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, tick);
 
-        HudEventsHeard = HudEventFeed.ResolveFrame(rebuild.Timeline, crossed, _window?.MapName() ?? string.Empty, reset, _moments.Source, _moments.VisionHeld);
-        _preRollHud = true;
-        _hudReplaying = reset;
+        HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty, reset || !window, _moments.Source, _moments.VisionHeld);
+        _preRollHud = window;
+        _hudReplaying = reset || !window;
 
         try
         {
@@ -519,6 +532,45 @@ public sealed partial class FramePresenter
         }
 
         LogItemWalk(hud, reset);
+    }
+
+    /// <summary>
+    /// The HUD's reset at a pre-roll's first tick (D275): the feed hears from there, or — from the demo's first tick —
+    /// everything before it, and the clock lands a reach on.
+    /// </summary>
+    private void BeginHudPreRoll(DemoTimeline timeline, int first)
+    {
+        _hudEvents.Forget(first > timeline.FirstTick ? first - 1 : int.MinValue / 2);
+        _hudLanding = null;
+    }
+
+    /// <summary>A seek's HUD reach in ticks under the feed's settings (<see cref="WindowReach.HudTicks"/>).</summary>
+    private int HudReachOf(DemoTimeline timeline) => WindowReach.HudTicks(_hudEvents.Settings, HudEventFeed.Interval(timeline));
+
+    /// <summary>
+    /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
+    /// ran before the HUD existed, or a step back with no seek — the HUD hears every tick of the reach before
+    /// <paramref name="tick"/>, unpainted, so the frame reads on from the tick before as a seek's landing does.
+    /// </summary>
+    private void HudPreRollBefore(DemoTimeline timeline, int tick)
+    {
+        int reach = HudReachOf(timeline);
+        int first = Math.Min(Math.Max(timeline.FirstTick, tick - reach), tick);
+
+        BeginHudPreRoll(timeline, first);
+        _overlayPreRoll = (tick, reach);
+
+        try
+        {
+            for (int at = first; at < tick; at++)
+            {
+                HearHud(timeline, at, window: false);
+            }
+        }
+        finally
+        {
+            _overlayPreRoll = null;
+        }
     }
 
     /// <summary>The start of the line a reset HUD frame writes with its item walk's replay: ticks and milliseconds.</summary>
@@ -606,7 +658,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
@@ -615,6 +667,15 @@ public sealed partial class FramePresenter
         {
             device.SetVguiResolver(_vguiLoads.Take);
             _vguiResolverDevice = device;
+        }
+
+        // **A frame between a seek's batches runs no HUD frame** (D275): its pre-roll hears every tick a frame a tick, and a
+        // frame at the transport's tick between them would be heard out of order — a think, its schedules and its walk at
+        // another moment. It shows the HUD drawn last, as the scene shows the pose drawn last; the first one only begins the
+        // surface, which the pre-roll's scheme is loaded at.
+        if (_rebuild is not null && _hudDrawn)
+        {
+            return _vguiHost.List;
         }
 
         _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
@@ -631,22 +692,6 @@ public sealed partial class FramePresenter
         }
 
         partAt = Part("hud setup", partAt);
-        int hudTick = _overlay.Tick;
-        IReadOnlyList<HudGameEvent>? hudEvents = null;
-        IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
-        bool hudReset = false;
-
-        // A frame drawn between a pre-roll's batches hears nothing: its window's ticks hear their own (`PreRollHud`).
-        if (_overlay.Timeline is { } hudTimeline && _rebuild is null)
-        {
-            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
-            // The moment was shown first this frame, so the events find the frame before's flags; a reset window's, the
-            // playthrough's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; B876).
-            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _moments.Source, _moments.VisionHeld);
-            HudEventsHeard = hudEvents;
-        }
-
-        partAt = Part("hud events", partAt);
         _vguiHud.Viewport.Scripts = _hudScripts;
         _vguiHud.Viewport.ClassModels = game.Classes;
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
@@ -663,6 +708,34 @@ public sealed partial class FramePresenter
         _vguiHud.Viewport.SoundEmitter ??= PlayHudSound;
 
         partAt = Part("hud wiring", partAt);
+
+        // Between a seek's batches: the surface begun, the HUD wired, no frame heard (above).
+        if (_rebuild is not null)
+        {
+            return _vguiHost.List;
+        }
+
+        int hudTick = _overlay.Tick;
+        IReadOnlyList<HudGameEvent>? hudEvents = null;
+        IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
+        bool hudReset = false;
+
+        if (_overlay.Timeline is { } hudTimeline)
+        {
+            // A reset no seek's pre-roll led to runs its own first, so this frame reads on from the tick before (D275).
+            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)))
+            {
+                HudPreRollBefore(hudTimeline, hudTick);
+            }
+
+            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
+            // The moment was shown first this frame, so the events find the frame before's flags; a reset frame's, the
+            // playthrough's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; B876).
+            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _moments.Source, _moments.VisionHeld);
+            HudEventsHeard = hudEvents;
+        }
+
+        partAt = Part("hud events", partAt);
         HudState hudState = HudStateAt(hudTick);
         partAt = Part("hud state", partAt);
 
@@ -702,9 +775,13 @@ public sealed partial class FramePresenter
         _overlayEndedAt = Part("hud upload", partAt);
         _forkableLast = _vguiHud.ForkableTicks + _vguiTools.PaintTicks;
         Parts?.Add("hud forkable", _forkableLast);
+        _hudDrawn = true;
 
         return _vguiHost.List;
     }
+
+    /// <summary>Whether an overlay has been drawn, which a frame between a seek's batches shows again.</summary>
+    private bool _hudDrawn;
 
     /// <summary>When the last overlay finished, for the `hud window` parts (finding 105 B7); 0 when not measuring.</summary>
     private long _overlayEndedAt;

@@ -12,18 +12,20 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed class VguiHudPasstimeSeekTests
 {
     /// <summary>
-    /// **A seek lands on the playthrough's Pass Time notice** (D270, above Valve; B876 fix 15): three passes, two before the
-    /// window (heard by the reset frame's replay) and one inside it. The playthrough at 1x queued each at its own tick and
-    /// played them in turn, so at the landing the second — "bravo" — shows, the third waiting. The seek's reset frame guesses
-    /// the state before its replayed events (not at its next tick, which emptied the queue they had just filled), steps the
-    /// event text to each event's own `curtime` and then to the frame's, and its window frames tick it a frame at a time.
-    /// Red before: "alpha" showed, started at the reset frame, "bravo" lost to the next tick's `Clear`.
+    /// **A seek lands on the playthrough's Pass Time notice** (D270, D275, above Valve; B876 fix 15): three passes, two before
+    /// the scene's 133-tick window and one inside it. The playthrough at 1x queued each at its own tick and played them in
+    /// turn, so at the landing the second — "bravo" — shows, the third waiting. The seek's HUD pre-roll, from the HUD's reach
+    /// before the target (`WindowReach.HudTicks`), hears each pass at its own tick a frame a tick, as the playthrough did. The
+    /// control: the reset at the window's first tick hearing the two before it at once — the shape fix 15 caught up with a
+    /// replay of its own, deleted with D275 — shows "alpha". Red before fix 15: "alpha" showed, "bravo" lost to the next
+    /// tick's `Clear`.
     /// </summary>
     [Test]
     public void Frame_ASeeksLanding_ShowsThePlaythroughsPasstimeNotice()
     {
         const int target = 960;
-        const int first = target - 133;
+        int first = target - WindowReach.HudTicks(new WindowSettings(), Interval);
+        const int window = target - 133;
         Dictionary<int, string> passes = new() { [700] = "alpha", [760] = "bravo", [890] = "charlie" };
 
         (VguiSurfaceHost played, VguiHud playthrough) = Rig();
@@ -38,22 +40,31 @@ public sealed class VguiHudPasstimeSeekTests
         (shown.State, Title(playthrough), shown.Queued).ShouldBe(
             (TfHudPasstimeEventText.Stage.Show, "bravo", 1), "the control: the second notice shows, the third waits");
 
-        (VguiSurfaceHost host, VguiHud sought) = Rig();
-
-        // The moment drawn before, minutes on, then the seek: the reset frame hears what the feed replays before the window.
-        Frame(host, sought, 9000, [], reset: true, paint: true);
-        Frame(host, sought, first, passes.Where(pass => pass.Key <= first), reset: true, paint: false);
-
-        for (int tick = first + 1; tick < target; tick++)
-        {
-            Frame(host, sought, tick, passes.Where(pass => pass.Key == tick), reset: false, paint: false);
-        }
-
-        Frame(host, sought, target, [], reset: false, paint: true);
+        VguiHud sought = Seek(first);
+        VguiHud windowed = Seek(window);
 
         TfHudPasstimeEventText landed = sought.ObjectiveStatus.Passtime.BallStatus.EventText;
 
+        Title(windowed).ShouldBe("alpha", "the control: a reset at the window hears the two passes before it at once");
         (landed.State, Title(sought), landed.Queued).ShouldBe((shown.State, Title(playthrough), shown.Queued));
+
+        // The moment drawn before, minutes on, then the seek: a reset frame, then a frame a tick to the painted landing.
+        VguiHud Seek(int from)
+        {
+            (VguiSurfaceHost host, VguiHud hud) = Rig();
+
+            Frame(host, hud, 9000, [], reset: true, paint: true);
+            Frame(host, hud, from, passes.Where(pass => pass.Key <= from), reset: true, paint: false);
+
+            for (int tick = from + 1; tick < target; tick++)
+            {
+                Frame(host, hud, tick, passes.Where(pass => pass.Key == tick), reset: false, paint: false);
+            }
+
+            Frame(host, hud, target, [], reset: false, paint: true);
+
+            return hud;
+        }
     }
 
     /// <summary>The ticks' length: TF2's.</summary>

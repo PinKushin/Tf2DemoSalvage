@@ -22,7 +22,8 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A seek back samples what a fresh timeline samples | D217 | `PropsAt_AfterASeekBackwards_MatchesAFreshTimelineFromThereOn` |
 | A first-person view retimed by the server's tick | D238 | `Declarations_DemoRetimeView_IsOursOnByDefaultAndTheWatchers` |
 | A player's first-stated team, before the demo states it | D217 | `Build_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeamAtEntry` |
-| The HUD rebuilds after going back | D246 | `Advance_ASeekBackward_ResetsAndReplaysTheWindow` |
+| The HUD rebuilds after going back | D246 | `Seek_BackBeforeAChatLine_DrawsTheLineNoMore` |
+| A seek's HUD hears the HUD's whole reach before its target, a frame a tick | D275 | `ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach` |
 | Decals rebuild after going back | D246 | `StepOver_AStepBackward_ClearsTheModelsDecals` |
 | Particles a seek meets | D221 | `AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward` |
 | A demo opens with no map | D224 | `LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing` |

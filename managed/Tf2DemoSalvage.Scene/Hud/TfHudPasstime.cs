@@ -330,15 +330,14 @@ public sealed class TfHudPasstimeBallStatus : VguiEditablePanel, IVguiTickSignal
     }
 
     /// <summary>
-    /// A seek's reset frame (D270, above Valve; B876 fix 15): the state guessed now, before the frame's replayed events are
-    /// heard, and the event text as idle as the playthrough's before them — where `Reset`'s guess, at the next tick, emptied
-    /// the queue those events had just filled. The replayed events then step the event text to each one's own `curtime`
-    /// (<see cref="HandleGameEvent"/>), and the frame's own tick catches it up to the frame's (<see cref="CatchUpEventText"/>).
+    /// A seek's reset frame (D270, above Valve; B876 fix 15): the state guessed now, before the frame's own events are heard,
+    /// where `Reset`'s guess, at the next tick, emptied the queue they had just filled; and the event text idle, since a notice
+    /// from the moment before runs on timers of another `curtime`. The HUD pre-roll then ticks it a frame a tick (D275).
     /// </summary>
     /// <param name="state">The reset frame's state.</param>
     /// <remarks>
-    /// **Interpolated:** the playthrough's event text at the start of the replayed span is taken as idle — true unless a notice
-    /// queued before the span (the feed's window, `WindowReach.FeedTicks`) was still showing.
+    /// **Interpolated:** the playthrough's event text at the pre-roll's first tick is taken as idle — true unless a backlog of
+    /// notices queued before it outlives the HUD's reach (`WindowSettings.PasstimeNoticeSeconds` a notice).
     /// </remarks>
     public void SeekReset(HudState state)
     {
@@ -350,10 +349,6 @@ public sealed class TfHudPasstimeBallStatus : VguiEditablePanel, IVguiTickSignal
             GuessAfterReset(state, passtime);
         }
     }
-
-    /// <summary>The event text stepped a tick at a time to the reset frame's `curtime`, after its replayed events (<see cref="SeekReset"/>).</summary>
-    /// <param name="curTime">The frame's `gpGlobals->curtime`.</param>
-    public void CatchUpEventText(float curTime) => _eventText.CatchUp(curTime);
 
     private const int RoundStateRunning = 4;
 
@@ -373,22 +368,13 @@ public sealed class TfHudPasstimeBallStatus : VguiEditablePanel, IVguiTickSignal
     /// <summary>`FireGameEvent` (:1476).</summary>
     /// <param name="fired">The event and the world it fired in.</param>
     /// <param name="state">The game state.</param>
-    /// <param name="replayed">
-    /// Whether a seek's reset frame replays it (<see cref="SeekReset"/>): the event text is first stepped a tick at a time to
-    /// the event's own `curtime`, as the playthrough's frames ticked it before the event arrived.
-    /// </param>
-    public void HandleGameEvent(HudGameEvent fired, HudState state, bool replayed = false)
+    public void HandleGameEvent(HudGameEvent fired, HudState state)
     {
         ArgumentNullException.ThrowIfNull(fired);
 
         if (!_initialized)
         {
             return;
-        }
-
-        if (replayed && fired.Client.Interval > 0f)
-        {
-            _eventText.CatchUp(fired.Client.CurTime, fired.Client.Interval);
         }
 
         SceneGameEvent e = fired.Event;
@@ -798,53 +784,13 @@ public sealed class TfHudPasstimeEventText
     /// <summary>`Clear` (:667): the queue emptied; the notice showing plays on.</summary>
     public void Clear() => _queue.Clear();
 
-    /// <summary>A seek's reset (D270, above Valve; B876 fix 15): nothing queued or showing, the next catch-up starting afresh.</summary>
+    /// <summary>A seek's reset (D270, above Valve; B876 fix 15): nothing queued or showing.</summary>
     public void Forget()
     {
         _queue.Clear();
         State = Stage.Idle;
         SetAlpha(0);
-        _ticked = null;
     }
-
-    /// <summary>
-    /// Ticked a frame a tick from the last tick to the one before <paramref name="curTime"/> (B876 fix 15): the frames a
-    /// seek's replay skipped, each `Tick` at its own `curtime`; the first catch-up after <see cref="Forget"/> only starts the count.
-    /// </summary>
-    /// <param name="curTime">The `curtime` of the frame that comes next.</param>
-    /// <param name="interval">The tick's length.</param>
-    public void CatchUp(float curTime, float interval)
-    {
-        _interval = interval;
-        CatchUp(curTime);
-    }
-
-    /// <summary><see cref="CatchUp(float, float)"/> at the last interval given; nothing before one was.</summary>
-    /// <param name="curTime">The `curtime` of the frame that comes next.</param>
-    public void CatchUp(float curTime)
-    {
-        if (_interval <= 0f)
-        {
-            return;
-        }
-
-        if (_ticked is not { } last)
-        {
-            _ticked = curTime - _interval;
-            return;
-        }
-
-        for (int step = 1; last + (step * _interval) < curTime - (_interval / 2f); step++)
-        {
-            Tick(last + (step * _interval));
-        }
-    }
-
-    /// <summary>The `curtime` of the last <see cref="Tick"/>, or null after a <see cref="Forget"/>.</summary>
-    private float? _ticked;
-
-    /// <summary>The tick's length the last catch-up was given.</summary>
-    private float _interval;
 
     /// <summary>`EnqueueGeneric` (:749) and the tail of `Enqueue` (:741-745): each tag localised with the keys, or empty.</summary>
     /// <param name="localize">`g_pVGuiLocalize->Find`, the token with its '#'.</param>
@@ -880,8 +826,6 @@ public sealed class TfHudPasstimeEventText
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     public void Tick(float curTime)
     {
-        _ticked = curTime;
-
         if (!_valid)
         {
             return;

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -130,6 +131,48 @@ public sealed class VguiHudSeekClockTests
         // 93 ticks of 15 ms from the start: links at 0, 0.5, 1.0 s — off, on, off.
         playthrough.ObjectiveStatus.FlagPanel.GetFloat("alpha").ShouldBe(0f, "the control: the playthrough walked three links");
         sought.ObjectiveStatus.FlagPanel.GetFloat("alpha").ShouldBe(playthrough.ObjectiveStatus.FlagPanel.GetFloat("alpha"));
+    }
+
+    /// <summary>
+    /// **A loop begun before the scene's window keeps the playthrough's phase** (D275, above Valve; B876 fix 15, open (a)):
+    /// an element starts the looping blink 300 ticks before the target — its edge — and the playthrough's chain runs from
+    /// there, each link posted from the frame that ran the last (nine links by the target: off). The HUD pre-roll starts the
+    /// HUD's reach before the target (`WindowReach.HudTicks`, 800 ticks), so it hears the edge and lands on the same phase. The
+    /// control: a reset at the window's first tick, after the edge, never starts it (255).
+    /// </summary>
+    /// <param name="fromThePreRoll">Whether the seek starts at the HUD's reach, else at the window's first tick.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Frame_ASeekPastALoopsEdgeBeforeTheWindow_LandsOnThePlaythroughsPhase(bool fromThePreRoll)
+    {
+        const int target = 1000;
+        const int started = target - 300;
+        int first = fromThePreRoll ? target - WindowReach.HudTicks(new WindowSettings(), Interval) : target - 133;
+
+        (VguiSurfaceHost played, VguiHud playthrough) = Blinking();
+
+        for (int tick = 0; tick <= target; tick++)
+        {
+            Frame(played, playthrough, At(tick, flag: 51), reset: tick == 0, paint: true);
+            StartAt(playthrough, tick, started);
+        }
+
+        (VguiSurfaceHost host, VguiHud sought) = Blinking();
+
+        Frame(host, sought, At(target + 5000, flag: 51), reset: false, paint: true);
+
+        for (int tick = first; tick < target; tick++)
+        {
+            Frame(host, sought, At(tick, flag: 51), reset: tick == first, paint: false);
+            StartAt(sought, tick, started);
+        }
+
+        Frame(host, sought, At(target, flag: 51), reset: false, paint: true);
+
+        float phase = playthrough.ObjectiveStatus.FlagPanel.GetFloat("alpha");
+
+        phase.ShouldBe(0f, "the control: the playthrough's chain is off at the target");
+        (Math.Abs(sought.ObjectiveStatus.FlagPanel.GetFloat("alpha") - phase) < 0.5f).ShouldBe(fromThePreRoll);
     }
 
     /// <summary>A HUD whose animation scripts are one looping blink of the flag panel: off, then on half a second later.</summary>

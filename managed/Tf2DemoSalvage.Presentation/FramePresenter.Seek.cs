@@ -254,7 +254,7 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// What a seek to a tick owes before it is shown (D270, above Valve): the scene posed one frame a tick from a checkpoint
-    /// (<see cref="BeginRebuild"/>), the HUD's feed replayed as the playthrough heard it (<see cref="HudEventFeed.Forget"/>).
+    /// (<see cref="BeginRebuild"/>), the HUD heard a frame a tick over its whole reach before the tick (D275).
     /// </summary>
     /// <remarks>
     /// **TF2's `demo_gototick` is not what a seek draws** (D270): it renders a frame per 99 packets on its way (B504), whose
@@ -307,9 +307,6 @@ public sealed partial class FramePresenter
             return false;
         }
 
-        // The HUD hears the window again, each event with the playthrough's flags (D270, B876).
-        _hudEvents.Forget();
-
         // A rewind lands as the engine's reload (D246); a forward skip and a cold seek read on from the pre-roll's last tick (D270).
         // The entities' own built-up state is rebuilt from the timeline (B527).
         BeginRebuild(timeline, target, tick);
@@ -319,6 +316,12 @@ public sealed partial class FramePresenter
 
     /// <summary>How many of a rewind's pre-roll ticks one drawn frame poses, when a rewind spreads over frames.</summary>
     public const int RewindTicksPerFrame = 8;
+
+    /// <summary>
+    /// How many of a seek's HUD-only ticks one drawn frame hears before the scene's (D275): at the 12-35 µs a HUD state costs
+    /// (B876 fixes 14, 15), up to about 4 ms a frame, so the HUD's reach (800 ticks at the defaults) takes four frames.
+    /// </summary>
+    public const int HudTicksPerFrame = 200;
 
     /// <summary>A rewind's pre-roll under way: what it is rebuilding for, how far it has posed, and what it put back at its landing.</summary>
     private sealed class Rebuild(DemoTimeline timeline, int target, double tick, int first)
@@ -333,6 +336,18 @@ public sealed partial class FramePresenter
 
         /// <summary>The next tick to pose.</summary>
         public int Next { get; set; } = first;
+
+        /// <summary>The HUD pre-roll's first tick (D275): the HUD's reach before the target, at the earliest the demo's first.</summary>
+        public int HudFirst { get; init; }
+
+        /// <summary>The next tick the HUD hears before the window; the window's ticks hear their own.</summary>
+        public int HudNext { get; set; }
+
+        /// <summary>The HUD's reach in ticks, which its clock lands after (`HudClockAt`).</summary>
+        public int HudReach { get; init; }
+
+        /// <summary>The window's first tick, the scene's own frames: the HUD hears every tick before it on its own.</summary>
+        public int WindowFirst => Math.Max(First, Target - SceneCheckpoints.PreRollTicks);
 
         /// <summary>The tick after the window's last: the target, or the one after it for a paused landing.</summary>
         public int End { get; init; } = target;
@@ -630,9 +645,6 @@ public sealed partial class FramePresenter
         // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
         _moments.ForgetSetUps();
 
-        // Its HUD heard at its own landing's clock (`HudClockAt`), taken at the first tick heard.
-        _hudLanding = null;
-
         if (approximate)
         {
             _models.Restore(null);
@@ -654,8 +666,21 @@ public sealed partial class FramePresenter
         // pre-roll was decided before it (review 10, Grok).
         _bursts.ForgetTracers(first);
 
+        // **The HUD hears a whole reach before the target, a frame a tick** (D275, the owner's pick): from there every HUD
+        // element — chat ages, the freeze cam, a loop's edge, a queued notice — reaches the playthrough's state by the landing,
+        // with no replay of its own; the scene's pre-roll is the checkpoint's, unchanged. Its clock lands at its own landing's
+        // (`HudClockAt`), taken at the first tick heard.
+        int hudReach = HudReachOf(timeline);
+        int windowFirst = Math.Max(first, target - SceneCheckpoints.PreRollTicks);
+        int hudFirst = Math.Min(Math.Max(timeline.FirstTick, target - hudReach), windowFirst);
+
+        BeginHudPreRoll(timeline, hudFirst);
+
         _rebuild = new Rebuild(timeline, target, tick, first)
         {
+            HudFirst = hudFirst,
+            HudNext = hudFirst,
+            HudReach = hudReach,
             Was = (_models.HoldsCorpses, _models.WalksEvents, _moment.EntitiesOnly, _models.SimulatesOnly),
             Deals = PreRollDeals(timeline, first, sounds as SavedDeals),
             Kept = sounds as SavedDeals,
@@ -676,7 +701,7 @@ public sealed partial class FramePresenter
         _moments.ShowsSkipFrames = true;
 
         // No more to pose than a frame's share (a target near the demo's first tick): it lands in this call.
-        if (!SkipsAcrossFrames || target - first <= RewindTicksPerFrame)
+        if (!SkipsAcrossFrames || (target - first <= RewindTicksPerFrame && windowFirst - hudFirst <= HudTicksPerFrame))
         {
             FinishSkip();
         }
@@ -730,6 +755,29 @@ public sealed partial class FramePresenter
 
         try
         {
+            // **The HUD's ticks before the window first, a frame a tick** (D275): they read the demo and the HUD's own state,
+            // never the scene's, so they run ahead of the scene's pre-roll, a frame's share at a time when spread.
+            // A session's opening seek waits a frame for the HUD the first overlay builds, so it hears its first tick: heard
+            // late, the ticks before would reach it as one frame's.
+            int hudEnd = ticks == int.MaxValue ? rebuild.WindowFirst : (int)Math.Min(rebuild.WindowFirst, (long)rebuild.HudNext + HudTicksPerFrame);
+
+            if (ticks != int.MaxValue && _vguiHud is null && rebuild.Frames < 2)
+            {
+                hudEnd = rebuild.HudNext;
+            }
+
+            for (; rebuild.HudNext < hudEnd; rebuild.HudNext++)
+            {
+                HearHud(rebuild.Timeline, rebuild.HudNext, window: false);
+            }
+
+            if (rebuild.HudNext < rebuild.WindowFirst)
+            {
+                posed = true;
+
+                return;
+            }
+
             for (; rebuild.Next < end; rebuild.Next++)
             {
                 // **The pre-roll's first tick reads on from where its state stands, as the pass's did** (review 7 D): from the
@@ -841,7 +889,7 @@ public sealed partial class FramePresenter
                 }
 
                 // The HUD hears the tick's events as the played frame's would, and its script sounds are dealt, not played (B876).
-                PreRollHud(rebuild);
+                HearHud(rebuild.Timeline, rebuild.Next, window: true);
                 rebuild.Deals?.DealOnly(rebuild.Next);
             }
 

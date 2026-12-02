@@ -10,22 +10,21 @@ namespace Tf2DemoSalvage.Presentation;
 /// <summary>The game events playback crossed since the last frame, as the HUD's listeners receive them.</summary>
 /// <remarks>
 /// Playing forward, each event fires once, in stream order, as its tick is reached. A seek of any kind resets it
-/// (<see cref="Forget"/>; D270, above Valve): the last <see cref="Window"/> seconds are replayed, each event with the flags
-/// the playthrough one frame a tick gave it, which is the same picture because no line outlives the window
-/// (`hud_deathnotice_time` × 2, hud_basedeathnotice.cpp:923; `hud_saytext_time`). TF2's `demo_gototick` renders a frame per
-/// 99 packets on its way (B504); the viewer ran its HUD through those until B876.
-/// **ponytail:** an event older than the window that a later one would have merged into (`UseExistingNotice`) is not
-/// replayed; the merged line would already have expired, so only its count can differ.
+/// (<see cref="Forget"/>; D270, above Valve), and its HUD pre-roll (D275, `FramePresenter`) hears every tick from the
+/// reach before its target a frame a tick, so the reset frame hears only what <see cref="Forget"/> names — its own tick,
+/// or everything before a pre-roll that starts at the demo's first. Until D275 a reset replayed the last
+/// `WindowSettings.FeedSeconds` in one frame, each item at its playthrough age; the pre-roll replaced it. TF2's
+/// `demo_gototick` renders a frame per 99 packets on its way (B504); the viewer ran its HUD through those until B876.
 /// </remarks>
 public sealed class HudEventFeed
 {
     private int? _lastTick;
 
-    /// <summary>The viewer's settings, whose HUD feed times set how much a seek replays — the one owner of that span (D220).</summary>
-    public WindowSettings Settings { get; set; } = new();
+    /// <summary>What the next reset hears after: set by <see cref="Forget"/>, else the reset tick's own items alone.</summary>
+    private int? _since;
 
-    /// <summary>The seconds replayed after a seek: the longest feed line's life (<see cref="WindowSettings.FeedSeconds"/>).</summary>
-    public float Window => (float)Settings.FeedSeconds;
+    /// <summary>The viewer's settings, whose HUD reach marks a move too long for a played frame (D220, D275).</summary>
+    public WindowSettings Settings { get; set; } = new();
 
     /// <summary>The events to deliver this frame, and whether the HUD must be emptied first.</summary>
     /// <param name="timeline">The demo.</param>
@@ -68,11 +67,11 @@ public sealed class HudEventFeed
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(messages);
 
-        int windowTicks = WindowReach.FeedTicks(Settings, interval);
-        bool reset = _lastTick is not { } last || tick < last || tick - last > windowTicks;
-        int from = reset ? tick - windowTicks : _lastTick!.Value;
+        bool reset = Resets(tick, interval);
+        int from = reset ? _since ?? tick - 1 : _lastTick!.Value;
 
         _lastTick = tick;
+        _since = null;
 
         List<SceneGameEvent> crossed = Crossed(events, static fired => fired.Tick, ref _eventsOrderOf, ref _eventsInOrder, from, tick, out int eventsExamined);
         List<SceneUserMessage> arrived = Crossed(messages, static message => message.Tick, ref _messagesOrderOf, ref _messagesInOrder, from, tick, out int messagesExamined);
@@ -82,11 +81,20 @@ public sealed class HudEventFeed
         return (reset, crossed, arrived);
     }
 
+    /// <summary>Whether <see cref="Advance(DemoTimeline, int)"/> at a tick would reset: after a seek, a step back, or a move longer than the HUD's reach.</summary>
+    /// <param name="tick">The tick to be shown.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>True for a reset.</returns>
+    public bool Resets(int tick, float interval) =>
+        _lastTick is not { } last || tick < last || tick - last > WindowReach.HudTicks(Settings, interval);
+
     /// <summary>
-    /// A seek happened (D270, above Valve; B876): the next <see cref="Advance(DemoTimeline, int)"/> replays its window, so
-    /// a forward skip shorter than the window hears each event with the playthrough's flags too, never one frame's.
+    /// A seek's HUD pre-roll begins (D270, D275, above Valve; B876): the next <see cref="Advance(DemoTimeline, int)"/> resets
+    /// and hears the items after <paramref name="since"/> — the tick before the pre-roll's first, or, from the demo's first
+    /// tick, everything before it.
     /// </summary>
-    public void Forget() => _lastTick = null;
+    /// <param name="since">The last tick not heard, or null for the reset tick's own items alone.</param>
+    public void Forget(int? since = null) => (_lastTick, _since) = (null, since);
 
     /// <summary>How many events and user messages the last <see cref="Advance(DemoTimeline, int)"/> looked at.</summary>
     public int Examined { get; private set; }

@@ -114,10 +114,11 @@ public sealed class TfStreakNotice : VguiEditablePanel
     }
 
     /// <summary>
-    /// **A seek's reset frame forgets the banner** (D270, above Valve; B876 review 10, Fable M3): the feed's window is replayed
-    /// after it, its events at their playthrough ages (`VguiHud.ReplayedRealTime`), so a banner the playthrough shows is made
-    /// again and one from before the seek neither stays up nor, through its count, holds back a lower streak the window
-    /// replays (`IsCurrentStreakHigherPriority`, :550).
+    /// **A seek's reset frame forgets the banner** (D270, above Valve; B876 review 10, Fable M3): the HUD pre-roll hears every
+    /// tick after it (D275), so a banner the playthrough shows is made again, and one from before the seek neither stays up nor,
+    /// through its count, holds back a lower streak the pre-roll hears (`IsCurrentStreakHigherPriority`, :550). **Kept under
+    /// D275**: `cl_hud_killstreak_display_time` is the watcher's, read per tick and clamped up to 100 s, where the HUD's reach
+    /// takes the default 3 (`WindowSettings.KillStreakSeconds`), so the clock's landing a reach on does not age every banner out.
     /// </summary>
     public void Forget()
     {

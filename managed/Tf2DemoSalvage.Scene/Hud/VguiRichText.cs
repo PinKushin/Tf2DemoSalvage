@@ -279,23 +279,6 @@ public class VguiRichText : VguiPanel
         }
     }
 
-    /// <summary>
-    /// Every fading item's fade ends now, the first item's too, which <see cref="ResetAllFades"/> passes over: ours, for a seek
-    /// whose replayed window is all a playthrough would show (D270, above Valve; B876 fix 10). An item that never fades is kept.
-    /// </summary>
-    public void EndFades()
-    {
-        float now = (float)Clock();
-
-        for (int i = 0; i < _format.Count; i++)
-        {
-            if (!IsMinusOne(_format[i].Fade.Length))
-            {
-                _format[i] = _format[i] with { Fade = _format[i].Fade with { StartTime = now } };
-            }
-        }
-    }
-
     /// <summary>`InsertIndentChange` (:1119): clamped to 0..255, else as a colour change.</summary>
     /// <param name="pixels">The indent.</param>
     public void InsertIndentChange(int pixels)

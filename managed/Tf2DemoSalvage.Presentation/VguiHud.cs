@@ -149,17 +149,6 @@ public sealed class VguiHud
     public TfHudPlayerStatus PlayerStatus { get; }
 
     /// <summary>
-    /// `gpGlobals->realtime` as the playthrough read it when an item of a replayed window arrived, by the item's tick; null
-    /// hears every item at the frame's own (D270, above Valve; B876 fix 10).
-    /// </summary>
-    /// <remarks>
-    /// A seek's replayed window is heard in one frame, but the playthrough heard each item a frame at a time at 1x, so a chat
-    /// line's fade (`InsertFade`, on `system()->GetCurrentTime()`) and a kill streak's banner start at the playthrough's
-    /// moment: the frame's clock less the demo time between the item's tick and the frame's.
-    /// </remarks>
-    public Func<int, float>? ReplayedRealTime { get; set; }
-
-    /// <summary>
     /// The states of the ticks before a reset frame over which its spectator item walk is replayed, the first the seed, and
     /// whom the span was taken for with how many items he carried; null or empty replays none (D270, above Valve; B876 fix 10).
     /// </summary>
@@ -317,25 +306,11 @@ public sealed class VguiHud
         HudConVars conVars = reset ? state.ConVars.ServerAt(tick) : state.ConVars.At(tick);
         Viewport.SetConVars(conVars);
 
-        // A replayed item at the playthrough's clock (D270; B876 fix 10), which a `RichText` fades on; put back after each.
-        if (reset && ReplayedRealTime is { } replayed)
-        {
-            HudState heard = state with { ConVars = conVars, RealTime = replayed(tick) };
-
-            VguiRichText.HudClock = heard.RealTime;
-
-            return heard;
-        }
-
         return conVars == state.ConVars ? state : state with { ConVars = conVars };
     }
 
-    /// <summary>The frame's own ConVars and clock again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
-    private void HeardNow(in HudState state)
-    {
-        Viewport.SetConVars(state.ConVars);
-        VguiRichText.HudClock = state.RealTime;
-    }
+    /// <summary>The frame's own ConVars again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
+    private void HeardNow(in HudState state) => Viewport.SetConVars(state.ConVars);
 
     /// <summary>The serial half of <see cref="Frame"/>: scheme, think, events, lifecycle, updates — every side effect (finding 105 B4).</summary>
     /// <returns>Whether <see cref="Paint"/> should follow: false with no scheme, or for a frame that is not painted.</returns>
@@ -425,9 +400,8 @@ public sealed class VguiHud
                 streak.ReplayDuckLevelUps(DuckBannersBefore(ducks, events, state));
             }
 
-            // The history's lines end now, so only the window's replay shows: what the playthrough shows (D270; B876 fix 10).
-            // `Clear` never empties the history, and a line from before the seek kept its fade on the clock it was printed by.
-            Chat.History.EndFades();
+            // A chat line from before the seek is not ended here: the HUD's clock lands a whole reach on (D275,
+            // `FramePresenter.HudClockAt`), longer than any line lives, so it has faded by the landing as the playthrough's had.
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
 
@@ -519,7 +493,7 @@ public sealed class VguiHud
 
             if (TfHudPasstimeBallStatus.ListensFor.Contains(fired.Event.Name))
             {
-                ObjectiveStatus.Passtime.BallStatus.HandleGameEvent(fired, heard, replayed: reset);
+                ObjectiveStatus.Passtime.BallStatus.HandleGameEvent(fired, heard);
             }
 
             if (TfHudFlagObjectives.ListensFor.Contains(fired.Event.Name))
@@ -555,12 +529,6 @@ public sealed class VguiHud
                     RealTime = state.RealTime,
                 },
                 state);
-        }
-
-        if (reset)
-        {
-            // The replayed events' last tick to this frame's, as the playthrough's frames between ticked it (B876 fix 15).
-            ObjectiveStatus.Passtime.BallStatus.CatchUpEventText(state.CurTime);
         }
 
         partAt = Part("hud gameevents", partAt);
