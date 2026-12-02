@@ -44,7 +44,7 @@ public sealed class FramePresenterHudTests
     /// <summary>A frame presenter with a window attached that records everything the HUD asks it.</summary>
     private sealed class Window
     {
-        public Window(DemoTimeline? timeline = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n")
+        public Window(DemoTimeline? timeline = null, string hintWaves = "\t\"wave\" \"ui/hint.wav\"\n", string? hud = null)
         {
             _timeline = timeline ?? Timeline;
             EntityModelSet models = new();
@@ -67,7 +67,10 @@ public sealed class FramePresenterHudTests
                 _ => null,
             });
 
-            Game = GameContent.Open(null, NullLoggerFactory.Instance);
+            GameContent game = GameContent.Open(null, NullLoggerFactory.Instance);
+
+            game.ChosenHud = hud;
+            Game = game;
             Models = models;
             Moment = moment;
             Moments = new MomentPresenter(moment, new FrameLedger(), NullLogger.Instance);
@@ -81,7 +84,7 @@ public sealed class FramePresenterHudTests
                     Asked.Add(tick);
                     InAsk?.Invoke(tick);
 
-                    return (new HudView(_timeline, tick, null, null, null, null, 1f, 90f, CameraMode.Free, null), [], Frame(tick));
+                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, CameraMode.Free, null), [], Frame(tick));
                 },
                 () =>
                 {
@@ -100,7 +103,15 @@ public sealed class FramePresenterHudTests
 
         public GameContent? Game { get; }
 
-        /// <summary>The sound presenter the frames emit to.</summary>
+        /// <summary>The window's wall clock in seconds, which the HUD's view reads as `gpGlobals->realtime`.</summary>
+        public double Wall { get; set; } = 1d;
+
+        /// <summary>Whether the frames the window hands over are played ones, covering a tick of demo time; false is paused.</summary>
+        public bool PlaysFrames { get; set; }
+
+        /// <summary>A played frame at a tick, the transport not jumping: one frame of a playthrough.</summary>
+        /// <param name="tick">The tick.</param>
+        public void Play(int tick) => Frames.ShowMoment(Frame(tick), tick, null, Frame, _jumps);
         public SoundPresenter Sound { get; }
 
         /// <summary>Called each time the HUD asks the window about a tick, inside the HUD's frame: a test's HUD sound.</summary>
@@ -174,7 +185,7 @@ public sealed class FramePresenterHudTests
         private readonly DemoTimeline _timeline;
 
         private ViewFrame Frame(double shown) =>
-            new(_timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
+            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
     }
 
     [Test]
@@ -864,13 +875,109 @@ public sealed class FramePresenterHudTests
             () => source.Played.Renders.RenderedAt(timeline.LocalVision.ReadsThrough(84)).ShouldNotBeNull().Vision.ShouldBe(VisionModels.HalloweenFlag, "the jump rendered 84 as the playthrough did"));
     }
 
+    /// <summary>
+    /// **A chat line inside a seek's window is drawn at the playthrough's fade stage** (D270, above Valve; B876 fix 10): a
+    /// `SayText` at `FirstTick + 100` is 700 ticks, 10.5 s, old at `+ 800` — inside `hud_saytext_time`'s 12 s and in its last
+    /// 2.5 s (`InsertFade`, hud_basechat.cpp), so a playthrough one played frame a tick at 1x, its wall clock moving a tick a
+    /// frame, draws it at (12 - 10.5) / 2.5 × 255 = 153. A playing seek to `+ 800` draws the same whether its HUD frames took
+    /// no wall time or two seconds each (<paramref name="slow"/>): a line's age is demo time since it printed, never the
+    /// seek's. Red before the fix: the line replayed at the seek's own wall time, fresh (255) or, slow, long faded (none).
+    /// </summary>
+    /// <param name="slow">Whether each HUD frame of the seek takes two seconds of wall time.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(bool slow)
+    {
+        int target = Timeline.FirstTick + 800;
+        DemoTimeline timeline = WithAChatLineAt(target - 700);
+        Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
+
+        for (int tick = timeline.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - timeline.FirstTick) * (double)timeline.IntervalPerTick;
+            played.Play(tick);
+            played.Overlay(tick);
+        }
+
+        List<(string Text, int Alpha)> playthrough = played.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
+
+        Window sought = new(timeline, hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+
+        sought.Overlay(timeline.FirstTick);
+
+        if (slow)
+        {
+            sought.InAsk = _ => sought.Wall += 2d;
+        }
+
+        sought.Seek(target);
+        sought.Overlay(target);
+
+        List<(string Text, int Alpha)> seek = sought.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
+
+        timeline.UserMessages.ShouldHaveSingleItem().Tick.ShouldBe(target - 700, "the control: the demo carries the line");
+        playthrough.ShouldContain(("\nhi", 153),"the control: the playthrough draws the line in its fade");
+        seek.ShouldBe(playthrough);
+    }
+
+    /// <summary>
+    /// **A rewind to before a chat line draws it no more** (D270, above Valve; B876 fix 10): played to 100 ticks after the
+    /// line, it is drawn whole; a seek back to 300 before it lands where the playthrough has printed nothing, so the history's
+    /// one run is drawn at alpha 0. `Clear` never empties the history, so before the fix the line kept its fade on the
+    /// clock it was printed by. The control: drawn before the rewind.
+    /// </summary>
+    [Test]
+    public void Seek_BackBeforeAChatLine_DrawsTheLineNoMore()
+    {
+        int line = Timeline.FirstTick + 500;
+        Window window = new(WithAChatLineAt(line), hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+
+        for (int tick = line - 10; tick <= line + 100; tick++)
+        {
+            window.Wall += Timeline.IntervalPerTick;
+            window.Play(tick);
+            window.Overlay(tick);
+        }
+
+        List<(string Text, int Alpha)> before = window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
+
+        window.Seek(line - 300);
+        window.Overlay(line - 300);
+
+        before.ShouldBe([("\nhi", 255)], "the control: drawn before the rewind");
+        window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBe([("\nhi", 0)]);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>
-    private static DemoTimeline WithAnObjectDestroyedAt(int tick)
+    private static DemoTimeline WithAnObjectDestroyedAt(int tick) => WithMessagesAt(
+        tick,
+        new GameEventListMessage([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]),
+        new GameEventMessage(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)2 }));
+
+    /// <summary><see cref="Timeline"/>'s demo with a server's `SayText` of "hi" in a packet of its own at a tick.</summary>
+    private static DemoTimeline WithAChatLineAt(int tick)
     {
-        GameEventListMessage declaration = new([new GameEventDefinition(1, "object_destroyed", [new GameEventField("objecttype", GameEventValueType.Short)])]);
-        GameEventMessage destroyed = new(1, "object_destroyed", new Dictionary<string, object?> { ["objecttype"] = (short)2 });
+        byte[] body = [0, .. "hi\0"u8, 1];
+
+        return WithMessagesAt(tick, new UserMessage(SceneUserMessage.SayText, "SayText", body.Length * 8, Body: body));
+    }
+
+    /// <summary>A folder holding an empty `resource/ClientScheme.res`: chosen as the HUD, the HUD runs on defaults and hears.</summary>
+    private static string SchemeHud()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Tf2DemoSalvage.FramePresenterHudTests", "hud");
+
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "resource"));
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", "ClientScheme.res"), []);
+
+        return folder;
+    }
+
+    /// <summary><see cref="Timeline"/>'s demo with messages in a packet of their own at a tick, appended if past its last.</summary>
+    private static DemoTimeline WithMessagesAt(int tick, params INetMessage[] messages)
+    {
         byte[] demo = SyntheticEffects.Demo(
             [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
             [],
@@ -889,11 +996,16 @@ public sealed class FramePresenterHudTests
 
             if (!added && command.Type == DemoCommandType.Packet && command.Tick > tick)
             {
-                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, declaration, destroyed));
+                commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
                 added = true;
             }
 
             commands.Add(command);
+        }
+
+        if (!added)
+        {
+            commands.Add(SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, messages));
         }
 
         return DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands])));

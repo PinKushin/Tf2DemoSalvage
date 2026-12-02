@@ -194,6 +194,6 @@ public sealed class HudEventFeed
             : Resolve(timeline, events, mapName, held?.Vision ?? 0);
 
     /// <summary>The recording server's tick interval, or TF2's when the demo does not say.</summary>
-    private static float Interval(DemoTimeline timeline) =>
+    internal static float Interval(DemoTimeline timeline) =>
         timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
 }

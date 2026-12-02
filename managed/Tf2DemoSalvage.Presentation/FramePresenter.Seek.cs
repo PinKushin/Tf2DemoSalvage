@@ -621,6 +621,9 @@ public sealed partial class FramePresenter
         // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
         _moments.ForgetSetUps();
 
+        // Its HUD heard at its own landing's clock (`HudClockAt`), taken at the first tick heard.
+        _hudLanding = null;
+
         if (approximate)
         {
             _models.Restore(null);

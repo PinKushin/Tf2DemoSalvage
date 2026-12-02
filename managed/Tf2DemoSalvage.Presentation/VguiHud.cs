@@ -148,6 +148,17 @@ public sealed class VguiHud
     /// <summary>`CTFHudPlayerStatus`.</summary>
     public TfHudPlayerStatus PlayerStatus { get; }
 
+    /// <summary>
+    /// `gpGlobals->realtime` as the playthrough read it when an item of a replayed window arrived, by the item's tick; null
+    /// hears every item at the frame's own (D270, above Valve; B876 fix 10).
+    /// </summary>
+    /// <remarks>
+    /// A seek's replayed window is heard in one frame, but the playthrough heard each item a frame at a time at 1x, so a chat
+    /// line's fade (`InsertFade`, on `system()->GetCurrentTime()`) and a kill streak's banner start at the playthrough's
+    /// moment: the frame's clock less the demo time between the item's tick and the frame's.
+    /// </remarks>
+    public Func<int, float>? ReplayedRealTime { get; set; }
+
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
     /// <param name="events">The game events fired since the last frame, or null for none.</param>
@@ -203,7 +214,24 @@ public sealed class VguiHud
         HudConVars conVars = reset ? state.ConVars.ServerAt(tick) : state.ConVars.At(tick);
         Viewport.SetConVars(conVars);
 
+        // A replayed item at the playthrough's clock (D270; B876 fix 10), which a `RichText` fades on; put back after each.
+        if (reset && ReplayedRealTime is { } replayed)
+        {
+            HudState heard = state with { ConVars = conVars, RealTime = replayed(tick) };
+
+            VguiRichText.HudClock = heard.RealTime;
+
+            return heard;
+        }
+
         return conVars == state.ConVars ? state : state with { ConVars = conVars };
+    }
+
+    /// <summary>The frame's own ConVars and clock again, after an item heard with its tick's (<see cref="HeardAt"/>).</summary>
+    private void HeardNow(in HudState state)
+    {
+        Viewport.SetConVars(state.ConVars);
+        VguiRichText.HudClock = state.RealTime;
     }
 
     /// <summary>The serial half of <see cref="Frame"/>: scheme, think, events, lifecycle, updates — every side effect (finding 105 B4).</summary>
@@ -283,6 +311,10 @@ public sealed class VguiHud
         if (reset)
         {
             DeathNotice.Clear();
+
+            // The history's lines end now, so only the window's replay shows: what the playthrough shows (D270; B876 fix 10).
+            // `Clear` never empties the history, and a line from before the seek kept its fade on the clock it was printed by.
+            Chat.History.EndFades();
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
 
@@ -386,7 +418,7 @@ public sealed class VguiHud
                 FreezePanel.HandleGameEvent(fired, heard);
             }
 
-            Viewport.SetConVars(state.ConVars);
+            HeardNow(state);
         }
 
         // `show_freezepanel`, `hide_freezepanel` and `freezecam_started` are fired client-side (c_baseplayer.cpp:905, :922,
@@ -442,7 +474,7 @@ public sealed class VguiHud
                 Chat.HandleUserMessage(message, heard);
             }
 
-            Viewport.SetConVars(state.ConVars);
+            HeardNow(state);
         }
 
         // `C_TFPlayer::ClientThink`'s `g_ItemEffectMeterManager.Update( this )` for the local player (c_tf_player.cpp:6021),

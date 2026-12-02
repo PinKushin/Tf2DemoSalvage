@@ -279,6 +279,23 @@ public class VguiRichText : VguiPanel
         }
     }
 
+    /// <summary>
+    /// Every fading item's fade ends now, the first item's too, which <see cref="ResetAllFades"/> passes over: ours, for a seek
+    /// whose replayed window is all a playthrough would show (D270, above Valve; B876 fix 10). An item that never fades is kept.
+    /// </summary>
+    public void EndFades()
+    {
+        float now = (float)Clock();
+
+        for (int i = 0; i < _format.Count; i++)
+        {
+            if (!IsMinusOne(_format[i].Fade.Length))
+            {
+                _format[i] = _format[i] with { Fade = _format[i].Fade with { StartTime = now } };
+            }
+        }
+    }
+
     /// <summary>`InsertIndentChange` (:1119): clamped to 0..255, else as a colour change.</summary>
     /// <param name="pixels">The indent.</param>
     public void InsertIndentChange(int pixels)
@@ -797,6 +814,34 @@ public class VguiRichText : VguiPanel
         }
 
         return wide;
+    }
+
+    /// <summary>
+    /// Each format item's run of text with the alpha <see cref="CalculateFade"/> gives it at <see cref="Clock"/> now, the
+    /// paint's own computation: a test's reading of what a paint draws, which needs no font (B876 fix 10).
+    /// </summary>
+    /// <returns>The runs in stream order, empty ones left out.</returns>
+    internal List<(string Text, int Alpha)> FadedRuns()
+    {
+        List<(string Text, int Alpha)> runs = [];
+
+        for (int i = 0; i < _format.Count; i++)
+        {
+            int start = _format[i].TextStreamIndex;
+            int end = i + 1 < _format.Count ? _format[i + 1].TextStreamIndex : _text.Count;
+
+            if (end <= start)
+            {
+                continue;
+            }
+
+            RenderState state = new() { Color = _format[i].Color, FormatIndex = i };
+
+            CalculateFade(ref state);
+            runs.Add((new string([.. _text.GetRange(start, end - start)]), state.Color.Alpha));
+        }
+
+        return runs;
     }
 
     /// <summary>Valve's `== -1.0f` sentinel test, kept exact: the bits of -1.</summary>

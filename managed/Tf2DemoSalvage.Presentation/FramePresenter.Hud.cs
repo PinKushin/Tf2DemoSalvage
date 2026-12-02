@@ -86,8 +86,64 @@ public sealed partial class FramePresenter
 
         (HudView view, float[] worldToScreen, ViewFrame frame) = window.At(hudTick);
 
-        return HudStateAt(view with { Scripts = _hudScripts, Hooks = _hudHooks }, worldToScreen, frame, window.Eye);
+        return HudStateAt(
+            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = HudClockAt(view.RealTime, hudTick, view.Timeline) },
+            worldToScreen,
+            frame,
+            window.Eye);
     }
+
+    /// <summary>The HUD's clock less the window's: set at a seek's landing, so the seek's own wall time never reaches the HUD.</summary>
+    private double _hudClockShift;
+
+    /// <summary>While a seek's window is heard: the HUD clock its landing reads, and the moment it lands on.</summary>
+    private (double Clock, double Tick)? _hudLanding;
+
+    /// <summary>The tick, clock and tick length of the HUD frame last asked for, which a replayed item's clock is taken from.</summary>
+    private (int Tick, double Clock, double Interval) _hudFrame;
+
+    /// <summary>
+    /// The HUD's `gpGlobals->realtime` — which `system()->GetCurrentTime()`, a chat line's fade, runs on — at a tick (D270,
+    /// above Valve; B876 fix 10): the window's wall clock, as B530 has it, except that a seek's window is heard at the clock a
+    /// playthrough at 1x read there — its landing's, less the demo time between — and the landing goes on from that clock. So
+    /// a line's age after a seek is its playthrough age, however long the seek took.
+    /// </summary>
+    /// <param name="wall">The window's wall clock.</param>
+    /// <param name="tick">The tick the HUD is heard at.</param>
+    /// <param name="timeline">The demo, or null.</param>
+    /// <returns>The clock.</returns>
+    /// <remarks>
+    /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x; a server pause, which stops the
+    /// ticks and not the wall clock, is not added.
+    /// </remarks>
+    private float HudClockAt(float wall, int tick, DemoTimeline? timeline)
+    {
+        double interval = timeline is null ? ScenePropTrack.Tf2TickInterval : HudEventFeed.Interval(timeline);
+        double clock;
+
+        if (_rebuild is { } rebuilding)
+        {
+            _hudLanding ??= (wall + _hudClockShift, rebuilding.Tick);
+            clock = _hudLanding.Value.Clock - ((_hudLanding.Value.Tick - tick) * interval);
+        }
+        else
+        {
+            if (_hudLanding is { } landed)
+            {
+                _hudClockShift = landed.Clock + ((tick - landed.Tick) * interval) - wall;
+                _hudLanding = null;
+            }
+
+            clock = wall + _hudClockShift;
+        }
+
+        _hudFrame = (tick, clock, interval);
+
+        return (float)clock;
+    }
+
+    /// <summary>A replayed item's clock: the HUD frame's, less the demo time from the item's tick (<see cref="VguiHud.ReplayedRealTime"/>).</summary>
+    private float ReplayedRealTime(int tick) => (float)(_hudFrame.Clock - ((_hudFrame.Tick - tick) * _hudFrame.Interval));
 
     /// <summary>The engine's tools panel and `CFPSPanel` on it, drawn through VGUI; null until the game's files are open.</summary>
     /// <remarks>
@@ -232,7 +288,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models);
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
