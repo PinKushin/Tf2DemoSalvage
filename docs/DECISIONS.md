@@ -11945,5 +11945,23 @@ whole. It does not: a sweep that day found `var` the analyzer never reports —
 **How to apply.** Name the type everywhere: a declaration pattern (`is Keys code`, `is (int, int) pair`), a small named
 record for an anonymous type. A hook on Edit/Write (`tf2-no-var.ps1`, drafted for the owner to install: hook files are
 protected config) refuses `var` in a `.cs` file's written text, comments and string literals aside; the build keeps
-IDE0008 as the second net.
+IDE0008 as the second net. **Installed** the same day (owner: *"install it"*); its control fired.
+
+## D274 — the edit-time rules' survivors cleaned up now, test names included (2026-12-01)
+
+**The question.** D273's sweep was repeated for every rule a hook enforces only at the moment of an edit. Survivors: six
+`= null!` (one in `MapWorld`, five test fields), about 800 test methods not named `{Subject}_{Scenario}_{Expected}`, and
+analyzer suppressions with no stated reason (about six bare `#pragma warning disable`, 43 `[SuppressMessage]` without a
+`Justification`). The standing test-naming rule was *convert a file's names when already editing it* (CLAUDE.md, memory
+`test-naming-convention`), and nothing refused a new prose-named test.
+
+**The owner** (2026-12-01): *"and you can do those fixes too, and we should probably clean up the test naming now too"*;
+then, on the rule being "convert when editing": *"well i mean we havent been converting, theve just stayed alive lol"* —
+the convert-as-you-edit rule did not hold, as D273's `var` rule did not without a hook.
+
+**What changes.** The prose-named tests are converted now, in one pass, not file by file as edited — **still never by a
+regex**: each name is chosen by reading what the test asserts. Two hooks join `tf2-no-var`: a new test method must be named
+in the convention, and an analyzer suppression must state its reason on its line or the line above. A rename must also
+re-point every document that names the test (`docs/ABOVE-VALVE.md` lists one per feature, and RISKS and findings quote
+them), because nothing compiles a document.
 
