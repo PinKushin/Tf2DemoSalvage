@@ -52230,8 +52230,13 @@ tick, or past a whole walk of the same player, else the demo's start; GUI-down t
 Gemini's first-show reload cannot arise under that seed (always a shown tick or before the demo). Fable L5 (`d56a9afe7`,
 wording), the L4 test (`de7fbd822`), the 8 s step's reuse (`b1a96fce5`).
 
-**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Grok's tracers re-aimed by `ForgetTracers`, GLM F2 (merge order
-across a multi-tick frame), the HUD panels' `Reset`s (flag, robot destruction, Pass Time, training, freeze,
+**GLM F2, decided by D270's oracle, no change** (the lead): the merge places each view deal in its own tick's frame, the
+order of a playthrough one frame a tick — D270's oracle, chosen because a playthrough's own order depends on its frame
+rate: a frame covering several ticks sorts `InFrameOrder` by phase across them (B505), at any speed, played or not. So the
+merged deck equals the oracle's; a played frame spanning ticks orders its own deals by phase, as playback always has. The
+L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and passes on both.
+
+**OPEN, the next round's** (brief `F:\credits-queue\prompts\b876-fix-14.md`): Grok's tracers re-aimed by `ForgetTracers`, the HUD panels' `Reset`s (flag, robot destruction, Pass Time, training, freeze,
 `ItemEffectMeters`, the animation controller), the duck level-up's random stream, Fable L2 (the tip walk on the window
 thread), Fable L3's stale pass and adoption figures, Grok's server-pause chat ageing, and the rest of the
 reviewers' ponytail items.
