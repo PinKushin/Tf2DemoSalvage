@@ -314,8 +314,9 @@ public sealed class TimelineCheckpointsTests
     }
 
     /// <remarks>
-    /// **The comparison asks about the events the GIVEN settings replay**: at tick 60 a death at 30 is inside the default
-    /// 12 s span and outside a 0.1 s one (0.2 s doubled, 14 ticks).
+    /// **The comparison asks about the events the GIVEN settings' HUD pre-roll hears** (D275, `WindowReach.HudTicks`): at
+    /// tick 420 a death at 30 is inside the default 12 s span (800 ticks) and outside the span of 0.1 s feeds, where the
+    /// freeze cam's 5.65 s is the longest effect (377 ticks). Until D275 the span was the feed's alone (asked at tick 60).
     /// </remarks>
     [Test]
     public void At_EventsWorldUnderShorterFeedSettings_LeavesOutTheOlderDeath()
@@ -325,8 +326,8 @@ public sealed class TimelineCheckpointsTests
         static object? EventsWorld(List<(string Question, object? Answer)> answers) =>
             answers.Single(answer => answer.Question == "events' world").Answer;
 
-        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 60))!).Count.ShouldBe(1, "the control");
-        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 60, new WindowSettings(DeathNoticeSeconds: 0.1d, SayTextSeconds: 0.1d)))!)
+        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 420))!).Count.ShouldBe(1, "the control");
+        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 420, new WindowSettings(DeathNoticeSeconds: 0.1d, SayTextSeconds: 0.1d)))!)
             .Count.ShouldBe(0);
     }
 
