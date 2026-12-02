@@ -116,8 +116,9 @@ public sealed partial class FramePresenter
     /// <param name="timeline">The demo, or null.</param>
     /// <returns>The clock.</returns>
     /// <remarks>
-    /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x; a server pause, which stops the
-    /// ticks and not the wall clock, is not added.
+    /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x. **A server pause is in it already**
+    /// (B876 review 10, Grok's case judged false): a recording's demo ticks run on through a pause and only the client's tick
+    /// is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo ticks the transport plays at 1x.
     /// </remarks>
     private float HudClockAt(float wall, int tick, DemoTimeline? timeline)
     {

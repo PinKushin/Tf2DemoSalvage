@@ -884,12 +884,27 @@ public sealed class FramePresenterHudTests
     /// seek's. Red before the fix: the line replayed at the seek's own wall time, fresh (255) or, slow, long faded (none).
     /// </summary>
     /// <param name="slow">Whether each HUD frame of the seek takes two seconds of wall time.</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(bool slow)
+    /// <param name="serverPause">
+    /// Whether the server pauses for 200 of the line's 700 ticks (B876 review 10, Grok's server-pause ageing, judged false): a
+    /// recording's demo ticks run on through a pause — only the client's tick is held (`ClientClock.PausedTicksAt`,
+    /// `CL_ReadPackets`' `!cl.IsPaused()`) — so a playthrough at 1x spends the pause's wall time in demo ticks, and the seek's
+    /// demo-time clock already counts it: the same 153.
+    /// </param>
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage(bool slow, bool serverPause)
     {
         int target = Timeline.FirstTick + 800;
         DemoTimeline timeline = WithAChatLineAt(target - 700);
+
+        if (serverPause)
+        {
+            timeline.Clock.Pause(target - 500, true);
+            timeline.Clock.Pause(target - 300, false);
+            timeline.ServerPausedAt(target - 400).ShouldBeTrue("the control: the window runs through a pause");
+        }
+
         Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
 
         for (int tick = timeline.FirstTick; tick <= target; tick++)
