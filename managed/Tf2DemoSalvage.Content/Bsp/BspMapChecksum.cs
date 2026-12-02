@@ -68,7 +68,7 @@ public static class BspMapChecksum
     {
         Crc32 crc = new();
 
-#pragma warning disable CA5351, S4790
+#pragma warning disable CA5351, S4790 // not security: MD5 is the map hash a demo carries, and only Valve's own function matches it.
         using System.Security.Cryptography.MD5 md5 = System.Security.Cryptography.MD5.Create();
 #pragma warning restore CA5351, S4790
 

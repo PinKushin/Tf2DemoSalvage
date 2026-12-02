@@ -347,7 +347,7 @@ public static class PlayerBoneScales
     /// here would skip a scale of 0.9999 the engine applies, and the value arrives off the wire as
     /// a float the server chose rather than as the result of a computation.
     /// </remarks>
-#pragma warning disable S1244
+#pragma warning disable S1244 // the engine's `flScale == 1.f` is exact, so this is too (remarks above).
     private static bool Unscaled(float scale) => scale == 1f;
 #pragma warning restore S1244
 
