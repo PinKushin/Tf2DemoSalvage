@@ -11957,7 +11957,11 @@ analyzer suppressions with no stated reason (about six bare `#pragma warning dis
 
 **The owner** (2026-12-01): *"and you can do those fixes too, and we should probably clean up the test naming now too"*;
 then, on the rule being "convert when editing": *"well i mean we havent been converting, theve just stayed alive lol"* —
-the convert-as-you-edit rule did not hold, as D273's `var` rule did not without a hook.
+the convert-as-you-edit rule did not hold, as D273's `var` rule did not without a hook. *Measured* (the same count at two
+commits — test methods within six lines of a `[Test]`/`[TestCase]`/`[TestCaseSource]`, a name of fewer than three `_`
+parts counted prose): `df72e9371` (2026-09-10) 5,351 methods, 778 prose; HEAD (2026-12-01) 14,896 methods, **802 prose**.
+None was converted and 24 more were written: the new tests mostly followed the convention, the old ones stayed. (The
+memory's "~2,132" was a different count and does not reproduce.)
 
 **What changes.** The prose-named tests are converted now, in one pass, not file by file as edited — **still never by a
 regex**: each name is chosen by reading what the test asserts. Two hooks join `tf2-no-var`: a new test method must be named

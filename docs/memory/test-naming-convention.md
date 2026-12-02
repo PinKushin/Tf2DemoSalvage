@@ -21,7 +21,7 @@ hand-debugging harder — a failing test naming the CLAIM but not the SUBJECT fo
 to learn what it touches; the new form says where to look on every red run.
 
 **How to apply:** write new tests in this form. **Reversed 2026-12-01 (D274)**: no longer "convert when editing" — owner:
-*"we should probably clean up the test naming now too"*, *"we havent been converting, theve just stayed alive"*; the ~800 left are converted in one pass, and a hook refuses a new
+*"we should probably clean up the test naming now too"*, *"we havent been converting, theve just stayed alive"*; measured 778 prose (2026-09-10) → 802 (2026-12-01), none ever converted; converted in one pass, and a hook refuses a new
 prose-named test. A rename re-points every doc naming the test (`docs/ABOVE-VALVE.md`, RISKS, findings). Bulk
 conversion is safe because nothing outside test assemblies references a method name by string, and
 `build/gate.sh`'s floors are floors, not equalities — a rename that drops a test reddens the gate, but
