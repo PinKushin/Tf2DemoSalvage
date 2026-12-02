@@ -43,10 +43,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-measurement-cited.ps1 tf2-thin-view.ps1",
+            "command": "pwsh -NoProfile -File \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hooks.ps1\" tf2-measurement-cited.ps1 tf2-thin-view.ps1 tf2-no-var.ps1",
             "shell": "powershell",
             "timeout": 60,
-            "statusMessage": "checking cited figures and the thin view"
+            "statusMessage": "checking cited figures, the thin view and var"
           }
         ]
       }

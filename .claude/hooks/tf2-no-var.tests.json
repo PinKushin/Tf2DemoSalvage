@@ -1,0 +1,18 @@
+[
+  { "name": "declaration", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "var x = 1;"}, "expect": "deny" },
+  { "name": "foreach", "input": {"file_path": "C:\\repo\\tests\\B.cs", "old_string": "a", "new_string": "foreach (var row in rows) { }"}, "expect": "deny" },
+  { "name": "out var", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "map.TryGetValue(k, out var v);"}, "expect": "deny" },
+  { "name": "using var", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "using var stream = File.OpenRead(p);"}, "expect": "deny" },
+  { "name": "deconstruction", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "var (a, b) = Pair();"}, "expect": "deny" },
+  { "name": "switch pattern", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "        var code => code.ToString(),"}, "expect": "deny" },
+  { "name": "Write of a whole file", "input": {"file_path": "tools/differential/D.cs", "content": "foreach (var kv in stops) { }\n"}, "expect": "deny" },
+  { "name": "is var pattern", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "if (x is var y && y > 0) { }"}, "expect": "deny" },
+  { "name": "property var pattern", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "p is { Speed: var speed }"}, "expect": "deny" },
+  { "name": "var inside a string", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "x.ShouldBe(40, \"a client var is the watcher's\");"}, "expect": "allow" },
+  { "name": "named type", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "int x = 1; foreach (TableRow row in rows) { }"}, "expect": "allow" },
+  { "name": "prose in a comment", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "/// <summary>No var usage here.</summary>\nint x; // var x would be refused"}, "expect": "allow" },
+  { "name": "identifier containing var", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "int variance = invariant + _var + vars.Count;"}, "expect": "allow" },
+  { "name": "member named var-something", "input": {"file_path": "managed/A.cs", "old_string": "a", "new_string": "x.var_y = 2;"}, "expect": "allow" },
+  { "name": "not C#", "input": {"file_path": "docs/RISKS.md", "old_string": "a", "new_string": "var x = 1;"}, "expect": "allow" },
+  { "name": "JavaScript", "input": {"file_path": "tools/page.js", "content": "var x = 1;"}, "expect": "allow" }
+]
