@@ -52274,6 +52274,61 @@ L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and p
   `MomentScene.LevelShutdownPreEntity`; the item walk's target and items returned from `ItemWalkBefore` and carried in
   `VguiHud.LastItemWalk`. `ItemPanelStepSeconds`' reuse was the lead's (`b1a96fce5`).
 
+**Round 15** (brief `F:\credits-queue\prompts\b876-fix-15.md`, `fix/b876-fix15` from `9801e99af`):
+- **The ledger's camera: fixed** (`957e8f1ba`). On SourceTV the item walk read observer targets from a ledger cached per demo
+  and `cl_use_tournament_specgui`, but `HudStates.At` takes them from the viewer's camera, so after a spectate key,
+  `--spectate` or `spec_autodirector` the span was found under the old camera. SourceTV now builds no ledger: each tick the
+  scan reaches asks the camera (`HudWindow.Followed`, the spectator view's stateless `Followed`), and the GUI is up throughout
+  on SourceTV, so the scan stops within a walk of the frame. Test
+  `FramePresenterHudTests.Seek_OnSourceTvAfterTheCameraChangedWhomItFollows_FindsTheItemWalkUnderTheNewCamera`, red first
+  (a whole walk, 1,068 ticks, where the new camera's span is 101).
+- **The ledger's cost: fixed** (`957e8f1ba`). A step is read straight from the demo (`HudStates.Step`: the recorder, curtime,
+  rules, spectator GUI and ConVars — equal to `HudStep.Of( HudStates.At(…) )` at every tick of three synthetic demos,
+  `Step_AtEveryTickOfPovAndSourceTv_EqualsTheWholeStates`), and a point-of-view demo's whole ledger is built on a worker
+  begun by the demo's first HUD state; a seek waits only for what is left of it. **Fix 14's z1800 figure was SourceTV's, not
+  a point-of-view demo's**: z1800 is the gcor SourceTV specimen (D-record at `docs/DECISIONS.md` "The pick is `z1800.dem`").
+  *Measured* (Debug, under `run-exclusive.ps1`, `measurements/2026-12-01-b876-item-walk-replay.md` addendum 2): z1800
+  `--tick 57000` builds no ledger, item walk 30.4 ms; the POV granary ledger 48.3 ms off the window thread (measurements/2026-12-01-b876-item-walk-replay.md)
+  and the seek waited 0.0 ms (measurements/2026-12-01-b876-item-walk-replay.md). *Found on the way*: a frame past a demo's last tick (the transport runs on; a
+  `--tick 20000` of that 17,493-tick demo) threw from the array ledger; the ticks beyond are read as any tick
+  (`Seek_OnAPovDemoPastItsLastTick_ReplaysTheItemWalkFromTheWholeLedger`). **Still above a frame: the span's own states**
+  (`ItemWalkStateAt`, a whole HUD state a tick): z1800's and the granary's at 17000 (measurements/2026-12-01-b876-item-walk-replay.md),
+  whose span is 16,015 ticks — the recorder alive with an observer target, so `MovesTheItemWalk` keeps every GUI-down tick.
+  Not in this brief's item; filed here.
+- **The window's unpainted HUD frames: fixed** (`c58971359`). Decided by the engine: VGUI's `CVGui::RunFrame` dispatches
+  the tick signals and solves the tree — the think traversal, `CBaseViewport::OnThink`'s `UpdateAnimations` — every host
+  frame, apart from the paint, so the playthrough steps them every frame. An unpainted frame now runs
+  `VguiLayout.SolveTraverse`. Test `VguiHudSeekClockTests.Frame_ASeeksUnpaintedWindow_StepsALoopingChainAsThePlaythroughDoes`
+  (red first: a `RunEvent` chain ran one link at the landing, 255, where the playthrough's ran three, 0), from a two-event
+  animation script the test serves.
+- **Pass Time's notices: fixed** (`c58971359`). The reset frame guesses the ball status's state at once (`SeekReset`), the
+  event text idle, so the next tick's `Clear` no longer empties what the replayed events queued; each replayed event first
+  steps the event text a tick at a time to its own client `curtime` (`HudGameEvent.Client`), and the frame to its own.
+  *Interpolated*: the event text is idle at the start of the replayed span. *Found on the way, a playback fix*: Pass Time
+  looked its `#` tags up in a table keyed without the `#`, so its notices and the carrier's name localised to nothing; the
+  lookup skips the `#` as Valve's `Find` does (the SDK passes `"#Msg_PasstimeEvent…"`, tf_hud_passtime.cpp:761-780). Test
+  `VguiHudPasstimeSeekTests.Frame_ASeeksLanding_ShowsThePlaythroughsPasstimeNotice` (its control red with the `#` lookup;
+  sabotaged: the old reset gives "alpha", no catch-up "alpha" with two queued, against the playthrough's "bravo").
+- **The posted-message clock step: tested** (`c58971359`):
+  `VguiAnimationControllerConformanceTests.Shift_APostedRunEvent_FiresAfterItsDelayOnTheSteppedClock`.
+- **Item effect meters and training: shown equal by test** (`1d407b26a`, `822ed4d9d`):
+  `VguiHudItemEffectMeterTests.Frame_ASeeksLanding_ShowsThePlaythroughsMeters`,
+  `VguiHudTrainingSeekTests.Frame_ASeeksLanding_ShowsThePlaythroughsTrainingPrompt` — both state-driven, rebuilt by the
+  window now that it ticks.
+- **OPEN, found, not fixed**:
+  (a) **the loops** (`HudHealthDyingPulse`, `HudHealthBonusPulse`, `HudLowAmmoPulse`, `HudMedicCharged`,
+  `HudCartAlarmPulse`, `TrainingPressSpacebarBlink`): the window now steps them a frame at a time, but a loop whose edge
+  came before the window still runs on with the moment before's phase (or, where the reset hides its panel, restarts at the
+  reset frame), where the playthrough's chain runs from its own edge, each link posted from the frame that ran the last.
+  The fix this needs: per element, the loop its state runs (`LoopAt(state)`, the element's own condition, not a copy), the
+  edge found walking back over the run, and the sequence started at the edge's `curtime` and stepped a tick at a time to the
+  reset frame in the controller. Not built this round.
+  (b) **the freeze panel**: `FreezeEvents.Advance` forgets the freeze cam at a reset, so a seek into a freeze cam entered
+  before the window shows the panel at the reset frame (equal, killer and all) but fires `freezecam_started` a travel time
+  after the reset frame rather than after the entry, and the callouts and snapshot follow it (*read*, no test yet).
+  (c) **robot destruction**: its event-driven parts (`rd_team_points_changed`'s score animation on `ServerTime`,
+  `flagstatus_update`) heard before the feed's window are not replayed; no seek-vs-playthrough test yet.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

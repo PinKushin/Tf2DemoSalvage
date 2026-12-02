@@ -60,3 +60,36 @@ thread for a 1,068-tick span: the rest is the ledger, 56,867 ticks from the demo
 of a whole walk's (7 + 2) × 8 s — in 184.1 ms, the ledger extended by 1,000 ticks first. All are above a frame (16.7 ms at
 60 Hz). *Not separated by an instrument*: how much of each line is the ledger and how much the span; the 12 µs a tick is
 arithmetic from two lines.
+
+**Correction (B876 fix 15)**: z1800 is the gcor SourceTV specimen, not a point-of-view demo, so the 697.4 ms above was the
+ledger walked on SourceTV.
+
+## Addendum 2: the ledger off the camera and off the window thread (B876 fix 15, 2026-12-02)
+
+**What changed**: SourceTV builds no ledger (each tick the scan reaches asks the camera); a point-of-view demo's whole ledger
+is read straight from the demo (`HudStates.Step`) on a worker begun by the demo's first HUD state. The log line now carries
+the ledger's two figures from where they are produced: what the window thread waited for it, and the worker's build time
+with its length (`FramePresenter.LogItemWalk`).
+
+**Build**: `fix/b876-fix15` at `957e8f1ba`'s code, Debug, built in the same command as each run, each under
+`run-exclusive.ps1`, demos from the main checkout's `tools/corpus/demos/` (this worktree holds LFS pointers).
+
+**Commands and lines** (`%LOCALAPPDATA%/Tf2DemoSalvage/viewer-*.log`):
+
+```
+tf2demoview.exe z1800.dem --tick 57000 --shot <scratch>/m.png
+[render] hud item walk: replayed 1068 ticks in 30.4 ms, watching 0 with 0 items; ledger waited 0.0 ms, 0 steps built in 0.0 ms off the window thread
+
+tf2demoview.exe tf2-live-build11138802-spec-pov-cp_granary.dem --tick 20000 --shot <scratch>/m.png
+[render] hud item walk: replayed 1068 ticks in 63.6 ms, watching 315 with 0 items; ledger waited 0.0 ms, 17494 steps built in 48.3 ms off the window thread
+
+tf2demoview.exe tf2-live-build11138802-spec-pov-cp_granary.dem --tick 17000 --shot <scratch>/m.png
+[render] hud item walk: replayed 16015 ticks in 292.5 ms, watching 241 with 0 items; ledger waited 0.0 ms, 17494 steps built in 50.5 ms off the window thread
+```
+
+**Reading**: the ledger costs the window thread nothing on these seeks (waited 0.0 ms); on the worker, 17,494 steps in about
+50 ms, about 2.8 µs a step against a whole state's 12 µs (arithmetic). Before the worker, the same steps on the window
+thread measured 46.5 and 47.9 ms (two runs of `--tick 20000` at intermediate builds). What remains above a frame is the
+span's own HUD states (`ItemWalkStateAt`): 30.4 ms for 1,068 ticks on z1800, and 292.5 ms for the 16,015-tick span at 17000,
+where the recorder, alive, holds an observer target and so every GUI-down tick is replayed (`MovesTheItemWalk`). The granary
+POV demo ends at tick 17,493, so `--tick 20000` lands past its end (the case that threw before the array ledger was extended).
