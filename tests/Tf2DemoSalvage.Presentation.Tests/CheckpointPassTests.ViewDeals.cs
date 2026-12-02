@@ -326,19 +326,22 @@ public sealed partial class CheckpointPassTests
             null,
             WhizScripts);
 
-    /// <summary>What a frame's bursts are stepped against at a tick, heard from <see cref="Listening"/>.</summary>
-    private static BurstFrame Bursting(Seeker seeker, int tick, bool seeked = false) =>
-        new(seeker.Timeline, null, null, tick, Listening, [], null, tick, true, false, null, false, false, null, false, seeked);
+    /// <summary>What a frame's bursts are stepped against at a tick, heard from <paramref name="camera"/>, else <see cref="Listening"/>.</summary>
+    private static BurstFrame Bursting(Seeker seeker, int tick, bool seeked = false, FreeCamera? camera = null) =>
+        new(seeker.Timeline, null, null, tick, camera ?? Listening, [], null, tick, true, false, null, false, false, null, false, seeked);
 
     /// <summary>The ticks a playthrough one frame a tick with <see cref="Listening"/> hears a whiz at, from <paramref name="after"/> to <paramref name="through"/>: the played frames' own burst step.</summary>
-    private static List<int> PlayedWhizzes(BurstWorld world, int after, int through)
+    private static List<int> PlayedWhizzes(BurstWorld world, int after, int through) => PlayedWhizzes(world, after, through, static _ => Listening);
+
+    /// <summary>The same, heard from the camera <paramref name="cameraAt"/> gives each tick.</summary>
+    private static List<int> PlayedWhizzes(BurstWorld world, int after, int through, Func<int, FreeCamera> cameraAt)
     {
         Seeker played = new(DeckPresenter()) { Playing = true };
         List<int> heard = [];
 
         for (int tick = played.Timeline.FirstTick; tick <= through; tick++)
         {
-            if (played.Frames.Bursts.StepOver(Bursting(played, tick), world).Count > 0 && tick >= after)
+            if (played.Frames.Bursts.StepOver(Bursting(played, tick, camera: cameraAt(tick)), world).Count > 0 && tick >= after)
             {
                 heard.Add(tick);
             }
@@ -439,6 +442,58 @@ public sealed partial class CheckpointPassTests
 
         seek.Frames.Bursts.Given = world;
         seek.Frames.CameraAt = static _ => Listening;
+        seek.EntitiesOnly();
+        seek.Frames.Follow(pass);
+        seek.Show(604d);
+
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} 204 ticks before 604").ShouldBe(1, "the control: from the checkpoint at 399");
+        WhizzesFrom(seek, world, 604, 640).ShouldBe(played);
+    }
+
+    /// <summary>
+    /// **A tracer fired on the restored checkpoint's tick is not judged again** (B876 review 10, Grok): tracers every four ticks
+    /// from 399, the demo's camera far from them through 399 and beside them from 400. The playthrough met 399's tracer on its
+    /// own tick with the far camera — no whiz — so its chain runs from 403 (403 + 8k, 611 the first after 604). A seek to 604
+    /// restores the checkpoint at 399 and its pre-roll from 400 met that tracer again a tick late, now with the near camera, and
+    /// whizzed: the chain ran from 399, 607 the first after 604. Red with the restored tick's tracers heard again.
+    /// </summary>
+    [Test]
+    public void Seek_ATracerFiredOnTheRestoredTick_IsNotWhizzedAgain()
+    {
+        FreeCamera far = new() { Origin = (250f, 5000f, 64f), Angles = (0f, 0f, 0f), Aspect = 16f / 9f };
+        FreeCamera CameraAt(double tick) => tick < 400 ? far : Listening;
+        BurstWorld world = TracerWorld(399, 640);
+        List<int> played = PlayedWhizzes(world, 604, 640, tick => CameraAt(tick));
+
+        played.ShouldBe([611, 619, 627, 635], "the control: 399's tracer passed the far camera, the chain from 403");
+
+        Seeker seek = new(DeckPresenter()) { Playing = true };
+        using CheckpointPass pass = new(
+            seek.Timeline,
+            _ =>
+            {
+                Pipe pipe = Pipe.Over(DemoTimeline.Build(Bytes));
+                BurstEffects bursts = new(new ParticleEffects(), pipe.Models, new BulletStrikes(pipe.Models, NullLogger.Instance), NullLogger.Instance)
+                {
+                    Given = world,
+                };
+
+                return pipe.Posing with
+                {
+                    Camera = tick => new DemoShot(CameraAt(tick), FirstPerson: false, Followed: null),
+                    Deals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    ViewDeals = SoundPresenter.DealsOnly(DeckPresenter().Scripts!, Explosions),
+                    Whizzes = (tick, camera, gate) => bursts.WhizzesAt(
+                        FramePresenter.LightBurstFrame(pipe.Posing.Timeline, null, null, tick, camera, pipe.Moments.Source, null), gate),
+                };
+            },
+            NullLogger.Instance);
+
+        pass.Join(TimeSpan.FromMinutes(2)).ShouldBeTrue("the pass ended");
+        pass.Failed.ShouldBeNull();
+
+        seek.Frames.Bursts.Given = world;
+        seek.Frames.CameraAt = CameraAt;
         seek.EntitiesOnly();
         seek.Frames.Follow(pass);
         seek.Show(604d);

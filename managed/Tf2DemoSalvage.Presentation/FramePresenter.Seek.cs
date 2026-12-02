@@ -630,9 +630,6 @@ public sealed partial class FramePresenter
         // The view's bone setups are posed again by the window (review 7 E); the source's go with the feet (`RestoreFeet`).
         _moments.ForgetSetUps();
 
-        // So are the tracers' paths, each met on its own tick and its whiz decided there (fix 11).
-        _bursts.ForgetTracers();
-
         // Its HUD heard at its own landing's clock (`HudClockAt`), taken at the first tick heard.
         _hudLanding = null;
 
@@ -652,6 +649,10 @@ public sealed partial class FramePresenter
             first = Math.Min(_checkpoints.Restore(target, timeline.FirstTick, _models, _moments.Source, out sounds), target);
             _snap = null;
         }
+
+        // So are the tracers' paths, each met on its own tick and its whiz decided there (fix 11); one fired before the
+        // pre-roll was decided before it (review 10, Grok).
+        _bursts.ForgetTracers(first);
 
         _rebuild = new Rebuild(timeline, target, tick, first)
         {

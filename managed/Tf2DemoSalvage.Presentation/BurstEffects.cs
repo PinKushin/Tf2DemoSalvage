@@ -224,7 +224,19 @@ public sealed class BurstEffects
     /// Forgets every tracer's fixed path (B876 fix 11): a seek's pre-roll meets the tracers of its ticks again, each on its own
     /// tick as the playthrough did, and decides their whizzes; a path fixed by playing elsewhere would keep a tracer from it.
     /// </summary>
-    public void ForgetTracers() => _tracerStarts.Clear();
+    /// <param name="from">
+    /// The pre-roll's first tick. **A tracer fired before it whizzes no more** (B876 review 10, Grok): the playthrough met it on
+    /// its own tick, before the restored state, and decided its whiz there — with that tick's ears and path, which the restored
+    /// wait carries; met again a tick later it would be judged from the next tick's camera, and could whiz where playing did not.
+    /// </param>
+    public void ForgetTracers(int from)
+    {
+        _tracerStarts.Clear();
+        _tracersHeardFrom = from;
+    }
+
+    /// <summary>The first tick whose tracers may still whiz when met (<see cref="ForgetTracers"/>); none before a seek.</summary>
+    private int _tracersHeardFrom = int.MinValue;
 
     /// <summary>The whizzes this frame's tracers made, handed back by <see cref="Step"/>; reused.</summary>
     private readonly List<SceneSound> _whizzes = [];
@@ -408,6 +420,7 @@ public sealed class BurstEffects
     {
         // Indexed by the map's own tracer list, which goes with it.
         _tracerStarts.Clear();
+        _tracersHeardFrom = int.MinValue;
         _bloodBursts.Clear();
         _particleDispatchPoints.Clear();
         _healBeamFrom.Clear();
@@ -778,7 +791,7 @@ public sealed class BurstEffects
 
                     // `ParticleTracerCallback` → `FX_TracerSound`, once, as the tracer is made; a tracer met by a seek
                     // was made in a stretch nobody heard.
-                    if (tick - tracer.Tick <= 1)
+                    if (tick - tracer.Tick <= 1 && tracer.Tick >= _tracersHeardFrom)
                     {
                         Whiz(tracer.Tick, path.From, path.To, eye, BulletStrikes.ShotOrder(_frame.Timeline, tracer.Shot, tracer.Bullet));
                     }
