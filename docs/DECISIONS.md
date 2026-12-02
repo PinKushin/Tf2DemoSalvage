@@ -12006,3 +12006,10 @@ cost. A picked option, no reasoning stated (D183).
 after reverse ends. A reverse-play frame's HUD is the cheap reset (the window's events, the ledgers for unbounded
 state); the scene stays exact on every frame as before. Recorded in `docs/ABOVE-VALVE.md` beside D270's row.
 
+**Built swappable, the owner's request** (2026-12-02, same day): *"Can we design in a way it can be swapped or easily
+changed if we decide this was a bad choice? Or video editors maybe needing it to be more exact, idk."* So the choice is a
+Strategy — one narrow policy deciding a reverse frame's HUD, with both implementations kept: exact-when-stopped (the
+default) and always-exact (the D275 behaviour) — picked by a user setting (`demo_reverse_hud_exact`, default 0), so
+switching needs no rebuild. The video-editor case was thinking aloud ("idk"), not a decision; the setting serves it if it
+comes.
+
