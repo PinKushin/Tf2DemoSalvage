@@ -25,7 +25,10 @@ public sealed class PointRendererTests
 {
     private const int Size = 64;
 
-    private OffscreenTarget _target = null!;
+    private OffscreenTarget? _target;
+
+    /// <summary>The target <see cref="CreateTarget"/> made for this test.</summary>
+    private OffscreenTarget Target => _target ?? throw new InvalidOperationException("[SetUp] creates the target before every test.");
 
     [SetUp]
     public void CreateTarget()
@@ -50,10 +53,10 @@ public sealed class PointRendererTests
         // The claim the whole viewer rests on: normalised device coordinates put a thing where
         // the camera said it should be. Asserted on named pixels, so a mirrored Y or a swapped
         // axis fails here rather than looking subtly wrong on screen.
-        _target.Clear(0f, 0f, 0f);
-        _target.Draw([new ScenePoint(0f, 0f, 1f, 0f, 0f)]);
+        Target.Clear(0f, 0f, 0f);
+        Target.Draw([new ScenePoint(0f, 0f, 1f, 0f, 0f)]);
 
-        _target.PixelAt(Size / 2, Size / 2).ShouldBe((255, 0, 0));
+        Target.PixelAt(Size / 2, Size / 2).ShouldBe((255, 0, 0));
     }
 
     [Test]
@@ -62,11 +65,11 @@ public sealed class PointRendererTests
         // The control. Without it, a renderer that filled the entire target with the point colour
         // would pass the test above - and "everything is red" is a real failure mode for a
         // pass-through shader with a broken vertex buffer.
-        _target.Clear(0f, 0f, 0f);
-        _target.Draw([new ScenePoint(0f, 0f, 1f, 0f, 0f)]);
+        Target.Clear(0f, 0f, 0f);
+        Target.Draw([new ScenePoint(0f, 0f, 1f, 0f, 0f)]);
 
-        _target.PixelAt(2, 2).ShouldBe((0, 0, 0));
-        _target.PixelAt(Size - 3, Size - 3).ShouldBe((0, 0, 0));
+        Target.PixelAt(2, 2).ShouldBe((0, 0, 0));
+        Target.PixelAt(Size - 3, Size - 3).ShouldBe((0, 0, 0));
     }
 
     [Test]
@@ -75,12 +78,12 @@ public sealed class PointRendererTests
         // Direct3D's clip space has +Y up while an image's rows run downwards, so a point at
         // y = +0.5 must appear in the UPPER half. Getting this wrong mirrors the map, and on a
         // symmetric TF2 map that is nearly invisible - which is exactly why it is asserted.
-        _target.Clear(0f, 0f, 0f);
-        _target.Draw([new ScenePoint(0f, 0.5f, 0f, 1f, 0f)]);
+        Target.Clear(0f, 0f, 0f);
+        Target.Draw([new ScenePoint(0f, 0.5f, 0f, 1f, 0f)]);
 
         int quarterFromTop = Size / 4;
-        _target.PixelAt(Size / 2, quarterFromTop).ShouldBe((0, 255, 0));
-        _target.PixelAt(Size / 2, Size - quarterFromTop).ShouldBe((0, 0, 0));
+        Target.PixelAt(Size / 2, quarterFromTop).ShouldBe((0, 255, 0));
+        Target.PixelAt(Size / 2, Size - quarterFromTop).ShouldBe((0, 0, 0));
     }
 
     [Test]
@@ -88,24 +91,24 @@ public sealed class PointRendererTests
     {
         // Two points, two colours: a renderer that read the colour from the wrong vertex, or held
         // one colour in a constant buffer, would draw both the same and pass a single-point test.
-        _target.Clear(0f, 0f, 0f);
-        _target.Draw(
+        Target.Clear(0f, 0f, 0f);
+        Target.Draw(
         [
             new ScenePoint(-0.5f, 0f, 1f, 0f, 0f),
             new ScenePoint(0.5f, 0f, 0f, 0f, 1f),
         ]);
 
-        _target.PixelAt(Size / 4, Size / 2).ShouldBe((255, 0, 0));
-        _target.PixelAt(Size * 3 / 4, Size / 2).ShouldBe((0, 0, 255));
+        Target.PixelAt(Size / 4, Size / 2).ShouldBe((255, 0, 0));
+        Target.PixelAt(Size * 3 / 4, Size / 2).ShouldBe((0, 0, 255));
     }
 
     [Test]
     public void PointRenderer_NoPoints_LeaveTheTargetUnchanged()
     {
-        _target.Clear(0f, 0f, 1f);
-        _target.Draw([]);
+        Target.Clear(0f, 0f, 1f);
+        Target.Draw([]);
 
-        _target.PixelAt(Size / 2, Size / 2).ShouldBe((0, 0, 255));
+        Target.PixelAt(Size / 2, Size / 2).ShouldBe((0, 0, 255));
     }
 
     /// <summary>The clip-space Y that lands on the centre of a given pixel row.</summary>
@@ -126,12 +129,12 @@ public sealed class PointRendererTests
         // single stray pixel would satisfy a single-pixel check.
         const int row = 20;
 
-        _target.Clear(0f, 0f, 0f);
-        _target.DrawLines([((-0.9f, NdcYForRow(row)), (0.9f, NdcYForRow(row)))], 1f, 1f, 1f);
+        Target.Clear(0f, 0f, 0f);
+        Target.DrawLines([((-0.9f, NdcYForRow(row)), (0.9f, NdcYForRow(row)))], 1f, 1f, 1f);
 
-        _target.PixelAt(Size / 4, row).ShouldBe((255, 255, 255));
-        _target.PixelAt(Size / 2, row).ShouldBe((255, 255, 255));
-        _target.PixelAt(Size * 3 / 4, row).ShouldBe((255, 255, 255));
+        Target.PixelAt(Size / 4, row).ShouldBe((255, 255, 255));
+        Target.PixelAt(Size / 2, row).ShouldBe((255, 255, 255));
+        Target.PixelAt(Size * 3 / 4, row).ShouldBe((255, 255, 255));
     }
 
     [Test]
@@ -141,11 +144,11 @@ public sealed class PointRendererTests
         // pass every point sampled along the line itself.
         const int row = 20;
 
-        _target.Clear(0f, 0f, 0f);
-        _target.DrawLines([((-0.9f, NdcYForRow(row)), (0.9f, NdcYForRow(row)))], 1f, 1f, 1f);
+        Target.Clear(0f, 0f, 0f);
+        Target.DrawLines([((-0.9f, NdcYForRow(row)), (0.9f, NdcYForRow(row)))], 1f, 1f, 1f);
 
-        _target.PixelAt(Size / 2, row + 8).ShouldBe((0, 0, 0));
-        _target.PixelAt(Size / 2, row - 8).ShouldBe((0, 0, 0));
+        Target.PixelAt(Size / 2, row + 8).ShouldBe((0, 0, 0));
+        Target.PixelAt(Size / 2, row - 8).ShouldBe((0, 0, 0));
     }
 
     [Test]
@@ -153,15 +156,15 @@ public sealed class PointRendererTests
     {
         // A line STRIP would join the end of one segment to the start of the next, drawing edges
         // that do not exist - across a map that means a web of lines between unrelated walls.
-        _target.Clear(0f, 0f, 0f);
-        _target.DrawLines(
+        Target.Clear(0f, 0f, 0f);
+        Target.DrawLines(
         [
             ((-0.9f, NdcYForRow(16)), (-0.1f, NdcYForRow(16))),
             ((0.1f, NdcYForRow(48)), (0.9f, NdcYForRow(48))),
         ], 1f, 1f, 1f);
 
         // The join a strip would draw runs diagonally through the middle of the target.
-        _target.PixelAt(Size / 2, Size / 2).ShouldBe((0, 0, 0));
+        Target.PixelAt(Size / 2, Size / 2).ShouldBe((0, 0, 0));
     }
 
     [Test]
@@ -178,10 +181,10 @@ public sealed class PointRendererTests
         points[0] = new ScenePoint(-0.5f, 0f, 1f, 0f, 0f);
         points[^1] = new ScenePoint(0.5f, 0f, 0f, 1f, 0f);
 
-        _target.Clear(0f, 0f, 0f);
-        _target.Draw(points);
+        Target.Clear(0f, 0f, 0f);
+        Target.Draw(points);
 
-        _target.PixelAt(Size / 4, Size / 2).ShouldBe((255, 0, 0));
-        _target.PixelAt(Size * 3 / 4, Size / 2).ShouldBe((0, 255, 0));
+        Target.PixelAt(Size / 4, Size / 2).ShouldBe((255, 0, 0));
+        Target.PixelAt(Size * 3 / 4, Size / 2).ShouldBe((0, 255, 0));
     }
 }

@@ -25,7 +25,10 @@ public sealed class StudioModelTests
     /// <summary>Where the game is, when it is installed on this machine.</summary>
     private static string? GameFolder => GameInstall.Root;
 
-    private VpkArchive _models = null!;
+    private VpkArchive? _models;
+
+    /// <summary>The archive <see cref="RequireTheGame"/> opened for this test.</summary>
+    private VpkArchive Models => _models ?? throw new InvalidOperationException("[SetUp] opens the archive before every test.");
     private IReadOnlyList<string> _paths = [];
 
     [SetUp]
@@ -50,7 +53,7 @@ public sealed class StudioModelTests
         // actually contains the distinguishing case rather than assuming it.
         _paths =
         [
-            .. _models.Paths
+            .. Models.Paths
                 .Where(path => path.EndsWith(".MDL", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .Take(400)
@@ -73,7 +76,7 @@ public sealed class StudioModelTests
 
         foreach (string path in _paths)
         {
-            StudioModelInfo model = StudioModel.Read(_models.ReadFile(path)!);
+            StudioModelInfo model = StudioModel.Read(Models.ReadFile(path)!);
 
             if (model.Meshes.Count == 0)
             {
@@ -97,7 +100,7 @@ public sealed class StudioModelTests
         // fragment of another string or binary, so this is a real constraint.
         foreach (string path in _paths)
         {
-            foreach (string material in StudioModel.Read(_models.ReadFile(path)!).Materials)
+            foreach (string material in StudioModel.Read(Models.ReadFile(path)!).Materials)
             {
                 // Empty is allowed and appears in shipped files: a texture slot a model declares
                 // and never paints with. So is "..", which bot_medic uses to reach
@@ -119,7 +122,7 @@ public sealed class StudioModelTests
 
         foreach (string path in _paths)
         {
-            StudioModelInfo model = StudioModel.Read(_models.ReadFile(path)!);
+            StudioModelInfo model = StudioModel.Read(Models.ReadFile(path)!);
 
             for (int index = 0; index < model.Materials.Count; index++)
             {
@@ -127,7 +130,7 @@ public sealed class StudioModelTests
 
                 bool found = model
                     .MaterialPaths(index)
-                    .Any(candidate => _models.TryFind("MATERIALS/" + candidate.ToUpperInvariant() + ".VMT", out _));
+                    .Any(candidate => Models.TryFind("MATERIALS/" + candidate.ToUpperInvariant() + ".VMT", out _));
 
                 if (!found)
                 {
@@ -192,7 +195,7 @@ public sealed class StudioModelTests
         // hundred models rather than one.
         foreach (string path in _paths)
         {
-            StudioModelInfo model = StudioModel.Read(_models.ReadFile(path)!);
+            StudioModelInfo model = StudioModel.Read(Models.ReadFile(path)!);
 
             foreach (StudioMesh mesh in model.Meshes)
             {
@@ -216,12 +219,12 @@ public sealed class StudioModelTests
         {
             string vertexPath = Path.ChangeExtension(path, ".vvd");
 
-            if (_models.ReadFile(vertexPath) is not { } vertexFile)
+            if (Models.ReadFile(vertexPath) is not { } vertexFile)
             {
                 continue;
             }
 
-            StudioModelInfo model = StudioModel.Read(_models.ReadFile(path)!);
+            StudioModelInfo model = StudioModel.Read(Models.ReadFile(path)!);
             int available = StudioVertices.Read(vertexFile).Count;
 
             foreach (StudioMesh mesh in model.Meshes)
@@ -248,12 +251,12 @@ public sealed class StudioModelTests
 
         foreach (string path in _paths)
         {
-            if (_models.ReadFile(Path.ChangeExtension(path, ".vvd")) is not { } vertexFile)
+            if (Models.ReadFile(Path.ChangeExtension(path, ".vvd")) is not { } vertexFile)
             {
                 continue;
             }
 
-            StudioModel.Read(_models.ReadFile(path)!).Checksum
+            StudioModel.Read(Models.ReadFile(path)!).Checksum
                 .ShouldBe(BitConverter.ToInt32(vertexFile, 8), path);
 
             compared++;
@@ -278,7 +281,7 @@ public sealed class StudioModelTests
         foreach (string path in _paths)
         {
             IReadOnlyList<string> folders =
-                StudioModel.Read(_models.ReadFile(path)!).MaterialFolders;
+                StudioModel.Read(Models.ReadFile(path)!).MaterialFolders;
 
             folders.ShouldNotBeEmpty(path);
 
@@ -299,7 +302,7 @@ public sealed class StudioModelTests
 
         foreach (string path in _paths)
         {
-            if (StudioModel.Read(_models.ReadFile(path)!).Meshes
+            if (StudioModel.Read(Models.ReadFile(path)!).Meshes
                 .Any(mesh => mesh.FirstVertex > 0))
             {
                 sawOffsetModel = true;

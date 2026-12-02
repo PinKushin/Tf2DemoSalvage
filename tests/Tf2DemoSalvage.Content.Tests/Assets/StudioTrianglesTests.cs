@@ -27,7 +27,10 @@ public sealed class StudioTrianglesTests
     /// <summary>Where the game is, when it is installed on this machine.</summary>
     private static string? GameFolder => GameInstall.Root;
 
-    private VpkArchive _models = null!;
+    private VpkArchive? _models;
+
+    /// <summary>The archive <see cref="RequireTheGame"/> opened for this test.</summary>
+    private VpkArchive Models => _models ?? throw new InvalidOperationException("[SetUp] opens the archive before every test.");
     private IReadOnlyList<string> _paths = [];
 
     [SetUp]
@@ -44,7 +47,7 @@ public sealed class StudioTrianglesTests
         // Only models that have all three files, since the point is their agreement.
         _paths =
         [
-            .. _models.Paths
+            .. Models.Paths
                 .Where(path => path.EndsWith(".DX90.VTX", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .Take(200)
@@ -234,9 +237,9 @@ public sealed class StudioTrianglesTests
         {
             string stem = path[..^".DX90.VTX".Length];
 
-            if (_models.ReadFile(stem + ".MDL") is not { } modelFile ||
-                _models.ReadFile(stem + ".VVD") is not { } vertexFile ||
-                _models.ReadFile(path) is not { } indexFile)
+            if (Models.ReadFile(stem + ".MDL") is not { } modelFile ||
+                Models.ReadFile(stem + ".VVD") is not { } vertexFile ||
+                Models.ReadFile(path) is not { } indexFile)
             {
                 continue;
             }
