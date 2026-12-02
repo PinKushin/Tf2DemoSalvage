@@ -318,10 +318,11 @@ public sealed partial class FramePresenter
     public const int RewindTicksPerFrame = 8;
 
     /// <summary>
-    /// How many of a seek's HUD-only ticks one drawn frame hears before the scene's (D275): at the 12-35 µs a HUD state costs
-    /// (B876 fixes 14, 15), up to about 4 ms a frame, so the HUD's reach (800 ticks at the defaults) takes four frames.
+    /// How many of a seek's HUD-only ticks one drawn frame hears before the scene's (D275). *Measured* (Debug, z1800 and the
+    /// live granary POV, `measurements/2026-12-02-b876-d275-hud-preroll.md`): a whole HUD frame a tick costs about 120 µs —
+    /// more than the 12-35 µs of a HUD state alone (fixes 14, 15) — so 200 a frame took about 35 ms; 64 is about 8 ms.
     /// </summary>
-    public const int HudTicksPerFrame = 200;
+    public const int HudTicksPerFrame = 64;
 
     /// <summary>A rewind's pre-roll under way: what it is rebuilding for, how far it has posed, and what it put back at its landing.</summary>
     private sealed class Rebuild(DemoTimeline timeline, int target, double tick, int first)
@@ -345,6 +346,9 @@ public sealed partial class FramePresenter
 
         /// <summary>The HUD's reach in ticks, which its clock lands after (`HudClockAt`).</summary>
         public int HudReach { get; init; }
+
+        /// <summary>Stopwatch ticks the HUD's ticks before the window took, summed, and the most one call spent on them.</summary>
+        public (long Total, long Worst) HudSpent { get; set; }
 
         /// <summary>The window's first tick, the scene's own frames: the HUD hears every tick before it on its own.</summary>
         public int WindowFirst => Math.Max(First, Target - SceneCheckpoints.PreRollTicks);
@@ -766,10 +770,16 @@ public sealed partial class FramePresenter
                 hudEnd = rebuild.HudNext;
             }
 
+            long hudBegan = Stopwatch.GetTimestamp();
+
             for (; rebuild.HudNext < hudEnd; rebuild.HudNext++)
             {
                 HearHud(rebuild.Timeline, rebuild.HudNext, window: false);
             }
+
+            long hudSpent = Stopwatch.GetTimestamp() - hudBegan;
+
+            rebuild.HudSpent = (rebuild.HudSpent.Total + hudSpent, Math.Max(rebuild.HudSpent.Worst, hudSpent));
 
             if (rebuild.HudNext < rebuild.WindowFirst)
             {
@@ -934,6 +944,14 @@ public sealed partial class FramePresenter
                 CultureInfo.InvariantCulture,
                 $"{RewindRebuiltLine} {rebuild.Target - Math.Min(rebuild.First, rebuild.Target)} ticks before {rebuild.Target} in {rebuild.PosingTicks * 1000d / Stopwatch.Frequency:0.0} ms over {rebuild.Frames} frames"));
 
+        // Carried from the HUD's own ticks (B243): how many before the window, their time, and the most one frame spent (D275).
+        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+        _renderLog.LogInformation(
+            "{Message}",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{HudPreRollLine} {rebuild.WindowFirst - rebuild.HudFirst} ticks before the window of {rebuild.Target} in {rebuild.HudSpent.Total * 1000d / Stopwatch.Frequency:0.0} ms, at most {rebuild.HudSpent.Worst * 1000d / Stopwatch.Frequency:0.0} ms a frame"));
+
         ReplayModelDecals(rebuild.Target);
 
         // **The deck is the pre-roll's** (B876): the frame's update lands it, dealing the target's own frame silently.
@@ -976,6 +994,9 @@ public sealed partial class FramePresenter
 
     /// <summary>The start of the line a rewind's entity rebuild writes, with how many ticks it posed and how long it took.</summary>
     public const string RewindRebuiltLine = "rewind rebuilt entities from";
+
+    /// <summary>The start of the line a seek's landing writes with its HUD's ticks before the window (D275).</summary>
+    public const string HudPreRollLine = "hud pre-roll: heard";
 
     /// <summary>Begins the replay from a tick, its costs counted from nothing.</summary>
     private void BeginDecals(DecalWalk walk, int start, long lookingBack)

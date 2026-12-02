@@ -52315,7 +52315,7 @@ L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and p
   `VguiHudItemEffectMeterTests.Frame_ASeeksLanding_ShowsThePlaythroughsMeters`,
   `VguiHudTrainingSeekTests.Frame_ASeeksLanding_ShowsThePlaythroughsTrainingPrompt` — both state-driven, rebuilt by the
   window now that it ticks.
-- **OPEN, found, not fixed**:
+- **Found, not fixed this round — all three closed by D275 below**:
   (a) **the loops** (`HudHealthDyingPulse`, `HudHealthBonusPulse`, `HudLowAmmoPulse`, `HudMedicCharged`,
   `HudCartAlarmPulse`, `TrainingPressSpacebarBlink`): the window now steps them a frame at a time, but a loop whose edge
   came before the window still runs on with the moment before's phase (or, where the reset hides its panel, restarts at the
@@ -52328,6 +52328,50 @@ L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and p
   after the reset frame rather than after the entry, and the callouts and snapshot follow it (*read*, no test yet).
   (c) **robot destruction**: its event-driven parts (`rd_team_points_changed`'s score animation on `ServerTime`,
   `flagstatus_update`) heard before the feed's window are not replayed; no seek-vs-playthrough test yet.
+
+**D275, the HUD-only pre-roll** (brief `F:\credits-queue\prompts\b876-d275-hud-preroll.md`, `fix/b876-d275` from
+`bb584550a`; the owner's pick). A seek's HUD hears every tick from the HUD's reach before the target to the landing, one
+unpainted frame a tick, on the seek's HUD clock; the scene's 133-tick pre-roll is unchanged.
+
+- **The reach**: `WindowSettings.HudSeconds` / `WindowReach.HudTicks`, beside `WindowReach` and now its output reach too.
+  The inventory, each with its citation, is the property's remark; at TF2's defaults it is the chat's 12 s (800 ticks), the
+  local player's kill feed tying it, the freeze cam (5.65 s, pinned to `ObserverCamera` by `HudReachTests`), a Pass Time
+  notice (3.45 s), a streak banner (3 s) and robot destruction's blink (2 s) inside it. **Not the "about 60 s" D275 guessed**:
+  nothing inventoried lives longer than 12 s at the defaults. *Not measured*: the longest one-shot sequence in TF2's shipped
+  `hudanimations_*.txt`.
+- **The clock lands a whole reach after the clock the seek began on** (`FramePresenter.HudClockAt`), so whatever the moment
+  before left has aged at least the reach by the landing, the longest anything lives: chat lines, notices and banners from
+  before the seek go without a forget of their own.
+- **Spread**: the ticks before the window run ahead of the scene's batches, `HudTicksPerFrame` (64) a frame; a frame
+  between batches runs no HUD frame and shows the HUD drawn last (it had heard the transport's tick between the pre-roll's,
+  out of order). A reset no seek led to — the first overlay of a session, a step back — runs the same pre-roll first
+  (`HudPreRollBefore`). Tests `FramePresenterHudTests.ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach`,
+  `StepSkip_ASeekSpreadOverFrames_HearsEachTickOfTheHudsReachOnceInOrder`.
+- **The three open items above, closed**, each tested as the pre-roll's frame sequence against a playthrough, its control the
+  window-shaped reset before D275: (a) `VguiHudSeekClockTests.Frame_ASeekPastALoopsEdgeBeforeTheWindow_LandsOnThePlaythroughsPhase`
+  — a loop whose edge is inside the reach; **limit**: a loop whose edge came before the reach runs from the reset frame
+  (its phase is a function of the edge, so no reach bounds it); (b)
+  `VguiHudPreRollTests.Frame_ASeekIntoAFreezeCamEnteredBeforeTheWindow_FiresFreezecamStartedAtThePlaythroughsTime`; (c)
+  `…Frame_ASeekPastARobotDestructionScoreBeforeTheWindow_BlinksFromThePlaythroughsTime`. **Still open in (b)**: callouts due
+  inside the pre-roll are placed with no drawn view (B752), so a seek draws none where the playthrough drew them.
+  **Found in (c)**: `teamplay_round_start` sets the bars' approach speed — event state with no bound, lost past the reach.
+- **Deleted**, each with a test showing the pre-roll reaching its case: the feed's window replay (a reset hears what
+  `HudEventFeed.Forget` names), `VguiHud.ReplayedRealTime`, `VguiRichText.EndFades` (`Seek_BackBeforeAChatLine_DrawsTheLineNoMore`
+  is red with the clock not landing a reach on), Pass Time's catch-up (`VguiHudPasstimeSeekTests`, its control the old
+  shape). **Kept, with the reason in the code**: the item walk's span replay (a finished walk is absorbing), the tip's and
+  duck level-ups' streams, the voice speaker list's `Replay` (a spurt of speech has no bound), the streak banner's
+  `Forget` (`cl_hud_killstreak_display_time` is the watcher's, up to 100 s), Pass Time's `SeekReset` (a notice of the
+  moment before runs on another `curtime`'s timers). Each kept replay runs at the reset frame, now the pre-roll's first tick.
+- **Not dealt before the window**: the HUD's script sounds over the ticks before the window are silent, as before D275 (the
+  HUD's deals are the view's, which no checkpoint keeps, D272); the window's are dealt as before.
+- **Cost** (*measured*, Debug, `measurements/2026-12-02-b876-d275-hud-preroll.md`): about 69 µs a HUD tick on z1800 and 214
+  µs on the live granary POV, 667 ticks before the window in 84.9 and 508.3 ms (measurements/2026-12-02-b876-d275-hud-preroll.md); the
+  worst frame is the reset frame's, almost all the item walk's replay: **still above a frame, open** (the same measurement) —
+  39.1 ms on z1800 at 57000, 365.4 ms on the granary at 17000 (measurements/2026-12-02-b876-d275-hud-preroll.md; fix 15:
+  30.4 and 292.5 ms, measurements/2026-12-01-b876-item-walk-replay.md). **Found, open**: a seek past a demo's last tick (granary 20000) resets again at the overlay after its
+  landing — *read*, not traced: the transport's tick there is not the seek's target — running the overlay's pre-roll and the
+  item walk once more (245.0 ms, measurements/2026-12-02-b876-d275-hud-preroll.md). **Reverse play** steps back a tick a frame, and each step is a reset:
+  each now runs the 800-tick pre-roll (before D275, each ran the window replay and the item walk), *not measured*.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
