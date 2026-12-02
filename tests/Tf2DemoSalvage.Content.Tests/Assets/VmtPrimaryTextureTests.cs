@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 public sealed class VmtPrimaryTextureTests
 {
     [Test]
-    public void AnEyeMaterial_FallsBackToItsIris()
+    public void PrimaryTexture_AnEyeMaterial_FallsBackToItsIris()
     {
         // TF2's real eye material, shortened. $Iris is the eye's colour; the rest shape it.
         VmtMaterial eye = Parse(
@@ -37,7 +37,7 @@ public sealed class VmtPrimaryTextureTests
     }
 
     [Test]
-    public void AnOrdinaryMaterial_StillUsesItsBaseTexture()
+    public void PrimaryTexture_AnOrdinaryMaterial_StillUsesItsBaseTexture()
     {
         // **The control.** A fallback that fired for everything would quietly repaint surfaces with
         // whichever parameter happened to match first, and a wall is not an eye.
@@ -54,7 +54,7 @@ public sealed class VmtPrimaryTextureTests
     }
 
     [Test]
-    public void AMaterialWithNeither_HasNoPrimaryTexture()
+    public void PrimaryTexture_AMaterialWithNeither_IsAbsent()
     {
         // A tool material names no texture of any kind, and inventing one would paint a surface the
         // engine deliberately leaves blank.

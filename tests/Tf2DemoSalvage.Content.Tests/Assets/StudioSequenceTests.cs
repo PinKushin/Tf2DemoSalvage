@@ -36,7 +36,7 @@ public sealed class StudioSequenceTests
     [TestCase("models/items/ammopack_large.mdl")]
     [TestCase("models/player/scout.mdl")]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void AModelsSequences_EachNameARealAnimation(string path)
+    public void Read_AShippedModelsSequences_EachNameARealAnimation(string path)
     {
         if (Read(path) is not { } file)
         {
@@ -66,7 +66,7 @@ public sealed class StudioSequenceTests
     }
 
     [Test]
-    public void AModelWithNoSequences_ReadsAsNone()
+    public void Read_AModelWithNoSequences_ReadsAsNone()
     {
         StudioSequences.Read(new byte[512]).ShouldBeEmpty();
         StudioSequences.Read(new byte[8]).ShouldBeEmpty();

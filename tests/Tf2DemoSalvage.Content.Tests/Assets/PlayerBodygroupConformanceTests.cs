@@ -64,7 +64,7 @@ public sealed class PlayerBodygroupConformanceTests
     /// looked only at the item would find nothing for most of the 747.
     /// </remarks>
     [Test]
-    public void PlayerBodygroups_AreInheritedFromAPrefab()
+    public void BasePlayerBodygroupsFor_AnItemWithAPrefab_InheritsThem()
     {
         Read().BasePlayerBodygroupsFor(102).ShouldBe(
             new Dictionary<string, int> { ["hat"] = 1 });

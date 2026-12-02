@@ -112,7 +112,7 @@ public sealed class StudioModelTests
     }
 
     [Test]
-    public void MaterialPaths_ResolveForEveryMeshOfEveryProp()
+    public void MaterialPaths_EveryMeshOfEverySelectedModel_Resolve()
     {
         // **The measurement that made the two rules below visible.** A material that resolves
         // nowhere is a prop that draws untextured, and the earlier version of this reader lost 14
@@ -146,7 +146,7 @@ public sealed class StudioModelTests
     }
 
     [Test]
-    public void MaterialPaths_RefuseToClimbOutOfTheMaterialsFolder()
+    public void MaterialPaths_AClimbOutOfTheMaterialsFolder_IsRefused()
     {
         // A model arrives inside a downloaded map, so this is untrusted input (D32). A folder that
         // walks up the tree must not be handed to a caller that is about to open it.
@@ -171,7 +171,7 @@ public sealed class StudioModelTests
     }
 
     [Test]
-    public void MaterialPaths_ResolveAClimbThatStaysInside()
+    public void MaterialPaths_AClimbThatStaysInside_Resolves()
     {
         // **The case Valve's own content needs.** bot_medic names ..\..\effects\invulnfx_red,
         // which is relative to the model's material folder and lands somewhere still inside the
@@ -292,7 +292,7 @@ public sealed class StudioModelTests
     }
 
     [Test]
-    public void TheFixture_ContainsAModelWhoseVerticesDoNotStartAtZero()
+    public void Fixture_TheSelectedModels_IncludeOneWhoseVerticesDoNotStartAtZero()
     {
         // **A guard on the fixture, not on the code.** The range check above can only tell a byte
         // offset from a vertex count when the offset is not zero, and nearly every prop's is. This

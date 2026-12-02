@@ -89,7 +89,7 @@ public sealed class PlayerClassModelsTests
     }
 
     [Test]
-    public void AClassTheGameDoesNotDefine_HasNoModel()
+    public void Model_AClassTheGameDoesNotDefine_HasNoModel()
     {
         // Null rather than a fallback to Scout. The engine does default the undefined class to
         // scout.mdl - "Undefined players still need a model" - but that is a rendering decision

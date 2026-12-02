@@ -127,7 +127,7 @@ public sealed class BumpedLightTests
     }
 
     [Test]
-    public void Decode_TurnsAStoredTexelIntoASignedNormal()
+    public void Decode_AStoredTexel_BecomesASignedNormal()
     {
         // A normal map stores -1 as 0 and +1 as 255, so the midpoint is flat. Skipping this step
         // leaves every normal in the positive octant, which points every surface the same way and
@@ -138,7 +138,7 @@ public sealed class BumpedLightTests
     }
 
     [Test]
-    public void DecodeSelfShadowing_LeavesTheStoredValueAlone()
+    public void DecodeSelfShadowing_AStoredTexel_KeepsItsStoredValue()
     {
         // **An ssbump texel is not a normal and must not be decoded like one.** Its channels are
         // already weights in nought-to-one. Applying the signed decode to them sends a flat 128 to

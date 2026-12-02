@@ -48,7 +48,7 @@ public sealed class VisionFilterConformanceTests
     /// one KeyValues block before reading any of it.
     /// </remarks>
     [Test]
-    public void VisionFilterFlags_AreInheritedFromAPrefab()
+    public void VisionFilterFlagsFor_AnItemWithAPrefab_InheritsThem()
     {
         Read().VisionFilterFlagsFor(602).ShouldBe(4);
     }

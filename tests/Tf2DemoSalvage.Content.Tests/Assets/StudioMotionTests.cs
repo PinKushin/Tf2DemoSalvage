@@ -65,7 +65,7 @@ public sealed class StudioMotionTests
     }
 
     [Test]
-    public void AnAnimationThatDoesNotTravel_ReportsNothing()
+    public void GroundSpeed_AnAnimationThatDoesNotTravel_ReportsNothing()
     {
         // **The other control: a number this size should not appear everywhere.** A standing idle
         // declares no movement blocks at all, so Studio_AnimPosition returns false and the speed is
@@ -87,7 +87,7 @@ public sealed class StudioMotionTests
     }
 
     [Test]
-    public void AWeightedBlendSumsTheVectors_NotTheSpeeds()
+    public void GroundSpeed_AWeightedBlend_SumsTheVectorsNotTheSpeeds()
     {
         // **Studio_SeqMovement adds the vectors and takes the length of the SUM**, so a half-and-half
         // blend of forward and backward travel is a standstill rather than a full-speed run. An
@@ -108,7 +108,7 @@ public sealed class StudioMotionTests
     }
 
     [Test]
-    public void TheVelocityRampIsIntegrated_NotTakenFlat()
+    public void Movement_AnAcceleratingRamp_IsIntegratedNotTakenFlat()
     {
         // **The one term no shipped model can test, and sabotage is how that was established.**
         // Replacing Valve's `0.5 * (v1 - v0) * f * f` with a different coefficient leaves every

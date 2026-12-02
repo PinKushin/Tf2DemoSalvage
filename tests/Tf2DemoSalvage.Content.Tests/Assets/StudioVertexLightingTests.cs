@@ -58,7 +58,7 @@ public sealed class StudioVertexLightingTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void TheMapsPakfile_CarriesLightingForItsProps()
+    public void PathsFor_AShippedMapsProps_FindLightingInItsPakfile()
     {
         // **The premise, checked before anything is decoded.** If a map did not embed these, every
         // assertion below would be vacuously true against an empty set - the "no control" failure.

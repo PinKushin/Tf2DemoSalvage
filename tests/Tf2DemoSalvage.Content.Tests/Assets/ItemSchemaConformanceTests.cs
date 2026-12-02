@@ -96,7 +96,7 @@ public sealed class ItemSchemaConformanceTests
     }
 
     [Test]
-    public void WeaponPrefab_CarriesTheModelAndTheAttachFlag()
+    public void WeaponPrefab_InTheShippedSchema_CarriesTheModelAndTheAttachFlag()
     {
         // The other end of the chain, and both keys matter. `model_player` is what
         // GetBasePlayerDisplayModel returns; `attach_to_hands` is ShouldAttachToHands, which is
@@ -319,7 +319,7 @@ public sealed class ItemSchemaConformanceTests
     {
         // Item 13 carries no item_slot of its own; "weapon_scattergun" declares
         // `"item_slot" "primary"`, so this is the loadout-slot half of the same prefab-inheritance
-        // fact WeaponPrefab_CarriesTheModelAndTheAttachFlag already checks for the model.
+        // fact WeaponPrefab_InTheShippedSchema_CarriesTheModelAndTheAttachFlag already checks for the model.
         if (!File.Exists(SchemaPath))
         {
             Assert.Ignore("the game is not installed");

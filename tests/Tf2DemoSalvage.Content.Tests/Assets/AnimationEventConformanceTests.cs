@@ -82,7 +82,7 @@ public sealed class AnimationEventConformanceTests
     /// a future edit to one has to disturb the other.
     /// </remarks>
     [Test]
-    public void SequenceEventFields_SitBetweenActivityWeightAndBounds()
+    public void SequenceEventOffsets_InTheSequenceDescriptor_SitBetweenActivityWeightAndBounds()
     {
         StudioLayout.SequenceEventCountOffset.ShouldBe(24);
         StudioLayout.SequenceEventIndexOffset.ShouldBe(28);

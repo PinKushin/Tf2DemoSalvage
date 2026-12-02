@@ -58,7 +58,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode1_AddsTheDetailScaledByTheFactor()
+    public void Apply_Mode1_AddsTheDetailScaledByTheFactor()
     {
         MaterialColour detail = new(0.2f, 0.1f, 0f, 1f);
 
@@ -70,7 +70,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode2_BlendsDetailOverBaseThroughItsOwnAlpha()
+    public void Apply_Mode2_BlendsDetailOverBaseThroughItsOwnAlpha()
     {
         // The detail's alpha multiplies the factor here, which is what separates this from mode 3.
         // A detail alpha of 0.5 at a factor of 0.5 gives a quarter blend.
@@ -84,7 +84,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode3_FadesAllFourChannelsIncludingAlpha()
+    public void Apply_Mode3_FadesAllFourChannelsIncludingAlpha()
     {
         // **The alpha is the point.** Modes 2 and 3 agree on colour when the detail is opaque and
         // differ only in that 3 also replaces alpha - and alpha is what the alpha test reads, so
@@ -98,7 +98,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode4_BlendsThroughTheInverseOfTheBaseAlphaAndTakesTheDetails()
+    public void Apply_Mode4_BlendsThroughTheInverseOfTheBaseAlphaAndTakesTheDetails()
     {
         // Base alpha 0.25 gives 1-0.25 = 0.75, times a factor of 1 = a 0.75 blend toward detail.
         // A test with an opaque base would predict the same result as a wrong "1 - detail.a".
@@ -111,7 +111,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode4_TakesTheDetailsAlphaEvenAtZeroBlend()
+    public void Apply_Mode4AtZeroBlend_StillTakesTheDetailsAlpha()
     {
         // **The alpha assignment sits outside the blend**, so it is not scaled by the factor and
         // not skipped when the factor is zero. Valve's block lerps the colour by
@@ -129,7 +129,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void ModesAppliedAfterLighting_LeaveTheAlbedoAlone()
+    public void Apply_ModesAppliedAfterLighting_LeaveTheAlbedoAlone()
     {
         // Modes 5 and 6 are handled by TextureCombinePostLighting, and TextureCombine has no case
         // for them - so the albedo passes through untouched. Applying them here as well would add
@@ -172,7 +172,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void ModesAppliedBeforeLighting_AreUntouchedByThePostLightingPass()
+    public void ApplyAfterLighting_AModeAppliedBeforeLighting_LeavesTheColourUntouched()
     {
         // The control for the pair above: every mode that TextureCombine handles must pass through
         // TextureCombinePostLighting unchanged, or it is applied twice.
@@ -185,7 +185,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode7_SelectsBetweenTwoPatternsWithTheBaseAlpha()
+    public void Apply_Mode7_SelectsBetweenTwoPatternsWithTheBaseAlpha()
     {
         // The detail's red and alpha are two separate patterns, and the base's alpha picks between
         // them. At base alpha 0.25 the result is a quarter of the way from red to alpha:
@@ -199,7 +199,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode8_MultipliesAllFourChannels()
+    public void Apply_Mode8_MultipliesAllFourChannels()
     {
         // Mode 8 differs from mode 0 by the missing doubling, and from mode 3 by multiplying
         // rather than replacing. A grey detail halves the surface here where mode 0 leaves it.
@@ -212,7 +212,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode9_TouchesAlphaAndNothingElse()
+    public void Apply_Mode9_TouchesAlphaAndNothingElse()
     {
         MaterialColour detail = new(1f, 0f, 0f, 0.5f);
 
@@ -223,7 +223,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode10_LeavesTheAlbedoToTheBumpedLightingPath()
+    public void Apply_Mode10_LeavesTheAlbedoToTheBumpedLightingPath()
     {
         // SSBUMP_BUMP modulates lighting rather than albedo, and TextureCombine has no case for
         // it. It is listed here so the absence is deliberate rather than an oversight.
@@ -231,7 +231,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode11_ScalesTheBaseByTheDetailsSummedIntensity()
+    public void Apply_Mode11_ScalesTheBaseByTheDetailsSummedIntensity()
     {
         // dot(detail.rgb, 2.0/3.0) in HLSL sums the channels against a constant, so a detail of
         // (0.5, 0.5, 0.5) gives 1.5 * 2/3 = 1.0 - another grey identity, and one that a reading of
@@ -242,7 +242,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void EveryModeAtZeroBlend_LeavesTheBaseExactlyWhereItWas()
+    public void Apply_EveryModeAtZeroBlend_LeavesTheBaseExactlyWhereItWas()
     {
         // A sweep rather than a case, because this is the property that has to hold across most of
         // them: a blend factor of zero is off. Mode 1 is the one that would survive a wrong formula
@@ -267,7 +267,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void Mode11_IgnoresTheBlendFactorEntirely()
+    public void Apply_Mode11_IgnoresTheBlendFactorEntirely()
     {
         // **The one mode with no blend factor in it at all**, and the reason the sweep above skips
         // it. Valve's line is a bare multiply of the base by the detail's summed intensity, with
@@ -285,7 +285,7 @@ public sealed class DetailCombineTests
     }
 
     [Test]
-    public void AModeOutsideTheRange_IsRefusedRatherThanIgnored()
+    public void Apply_AModeOutsideTheRange_IsRefusedRatherThanIgnored()
     {
         // The shader's combo declares "0..11". A material naming mode 12 is malformed, and
         // Valve's chain of ifs would silently draw it as though it had no detail at all. This

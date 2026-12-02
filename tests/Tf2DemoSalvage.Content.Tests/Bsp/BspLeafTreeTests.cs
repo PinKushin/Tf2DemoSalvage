@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 public sealed class BspLeafTreeTests
 {
     [Test]
-    public void APointInFrontOfThePlane_TakesTheFirstChild()
+    public void LeafAt_APointInFrontOfThePlane_TakesTheFirstChild()
     {
         // One node splitting on z = 0, with leaf 3 above and leaf 7 below. Valve's comparison sends
         // "in front" - dot product greater than the distance - to child zero.
@@ -29,7 +29,7 @@ public sealed class BspLeafTreeTests
     }
 
     [Test]
-    public void APointBehindThePlane_TakesTheSecondChild()
+    public void LeafAt_APointBehindThePlane_TakesTheSecondChild()
     {
         BspLeafTree tree = OneSplit(above: 3, below: 7);
 
@@ -37,7 +37,7 @@ public sealed class BspLeafTreeTests
     }
 
     [Test]
-    public void APointExactlyOnThePlane_GoesBehindIt()
+    public void LeafAt_APointExactlyOnThePlane_GoesBehindIt()
     {
         // **Valve's boundary, kept deliberately.** The comparison is "<= dist", so a point on the
         // plane takes the same side as one behind it. A model standing exactly on a floor plane is
@@ -48,7 +48,7 @@ public sealed class BspLeafTreeTests
     }
 
     [Test]
-    public void AMapWithNoTree_HasNoLeaves()
+    public void FromLumps_AMapWithNoTree_HasNoLeaves()
     {
         // Answering leaf zero would be worse than answering nothing: leaf zero is a real leaf with
         // real light, so a map with no tree would silently light everything from it.

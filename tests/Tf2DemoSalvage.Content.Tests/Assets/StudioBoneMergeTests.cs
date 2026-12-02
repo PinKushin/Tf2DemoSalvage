@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 public sealed class StudioBoneMergeTests
 {
     [Test]
-    public void AMatchedBone_TakesTheWearersPlace()
+    public void MergeOnto_AMatchedBone_TakesTheWearersPlace()
     {
         // The wearer's head is four feet up. A hat merged onto it belongs there too.
         IReadOnlyList<float[]> merged = StudioBones.MergeOnto(
@@ -34,7 +34,7 @@ public sealed class StudioBoneMergeTests
     }
 
     [Test]
-    public void AnUnmatchedChildBone_FollowsItsMergedParent()
+    public void MergeOnto_AnUnmatchedChildBone_FollowsItsMergedParent()
     {
         // **The case that tore the models.** A hat whose brim the player has no bone for: the brim
         // must ride ten units in front of the merged head, not sit at the model origin.
@@ -53,7 +53,7 @@ public sealed class StudioBoneMergeTests
     }
 
     [Test]
-    public void AnUnmatchedRootBone_KeepsItsOwnPlace()
+    public void MergeOnto_AnUnmatchedRootBone_KeepsItsOwnPlace()
     {
         // **The control.** With no merged parent to inherit from there is nothing to follow, so a
         // root bone the wearer does not have stays where the model puts it. A rule that dragged

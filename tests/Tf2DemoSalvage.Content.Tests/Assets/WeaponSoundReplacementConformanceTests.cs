@@ -73,7 +73,7 @@ public sealed class WeaponSoundReplacementConformanceTests
     }
 
     [Test]
-    public void WeaponSoundReplacement_IsInheritedFromAPrefab()
+    public void WeaponSoundReplacement_AnItemWithAPrefab_InheritsIt()
     {
         Read().WeaponSoundReplacement(702, Red, Special1).ShouldBe("prefab.sound");
     }

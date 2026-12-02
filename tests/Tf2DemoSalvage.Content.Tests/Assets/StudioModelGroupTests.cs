@@ -26,7 +26,7 @@ public sealed class StudioModelGroupTests
     private static string Game => GameInstall.Require();
 
     [Test]
-    public void APlayerModel_NamesTheModelsItsAnimationsLiveIn()
+    public void IncludedModels_OfAPlayerModel_NameTheModelsItsAnimationsLiveIn()
     {
         if (Read("models/player/scout.mdl") is not { } scout)
         {
@@ -44,7 +44,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void AModelWithNoIncludes_NamesNone()
+    public void IncludedModels_OfAModelWithNoIncludes_AreEmpty()
     {
         // **The control that says the offsets are real.** numincludemodels sits at 336, counted
         // from studio.h's field order; a wrong offset lands on some other integer and produces a
@@ -59,7 +59,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void ASequencesLabel_IsReadableAndNamesWhatItDoes()
+    public void SequenceLabel_OfAPlayerModel_IsReadableAndNamesWhatItDoes()
     {
         // The merge is by label, so the labels have to come out as real names rather than as
         // whatever bytes sit at a mistaken offset.
@@ -84,7 +84,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void TheMergedList_PutsTheBaseModelsSequencesFirst()
+    public void Merge_ABaseAndAnIncludedModel_PutsTheBaseModelsSequencesFirst()
     {
         // Valve appends group by group starting from the base, so a virtual index below the base
         // model's own count is that model's own sequence. Getting this backwards would resolve
@@ -102,7 +102,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void ASequenceNameAlreadyPresent_DoesNotAppendAgain()
+    public void Merge_ASequenceNameAlreadyPresent_DoesNotAppendAgain()
     {
         // **The whole reason the merge is by name.** An animation model re-declares sequences the
         // base model already has, and appending both would shift every later index - so a demo's
@@ -121,7 +121,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void AForwardDeclaredSequence_IsReplacedByTheRealOne()
+    public void Merge_AForwardDeclaredSequence_IsReplacedByTheRealOne()
     {
         // **This is why a player model's sequences look like stubs. They are stubs.** The scout
         // player model holds the reload label pointing at an animation of one frame, while the
@@ -146,7 +146,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void ASequenceThatIsNotADeclaration_IsNotReplaced()
+    public void Merge_ASequenceThatIsNotADeclaration_IsNotReplaced()
     {
         // **The control.** Without it, "replace on collision" would pass this test suite too - and
         // that rule would let a workshop animation model silently take over sequences the base
@@ -162,7 +162,7 @@ public sealed class StudioModelGroupTests
     }
 
     [Test]
-    public void ASequenceNumberPastTheEnd_ResolvesToNothing()
+    public void At_ASequenceNumberPastTheEnd_ResolvesToNothing()
     {
         // A demo can name a sequence a later game version added. Answering with a wrong animation
         // is worse than answering with none.
@@ -171,7 +171,7 @@ public sealed class StudioModelGroupTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ARealSequenceNumber_ResolvesToRealAnimationData()
+    public void At_ARealSequenceNumber_ResolvesToRealAnimationData()
     {
         // **The end to end measurement, and the point of all of it.** A demo networks a number,
         // and this has to turn that number into frames of animation that really exist. Before the

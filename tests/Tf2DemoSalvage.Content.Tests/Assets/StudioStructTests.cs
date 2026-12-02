@@ -40,7 +40,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheHeaderCountsAndIndices_SitWhereTheEngineDeclaresThem()
+    public void HeaderCountsAndIndices_InStudiohdr_SitWhereTheEngineDeclaresThem()
     {
         CLayout header = Layout("studiohdr_t");
 
@@ -64,7 +64,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheSkinTableFields_SitWhereTheEngineDeclaresThem()
+    public void SkinTableFields_InStudiohdr_SitWhereTheEngineDeclaresThem()
     {
         // **Three fields, not two, and the odd one is the trap.** numskinref and numskinfamilies are
         // adjacent and both small; swapping them gives a table that indexes correctly for family
@@ -78,7 +78,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void ThePoseParameterAndIncludeFields_SitWhereTheEngineDeclaresThem()
+    public void PoseParameterAndIncludeFields_InStudiohdr_SitWhereTheEngineDeclaresThem()
     {
         CLayout header = Layout("studiohdr_t");
 
@@ -91,7 +91,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheAttachmentLayout_MatchesItsDeclaration()
+    public void AttachmentLayout_InStudiohdr_MatchesItsDeclaration()
     {
         // **Written before the reader exists, which is the point.** B82 is open — items parented to
         // an attachment sit at the wearer's feet because nothing reads these — and the order of work
@@ -136,7 +136,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheBoneLayout_MatchesItsDeclaration()
+    public void BoneLayout_OfMstudiobone_MatchesItsDeclaration()
     {
         CLayout bone = Layout("mstudiobone_t");
 
@@ -165,7 +165,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheSequenceLayout_MatchesItsDeclaration()
+    public void SequenceLayout_OfMstudioseqdesc_MatchesItsDeclaration()
     {
         CLayout sequence = Layout("mstudioseqdesc_t");
 
@@ -207,7 +207,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheAnimationDescriptionLayout_MatchesItsDeclaration()
+    public void AnimationDescriptionLayout_OfMstudioanimdesc_MatchesItsDeclaration()
     {
         CLayout animation = Layout("mstudioanimdesc_t");
 
@@ -225,7 +225,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheMovementLayout_MatchesItsDeclaration()
+    public void MovementLayout_OfMstudiomovement_MatchesItsDeclaration()
     {
         // **The last unverified group in StudioLayout**, found by comparing its 83 constants
         // against the ones this file names: everything else was covered and the whole
@@ -246,7 +246,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheBodyPartLayout_MatchesItsDeclaration()
+    public void BodyPartLayout_OfMstudiobodyparts_MatchesItsDeclaration()
     {
         CLayout part = Layout("mstudiobodyparts_t");
 
@@ -258,7 +258,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheModelAndMeshLayouts_MatchTheirDeclarations()
+    public void ModelAndMeshLayouts_OfMstudiomodelAndMesh_MatchTheirDeclarations()
     {
         // mstudiomodel_t embeds mstudio_modelvertexdata_t, which is two runtime pointers the file
         // still reserves room for. Derived from its own declaration rather than stated, so a change
@@ -290,7 +290,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheVertexLayout_MatchesItsDeclaration()
+    public void VertexLayout_OfMstudiovertex_MatchesItsDeclaration()
     {
         // mstudiovertex_t opens with a boneweight structure whose size decides every offset after
         // it, so that type is derived from its own declaration rather than stated here.
@@ -311,7 +311,7 @@ public sealed class StudioStructTests
     }
 
     [Test]
-    public void TheTextureAndPoseParameterAndGroupSizes_MatchTheirDeclarations()
+    public void TextureAndPoseParameterAndGroupSizes_InStudioH_MatchTheirDeclarations()
     {
         Layout("mstudiotexture_t").Size.ShouldBe(StudioLayout.TextureStride);
         Layout("mstudioposeparamdesc_t").Size.ShouldBe(StudioLayout.PoseParameterStride);

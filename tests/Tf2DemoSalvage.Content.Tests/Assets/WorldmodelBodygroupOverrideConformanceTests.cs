@@ -88,7 +88,7 @@ public sealed class WorldmodelBodygroupOverrideConformanceTests
     /// their own.
     /// </remarks>
     [Test]
-    public void WorldmodelBodygroupOverride_IsInheritedFromAPrefab()
+    public void WorldmodelBodygroupOverrideFor_AnItemWithAPrefab_InheritsIt()
     {
         Read().WorldmodelBodygroupOverrideFor(602, Red).ShouldBe((5, 1));
     }

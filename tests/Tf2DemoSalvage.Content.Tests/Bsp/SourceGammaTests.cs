@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 public sealed class SourceGammaTests
 {
     [Test]
-    public void ToDisplay_LeavesBlackAndWhiteWhereTheyAre()
+    public void ToDisplay_BlackAndWhite_StayWhereTheyAre()
     {
         // The endpoints are fixed under any gamma, which is why they are the wrong thing to test on
         // their own - but a curve that moves them is not a gamma curve at all.
@@ -25,7 +25,7 @@ public sealed class SourceGammaTests
     }
 
     [Test]
-    public void ToDisplay_BrightensTheMiddle()
+    public void ToDisplay_MidTones_AreBrightened()
     {
         // **The direction matters and is easy to invert.** Linear to display raises mid tones,
         // while the inverse darkens them - which reads as a deliberate moody grade rather than as
@@ -35,7 +35,7 @@ public sealed class SourceGammaTests
     }
 
     [Test]
-    public void ToDisplay_IsTheCurveValvesOwnTableIsBuiltFrom()
+    public void ToDisplay_AtAQuarterAndThreeQuarters_IsTheCurveValvesOwnTableIsBuiltFrom()
     {
         // vrad builds lineartovertex as pow(i / 1024.0, 1.0 / gamma) and lineartolightmap from the
         // same value scaled to a byte. Pinning a few points keeps this honest against the table it
@@ -45,7 +45,7 @@ public sealed class SourceGammaTests
     }
 
     [Test]
-    public void ToDisplay_ClampsOutOfRangeLight()
+    public void ToDisplay_OutOfRangeLight_IsClamped()
     {
         // HDR samples exceed one legitimately, and a negative cannot happen but costs nothing to
         // refuse. Neither should produce NaN, which propagates silently through a whole frame.
@@ -54,7 +54,7 @@ public sealed class SourceGammaTests
     }
 
     [Test]
-    public void ToDisplayByte_NormalisesAgainstAFullByte()
+    public void ToDisplayByte_ByteRangeLight_IsNormalisedAgainstAFullByte()
     {
         // A sample of 255 at exponent zero is full brightness; the byte form has to divide by 255
         // before the curve or every value saturates.
