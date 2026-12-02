@@ -969,6 +969,7 @@ public sealed class FramePresenterHudTests
 
         seed.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the walk starts after the demo does");
         window.Asked.ShouldBe([first, first, .. Enumerable.Range(seed, first - seed), .. Enumerable.Range(first + 1, target - first)]);
+        window.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - seed, "the measurement's count is the span replayed");
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);

@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
@@ -165,6 +168,8 @@ public sealed partial class FramePresenter
         }
 
         int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
+
+        _itemWalkFor = (now.ObserverTarget, items);
         int seed = tick - (int)Math.Ceiling((items + 2) * ItemPanelStepSeconds / interval) - 1;
 
         // From the demo's first tick, the seed is the moment before it: nothing shown, no target seen (`SeedItemPanel`).
@@ -177,6 +182,9 @@ public sealed partial class FramePresenter
 
         return walk;
     }
+
+    /// <summary>Whom the last item-walk span was taken for, and how many items he carried: the span's two inputs, for its log line.</summary>
+    private (int Target, int Items) _itemWalkFor;
 
     /// <summary>`m_flNextItemPanelUpdate`'s step: `curtime + 8.0` (tf_spectatorgui.cpp:959).</summary>
     private const double ItemPanelStepSeconds = 8d;
@@ -271,6 +279,25 @@ public sealed partial class FramePresenter
             _preRollHud = false;
             _hudReplaying = false;
         }
+
+        LogItemWalk(hud, reset);
+    }
+
+    /// <summary>The start of the line a reset HUD frame writes with its item walk's replay: ticks and milliseconds.</summary>
+    public const string ItemWalkLine = "hud item walk: replayed";
+
+    /// <summary>Logs a reset frame's item-walk replay, as <see cref="VguiHud.LastItemWalk"/> carries it.</summary>
+    private void LogItemWalk(VguiHud hud, bool reset)
+    {
+        if (!reset)
+        {
+            return;
+        }
+
+        (int ticks, double milliseconds) = hud.LastItemWalk;
+
+        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+        _renderLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{ItemWalkLine} {ticks} ticks in {milliseconds:0.0} ms, watching {_itemWalkFor.Target} with {_itemWalkFor.Items} items"));
     }
 
     /// <summary>
@@ -411,6 +438,7 @@ public sealed partial class FramePresenter
             _hudReplaying = false;
         }
 
+        LogItemWalk(_vguiHud, hudReset);
         partAt = Part("hud frame", partAt);
         _vguiTools.Frame(
             window.RealSeconds(),

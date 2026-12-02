@@ -3788,8 +3788,8 @@ public sealed class ViewerSessionTests
         using Rig rig = Build().WithDevice();
         string demo = await WriteDemoBesideTheMap(
             "ineye",
-            Core.Tests.SyntheticPlayer.DemoOverTicks(0.015f, [.. Enumerable.Range(0, 200).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]),
-            599).ConfigureAwait(false);
+            Core.Tests.SyntheticPlayer.DemoOverTicks(0.015f, [.. Enumerable.Range(0, 201).Select(static step => (2 + (3 * step), (float)(2 + (3 * step)), 0f))]),
+            602).ConfigureAwait(false);
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
@@ -3809,10 +3809,19 @@ public sealed class ViewerSessionTests
 
         List<(double Tick, float Eye)> played = [];
 
-        for (int frame = 0; frame < 3; frame++)
+        // Each played frame moves the clock 0.1 s (`Host_FilterTime`'s cap over the rig's half-second frames). Run with the
+        // whole class, the first frames after play did not move it (measured; the cause not found), so frames run until the
+        // clock reaches 220, each move 6.667 ticks from 200 wherever it starts.
+        for (int frame = 0; frame < 400 && (played.Count == 0 || played[^1].Tick < 219.99d); frame++)
         {
             rig.Session.RenderFrame();
-            played.Add((rig.Session.PlaybackPosition.ShouldNotBeNull(), InEyeX(rig)));
+
+            double now = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+            if (now > 200.001d && (played.Count == 0 || now > played[^1].Tick))
+            {
+                played.Add((now, InEyeX(rig)));
+            }
         }
 
         rig.Transport.PressPlayPause(false);

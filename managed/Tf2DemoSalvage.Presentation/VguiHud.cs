@@ -167,11 +167,14 @@ public sealed class VguiHud
 
     /// <summary>
     /// `CTFSpectatorGUI`'s item walk at a reset frame as the playthrough left it (D270; B876 fix 10): forgotten, then each tick
-    /// of <paramref name="walk"/> replayed, with the viewport's state at that tick — `ShowPanel` reads it — so the eight-second
-    /// steps, the observer target changes and the show transitions land where playing to the frame put them.
+    /// of the states <paramref name="states"/> gives replayed, with the viewport's state at that tick — `ShowPanel` reads it —
+    /// so the eight-second steps, the observer target changes and the show transitions land where playing to the frame put them.
     /// </summary>
-    private void ReplayItemWalk(IReadOnlyList<HudState> walk)
+    private void ReplayItemWalk(Func<IReadOnlyList<HudState>>? states)
     {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        IReadOnlyList<HudState> walk = states?.Invoke() ?? [];
+
         SpectatorGui.ResetItemPanel();
 
         for (int at = 0; at < walk.Count; at++)
@@ -187,7 +190,13 @@ public sealed class VguiHud
                 SpectatorGui.ReplayItemPanel(walk[at]);
             }
         }
+
+        // Carried from the replay itself (B243): its ticks, and the stopwatch over building their states and walking them.
+        LastItemWalk = (walk.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds);
     }
+
+    /// <summary>The last reset frame's item-walk replay: how many ticks, and the milliseconds it took, states built included.</summary>
+    public (int Ticks, double Milliseconds) LastItemWalk { get; private set; }
 
     /// <summary>Lays out and paints this frame into the host's list, begun already.</summary>
     /// <param name="state">What `CHud::IsHidden` reads.</param>
@@ -364,7 +373,7 @@ public sealed class VguiHud
             ObjectiveStatus.Passtime.BallStatus.Reset();
             ObjectiveStatus.Training.Reset();
             FreezePanel.Reset();
-            ReplayItemWalk(ItemWalkBefore?.Invoke() ?? []);
+            ReplayItemWalk(ItemWalkBefore);
         }
 
         // The host frame (engine.dll `_Host_RunFrame`, 0x1801a4570) runs `_Host_RunFrame_Input` (0x1801a5b90) first, whose
