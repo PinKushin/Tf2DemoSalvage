@@ -147,16 +147,19 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// The ticks before a reset HUD frame over which the spectator GUI's item walk is replayed (D270, above Valve; B876 fix 10),
-    /// as the HUD reads each — the tick before the span first, the seed: one eight-second step for every item the player
-    /// watched at the frame carries, and two more, the walk's whole length (`UpdateItemPanel`, tf_spectatorgui.cpp:928-1012:
-    /// an item a step until the walk comes round to the first) with a step either side. From further back the walk is done or
-    /// restarted by then either way.
+    /// as the HUD reads each — the tick before the span first, the seed.
     /// </summary>
     /// <returns>The states, oldest first; none with no window or no demo.</returns>
     /// <remarks>
-    /// **ponytail:** a span fixed at the frame's player, not the walk's own start; exact when the walk the playthrough made at
-    /// the frame began inside the span, or finished, which needs the GUI shown for its steps. A walk stalled for longer behind a
-    /// hidden GUI restarts here. Found the start by walking back, if a case of it matters.
+    /// **The span reaches back to where the walk the frame inherits began** (B876 review 10, Fable M2), found in the per-demo
+    /// ledger rather than a fixed length: the last tick the GUI was up watching another player — whose walk the next target
+    /// change ends (`UpdateItemPanel`'s reset, tf_spectatorgui.cpp:952) — or the tick the GUI had been up watching the frame's
+    /// player for longer than one whole walk ((items + 2) × 8 s: an item a step until the walk comes round, :928-1012; a
+    /// finished walk is absorbing, :946/:962), or the demo's first. Ticks the GUI was down cost a state each but move nothing:
+    /// an alive recorder's update leaves the walk untouched (:944). **The seed is always a tick the GUI was up, or before the
+    /// demo** — so the first-show reload (SpectatorGUI.cpp:607-613) is made again exactly when the playthrough made it inside the
+    /// span: never after a shown seed, and from the demo's start by `SeedItemPanel`'s not-in-game rule (review 10, Gemini's
+    /// case cannot arise).
     /// </remarks>
     private List<HudState> ItemWalkBefore()
     {
@@ -170,18 +173,81 @@ public sealed partial class FramePresenter
         int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
 
         _itemWalkFor = (now.ObserverTarget, items);
-        int seed = tick - (int)Math.Ceiling((items + 2) * TfSpectatorGui.ItemPanelInterval / interval) - 1;
+
+        (IReadOnlyList<HudStep> steps, int count) = HudStepsBefore(now);
+        int seed = ItemWalkSeed(
+            steps,
+            count,
+            demo.FirstTick,
+            player => (int)Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * TfSpectatorGui.ItemPanelInterval / interval));
 
         // From the demo's first tick, the seed is the moment before it: nothing shown, no target seen (`SeedItemPanel`).
         List<HudState> walk = [seed < demo.FirstTick ? default : ItemWalkStateAt(window, seed).State];
 
         for (int at = Math.Max(seed + 1, demo.FirstTick); at < tick; at++)
         {
-            walk.Add(ItemWalkStateAt(window, at).State);
+            if (MovesTheItemWalk(steps[at - demo.FirstTick]))
+            {
+                walk.Add(ItemWalkStateAt(window, at).State);
+            }
         }
 
         return walk;
     }
+
+    /// <summary>
+    /// Where an item walk's replay starts (<see cref="ItemWalkBefore"/>'s rule, B876 review 10): the tick before the frame's
+    /// span, found walking back over the ticks the GUI was up — the last one watching another player than the next shown tick
+    /// watches (that change resets the walk, :952, whatever came before), or the one past a whole walk's length of watching the
+    /// same player (a finished walk is absorbing), or one before the demo's first.
+    /// </summary>
+    /// <param name="steps">The ledger from the demo's first tick.</param>
+    /// <param name="count">How many of its steps precede the frame.</param>
+    /// <param name="firstTick">The demo's first tick, the ledger's first step.</param>
+    /// <param name="walkTicksOf">One whole walk of a player's items, in ticks: (items + 2) × 8 s.</param>
+    /// <returns>The seed tick.</returns>
+    internal static int ItemWalkSeed(IReadOnlyList<HudStep> steps, int count, int firstTick, Func<int, int> walkTicksOf)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(walkTicksOf);
+
+        int seed = firstTick - 1;
+        int watching = 0;
+        int? later = null;
+        int walkTicks = 0;
+
+        for (int at = count - 1; at >= 0; at--)
+        {
+            if (steps[at] is not { Shown: true } step)
+            {
+                continue;
+            }
+
+            if (later is null)
+            {
+                later = step.ObserverTarget;
+                walkTicks = walkTicksOf(step.ObserverTarget);
+            }
+
+            if (step.ObserverTarget != later || ++watching > walkTicks)
+            {
+                seed = firstTick + at;
+                break;
+            }
+        }
+
+        return seed;
+    }
+
+    /// <summary>
+    /// Whether a tick of the span can move the item walk, so its state is built and replayed: **a tick with the GUI down and
+    /// nobody watched moves nothing** — its update finds no player (`state.Player( ObserverTarget )` null, :899) — and the first
+    /// tick after such a stretch watches somebody again, a change the playthrough and the replay both hear. So an alive
+    /// recorder's minutes cost nothing.
+    /// </summary>
+    /// <param name="step">The tick's ledger step.</param>
+    /// <returns>False for a tick the replay skips.</returns>
+    internal static bool MovesTheItemWalk(HudStep step) => step is not { Shown: false, ObserverTarget: 0 };
 
     /// <summary>Whom the last item-walk span was taken for, and how many items he carried: the span's two inputs, for its log line.</summary>
     private (int Target, int Items) _itemWalkFor;
@@ -202,7 +268,7 @@ public sealed partial class FramePresenter
     /// </summary>
     /// <param name="now">The reset frame's state; the caller asks only off SourceTV.</param>
     /// <returns>The inputs, oldest first, and how many precede the frame.</returns>
-    private (IReadOnlyList<TipStep> Steps, int Count) TipStepsBefore(HudState now)
+    private (IReadOnlyList<HudStep> Steps, int Count) HudStepsBefore(HudState now)
     {
         int tick = _hudFrame.Tick;
 
@@ -221,7 +287,7 @@ public sealed partial class FramePresenter
 
         for (int at = demo.FirstTick + _tipSteps.Count; at < tick; at++)
         {
-            _tipSteps.Add(TipStep.Of(ItemWalkStateAt(window, at).State));
+            _tipSteps.Add(HudStep.Of(ItemWalkStateAt(window, at).State));
         }
 
         return (_tipSteps, Math.Max(tick - demo.FirstTick, 0));
@@ -240,8 +306,8 @@ public sealed partial class FramePresenter
             : null;
     }
 
-    /// <summary>The tip's inputs from the demo's first tick, as far as a seek has needed them (<see cref="TipStepsBefore"/>).</summary>
-    private readonly List<TipStep> _tipSteps = [];
+    /// <summary>The tip's inputs from the demo's first tick, as far as a seek has needed them (<see cref="HudStepsBefore"/>).</summary>
+    private readonly List<HudStep> _tipSteps = [];
 
     /// <summary>The demo <see cref="_tipSteps"/> were walked over.</summary>
     private DemoTimeline? _tipStepsOf;
@@ -414,7 +480,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, TipStepsBefore = TipStepsBefore, VoiceBefore = VoiceBefore };
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ReplayedRealTime = ReplayedRealTime, ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;

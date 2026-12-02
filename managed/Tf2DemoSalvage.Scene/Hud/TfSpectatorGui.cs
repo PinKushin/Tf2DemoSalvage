@@ -549,7 +549,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         bool hasPlayer = state.HasLocalPlayer || state.IsHltv;
         int localTeam = LocalTeam(state);
 
-        StepTip(TipStep.Of(state), localize, state.KeyLookupBinding);
+        StepTip(HudStep.Of(state), localize, state.KeyLookupBinding);
 
         if (hasPlayer)
         {
@@ -768,7 +768,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     /// <param name="step">The tick's inputs.</param>
     /// <param name="localize">The strings.</param>
     /// <param name="lookupBinding">`engine->Key_LookupBinding`: the watcher's, the same at every tick.</param>
-    private void StepTip(TipStep step, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
+    private void StepTip(HudStep step, Func<string, string?>? localize, Func<string, string?>? lookupBinding)
     {
         if (step.CurTime < _nextTipChangeTime && _nextTipChangeTime - step.CurTime <= TipInterval && step.DesiredClass == _tipClass)
         {
@@ -802,7 +802,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     /// <param name="steps">The tip's inputs at every tick from the demo's first, oldest first.</param>
     /// <param name="count">How many of them precede the reset frame.</param>
     /// <param name="now">The reset frame's state: its strings and the watcher's key bindings.</param>
-    public void ReplayTips(IReadOnlyList<TipStep> steps, int count, HudState now)
+    public void ReplayTips(IReadOnlyList<HudStep> steps, int count, HudState now)
     {
         ArgumentNullException.ThrowIfNull(steps);
 

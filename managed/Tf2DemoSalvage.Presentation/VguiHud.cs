@@ -169,7 +169,7 @@ public sealed class VguiHud
     /// The spectator tip's inputs from the demo's first tick and how many precede a reset frame, over which its tip walk is
     /// replayed (<see cref="TfSpectatorGui.ReplayTips"/>; D270, above Valve; B876 fix 10 (d)); null replays none.
     /// </summary>
-    public Func<HudState, (IReadOnlyList<TipStep> Steps, int Count)>? TipStepsBefore { get; set; }
+    public Func<HudState, (IReadOnlyList<HudStep> Steps, int Count)>? HudStepsBefore { get; set; }
 
     /// <summary>
     /// Who speaks at each tick before a reset frame, the demo's first tick, the frame's and the tick's length, over which its
@@ -394,7 +394,7 @@ public sealed class VguiHud
             ReplayItemWalk(ItemWalkBefore);
 
             // SourceTV's tip is the one string `#Tip_HLTV`: nothing to replay.
-            if (!state.IsHltv && TipStepsBefore?.Invoke(state) is ({ } steps, int count))
+            if (!state.IsHltv && HudStepsBefore?.Invoke(state) is ({ } steps, int count))
             {
                 SpectatorGui.ReplayTips(steps, count, state);
             }

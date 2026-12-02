@@ -954,6 +954,8 @@ public sealed class FramePresenterHudTests
     /// one, so no item — about the seed, one walk of two eight-second steps and a tick before it (1467 - ⌈16 / interval⌉ -
     /// 1), and every tick from there to the window, then the window's ticks; the walk's values are
     /// `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel`'s. Red with the span a tick short.
+    /// Since review 10 (Fable M2) the span is found in the per-demo ledger, walked once from the demo's first tick before the
+    /// span's own states: on this SourceTV demo the GUI is up throughout watching nobody, so the span is the same whole walk.
     /// </summary>
     [Test]
     public void ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow()
@@ -968,7 +970,13 @@ public sealed class FramePresenterHudTests
         window.Seek(target);
 
         seed.ShouldBeGreaterThan(Timeline.FirstTick, "the control: the walk starts after the demo does");
-        window.Asked.ShouldBe([first, first, .. Enumerable.Range(seed, first - seed), .. Enumerable.Range(first + 1, target - first)]);
+        window.Asked.ShouldBe(
+        [
+            first, first, first,
+            .. Enumerable.Range(Timeline.FirstTick, first - Timeline.FirstTick),
+            .. Enumerable.Range(seed, first - seed),
+            .. Enumerable.Range(first + 1, target - first),
+        ]);
         window.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - seed, "the measurement's count is the span replayed");
     }
 

@@ -105,41 +105,106 @@ public sealed class VguiHudSpectatorGuiTests
     [TestCase(3000, 300)]
     public void Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel(int target, int? item)
     {
-        const int window = 133;
+        (bool, int?) playthrough = Played(Watching, target);
+
+        playthrough.ShouldBe((item is not null, item), "the control: the playthrough's walk");
+        Sought(Watching, target).ShouldBe(playthrough);
+    }
+
+    /// <summary>
+    /// **A walk finished before a respawn stays finished** (B876 review 10, Fable M2): a point-of-view recorder dead from the
+    /// start watches the Spy through his whole walk (done by 1068), respawns at 3000 — an alive recorder's update leaves the
+    /// walk untouched (tf_spectatorgui.cpp:944), the GUI down — and dies again at 6000 watching the Spy: the playthrough keeps
+    /// the panel hidden (`m_hPrevItemPlayer` the Spy and `m_bShownItems`, :946/:962). A seek to 6100 replays from where that
+    /// walk began, the demo's first tick — red with the old fixed span of one walk before the window, which restarted the Spy's
+    /// walk at 2767 and showed his knife at 6000.
+    /// </summary>
+    [Test]
+    public void Frame_ASeekAfterARespawnIntoAFinishedWalk_KeepsThePanelHidden()
+    {
+        (bool, int?) playthrough = Played(Respawning, 6100);
+
+        playthrough.ShouldBe((false, null), "the control: the playthrough's walk stays finished");
+        Sought(Respawning, 6100).ShouldBe(playthrough);
+    }
+
+    /// <summary>The panel after playing one frame a tick from the demo's first to <paramref name="target"/>.</summary>
+    private static (bool, int?) Played(System.Func<int, HudState> at, int target)
+    {
         VguiHud played = ItemHud();
         (bool, int?) playthrough = default;
 
         for (int tick = 0; tick <= target; tick++)
         {
-            playthrough = ItemFrame(played, Watching(tick), reset: false);
+            playthrough = ItemFrame(played, at(tick), reset: false);
         }
 
+        return playthrough;
+    }
+
+    /// <summary>
+    /// The panel after a seek to <paramref name="target"/>: another moment drawn first, then a reset frame at the window's first
+    /// tick (133 before) replaying the walk over the span production finds (`FramePresenter.ItemWalkSeed` over the ledger of
+    /// `HudStep`s), then the window's ticks a frame each.
+    /// </summary>
+    private static (bool, int?) Sought(System.Func<int, HudState> at, int target)
+    {
+        const int window = 133;
         VguiHud sought = ItemHud();
         int first = target - window;
 
         // Whatever the viewer drew before: another moment entirely.
-        ItemFrame(sought, Watching(4000), reset: false);
+        ItemFrame(sought, at(8000), reset: false);
         sought.ItemWalkBefore = () =>
         {
-            HudState now = Watching(first);
-            int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
-            int seed = first - (int)System.Math.Ceiling((items + 2) * 8d / Interval) - 1;
+            HudState now = at(first);
+            List<HudStep> steps = [.. Enumerable.Range(0, first).Select(tick => HudStep.Of(at(tick)))];
+            int seed = FramePresenter.ItemWalkSeed(
+                steps, first, 0, player => (int)System.Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * 8d / Interval));
             int from = System.Math.Max(seed + 1, 0);
 
-            return [seed < 0 ? default : Watching(seed), .. Enumerable.Range(from, first - from).Select(Watching)];
+            return [seed < 0 ? default : at(seed), .. Enumerable.Range(from, first - from).Where(tick => FramePresenter.MovesTheItemWalk(steps[tick])).Select(at)];
         };
 
-        (bool, int?) seek = ItemFrame(sought, Watching(first), reset: true);
+        (bool, int?) seek = ItemFrame(sought, at(first), reset: true);
 
         sought.ItemWalkBefore = null;
 
         for (int tick = first + 1; tick <= target; tick++)
         {
-            seek = ItemFrame(sought, Watching(tick), reset: false);
+            seek = ItemFrame(sought, at(tick), reset: false);
         }
 
-        playthrough.ShouldBe((item is not null, item), "the control: the playthrough's walk");
-        seek.ShouldBe(playthrough);
+        return seek;
+    }
+
+    /// <summary>The recorder dead watching the Spy to 3000, alive (the GUI down, watching nobody) to 6000, then dead watching the Spy again.</summary>
+    private static HudState Respawning(int tick)
+    {
+        HudState dead = Watching(2);
+
+        if (tick is < 3000 or >= 6000)
+        {
+            return dead with
+            {
+                CurTime = (float)(tick * Interval),
+                RealTime = (float)(tick * Interval),
+                ObserverTarget = 2,
+                Players = [new ScenePlayer(1, 0f, 0f, 0f, 2, 0, 3) { LifeState = 2, ObserverMode = 4, ObserverTarget = 2 }, .. dead.Players!.Skip(1)],
+            };
+        }
+
+        return dead with
+        {
+            CurTime = (float)(tick * Interval),
+            RealTime = (float)(tick * Interval),
+            Alive = true,
+            Health = 175,
+            ObserverMode = 0,
+            ObserverTarget = 0,
+            SpectatorGuiShown = false,
+            Players = [new ScenePlayer(1, 0f, 0f, 0f, 2, 175, 3), .. dead.Players!.Skip(1)],
+        };
     }
 
     /// <summary>The ticks' length: TF2's.</summary>

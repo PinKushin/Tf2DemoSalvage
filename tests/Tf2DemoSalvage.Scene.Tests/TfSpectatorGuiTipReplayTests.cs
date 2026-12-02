@@ -51,11 +51,11 @@ public sealed class TfSpectatorGuiTipReplayTests
         (TfSpectatorGui sought, _, Dictionary<string, string> soughtStrings) = TfSpectatorGuiConformanceTests.BuiltPlainWithStrings();
         HudState soughtPov = Pov(state, soughtStrings);
         int first = target - Window;
-        List<TipStep> steps = [];
+        List<HudStep> steps = [];
 
         for (int tick = 0; tick < first; tick++)
         {
-            steps.Add(TipStep.Of(At(soughtPov, tick)));
+            steps.Add(HudStep.Of(At(soughtPov, tick)));
         }
 
         // Whatever the viewer drew before: another moment entirely.
