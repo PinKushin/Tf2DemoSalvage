@@ -1,7 +1,7 @@
 - [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; two client clocks (`ClientTickAt` run time, `CurTickAt` curtime; `HighestCurTickBetween(join, …)` for `FrameAdvance`), each consumer on its engine line's; pause = no interpolation, off the interp list till next latch.
 - [[a-measurement-hook-checks-the-record-not-the-science]] — pre-run file, verdict, `fix:`/`perf:` names its test; `git cat-file`, not `git show sha:path`.
 - [[vision-flags-sit-between-the-phases]] (B873 r5-12d) — flags rendered on the PLAYBACK side from recorded inputs, OnDataChanged once per render; weapon takes its update's render's flags; ValidateModelIndex at every DRAW, wire fallback; parity key DT_AttributeContainer.
-- [[merge-gated-parts-as-they-land]] (D278) READ FIRST — B876 reset to `6b59c1fc3` 2026-12-03 (fix 16-26 dropped, tag `backup/b876-before-reset-2026-12-03`); merge gated parts as they land; seek HUD = fade window only; D276 code owed.
+- [[merge-gated-parts-as-they-land]] (D278) READ FIRST — B876 reset to `6b59c1fc3` 2026-12-03 (fix 16-26 dropped, tag `backup/b876-before-reset-2026-12-03`); merge gated parts as they land; seek HUD = fade window only; D276 merged `ba14aad14`.
 - [[handoff-2026-12-02]] superseded by D278 — — B876 fix 17 running; review 11, gates, merge; cleanup rebase; visible-gap audit; playback at 100% before the Dear ImGui frontend (D277).
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2 completely.
 - [[handoff-2026-11-30]] superseded — B876 redirected by D270/D271 (seek = playthrough, checkpoints).
