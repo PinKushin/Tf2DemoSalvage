@@ -1,3 +1,5 @@
+using System.Linq;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -35,11 +37,13 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// `DT_TFPlayerShared` at 0 of 66, and the owner's recording carries `m_nPlayerCond` through
 /// `m_nPlayerCondEx3` — measured, not assumed.
 ///
-/// **What is deliberately NOT implemented, named rather than omitted:** the `m_ConditionList` half
-/// of the line above. It is a second source for conditions below 32 and it is a networked
-/// `CUtlVector` of per-condition records rather than a bitfield. The bit is the path the engine
-/// falls through to and the one the recording populates; the list would be a separate piece of
-/// work. A condition set ONLY in the list would read as absent here.
+/// **The `m_ConditionList` half is read too (B902).** This file first called it a networked `CUtlVector` of per-condition
+/// records and left it out; that was wrong. Its records stay on the server, and what is networked is one word,
+/// `_condition_bits`, `SendPropInt( …, MIN( TF_COND_LAST, 32 ), SPROP_UNSIGNED )` in `DT_TFPlayerConditionListExclusive`
+/// (`tf_condition.cpp:25-33`), linked from `DT_TFPlayerShared` (`tf_player_shared.cpp:414`). And it is not a second source
+/// of the same bits: `AddCond` offers each condition to the list first and sets the bitfield's bit only when the list
+/// declines (`tf_player_shared.cpp:1135-1139`), and the list takes `TF_COND_CRITBOOSTED` (`tf_condition.cpp:72-78`) — so
+/// crit-boost is ONLY in the list, and a reader of the bitfield alone never saw a crit-boosted player.
 ///
 /// Synthetic (D38): every bit asserted is one the test set.
 /// </remarks>
@@ -100,6 +104,36 @@ public sealed class PlayerConditionConformanceTests
         new PlayerConditions(unchecked((int)0x8000_0000), 0, 0, 0, 0).Has(31).ShouldBeTrue();
         new PlayerConditions(0, unchecked((int)0x8000_0000), 0, 0, 0).Has(63).ShouldBeTrue();
     }
+
+    /// <summary>
+    /// **A condition the list holds is the player's, read off the decoded demo** (B902): `TF_COND_CRITBOOSTED`, 11, set only
+    /// in `_condition_bits` as `AddCond` leaves it, answers crit-boosted; the bitfield's word is zero. Red with the list unread.
+    /// </summary>
+    [Test]
+    public void Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted()
+    {
+        PlayerConditions conditions = Decoded(conditions: 0, list: 1 << 11);
+
+        conditions.Has(11).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// **The list answers conditions below 32 only** (`InCond`'s `eCond &lt; 32`, `tf_player_shared.cpp:1214`): its bit 11 is
+    /// not condition 43, which is bit 11 of `m_nPlayerCondEx`; and a player whose list is empty is in no condition. The
+    /// controls for <see cref="Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted"/>.
+    /// </summary>
+    [Test]
+    public void Conditions_TheListsBits_AnswerOnlyTheFirstWordsConditions()
+    {
+        Decoded(conditions: 0, list: 1 << 11).Has(43).ShouldBeFalse();
+        Decoded(conditions: 0, list: 0).Has(11).ShouldBeFalse();
+        Decoded(conditions: 1 << 3, list: 1 << 11).Has(PlayerConditions.Disguised).ShouldBeTrue("the bitfield is still read beside it");
+    }
+
+    /// <summary>The first player's conditions on an authored demo with one snapshot.</summary>
+    private static PlayerConditions Decoded(int conditions, int list) =>
+        DemoTimeline.Build(SyntheticPlayer.DemoOfConditionListOverTicks(0.015f, (100, conditions, list)))
+            .Frames.First(frame => frame.Players.Count > 0).Players[0].Conditions;
 
     [TestCase(5)]
     [TestCase(51)]

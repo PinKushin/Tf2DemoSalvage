@@ -49058,6 +49058,28 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — OPEN
+
+Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
+censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
+view model, in the team's colour. Unread until now because the condition itself was never seen (B902). *Not read yet*:
+the client path, which starts at `C_TFPlayer`'s condition handling for `IsCritBoosted()` (`tf_player_shared.cpp`) and the
+weapons' crit material proxies; read it, every branch, before designing.
+
+## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
+
+Found by finding 117. *Read*: `CTFPlayerShared::InCond` answers `eCond < 32 && m_ConditionList.InCond( eCond )` before the
+bitfield (`tf_player_shared.cpp:1214`), and `AddCond` offers each condition to the list first, setting the bitfield's bit
+only when the list declines (`:1135-1139`); the list takes `TF_COND_CRITBOOSTED` alone (`tf_condition.cpp:72-78`). So
+crit-boost lives ONLY in `DT_TFPlayerConditionListExclusive._condition_bits`, `SendPropInt( …, MIN( TF_COND_LAST, 32 ),
+SPROP_UNSIGNED )` (`tf_condition.cpp:25-33`), linked from `DT_TFPlayerShared` (`tf_player_shared.cpp:414`), and
+`EntityState.Conditions()` read only the bitfields. **A wrong conclusion, kept**: `PlayerConditionConformanceTests` first
+called the list "a networked `CUtlVector` of per-condition records" and left it out as a second source of the same bits —
+its records stay on the server, and it is the only source of this one. Fixed: `Conditions()` ORs `_condition_bits` into the
+first word, which is `InCond` exactly for conditions below 32
+(`PlayerConditionConformanceTests.Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted`, controls
+`…Conditions_TheListsBits_AnswerOnlyTheFirstWordsConditions`). No production reader asks for crit-boost yet; the glow is B903.
+
 ## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,

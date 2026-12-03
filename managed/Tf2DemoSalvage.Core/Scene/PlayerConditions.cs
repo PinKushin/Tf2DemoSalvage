@@ -5,7 +5,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <summary>
 /// The five condition bitfields a TF player networks, read the way the engine reads them.
 /// </summary>
-/// <param name="Cond"><c>m_nPlayerCond</c>, conditions 0..31.</param>
+/// <param name="Cond"><c>m_nPlayerCond</c> OR <c>m_ConditionList</c>'s <c>_condition_bits</c>, conditions 0..31 (B902).</param>
 /// <param name="Ex"><c>m_nPlayerCondEx</c>, conditions 32..63.</param>
 /// <param name="Ex2"><c>m_nPlayerCondEx2</c>, conditions 64..95.</param>
 /// <param name="Ex3"><c>m_nPlayerCondEx3</c>, conditions 96..127.</param>
@@ -20,11 +20,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// 66, and the owner's recording carries `m_nPlayerCond` through `m_nPlayerCondEx3` — measured on
 /// the demo, not assumed from the SDK.
 ///
-/// **Deliberately NOT implemented, and named rather than omitted:** the other half of the engine's
-/// first line, <c>if ( eCond &lt; 32 &amp;&amp; m_ConditionList.InCond( eCond ) ) return true;</c>.
-/// `m_ConditionList` is a networked `CUtlVector` of per-condition records rather than a bitfield;
-/// the bit is the path the engine falls through to and the one this recording populates. A
-/// condition set ONLY in the list reads as absent here.
+/// **The other half of the engine's first line is in <see cref="Cond"/> too** (B902):
+/// <c>if ( eCond &lt; 32 &amp;&amp; m_ConditionList.InCond( eCond ) ) return true;</c>. This first said the list was a
+/// networked `CUtlVector` of records and left it out — wrong: what is networked is one word, `_condition_bits`
+/// (`tf_condition.cpp:25-33`), and it is the ONLY place `TF_COND_CRITBOOSTED` is set (`tf_player_shared.cpp:1135-1139`).
+/// `EntityState.Conditions` ORs it into the first word.
 /// </remarks>
 [SuppressMessage(
     "Naming",

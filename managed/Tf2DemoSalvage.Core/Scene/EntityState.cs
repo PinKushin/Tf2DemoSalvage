@@ -1920,9 +1920,14 @@ public sealed partial class EntityState
     ///
     /// Absent reads as zero rather than null: a player who sends no condition field is in no
     /// condition, which is the same thing the engine's zero-initialised member means.
+    ///
+    /// **And the condition list's word, for conditions below 32** (B902): `InCond` answers
+    /// `eCond &lt; 32 &amp;&amp; m_ConditionList.InCond( eCond )` first (`tf_player_shared.cpp:1214`), and `AddCond` puts
+    /// `TF_COND_CRITBOOSTED` there and never in `m_nPlayerCond` (`:1135-1139`, `tf_condition.cpp:72-78`). Its networked
+    /// form is one 32-bit word, `_condition_bits` (`tf_condition.cpp:25-33`), so the OR of the two is `InCond` exactly.
     /// </remarks>
     public PlayerConditions Conditions() => new(
-        Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0,
+        (Integer($"{PlayerSharedTable}.m_nPlayerCond") ?? 0) | (Integer($"{ConditionListTable}._condition_bits") ?? 0),
         Integer($"{PlayerSharedTable}.m_nPlayerCondEx") ?? 0,
         Integer($"{PlayerSharedTable}.m_nPlayerCondEx2") ?? 0,
         Integer($"{PlayerSharedTable}.m_nPlayerCondEx3") ?? 0,
@@ -2076,6 +2081,9 @@ public sealed partial class EntityState
     /// stuns.
     /// </remarks>
     private const string PlayerSharedTable = "DT_TFPlayerShared";
+
+    /// <summary>`CTFConditionList`'s table, linked from <see cref="PlayerSharedTable"/> as `m_ConditionList` (B902).</summary>
+    private const string ConditionListTable = "DT_TFPlayerConditionListExclusive";
 
     /// <summary>Whether the CLIENT advances this entity's cycle rather than the server.</summary>
     /// <remarks>

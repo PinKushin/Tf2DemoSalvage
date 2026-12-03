@@ -278,6 +278,13 @@ internal static class SyntheticPlayer
             UnsignedInt("m_nPlayerCondEx2", bits: 32),
             UnsignedInt("m_nPlayerCondEx3", bits: 32),
             UnsignedInt("m_nPlayerCondEx4", bits: 32),
+            Table("m_ConditionList", "DT_TFPlayerConditionListExclusive"),
+        ]));
+
+        // `SendPropInt( SENDINFO( _condition_bits ), MIN( TF_COND_LAST, 32 ), SPROP_UNSIGNED )` (tf_condition.cpp:32).
+        tables.Add(new SendTable("DT_TFPlayerConditionListExclusive", NeedsDecoder: false,
+        [
+            UnsignedInt("_condition_bits", bits: 32),
         ]));
 
         return new DemoSchema(tables, baseline.ServerClasses);
@@ -416,6 +423,22 @@ internal static class SyntheticPlayer
     {
         ArgumentNullException.ThrowIfNull(states);
 
+        return DemoOfConditionListOverTicks(intervalPerTick, [.. states.Select(state => (state.Tick, state.Conditions, 0))]);
+    }
+
+    /// <summary>
+    /// One player whose `m_nPlayerCond` and `m_ConditionList._condition_bits` change over several snapshots (B902): the list
+    /// is where `AddCond` puts `TF_COND_CRITBOOSTED`, never in the bitfield (`tf_player_shared.cpp:1135-1139`).
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="states"/> is null.</exception>
+    public static byte[] DemoOfConditionListOverTicks(
+        float intervalPerTick, params (int Tick, int Conditions, int List)[] states)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+
         DemoSchema schema = SchemaWithConditions();
         EntityDecoder decoder = new(
             schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
@@ -429,7 +452,7 @@ internal static class SyntheticPlayer
 
         for (int index = 0; index < states.Length; index++)
         {
-            (int tick, int conditions) = states[index];
+            (int tick, int conditions, int list) = states[index];
 
             Dictionary<string, PropertyValue> values = new()
             {
@@ -438,6 +461,7 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f, 0f),
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                 ["m_nPlayerCond"] = PropertyValue.FromInt(conditions),
+                ["_condition_bits"] = PropertyValue.FromInt(list),
             };
 
             if (index == 0)
