@@ -792,6 +792,9 @@ public sealed partial class FramePresenter
             // pre-roll once, reset or not.
             bool exact = (_overlay.ReverseHud ?? ExactWhenStopped.Instance).PreRolls(_overlay.Reversing);
 
+            // A frame that threw before its HUD frame's `finally` must not hand its cheap reset to the next one's pre-roll.
+            _cheapReset = false;
+
             if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)) || (_hudApproximate && exact))
             {
                 if (exact)

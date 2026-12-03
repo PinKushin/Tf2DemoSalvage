@@ -1127,6 +1127,36 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A reverse frame that throws does not leave its cheap reset to the next frame** (D276 review): the frame after reverse
+    /// stops runs the pre-roll and walks the item span, though the reverse frame before it threw once the cheap reset was set.
+    /// The control: the same stop frame with no throw. Red with the cheap reset cleared only in the HUD frame's `finally`.
+    /// </summary>
+    [Test]
+    public void Overlay_AReverseFrameThatThrew_LeavesTheStopFramesItemWalk()
+    {
+        int target = Timeline.FirstTick + 2500;
+        Window threw = new(hud: SchemeHud());
+        Window control = new(hud: SchemeHud());
+
+        foreach (Window window in new[] { threw, control })
+        {
+            window.Overlay(Timeline.FirstTick);
+            window.Overlay(target);
+        }
+
+        threw.InAsk = _ => throw new InvalidOperationException("a reverse frame fails");
+        Should.Throw<InvalidOperationException>(() => threw.Overlay(target - 1, reversing: true));
+        threw.InAsk = null;
+        control.Overlay(target - 1, reversing: true);
+
+        threw.Overlay(target - 1);
+        control.Overlay(target - 1);
+
+        control.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBeGreaterThan(0, "the control: the stop frame walks the span");
+        threw.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(control.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks);
+    }
+
+    /// <summary>
     /// **`demo_reverse_hud_exact 1` runs the pre-roll on every reverse-play frame** (D276's alternative, kept: the owner asked
     /// for the choice to be swappable): `AlwaysExact` pre-rolls each of three steps back, against the default's none.
     /// Red with the overlay reading the default whatever it is handed.

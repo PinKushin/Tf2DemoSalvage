@@ -73,11 +73,13 @@ public sealed class ReverseHudProbe : IProbe
             }
 
             // The first frame after reverse ends (D276): paused on the last tick, the pre-roll runs once. Not in the median.
+            // Only the cheap-reset run owes that pre-roll; the other two time a plain overlay at the same tick, the control.
             int counted = lines.Count;
             long stopped = Stopwatch.GetTimestamp();
+            string after = step < 0 && policy is ExactWhenStopped ? "the frame after it stops" : "the same tick again (control, owes no pre-roll)";
 
             Overlay(presenter, timeline, map, from + (step * frames), reversing: false, policy);
-            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {way}: the frame after it stops {Stopwatch.GetElapsedTime(stopped).TotalMilliseconds:0.0} ms"));
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {way}: {after} {Stopwatch.GetElapsedTime(stopped).TotalMilliseconds:0.0} ms"));
             lines.RemoveRange(counted, lines.Count - counted);
 
             each.Sort();

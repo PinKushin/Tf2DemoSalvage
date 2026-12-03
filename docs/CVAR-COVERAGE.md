@@ -53,7 +53,7 @@ Recorded as a decision to make rather than carried as a justification.
 
 ## The `demo_` family, which is the one most directly ours
 
-Eighteen entries. **This viewer implements six**, and adds one of its own, `demo_retimeview`.
+Eighteen entries. **This viewer implements six**, and adds two of its own, `demo_retimeview` and `demo_reverse_hud_exact`.
 
 | convar | | note |
 |---|---|---|
