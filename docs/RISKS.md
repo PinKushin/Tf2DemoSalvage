@@ -49058,7 +49058,18 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
-## B900 — a player's class is read from the player resource, where the engine reads the entity's own class (2026-12-01) — OPEN
+## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
+
+Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
+where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding
+code is the closed engine's demo player (`engine.dll`; the SDK on disk has no `cl_demo.cpp`), so the claim is
+unverified. First step: disassemble the `dem_consolecmd` case of the demo player's read loop and list what it passes to
+the command buffer (all text, or a filtered set).
+
+**Why it matters, if true:** a POV recorder's mid-demo `hud_saytext_time`, binds or HUD toggles would change the HUD as
+the demo plays, and a seek would have to replay them (D270). **It meets an owner decision:** D190 makes interp the
+watcher's setting, read from the viewer's config; a recorded `cl_interp` executed on playback would override it. If the
+engine executes such commands, which ones run is the owner's call against D190, not a parity default.
 
 Found by B876 fix round 8 (the synthetic scout was never posed because the gesture demo sent no player resource).
 `ScenePlayer.PlayerClass` comes only from the player resource; `C_TFPlayer::ValidateModelIndex` picks the model from
