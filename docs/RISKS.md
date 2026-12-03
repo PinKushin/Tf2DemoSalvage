@@ -49083,13 +49083,25 @@ view model, in the team's colour. Unread until now because the condition itself 
    added or removed (`tf_player_shared.cpp:1614-1635`, `:1904-1925`, 11 through `tf_condition.cpp:351-368`); a cloak
    added (`:6966`); a cloak removed or a disguise added or removed, each a `ForceRefresh` that remakes the effect on the
    weapon held now (`:7073`, `:3388`, `:7256`); `CTFCondition_CritBoost::OnThink` while 11 holds and the effect is on
-   another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`), which on the client is the local
-   player's prediction only. `CritBoostEffects.Step` now updates on those alone, so a rage-buffed pyro's switch to his
-   shotgun keeps the glow on the flamethrower and a health crossing the low-health percent changes nothing until the
-   next event (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
-   `At_ALowHealthCritCrossingWithNoEvent_ChangesNothingUntilOne`, both red with every tick made an update). A seek walks
-   back to the last event that decided the effect, at most 30 seconds (`ponytail:` noted). *Interpolated*: a player with
-   no record the tick before is taken as newly created, and the condition think as running every tick.
+   another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`). *A first reading corrected by
+   re-review (Fable)*: `Weapon_Switch` is not the local player's prediction only — `SharedThink` completes a delayed
+   holster switch for ANY player (`:3099-3101`, run through `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6151`), so
+   `m_flHolsterAnimTime` (networked, `:440`, decoded now as `ScenePlayer.HolsterAnimTime`) falling back to zero is an
+   update (`At_ADelayedSwitchCompleting_UpdatesTheEffect`). `CritBoostEffects.Step` updates on those alone, so a
+   rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
+   that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
+   (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
+   `At_AKritzedPlayerSwitchingToAWeaponThatCannotBeBoosted_LosesTheGlow`,
+   `At_ALowHealthCritCrossingWithNoEvent_ChangesNothingUntilOne`; each reddened by its own sabotage). **A seek is a
+   playthrough** (D270): the effect is replayed from the recording's first tick and kept as a log of its changes, so a
+   seek anywhere answers the weapon the playthrough made the effect on, however long ago
+   (`At_ASeekLongAfterTheEffectWasMade_IsThePlaythroughsWeapon`). This replaced a first build's 30-second look-back,
+   whose ceiling GLM's re-review named. A player returning from dormancy keeps his effect, as the engine's
+   `SyncConditions` diffs against the conditions he left with (`:1417-1421`); a new serial in his slot arrives fresh
+   (`At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`). The weapon scripts or item schema arriving
+   mid-playback forgets the log (`CritBoostEffects.Forget`), since it was decided without the weapon branches.
+   `m_iWeaponType` is parsed case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`).
+   *Interpolated*: the condition think and the holster completion are taken as running once a tick, not a frame.
    `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
    `mult_crit_when_health_is_below_percent` hooked on the active weapon against `HealthFraction`, `:8075-8091`) are now
    read by `CritBoostEffects.WeaponCrits` (`m_iWeaponType` from the weapon script's `WeaponType`), shared by the glow and
@@ -49119,7 +49131,9 @@ view model, in the team's colour. Unread until now because the condition itself 
    owed-melee-crit glow depend on `m_flLastNoChargeTime`, which `UpdateChargeMeter` writes for the local player alone
    (`tf_player_shared.cpp:6017-6064`), so those stay white for everyone else (`MAX( colour * 0, 1 )` from a last time of
    0). The local player's cool-down is `LocalChargeGlow`, which replays the recorded ticks from a quiet run of 21 ticks
-   before the shown one, so a seek gives what playing gave (D270). *Interpolated* there: the client's frame steps as
+   before the shown one, so a seek gives what playing gave (D270); at rest it answers without the replay, and the
+   replay starts from the constructor's 0 for `m_flLastNoChargeTime`, since every bind that reads it follows a charge
+   that writes it first. *Interpolated* there: the client's frame steps as
    ticks, and the proxy is assumed bound on every one. *Compared with TF2 by looking*: the close-up at tick 29475 now draws
    the minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*:
    no test reads the renderer's publish — the look is its only check; the red team and the local cool-down not looked

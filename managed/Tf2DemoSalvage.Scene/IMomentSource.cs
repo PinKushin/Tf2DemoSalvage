@@ -609,10 +609,10 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
             _serverTimeAt ??= ServerTimeAt,
             weaponCrits);
 
-    /// <summary>The delegates <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
+    /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
     private Func<int, ScenePlayer?>? _localAt;
 
-    /// <inheritdoc cref="_localAt"/>
+    /// <summary>The server's curtime at a moment, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
     private Func<double, float>? _serverTimeAt;
 
     /// <inheritdoc/>

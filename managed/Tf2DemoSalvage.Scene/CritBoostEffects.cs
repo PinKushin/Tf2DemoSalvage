@@ -46,45 +46,20 @@ public sealed class CritBoostEffects
     /// <summary>What <see cref="At"/> hands back, reused.</summary>
     private readonly List<CritBoostRun> _runs = [];
 
+    /// <summary>Drops every player's remembered effect, so the next tick settles afresh.</summary>
+    /// <remarks>Call it when the weapon scripts or the item schema arrive: an effect remembered from before was decided without them.</remarks>
+    public void Forget()
+    {
+        _changes.Clear();
+        _now.Clear();
+        _seen.Clear();
+        _replayedFrom = null;
+    }
+
     /// <summary>The system for a team: red for `TF_TEAM_RED`, blue for any other.</summary>
     /// <param name="team">The team number.</param>
     /// <returns>The particle system's name.</returns>
     public static string EffectName(int team) => team == Red ? "critgun_weaponmodel_red" : "critgun_weaponmodel_blu";
-
-    /// <summary>Whether, and in which team's colour, a player other than the local one shows the glow on his world weapon.</summary>
-    /// <param name="player">The player.</param>
-    /// <param name="localEntity">The local player's entity — the recorder — or null when the demo has none.</param>
-    /// <param name="canBeCritBoosted">`CanBeCritBoosted` of his active weapon: its `no_crit_boost` hook is zero.</param>
-    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches (<see cref="WeaponCrits"/>), or null.</param>
-    /// <returns>His team, or null when he shows none.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="canBeCritBoosted"/> is null.</exception>
-    /// <remarks>
-    /// The disguise-team colour at :7576-7580 is unreachable for anyone but the local player: a disguised non-local player
-    /// is not displayed at all (:7517-7520).
-    /// </remarks>
-    public static int? ShownTeam(
-        ScenePlayer player, int? localEntity, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits = null)
-    {
-        ArgumentNullException.ThrowIfNull(canBeCritBoosted);
-
-        PlayerConditions conditions = player.Conditions;
-
-        if (player.EntityIndex == localEntity ||
-            player.ActiveWeapon is null ||
-            player.Team is not { } team ||
-            !(IsCritBoosted(player, weaponCrits) ||
-              conditions.Has(PlayerConditions.EnergyBuff) ||
-              conditions.Has(PlayerConditions.SniperChargeRageBuff)) ||
-            !canBeCritBoosted(player) ||
-            conditions.IsStealthed ||
-            conditions.Has(PlayerConditions.Disguised) ||
-            (player.IsEnemy && conditions.Has(PlayerConditions.StealthedBlink)))
-        {
-            return null;
-        }
-
-        return team;
-    }
 
     /// <summary>`CTFPlayerShared::IsCritBoosted` on the client (`tf_player_shared.cpp:8056-8095`).</summary>
     /// <param name="player">The player.</param>
@@ -114,12 +89,14 @@ public sealed class CritBoostEffects
 
         return player =>
         {
-            if (player.WeaponClass is not { } weapon || weapons.WeaponType(weapon, player.PlayerClass) is not { } type)
+            if (player.WeaponClass is not { } weapon)
             {
                 return false;
             }
 
-            if (player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) && type == PrimaryWeaponType)
+            // The type is asked only when it can decide: a script is read under a lock.
+            if (player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) &&
+                weapons.WeaponType(weapon, player.PlayerClass) is PrimaryWeaponType)
             {
                 return true;
             }
@@ -131,7 +108,7 @@ public sealed class CritBoostEffects
 
             float fraction = Math.Clamp((float)health / max, 0f, 1f);
 
-            if (fraction >= 1f)
+            if (fraction >= 1f || weapons.WeaponType(weapon, player.PlayerClass) is null)
             {
                 return false;
             }
@@ -175,6 +152,7 @@ public sealed class CritBoostEffects
     /// <param name="localEntity">The local player's entity, or null.</param>
     /// <param name="canBeCritBoosted">`CanBeCritBoosted` of a player's active weapon.</param>
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
+    /// <param name="firstTick">The recording's first tick, where the replay of every player's effect starts.</param>
     /// <returns>The effects, valid until the next call.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public IReadOnlyList<CritBoostRun> At(
@@ -182,42 +160,36 @@ public sealed class CritBoostEffects
         Func<int, IReadOnlyList<ScenePlayer>> playersAt,
         int? localEntity,
         Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits = null)
+        Func<ScenePlayer, bool>? weaponCrits = null,
+        int firstTick = 0)
     {
         ArgumentNullException.ThrowIfNull(playersAt);
         ArgumentNullException.ThrowIfNull(canBeCritBoosted);
 
         _runs.Clear();
 
+        if (!Equals(playersAt, _playersAt) || localEntity != _localEntity || firstTick != _firstTick)
+        {
+            Forget();
+            _playersAt = playersAt;
+            _localEntity = localEntity;
+            _firstTick = firstTick;
+        }
+
+        ReplayTo(tick, firstTick, playersAt, localEntity, canBeCritBoosted, weaponCrits);
+
         foreach (TickRun<(int Entity, int Team)> run in _runsOf.At(tick, (walked, showing) =>
         {
-            IReadOnlyList<ScenePlayer> before = playersAt(walked - 1);
-
             foreach (ScenePlayer player in playersAt(walked))
             {
-                if (player.EntityIndex == localEntity)
+                if (EffectAt(player.EntityIndex, walked) is { } glow)
                 {
-                    continue;
-                }
-
-                int entity = player.EntityIndex;
-                Glow? held = _held.TryGetValue(entity, out (int Tick, Glow? Effect) known) && known.Tick == walked - 1
-                    ? known.Effect
-                    : Settle(entity, walked - 1, playersAt, canBeCritBoosted, weaponCrits);
-                held = Step(held, player, Of(before, entity), canBeCritBoosted, weaponCrits);
-                _held[entity] = (walked, held);
-
-                if (held is { } glow)
-                {
-                    showing.Add((entity, glow.Team));
+                    showing.Add((player.EntityIndex, glow.Team));
                 }
             }
         }))
         {
-            int weapon = _held.TryGetValue(run.Key.Entity, out (int Tick, Glow? Effect) known) && known.Effect is { } glow
-                ? glow.Weapon
-                : 0;
-            _runs.Add(new CritBoostRun(run.Key.Entity, weapon, run.Key.Team, run.From, null));
+            _runs.Add(new CritBoostRun(run.Key.Entity, EffectAt(run.Key.Entity, tick)?.Weapon ?? 0, run.Key.Team, run.From, null));
         }
 
         return _runs;
@@ -226,11 +198,120 @@ public sealed class CritBoostEffects
     /// <summary>A player's effect: the team colour it was created in and the weapon it was created on.</summary>
     private readonly record struct Glow(int Team, int Weapon);
 
-    /// <summary>Each player's effect after the last tick walked.</summary>
-    private readonly Dictionary<int, (int Tick, Glow? Effect)> _held = [];
+    /// <summary>Each player's effect, every change in tick order, from <see cref="_replayedFrom"/> to <see cref="_replayedTo"/>.</summary>
+    /// <remarks>
+    /// The effect has no lifetime: it lasts until an event destroys it, which may be any time before the shown tick. So a
+    /// seek reads the state the playthrough reached rather than replaying a window (D270): the walk runs forward once,
+    /// as playback would, and a seek back is a search.
+    /// </remarks>
+    private readonly Dictionary<int, List<(int Tick, Glow? Effect)>> _changes = [];
 
-    /// <summary>How far back a seek looks for the event that decided a player's effect: thirty seconds.</summary>
-    private const int SettleTicks = 66 * 30;
+    /// <summary>Each player's effect after <see cref="_replayedTo"/>.</summary>
+    private readonly Dictionary<int, Glow?> _now = [];
+
+    /// <summary>Each player as last recorded, up to <see cref="_replayedTo"/>.</summary>
+    private readonly Dictionary<int, ScenePlayer> _seen = [];
+
+    /// <summary>The first tick replayed, or null before any.</summary>
+    private int? _replayedFrom;
+
+    /// <summary>The last tick replayed.</summary>
+    private int _replayedTo;
+
+    /// <summary>The players the log was replayed over, and the local player it left out.</summary>
+    private Func<int, IReadOnlyList<ScenePlayer>>? _playersAt;
+
+    /// <inheritdoc cref="_playersAt"/>
+    private int? _localEntity;
+
+    /// <summary>The recording's first tick the log was replayed from.</summary>
+    private int _firstTick;
+
+    /// <summary>Replays every player's effect forward to a tick, from where the recording's players begin.</summary>
+    private void ReplayTo(
+        int tick, int firstTick, Func<int, IReadOnlyList<ScenePlayer>> playersAt, int? localEntity,
+        Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits)
+    {
+        if (_replayedFrom is null)
+        {
+            // From the recording's first tick, where every player arrives with no effect to keep.
+            _replayedFrom = firstTick;
+            _replayedTo = firstTick - 1;
+        }
+
+        if (tick <= _replayedTo)
+        {
+            return;
+        }
+
+        for (int walked = _replayedTo + 1; walked <= tick; walked++)
+        {
+            foreach (ScenePlayer player in playersAt(walked))
+            {
+                int entity = player.EntityIndex;
+
+                if (entity == localEntity)
+                {
+                    continue;
+                }
+
+                // The same C_TFPlayer seen last, across any dormancy: the effect is kept through it, and the conditions
+                // are diffed against those it last had (`SyncConditions`, `tf_player_shared.cpp:1417-1421`).
+                ScenePlayer? earlier = _seen.TryGetValue(entity, out ScenePlayer seen) && seen.SerialNumber == player.SerialNumber
+                    ? seen
+                    : null;
+                _seen[entity] = player;
+
+                Glow? held = _now.GetValueOrDefault(entity);
+                Glow? next = Step(held, player, earlier, canBeCritBoosted, weaponCrits);
+
+                if (next != held)
+                {
+                    _now[entity] = next;
+
+                    if (!_changes.TryGetValue(entity, out List<(int Tick, Glow? Effect)>? changes))
+                    {
+                        changes = [];
+                        _changes[entity] = changes;
+                    }
+
+                    changes.Add((walked, next));
+                }
+            }
+        }
+
+        _replayedTo = tick;
+    }
+
+    /// <summary>A player's effect at a replayed tick.</summary>
+    private Glow? EffectAt(int entity, int tick)
+    {
+        if (!_changes.TryGetValue(entity, out List<(int Tick, Glow? Effect)>? changes))
+        {
+            return null;
+        }
+
+        int low = 0;
+        int high = changes.Count - 1;
+        Glow? found = null;
+
+        while (low <= high)
+        {
+            int middle = (low + high) / 2;
+
+            if (changes[middle].Tick <= tick)
+            {
+                found = changes[middle].Effect;
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return found;
+    }
 
     /// <summary>The conditions whose `OnConditionAdded` and `OnConditionRemoved` call `UpdateCritBoostEffect()`.</summary>
     /// <remarks>
@@ -239,57 +320,8 @@ public sealed class CritBoostEffects
     /// condition list (`CTFCondition_CritBoost::OnAdded`/`OnRemoved`, `tf_condition.cpp:351-368`).
     /// </remarks>
     private static readonly int[] UpdatingConditions =
-        [PlayerConditions.CritBoosted, PlayerConditions.EnergyBuff, 33, 34, 35, 37, 38, 39, 40, PlayerConditions.CritBoostedRageBuff,
-         PlayerConditions.SniperChargeRageBuff, 56, 105];
-
-    /// <summary>
-    /// The effect at a tick a seek met, replayed from the last event that decided it: the player's arrival, a refresh,
-    /// or an update that found nothing to display.
-    /// </summary>
-    private static Glow? Settle(
-        int entity, int tick, Func<int, IReadOnlyList<ScenePlayer>> playersAt, Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits)
-    {
-        int from = tick;
-
-        // ponytail: a linear walk back per player per seek, capped at SettleTicks; an effect no event touched for longer
-        // is taken as created at the cap's edge. Index condition changes per player if a seek ever shows it.
-        while (from > tick - SettleTicks)
-        {
-            if (Of(playersAt(from), entity) is not { } now)
-            {
-                break;
-            }
-
-            if (Of(playersAt(from - 1), entity) is not { } earlier || Decided(now, earlier, canBeCritBoosted, weaponCrits))
-            {
-                break;
-            }
-
-            from--;
-        }
-
-        Glow? held = null;
-
-        for (int walked = from; walked <= tick; walked++)
-        {
-            if (Of(playersAt(walked), entity) is { } now)
-            {
-                // The cap's edge is taken as an arrival: no player before it, so an update and no effect to keep.
-                held = Step(held, now, walked == tick - SettleTicks ? null : Of(playersAt(walked - 1), entity), canBeCritBoosted, weaponCrits);
-            }
-        }
-
-        return held;
-    }
-
-    /// <summary>Whether a tick's events fix the effect whatever it was before: a refresh, or an update with nothing to show.</summary>
-    private static bool Decided(
-        ScenePlayer now, ScenePlayer earlier, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits)
-    {
-        (bool update, bool refresh) = Events(now, earlier);
-        return refresh || (update && !Displays(now, canBeCritBoosted, weaponCrits));
-    }
+        [.. PlayerConditions.AllWeaponCritConditions, PlayerConditions.EnergyBuff, PlayerConditions.CritBoostedRageBuff,
+         PlayerConditions.SniperChargeRageBuff];
 
     /// <summary>
     /// One tick of `UpdateCritBoostEffect`'s callers for a player other than the local one: the effect he holds after it.
@@ -299,12 +331,13 @@ public sealed class CritBoostEffects
     /// added does too (`OnAddStealthed`, `:6966`); a cloak removed (`:7073`) or a disguise added or removed (`:3388`,
     /// `:7256`) forces a refresh, which destroys the effect and makes it again on the weapon held now; and
     /// `CTFCondition_CritBoost::OnThink` (`tf_condition.cpp:370-393`) calls it while TF_COND_CRITBOOSTED holds and the
-    /// effect sits on a weapon that is not the active one. `Weapon_Switch`'s call (`:11891`) runs on the client only for
-    /// the local player's predicted switch, so a switch by anyone else is no event. Between events the effect keeps
-    /// whatever it was, even where a fresh evaluation would answer otherwise (a health crossing the low-health percent,
-    /// a switch away from a primary under the rage buff).
-    /// *Interpolated:* a player with no record the tick before is taken as newly created, with no effect, and the
-    /// condition think as running every tick.
+    /// effect sits on a weapon that is not the active one. `Weapon_Switch`'s call (`:11891`) is reached by anyone else's
+    /// switch only when a delayed (`holster_anim_time`) one completes in `SharedThink` (`:3099-3101`); an instant switch
+    /// by anyone but the local player is no event. Between events the effect keeps whatever it was, even where a fresh
+    /// evaluation would answer otherwise (a health crossing the low-health percent, a switch away from a primary under
+    /// the rage buff). A player with no earlier record, or a new one in his slot, arrives with no effect.
+    /// *Interpolated:* the condition think as running every tick, and a delayed switch as completing on the tick its
+    /// networked time clears rather than when the client's curtime passes it.
     /// </remarks>
     private static Glow? Step(
         Glow? held, ScenePlayer now, ScenePlayer? earlier, Func<ScenePlayer, bool> canBeCritBoosted,
@@ -376,9 +409,10 @@ public sealed class CritBoostEffects
                        (!was.Has(PlayerConditions.StealthedUserBuff) && current.Has(PlayerConditions.StealthedUserBuff));
         bool refresh = uncloaked || current.Has(PlayerConditions.Disguised) != was.Has(PlayerConditions.Disguised);
 
-        return (update || cloaked || refresh, refresh);
-    }
+        // `SharedThink` (:3099-3101) retries a delayed switch for every player; the one that completes reaches
+        // `Weapon_Switch`'s update (:11819-11825, :11891). Taken on the tick the pending time clears.
+        bool switched = earlier.HolsterAnimTime > 0f && now.HolsterAnimTime is not > 0f;
 
-    /// <summary>A player by entity among a tick's players, or null.</summary>
-    private static ScenePlayer? Of(IReadOnlyList<ScenePlayer> players, int entity) => PlayerLookup.Of(players, entity);
+        return (update || cloaked || refresh || switched, refresh);
+    }
 }

@@ -36,9 +36,6 @@ public static class LocalChargeGlow
     /// <summary>Quiet ticks after which the fade has run out: its 0.3 s at 66.7 ticks a second, and one more.</summary>
     public const int QuietTicks = 21;
 
-    /// <summary>How far back `m_flLastNoChargeTime` can still change an answer: the cool-down's 1.5 + 0.3 s, rounded up to 2.</summary>
-    private const int LookBackTicks = 133;
-
     /// <summary>`flGlow` of whichever cool-down branch binds at a tick, or null where neither does.</summary>
     /// <param name="tick">The tick being shown, fractional while playing.</param>
     /// <param name="localAt">The local player as recorded at a whole tick, or null where he is not.</param>
@@ -72,22 +69,16 @@ public static class LocalChargeGlow
 
         int start = quiet < QuietTicks ? earliest : earliest + QuietTicks - 1;
 
-        // `m_flLastNoChargeTime` going in: the last tick before it that wrote it — a charge, or a meter below 100 with the
-        // glow clear, which the quiet run guarantees from here back. Older than the cool-down's 1.8 s it reads as white
-        // whatever it was, so the walk stops there. *Interpolated:* a recharge tick earlier than the quiet run counts as a
-        // write although the glow may have held then.
-        float last = 0f;
-
-        for (int wrote = start; wrote >= Math.Max(0, start - LookBackTicks); wrote--)
+        // At rest: quiet from the run through now, so every replayed bind finds the glow clear and nothing owed, and binds
+        // none — the frame's common case, answered without the look-back.
+        if (start == now - 1 && !Charging(localAt(now)!.Value))
         {
-            if (localAt(wrote) is { PlayerClass: Demoman } then &&
-                (then.Conditions.Has(PlayerConditions.ShieldCharge) || (then.ChargeMeter ?? 100f) < 100f))
-            {
-                last = curtimeAt(wrote);
-                break;
-            }
+            return null;
         }
 
+        // `m_flLastNoChargeTime` going in needs no reading: a bind reads it only owing a melee crit or glowing, and either
+        // follows a charge, which writes it first, inside the replay; before any write the constructor's 0 holds.
+        float last = 0f;
         bool glowing = false;
         float? glow = null;
 

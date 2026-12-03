@@ -494,6 +494,12 @@ public readonly record struct ScenePlayer(
     /// <summary>`m_Shared.m_iNextMeleeCrit` (:557, `DT_TFPlayerShared`): `GetNextMeleeCrit()`, `MELEE_NOCRIT` (0) when none.</summary>
     public int? NextMeleeCrit { get => D.NextMeleeCrit; init => _detail = ScenePlayerDetail.Normal(D with { NextMeleeCrit = value }); }
 
+    /// <summary>
+    /// `m_Shared.m_flHolsterAnimTime` (`tf_player_shared.cpp:440`, `DT_TFPlayerShared`, every player): the curtime a delayed
+    /// weapon switch completes, 0 when none is pending.
+    /// </summary>
+    public float? HolsterAnimTime { get => D.HolsterAnimTime; init => _detail = ScenePlayerDetail.Normal(D with { HolsterAnimTime = value }); }
+
     /// <summary>`m_Shared.m_iRevengeCrits` (:559): `GetRevengeCrits()`.</summary>
     public int? RevengeCrits { get => D.RevengeCrits; init => _detail = ScenePlayerDetail.Normal(D with { RevengeCrits = value }); }
 
@@ -5779,6 +5785,7 @@ public sealed class DemoTimeline
                     HypeMeter = player.Number("DT_TFPlayerShared.m_flHypeMeter"),
                     ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
                     NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
+                    HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
                     RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
                     RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
                     KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),

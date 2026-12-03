@@ -66,6 +66,7 @@ internal sealed record ScenePlayerDetail
     public float? HypeMeter { get; init; }
     public float? ChargeMeter { get; init; }
     public int? NextMeleeCrit { get; init; }
+    public float? HolsterAnimTime { get; init; }
     public int? RevengeCrits { get; init; }
     public float? RuneCharge { get; init; }
     public float? KartNextAvailableBoost { get; init; }

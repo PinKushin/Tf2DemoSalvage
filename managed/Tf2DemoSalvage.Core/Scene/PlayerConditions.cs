@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -143,6 +144,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
 
     /// <summary>`IsCritBoosted`'s all-weapon conditions on the client, `tf_player_shared.cpp:8058-8069`.</summary>
     private static readonly int[] AllWeaponCrits = [CritBoosted, 33, 34, 35, 37, 38, 39, 40, 56, 105];
+
+    /// <summary>`IsCritBoosted`'s all-weapon conditions, as a list for a reader that must name each (B903).</summary>
+    public static IReadOnlyList<int> AllWeaponCritConditions => AllWeaponCrits;
 
     /// <summary>`CTFPlayerShared::IsCritBoosted`'s all-weapon conditions on the client (`tf_player_shared.cpp:8058-8069`).</summary>
     /// <remarks>

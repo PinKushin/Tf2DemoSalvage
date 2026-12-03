@@ -53,6 +53,13 @@ public sealed class CritBoostEffectsConformanceTests
 
     private static bool Boostable(ScenePlayer player) => true;
 
+    /// <summary>The team of the glow a player arriving with this state shows, through <see cref="CritBoostEffects.At"/>.</summary>
+    private static int? ShownTeam(
+        ScenePlayer player, int? localEntity, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits = null) =>
+        new CritBoostEffects().At(1, tick => tick == 1 ? [player] : [], localEntity, canBeCritBoosted, weaponCrits) is [{ } run]
+            ? run.Team
+            : null;
+
     [TestCase(Blue, "critgun_weaponmodel_blu")]
     [TestCase(Red, "critgun_weaponmodel_red")]
     [TestCase(1, "critgun_weaponmodel_blu")]
@@ -71,44 +78,44 @@ public sealed class CritBoostEffectsConformanceTests
     [TestCase(46)]
     [TestCase(56)]
     [TestCase(105)]
-    public void ShownTeam_EachConditionTheEngineNames_ShowsHisTeam(int condition) =>
-        CritBoostEffects.ShownTeam(Player(3, With(condition)), localEntity: 9, Boostable).ShouldBe(Blue);
+    public void At_EachConditionTheEngineNames_ShowsHisTeam(int condition) =>
+        ShownTeam(Player(3, With(condition)), localEntity: 9, Boostable).ShouldBe(Blue);
 
     [TestCase(12)]
     [TestCase(36)]
     [TestCase(44)]
     [TestCase(78)]
-    public void ShownTeam_ANeighbouringCondition_ShowsNone(int condition) =>
-        CritBoostEffects.ShownTeam(Player(3, With(condition)), localEntity: 9, Boostable).ShouldBeNull();
+    public void At_ANeighbouringCondition_ShowsNone(int condition) =>
+        ShownTeam(Player(3, With(condition)), localEntity: 9, Boostable).ShouldBeNull();
 
     [Test]
-    public void ShownTeam_AWeaponThatCannotBeCritBoosted_ShowsNone() =>
-        CritBoostEffects.ShownTeam(Player(3, Kritzed), localEntity: 9, _ => false).ShouldBeNull();
+    public void At_AWeaponThatCannotBeCritBoosted_ShowsNone() =>
+        ShownTeam(Player(3, Kritzed), localEntity: 9, _ => false).ShouldBeNull();
 
     [Test]
-    public void ShownTeam_NoActiveWeapon_ShowsNone() =>
-        CritBoostEffects.ShownTeam(Player(3, Kritzed, weapon: null), localEntity: 9, Boostable).ShouldBeNull();
+    public void At_NoActiveWeapon_ShowsNone() =>
+        ShownTeam(Player(3, Kritzed, weapon: null), localEntity: 9, Boostable).ShouldBeNull();
 
     [Test]
-    public void ShownTeam_AStealthedOrDisguisedPlayer_ShowsNoneToFriendOrEnemy()
+    public void At_AStealthedOrDisguisedPlayer_ShowsNoneToFriendOrEnemy()
     {
-        CritBoostEffects.ShownTeam(Player(3, With(11, PlayerConditions.Stealthed)), 9, Boostable).ShouldBeNull();
-        CritBoostEffects.ShownTeam(Player(3, With(11, PlayerConditions.Disguised)), 9, Boostable).ShouldBeNull();
-        CritBoostEffects.ShownTeam(Player(3, With(11, PlayerConditions.Disguised)) with { IsEnemy = true }, 9, Boostable)
+        ShownTeam(Player(3, With(11, PlayerConditions.Stealthed)), 9, Boostable).ShouldBeNull();
+        ShownTeam(Player(3, With(11, PlayerConditions.Disguised)), 9, Boostable).ShouldBeNull();
+        ShownTeam(Player(3, With(11, PlayerConditions.Disguised)) with { IsEnemy = true }, 9, Boostable)
             .ShouldBeNull();
     }
 
     [Test]
-    public void ShownTeam_ABlinkingEnemy_ShowsNoneAndABlinkingFriendShowsHisTeam()
+    public void At_ABlinkingEnemy_ShowsNoneAndABlinkingFriendShowsHisTeam()
     {
         // TF_COND_STEALTHED_BLINK, 9, is not IsStealthed: only the enemy test at :7565 asks for it.
-        CritBoostEffects.ShownTeam(Player(3, With(11, 9)) with { IsEnemy = true }, 9, Boostable).ShouldBeNull();
-        CritBoostEffects.ShownTeam(Player(3, With(11, 9)), 9, Boostable).ShouldBe(Blue);
+        ShownTeam(Player(3, With(11, 9)) with { IsEnemy = true }, 9, Boostable).ShouldBeNull();
+        ShownTeam(Player(3, With(11, 9)), 9, Boostable).ShouldBe(Blue);
     }
 
     [Test]
-    public void ShownTeam_TheLocalPlayer_ShowsNoneOnHisWorldWeapon() =>
-        CritBoostEffects.ShownTeam(Player(3, Kritzed), localEntity: 3, Boostable).ShouldBeNull("his is on the view model");
+    public void At_TheLocalPlayer_ShowsNoneOnHisWorldWeapon() =>
+        ShownTeam(Player(3, Kritzed), localEntity: 3, Boostable).ShouldBeNull("his is on the view model");
 
     [Test]
     public void At_APlayerWhoBecomesBoosted_RunsFromThatTickOnTheWeaponHeldThenAndKeepsBoth()
@@ -205,7 +212,7 @@ public sealed class CritBoostEffectsConformanceTests
         ScenePlayer soldier = Player(3, With(PlayerConditions.CritBoostedRageBuff)) with { WeaponClass = "CTFRocketLauncher", PlayerClass = 3 };
 
         crits(soldier).ShouldBe(expected);
-        CritBoostEffects.ShownTeam(soldier, localEntity: 9, Boostable, crits).ShouldBe(expected ? Blue : null);
+        ShownTeam(soldier, localEntity: 9, Boostable, crits).ShouldBe(expected ? Blue : null);
     }
 
     /// <remarks>
@@ -235,8 +242,8 @@ public sealed class CritBoostEffectsConformanceTests
 
     /// <remarks>
     /// A rage-buffed pyro's flamethrower crits and his shotgun does not, but a switch by a player other than the local one
-    /// calls no update (`Weapon_Switch`'s, `tf_player_shared.cpp:11891`, is the local player's prediction), so the glow
-    /// stays on the flamethrower; a fresh evaluation every tick would drop it at the switch.
+    /// calls no update unless it is a delayed one (`Weapon_Switch`'s, `tf_player_shared.cpp:11891`), so the glow stays on
+    /// the flamethrower; a fresh evaluation every tick would drop it at the switch.
     /// </remarks>
     [Test]
     public void At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow()
@@ -245,7 +252,12 @@ public sealed class CritBoostEffectsConformanceTests
         Func<int, IReadOnlyList<ScenePlayer>> players =
             tick => [Player(3, tick >= 100 ? With(PlayerConditions.CritBoostedRageBuff) : default, weapon: tick < 130 ? 40 : 41)];
 
-        effects.At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+        for (int played = 90; played <= 150; played++)
+        {
+            effects.At(played, players, null, Boostable, PrimaryIs40);
+        }
+
+        effects.At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40, "played through");
         new CritBoostEffects().At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon
             .ShouldBe(40, "a seek settles to what playing gave");
     }
@@ -261,14 +273,106 @@ public sealed class CritBoostEffectsConformanceTests
         [
             Player(3, tick is >= 120 and < 125 ? With(34) : default) with { Health = tick is >= 100 and < 200 ? 100 : 300 },
         ];
-        static bool lowHealth(ScenePlayer player) => player.Health < 150;
+        static bool LowHealth(ScenePlayer player) => player.Health < 150;
 
         CritBoostEffects effects = new();
-        effects.At(110, players, null, Boostable, lowHealth).ShouldBeEmpty("health crossed with no update");
-        effects.At(150, players, null, Boostable, lowHealth).ShouldHaveSingleItem().From.ShouldBe(120);
-        effects.At(205, players, null, Boostable, lowHealth).ShouldHaveSingleItem("healed with no update");
-        new CritBoostEffects().At(205, players, null, Boostable, lowHealth).ShouldHaveSingleItem("a seek settles the same");
-        new CritBoostEffects().At(110, players, null, Boostable, lowHealth).ShouldBeEmpty("a seek settles the same");
+        effects.At(110, players, null, Boostable, LowHealth).ShouldBeEmpty("health crossed with no update");
+        effects.At(150, players, null, Boostable, LowHealth).ShouldHaveSingleItem().From.ShouldBe(120);
+        effects.At(205, players, null, Boostable, LowHealth).ShouldHaveSingleItem("healed with no update");
+        new CritBoostEffects().At(205, players, null, Boostable, LowHealth).ShouldHaveSingleItem("a seek settles the same");
+        new CritBoostEffects().At(110, players, null, Boostable, LowHealth).ShouldBeEmpty("a seek settles the same");
+    }
+
+    /// <remarks>
+    /// An effect remembered before the weapon scripts arrived was decided without the weapon branches; once they arrive the
+    /// next tick must settle as a seek would, not carry the old answer forward for want of an event.
+    /// </remarks>
+    [Test]
+    public void Forget_AfterTheScriptsArrive_SettlesAsASeekWould()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => [Player(3, tick >= 100 ? With(PlayerConditions.CritBoostedRageBuff) : default)];
+
+        effects.At(150, players, null, Boostable).ShouldBeEmpty("no scripts, no weapon branch");
+        effects.Forget();
+        effects.At(151, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// `CTFCondition_CritBoost::OnThink` (`tf_condition.cpp:370-393`) updates while TF_COND_CRITBOOSTED holds and the
+    /// effect sits on another weapon than the active one; a switch to one that cannot be crit-boosted finds nothing to
+    /// display and destroys it (`tf_player_shared.cpp:7508-7511`, `:7524-7539`).
+    /// </remarks>
+    [Test]
+    public void At_AKritzedPlayerSwitchingToAWeaponThatCannotBeBoosted_LosesTheGlow()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 130 ? 40 : 41)];
+        static bool NotWeapon41(ScenePlayer player) => player.ActiveWeapon != 41;
+
+        new CritBoostEffects().At(129, players, null, NotWeapon41).ShouldHaveSingleItem();
+        new CritBoostEffects().At(130, players, null, NotWeapon41).ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// A delayed switch (`holster_anim_time`) completes in `SharedThink` for every player (`tf_player_shared.cpp:3099-3101`)
+    /// and reaches `Weapon_Switch`'s update (:11891): a rage-buffed pyro whose delayed switch to his primary completes gets
+    /// the glow, where an instant switch, no update for anyone but the local player, would not.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchCompleting_UpdatesTheEffect()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 120 ? 41 : 40) with
+            {
+                HolsterAnimTime = tick is >= 110 and < 125 ? 5f : 0f,
+            },
+        ];
+
+        new CritBoostEffects().At(124, players, null, Boostable, PrimaryIs40).ShouldBeEmpty("switched, but no update yet");
+        new CritBoostEffects().At(125, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// D270: an effect lives until an event ends it, however long ago it was made, so a seek must land on the weapon the
+    /// playthrough's effect was made on even past any window: here a minute and a half after a switch away from it.
+    /// </remarks>
+    [Test]
+    public void At_ASeekLongAfterTheEffectWasMade_IsThePlaythroughsWeapon()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick < 10)
+            {
+                return [];
+            }
+
+            return [Player(3, tick >= 100 ? With(34) : default, weapon: tick < 130 ? 40 : 41)];
+        };
+
+        new CritBoostEffects().At(6130, players, null, Boostable).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// A kritzed player who leaves the recording and returns with the same conditions is the same `C_TFPlayer`, dormant
+    /// between: his effect survives and `SyncConditions` finds nothing changed (`tf_player_shared.cpp:1417-1421`), so it
+    /// stays on the first weapon. A new player in the slot (another serial number) starts with none.
+    /// </remarks>
+    [TestCase(0, 40)]
+    [TestCase(1, 41)]
+    public void At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne(int serialAfter, int weapon)
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick switch
+        {
+            < 100 => [],
+            <= 150 => [Player(3, Kritzed, weapon: 40)],
+            <= 160 => [],
+            _ => [Player(3, Kritzed, weapon: 41) with { SerialNumber = serialAfter }],
+        };
+
+        new CritBoostEffects().At(170, players, null, Boostable).ShouldHaveSingleItem().Weapon.ShouldBe(weapon);
     }
 
     /// <summary>The rage buff's primary-only crits, with weapon 40 the primary.</summary>

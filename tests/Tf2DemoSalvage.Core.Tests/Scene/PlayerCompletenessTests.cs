@@ -221,6 +221,7 @@ public sealed class PlayerCompletenessTests
         // A shield charge part spent and a melee crit owed (B903): null is the default for both.
         ChargeMeter = 37f,
         NextMeleeCrit = 2,
+        HolsterAnimTime = 12.5f,
         ItemChargeMeter = [0f, 50f],
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.
