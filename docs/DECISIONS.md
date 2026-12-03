@@ -12026,3 +12026,35 @@ demos, fastdl maps), waits until playback matches TF2 completely. "Complete" is 
 divergences closed, and captures compared against TF2's. Inside playback the order is unchanged: bugs, then measured speed,
 then parity, housekeeping in the gaps.
 
+## D278 — B876's fix rounds 16-26 reverted; a seek's HUD rebuilds its fade window only; finished work merges as it lands (2026-12-03)
+
+**The owner** (2026-12-03), after review round 17 still found defects in the HUD seek and fix round 26 was running:
+*"are we running into these things because we have an underlying problem in the way we are trying to solve a problem?"*;
+then *"we need to basically rip out everything we have done, its bad, we cant fix it"*; then *"our easiest option, is to
+revert the whole repo to a state before we wasted all this time. how many days have we been going at this? almost if not
+over a week. you also need to understand the hud only really gives a fuck about the last 5-10 seconds anyway"*; told the
+branch also held seven days of world-side parity work, *"I guess, i dont want to lose real work, but that real work should
+have been folded into main before/already, my god. horrible git commit discipline from you lately."*; and *"check fade time
+for the hud stuff, because some of it is customizable, but its all within like 15-30 secs normally"*.
+
+**What was wrong.** D275's HUD-only pre-roll replays the HUD's fade window, which is all the HUD keeps. Fix rounds 16-26
+then treated every review finding about HUD state OLDER than that window (door end states across rounds, a particle aged
+exactly its lifetime, held animation end states, archive handles, frame stalls) as owed an exact match, and each answer was
+a hand-written rule beside the HUD's own code: ledgers, undo lists, back-dated sequences, catch-ups. Every review found
+another rule missing or off, and the lead briefed fixes instead of ruling the class out of scope. B876 also ran seven days
+and 313 commits on one branch without its gated world-side parts reaching main.
+
+**Decisions.**
+1. `fix/b876-d270` reset to `6b59c1fc3` (D275's pre-roll as it first landed, gated), dropping fix rounds 16-26; D276, D277,
+   the two ROADMAP entries, B901 and the Grok memory note re-applied. The prior head is tagged
+   `backup/b876-before-reset-2026-12-03`. **D276's implementation (`b790e9a3e`) did not re-apply**, being built on fix 16-17,
+   and is owed on the clean base, simply. Fix 20's D278 (warm-up after load) went with its warm-up; this entry takes the
+   number.
+2. **A seek's HUD rebuilds its fade window and nothing older.** The window is the longest HUD fade in force, read from the
+   customizable ConVars (`WindowSettings.HudSeconds`: `hud_deathnotice_time` doubled for the local player,
+   `hud_saytext_time`, `cl_hud_killstreak_display_time`, the freeze cam and the other terms there), so a user's longer
+   settings lengthen it. HUD state older than that window is not a seek defect and is not briefed as one; every review brief
+   says so.
+3. **A bug branch merges to main when a part of it is finished and gated**, not when the whole bug is. No branch runs for
+   days holding gated work. This narrows D258 and D261 for a bug as large as B876; it is the owner's correction above.
+
