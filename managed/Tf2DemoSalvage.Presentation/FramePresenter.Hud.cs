@@ -624,6 +624,7 @@ public sealed partial class FramePresenter
 
         BeginHudPreRoll(timeline, first);
         _overlayPreRoll = (tick, reach);
+        bool finished = false;
 
         try
         {
@@ -631,10 +632,16 @@ public sealed partial class FramePresenter
             {
                 HearHud(timeline, at, window: false);
             }
+
+            finished = true;
         }
         finally
         {
             _overlayPreRoll = null;
+
+            // A pre-roll that threw left the HUD half-built; the throw goes on to the viewer's unhandled-exception log with its
+            // stack, and the next frame runs the pre-roll again rather than keep that HUD (D276 review; the owner: "so its not silent").
+            _hudApproximate |= !finished;
         }
     }
 
