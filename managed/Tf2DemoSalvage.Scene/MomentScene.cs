@@ -793,6 +793,19 @@ public sealed class MomentScene : IGameSystemPerFrame
         // (`c_tf_player.cpp:1935`) — which is the same chain, written out in the engine.
         _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo, players);
 
+        // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
+        // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`) — so a combat weapon
+        // here, and never a player or a wearable, which keep white.
+        int? localPlayer = info.Recorder;
+        _models.GlowColor = prop =>
+        {
+            int? owner = prop.OwnedBy ?? prop.AttachedTo;
+
+            return prop.WeaponState is null
+                ? null
+                : MaterialProxies.ModelGlowColor(PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer);
+        };
+
         // **The invisibility proxies, per entity** — `spy_invis` and `invis`, which write `$cloakfactor` on every player,
         // weapon and cosmetic material. Both find the player through the entity, its move parent or its owner.
         (int? recorder, float serverTime, int? followed) = (info.Recorder, info.ServerTime, info.Followed);
@@ -2021,47 +2034,27 @@ public sealed class MomentScene : IGameSystemPerFrame
     private static (float Red, float Green, float Blue) UrineTintOf(
         int? entity, IReadOnlyList<ScenePlayer> players)
     {
-        if (entity is null)
-        {
-            return (1f, 1f, 1f);
-        }
-
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
-        {
-            ScenePlayer player = players[playerAt];
-
-            if (player.EntityIndex == entity)
-            {
-                return MaterialProxies.YellowLevel(
-                    player.Conditions.Has(PlayerConditions.Urine),
-                    isBlue: player.Team == SceneTeams.Blu);
-            }
-        }
-
-        return (1f, 1f, 1f);
+        return PlayerOf(entity, players) is { } player
+            ? MaterialProxies.YellowLevel(player.Conditions.Has(PlayerConditions.Urine), isBlue: player.Team == SceneTeams.Blu)
+            : (1f, 1f, 1f);
     }
 
-    private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players)
+    /// <summary>The player in an entity slot among this moment's players, or null.</summary>
+    private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players)
     {
-        if (entity is null)
-        {
-            return null;
-        }
-
         // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
+        for (int playerAt = 0; entity is not null && playerAt < players.Count; playerAt++)
         {
-            ScenePlayer player = players[playerAt];
-
-            if (player.EntityIndex == entity)
+            if (players[playerAt].EntityIndex == entity)
             {
-                return player.Team;
+                return players[playerAt];
             }
         }
 
         return null;
     }
+
+    private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerOf(entity, players)?.Team;
 
 
     private void AddViewmodel(List<ScenePlayer> players, in MomentInfo info)

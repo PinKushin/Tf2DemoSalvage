@@ -49093,8 +49093,17 @@ view model, in the team's colour. Unread until now because the condition itself 
    `Weapon_General.CritPower` loop (`:7603-7610`). OPEN.
 3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):
    (80,8,5) red / (5,20,80) blue while the owner `IsCritBoosted()` and is not a disguised non-local spy; else the hype,
-   buff and shield-charge glows. Not implemented here at all (no reader of the proxy's name). OPEN — likely the larger
-   visible part.
+   buff and shield-charge glows. **BUILT (part 3)**: `MaterialProxies.ModelGlowColor` (`ModelGlowColorConformanceTests`)
+   gives one of five shared `GlowTint`s, `MomentScene` binds it on every prop with a `WeaponState` (the engine binds through
+   `IHasOwner`: a TF weapon, a view model and their attachment models, `tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`,
+   `econ_entity.h:229`; never a player or a wearable) to the owner, and the renderer publishes it into the VMT's
+   `resultVar` as `YellowLevel` does. *Read*, kept: the shield-charge and next-melee-crit glow is white for every player but
+   the local one, because the client runs `UpdateChargeMeter` for the local player alone (`tf_player_shared.cpp:3110-3119`)
+   and the ramp's `MAX( colour * 0, 1 )` is 1. *Compared with TF2 by looking*: the close-up at tick 29475 now draws the
+   minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*: the
+   local player's charge glow (needs `m_flChargeMeter` and the client's `m_flLastNoChargeTime`); the binding in
+   `MomentScene` is held by `GlowSceneWiringTests` (reddened by inverting its weapon guard), but no test reads the
+   renderer's publish — the look is its only check; the red team not looked at.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

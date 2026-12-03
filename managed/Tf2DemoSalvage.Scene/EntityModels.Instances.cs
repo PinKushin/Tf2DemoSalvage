@@ -865,6 +865,7 @@ public sealed partial class EntityModelSet
             WeaponSkin? weaponSkin = WeaponSkin?.Invoke(prop);
             float burn = BurnLevel?.Invoke(prop) ?? 0f;
             (float Red, float Green, float Blue) urine = UrineTint?.Invoke(prop) ?? (1f, 1f, 1f);
+            GlowTint? glow = GlowColor?.Invoke(prop);
             long boundAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceBindsTicks += boundAt - buildingAt;
 
@@ -973,6 +974,7 @@ public sealed partial class EntityModelSet
                 // different from "not on fire" when the engine does not.
                 Burn: burn,
                 Urine: urine,
+                Glow: glow,
 
                 // `CullMode( MATERIAL_CULLMODE_CW )` around a flipped viewmodel's draw (`c_baseviewmodel.cpp:374`), B515.
                 Mirrored: prop.FlipViewModel,

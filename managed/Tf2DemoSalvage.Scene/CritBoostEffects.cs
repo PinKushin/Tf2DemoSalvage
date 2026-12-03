@@ -81,7 +81,7 @@ public sealed class CritBoostEffects
         if (player.EntityIndex == localEntity ||
             player.ActiveWeapon is null ||
             player.Team is not { } team ||
-            !(Array.Exists(AllWeaponCrits, conditions.Has) || conditions.Has(EnergyBuff) || conditions.Has(SniperChargeRageBuff)) ||
+            !(IsCritBoosted(conditions) || conditions.Has(EnergyBuff) || conditions.Has(SniperChargeRageBuff)) ||
             !canBeCritBoosted(player) ||
             conditions.IsStealthed ||
             conditions.Has(PlayerConditions.Disguised) ||
@@ -92,6 +92,12 @@ public sealed class CritBoostEffects
 
         return team;
     }
+
+    /// <summary>`CTFPlayerShared::IsCritBoosted`'s all-weapon conditions on the client (`tf_player_shared.cpp:8058-8069`).</summary>
+    /// <param name="conditions">The player's conditions.</param>
+    /// <returns>Whether any of them is held.</returns>
+    /// <remarks>*Not read:* the weapon branches at :8075-8091 (see the class remarks).</remarks>
+    public static bool IsCritBoosted(PlayerConditions conditions) => Array.Exists(AllWeaponCrits, conditions.Has);
 
     /// <summary>`CTFWeaponBase::CanBeCritBoosted` of a player's active weapon (`tf_weaponbase.cpp:6640-6645`).</summary>
     /// <param name="hooks">The attribute hooks, or null before the schema is read, which answers yes.</param>

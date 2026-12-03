@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 
+using Tf2DemoSalvage.Core.Scene;
+
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
@@ -687,6 +689,52 @@ public static class MaterialProxies
         return isBlue ? (7f, 5f, 1f) : (6f, 9f, 2f);
     }
 
+    /// <summary>The weapon tint of its owner's crits, hype or buff — <c>CProxyModelGlowColor::OnBind</c> (B903).</summary>
+    /// <param name="owner">The player owning the weapon or view model being drawn, or null for anything no player owns.</param>
+    /// <param name="isLocal">Whether that player is the local one, the recorder.</param>
+    /// <returns>The multiplier, or null for white.</returns>
+    /// <remarks>
+    /// `c_tf_player.cpp:1985-2121`, quoted in `ModelGlowColorConformanceTests`. *Not built:* the shield-charge and
+    /// next-melee-crit glow for the LOCAL player, whose ramp needs `m_flChargeMeter` and the client's
+    /// `m_flLastNoChargeTime`; for anyone else that branch is white, as the engine's own arithmetic makes it.
+    /// </remarks>
+    public static GlowTint? ModelGlowColor(ScenePlayer? owner, bool isLocal)
+    {
+        if (owner is not { } player)
+        {
+            return null;
+        }
+
+        PlayerConditions conditions = player.Conditions;
+        bool red = player.Team == SceneTeams.Red;
+
+        if (CritBoostEffects.IsCritBoosted(conditions))
+        {
+            // Never on a disguised spy unless it is the local player: the guard skips the assignment, leaving white.
+            if (conditions.Has(PlayerConditions.Disguised) && !isLocal)
+            {
+                return null;
+            }
+
+            return red ? GlowTint.CritRed : GlowTint.CritBlue;
+        }
+
+        if (conditions.Has(SodaPopperHype))
+        {
+            return GlowTint.Hype;
+        }
+
+        if (conditions.Has(OffenseBuff) || conditions.Has(EnergyBuff))
+        {
+            return red ? GlowTint.BuffRed : GlowTint.BuffBlue;
+        }
+
+        return null;
+    }
+
+    /// <summary>`TF_COND_SODAPOPPER_HYPE`, `TF_COND_OFFENSEBUFF` and `TF_COND_ENERGY_BUFF` (`tf_shareddefs.h:706-726`).</summary>
+    private const int SodaPopperHype = 36, OffenseBuff = 16, EnergyBuff = 19;
+
     /// <summary>Reads a proxy's numeric argument, or its default when the key is absent.</summary>
     /// <param name="value">The raw text from the VMT, or null.</param>
     /// <param name="fallback">What the engine's own <c>Init</c> call passes as the default.</param>
@@ -700,4 +748,34 @@ public static class MaterialProxies
         float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
             ? parsed
             : fallback;
+}
+
+/// <summary>One of <c>CProxyModelGlowColor</c>'s fixed multipliers (B903); null where it answers white.</summary>
+/// <param name="Red">The red lane.</param>
+/// <param name="Green">The green lane.</param>
+/// <param name="Blue">The blue lane.</param>
+/// <remarks>
+/// **A reference to shared instances, not an inline triple**: `ModelInstance` is copied on every collation add and sort and
+/// has a size budget (`ModelDecalsDrawTests`), and the proxy answers one of five constants, so eight bytes carry it
+/// without allocating.
+/// </remarks>
+public sealed record GlowTint(float Red, float Green, float Blue)
+{
+    /// <summary>Crit-boosted, `TF_TEAM_RED`.</summary>
+    public static readonly GlowTint CritRed = new(80f, 8f, 5f);
+
+    /// <summary>Crit-boosted, any other team.</summary>
+    public static readonly GlowTint CritBlue = new(5f, 20f, 80f);
+
+    /// <summary>`IsHypeBuffed`, either team.</summary>
+    public static readonly GlowTint Hype = new(50f, 2f, 48f);
+
+    /// <summary>`TF_COND_OFFENSEBUFF` or `TF_COND_ENERGY_BUFF`, `TF_TEAM_RED`.</summary>
+    public static readonly GlowTint BuffRed = new(226f, 150f, 62f);
+
+    /// <summary>The same, any other team.</summary>
+    public static readonly GlowTint BuffBlue = new(29f, 202f, 135f);
+
+    /// <summary>The three lanes as the proxy chain takes them.</summary>
+    public (float Red, float Green, float Blue) Multiplier => (Red, Green, Blue);
 }
