@@ -388,14 +388,17 @@ public sealed partial class FramePresenter
     /// <summary>
     /// **The seek's HUD reach takes the watcher's own fade times** (D278): `hud_deathnotice_time` (tf/hud_basedeathnotice.cpp:31),
     /// `hud_saytext_time` (hud_basechat.cpp:37) and `cl_hud_killstreak_display_time` (tf_hud_deathnotice.cpp:53), as the
-    /// panels themselves read them, so a longer fade in a user's config lengthens the pre-roll.
+    /// panels themselves read them, so a longer fade in a user's config lengthens the pre-roll. The streak's is clamped to
+    /// 1-100 as `AddStreakMsg` reads it (tf_hud_deathnotice.cpp:161); a value that is not a finite non-negative number
+    /// counts as zero, so it cannot make the reach NaN. A seek before the session's first HUD frame (a `--tick` launch) still
+    /// takes the defaults: the reach is read before any frame has handed over the watcher's ConVars.
     /// </summary>
     private void ReadHudFades(in HudView view)
     {
         HudConVars watcher = new(null, view.ClientConVars);
-        double deathNotice = watcher.GetFloat("hud_deathnotice_time");
-        double sayText = watcher.GetFloat("hud_saytext_time");
-        double streak = watcher.GetFloat("cl_hud_killstreak_display_time");
+        double deathNotice = Seconds(watcher.GetFloat("hud_deathnotice_time"));
+        double sayText = Seconds(watcher.GetFloat("hud_saytext_time"));
+        double streak = Math.Clamp(watcher.GetInt("cl_hud_killstreak_display_time"), 1, 100);
         WindowSettings now = _hudEvents.Settings;
         WindowSettings read = now with { DeathNoticeSeconds = deathNotice, SayTextSeconds = sayText, KillStreakSeconds = streak };
 
@@ -403,6 +406,8 @@ public sealed partial class FramePresenter
         {
             _hudEvents.Settings = read;
         }
+
+        static double Seconds(float value) => float.IsFinite(value) ? Math.Max(value, 0d) : 0d;
     }
 
     /// <summary>The setting the ledger's tip inputs read of the watcher's: `cl_use_tournament_specgui`.</summary>

@@ -589,15 +589,25 @@ public sealed class FramePresenterHudTests
 
     /// <summary>
     /// **A seek's HUD reach is the watcher's own fade times, not the defaults** (D278; D275): `hud_saytext_time` 20 keeps a chat
-    /// line twenty seconds (hud_basechat.cpp:37), so the seek hears twenty seconds before its target. Until D278 the feed's
-    /// settings were never set in production and every seek heard the defaults' twelve. The control: the defaults' reach.
+    /// line twenty seconds (hud_basechat.cpp:37), a `hud_deathnotice_time` of 10 keeps the local player's notice twenty
+    /// (doubled, hud_basedeathnotice.cpp:923-931), and a streak banner shows `cl_hud_killstreak_display_time` (tf_hud_deathnotice.cpp:161),
+    /// so the seek hears that long before its target. Until D278 the feed's settings were never set in production and every
+    /// seek heard the defaults' twelve. The control: each reach is longer than the defaults'.
     /// </summary>
-    [Test]
-    public void Seek_AWatcherWithALongerChatFade_HearsThatFadeBeforeTheTarget()
+    [TestCase("hud_saytext_time", "20", 20d)]
+    [TestCase("hud_deathnotice_time", "10", 20d)]
+    [TestCase("cl_hud_killstreak_display_time", "22", 22d)]
+    public void Seek_AWatcherWithALongerFade_HearsThatFadeBeforeTheTarget(string conVar, string value, double seconds)
     {
-        Window window = new() { ClientConVars = static name => name == "hud_saytext_time" ? "20" : null };
+        Window window = new() { ClientConVars = name => name == conVar ? value : null };
         int target = Timeline.FirstTick + 1500;
-        int reach = WindowReach.HudTicks(new WindowSettings(SayTextSeconds: 20d), Timeline.IntervalPerTick);
+        WindowSettings expected = conVar switch
+        {
+            "hud_saytext_time" => new WindowSettings(SayTextSeconds: seconds),
+            "hud_deathnotice_time" => new WindowSettings(DeathNoticeSeconds: seconds / 2d),
+            _ => new WindowSettings { KillStreakSeconds = seconds },
+        };
+        int reach = WindowReach.HudTicks(expected, Timeline.IntervalPerTick);
 
         reach.ShouldBeGreaterThan(WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick), "the control: longer than the defaults'");
 
