@@ -245,7 +245,9 @@ public sealed partial class ViewerPresenter
                 _settings.Crosshair,
                 _settings.ShowFrameRate,
                 Window.ScoresHeld(),
-                Window.LastFrameSeconds()),
+                Window.LastFrameSeconds(),
+                _jumps.Reversing,
+                ReverseHudPolicies.For(Window.ClientConVars)),
             _device));
     }
 

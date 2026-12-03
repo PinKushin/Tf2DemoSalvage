@@ -25,6 +25,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ShowFrameRate">`cl_showfps`.</param>
 /// <param name="ScoresHeld">Whether `+showscores` is held.</param>
 /// <param name="LastFrameSeconds">How long the last frame took.</param>
+/// <param name="Reversing">Whether reverse play is running (D276).</param>
+/// <param name="ReverseHud">Which HUD a reverse-play frame draws (`demo_reverse_hud_exact`), or null for D276's default.</param>
 public readonly record struct OverlayFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -35,7 +37,9 @@ public readonly record struct OverlayFrame(
     CrosshairSettings Crosshair,
     int ShowFrameRate,
     bool ScoresHeld,
-    double LastFrameSeconds);
+    double LastFrameSeconds,
+    bool Reversing = false,
+    IReverseHudPolicy? ReverseHud = null);
 
 /// <summary>What the HUD asks of the window while it builds: each is read at the moment the HUD needs it, as it was.</summary>
 /// <param name="Gdi">GDI, as VGUI's fonts reach it.</param>
@@ -186,6 +190,12 @@ public sealed partial class FramePresenter
     /// </remarks>
     private (IReadOnlyList<HudState> States, int Target, int Items) ItemWalkBefore()
     {
+        // A reverse-play frame's cheap reset walks nothing (D276); the first frame after reverse ends walks the span.
+        if (_cheapReset)
+        {
+            return ([], 0, 0);
+        }
+
         (int tick, _, double interval) = _hudFrame;
 
         if (_window is not { } window || ItemWalkStateAt(window, tick) is not ({ Timeline: { } demo } view, HudState now))
@@ -568,6 +578,35 @@ public sealed partial class FramePresenter
     {
         _hudEvents.Forget(first > timeline.FirstTick ? first - 1 : int.MinValue / 2);
         _hudLanding = null;
+        _hudApproximate = false;
+        HudPreRolls++;
+    }
+
+    /// <summary>Every HUD pre-roll begun — a seek's or an overlay's — since the presenter was made, for the tests' counts (D276).</summary>
+    internal int HudPreRolls { get; private set; }
+
+    /// <summary>Whether the HUD on screen came from a cheap reset (D276), so the first frame after reverse play runs the pre-roll.</summary>
+    private bool _hudApproximate;
+
+    /// <summary>Whether this overlay's reset is the cheap one, whose item walk builds no span.</summary>
+    private bool _cheapReset;
+
+    /// <summary>
+    /// **A reverse-play frame's cheap reset** (D276, above Valve; B876 fix 17): no pre-roll — the reset frame hears its own
+    /// tick's events only, keeps the per-demo ledgers (the tip, duck level-ups, the speakers, the round start) and builds no
+    /// item-walk span. Roughly right while moving; the first frame after reverse ends runs the pre-roll and is exact.
+    /// </summary>
+    /// <remarks>
+    /// **Not the feed's window, as a reset heard before D275** (*measured*, fix 17's first draft): with no pre-roll the HUD's clock
+    /// does not land a reach on, so the chat's lines of the frame before do not age out, and each step back printed the window's
+    /// lines again — twenty copies of one line after twenty frames. Before D275 `VguiRichText.EndFades` ended them; D275 deleted
+    /// it. So the kill feed is empty while reverse play runs (the reset clears it) and chat lines fade on as drawn.
+    /// </remarks>
+    private void CheapHudReset()
+    {
+        _hudEvents.Forget();
+        _hudApproximate = true;
+        _cheapReset = true;
     }
 
     /// <summary>A seek's HUD reach in ticks under the feed's settings (<see cref="WindowReach.HudTicks"/>).</summary>
@@ -748,10 +787,21 @@ public sealed partial class FramePresenter
 
         if (_overlay.Timeline is { } hudTimeline)
         {
-            // A reset no seek's pre-roll led to runs its own first, so this frame reads on from the tick before (D275).
-            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)))
+            // A reset no seek's pre-roll led to runs its own first, so this frame reads on from the tick before (D275) — unless
+            // reverse play is running under D276's policy, whose frames take the cheap reset; the first frame after it runs the
+            // pre-roll once, reset or not.
+            bool exact = (_overlay.ReverseHud ?? ExactWhenStopped.Instance).PreRolls(_overlay.Reversing);
+
+            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)) || (_hudApproximate && exact))
             {
-                HudPreRollBefore(hudTimeline, hudTick);
+                if (exact)
+                {
+                    HudPreRollBefore(hudTimeline, hudTick);
+                }
+                else
+                {
+                    CheapHudReset();
+                }
             }
 
             (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
@@ -779,6 +829,7 @@ public sealed partial class FramePresenter
         finally
         {
             _hudReplaying = false;
+            _cheapReset = false;
         }
 
         LogItemWalk(_vguiHud, hudReset);

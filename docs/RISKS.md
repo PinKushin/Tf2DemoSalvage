@@ -52387,6 +52387,29 @@ unpainted frame a tick, on the seek's HUD clock; the scene's 133-tick pre-roll i
   Presentation 2527, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
   2 not run here. Not verified by looking.
 
+**D276 on the reset base** (`fix/b876-d276` from `e383214b2`, D278; first written as fix 17's `b790e9a3e` on the
+reverted rounds, re-applied without them; numbers in `measurements/2026-12-02-b876-fix17.md`, taken on the fix-17 build).
+
+- **D276, reverse play's HUD exact when it stops: done, as a strategy** (the owner, on D276: *"Can we design in a way it can
+  be swapped or easily changed if we decide this was a bad choice? Or video editors maybe needing it to be more exact, idk"*
+  — relayed by the lead as a strategy and a setting). `IReverseHudPolicy` decides whether a frame that resets the HUD runs
+  D275's pre-roll: `ExactWhenStopped` (D276, the default) does not while reverse play runs — the cheap reset, its own tick's
+  events, the per-demo ledgers, no item-walk span — and owes the pre-roll to the first frame after (reversing stopped,
+  paused, forwards, or a seek, whose own pre-roll pays it); `AlwaysExact` (D275 on every frame, kept) does. Picked by
+  `demo_reverse_hud_exact` (ours, declared in `EngineConVars`, default 0, read every overlay, `--help`, user guide).
+  `PlaybackPresenter.Reversing` is playing at a negative speed. Tests: `FramePresenterHudTests.Overlay_AReversePlayFrame_RunsNoHudPreRoll`,
+  `…Overlay_ReversePlayUnderAlwaysExact_RunsAPreRollEveryFrame`, `…Overlay_TheFrameAfterReversePlayStops_DrawsThePlaythroughsChat`
+  (the chat's fade against a playthrough, D275's oracle), `…For_DemoReverseHudExact_PicksThePolicy`,
+  `PlaybackPresenterTests.Reversing_PlayingAtANegativeSpeed_IsTrueUntilPausedForwardOrAtTheStart`,
+  `ViewerSessionTests.RenderFrame_ReversePlay_RunsTheHudPreRollAsDemoReverseHudExactSays`; each sabotaged red. *Measured*
+  (Release, `reversehud`, measurements/2026-12-02-b876-fix17.md): a reverse frame 0.5 ms median on z1800 and 0.4 on the granary
+  POV, against 28.0 and 56.1 exact; the frame after reverse stops 65.8 and 84.1 ms, once (measurements/2026-12-02-b876-fix17.md).
+  **What the cheap reset draws**: the kill feed empty (the reset clears it), chat lines fading on as drawn, the item panel not
+  replayed. **Not the feed's window**: a first draft heard it and printed each chat line again every reverse frame — D275
+  deleted the `EndFades` that ended them. **Found, not traced**: in the session test a pause frame after play runs a HUD
+  pre-roll of its own under either policy (`HudPreRolls` +1 at an unchanged tick), so a pause after reverse pays once, not
+  twice; why a pause resets is not read.
+
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
 Found reading the engine for B871, *read*, not measured; corrected by B871's review (Fable, the cavecrew reviewer).

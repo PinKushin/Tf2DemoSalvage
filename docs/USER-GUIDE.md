@@ -267,6 +267,12 @@ them. The default is `1`. For TF2's exact camera, put `demo_retimeview 0` in `se
 to 3.2% (`docs/measurements/2026-10-27-retime-view-by-server-tick.md`). It has costs and limits, listed in
 `RELEASE-NOTES.md` under *Known gaps*. A SourceTV demo is unchanged by it.
 
+`demo_reverse_hud_exact` decides the HUD while the demo plays backwards. By default (`0`) the HUD is approximate while
+reverse play runs, so it stays as fast as playing forwards: the kill feed is empty and the spectator item panel is not
+replayed. The first frame after reverse play stops (paused, played forwards, or a seek) rebuilds the HUD exactly, as a seek
+does. `demo_reverse_hud_exact 1` rebuilds it exactly on every reverse frame, at about 28 to 56 ms a frame on the demos
+measured (`docs/measurements/2026-12-02-b876-fix17.md`).
+
 Opening a map takes about half a second longer than in the last release, because the viewer now builds every static
 prop's lighting at load, as TF2 does, so that none is built while the demo plays
 (`docs/measurements/2026-10-27-static-prop-handle-at-load.md`).

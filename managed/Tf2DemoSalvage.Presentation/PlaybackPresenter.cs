@@ -70,6 +70,9 @@ public sealed class PlaybackPresenter
     /// <summary>Whether a demo is loaded and can be played.</summary>
     public bool HasDemo => _clock is not null;
 
+    /// <summary>Whether reverse play is running: playing at a negative speed (D276's cheap HUD reset, <see cref="IReverseHudPolicy"/>).</summary>
+    public bool Reversing => _view.Playing && _clock is { TimeScale: < 0d };
+
     /// <summary>Takes the clock for a newly loaded demo.</summary>
     /// <param name="clock">The demo's clock, or null when one is unloaded.</param>
     public void Load(PlaybackClock? clock)
