@@ -51,14 +51,14 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Parse_KeysAreCaseInsensitive()
+    public void Parse_AMixedCaseKey_IsRead()
     {
         // Map compilers and hand-written materials disagree about case constantly.
         Parse("\"x\"{\"$BaseTexture\" \"a/b\"}").BaseTexture.ShouldBe("a/b");
     }
 
     [Test]
-    public void Parse_SkipsComments()
+    public void Parse_ALeadingComment_IsSkipped()
     {
         VmtMaterial material = Parse(
             "// a leading comment\n" +
@@ -70,7 +70,7 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Parse_IgnoresKeysInNestedBlocks()
+    public void Parse_KeysInNestedBlocks_AreIgnored()
     {
         // A Proxies block carries its own keys, and a $basetexture inside one is not the surface's.
         // Without this the wrong texture is drawn, which looks like a decode bug rather than a
@@ -87,7 +87,7 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Parse_AcceptsUnquotedTokens()
+    public void Parse_UnquotedTokens_AreAccepted()
     {
         // Real materials mix quoted and bare tokens freely.
         Parse("LightMappedGeneric\n{\n$basetexture metal/wall\n}\n").BaseTexture.ShouldBe("metal/wall");
@@ -103,14 +103,14 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Transparency_IsFlaggedByEitherKey()
+    public void IsTransparent_TranslucentOrAlphaTest_IsFlaggedByEitherKey()
     {
         Parse("\"x\"{\"$translucent\" \"1\"}").IsTransparent.ShouldBeTrue();
         Parse("\"x\"{\"$alphatest\" \"1\"}").IsTransparent.ShouldBeTrue();
     }
 
     [Test]
-    public void AlphaTestAndTranslucent_AreDifferentThings()
+    public void AlphaTestAndTranslucent_EachKeyAlone_SetsOnlyItsOwnFlag()
     {
         // **Collapsing these draws glass as a cutout.** An alpha-tested surface is clipped - a
         // grate is either there or it is not - while a translucent one is blended. Both used to
@@ -128,7 +128,7 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void AlphaTest_CancelsTranslucency()
+    public void IsTranslucent_WithAlphaTestToo_IsCancelled()
     {
         // **Valve's own clause, and it is explicit.** EvaluateBlendRequirements counts a
         // texture's alpha only when the alpha-test flag is absent, so a material declaring both
@@ -142,7 +142,7 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Translucency_ArrivesByOtherRoutesThanTheKey()
+    public void IsTranslucent_AlphaOrVertexAlpha_IsSetWithoutTheKey()
     {
         // $alpha is constant modulation and reaches BT_BLEND through IsAlphaModulating, so a
         // material can be translucent without ever naming $translucent. A reader that keys only on
@@ -159,7 +159,7 @@ public sealed class VmtMaterialTests
     }
 
     [Test]
-    public void Patch_TakesTheIncludedTextureAndTheOverriddenKeys()
+    public void Parse_APatchMaterial_TakesTheIncludedTextureAndTheOverriddenKeys()
     {
         // Patch materials are everywhere in TF2. A reader that does not resolve them sees no
         // $basetexture and draws nothing at all.

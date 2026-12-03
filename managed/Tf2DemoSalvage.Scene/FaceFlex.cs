@@ -846,7 +846,7 @@ public sealed class ActorFace
     {
         StudioFlexController controller = _data.Controllers[index];
 
-#pragma warning disable S1244
+#pragma warning disable S1244 // `max != min`, as the SDK writes it.
         if (controller.Max != controller.Min)
 #pragma warning restore S1244
         {

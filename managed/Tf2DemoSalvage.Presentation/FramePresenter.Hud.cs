@@ -588,6 +588,9 @@ public sealed partial class FramePresenter
     /// <summary>Whether the HUD on screen came from a cheap reset (D276), so the first frame after reverse play runs the pre-roll.</summary>
     private bool _hudApproximate;
 
+    /// <summary>Whether the last pre-roll threw, so a second that throws is not retried; a finished pre-roll clears it.</summary>
+    private bool _hudPreRollRetried;
+
     /// <summary>Whether this overlay's reset is the cheap one, whose item walk builds no span.</summary>
     private bool _cheapReset;
 
@@ -624,6 +627,7 @@ public sealed partial class FramePresenter
 
         BeginHudPreRoll(timeline, first);
         _overlayPreRoll = (tick, reach);
+        bool finished = false;
 
         try
         {
@@ -631,10 +635,18 @@ public sealed partial class FramePresenter
             {
                 HearHud(timeline, at, window: false);
             }
+
+            finished = true;
         }
         finally
         {
             _overlayPreRoll = null;
+
+            // A pre-roll that threw left the HUD half-built; the throw goes on to the viewer's unhandled-exception log with its
+            // stack, and the next frame runs the pre-roll again rather than keep that HUD (D276 review; the owner: "so its not silent").
+            // Once: a throw the data makes every time would otherwise throw, log and drain the log on every frame (review 2).
+            _hudApproximate |= !finished && !_hudPreRollRetried;
+            _hudPreRollRetried = !finished;
         }
     }
 

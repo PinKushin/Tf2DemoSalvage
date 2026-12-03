@@ -57,7 +57,7 @@ public sealed class ChatMessageTests
     }
 
     [Test]
-    public void Parse_StripsInlineControlCharacters()
+    public void Parse_TextWithInlineControlCharacters_StripsThem()
     {
         // Codes 1-6 select colours and are not part of the message.
         byte[] body = [3, 1, .. Encoding.UTF8.GetBytes("TF_Chat_Team"), 0,
@@ -68,7 +68,7 @@ public sealed class ChatMessageTests
     }
 
     [Test]
-    public void Parse_StripsHexColourCodesAndTheirSixDigits()
+    public void Parse_HexColourCodes_StripsThemAndTheirSixDigits()
     {
         // 0x07 introduces a six-character hex colour. Removing only the marker leaves six
         // stray characters in the middle of the line, which reads as corruption.
@@ -166,7 +166,7 @@ public sealed class ChatMessageTests
     }
 
     [Test]
-    public void Parse_StripsTheHighestColourCode()
+    public void Parse_TheHighestColourCode_StripsIt()
     {
         // Code 8 is inside the stripped range, and the strip test uses 1 and 3 — neither of which
         // can tell `> 8` from `>= 8`. Leaving it in puts a backspace character in a chat log.

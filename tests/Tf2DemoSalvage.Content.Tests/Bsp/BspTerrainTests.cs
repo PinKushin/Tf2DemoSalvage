@@ -92,7 +92,7 @@ public sealed class BspTerrainTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadTriangles_ReadsAWholeMapFasterThanThePerFacePath()
+    public void ReadTriangles_AWholeMap_IsFasterThanThePerFacePath()
     {
         // **A timing assertion, deliberately, because speed is the whole reason this type exists.**
         // The margin is enormous on purpose: the measured difference is around fiftyfold, so a

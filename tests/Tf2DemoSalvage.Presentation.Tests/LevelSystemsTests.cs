@@ -58,7 +58,7 @@ public sealed class LevelSystemsTests
     }
 
     [Test]
-    public void Shutdown_TellsEverySystemTheLevelIsGoing()
+    public void Shutdown_WithALevelLoaded_TellsEverySystemTheLevelIsGoing()
     {
         // **The half that did not exist before.** Teardown was split three ways: `ClearMap` reset
         // two systems, `Load` cleared one inline, and the sound schedule was never torn down at

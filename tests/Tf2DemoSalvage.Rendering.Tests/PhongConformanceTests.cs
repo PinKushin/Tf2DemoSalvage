@@ -106,7 +106,7 @@ public sealed class PhongConformanceTests
     }
 
     [Test]
-    public void Phong_TheMaskIsScaledByFresnelAndBoost()
+    public void Phong_InTheSkinShader_TheMaskIsScaledByFresnelAndBoost()
     {
         // skin_ps20b.fxc:312 and :315 — the last two things done to the term:
         //
@@ -304,7 +304,7 @@ public sealed class PhongConformanceTests
     }
 
     [Test]
-    public void RimLight_IsFoldedIntoTheSpecularByMaxRatherThanAdded()
+    public void RimLight_InTheSkinShader_IsFoldedIntoTheSpecularByMaxRatherThanAdded()
     {
         // **The composition, and it is the surprise.** Rim light is NOT another additive term —
         // Valve folds it into the specular with `max`, and says why (skin_ps20b.fxc:359):

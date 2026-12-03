@@ -27,7 +27,7 @@ public sealed class WorldLightFalloffTests
         "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
 
     [Test]
-    public void ARealMapsPointLights_CarryAFalloff()
+    public void Read_ARealMapsPointLights_CarryAFalloff()
     {
         if (!File.Exists(MapPath))
         {
@@ -120,7 +120,7 @@ public sealed class WorldLightFalloffTests
     }
 
     [Test]
-    public void ARealMapsSpotlights_CarryVariedCones()
+    public void Read_ARealMapsSpotlights_CarryVariedCones()
     {
         if (!File.Exists(MapPath))
         {

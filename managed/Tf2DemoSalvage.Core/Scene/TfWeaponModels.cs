@@ -593,7 +593,7 @@ internal sealed class TfWeaponModels
 
     /// <summary>One `m_nModelIndexOverrides` element as a model: null when not above 0, "" for an index the precache lacks.</summary>
     private static string? OverridePath(EntityState state, int mode, ModelPrecache precache, int protocol) =>
-        state.Integer(OverrideKeys[mode]) is > 0 and var index
+        state.Integer(OverrideKeys[mode]) is > 0 and int index
             ? precache.Path(ModelPrecache.Unpack(index, protocol)) ?? string.Empty
             : null;
 

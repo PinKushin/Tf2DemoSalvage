@@ -69,7 +69,7 @@ public sealed class SequenceActivityTests
     }
 
     [Test]
-    public void APlayerModelsSequences_NameTheirActivities()
+    public void Sequences_OfAPlayerModel_NameTheirActivities()
     {
         if (Sequences() is not { Count: > 0 } sequences)
         {
@@ -129,7 +129,7 @@ public sealed class SequenceActivityTests
     }
 
     [Test]
-    public void SomeSequencesShareAnActivity_WithWeights()
+    public void Sequences_SharingAnActivity_CarryWeights()
     {
         // Why SelectWeightedSequence exists at all. If no activity were ever claimed twice, picking
         // the first match would be equivalent and the weight would be decoration.
@@ -150,7 +150,7 @@ public sealed class SequenceActivityTests
     }
 
     [Test]
-    public void ValvesOwnCasingIsInconsistent_SoMatchingMustIgnoreIt()
+    public void Activities_InValvesOwnCasing_AreInconsistentSoMatchingMustIgnoreIt()
     {
         // Not a style note — a correctness requirement, and measured rather than assumed. The scout
         // ships ACT_MP_JUMP_START_primary in lower case beside ACT_MP_JUMP_LAND_SECONDARY in upper.

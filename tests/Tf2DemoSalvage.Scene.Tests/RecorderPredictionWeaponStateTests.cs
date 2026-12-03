@@ -92,12 +92,12 @@ public sealed class RecorderPredictionWeaponStateTests
     /// </remarks>
     [TestCase(1 << 2, true, TestName = "WaterJumping_BitTwoInANineBitDemo_IsAWaterJump")]
     [TestCase(1 << 3, false, TestName = "WaterJumping_BitThreeInANineBitDemo_IsOnATrain")]
-    public void WaterJumping_InANineBitDemo(int flags, bool expected) =>
+    public void WaterJumping_InANineBitDemo_ReadsTheFlagAtItsBit(int flags, bool expected) =>
         RecorderPrediction.WaterJumping(flags, PlayerFlagLayout.OrangeBox).ShouldBe(expected);
 
     [TestCase(1 << 3, true, TestName = "WaterJumping_BitThreeInAnElevenBitDemo_IsAWaterJump")]
     [TestCase(1 << 2, false, TestName = "WaterJumping_BitTwoInAnElevenBitDemo_IsAnimDucking")]
-    public void WaterJumping_InAnElevenBitDemo(int flags, bool expected) =>
+    public void WaterJumping_InAnElevenBitDemo_ReadsTheFlagAtItsBit(int flags, bool expected) =>
         RecorderPrediction.WaterJumping(flags, PlayerFlagLayout.Current).ShouldBe(expected);
 
     private static SceneItem Flamethrower(int state) =>

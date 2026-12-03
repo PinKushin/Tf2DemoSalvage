@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Core.Tests.Differential;
 public sealed class HeaderDifferentialTests
 {
     [Test]
-    public void HeaderFields_MatchAnIndependentParser()
+    public void Parse_EveryDemosHeader_MatchesAnIndependentParser()
     {
         string? oracle = ReferenceParser.Locate();
         if (oracle is null)
@@ -68,7 +68,7 @@ public sealed class HeaderDifferentialTests
     }
 
     [Test]
-    public void OracleAvailability_IsReportedSoASkipIsNeverMistakenForAPass()
+    public void Locate_TheReferenceParser_IsReportedSoASkipIsNeverMistakenForAPass()
     {
         string? oracle = ReferenceParser.Locate();
 

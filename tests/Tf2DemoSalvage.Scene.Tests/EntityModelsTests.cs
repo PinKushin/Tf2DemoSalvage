@@ -39,7 +39,7 @@ public sealed class EntityModelsTests
     }
 
     [Test]
-    public void AModelIsPackedOnce_HoweverManyEntitiesWearIt()
+    public void Add_ThreePropsOfOneModel_PacksTheModelOnce()
     {
         // A match carries many copies of one rocket. Packing per instance would multiply the
         // buffer by the number of entities and defeat the arrangement entirely.
@@ -98,7 +98,7 @@ public sealed class EntityModelsTests
     }
 
     [Test]
-    public void AnInstanceWhoseModelDidNotLoad_IsNotDrawn()
+    public void Instances_AModelThatDidNotLoad_IsNotDrawn()
     {
         // Otherwise the renderer sets a matrix and draws nothing, once per frame per missing
         // model - invisible in the picture and pure cost.
@@ -239,7 +239,7 @@ public sealed class EntityModelsTests
     }
 
     [Test]
-    public void SpritesAreNotHandedToTheLoader_ButBrushModelsAre()
+    public void Add_ASpriteABrushAndAModel_HandsAllButTheSpriteToTheLoader()
     {
         // **This test asserted that `*3` was withheld too, and that was right until it wasn't.**
         // The original reasoning — "neither is a .mdl, and giving either to a studio loader draws
@@ -348,7 +348,7 @@ public sealed class EntityModelsTests
         ModelFramesFixture.OneTriangle(path);
 
     [Test]
-    public void AWornItem_IsDrawnWhereItsWearerIs()
+    public void Instances_AWornItem_IsDrawnWhereItsWearerIs()
     {
         // **A bone-merged entity has no position of its own and is not sent one.** FollowEntity
         // zeroes local origin and angles, because the client takes the parent's bone matrices
@@ -374,7 +374,7 @@ public sealed class EntityModelsTests
     }
 
     [Test]
-    public void AWornItemWhoseWearerIsNotDrawn_IsNotDrawnEither()
+    public void Instances_AWornItemWhoseWearerIsNotDrawn_IsNotDrawnEither()
     {
         // **The control, and it is the one that decides where the failure shows.** Without it a
         // hat whose wearer is dead, out of the visible set or failed to load keeps the only pose

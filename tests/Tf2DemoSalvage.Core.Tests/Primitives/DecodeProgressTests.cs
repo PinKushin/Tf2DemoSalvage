@@ -33,7 +33,7 @@ public sealed class DecodeProgressTests
     }
 
     [Test]
-    public void APositionThatDidNotMove_IsRejected()
+    public void Advanced_APositionThatDidNotMove_IsRejected()
     {
         DecodeProgress progress = new("test", 5);
 
@@ -41,7 +41,7 @@ public sealed class DecodeProgressTests
     }
 
     [Test]
-    public void APositionThatWentBackwards_IsRejected()
+    public void Advanced_APositionThatWentBackwards_IsRejected()
     {
         // Backwards is the mutation-testing case specifically, where an increment operator is
         // flipped to a decrement. It has to fail as corrupt input rather than by walking off the

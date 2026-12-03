@@ -26,7 +26,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 /// <c>celt_decoder_create_custom</c> both succeed with these exact values, and the mono channel
 /// count was independently confirmed from the same binary's call site. What is NOT yet confirmed
 /// is that they are the right parameters for the specific bytes <c>svc_VoiceData</c> carries — see
-/// <c>RISKS.md</c> B33. <see cref="EveryCeltFrame_DecodesToPcm"/> is <c>Skip</c>ped rather than
+/// <c>RISKS.md</c> B33. <see cref="Decode_EveryCeltFrame_ProducesPcm"/> is <c>Skip</c>ped rather than
 /// deleted so the moment this is resolved, removing the skip is the whole fix.
 /// </remarks>
 public sealed class CorpusCeltSpeexVoiceTests
@@ -35,7 +35,7 @@ public sealed class CorpusCeltSpeexVoiceTests
     private const int SpeexNarrowbandFrameBytes = 28;
 
     [Test]
-    public void EveryCeltFrame_DecodesToPcm()
+    public void Decode_EveryCeltFrame_ProducesPcm()
     {
         if (!CeltVoiceDecoder.IsAvailable)
         {
@@ -92,7 +92,7 @@ public sealed class CorpusCeltSpeexVoiceTests
     }
 
     [Test]
-    public void EverySpeexFrame_DecodesToPcm()
+    public void Decode_EverySpeexFrame_ProducesPcm()
     {
         if (!SpeexVoiceDecoder.IsAvailable)
         {

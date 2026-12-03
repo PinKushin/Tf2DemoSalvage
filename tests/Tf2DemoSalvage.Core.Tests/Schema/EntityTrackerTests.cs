@@ -34,7 +34,7 @@ public sealed class EntityTrackerTests
         new(index, ClassId: 7, serial, EntityUpdateType.Enter, properties);
 
     [Test]
-    public void EnteringEntity_HasItsProperties()
+    public void Apply_AnEnteringEntity_HasItsProperties()
     {
         EntityTracker tracker = new();
 
@@ -44,7 +44,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void DeltaUpdate_CarriesForwardWhatItDidNotMention()
+    public void Apply_ADeltaUpdate_CarriesForwardWhatItDidNotMention()
     {
         // The whole point. A delta names only what changed, so a tracker that replaced state
         // instead of merging it would lose every property the tick happened not to touch.
@@ -67,7 +67,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void UpdatingOneEntity_LeavesOthersAlone()
+    public void Apply_UpdatingOneEntity_LeavesOthersAlone()
     {
         // The bystander entity. With one entity in the table, "changed the target" and
         // "changed everything" produce identical evidence.
@@ -85,7 +85,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void DeletedEntity_IsForgotten()
+    public void Apply_ADeletedEntity_IsForgotten()
     {
         EntityTracker tracker = new();
         tracker.Apply(
@@ -102,7 +102,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void LeavingEntity_KeepsItsStateBecauseItMayReturn()
+    public void Apply_ALeavingEntity_KeepsItsStateBecauseItMayReturn()
     {
         // Leave means "no longer in the PVS", not "destroyed" - the entity is still alive on
         // the server and will resume delta updates against the state it left with. Forgetting
@@ -119,7 +119,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void ReEnteringAfterLeaving_BecomesVisibleAgain()
+    public void Apply_ReEnteringAfterLeaving_BecomesVisibleAgain()
     {
         EntityTracker tracker = new();
         tracker.Apply([Entity(3, EntityUpdateType.Enter, Value("DT_A", "health", 0, 125))]);
@@ -132,7 +132,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void SameNameInDifferentTables_AreSeparateProperties()
+    public void Apply_TheSameNameInDifferentTables_IsTwoSeparateProperties()
     {
         // DT_TFLocalPlayerExclusive.m_vecOrigin and DT_TFNonLocalPlayerExclusive.m_vecOrigin
         // both exist and hold different values in every real demo, so keying state on the bare
@@ -152,7 +152,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void UnknownEntity_HasNoState()
+    public void State_AnUnknownEntity_IsNull()
     {
         new EntityTracker().State(99).ShouldBeNull();
     }
@@ -164,7 +164,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void SlotReusedByADifferentEntity_DoesNotInheritTheOldOne()
+    public void Apply_ASlotReusedByADifferentEntity_DoesNotInheritTheOldOne()
     {
         // Entity slots are recycled, and the serial number is the only thing distinguishing the
         // new occupant from the old. Merging into the old state would leave a dead player's
@@ -184,7 +184,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void SameSlotAndSerialEnteringAgain_KeepsWhatItHad()
+    public void Apply_TheSameSlotAndSerialEnteringAgain_KeepsWhatItHad()
     {
         // The control for the test above: without it, "cleared on a serial change" and
         // "cleared on every Enter" produce the same evidence.
@@ -203,7 +203,7 @@ public sealed class EntityTrackerTests
 
 
     [Test]
-    public void EnteringEntity_StartsFromItsClassBaseline()
+    public void Apply_AnEnteringEntity_StartsFromItsClassBaseline()
     {
         // A snapshot sends an entering entity as a delta against its class's *baseline*, not
         // against nothing, so properties still at their default never appear on the wire.
@@ -238,7 +238,7 @@ public sealed class EntityTrackerTests
     }
 
     [Test]
-    public void DeltaUpdate_DoesNotReapplyTheBaseline()
+    public void Apply_ADeltaUpdate_DoesNotReapplyTheBaseline()
     {
         // A baseline seeds an entity when it enters, not on every update. Re-applying it on a
         // delta would silently resurrect defaults over values the match had already changed -

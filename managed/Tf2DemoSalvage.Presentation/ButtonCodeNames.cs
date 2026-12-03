@@ -97,7 +97,7 @@ public static class ButtonCodeNames
         int at = 0;
         bool[] held = new bool[CanonicalModifiers.Length];
 
-        while (name.IndexOf('+', at) is var plus and >= 0 && ModifierOf(name.AsSpan(at, plus - at)) is var modifier and >= 0)
+        while (name.IndexOf('+', at) is int plus and >= 0 && ModifierOf(name.AsSpan(at, plus - at)) is int modifier and >= 0)
         {
             held[modifier] = true;
             at = plus + 1;
@@ -120,7 +120,7 @@ public static class ButtonCodeNames
     /// <returns>Its index in the table's first 171 entries; null for a chord, which TF2 has no code for, and for an
     /// X-controller name, whose code lies past them (the viewer has no controller).</returns>
     internal static int? CodeOf(string name) =>
-        TableKey(name) is { } key && Array.IndexOf(Ordered, key) is var code and > 0 ? code : null;
+        TableKey(name) is { } key && Array.IndexOf(Ordered, key) is int code and > 0 ? code : null;
 
     /// <summary>The modifiers a chord may name (above Valve), as a chord is stored and in that order; `CONTROL` is read as `CTRL`.</summary>
     private static readonly string[] CanonicalModifiers = ["CTRL", "SHIFT", "ALT"];

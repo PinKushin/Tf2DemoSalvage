@@ -31,12 +31,12 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// |---|---|---|
 /// | container | every corpus test's first step | <see cref="DemoCommandReader.Read(Stream, Action{ReadOnlyMemory{byte}, string})"/> |
 /// | schema | `Corpus.Schema` | <see cref="SendTableParser.Parse"/> on every `dem_datatables` |
-/// | messages | `EveryWritableMessage_ReproducesItsOwnBitsExactly`, `PayloadRoundTrip_TheCorpus_IsReported` | <see cref="NetMessageReader"/>, <see cref="NetMessageWriter"/> |
+/// | messages | `RoundTrip_EveryWritableMessage_ReproducesItsOwnBitsExactly`, `PayloadRoundTrip_TheCorpus_IsReported` | <see cref="NetMessageReader"/>, <see cref="NetMessageWriter"/> |
 /// | entities | `EntityRoundTrip_TheCorpus_IsReported` | <see cref="EntityDecoder.Decode"/>, <see cref="EntityDecoder.EncodeEntities(IReadOnlyList{DecodedEntity}, IReadOnlyList{int}, bool, int, out int)"/> |
-/// | trace | `EveryDemo_TracesWithoutAnUnreadableBlock`, `Trace_EveryMessage_IsNamed`, the CLI's `-t -e` | <see cref="DemoTraceWriter.Write"/> with entities |
-/// | assembly | `EveryDemo_CompilesBackToItsOwnBytes`, the CLI's `-a` then `-c` | <see cref="DemoAssembly"/>, <see cref="DemoWriter"/>, through a file as the CLI does |
+/// | trace | `Trace_EveryDemo_HasNoUnreadableBlock`, `Trace_EveryMessage_IsNamed`, the CLI's `-t -e` | <see cref="DemoTraceWriter.Write"/> with entities |
+/// | assembly | `RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes`, the CLI's `-a` then `-c` | <see cref="DemoAssembly"/>, <see cref="DemoWriter"/>, through a file as the CLI does |
 /// | timeline | "decodes to a playable timeline" | <see cref="DemoTimeline.Build"/> |
-/// | voice | `EverySpeexFrame_DecodesToPcm`, `EveryCeltFrame_DecodesToPcm`, `EveryChunk_DecodesToNonSilentPcm` | the three decoders, framed as those tests frame them |
+/// | voice | `Decode_EverySpeexFrame_ProducesPcm`, `Decode_EveryCeltFrame_ProducesPcm`, `Decode_EveryOpusChunk_ProducesNonSilentPcm` | the three decoders, framed as those tests frame them |
 ///
 /// **Where this is stricter than its test, on purpose, and each is a blind spot of the test:** a snapshot that
 /// throws in <see cref="EntityDecoder.Decode"/> is a failure here and a silent `continue` there; a demo with no
@@ -951,7 +951,7 @@ internal sealed class DemoCensus
     }
 
     /// <summary>
-    /// Speex: one decoder per demo, fixed 28-byte frames, as `EverySpeexFrame_DecodesToPcm` does — and, as it does,
+    /// Speex: one decoder per demo, fixed 28-byte frames, as `Decode_EverySpeexFrame_ProducesPcm` does — and, as it does,
     /// a packet whose tail is its CRC32 is Steam Voice (B441) and goes to SILK, one decoder per steamID.
     /// </summary>
     private static void Speex(List<byte[]> packets, VoiceTally tally)
@@ -1025,7 +1025,7 @@ internal sealed class DemoCensus
         }
     }
 
-    /// <summary>CELT: a fresh decoder per packet, fixed 64-byte frames, as `EveryCeltFrame_DecodesToPcm` does.</summary>
+    /// <summary>CELT: a fresh decoder per packet, fixed 64-byte frames, as `Decode_EveryCeltFrame_ProducesPcm` does.</summary>
     private static void Celt(List<byte[]> packets, VoiceTally tally)
     {
         if (!CeltVoiceDecoder.IsAvailable)
@@ -1055,7 +1055,7 @@ internal sealed class DemoCensus
         }
     }
 
-    /// <summary>Steam's Opus: one decoder per speaker's steamID, as `EveryChunk_DecodesToNonSilentPcm` does.</summary>
+    /// <summary>Steam's Opus: one decoder per speaker's steamID, as `Decode_EveryOpusChunk_ProducesNonSilentPcm` does.</summary>
     private static void Steam(List<byte[]> packets, VoiceTally tally)
     {
         if (WhyUnavailable(() => new OpusVoiceDecoder()) is { } why)
@@ -1335,7 +1335,7 @@ internal sealed class DemoCensus
 /// <remarks>
 /// **The whole `-t -e` trace of a demo runs to gigabytes**, so it is never held: each line is looked at and
 /// dropped. What it looks for is what the corpus tests look for — `stopped after` (the reader could not finish a
-/// packet, `EveryDemo_TracesWithoutAnUnreadableBlock`), an anonymous `svc_x bits N` (a message with no decoder,
+/// packet, `Trace_EveryDemo_HasNoUnreadableBlock`), an anonymous `svc_x bits N` (a message with no decoder,
 /// `Trace_EveryMessage_IsNamed`) — plus `undecoded`, which the trace writes in place of a sound, temp entity or
 /// entity snapshot that threw, and which the timeline swallows without a count.
 ///

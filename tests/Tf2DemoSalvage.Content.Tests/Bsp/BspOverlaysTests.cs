@@ -25,7 +25,7 @@ public sealed class BspOverlaysTests
     private static string? MapFile => GameInstall.Find("maps/cp_process_final.bsp");
 
     [Test]
-    public void Read_FindsEveryOverlayTheLumpHoldsRoomFor()
+    public void Read_AShippedMap_FindsEveryOverlayTheLumpHoldsRoomFor()
     {
         if (MapFile is not { } path)
         {
@@ -41,7 +41,7 @@ public sealed class BspOverlaysTests
     }
 
     [Test]
-    public void Read_EveryOverlayNamesAMaterialAndAtMostSixtyFourFaces()
+    public void Read_EveryOverlay_NamesAMaterialAndAtMostSixtyFourFaces()
     {
         // **The face count shares its sixteen bits with the render order**, top two bits for the
         // order and the rest for the count. Reading the whole field as a count gives values in the
@@ -68,7 +68,7 @@ public sealed class BspOverlaysTests
     }
 
     [Test]
-    public void Read_TheCornersSurroundTheOriginRatherThanRepeatingIt()
+    public void Read_EveryOverlaysCorners_SurroundTheOriginRatherThanRepeatingIt()
     {
         // **Four identical corners is what a wrong offset produces**, and it would draw nothing
         // rather than draw wrongly - which is indistinguishable from "decals not implemented yet".
@@ -95,7 +95,7 @@ public sealed class BspOverlaysTests
     }
 
     [Test]
-    public void Read_TheBasisIsRecoveredFromTheCornersAndIsOrthonormal()
+    public void Read_EveryOverlaysBasis_IsRecoveredFromTheCornersAndIsOrthonormal()
     {
         // **The check that the smuggled basis was decoded rather than merely read.** vbsp packs
         // BasisU into the unused z of the first three corners and a flip flag into the fourth, so
@@ -130,7 +130,7 @@ public sealed class BspOverlaysTests
         (left.X * right.X) + (left.Y * right.Y) + (left.Z * right.Z);
 
     [Test]
-    public void Read_TheBasisNormalIsAUnitVector()
+    public void Read_EveryOverlaysBasisNormal_IsAUnitVector()
     {
         // **The strongest check available without drawing anything.** A normal is normalised by
         // construction, so if this field is really the basis normal its length is one. Read at the

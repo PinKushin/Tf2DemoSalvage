@@ -162,7 +162,7 @@ public sealed class SchemaFlattenerTests
     }
 
     [Test]
-    public void Flatten_RecordsWhichTableEachPropertyCameFrom()
+    public void Flatten_ACollapsedNestedTable_RecordsWhichTableEachPropertyCameFrom()
     {
         // Needed for diagnostics: a flattened list of 300 properties is unreadable without
         // knowing which table contributed each one.

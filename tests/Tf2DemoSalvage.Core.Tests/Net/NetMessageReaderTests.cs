@@ -46,7 +46,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void Read_ConsumesExactlySixtyFourBitsPerNetTick()
+    public void Read_TwoNetTicks_ConsumesExactlySixtyFourBitsEach()
     {
         byte[] packet = new BitWriter().NetTick(5, 1, 2).NetTick(9, 3, 4).Build();
 
@@ -122,7 +122,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void Read_StoppingReportsHowFarItGot()
+    public void Read_StoppingAtAnUndecodableMessage_ReportsHowFarItGot()
     {
         // The behaviour the test above used to cover, kept against an undefined id since no
         // defined type stops any more. Messages carry no length prefix, so an unknown one
@@ -182,7 +182,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void IsComplete_IsTrueOnlyWhenTheWholePacketWasRead()
+    public void IsComplete_AWholeAndABlockedPacket_IsTrueOnlyWhenTheWholePacketWasRead()
     {
         // Callers branch on this to decide whether a packet's contents can be trusted as
         // exhaustive, so it needs asserting directly rather than inferred from StopReason.
@@ -211,7 +211,7 @@ public sealed class NetMessageReaderTests
     [TestCase(9, "ShowMenu")]
     [TestCase(78, "BuiltObject")]
     [TestCase(82, "HapSetDrag")]
-    public void UserMessage_IsReportedWithItsRegisteredName(int type, string expected)
+    public void Read_AUserMessage_IsReportedWithItsRegisteredName(int type, string expected)
     {
         // A user message is where TF2 puts most of what a reader wants - damage numbers,
         // announcements, vote results - and every one of them used to appear in a trace as an
@@ -250,7 +250,7 @@ public sealed class NetMessageReaderTests
     }
     [TestCase(85)]    // exactly one past the last entry
     [TestCase(200)]   // far past it
-    public void UnknownUserMessageType_IsReportedWithoutAName(int type)
+    public void Read_AnUnknownUserMessageType_IsReportedWithoutAName(int type)
     {
         // The table is TF2's registration order at one point in its history, so an id past the
         // end is expected on other eras or other games. Reporting the number with no name is
@@ -279,7 +279,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void TheLastId_IsNamedOnlyWithTheEmptyBodyItsRegistrationDeclares()
+    public void Read_TheLastUserMessageId_IsNamedOnlyWithTheEmptyBodyItsRegistrationDeclares()
     {
         // Id 84 is HapMeleeContact, the last entry in the modern id space, and Valve registers it
         // at zero bytes - the event is that a melee weapon touched something, and there is nothing
@@ -297,7 +297,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void ChatUserMessages_AreStillDecodedAsChat()
+    public void Read_ChatUserMessages_AreStillDecodedAsChat()
     {
         // The control. SayText2 was decoded before this change and must not regress into a
         // merely-named message - naming the rest is an addition, not a replacement.
@@ -328,7 +328,7 @@ public sealed class NetMessageReaderTests
 
 
     [Test]
-    public void UnreliableSounds_ReportCountAndLength()
+    public void Read_UnreliableSounds_ReportCountAndLength()
     {
         // svc_Sounds was the single most common skipped message in the corpus - 231 in one 2009
         // demo. Reported by header now, not decoded: the reference implementation keeps the body
@@ -353,7 +353,7 @@ public sealed class NetMessageReaderTests
     }
 
     [Test]
-    public void ReliableSounds_ImplyOneSoundAndAShorterLengthField()
+    public void Read_ReliableSounds_ImplyOneSoundAndAShorterLengthField()
     {
         // The trap in this message: the reliable flag changes *two* fields at once. A reliable
         // message sends no count and an eight-bit length; an unreliable one sends a count byte

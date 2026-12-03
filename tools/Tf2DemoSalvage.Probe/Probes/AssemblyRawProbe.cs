@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// What the assembly writer still carries as bits, per demo and by label (D200).
 /// </summary>
 /// <remarks>
-/// **D200's measure, named.** <c>EveryDemo_CompilesBackToItsOwnBytes</c> reports what is still raw across the whole
+/// **D200's measure, named.** <c>RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes</c> reports what is still raw across the whole
 /// corpus; this says which demos hold it, so each residue can be taken to its specimen. It runs the production
 /// writer, <see cref="DemoAssembly.Write"/>, into a writer that counts lines and keeps none, so a demo whose text runs
 /// to a gigabyte costs no memory for it (B445).

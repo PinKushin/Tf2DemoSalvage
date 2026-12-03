@@ -27,7 +27,10 @@ public sealed class StudioVerticesTests
     /// <summary>Where the game is, when it is installed on this machine.</summary>
     private static string? GameFolder => GameInstall.Root;
 
-    private VpkArchive _models = null!;
+    private VpkArchive? _models;
+
+    /// <summary>The archive <see cref="RequireTheGame"/> opened for this test.</summary>
+    private VpkArchive Models => _models ?? throw new InvalidOperationException("[SetUp] opens the archive before every test.");
 
     /// <summary>Every vertex file in the archive, so the tests are not one model's opinion.</summary>
     private IReadOnlyList<string> _paths = [];
@@ -45,7 +48,7 @@ public sealed class StudioVerticesTests
 
         _paths =
         [
-            .. _models.Paths
+            .. Models.Paths
                 .Where(path => path.EndsWith(".vvd", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .Take(200)
@@ -64,7 +67,7 @@ public sealed class StudioVerticesTests
 
         foreach (string path in _paths)
         {
-            IReadOnlyList<StudioVertex> vertices = StudioVertices.Read(_models.ReadFile(path)!);
+            IReadOnlyList<StudioVertex> vertices = StudioVertices.Read(Models.ReadFile(path)!);
 
             if (vertices.Count > 0)
             {
@@ -97,7 +100,7 @@ public sealed class StudioVerticesTests
             int degenerate = 0;
             int total = 0;
 
-            foreach (StudioVertex vertex in StudioVertices.Read(_models.ReadFile(path)!))
+            foreach (StudioVertex vertex in StudioVertices.Read(Models.ReadFile(path)!))
             {
                 total++;
 
@@ -136,7 +139,7 @@ public sealed class StudioVerticesTests
 
         foreach (string path in _paths)
         {
-            IReadOnlyList<StudioVertex> vertices = StudioVertices.Read(_models.ReadFile(path)!);
+            IReadOnlyList<StudioVertex> vertices = StudioVertices.Read(Models.ReadFile(path)!);
 
             if (vertices.Count == 0 || vertices[0].Tangent.W == 0f)
             {
@@ -180,7 +183,7 @@ public sealed class StudioVerticesTests
 
         foreach (string path in _paths)
         {
-            foreach (StudioVertex vertex in StudioVertices.Read(_models.ReadFile(path)!))
+            foreach (StudioVertex vertex in StudioVertices.Read(Models.ReadFile(path)!))
             {
                 vertex.X.ShouldBeInRange(-Limit, Limit, path);
                 vertex.Y.ShouldBeInRange(-Limit, Limit, path);
@@ -196,7 +199,7 @@ public sealed class StudioVerticesTests
         // a number - which is what reading past the end of a vertex produces.
         foreach (string path in _paths)
         {
-            foreach (StudioVertex vertex in StudioVertices.Read(_models.ReadFile(path)!))
+            foreach (StudioVertex vertex in StudioVertices.Read(Models.ReadFile(path)!))
             {
                 float.IsFinite(vertex.U).ShouldBeTrue(path);
                 float.IsFinite(vertex.V).ShouldBeTrue(path);
@@ -216,7 +219,7 @@ public sealed class StudioVerticesTests
 
         foreach (string path in _paths)
         {
-            byte[] file = _models.ReadFile(path)!;
+            byte[] file = Models.ReadFile(path)!;
             int fixups = BitConverter.ToInt32(file, 48);
 
             if (fixups <= 1)
@@ -237,7 +240,7 @@ public sealed class StudioVerticesTests
     public void Read_ALevelBeyondWhatAModelHas_IsEmptyRatherThanAFailure()
     {
         // Asking for detail a model does not carry is a question with an answer, not an error.
-        StudioVertices.Read(_models.ReadFile(_paths[0])!, lod: 7).ShouldNotBeNull();
+        StudioVertices.Read(Models.ReadFile(_paths[0])!, lod: 7).ShouldNotBeNull();
     }
 
     [Test]

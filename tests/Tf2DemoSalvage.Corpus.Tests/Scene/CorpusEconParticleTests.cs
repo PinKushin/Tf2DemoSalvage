@@ -176,7 +176,7 @@ public sealed class CorpusEconParticleTests
         foreach (ScenePropTrack banner in banners)
         {
             if (banner.FactsHistory.Select(stamp => stamp.Facts.ExtraWearable).FirstOrDefault(handle => handle is not null)
-                is not var (entity, serial))
+                is not (int entity, int serial))
             {
                 unnamed.Add($"{banner.EntityIndex}/{banner.SerialNumber} {banner.ItemDefinitionIndex} {banner.FirstTick}..{banner.EndTick} stamps {banner.FactsHistory.Count()} now {banner.ExtraWearable}");
                 continue;

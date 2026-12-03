@@ -29,7 +29,7 @@ public sealed class BumpedLightmapTests
     private static string? MapFile => GameInstall.Find("maps/cp_process_final.bsp");
 
     [Test]
-    public void SetOffset_IsValvesOwnArithmetic()
+    public void SetOffset_PerStyleAndSet_IsValvesOwnArithmetic()
     {
         // Hand-worked against the line quoted above. A face at byte 1000 with 100 luxels: set 0 of
         // style 0 is the face's own offset, set 1 is one full lightmap along, and style 1 starts
@@ -53,7 +53,7 @@ public sealed class BumpedLightmapTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadAll_LeavesTheFlatSetExactlyWhereReadFoundIt()
+    public void ReadAll_TheFlatSet_IsExactlyWhereReadFoundIt()
     {
         // **The control, and the only thing that can catch a wrong set stride.** Every face's flat
         // lightmap must come out byte-identical to what the single-set reader produced, bumped or
@@ -83,7 +83,7 @@ public sealed class BumpedLightmapTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadAll_FindsBumpLitFacesAndGivesThemThreeDirectionalSets()
+    public void ReadAll_BumpLitFaces_GetThreeDirectionalSets()
     {
         // The condition has to exist before the measurement means anything: if this map had no
         // bump-lit faces, every assertion about them would hold vacuously.
@@ -196,7 +196,7 @@ public sealed class BumpedLightmapTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void ReadAll_TheDirectionalSetsAreNotCopiesOfTheFlatOne()
+    public void ReadAll_TheDirectionalSets_AreNotCopiesOfTheFlatOne()
     {
         // **Three sets of the right size prove nothing about where they were read from.** An
         // implementation that returned the flat set three times would satisfy every assertion

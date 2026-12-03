@@ -692,7 +692,7 @@ public sealed class VguiAnimationController : VguiPanel
         List<(string Event, VguiPanel? Parent)> ranThisFrame = [];
 
         // "reset the count, start the whole queue again" after each message, because running one can change the queue.
-        while (_posted.FindIndex(message => (message.CanBeCancelled || !runToCompletion) && (_currentTime >= message.StartTime || runToCompletion)) is var index and >= 0)
+        while (_posted.FindIndex(message => (message.CanBeCancelled || !runToCompletion) && (_currentTime >= message.StartTime || runToCompletion)) is int index and >= 0)
         {
             PostedMessage due = _posted[index];
 

@@ -58,7 +58,7 @@ public sealed class AttributeHooksConformanceTests
     }
 
     [Test]
-    public void OnPlayer_EveryProvider()
+    public void OnPlayer_TwoWeaponsAndAWearable_MultipliesEveryProvider()
     {
         ScenePlayer player = Player(Item(1, 100, weapon: true), Item(2, 100, weapon: true), Item(3, 200, weapon: false));
 

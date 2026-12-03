@@ -543,7 +543,7 @@ public sealed class TextureCompositor
                 return false;
             }
 
-            if (node.Value is null || Range(node.Value) is not var (low, high))
+            if (node.Value is null || Range(node.Value) is not (float low, float high))
             {
                 failed = true;
                 return true;

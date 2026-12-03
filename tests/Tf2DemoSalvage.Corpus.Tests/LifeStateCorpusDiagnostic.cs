@@ -43,7 +43,7 @@ public sealed class LifeStateCorpusDiagnostic
     /// alive, so this reports all of it per candidate rather than picking on liveness alone.
     /// </remarks>
     [TestCase("tf2-2013-build1729296-spec-pov-cp_granary")]
-    public void ReportCandidateTicks(string demo)
+    public void Report_EveryHundredTicks_ListsCandidateTicks(string demo)
     {
         DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
 
@@ -79,7 +79,7 @@ public sealed class LifeStateCorpusDiagnostic
 
     [TestCase("tf2-2013-build1729296-spec-pov-cp_granary")]
     [TestCase("cp_process_f12")]
-    public void ReportLifeState(string demo)
+    public void Report_LifeState_ListsEachPlayersTransitions(string demo)
     {
         DemoTimeline timeline = TimelineCache.For(Corpus.Demo(demo));
 

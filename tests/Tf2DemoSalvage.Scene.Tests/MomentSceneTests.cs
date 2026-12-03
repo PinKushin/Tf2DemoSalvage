@@ -1518,7 +1518,7 @@ public sealed class MomentSceneTests
     }
 
     [Test]
-    public void Build_ReportsThePhasesItSpentTimeIn()
+    public void Build_OneProp_ReportsThePhasesItSpentTimeIn()
     {
         // **A ledger with a residual, not a threshold on one event.** Every direct column being
         // small while the remainder is large is what says the cost is in something unmeasured — the

@@ -249,7 +249,7 @@ public sealed class ImpactEffectsConformanceTests
     }
 
     [Test]
-    public void MetalSparks_AreTheMetalSparkWithTheDirectionAsItsNormal()
+    public void MetalSparks_AlongUnitY_AreTheMetalSparkWithTheDirectionAsItsNormal()
     {
         // `CEffectsClient::MetalSparks` and `::Ricochet` both call `FX_MetalSpark( position, direction, direction )`.
         ImpactEffect sparks = ImpactEffects.MetalSparks(Vector3.Zero, Vector3.UnitY, Middle);

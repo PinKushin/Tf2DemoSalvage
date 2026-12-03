@@ -104,7 +104,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void Help_GoesToStandardOutputAndSucceeds()
+    public void Main_WithHelp_WritesToStandardOutputAndSucceeds()
     {
         // Which stream matters: help was asked for, so it is output, not a diagnostic. A user
         // piping `--help` into a pager gets nothing if this goes to standard error.
@@ -115,7 +115,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void UnrecognisedOption_ExitsWithAUsageCode()
+    public void Main_AnUnrecognisedOption_ExitsWithAUsageCode()
     {
         Program.Main(["a.dem", "--nonsense"]).ShouldBe(2);
 
@@ -123,7 +123,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void MissingFile_ExitsWithAFailureCodeNotAUsageCode()
+    public void Main_AMissingFile_ExitsWithAFailureCodeNotAUsageCode()
     {
         // Distinct from a usage error on purpose: the command line was well formed, the file
         // was not there. A script that branches on the exit code needs those separable.
@@ -149,7 +149,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void NotADemo_IsReportedRatherThanThrown()
+    public void Main_AFileThatIsNotADemo_IsReportedRatherThanThrown()
     {
         string junk = Path.Combine(_scratch, "junk.dem");
         File.WriteAllBytes(junk, new byte[2048]);
@@ -163,7 +163,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void Trace_WritesTheTraceFormatToTheGivenFile()
+    public void Main_WithTraceAndAnOutputPath_WritesTheTraceFormatToTheGivenFile()
     {
         string? demo = Demo();
         if (demo is null)
@@ -186,7 +186,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void Summary_WritesTheDumpFormatInstead()
+    public void Main_WithSummary_WritesTheDumpFormatInstead()
     {
         // The control for the test above. Without a second format asserted to be *different*,
         // a Program that ignored the flag and always wrote one thing would pass.
@@ -206,7 +206,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void Summary_SuppressesThePerCommandListingThatTheDumpIncludes()
+    public void Main_WithSummary_SuppressesThePerCommandListingThatTheDumpIncludes()
     {
         // What -s actually does, measured as the difference it makes rather than as a string.
         // Asserting "Command summary" cannot tell the two apart - both contain it, and so does
@@ -237,7 +237,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void JsonLines_WritesOneObjectPerLine()
+    public void Main_WithJsonLines_WritesOneObjectPerLine()
     {
         string? demo = Demo();
         if (demo is null)
@@ -269,7 +269,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void Entities_AppearOnlyWhenAskedFor()
+    public void Main_TraceWithAndWithoutAnEntityLimit_ShowsEntitiesOnlyWhenAskedFor()
     {
         string? demo = Demo();
         if (demo is null)
@@ -290,13 +290,13 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Test]
-    public void NullArguments_Throws()
+    public void Main_NullArguments_Throws()
     {
         Should.Throw<ArgumentNullException>(() => Program.Main(null!));
     }
 
     [Test]
-    public void Verbose_ListsTheCommandBreakdownThatOrdinaryOutputOmits()
+    public void Main_WithVerbose_ListsTheCommandBreakdownThatOrdinaryOutputOmits()
     {
         // **The whole Debug branch of Report had no coverage at all** — 12 mutants in Program.cs
         // that no test had ever executed, because every existing test runs at the default

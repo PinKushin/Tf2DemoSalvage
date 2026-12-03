@@ -8917,7 +8917,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         bool localByte = false;
 
         if (_placements.Count > 0 &&
-            BspCubemaps.Closest(_placements, where.X, where.Y, where.Z) is >= 0 and var nearest)
+            BspCubemaps.Closest(_placements, where.X, where.Y, where.Z) is >= 0 and int nearest)
         {
             local = _placedCubemaps[nearest];
             localByte = _placedByteCubes[nearest];
@@ -9438,7 +9438,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 $"in the {pass} pass, body {body}, " +
                 $"skin {(skin is null ? "own" : $"{skin.Count} swaps")}, " +
                 $"materials [{string.Join(", ", batches.Select(each =>
-                    DrawnMaterial(each, skin, overrideMaterial, modelPath) is var bound && bound != each.MaterialIndex
+                    DrawnMaterial(each, skin, overrideMaterial, modelPath) is int bound && bound != each.MaterialIndex
                         ? $"{bound}<-{each.MaterialIndex}:{DescribeMaterial(bound)}"
                         : $"{each.MaterialIndex}:{DescribeMaterial(each.MaterialIndex)}").Distinct())}]");
         }

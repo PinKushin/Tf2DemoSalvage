@@ -1127,6 +1127,78 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
+    /// **A HUD pre-roll that throws partway is run again by the next frame** (D276 review, the owner: *"Should we maybe make our
+    /// program tell us if that happens so its not silent"*): the throw reaches the viewer's unhandled-exception log with its
+    /// stack, and the HUD it left half-built is not kept — the next frame at the same tick pre-rolls from the reach again. The
+    /// control: the same frames with no throw pre-roll once. Red with the pre-roll's failure not marking the HUD approximate.
+    /// </summary>
+    [Test]
+    public void Overlay_AHudPreRollThatThrew_IsRunAgainByTheNextFrame()
+    {
+        int target = Timeline.FirstTick + 2500;
+        int reach = WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick);
+        Window threw = new(hud: SchemeHud());
+        Window control = new(hud: SchemeHud());
+
+        foreach (Window window in new[] { threw, control })
+        {
+            window.Overlay(Timeline.FirstTick);
+            window.Overlay(target);
+        }
+
+        threw.InAsk = tick => _ = tick == target - 1 - reach + 10 ? throw new InvalidOperationException("a pre-roll fails") : 0;
+        Should.Throw<InvalidOperationException>(() => threw.Overlay(target - 1));
+        threw.InAsk = null;
+        control.Overlay(target - 1);
+
+        int threwRolls = threw.Frames.HudPreRolls;
+        int controlRolls = control.Frames.HudPreRolls;
+
+        threw.Overlay(target - 1);
+        control.Overlay(target - 1);
+
+        control.Frames.HudPreRolls.ShouldBe(controlRolls, "the control: a finished pre-roll is not run again");
+        threw.Frames.HudPreRolls.ShouldBe(threwRolls + 1);
+        threw.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(control.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks);
+    }
+
+    /// <summary>
+    /// **A HUD pre-roll that throws every time is retried once, not on every frame** (review 2 of the retry): a throw the data
+    /// makes each time would otherwise throw, log and drain the log on every frame. Three frames after the first failure run
+    /// one pre-roll between them, the retry. Red with the retry unlatched: each frame pre-rolls and throws.
+    /// </summary>
+    [Test]
+    public void Overlay_AHudPreRollThatAlwaysThrows_IsRetriedOnce()
+    {
+        int target = Timeline.FirstTick + 2500;
+        int reach = WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick);
+        Window window = new(hud: SchemeHud());
+
+        window.Overlay(Timeline.FirstTick);
+        window.Overlay(target);
+        window.InAsk = tick => _ = tick == target - 1 - reach + 10 ? throw new InvalidOperationException("a pre-roll fails") : 0;
+        Should.Throw<InvalidOperationException>(() => window.Overlay(target - 1));
+
+        int preRolls = window.Frames.HudPreRolls;
+        int throws = 0;
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            try
+            {
+                window.Overlay(target - 1);
+            }
+            catch (InvalidOperationException)
+            {
+                throws++;
+            }
+        }
+
+        window.Frames.HudPreRolls.ShouldBe(preRolls + 1);
+        throws.ShouldBe(1);
+    }
+
+    /// <summary>
     /// **A reverse frame that throws does not leave its cheap reset to the next frame** (D276 review): the frame after reverse
     /// stops runs the pre-roll and walks the item span, though the reverse frame before it threw once the cheap reset was set.
     /// The control: the same stop frame with no throw. Red with the cheap reset cleared only in the HUD frame's `finally`.

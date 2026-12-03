@@ -61,7 +61,7 @@ public sealed class DemoJsonLinesWriterTests
     ];
 
     [Test]
-    public void EveryLine_IsOneCompleteJsonObject()
+    public void Write_EveryLine_IsOneCompleteJsonObject()
     {
         // The defining property. If any record were pretty-printed, splitting on newlines would
         // produce fragments and this would throw rather than fail an assertion.
@@ -72,7 +72,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void EveryLine_CarriesATypeDiscriminator()
+    public void Write_EveryLine_CarriesATypeDiscriminator()
     {
         // A consumer filters by this before knowing anything else about a line, so a record
         // without one is unusable even though it is valid JSON.
@@ -84,7 +84,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void FirstLine_IsTheHeader()
+    public void Write_TheFirstLine_IsTheHeader()
     {
         // Position matters: a streaming consumer reads the header to learn the map and tick
         // rate before interpreting anything after it.
@@ -97,7 +97,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void EntityLifecycle_IsReportedAsItsOwnLineType()
+    public void Write_AnEntityLifecycle_IsReportedAsItsOwnLineType()
     {
         // Phase 1 asks for a normalized event stream covering "entity spawn/update/delete", and
         // this machine format carried header, players, chat and game events but nothing about
@@ -134,7 +134,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void DecodedUserMessages_AreEmittedWithTheirFields()
+    public void Write_DecodedUserMessages_AreEmittedWithTheirFields()
     {
         // These carry the announcements a reader wants - who connected, what config the server
         // loaded, round results - and the machine format had none of them. The trace has shown
@@ -152,7 +152,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void UndecodedUserMessages_AreNotEmitted()
+    public void Write_UndecodedUserMessages_AreNotEmitted()
     {
         // Only messages with a decoded body. A line saying "CheapBreakModel, 40 bits" carries
         // nothing a consumer can compute over, and that type alone is 259 of the corpus's 756
@@ -168,7 +168,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void NonAsciiText_RoundTripsThroughTheJson()
+    public void Write_NonAsciiText_RoundTripsThroughTheJson()
     {
         // Asserted by parsing the line back rather than by searching the raw text, because
         // whether the writer emits the characters literally or as \uXXXX escapes is its own
@@ -209,7 +209,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void Output_UsesLineFeedEndings()
+    public void Write_TheOutput_UsesLineFeedEndings()
     {
         // Carriage returns would make each line's trailing character part of the JSON on
         // platforms that split on LF only.
@@ -217,13 +217,13 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void Output_IsDeterministic()
+    public void Write_TwiceOverTheSameDemo_IsDeterministic()
     {
         Write().ShouldBe(Write());
     }
 
     [Test]
-    public void NoDecodableContent_StillWritesTheHeader()
+    public void Write_NoDecodableContent_StillWritesTheHeader()
     {
         // A demo whose packets decode to nothing is still a demo. Emitting no lines at all
         // would be indistinguishable from a failed run.
@@ -234,7 +234,7 @@ public sealed class DemoJsonLinesWriterTests
     }
 
     [Test]
-    public void TheHeaderLine_MatchesItsExpectedJson()
+    public void Write_TheHeaderLine_MatchesItsExpectedJson()
     {
         // A golden line, added because mutation testing scored this file at 19.5% - the lowest
         // in the project. The cause was a defect shape rather than a missing case: the tests
@@ -269,7 +269,7 @@ public sealed class DemoJsonLinesWriterTests
     }
     [TestCase("userid", true)]
     [TestCase("damageamount", false)]
-    public void EventFields_CarryAPlayerNameOnlyWhereTheFieldNamesAPlayer(
+    public void Write_EventFields_CarryAPlayerNameOnlyWhereTheFieldNamesAPlayer(
         string fieldName, bool named)
     {
         // The one place the two outputs still disagreed: the text summary resolved a kill's

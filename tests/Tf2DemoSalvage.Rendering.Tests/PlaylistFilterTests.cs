@@ -37,14 +37,14 @@ public sealed class PlaylistFilterTests
     }
 
     [Test]
-    public void Filter_MatchesTheFileName()
+    public void Apply_ATermInTheFileName_MatchesIt()
     {
         PlaylistFilter.Apply(Library, "gullywash")
             .Select(entry => entry.Name).ShouldBe(["gullywash_final.dem"]);
     }
 
     [Test]
-    public void Filter_MatchesTheFolder()
+    public void Apply_ATermInTheFolder_MatchesIt()
     {
         // The part a person actually remembers. Nobody recalls which eight-digit id they wanted,
         // but they do recall it was the ETF2L set.
@@ -53,7 +53,7 @@ public sealed class PlaylistFilterTests
     }
 
     [Test]
-    public void Filter_IsCaseInsensitive()
+    public void Apply_ATermInAnyCase_Matches()
     {
         // The condition has to differ between correct and broken: "ETF2L" is stored capitalised,
         // so searching for it in capitals would pass under a case-SENSITIVE comparison too and
@@ -63,7 +63,7 @@ public sealed class PlaylistFilterTests
     }
 
     [Test]
-    public void Filter_AllTermsMustMatch()
+    public void Apply_TwoTerms_MustBothMatch()
     {
         // Space-separated terms narrow rather than widen, which is how a file browser behaves. The
         // control is the second entry: "esea 13977650" must exclude it, and an OR would not.
@@ -73,7 +73,7 @@ public sealed class PlaylistFilterTests
     }
 
     [Test]
-    public void Filter_TermsMayMatchDifferentFields()
+    public void Apply_TwoTerms_MayMatchDifferentFields()
     {
         // One term from the folder, one from the name. Requiring both to hit the same field would
         // make the most natural query - where you were and what you want - return nothing.
@@ -88,7 +88,7 @@ public sealed class PlaylistFilterTests
     }
 
     [Test]
-    public void Filter_KeepsTheOriginalOrder()
+    public void Apply_SeveralMatches_KeepsTheOriginalOrder()
     {
         // Grouping in the playlist depends on it: reordering would scatter a folder's demos across
         // several groups with the same name.

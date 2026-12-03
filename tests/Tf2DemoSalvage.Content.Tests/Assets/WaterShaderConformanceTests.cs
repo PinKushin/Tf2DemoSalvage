@@ -152,7 +152,7 @@ public sealed class WaterShaderConformanceTests
     }
 
     [Test]
-    public void Pass_IsNeverNothing()
+    public void Pass_EveryFlagCombination_IsNeverNothing()
     {
         // **The property that matters most for B62**, stated once over the whole input space rather
         // than case by case: a `Water` material always draws SOMETHING. The magenta chequer was this

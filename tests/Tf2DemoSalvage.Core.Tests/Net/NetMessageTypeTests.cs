@@ -39,7 +39,7 @@ public sealed class NetMessageTypeTests
     [TestCase(NetMessageType.GameEventList, 30)]
     [TestCase(NetMessageType.GetCvarValue, 31)]
     [TestCase(NetMessageType.CmdKeyValues, 32)]
-    public void MessageType_HasItsOnWireValue(NetMessageType type, int expected)
+    public void MessageType_EachMember_HasItsOnWireValue(NetMessageType type, int expected)
     {
         ((int)type).ShouldBe(expected);
     }
@@ -48,7 +48,7 @@ public sealed class NetMessageTypeTests
     [TestCase(16)]
     [TestCase(20)]
     [TestCase(22)]
-    public void UnusedIds_AreNotDefined(int unusedId)
+    public void MessageType_AnUnusedId_IsNotDefined(int unusedId)
     {
         // Absent on purpose. A stream producing one of these is malformed, and the decoder
         // must reject it rather than invent a meaning.
@@ -56,7 +56,7 @@ public sealed class NetMessageTypeTests
     }
 
     [Test]
-    public void EveryValue_FitsInTheSixBitWireField()
+    public void MessageType_EveryValue_FitsInTheSixBitWireField()
     {
         // The type field is 6 bits, so no id may exceed 63. A value that did would be
         // unreadable and the mistake would not show up until a real packet hit it.
@@ -67,7 +67,7 @@ public sealed class NetMessageTypeTests
     }
 
     [Test]
-    public void MessageIds_AreUnique()
+    public void MessageType_EveryValue_IsUnique()
     {
         NetMessageType[] all = Enum.GetValues<NetMessageType>();
 

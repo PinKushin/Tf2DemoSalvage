@@ -101,7 +101,7 @@ public sealed class RefractModelRenderTests
         changed.ShouldBeGreaterThan(0, "the lens must draw for its pixels to be judged");
 
         // Every pixel is the FRAME — black, the wall, or a blend of the two in linear light — never a colour of its own.
-        (int Red, int Green, int Blue) wall = target.PixelAt(Size - 1, 0) is var corner && Sum(corner) == before[Size - 1]
+        (int Red, int Green, int Blue) wall = target.PixelAt(Size - 1, 0) is (int, int, int) corner && Sum(corner) == before[Size - 1]
             ? corner
             : throw new InvalidOperationException("the far corner is not the wall");
 

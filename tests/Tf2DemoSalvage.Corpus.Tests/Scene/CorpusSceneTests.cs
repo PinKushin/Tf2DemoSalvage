@@ -36,7 +36,7 @@ public sealed class CorpusSceneTests
     private const float WorldLimit = 33000f;
 
     [Test]
-    public void EveryDemo_AccumulatesIntoPositionedPlayers()
+    public void Accumulate_EveryDemo_YieldsPositionedPlayers()
     {
         int demosWithPlayers = 0;
 

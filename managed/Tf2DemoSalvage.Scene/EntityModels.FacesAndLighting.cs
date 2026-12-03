@@ -234,7 +234,7 @@ public sealed partial class EntityModelSet
 
         face.Mouth = null;
 
-        if (mouthed && model.Mouths[0].Bone is >= 0 and var mouthBone && mouthBone < bones.Count)
+        if (mouthed && model.Mouths[0].Bone is >= 0 and int mouthBone && mouthBone < bones.Count)
         {
             float[] weights = LastFaceWeights(PoseHalf, prop.EntityIndex)?.Weights ??
                 (IsCBaseFlex(prop) ? RestingWeightsOf(prop.ModelPath, model) : []);

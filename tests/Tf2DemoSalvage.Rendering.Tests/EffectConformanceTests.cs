@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class EffectConformanceTests
 {
     [Test]
-    public void TempEntities_AreDecodedButNotDrawn()
+    public void TempEntities_InTheViewer_AreDecodedButNotDrawn()
     {
         // svc_TempEntities (inetmsghandler.h:178) carries one-shot effects, and this project
         // DECODES it — the message is read and its payload accounted for rather than skipped.
@@ -29,7 +29,7 @@ public sealed class EffectConformanceTests
     }
 
     [Test]
-    public void ParticleSystems_AreNotDrawn()
+    public void ParticleSystems_InTheViewer_AreNotDrawn()
     {
         // TF2's modern effects are particle systems named in the demo and defined in the game's
         // .pcf files, distinct from the older temp-entity effects.
@@ -41,7 +41,7 @@ public sealed class EffectConformanceTests
     }
 
     [Test]
-    public void Sprites_AreNotDrawn()
+    public void Sprites_InTheViewer_AreNotDrawn()
     {
         // A model path can name a sprite rather than a .mdl — mod_sprite in model_types.h — and
         // this project already classifies them (SceneModelKind.Sprite) rather than handing one to
@@ -60,7 +60,7 @@ public sealed class EffectConformanceTests
     // entities, point_spotlight's shafts, which a NOBASE table had kept out of the timeline.
 
     [Test]
-    public void RuntimeDecals_AreNotDrawn()
+    public void RuntimeDecals_InTheViewer_AreNotDrawn()
     {
         // svc_BSPDecal (inetmsghandler.h:173) places a decal during play — bullet holes, blood
         // spatter, sprays. This project decodes the message; the map's AUTHORED overlays are drawn,
@@ -71,7 +71,7 @@ public sealed class EffectConformanceTests
     }
 
     [Test]
-    public void DynamicLights_AreNotDrawn()
+    public void DynamicLights_InTheViewer_AreNotDrawn()
     {
         // Muzzle flashes and explosions light the world around them for a moment.
         //
@@ -81,7 +81,7 @@ public sealed class EffectConformanceTests
     }
 
     [Test]
-    public void Shadows_AreNotDrawn()
+    public void Shadows_InTheViewer_AreNotDrawn()
     {
         // Source renders per-entity shadows — the blob or the render-to-texture kind, decided by
         // the engine's shadow manager.
@@ -96,7 +96,7 @@ public sealed class EffectConformanceTests
     // FogConformanceTests.
 
     [Test]
-    public void HdrAndTonemapping_AreNotApplied()
+    public void HdrAndTonemapping_InTheViewer_AreNotApplied()
     {
         // LUMP_LIGHTING_HDR 53 exists beside the LDR lighting at 8, and the engine tonemaps the
         // result with an exposure that adapts to what the camera sees.
@@ -113,7 +113,7 @@ public sealed class EffectConformanceTests
     // and the marker went on skipping through the whole session that built them.
 
     [Test]
-    public void CloakAndInvulnerability_AreNotDrawn()
+    public void CloakAndInvulnerability_InTheViewer_AreNotDrawn()
     {
         // $cloakPassEnabled sits on 307 of cp_process's prop and model materials, and
         // vertexlitgeneric_dx9.cpp:288 gates it per frame on CLOAKFACTOR between 0 and 1.

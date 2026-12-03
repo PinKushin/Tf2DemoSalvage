@@ -57,7 +57,7 @@ public sealed class LeafAmbientReconstructionTests
         new(samples, (0f, 0f, 0f, 1f, 1f, 1f));
 
     [Test]
-    public void OneSample_IsReturnedWhole()
+    public void At_OneSample_IsReturnedWhole()
     {
         // factor cancels against totalFactor when there is only one, whatever the distance.
         AmbientSamples leaf = Leaf(new AmbientSample(Grey(0.5f), 100f, 0f, 0f));
@@ -66,7 +66,7 @@ public sealed class LeafAmbientReconstructionTests
     }
 
     [Test]
-    public void TwoSamples_AreWeightedByInverseSquaredDistance()
+    public void At_TwoSamples_AreWeightedByInverseSquaredDistance()
     {
         // Predicted by hand from Valve's formula rather than from a run of this code:
         //   near: dist^2 = 9,   factor = 1/10   = 0.1
@@ -80,7 +80,7 @@ public sealed class LeafAmbientReconstructionTests
     }
 
     [Test]
-    public void ASampleAtThePosition_DoesNotDominateCompletely()
+    public void At_ASampleAtThePosition_DoesNotDominateCompletely()
     {
         // **The `+ 1` in `1 / (dist + 1)` is the whole point of this test.** It keeps the weight
         // finite at zero distance, so a sample sitting exactly on the query point is weighted 1
@@ -122,7 +122,7 @@ public sealed class LeafAmbientReconstructionTests
     }
 
     [Test]
-    public void NoSamples_AreUnlit()
+    public void At_NoSamples_IsUnlit()
     {
         // totalFactor would be zero, and dividing by it produces NaN rather than black - a value
         // that propagates silently through every later multiply.

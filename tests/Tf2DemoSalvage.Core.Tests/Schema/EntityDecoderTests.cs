@@ -58,7 +58,7 @@ public sealed class EntityDecoderTests
     [TestCase(362, 9)]
     [TestCase(363, 9)]
     [TestCase(512, 10)]
-    public void ClassIdWidth_IsFloorLogTwoPlusOne(int classCount, int expected)
+    public void ClassIdBits_ForEachClassCount_IsFloorLogTwoPlusOne(int classCount, int expected)
     {
         // floor, not ceil. The two agree on exact powers of two and on two classes, which is
         // why every fixture in this file agreed with a ceiling implementation - the bug only
@@ -68,7 +68,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void TempEntities_DecodeTheirDelayClassAndProperties()
+    public void DecodeTempEntities_WithADelay_DecodesTheDelayClassAndProperties()
     {
         // svc_TempEntities is the largest undeciphered part of the codec - 761,828 of z1800's
         // 1,226,354 opaque payload bits - and it is what a viewer needs for explosions, tracers
@@ -109,7 +109,7 @@ public sealed class EntityDecoderTests
     }
     [TestCase(0, true)]
     [TestCase(1, false)]
-    public void TempEntities_CountOfZeroMeansOneReliableEffect(int wireCount, bool expected)
+    public void DecodeTempEntities_ACountOfZero_MeansOneReliableEffect(int wireCount, bool expected)
     {
         // A count byte of zero does not mean an empty message - it means exactly one effect, sent
         // reliably. The engine spends the count byte's zero value on the case it can infer, and a
@@ -161,7 +161,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void EnteringEntity_CarriesItsClassAndSerialNumber()
+    public void Decode_AnEnteringEntity_CarriesItsClassAndSerialNumber()
     {
         BitWriter writer = new();
         writer.UBitVar(0);                    // entity 0
@@ -182,7 +182,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void ConsecutiveEntities_AreOneApartNotZero()
+    public void Decode_ConsecutiveEntities_AreOneApartNotZero()
     {
         // The +1 in "index = previous + delta + 1". With a single entity a decoder missing it
         // still reports index 0; two consecutive entities is the smallest fixture where the
@@ -204,7 +204,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void EntityIndexDelta_SkipsTheStatedNumberOfSlots()
+    public void Decode_AnEntityIndexDelta_SkipsTheStatedNumberOfSlots()
     {
         BitWriter writer = new();
         writer.UBitVar(5);                    // 0 + 5 + 1 = 6
@@ -227,7 +227,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void PropertyIndices_AddressTheFlattenedList()
+    public void Decode_PropertyIndices_AddressTheFlattenedList()
     {
         BitWriter writer = new();
         writer.UBitVar(0);
@@ -316,7 +316,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void PropertyValues_DecodeAccordingToTheirOwnDefinition()
+    public void Decode_PropertyValues_FollowTheirOwnDefinition()
     {
         // Each property has a different width, so a decoder using one width for all of them
         // desynchronises rather than returning a wrong number.
@@ -338,7 +338,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void DeltaUpdate_ReusesTheClassLearnedWhenTheEntityEntered()
+    public void Decode_ADeltaUpdate_ReusesTheClassLearnedWhenTheEntityEntered()
     {
         // A delta carries no class id. The decoder has to remember it from the enter, which is
         // why this class holds state across snapshots rather than being a static method.
@@ -369,7 +369,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void LeaveAndDelete_CarryNoPropertiesAndConsumeNoFurtherBits()
+    public void Decode_LeaveAndDelete_CarryNoPropertiesAndConsumeNoFurtherBits()
     {
         BitWriter writer = new();
         writer.UBitVar(0);
@@ -387,7 +387,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void RemovedEntities_AreListedAfterTheUpdatesOnADelta()
+    public void Decode_ADelta_ListsRemovedEntitiesAfterTheUpdates()
     {
         // A trailing flag-and-index list, present only on delta snapshots. Reading it on a full
         // snapshot would consume bits that are not there.
@@ -405,7 +405,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void FullSnapshot_DoesNotReadARemovedEntityList()
+    public void Decode_AFullSnapshot_DoesNotReadARemovedEntityList()
     {
         // The mirror of the test above. If the decoder read the list unconditionally it would
         // consume the sentinel below and report a removal that was never sent.
@@ -421,7 +421,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void EntityIndexBeyondTheEntityLimit_IsRejected()
+    public void Decode_AnEntityIndexBeyondTheEntityLimit_IsRejected()
     {
         // MAX_EDICTS is 2048. An index past it means the stream desynchronised, and continuing
         // would read noise as entities rather than stopping.
@@ -434,7 +434,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void PropertyIndexPastTheEndOfTheClass_IsRejected()
+    public void Decode_APropertyIndexPastTheEndOfTheClass_IsRejected()
     {
         // The schema above flattens to six properties. Index 20 cannot be addressed, and
         // guessing past the end would attribute a value to no property at all.
@@ -450,7 +450,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void DeltaForAnEntityNeverSeenEntering_IsRejected()
+    public void Decode_ADeltaForAnEntityNeverSeenEntering_IsRejected()
     {
         // Without a prior enter there is no class, so there is no flattened list to index and
         // no way to know how wide the next value is.
@@ -464,7 +464,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void PropertyIndices_FollowFlattenedOrderNotDeclaredOrder()
+    public void Decode_PropertyIndices_FollowFlattenedOrderNotDeclaredOrder()
     {
         // RISKS B4 made concrete. m_iScore is declared fifth but marked changes-often, so
         // flattening moves it to the front and index 0 addresses it rather than m_iHealth.
@@ -538,7 +538,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void NullSchema_IsRejectedAtConstruction()
+    public void Constructor_ANullSchema_IsRejected()
     {
         // The decoder holds the schema for its whole life, so a null one would surface much
         // later as a null reference inside a decode rather than at the mistake.
@@ -547,7 +547,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void NullHeader_IsRejected()
+    public void Decode_ANullHeader_IsRejected()
     {
         Should.Throw<System.ArgumentNullException>(() =>
                 Decoder().Decode(new byte[4], null!, 32))
@@ -555,7 +555,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void RemovalList_StopsAtTheDeclaredBodyLengthEvenWithoutATerminator()
+    public void Decode_ARemovalListWithoutATerminator_StopsAtTheDeclaredBodyLength()
     {
         // The loop is bounded by the body length as well as by the terminator flag. Here the
         // body ends exactly after one removal, with no terminator and a byte of unrelated data
@@ -575,7 +575,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void RemovedEntities_AreClearedBetweenSnapshots()
+    public void Decode_TwoSnapshots_ClearsRemovedEntitiesBetweenThem()
     {
         // The list is reused across calls, so a stale entry would be reported as a removal in
         // a snapshot that never mentioned it.
@@ -599,7 +599,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void StringProperty_ReadsThroughTheSameFlattenedList()
+    public void Decode_AStringProperty_ReadsThroughTheSameFlattenedList()
     {
         BitWriter writer = new();
         writer.UBitVar(0);
@@ -622,7 +622,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void Baseline_DecodesAsAnOrdinaryPropertyList()
+    public void Baseline_ForAClass_DecodesAsAnOrdinaryPropertyList()
     {
         // A class baseline is encoded exactly like an entity delta - the same continuation-flag
         // property loop, starting at index 0 - which is why no new codec is needed. Confirmed by
@@ -654,7 +654,7 @@ public sealed class EntityDecoderTests
     }
 
     [Test]
-    public void RewritingABaseline_ReplacesTheDecodedOne()
+    public void Baseline_RewrittenForAClass_ReplacesTheDecodedOne()
     {
         // Baselines are rewritten mid-match through svc_UpdateStringTable, so a decoded copy
         // cached against a class id has to be dropped when the entry changes. The oracle solves

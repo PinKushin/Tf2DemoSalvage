@@ -34,7 +34,7 @@ public sealed class StudioFlagTests
     }
 
     [Test]
-    public void EveryFlagWeActOn_HasTheEnginesValue()
+    public void StudioFlags_EveryOneWeActOn_HasTheEnginesValue()
     {
         IReadOnlyDictionary<string, int> engine = Declared();
 

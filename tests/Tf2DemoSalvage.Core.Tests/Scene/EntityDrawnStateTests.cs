@@ -138,7 +138,7 @@ public sealed class EntityDrawnStateTests
     /// and the two accessors must not read each other's, or a weapon would draw as its owner.
     /// </remarks>
     [Test]
-    public void ViewmodelModelIndex_ReadsTheViewmodelTableAndNotTheBaseOne()
+    public void ViewmodelModelIndex_BothTablesSet_ReadsTheViewmodelTableAndNotTheBaseOne()
     {
         EntityState entity = Entity();
 

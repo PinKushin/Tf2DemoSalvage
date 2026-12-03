@@ -76,7 +76,7 @@ internal sealed class AllocationTickListener : EventListener
                 return;
             }
 
-            object? Value(string name) => names.IndexOf(name) is >= 0 and var at ? eventData.Payload?[at] : null;
+            object? Value(string name) => names.IndexOf(name) is >= 0 and int at ? eventData.Payload?[at] : null;
 
             Tally.Add(
                 Value("TypeName") as string ?? "?",

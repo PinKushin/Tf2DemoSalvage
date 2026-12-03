@@ -40,7 +40,7 @@ public sealed class ViewmodelArmsBoneDiagnostic
     [TestCase("models/weapons/c_models/c_grenadelauncher/c_grenadelauncher.mdl")]
     [TestCase("models/weapons/c_models/c_bottle/c_bottle.mdl")]
     [TestCase("models/weapons/c_models/c_scattergun/c_scattergun.mdl")]
-    public void ReportWeaponBones(string model)
+    public void Report_WeaponBones_ListsEachModelsBones(string model)
     {
         if (Read(model) is not { } bytes)
         {

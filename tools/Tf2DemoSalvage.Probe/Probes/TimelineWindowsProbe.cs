@@ -277,7 +277,7 @@ public sealed class TimelineWindowsProbe : IProbe
     // As `timeline-holders` measures: the heap after a full compacting collection.
     private static long Live()
     {
-#pragma warning disable S1215
+#pragma warning disable S1215 // the forced collection is the measurement: live heap after a full compacting GC.
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 #pragma warning restore S1215
         GC.WaitForPendingFinalizers();

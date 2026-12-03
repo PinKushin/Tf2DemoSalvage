@@ -34,7 +34,7 @@ namespace Tf2DemoSalvage.Viewer3D.Tests;
 public sealed class MainFormDisposeTests
 {
     [Test]
-    public void DisposingTwice_ShutsDownOnce()
+    public void Dispose_CalledTwice_ShutsDownOnce()
     {
         MainForm form = new();
 
@@ -50,7 +50,7 @@ public sealed class MainFormDisposeTests
     }
 
     [Test]
-    public void ANewForm_HasNotShutDown()
+    public void ShutdownRuns_OnANewForm_IsZero()
     {
         // The control for the assertion above: it fixes the starting value, so "one run" cannot
         // be satisfied by a counter that was already sitting at one before Dispose was called.

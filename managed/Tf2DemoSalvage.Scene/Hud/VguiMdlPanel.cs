@@ -704,7 +704,7 @@ public class VguiMdlPanel : VguiPotteryWheelPanel
         }
 
         StudioEyes.FillEyes(face, frames, bones, target);
-        face.Mouth = mouthed && frames.Mouths[0].Bone is >= 0 and var mouthBone && mouthBone < bones.Count
+        face.Mouth = mouthed && frames.Mouths[0].Bone is >= 0 and int mouthBone && mouthBone < bones.Count
             ? StudioEyes.Mouth(frames.Mouths[0], bones.Bone(mouthBone), weights)
             : null;
 

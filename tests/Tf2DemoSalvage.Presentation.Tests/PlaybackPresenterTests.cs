@@ -392,7 +392,7 @@ public sealed class PlaybackPresenterTests
     }
 
     [Test]
-    public void Speed_IsAppliedToElapsedTimeRatherThanToTheTickRate()
+    public void Advance_AtDoubleSpeed_ScalesElapsedTimeRatherThanTheTickRate()
     {
         // Valve's own replay editor multiplies elapsed by host_timescale
         // (replayperformanceeditor.cpp). Scaling the RATE instead would move the current position
@@ -480,7 +480,7 @@ public sealed class PlaybackPresenterTests
     }
 
     [Test]
-    public void Scrub_SeeksTheClockAndReportsTheMomentWithoutPlaying()
+    public void Scrub_ToATick_SeeksTheClockAndReportsTheMomentWithoutPlaying()
     {
         (PlaybackPresenter presenter, FakePlaybackView view, _) = Wired();
 

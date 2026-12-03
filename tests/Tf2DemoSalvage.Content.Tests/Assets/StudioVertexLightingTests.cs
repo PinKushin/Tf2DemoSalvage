@@ -23,7 +23,10 @@ public sealed class StudioVertexLightingTests
     private static string? MapFile => GameInstall.Find("maps/cp_process_final.bsp");
 
     private ReadOnlyMemory<byte> _map;
-    private PakFile _pak = null!;
+    private PakFile? _pak;
+
+    /// <summary>The pakfile <see cref="RequireAMap"/> read for this test.</summary>
+    private PakFile Pak => _pak ?? throw new InvalidOperationException("[SetUp] reads the pakfile before every test.");
     private IReadOnlyList<BspStaticProp> _props = [];
 
     [SetUp]
@@ -55,7 +58,7 @@ public sealed class StudioVertexLightingTests
 
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void TheMapsPakfile_CarriesLightingForItsProps()
+    public void PathsFor_AShippedMapsProps_FindLightingInItsPakfile()
     {
         // **The premise, checked before anything is decoded.** If a map did not embed these, every
         // assertion below would be vacuously true against an empty set - the "no control" failure.
@@ -63,7 +66,7 @@ public sealed class StudioVertexLightingTests
 
         for (int index = 0; index < _props.Count; index++)
         {
-            if (StudioVertexLighting.PathsFor(index, BspMapFlags.Read(_map)).Any(path => _pak.ReadFile(path) is not null))
+            if (StudioVertexLighting.PathsFor(index, BspMapFlags.Read(_map)).Any(path => Pak.ReadFile(path) is not null))
             {
                 found++;
             }
@@ -216,7 +219,7 @@ public sealed class StudioVertexLightingTests
 
             foreach (string path in StudioVertexLighting.PathsFor(index, BspMapFlags.Read(_map)))
             {
-                if (_pak.ReadFile(path) is not { } file)
+                if (Pak.ReadFile(path) is not { } file)
                 {
                     continue;
                 }
@@ -284,7 +287,7 @@ public sealed class StudioVertexLightingTests
     {
         foreach (string path in StudioVertexLighting.PathsFor(index, BspMapFlags.Read(_map)))
         {
-            if (_pak.ReadFile(path) is { } file)
+            if (Pak.ReadFile(path) is { } file)
             {
                 return StudioVertexLighting.Read(file, checksum);
             }

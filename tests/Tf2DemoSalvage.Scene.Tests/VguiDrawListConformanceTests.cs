@@ -41,7 +41,7 @@ public sealed class VguiDrawListConformanceTests
     }
 
     [Test]
-    public void DrawSetColor_BakesTheAlphaMultiplierInWhenSet()
+    public void DrawSetColor_WithAHalfAlphaMultiplier_BakesTheMultiplierIn()
     {
         VguiDrawList list = Current(out _, useInset: false);
 
@@ -153,7 +153,7 @@ public sealed class VguiDrawListConformanceTests
     }
 
     [Test]
-    public void DrawOutlinedRect_IsTopBottomLeftRight()
+    public void DrawOutlinedRect_ATenByEightRect_IsTopBottomLeftRight()
     {
         VguiDrawList list = Current(out _, useInset: false);
 

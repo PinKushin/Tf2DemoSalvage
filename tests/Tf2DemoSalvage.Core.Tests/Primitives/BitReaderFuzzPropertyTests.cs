@@ -139,7 +139,7 @@ public sealed class BitReaderFuzzPropertyTests
     /// nothing and still reports green.
     /// </summary>
     [Test]
-    public void ConsumeAndCountReads_ActuallyExercisesTheReader()
+    public void ConsumeAndCountReads_KnownBytes_ActuallyExercisesTheReader()
     {
         // All-zero bytes select width 1 on every read, so a 4-byte buffer is read 32 times -
         // the maximum possible for its length, and an exact number rather than "more than none".
@@ -166,7 +166,7 @@ public sealed class BitReaderFuzzPropertyTests
     /// outside: the run still looks healthy.
     /// </remarks>
     [Test]
-    public void SeededCorpus_ReachesEveryFieldWidth()
+    public void FuzzTarget_TheSeededCorpus_ReachesEveryFieldWidth()
     {
         HashSet<int> widths = new();
         Random random = new(Seed);
@@ -189,7 +189,7 @@ public sealed class BitReaderFuzzPropertyTests
     /// <summary>
     /// Proves the width measurement above can actually fail. A corpus that dispatches to one
     /// branch must be reported as reaching one width - otherwise
-    /// <see cref="SeededCorpus_ReachesEveryFieldWidth"/> passes for free and guards nothing.
+    /// <see cref="FuzzTarget_TheSeededCorpus_ReachesEveryFieldWidth"/> passes for free and guards nothing.
     /// </summary>
     [Test]
     public void WidthRecording_ClusteredCorpus_ReportsOnlyTheWidthsItReaches()

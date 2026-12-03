@@ -45,7 +45,7 @@ public sealed class UserMessageBodyTests
         message.Fields!.First(field => field.Key == name).Value;
 
     [Test]
-    public void TextMsg_ReportsItsDestinationAndStrings()
+    public void Decode_TextMsg_ReportsItsDestinationAndStrings()
     {
         // The most-read non-chat user message: announcements, connection notices, round results.
         // 80 of them across the corpus.
@@ -65,7 +65,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void EmptySubstitutionSlots_AreNotListed()
+    public void Decode_TextMsgWithEmptySubstitutionSlots_DoesNotListThem()
     {
         // TextMsg always sends four substitution slots and real messages leave most of them
         // empty, so listing them unconditionally put `param1="" param2="" param3="" param4=""`
@@ -81,7 +81,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void EmptyKeyText_IsStillReported()
+    public void Decode_TextMsgWithEmptyKeyText_StillReportsIt()
     {
         // The complement, and the reason the rule is not "drop empty strings": an empty key is a
         // fact about the message, where an unused substitution slot is padding.
@@ -95,7 +95,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void SayText_ReportsTheClientAndTheLine()
+    public void Decode_SayText_ReportsTheClientAndTheLine()
     {
         List<byte> body = [7];
         body.AddRange(Encoding.UTF8.GetBytes("gg wp"));
@@ -109,7 +109,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void NonAsciiText_SurvivesTheBody()
+    public void Decode_NonAsciiText_SurvivesTheBody()
     {
         // Same requirement as everywhere else in this parser: names are arbitrary client bytes.
         byte[] body = TextMsgBody(1, "#TF_Chat", "Пётр", "", "", "");
@@ -120,7 +120,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void BodyThatDoesNotConsumeExactly_IsLeftUndecoded()
+    public void Decode_ABodyThatDoesNotConsumeExactly_IsLeftUndecoded()
     {
         // The guard that makes a guessed layout safe. Here the stated length is longer than the
         // content, which is what a wrong layout looks like from the inside - and reporting fields
@@ -139,7 +139,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void UnknownMessage_KeepsItsNameAndLength()
+    public void Decode_AnUnknownMessage_KeepsItsNameAndLength()
     {
         // Types with no decoder must stay reported by name. Withholding a name is evidence-driven
         // - it fires only where a layout exists to contradict it - so a message this project has
@@ -157,7 +157,7 @@ public sealed class UserMessageBodyTests
     }
 
     [Test]
-    public void UnterminatedString_IsLeftUndecoded()
+    public void Decode_AnUnterminatedString_IsLeftUndecoded()
     {
         // A body claiming a string that never terminates. Reading to the end and calling it a
         // value would invent one.
@@ -170,7 +170,7 @@ public sealed class UserMessageBodyTests
     private const int CoordFlag = 1 << 1;
 
     [Test]
-    public void Damage_CarriesTheAmountAndWhereItCameFrom()
+    public void Decode_Damage_CarriesTheAmountAndWhereItCameFrom()
     {
         // The message behind a POV demo's damage numbers, and the layout is Valve's own client
         // rather than a guess - CHudDamageIndicator::MsgFunc_Damage reads a short, a long it

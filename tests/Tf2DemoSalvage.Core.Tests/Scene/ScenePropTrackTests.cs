@@ -319,7 +319,7 @@ public sealed class ScenePropTrackTests
     [TestCase("sprites/glow06.spr", SceneModelKind.Sprite)]
     [TestCase("", SceneModelKind.Unknown)]
     [TestCase("something/unexpected.txt", SceneModelKind.Unknown)]
-    public void Classify_TellsTheThreeKindsApart(string modelPath, SceneModelKind expected)
+    public void Classify_EachModelPath_TellsTheThreeKindsApart(string modelPath, SceneModelKind expected)
     {
         // **Every one of these came from the corpus refusing to be classified**, in this order:
         // "*3" on the 2007 demo, then "sprites/light_glow02_noz.vmt" on the 2008 one, then

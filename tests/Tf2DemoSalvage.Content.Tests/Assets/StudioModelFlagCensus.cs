@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 public sealed class StudioModelFlagCensus
 {
     [Test]
-    public void ReportFlagsAcrossEveryShippedModel()
+    public void Report_EveryShippedModel_CountsItsFlags()
     {
         if (!GameInstall.Available)
         {

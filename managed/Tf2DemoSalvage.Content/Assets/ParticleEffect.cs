@@ -770,7 +770,7 @@ public sealed class ParticleEffect
             return;
         }
 
-        float step = ParticleSystems.Declared(System, "maximum time step", 0d) is var declared and > 0d
+        float step = ParticleSystems.Declared(System, "maximum time step", 0d) is double declared and > 0d
             ? (float)declared
             : DefaultMaximumStep;
         float span = Clamped(seconds);

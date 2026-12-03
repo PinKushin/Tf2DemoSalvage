@@ -57,7 +57,7 @@ public sealed class CorpusAssemblyRoundTripTests
     // this suite exists to make.
 
     [Test]
-    public void EveryDemo_CompilesBackToItsOwnBytes()
+    public void RoundTrip_EveryDemosAssembly_CompilesBackToItsOwnBytes()
     {
         int demos = 0;
         long bytes = 0;

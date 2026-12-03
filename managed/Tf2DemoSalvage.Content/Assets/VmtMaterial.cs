@@ -1157,7 +1157,7 @@ public sealed class VmtMaterial
     /// TF2 ships state one; the values run to 255 and 75.
     /// </remarks>
     public float? PhongExponentFactor =>
-        Number("$phongexponentfactor", 0f) is var factor && factor != 0f ? factor : null;
+        Number("$phongexponentfactor", 0f) is float factor && factor != 0f ? factor : null;
 
     /// <summary>Whether the exponent comes from the map's red channel rather than a constant.</summary>
     /// <remarks>

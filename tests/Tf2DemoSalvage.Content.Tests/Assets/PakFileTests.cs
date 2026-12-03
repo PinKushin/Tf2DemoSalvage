@@ -73,7 +73,7 @@ public sealed class PakFileTests
     }
 
     [Test]
-    public void ReadFile_IsCaseInsensitive()
+    public void ReadFile_ANameInAnotherCase_FindsTheEntry()
     {
         byte[] zip = Zip(CompressionLevel.NoCompression, ("Materials/Custom/A.vmt", [1, 2, 3]));
 

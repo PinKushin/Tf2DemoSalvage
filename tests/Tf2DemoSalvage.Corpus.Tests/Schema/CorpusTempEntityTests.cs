@@ -27,7 +27,7 @@ public sealed class CorpusTempEntityTests
     private sealed record Totals(int Bodies, int EffectCount, int ValueCount, int Failed);
 
     [Test]
-    public void TempEntities_DecodeAgainstEveryDemoThatCarriesThem()
+    public void Decode_TempEntitiesInEveryDemoThatCarriesThem_Succeeds()
     {
         int demosWithEffects = 0;
 
@@ -58,7 +58,7 @@ public sealed class CorpusTempEntityTests
     }
 
     [Test]
-    public void EveryTempEntityProperty_BelongsToTheClassItWasReadFor()
+    public void Decode_EveryTempEntityProperty_BelongsToTheClassItWasReadFor()
     {
         // The same check the entity tests make, and the reason it is strong: class names come from
         // dem_datatables and effect bodies from the bit stream, by independent paths. A wrong

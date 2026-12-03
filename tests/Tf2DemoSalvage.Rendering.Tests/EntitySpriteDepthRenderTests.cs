@@ -35,7 +35,7 @@ public sealed class EntitySpriteDepthRenderTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Render_AWorldGlowBehindAnOccluder_AddsOverIt()
     {
-        if (Setup() is not var (target, assets))
+        if (Setup() is not (OffscreenTarget target, MapAssets assets))
         {
             return;
         }
@@ -58,7 +58,7 @@ public sealed class EntitySpriteDepthRenderTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Render_ATransAddSpriteBehindAnOccluder_IsHiddenByIt()
     {
-        if (Setup() is not var (target, assets))
+        if (Setup() is not (OffscreenTarget target, MapAssets assets))
         {
             return;
         }
@@ -86,7 +86,7 @@ public sealed class EntitySpriteDepthRenderTests
     public void Render_ASpriteThenAQuadBehindIt_TheQuadShowsOnlyWhereNothingWroteDepth(
         int renderMode, bool quadShows)
     {
-        if (Setup() is not var (target, assets))
+        if (Setup() is not (OffscreenTarget target, MapAssets assets))
         {
             return;
         }

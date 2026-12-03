@@ -273,7 +273,7 @@ public sealed class MapMemoryProbe : IProbe
 
             foreach (Type type in types.Where(type => !type.ContainsGenericParameters))
             {
-#pragma warning disable S3011
+#pragma warning disable S3011 // reading private statics is the purpose: a cache in any of them can hold a map.
                 FieldInfo[] fields = type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
 #pragma warning restore S3011
 

@@ -729,7 +729,7 @@ public sealed class InterpolatedHistory
     /// <returns>The anchor, or null when nothing had arrived by then.</returns>
     /// <param name="stamp">The reset's <c>curtime</c> on the stamp axis, or null for <paramref name="time"/>.</param>
     public HistoryAnchor? AnchorAt(int time, ReadOnlyMemory<float> values, int? stamp = null) =>
-        LastReceivedAtOrBefore(time) is var seed && seed >= 0 ? new HistoryAnchor(time, seed, values, stamp) : null;
+        LastReceivedAtOrBefore(time) is int seed && seed >= 0 ? new HistoryAnchor(time, seed, values, stamp) : null;
 
     /// <summary>
     /// <see cref="BracketVariable"/> over the history the engine holds after a `Reset()` this history did not store (B878) —
@@ -925,8 +925,8 @@ public sealed class InterpolatedHistory
     /// the wake fired eight ticks before the pair actually moved.
     /// </remarks>
     public int? HeadChangeTime(int arrivedBy) =>
-        LastReceivedAtOrBefore(arrivedBy) is var last && last >= 0 &&
-        Head(_generationStarts[last], arrivedBy) is var head && head >= 0
+        LastReceivedAtOrBefore(arrivedBy) is int last && last >= 0 &&
+        Head(_generationStarts[last], arrivedBy) is int head && head >= 0
             ? (int)_changeTimes[head]
             : null;
 
@@ -934,7 +934,7 @@ public sealed class InterpolatedHistory
     /// <param name="arrivedBy">The tick being played.</param>
     /// <returns>Its arrival tick, or null when nothing has arrived.</returns>
     public int? LatestArrival(int arrivedBy) =>
-        LastReceivedAtOrBefore(arrivedBy) is var last && last >= 0 ? _received[last] : null;
+        LastReceivedAtOrBefore(arrivedBy) is int last && last >= 0 ? _received[last] : null;
 
     /// <summary>
     /// The tick the newest entry received by a tick that CHANGED some of the components arrived on — the last latch that
@@ -960,7 +960,7 @@ public sealed class InterpolatedHistory
         // Under the memo's lock with the index it reads, so a trim cannot move the entry between (B860 merge review 2).
         lock (_memoLock)
         {
-            return LatestChangeIndex(arrivedBy, first, count) is var index && index >= 0 ? _received[index] : null;
+            return LatestChangeIndex(arrivedBy, first, count) is int index && index >= 0 ? _received[index] : null;
         }
     }
 

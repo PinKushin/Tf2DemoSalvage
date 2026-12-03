@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class CorpusVoiceChecksumTests
 {
     [Test]
-    public void TheTrailingFourBytesAreACrc32OverEverythingBeforeThem()
+    public void Checksum_EverySteamPacketsTrailingFourBytes_IsACrc32OverEverythingBeforeThem()
     {
         if (!Corpus.AnyDemoUses("steam"))
         {

@@ -40,7 +40,7 @@ public sealed class OverheadPlacementTests
     }
 
     [Test]
-    public void For_LooksDownButNotStraightDown()
+    public void For_ASquareMapAtGroundLevel_LooksDownButNotStraightDown()
     {
         // **89, not 90, and the one degree is load-bearing.** At exactly vertical the camera basis
         // is degenerate — forward is parallel to world up and there is no right vector. This project

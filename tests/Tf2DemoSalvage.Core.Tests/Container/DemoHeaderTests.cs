@@ -206,7 +206,7 @@ public sealed class DemoHeaderTests
     }
 
     [Test]
-    public void HeaderSizeBytes_MatchesTheDocumentedLayout()
+    public void SizeBytes_OfTheHeader_MatchesTheDocumentedLayout()
     {
         DemoHeader.SizeBytes.ShouldBe(1072);
     }

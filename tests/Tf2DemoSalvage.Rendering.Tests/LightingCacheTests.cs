@@ -84,7 +84,7 @@ public sealed class LightingCacheTests
     }
 
     [Test]
-    public void AMovedModel_IsLitAgain()
+    public void Instances_AMovedModel_IsLitAgain()
     {
         // **The control, and the half that makes the test about correctness.** Without it a cache
         // that never refreshed would pass the test above perfectly while freezing every moving
@@ -106,7 +106,7 @@ public sealed class LightingCacheTests
     }
 
     [Test]
-    public void AMovedModel_IsLitByWhereItNowStands()
+    public void Instances_AMovedModel_IsLitByWhereItNowStands()
     {
         // The value, not the call count. A cache keyed on the entity but not refreshed on position
         // would return the same count as a correct one here and the wrong colour.
@@ -134,7 +134,7 @@ public sealed class LightingCacheTests
     }
 
     [Test]
-    public void TwoEntitiesAtOnePosition_AreCachedApart()
+    public void Instances_TwoEntitiesAtOnePosition_AreCachedApart()
     {
         // Keyed by entity as well as position: sharing one slot would let a second model take the
         // first's lighting, which is the kind of fault that shows only when two things overlap.

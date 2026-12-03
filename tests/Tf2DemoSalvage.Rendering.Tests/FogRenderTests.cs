@@ -99,7 +99,7 @@ public sealed class FogRenderTests
         for (int index = 0; index < assets.Textures.Count && additive < 0; index++)
         {
             if (assets.Textures[index] is { IsAdditive: true } &&
-                Draw(target, assets, null, index) is var drawn && drawn != (0, 0, 0))
+                Draw(target, assets, null, index) is (int, int, int) drawn && drawn != (0, 0, 0))
             {
                 additive = index;
                 clear = drawn;

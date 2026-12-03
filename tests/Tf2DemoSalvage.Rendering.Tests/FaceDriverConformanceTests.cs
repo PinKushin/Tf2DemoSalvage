@@ -97,7 +97,7 @@ public sealed class FaceDriverConformanceTests
     }
 
     [Test]
-    public void FlexWeight_IsALatchedAnimationVariable()
+    public void FlexWeight_InTheSdk_IsALatchedAnimationVariable()
     {
         // c_baseflex.cpp:134 and c_tf_player.cpp:5304: interpolated with LATCH_ANIMATION_VAR, reset with the face.
         Sdk("src/game/client/c_baseflex.cpp").ShouldContain("AddVar( m_flexWeight, &m_iv_flexWeight, LATCH_ANIMATION_VAR );", Case.Sensitive);
@@ -105,7 +105,7 @@ public sealed class FaceDriverConformanceTests
     }
 
     [Test]
-    public void ClientSideAnimation_LatchesEveryFrameAtTheAnimTimeThenAdvancesIt()
+    public void ClientSideAnimation_InTheSdk_LatchesEveryFrameAtTheAnimTimeThenAdvancesIt()
     {
         // A client-animated entity is not sent m_flAnimTime (baseentity.cpp:156); it latches in
         // UpdateClientSideAnimation (c_baseanimating.cpp:5143) and FrameAdvance stamps now (:5525).
@@ -117,7 +117,7 @@ public sealed class FaceDriverConformanceTests
     }
 
     [Test]
-    public void OnRenderStart_InterpolatesBeforeTheClientSideLatch()
+    public void OnRenderStart_InTheSdk_InterpolatesBeforeTheClientSideLatch()
     {
         // cdll_client_int.cpp:2156 then :2189 — both before any draw runs SetupWeights.
         string frame = Sdk("src/game/client/cdll_client_int.cpp");
@@ -126,7 +126,7 @@ public sealed class FaceDriverConformanceTests
     }
 
     [Test]
-    public void InterpolatedVar_KeepsThreeEntriesBeyondTheWindowAndExtrapolatesAQuarterSecond()
+    public void InterpolatedVar_InTheSdk_KeepsThreeEntriesBeyondTheWindowAndExtrapolatesAQuarterSecond()
     {
         string history = Sdk("src/game/client/interpolatedvar.h");
         history.ShouldContain("#define EXTRA_INTERPOLATION_HISTORY_STORED 0.05f", Case.Sensitive);

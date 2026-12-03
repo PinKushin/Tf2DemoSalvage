@@ -50,7 +50,7 @@ public sealed class ViewmodelArmsAnimationDiagnostic
     // networked viewmodel IS the weapon and there is no separate arms model. It stopped drawing.
     [TestCase("models/weapons/v_models/v_scattergun_scout.mdl")]
     [TestCase("models/weapons/v_models/v_rocketlauncher_soldier.mdl")]
-    public void ReportWeaponRackTravel(string Model)
+    public void Report_WeaponRackTravel_ListsItPerViewmodel(string Model)
     {
         if (Read(Model) is not { } bytes)
         {
@@ -216,7 +216,7 @@ public sealed class ViewmodelArmsAnimationDiagnostic
     /// </remarks>
     [TestCase("models/weapons/c_models/c_demo_animations.mdl", 41, 15)]
     [TestCase("models/weapons/c_models/c_demo_animations.mdl", 73, 19)]
-    public void ReportFrameContinuity(string model, int animation, int bone)
+    public void Report_FrameContinuity_ListsEachFramesStep(string model, int animation, int bone)
     {
         if (Read(model) is not { } bytes)
         {

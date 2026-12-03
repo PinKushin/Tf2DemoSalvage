@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 public sealed class StudioPoseParameterMergeTests
 {
     [Test]
-    public void ParametersOnlyTheIncludedModelDeclares_ReachTheSharedList()
+    public void Merge_ParametersOnlyTheIncludedModelDeclares_ReachTheSharedList()
     {
         // The real shape: a base model with two, an animation model with six, four of them new.
         (IReadOnlyList<StudioPoseParameter> shared, IReadOnlyList<IReadOnlyList<int>> map) =
@@ -124,7 +124,7 @@ public sealed class StudioPoseParameterMergeTests
     }
 
     [Test]
-    public void AGroupThatDeclaresNothing_GetsAnEmptyMap()
+    public void Merge_AGroupThatDeclaresNothing_GetsAnEmptyMap()
     {
         // Rather than a missing one: the caller indexes the map by group number, so every group
         // needs an entry or the numbering shifts under it.

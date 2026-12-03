@@ -36,7 +36,7 @@ public sealed class UserMessageLayoutTests
         message.Fields!.First(pair => pair.Key == field).Value;
 
     [Test]
-    public void Fade_ReadsThreeShortsAndAColour()
+    public void Decode_Fade_ReadsThreeShortsAndAColour()
     {
         byte[] body = new byte[10];
         BinaryPrimitives.WriteUInt16LittleEndian(body, 1500);
@@ -70,7 +70,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void Shake_ReadsACommandByteAndThreeFloats()
+    public void Decode_Shake_ReadsACommandByteAndThreeFloats()
     {
         byte[] body = new byte[13];
         body[0] = 1;
@@ -88,7 +88,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void Rumble_ReadsThreeBytes()
+    public void Decode_Rumble_ReadsThreeBytes()
     {
         UserMessage message = Decode("Rumble", [7, 200, 3]);
 
@@ -99,7 +99,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void ResetHUD_ReadsThePlaceholderByte()
+    public void Decode_ResetHUD_ReadsThePlaceholderByte()
     {
         // The client's reader takes nothing at all, but the server writes WRITE_BYTE(0), so the
         // byte is on the wire and has to be accounted for. Reporting it is how the trace stays
@@ -111,7 +111,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VguiMenu_ReadsThePanelAndItsKeyValues()
+    public void Decode_VguiMenu_ReadsThePanelAndItsKeyValues()
     {
         List<byte> body = [.. Encoding.UTF8.GetBytes("MOTD"), 0, 1, 2];
         body.AddRange(Encoding.UTF8.GetBytes("title"));
@@ -171,7 +171,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void PlayerStatsUpdate_NamesTheStatsItsBitFieldSelects()
+    public void Decode_PlayerStatsUpdate_NamesTheStatsItsBitFieldSelects()
     {
         // Bits 0 and 2 of the field, counting from stat 1: shots_hit and kills.
         UserMessage message = Decode(
@@ -186,7 +186,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void PlayerStatsUpdate_WidthIsTheHeaderPlusOneValuePerSetBit()
+    public void Decode_PlayerStatsUpdate_WidthIsTheHeaderPlusOneValuePerSetBit()
     {
         // The claim the corpus widths confirmed - 48 bits plus 32 each - stated directly. A body
         // carrying three values for a field naming two has a value nothing will read.
@@ -196,7 +196,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void OnlyTheFirstThirtyTwoStats_CanEverBeSent()
+    public void Decode_PlayerStatsUpdate_OnlyTheFirstThirtyTwoStatsCanEverBeSent()
     {
         // Found by writing the opposite test and having it fail. The intent was to check that a
         // bit past the end of the stat table is refused, and no such bit can be set: the field is
@@ -214,7 +214,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void MapStatsUpdate_ReadsTheMapIdAndItsOneStat()
+    public void Decode_MapStatsUpdate_ReadsTheMapIdAndItsOneStat()
     {
         byte[] identifier = new byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(identifier, 12345);
@@ -244,7 +244,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void CheapBreakModel_IsAModelAndAPositionInEightyFiveBits()
+    public void Decode_CheapBreakModel_IsAModelAndAPositionInEightyFiveBits()
     {
         // The width that exposed the era shift in the id table. A short and a full coordinate
         // vector is 16 + 3 + 66, and 85 bits is distinctive enough to identify the message
@@ -295,7 +295,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void BreakModel_CarriesAnOrientationEncodedAsAPosition()
+    public void Decode_BreakModel_CarriesAnOrientationEncodedAsAPosition()
     {
         // WRITE_ANGLES is WRITE_VEC3COORD - bf_write::WriteBitAngles copies the angle triple into
         // a Vector and calls WriteBitVec3Coord. So the angles cost exactly what a position costs,
@@ -319,7 +319,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void SpawnFlyingBird_IsAPositionAndFiveFloats()
+    public void Decode_SpawnFlyingBird_IsAPositionAndFiveFloats()
     {
         // Fractional coordinates deliberately. An axis is 22 bits with a fraction and 17 without,
         // so a whole-numbered position encodes to 54 bits rather than 69 and the body comes to 214
@@ -346,7 +346,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void AchievementEvent_AcceptsBothTheOldAndTheNewLength()
+    public void Decode_AchievementEvent_AcceptsBothTheOldAndTheNewLength()
     {
         // The message grew at a fixed id: the modern writer sends two shorts, the 2009 demo's is
         // one. The achievement occupies the same leading short in both, so both are readable - and
@@ -365,7 +365,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void PlayerTauntSoundLoopStart_IsAnEntityAndASoundName()
+    public void Decode_PlayerTauntSoundLoopStart_IsAnEntityAndASoundName()
     {
         List<byte> body = [12, .. Encoding.UTF8.GetBytes("Taunt.MedicHeroic"), 0];
 
@@ -377,7 +377,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void PlayerShieldBlocked_IsTwoEntityIndices()
+    public void Decode_PlayerShieldBlocked_IsTwoEntityIndices()
     {
         UserMessage message = Decode("PlayerShieldBlocked", [5, 9]);
 
@@ -388,7 +388,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void CloseCaption_ReadsATokenADurationAndItsFlags()
+    public void Decode_CloseCaption_ReadsATokenADurationAndItsFlags()
     {
         // The most numerous user message in the game by a wide margin - 616 in one seven-minute
         // pub round, more than every other user message in that demo combined. It was invisible
@@ -418,7 +418,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VoiceMask_ReadsTwoInterleavedDwordArrays()
+    public void Decode_VoiceMask_ReadsTwoInterleavedDwordArrays()
     {
         // The interleaving is the part worth asserting. voice_gamemgr.cpp writes a dword of the
         // can-hear mask and a dword of the mute mask alternately, and two contiguous arrays would
@@ -444,7 +444,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VoiceMask_WidthComesFromMaxPlayers()
+    public void Decode_VoiceMask_WidthComesFromMaxPlayers()
     {
         // VOICE_MAX_PLAYERS_DW*4*2 + 1 where VOICE_MAX_PLAYERS is MAX_PLAYERS = 101, so four
         // dwords and 33 bytes. Predicted from two levels of macro before a body was read, and
@@ -458,7 +458,7 @@ public sealed class UserMessageLayoutTests
     [TestCase(15, 17)]
     [TestCase(16, 33)]
     [TestCase(24, 33)]
-    public void VoiceMask_WidthFollowsTheErasMaxPlayers(int networkProtocol, int bytes)
+    public void Decode_VoiceMaskAtEachProtocol_WidthFollowsTheErasMaxPlayers(int networkProtocol, int bytes)
     {
         // Read from the registered sizes in the shipped clients, not inferred: VoiceMask is
         // registered at 9 bytes in the 2007 and 2008 builds, 17 in 2009, and 33 from 2011 on.
@@ -477,7 +477,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VoiceMask_AtLaunchCarriesOneDwordPair()
+    public void Decode_VoiceMaskAtLaunch_CarriesOneDwordPair()
     {
         // The width is only half of it - the field COUNT has to follow too, or a 9-byte body
         // would be read as four pairs off the end of the span. One pair, then the flag byte.
@@ -496,7 +496,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void WhenTheModernNamesLayoutRefuses_TheMarch2013NameIsTried()
+    public void Decode_WhenTheModernNamesLayoutRefuses_TriesTheMarch2013Name()
     {
         // The B29 case, measured on the corpus: the March 2013 demo carries three messages at id
         // 69 with 32-bit bodies. The modern table calls that PlayerLoadoutUpdated - a single
@@ -535,7 +535,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void PlayerIgnited_NamesTheIgniterTheVictimAndTheWeapon()
+    public void Decode_PlayerIgnited_NamesTheIgniterTheVictimAndTheWeapon()
     {
         UserMessage message = Decode("PlayerIgnited", [3, 9, 21]);
 
@@ -546,7 +546,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void TheTwoEntityMessages_NameTheirOwnRoles()
+    public void Decode_TheTwoEntityMessages_NameTheirOwnRoles()
     {
         // Same two bytes, different meanings, and the names are the whole value of decoding them.
         // A shared "entity0/entity1" would consume the body just as exactly and say nothing.
@@ -567,7 +567,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VoteStart_HasAOneBitFlagBetweenTwoByteFields()
+    public void Decode_VoteStart_HasAOneBitFlagBetweenTwoByteFields()
     {
         // The reason this layout is worth a test of its own: WRITE_BOOL is a single bit, and it
         // sits between the strings and the target entity. So the body is byte-aligned up to the
@@ -603,7 +603,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VotePass_IsTheHeaderAndTwoStrings()
+    public void Decode_VotePass_IsTheHeaderAndTwoStrings()
     {
         List<byte> body = VoteHeader(2, 17);
         body.AddRange(Encoding.UTF8.GetBytes("#TF_vote_passed_ban_player"));
@@ -620,7 +620,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void VoteFailed_IsExactlyFortyEightBits()
+    public void Decode_VoteFailed_IsExactlyFortyEightBits()
     {
         // Byte, long, byte - and tf_usermessages.cpp registers the message at 6 bytes, so the
         // width was predicted from the registration table and the writer independently.
@@ -638,7 +638,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void CallVoteFailed_IsAReasonAndACooldown()
+    public void Decode_CallVoteFailed_IsAReasonAndACooldown()
     {
         UserMessage message = Decode("CallVoteFailed", [4, 0x1E, 0x00]);
 
@@ -648,7 +648,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void AKnownLayoutThatRefuses_WithholdsTheNameToo()
+    public void Decode_AKnownLayoutThatRefuses_WithholdsTheNameToo()
     {
         // A name is a claim, and a layout that refuses is evidence against it. Reporting
         // "PlayerLoadoutUpdated" over a body that is not one asserts something unsupported.
@@ -666,7 +666,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void AKnownLayoutThatFits_KeepsItsName()
+    public void Decode_AKnownLayoutThatFits_KeepsItsName()
     {
         // The control. Withholding every name would satisfy the test above while destroying the
         // point, so a body that does fit has to keep its name.
@@ -674,7 +674,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void AMessageWithNoLayoutAtAll_KeepsItsName()
+    public void Decode_AMessageWithNoLayoutAtAll_KeepsItsName()
     {
         // The other control, and the more important one. Withholding is evidence-driven: it fires
         // only where a layout exists to contradict the name. A message this project has never
@@ -687,7 +687,7 @@ public sealed class UserMessageLayoutTests
     }
 
     [Test]
-    public void AnUnknownClassNumber_IsReportedAsItsNumber()
+    public void Decode_AnUnknownClassNumber_IsReportedAsItsNumber()
     {
         // Nine classes have existed since 2007 and no tenth is expected, but a number outside the
         // table must not silently become a name. Reporting the digit says "this build sent

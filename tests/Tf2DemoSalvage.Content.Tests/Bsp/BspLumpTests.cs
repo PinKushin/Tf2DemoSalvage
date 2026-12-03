@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Content.Tests.Bsp;
 public sealed class BspLumpTests
 {
     [Test]
-    public void EveryLumpWeUse_MatchesTheEnginesDeclaration()
+    public void Lumps_EveryOneWeUse_MatchesTheEnginesDeclaration()
     {
         Dictionary<string, int> engine = Declared();
 

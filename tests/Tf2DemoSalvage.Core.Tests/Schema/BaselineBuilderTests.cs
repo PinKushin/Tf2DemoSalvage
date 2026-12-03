@@ -62,7 +62,7 @@ public sealed class BaselineBuilderTests
     }
 
     [Test]
-    public void EntriesWithoutUsableText_AreSkipped()
+    public void Apply_EntriesWithoutUsableText_AreSkipped()
     {
         // An entry whose text is missing or not a class id cannot be placed. Skipping is the
         // honest outcome; guessing an index would attach a baseline to an arbitrary class.
@@ -80,7 +80,7 @@ public sealed class BaselineBuilderTests
     }
 
     [Test]
-    public void EntriesWithoutUserData_AreSkipped()
+    public void Apply_EntriesWithoutUserData_AreSkipped()
     {
         // A cleared entry carries no payload. Recording an empty baseline would mean an entity
         // of that class gets seeded with nothing while appearing to have been seeded.
@@ -92,7 +92,7 @@ public sealed class BaselineBuilderTests
     }
 
     [Test]
-    public void ALaterEntryForTheSameClass_Replaces()
+    public void Apply_ALaterEntryForTheSameClass_ReplacesTheEarlierOne()
     {
         // Baselines are rewritten mid-match through svc_UpdateStringTable - up to 101 times in
         // one corpus demo - so the last one written must win.

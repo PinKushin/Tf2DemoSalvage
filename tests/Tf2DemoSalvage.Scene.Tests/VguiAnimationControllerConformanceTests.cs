@@ -91,7 +91,7 @@ public sealed class VguiAnimationControllerConformanceTests
     }
 
     [Test]
-    public void RunEvent_IsPostedForItsDelay()
+    public void RunEvent_WithAHalfSecondDelay_IsPostedForItsDelay()
     {
         (VguiAnimationController controller, VguiPanel target, VguiContext context) = Rig("""
             event Outer { RunEvent Inner 0.5 }
@@ -133,7 +133,7 @@ public sealed class VguiAnimationControllerConformanceTests
     }
 
     [Test]
-    public void SetVisible_HidesTheNamedChild()
+    public void SetVisible_ToZero_HidesTheNamedChild()
     {
         (VguiAnimationController controller, VguiPanel target, VguiContext context) = Rig("event Hide { SetVisible Target 0 0.0 }");
 

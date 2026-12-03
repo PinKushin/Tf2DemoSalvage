@@ -1956,7 +1956,7 @@ had that defect — it asked "does the feature work" and so failed for ever once
 removed — and its second version caught two dead rows on the first run.
 
 **What it cannot do.** A marker with no cheap probe — jiggle bones, ragdolls, particles — has no row,
-and `TheAudit_CoversEveryMarkerThatCanBeChecked` pins the count so a new marker has to be classified
+and `Markers_EveryCheckableGap_HasExactlyOneRow` pins the count so a new marker has to be classified
 rather than silently unpoliced. That is a smaller claim than "every marker is policed", and it is
 made deliberately: the alternative is a probe that measures the wrong quantity, which the audit did
 once already and which accused a correct entry (`MaterialProxies_AreNotEvaluated`, whose real gap was
@@ -11951,8 +11951,9 @@ IDE0008 as the second net. **Installed** the same day (owner: *"install it"*); i
 
 **The question.** D273's sweep was repeated for every rule a hook enforces only at the moment of an edit. Survivors: six
 `= null!` (one in `MapWorld`, five test fields), about 800 test methods not named `{Subject}_{Scenario}_{Expected}`, and
-analyzer suppressions with no stated reason (about six bare `#pragma warning disable`, 43 `[SuppressMessage]` without a
-`Justification`). The standing test-naming rule was *convert a file's names when already editing it* (CLAUDE.md, memory
+analyzer suppressions with no stated reason (about six bare `#pragma warning disable`). *Corrected 2026-12-03*: this entry
+first also counted 43 `[SuppressMessage]` without a `Justification`; that was a line-count miscount — the attribute spans
+lines, and every one had its `Justification`. The standing test-naming rule was *convert a file's names when already editing it* (CLAUDE.md, memory
 `test-naming-convention`), and nothing refused a new prose-named test.
 
 **The owner** (2026-12-01): *"and you can do those fixes too, and we should probably clean up the test naming now too"*;

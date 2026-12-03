@@ -101,7 +101,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void Advance_StopsAtTheEndRatherThanRunningPast()
+    public void Advance_PastTheLastTick_StopsAtTheEndRatherThanRunningPast()
     {
         // The scrub bar's maximum is the last tick, and a clock that walked past it would ask the
         // timeline for frames that do not exist - which answers with the last one anyway, so the
@@ -115,7 +115,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void Seek_MovesWithoutCarryingTheOldRemainder()
+    public void Seek_WithARemainderPending_MovesWithoutCarryingIt()
     {
         // Scrubbing sets the position outright. A leftover fraction from before the seek would make
         // the first tick after it arrive early, which is a subtle wrongness that only shows up as
@@ -133,7 +133,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void ANegativeTimeScale_PlaysBackwards()
+    public void Advance_ANegativeTimeScale_PlaysBackwards()
     {
         // **Something the real engine cannot do.** TF2 streams a demo forward and each snapshot is
         // a delta against the last, so there is nothing to step back into - the engine would have
@@ -152,7 +152,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void Reversing_StopsAtTheStartRatherThanGoingNegative()
+    public void Advance_ReversingPastTheStart_StopsRatherThanGoingNegative()
     {
         // The scrub bar's minimum is zero and a negative tick has no frame. Clamping here means
         // reverse simply stops, the way forward playback stops at the end.
@@ -167,7 +167,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void AtEnd_IsNotReachedWhileReversing()
+    public void AtEnd_WhileReversing_IsNotReached()
     {
         // The control for the pair above: a clock that reported AtEnd on any clamp would stop
         // reverse playback the instant it started, since both ends share the clamping code.
@@ -184,7 +184,7 @@ public sealed class PlaybackClockTests
     }
 
     [Test]
-    public void AnIntervalOfZero_FallsBackToTheEngineDefault()
+    public void Constructor_AnIntervalOfZero_FallsBackToTheEngineDefault()
     {
         // **A demo with no svc_ServerInfo still has to play.** DEFAULT_TICK_INTERVAL from Valve's
         // const.h is 0.015, and choosing it here rather than inside the timeline keeps the reader

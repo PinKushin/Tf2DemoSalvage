@@ -23,7 +23,7 @@ public sealed class CorpusNetMessageTests
 
 
     [Test]
-    public void NetTickRunsOnTheServerClock_AtAConstantOffsetFromTheDemoClock()
+    public void NetTick_EveryDemo_RunsOnTheServerClockAtAConstantOffsetFromTheDemoClock()
     {
         // This began as "the two ticks are equal". They are not, and the difference is the
         // finding: the container's command header counts from the start of the recording,

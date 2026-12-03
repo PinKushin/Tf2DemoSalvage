@@ -10627,7 +10627,7 @@ public sealed class DemoTimeline
     /// than requiring an exact match — the same rule <see cref="PlayersAt(int)"/> has always used,
     /// lifted out so the round state and the props answer from the same frame the players do.
     /// </remarks>
-    private TimelineFrame? FrameAt(int tick) => FrameIndexAt(tick) is var found && found >= 0 ? _frames[found] : null;
+    private TimelineFrame? FrameAt(int tick) => FrameIndexAt(tick) is int found && found >= 0 ? _frames[found] : null;
 
     /// <summary>The index of <see cref="FrameAt"/>'s frame, or -1 before the first.</summary>
     private int FrameIndexAt(int tick)

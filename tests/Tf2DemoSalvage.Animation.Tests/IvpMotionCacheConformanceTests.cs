@@ -46,7 +46,7 @@ public sealed class IvpMotionCacheConformanceTests
     /// search runs.
     /// </remarks>
     [Test]
-    public void Current_IsTheMatrixTheCacheWasBuiltWith() =>
+    public void Current_AfterConstruction_IsTheMatrixTheCacheWasBuiltWith() =>
         new IvpMotionCache(Rising(), Marker, resting: false).Current.ShouldBe(Marker);
 
     /// <remarks>

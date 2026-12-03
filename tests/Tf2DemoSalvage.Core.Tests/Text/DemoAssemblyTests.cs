@@ -45,7 +45,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void AServerNameWithACarriageReturn_DoesNotSplitTheLine()
+    public void RoundTrip_AServerNameWithACarriageReturn_DoesNotSplitTheLine()
     {
         // **Player index 13 broke the round trip on a real demo, and this is the smallest form of
         // it.** TF2's `teamplay_point_captured` carries `cappers` as a string of raw player-index
@@ -83,7 +83,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void AServerNameWithSpaces_SurvivesTheRoundTrip()
+    public void RoundTrip_AServerNameWithSpaces_SurvivesTheRoundTrip()
     {
         // Unquoted, the parser would take "Uncle" as the value and drop the rest. Real server
         // names look like this far more often than they look like a hostname.
@@ -93,7 +93,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void APlaybackTimeThatIsNotExactInDecimal_SurvivesExactly()
+    public void RoundTrip_APlaybackTimeThatIsNotExactInDecimal_SurvivesExactly()
     {
         // 1814.0249 has no exact float representation, so a writer rounding to a few places
         // produces a different float and a header byte that does not match. Compared as bits
@@ -105,7 +105,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void PayloadAndPrologue_ComeBackAsTheSameBytes()
+    public void RoundTrip_PayloadAndPrologue_ComeBackAsTheSameBytes()
     {
         byte[] prologue = [0xDE, 0xAD, 0xBE, 0xEF];
         byte[] payload = [0x01, 0x02, 0x03, 0xFF, 0x00, 0x7F];
@@ -122,7 +122,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void ACommandWithNoPayload_StaysThatWayRatherThanGainingAnEmptyOne()
+    public void RoundTrip_ACommandWithNoPayload_StaysThatWayRatherThanGainingAnEmptyOne()
     {
         // dem_synctick carries nothing at all, and it is not length-prefixed either - a writer
         // that gave it a zero-length payload would insert four bytes into the demo.
@@ -135,7 +135,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void CommentsAndBlankLines_AreIgnored()
+    public void Read_CommentsAndBlankLines_AreIgnored()
     {
         const string source = """
             # a demo, annotated
@@ -164,7 +164,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void APacketBlock_AssemblesItsMessageLinesBackIntoThePayload()
+    public void Read_APacketBlock_AssemblesItsMessageLinesBackIntoThePayload()
     {
         // Packets are the one command whose payload is expanded rather than hex, so this is the
         // grammar's only nested shape. net_nop is six bits and net_tick sixty-five, so the block
@@ -209,7 +209,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void AnUnclosedPacketBlock_IsRefused()
+    public void Read_AnUnclosedPacketBlock_IsRefused()
     {
         // Silently accepting it would compile a demo whose last packet is short by however many
         // messages the file was truncated after - a file that plays and is wrong.
@@ -236,7 +236,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void AHashInsideAQuotedName_IsNotAComment()
+    public void RoundTrip_AHashInsideAQuotedName_IsNotAComment()
     {
         // The control for the test above. Stripping comments without minding quotes would turn
         // this server into "clan", silently, and only for servers whose names contain a hash.
@@ -246,7 +246,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void TextWithNoHeaderBlock_IsRefused()
+    public void Read_TextWithNoHeaderBlock_IsRefused()
     {
         using StringReader reader = new("packet 1 data 00\n");
 
@@ -254,7 +254,7 @@ public sealed class DemoAssemblyTests
     }
 
     [Test]
-    public void AnUnknownCommandKeyword_IsRefusedRatherThanSkipped()
+    public void Read_AnUnknownCommandKeyword_IsRefusedRatherThanSkipped()
     {
         // Skipping it would compile a demo missing a command, which is a file that plays wrongly
         // rather than one that fails to build.

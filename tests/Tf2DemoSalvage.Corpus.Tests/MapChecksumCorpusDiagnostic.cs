@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Core.Tests;
 public sealed class MapChecksumCorpusDiagnostic
 {
     [Test]
-    public void ReportMapCrcAcrossTheCorpus()
+    public void Report_MapCrcAcrossTheCorpus_CountsEachValue()
     {
         Dictionary<string, int> byValue = [];
 

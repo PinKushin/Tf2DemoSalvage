@@ -57,7 +57,7 @@ public sealed class FrameRateSettingsTests
     }
 
     [Test]
-    public void ByDefault_VerticalSyncIsOff()
+    public void VerticalSync_ByDefault_IsOff()
     {
         // The owner turns it off globally and dislikes the latency. A default that fights the
         // machine's own setting is a default that produces support questions.
@@ -70,7 +70,7 @@ public sealed class FrameRateSettingsTests
     [TestCase(60)]
     [TestCase(144)]
     [TestCase(300)]
-    public void ARateAVideoMakerWouldWant_SurvivesAWriteAndRead(int rate)
+    public void WriteThenParse_ARateAVideoMakerWouldWant_SurvivesWithVerticalSync(int rate)
     {
         // The round trip is the test: a setting that writes but does not read back is a setting
         // that silently reverts on the next launch.
@@ -83,7 +83,7 @@ public sealed class FrameRateSettingsTests
     }
 
     [Test]
-    public void AnUncappedRate_IsAllowedAndMeansNoWaiting()
+    public void Parse_AnUncappedRate_IsAllowedAndMeansNoWaiting()
     {
         // Zero is uncapped, for benchmarking. Kept expressible rather than clamped away, because
         // measuring how fast the renderer CAN go is a real question - it is how the 600 was found.
@@ -93,7 +93,7 @@ public sealed class FrameRateSettingsTests
     }
 
     [Test]
-    public void ANegativeRate_IsIgnoredRatherThanObeyed()
+    public void Parse_ANegativeRate_IsIgnoredRatherThanObeyed()
     {
         // A hand-edited file can say anything. A negative budget would make every frame overdue
         // and the cap a no-op, which looks exactly like the cap not working.
@@ -102,7 +102,7 @@ public sealed class FrameRateSettingsTests
     }
 
     [Test]
-    public void ARateBelowThirty_IsObeyedEvenThoughTheGameClampsIt()
+    public void Parse_ARateBelowThirty_IsObeyedEvenThoughTheGameClampsIt()
     {
         // **A deliberate departure, and the reason it is safe is in the engine's own words.**
         // `engine.dll` carries "sv_cheats is 0 and fps_max is being limited to a minimum of 30 (or

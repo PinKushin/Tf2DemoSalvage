@@ -60,7 +60,7 @@ public sealed class HermiteWindowTests
     }
 
     [Test]
-    public void ADoorStepping_NeverGoesBelowItsRestingHeight()
+    public void At_ADoorStepping_NeverGoesBelowItsRestingHeight()
     {
         ScenePropTrack door = Door();
 
@@ -77,7 +77,7 @@ public sealed class HermiteWindowTests
     }
 
     [Test]
-    public void ADoorStepping_NeverGoesAboveItsOpenHeight()
+    public void At_ADoorStepping_NeverGoesAboveItsOpenHeight()
     {
         // The other side of the same overshoot, and the control: an implementation that clamped only
         // the bottom would satisfy the test above while still flying the door through the ceiling.
@@ -111,7 +111,7 @@ public sealed class HermiteWindowTests
     }
 
     [Test]
-    public void AGapWithNoRestatement_HoldsRatherThanSliding()
+    public void At_AGapWithNoRestatement_HoldsRatherThanSliding()
     {
         // **The case the first fix missed, and the one a real demo actually contains.** Delta
         // compression means a stationary entity sends NOTHING, so there is no repeated pose to
@@ -227,7 +227,7 @@ public sealed class HermiteWindowTests
     }
 
     [Test]
-    public void CloselySpacedSamples_StillGetTheirSpline()
+    public void At_CloselySpacedSamples_StillGetTheirSpline()
     {
         // **The control for the fix, and the reason it is a window rather than a deletion.** Hermite
         // is what makes a rocket fly a curve instead of a polyline, and samples a few ticks apart are

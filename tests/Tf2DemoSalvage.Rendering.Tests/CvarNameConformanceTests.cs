@@ -111,7 +111,7 @@ public sealed class CvarNameConformanceTests
     };
 
     [Test]
-    public void EveryCommandThisViewerAnswersTo_IsValvesNameOrADeclaredException()
+    public void Commands_EveryOneThisViewerAnswersTo_IsValvesNameOrADeclaredException()
     {
         if (Cvars is not { } shipped)
         {
@@ -148,7 +148,7 @@ public sealed class CvarNameConformanceTests
     }
 
     [Test]
-    public void EveryNameDeclaredAsOurs_IsStillAbsentFromValvesList()
+    public void Commands_EveryNameDeclaredAsOurs_IsStillAbsentFromValvesList()
     {
         // **The exception table's own control.** An entry saying "Valve has no such name" stops
         // being true the moment Valve ships one, and nothing else would notice — the first test

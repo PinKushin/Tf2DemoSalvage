@@ -40,7 +40,7 @@ public sealed class VarIntPropertyTests
         WriteVarInt(writer, (ulong)((value << 1) ^ (value >> 63)));
 
     [Test]
-    public void AnyUInt32_SurvivesARoundTrip()
+    public void RoundTrip_AnyUInt32_SurvivesIntact()
     {
         Gen.UInt.Sample(value =>
         {
@@ -53,7 +53,7 @@ public sealed class VarIntPropertyTests
     }
 
     [Test]
-    public void AnyUInt64_SurvivesARoundTrip()
+    public void RoundTrip_AnyUInt64_SurvivesIntact()
     {
         Gen.ULong.Sample(value =>
         {
@@ -66,7 +66,7 @@ public sealed class VarIntPropertyTests
     }
 
     [Test]
-    public void AnyInt32_SurvivesAZigZagRoundTrip()
+    public void ZigZagRoundTrip_AnyInt32_SurvivesIntact()
     {
         Gen.Int.Sample(value =>
         {
@@ -79,7 +79,7 @@ public sealed class VarIntPropertyTests
     }
 
     [Test]
-    public void AnyInt64_SurvivesAZigZagRoundTrip()
+    public void ZigZagRoundTrip_AnyInt64_SurvivesIntact()
     {
         Gen.Long.Sample(value =>
         {
@@ -92,7 +92,7 @@ public sealed class VarIntPropertyTests
     }
 
     [Test]
-    public void ASequenceOfVarInts_ReadsBackInOrder()
+    public void RoundTrip_ASequenceOfVarInts_ReadsBackInOrder()
     {
         // Varints are self-delimiting, so a wrong continuation-bit test would misread the
         // *next* value rather than this one. A single value in isolation cannot catch that.
@@ -118,7 +118,7 @@ public sealed class VarIntPropertyTests
     }
 
     [Test]
-    public void VarIntsStartingAtAnyBitOffset_StillDecode()
+    public void RoundTrip_VarIntsStartingAtAnyBitOffset_StillDecode()
     {
         // Varints are byte-oriented but not byte-aligned: Source reads them through the same
         // bit reader as everything else, so one can begin mid-byte.

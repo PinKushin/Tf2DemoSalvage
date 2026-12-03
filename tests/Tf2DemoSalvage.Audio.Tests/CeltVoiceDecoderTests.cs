@@ -14,14 +14,14 @@ namespace Tf2DemoSalvage.Audio.Tests;
 public sealed class CeltVoiceDecoderTests
 {
     [Test]
-    public void Construction_LoadsTheNativeLibraryAndSucceeds()
+    public void Construct_WithTheBundledNativeLibrary_Succeeds()
     {
         using CeltVoiceDecoder decoder = new();
         decoder.ShouldNotBeNull();
     }
 
     [Test]
-    public void Dispose_IsIdempotent()
+    public void Dispose_CalledTwice_DoesNotThrow()
     {
         CeltVoiceDecoder decoder = new();
         decoder.Dispose();

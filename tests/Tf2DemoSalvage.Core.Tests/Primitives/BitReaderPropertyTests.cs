@@ -27,7 +27,7 @@ namespace Tf2DemoSalvage.Core.Tests.Primitives;
 public sealed class BitReaderPropertyTests
 {
     [Test]
-    public void AnyValueAtAnyWidth_SurvivesARoundTrip()
+    public void RoundTrip_AnyValueAtAnyWidth_SurvivesIntact()
     {
         Gen.Select(Gen.UInt, Gen.Int[1, 32]).Sample(t =>
         {
@@ -43,7 +43,7 @@ public sealed class BitReaderPropertyTests
     }
 
     [Test]
-    public void ASequenceOfWidths_ReadsBackInOrder()
+    public void RoundTrip_ASequenceOfWidths_ReadsBackInOrder()
     {
         // The case fixtures kept getting wrong: values packed at arbitrary, unaligned offsets
         // rather than one value in isolation.

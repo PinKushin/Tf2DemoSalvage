@@ -35,7 +35,7 @@ public sealed class SurfaceFlagTests
     }
 
     [Test]
-    public void EveryFlagWeName_HasTheEnginesValue()
+    public void SurfaceFlags_EveryOneWeName_HasTheEnginesValue()
     {
         IReadOnlyDictionary<string, int> engine = Declared();
 

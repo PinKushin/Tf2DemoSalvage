@@ -111,7 +111,7 @@ public sealed class PropTransformTests
     }
 
     [Test]
-    public void Rotate_TakesTheRotationButNotTheOriginOrTheScale()
+    public void Rotate_APlacedScaledProp_TakesTheRotationButNotTheOriginOrTheScale()
     {
         // A normal has direction and no position, so a placement far from the origin under a large
         // scale must leave it a unit vector. Applying the full transform to normals instead is a
@@ -140,7 +140,7 @@ public sealed class PropTransformTests
     }
 
     [Test]
-    public void APlacedPropAndAPosedEntity_TransformIdentically()
+    public void Apply_APlacedPropAndAPosedEntity_TransformIdentically()
     {
         // **One transform for both, because the engine has one.** A static prop from the map file
         // and a networked entity both reduce to an origin, a QAngle and a scale, and AngleMatrix
@@ -162,7 +162,7 @@ public sealed class PropTransformTests
     }
 
     [Test]
-    public void ToMatrix_PlacesAVertexWhereApplyDoes()
+    public void ToMatrix_ARotatedScaledProp_PlacesAVertexWhereApplyDoes()
     {
         // **The GPU and the processor must agree**, because the same model can be posed either
         // way: a static prop is baked into the map's buffer on the processor, while an entity is
@@ -193,7 +193,7 @@ public sealed class PropTransformTests
     }
 
     [Test]
-    public void ToMatrix_KeepsTheHomogeneousDivideAtOne()
+    public void ToMatrix_AYawedScaledProp_KeepsTheHomogeneousDivideAtOne()
     {
         // No perspective in a placement. A w other than one would scale the model by an amount
         // that depends on nothing.

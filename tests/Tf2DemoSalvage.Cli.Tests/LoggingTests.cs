@@ -20,7 +20,7 @@ public sealed class LoggingTests
     [TestCase("--verbose", Verbosity.Verbose)]
     [TestCase("-q", Verbosity.Quiet)]
     [TestCase("--quiet", Verbosity.Quiet)]
-    public void VerbosityFlags_AreParsed(string flag, Verbosity expected)
+    public void Parse_AVerbosityFlag_SetsItsVerbosity(string flag, Verbosity expected)
     {
         CommandLine.Parse(["demo.dem", flag]).Verbosity.ShouldBe(expected);
     }
@@ -52,7 +52,7 @@ public sealed class LoggingTests
     }
 
     [Test]
-    public void QuietStopsAtWarnings_NotAtErrors()
+    public void LevelFor_EachVerbosity_QuietStopsAtWarningsNotErrors()
     {
         // Deliberate. A demo that decodes only in part is the most important thing this tool can
         // report, and a batch run over a corpus that suppressed it would claim success over files

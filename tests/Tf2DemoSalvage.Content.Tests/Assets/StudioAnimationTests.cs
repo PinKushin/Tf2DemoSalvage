@@ -32,7 +32,7 @@ public sealed class StudioAnimationTests
     [TestCase("models/player/soldier.mdl")]
     [TestCase("models/player/heavy.mdl")]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void APosedPlayerModel_StandsUp(string model)
+    public void Pose_APlayerModelAtFrameZero_StandsUp(string model)
     {
         if (Read(model) is not { } files)
         {
@@ -59,7 +59,7 @@ public sealed class StudioAnimationTests
     }
 
     [Test]
-    public void TheRestPoseOfAPlayerModel_IsLyingDown()
+    public void RestPose_OfAPlayerModel_IsLyingDown()
     {
         // **The control, and it is the whole reason the posed test means anything.** If the rest
         // pose already stood the model up, the test above would pass against code that applied no
@@ -99,7 +99,7 @@ public sealed class StudioAnimationTests
     }
 
     [Test]
-    public void ARestSkeletonAppliedToItsOwnModel_MovesNothing()
+    public void Skin_ARestSkeletonOnItsOwnModel_MovesNothing()
     {
         // Rest pose skinning is BoneToWorld times poseToBone, and those are inverses for vertices
         // stored in that pose - so the identity is the correct answer, not a failure to do
@@ -124,7 +124,7 @@ public sealed class StudioAnimationTests
     }
 
     [Test]
-    public void AVertexNamingNoBone_IsLeftWhereItIs()
+    public void Skin_AVertexNamingNoBone_IsLeftWhereItIs()
     {
         // A static prop's vertices are already in model space. Moving them by a skeleton they do
         // not reference would invent a pose, and a weightless vertex divided by its own total
@@ -138,13 +138,13 @@ public sealed class StudioAnimationTests
     }
 
     [Test]
-    public void AnEmptySkeleton_LeavesEveryVertexAlone()
+    public void Skin_AnEmptySkeleton_LeavesEveryVertexAlone()
     {
         StudioBones.RestPose([]).Skin((0, 0, 0), (1f, 0f, 0f), 1f, 2f, 3f).ShouldBe((1f, 2f, 3f));
     }
 
     [Test]
-    public void AModelWithNoAnimations_PosesNothing()
+    public void Pose_AModelWithNoAnimations_PosesNothing()
     {
         // Not an error: a model may carry none, and answering with an empty pose lets the caller
         // fall back to the rest skeleton rather than guessing at one.
@@ -153,7 +153,7 @@ public sealed class StudioAnimationTests
     }
 
     [Test]
-    public void AFileTooShortToDescribeItself_IsNotRead()
+    public void CountAndRead_AFileTooShortToDescribeItself_ReadNothing()
     {
         // Reached by a truncated download or a wrong path, and reading past the end of it would be
         // a crash rather than a bad model.
@@ -196,7 +196,7 @@ public sealed class StudioAnimationTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Pose_WithAFixedAlignmentBone_AlignsTheRotationToTheBonesOwnOrientation()
     {
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;
@@ -226,7 +226,7 @@ public sealed class StudioAnimationTests
     {
         // The same track the test above uses, so "unchanged" here means the alignment DECLINED to
         // flip rather than that the branch was never entered.
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;
@@ -259,7 +259,7 @@ public sealed class StudioAnimationTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Pose_WithAnAlignmentButNoFlag_IgnoresTheAlignmentEntirely()
     {
-        if (AnimatedRotationTrack() is not var (model, bones, animation, subject))
+        if (AnimatedRotationTrack() is not (ReadOnlyMemory<byte> model, IReadOnlyList<StudioBone> bones, int animation, int subject))
         {
             Assert.Ignore(NoTrack);
             return;

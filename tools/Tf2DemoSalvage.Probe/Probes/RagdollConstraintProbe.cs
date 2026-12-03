@@ -190,7 +190,7 @@ public sealed class RagdollConstraintProbe : IProbe
 
             foreach (string block in blocks.Keys.ToList())
             {
-                if (Occurrences(tail, block + " {") is var count && count > 0)
+                if (Occurrences(tail, block + " {") is int count && count > 0)
                 {
                     blocks[block]++;
                 }

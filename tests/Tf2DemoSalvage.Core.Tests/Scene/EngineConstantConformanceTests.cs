@@ -33,7 +33,7 @@ public sealed class EngineConstantConformanceTests
     }
 
     [Test]
-    public void EveryConstantWeActOn_HasTheEnginesValue()
+    public void EngineConstants_EveryOneWeActOn_HasTheEnginesValue()
     {
         IReadOnlyDictionary<string, int> engine = Declared();
 

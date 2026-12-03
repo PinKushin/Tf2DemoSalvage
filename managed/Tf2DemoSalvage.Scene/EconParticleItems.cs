@@ -106,7 +106,7 @@ public static class EconParticleItems
             bool alive;
             ItemFacts known;
 
-            if (Held(players, owner, prop.EntityIndex) is var (live, carried))
+            if (Held(players, owner, prop.EntityIndex) is (ScenePlayer live, SceneItem carried))
             {
                 // **One item, not two** (B69 fifth round, item 4): the entity's own item view carries both its definition
                 // (econ_item_view.cpp:182) and the attributes its hooks read, so a carried record naming another definition —
@@ -404,7 +404,7 @@ public static class EconParticleItems
     /// </remarks>
     private static EconExtraWearable? Live(IReadOnlyList<SceneProp> props, (int Entity, int Serial)? handle, Func<int, bool> dormant)
     {
-        if (handle is not var (entity, serial))
+        if (handle is not (int entity, int serial))
         {
             return null;
         }

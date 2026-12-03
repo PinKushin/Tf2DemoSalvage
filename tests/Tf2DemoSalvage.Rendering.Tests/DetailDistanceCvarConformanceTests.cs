@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class DetailDistanceCvarConformanceTests
 {
     [Test]
-    public void DetailCommands_AreValvesNames()
+    public void DetailCommands_DistanceAndFade_AreValvesNames()
     {
         ViewerSettings.DetailDistanceCommand.ShouldBe("cl_detaildist");
         ViewerSettings.DetailFadeCommand.ShouldBe("cl_detailfade");

@@ -39,7 +39,7 @@ public sealed class UBitVarTests
     [TestCase(4095u, 2, 12)]
     [TestCase(4096u, 3, 32)]
     [TestCase(uint.MaxValue, 3, 32)]
-    public void EachSelector_DecodesItsWidth(uint value, int selector, int bits)
+    public void ReadUBitVar_EachSelector_DecodesItsWidth(uint value, int selector, int bits)
     {
         BitWriter writer = new();
         writer.Write((uint)selector, 2).Write(value, bits);
@@ -49,7 +49,7 @@ public sealed class UBitVarTests
     }
 
     [Test]
-    public void AnyValue_SurvivesARoundTrip()
+    public void RoundTrip_AnyUBitVar_SurvivesIntact()
     {
         Gen.UInt.Sample(value =>
         {
@@ -62,7 +62,7 @@ public sealed class UBitVarTests
     }
 
     [Test]
-    public void ASequence_ReadsBackInOrderAtUnalignedOffsets()
+    public void RoundTrip_AUBitVarSequence_ReadsBackInOrderAtUnalignedOffsets()
     {
         // Entity index deltas arrive in long runs at arbitrary bit offsets, so consuming one
         // bit too few or too many would corrupt every index after it rather than fail.

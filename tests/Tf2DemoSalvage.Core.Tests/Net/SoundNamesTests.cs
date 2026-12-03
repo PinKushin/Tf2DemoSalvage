@@ -28,7 +28,7 @@ public sealed class SoundNamesTests
     }
 
     [Test]
-    public void TheIndexIsThePositionInTheTable_NotTheEntrysOwnIndexField()
+    public void Add_ATableWhoseEntriesCarryIndexFields_IndexesByPositionNotTheEntrysOwnField()
     {
         // String table entries carry an explicit index, and it is the one the sound message
         // refers to. Resolving by position in the list instead would work only while the two

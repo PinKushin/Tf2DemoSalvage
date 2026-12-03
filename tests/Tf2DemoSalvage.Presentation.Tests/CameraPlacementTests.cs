@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed class CameraPlacementTests
 {
     [Test]
-    public void AShowposReadout_IsReadAsWritten()
+    public void Parse_AShowposReadout_IsReadAsWritten()
     {
         // Copied from a real capture of cp_process, negatives and decimals included.
         ((float X, float Y, float Z) Origin, float Pitch, float Yaw)? placed =
@@ -30,7 +30,7 @@ public sealed class CameraPlacementTests
     }
 
     [Test]
-    public void CommasAndExtraSpacing_AreAccepted()
+    public void Parse_CommasAndExtraSpacing_AreAccepted()
     {
         // Pasted coordinates arrive in whatever shape the source used.
         FreeCameraController.Parse("1,2,3, 4, 5").ShouldNotBeNull();
@@ -38,7 +38,7 @@ public sealed class CameraPlacementTests
     }
 
     [Test]
-    public void ARollValue_IsIgnoredRatherThanRejected()
+    public void Parse_ARollValue_IsIgnoredRatherThanRejected()
     {
         // TF2's ang readout carries three numbers. Requiring exactly five would reject a
         // straight copy of it, which is the one input this exists to accept.
@@ -46,7 +46,7 @@ public sealed class CameraPlacementTests
     }
 
     [Test]
-    public void SomethingThatIsNotFiveNumbers_IsRefused()
+    public void Parse_SomethingThatIsNotFiveNumbers_IsRefused()
     {
         // **Null rather than a default, deliberately.** A mistyped variable that quietly placed the
         // camera at the origin would look like the viewer ignoring the request, and the request is

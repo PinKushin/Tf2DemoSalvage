@@ -246,7 +246,7 @@ public sealed class ModelLightAverage
             }
 
             // Through the pointer: a dlight's slot holds whatever it was last converted from, and only the colour below is the stored one.
-            lights[total] = DynamicSlots is { } slots && history.Lights[stored].DynamicSlot is >= 0 and var slot
+            lights[total] = DynamicSlots is { } slots && history.Lights[stored].DynamicSlot is >= 0 and int slot
                 ? slots[slot]
                 : history.Lights[stored];
             colours[total] = (f * red, f * green, f * blue);

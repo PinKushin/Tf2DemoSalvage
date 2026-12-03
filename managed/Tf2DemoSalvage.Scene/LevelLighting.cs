@@ -1380,7 +1380,7 @@ public sealed class LevelLighting
         // contribute nothing" look identical in a single brightness figure.
         // The slots can hold the sun alone, which draws no local light, so the list is asked rather than the count.
         // Slot order is the engine's (B170), so the first slot is named as that, not as the strongest.
-        if (state.Count > 0 && _render.IsEnabled(LogLevel.Debug) && state.Lighting(StyleScale).Locals is [var first, ..])
+        if (state.Count > 0 && _render.IsEnabled(LogLevel.Debug) && state.Lighting(StyleScale).Locals is [LocalLight first, ..])
         {
             _render.LogDebug(
                 "local lights at ({X}, {Y}, {Z}): {Count} chosen, first slot at ({LX}, {LY}, {LZ}) " +

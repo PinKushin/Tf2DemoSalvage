@@ -32,7 +32,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 public sealed class PoseCompletenessTests
 {
     [Test]
-    public void EveryFieldOfAPose_SurvivesInterpolation()
+    public void Interpolate_EveryFieldOfAPose_Survives()
     {
         // Both keyframes carry identical values except the position, so anything the rebuild keeps
         // must come back exactly — there is nothing to interpolate towards except itself.
@@ -95,7 +95,7 @@ public sealed class PoseCompletenessTests
     }
 
     [Test]
-    public void EveryFieldOfAPose_HasADistinctiveValueInThisTest()
+    public void Fixture_EveryFieldOfAPose_HasADistinctiveValue()
     {
         // **The control, and it is what makes the test above mean anything.** If Distinctive left a
         // property at its default, the assertion for that property would compare a default against

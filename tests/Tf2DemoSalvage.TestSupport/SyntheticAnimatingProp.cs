@@ -648,7 +648,7 @@ internal static class SyntheticAnimatingProp
                 ];
 
                 // Definition 0, the stock Bat, is what a zeroed baseline holds: a delta never states it (B873 review 6).
-                if ((said.Definition ?? extra.Item) is var definition and not 0)
+                if ((said.Definition ?? extra.Item) is int definition and not 0)
                 {
                     itemProperties.Add(Property(itemFlat, "m_iItemDefinitionIndex", PropertyValue.FromInt(definition)));
                 }

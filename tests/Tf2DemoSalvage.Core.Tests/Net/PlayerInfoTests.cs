@@ -40,7 +40,7 @@ public sealed class PlayerInfoTests
     }
 
     [Test]
-    public void Parse_ReadsNameUserIdAndSteamId()
+    public void Parse_AWholeRecord_ReadsNameUserIdAndSteamId()
     {
         PlayerInfo info = PlayerInfo.Parse(Record(), entityIndex: 3);
 
@@ -71,7 +71,7 @@ public sealed class PlayerInfoTests
     }
 
     [Test]
-    public void Parse_TrimsTheNulPaddingRatherThanKeepingIt()
+    public void Parse_AShortName_TrimsTheNulPaddingRatherThanKeepingIt()
     {
         // The name field is 32 bytes whatever the name's length. Keeping the padding gives a
         // string that prints correctly and compares unequal to itself everywhere else.
@@ -92,7 +92,7 @@ public sealed class PlayerInfoTests
     }
 
     [Test]
-    public void Parse_UserIdIsLittleEndian()
+    public void Parse_AUserIdAbove255_IsReadLittleEndian()
     {
         // Source byte-swaps some fields and not this one, which is worth pinning: read the
         // other way, user 1 becomes 16,777,216 and every event attribution silently misses.
@@ -101,7 +101,7 @@ public sealed class PlayerInfoTests
     }
 
     [Test]
-    public void Parse_DistinguishesBotsAndSourceTv()
+    public void Parse_TheFakeAndSourceTvFlags_DistinguishBotsAndSourceTv()
     {
         // A SourceTV demo always contains an HLTV slot that is not a player. Counting it as one
         // makes every roster one too large.

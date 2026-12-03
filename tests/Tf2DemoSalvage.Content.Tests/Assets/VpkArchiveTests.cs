@@ -30,7 +30,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Read_ListsEveryFileWithItsFullPath()
+    public void Read_TwoFilesInTwoFolders_ListsEveryFileWithItsFullPath()
     {
         byte[] vpk = Vpk(
             new VpkFile("vmt", "materials/concrete", "concretefloor007b", 1, 0u, 100u, []),
@@ -44,7 +44,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Read_ARootFolderIsASpace()
+    public void Read_AFolderStoredAsASpace_IsTheRoot()
     {
         // " " is the archive root. Read literally it produces a path of " /name.ext", which never
         // matches anything and looks exactly like a missing file.
@@ -56,7 +56,7 @@ public sealed class VpkArchiveTests
     }
 
     [Test]
-    public void Find_IsCaseInsensitiveAndSlashAgnostic()
+    public void TryFind_AnotherCaseOrSlash_StillFindsTheFile()
     {
         // Material names come out of a BSP compiled on someone else's machine, in whatever case
         // and separator that machine used.

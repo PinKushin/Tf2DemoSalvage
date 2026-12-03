@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class MaterialProxyTests
 {
     [Test]
-    public void AtTimeZero_TheScrollHasNotMoved()
+    public void TextureScroll_AtTimeZero_HasNotMoved()
     {
         // curtime 0 makes both offsets zero, so the transform is a pure scale — and with the
         // default scale of one, the identity. A material that scrolled at time zero would start
@@ -25,7 +25,7 @@ public sealed class MaterialProxyTests
     }
 
     [Test]
-    public void ScrollingAtNinetyDegrees_MovesTheSecondCoordinateOnly()
+    public void TextureScroll_AtNinetyDegrees_MovesTheSecondCoordinateOnly()
     {
         // **The capture point beam's own numbers**: rate .2, angle 90. cos(90) is 0 and sin(90) is
         // 1, so the whole rate goes into t and s stays put. Getting the two the wrong way round
@@ -49,7 +49,7 @@ public sealed class MaterialProxyTests
     }
 
     [Test]
-    public void ANegativeRateWrapsForwards_NotBackwards()
+    public void TextureScroll_ANegativeRate_WrapsForwardsNotBackwards()
     {
         // **The case a modulo gets wrong, and the reason the engine's odd-looking two-step is
         // copied rather than simplified.** Valve lifts a negative offset by `1 + -(int)offset`
@@ -112,7 +112,7 @@ public sealed class MaterialProxyTests
     }
 
     [Test]
-    public void ASineWithNoPeriod_RunsAtOneSecondAsTheEngineDoes()
+    public void Sine_WithNoPeriod_RunsAtOneSecondAsTheEngineDoes()
     {
         // **This test asserted the opposite and was wrong.** It said a period of zero holds at the
         // maximum, reasoning that a material naming no period is not asking to oscillate and must

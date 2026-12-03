@@ -28,7 +28,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class CorpusOpusVoiceTests
 {
     [Test]
-    public void EveryChunk_DecodesToNonSilentPcm()
+    public void Decode_EveryOpusChunk_ProducesNonSilentPcm()
     {
         if (!Corpus.AnyDemoUses("steam"))
         {
@@ -103,7 +103,7 @@ public sealed class CorpusOpusVoiceTests
     }
 
     [Test]
-    public void OneDecoderPerSpeaker_KeepsInterleavedStreamsInSync()
+    public void Decode_OneDecoderPerSpeaker_KeepsInterleavedStreamsInSync()
     {
         if (!Corpus.AnyDemoUses("steam"))
         {

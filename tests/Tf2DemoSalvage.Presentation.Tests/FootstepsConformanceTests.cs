@@ -87,7 +87,7 @@ public sealed class FootstepsConformanceTests
     [TestCase(1 << 7, false, TestName = "Step_AClientInANineBitDemo_Sounds")]
     [TestCase(1 << 5, true, TestName = "Step_FrozenInANineBitDemo_IsSilent")]
     [TestCase(1 << 6, true, TestName = "Step_AtControlsInANineBitDemo_IsSilent")]
-    public void Step_InANineBitDemo(int flag, bool silent) =>
+    public void Step_InANineBitDemo_ReadsFrozenAndAtControlsAtTheirBits(int flag, bool silent) =>
         (new Footsteps().Step(100, Player(speed: 350f, flags: OnGround | flag), Concrete, NoWater, Scripts(), PlayerFlagLayout.OrangeBox) is null)
             .ShouldBe(silent);
 
@@ -95,7 +95,7 @@ public sealed class FootstepsConformanceTests
     [TestCase(1 << 8, false, TestName = "Step_AClientInAnElevenBitDemo_Sounds")]
     [TestCase(1 << 6, true, TestName = "Step_FrozenInAnElevenBitDemo_IsSilent")]
     [TestCase(1 << 7, true, TestName = "Step_AtControlsInAnElevenBitDemo_IsSilent")]
-    public void Step_InAnElevenBitDemo(int flag, bool silent) =>
+    public void Step_InAnElevenBitDemo_ReadsFrozenAndAtControlsAtTheirBits(int flag, bool silent) =>
         (new Footsteps().Step(100, Player(speed: 350f, flags: OnGround | flag), Concrete, NoWater, Scripts(), PlayerFlagLayout.Current) is null)
             .ShouldBe(silent);
 

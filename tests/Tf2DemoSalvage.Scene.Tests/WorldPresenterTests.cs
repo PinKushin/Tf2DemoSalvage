@@ -52,7 +52,7 @@ public sealed class WorldPresenterTests
     }
 
     [Test]
-    public void TexturesAreCurrent_IsNotTheSameQuestionAsTheDevices()
+    public void TexturesAreCurrent_DeviceHasTexturesButNoLevel_IsFalse()
     {
         // **This is why the flag exists at all.** `HasWorldTextures` says textures are RESIDENT,
         // which stays true across a map change — they are simply the wrong ones. Only something that

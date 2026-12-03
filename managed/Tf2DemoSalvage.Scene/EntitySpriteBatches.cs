@@ -250,7 +250,7 @@ public sealed class EntitySpriteBatches
                     viewRight,
                     viewUp,
                     viewForward)
-                is not var (right, up))
+                is not (Vector3 right, Vector3 up))
             {
                 Skipped++;
                 continue;

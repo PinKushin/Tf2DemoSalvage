@@ -88,8 +88,8 @@ public sealed class DlightCostProbe : IProbe
         int open = points.Count(point =>
             level.Leaves is { } tree &&
             level.Visibility is { } rows &&
-            tree.ClusterAt(point.X, point.Y, point.Z) is >= 0 and var from &&
-            tree.ClusterAt(point.X, point.Y, point.Z + 64f) is >= 0 and var cluster &&
+            tree.ClusterAt(point.X, point.Y, point.Z) is >= 0 and int from &&
+            tree.ClusterAt(point.X, point.Y, point.Z + 64f) is >= 0 and int cluster &&
             rows.Visible(from, cluster));
 
         output.WriteLine($"the gate should pass {open} of {points.Count}");

@@ -720,7 +720,7 @@ public sealed class StaticPropModelsWiringTests
     [TestCase("cp_badlands")]
     [TestCase("koth_dryfield")]
     [Explicit]
-    public void UnwrittenVhvMeshesDiagnostic(string map)
+    public void Report_UnwrittenVhvMeshes_CountsThemPerMap(string map)
     {
         MapAssets assets = MapCache.With(mapName: map).Assets;
         assets.StaticModelColours.ShouldNotBeEmpty("the control: a baked map must have .vhv colours to count");

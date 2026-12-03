@@ -198,8 +198,8 @@ public sealed class RecorderPredictionGapsProbe : IProbe
             string Met(BspTrace? trace) => trace switch
             {
                 null => "none",
-                { StartSolid: true, BrushEntity: var e } => $"start-in {Kind(timeline, e, tick)}",
-                { Fraction: < 1f, BrushEntity: var e } => $"hit {Kind(timeline, e, tick)}",
+                { StartSolid: true, BrushEntity: int e } => $"start-in {Kind(timeline, e, tick)}",
+                { Fraction: < 1f, BrushEntity: int e } => $"hit {Kind(timeline, e, tick)}",
                 _ => "clear",
             };
 
