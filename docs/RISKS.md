@@ -52409,6 +52409,13 @@ reverted rounds, re-applied without them; numbers in `measurements/2026-12-02-b8
   deleted the `EndFades` that ended them. **Found, not traced**: in the session test a pause frame after play runs a HUD
   pre-roll of its own under either policy (`HudPreRolls` +1 at an unchanged tick), so a pause after reverse pays once, not
   twice; why a pause resets is not read.
+- **A HUD pre-roll that throws: retried once, then left** (D276 review; the owner: *"Should we maybe make our program tell us
+  if that happens so its not silent"*). The throw already reached the viewer's unhandled-exception log with its stack
+  (`Program.cs`, `ThreadException` under `CatchException`); now the next frame also runs the pre-roll again, once
+  (`FramePresenterHudTests.Overlay_AHudPreRollThatThrew_IsRunAgainByTheNextFrame`, `…Overlay_AHudPreRollThatAlwaysThrows_IsRetriedOnce`).
+  **Open, not fixed — a seek's HUD tick that throws** (*read*, review of the retry): `StepRebuild` keeps `_rebuild` and its
+  `HudNext`, so the next frame hears the same tick again, its events half-consumed by the throw; a throw the data makes every
+  time never lands the seek and logs on every frame. Untested.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
