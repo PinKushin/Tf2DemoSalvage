@@ -429,6 +429,50 @@ public sealed class BurstEffectsTests
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(190f, 0f, 0f), 45f));
     }
 
+    private const long CritBoostKeys = 12L << 32;
+
+    private const int PatientsGun = 41;
+
+    private static readonly ParticleSystem CritGlow = System("critgun_weaponmodel_blu");
+
+    /// <summary>The patient crit-boosted (`TF_COND_CRITBOOSTED`, 11) from tick 990, holding his gun.</summary>
+    private static IReadOnlyList<ScenePlayer> Kritzed(int tick) =>
+        tick >= 990 ? [PatientDrawn with { Conditions = new PlayerConditions(1 << 11, 0, 0, 0, 0), ActiveWeapon = PatientsGun }] : [];
+
+    [Test]
+    public void AddCritBoosts_ACritBoostedPlayersPosedWeapon_HasHisTeamsGlowOnHisDrawnOriginBornOnTheWeaponsHitboxes()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+
+        ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
+
+        glow.Key.ShouldBe(CritBoostKeys + (990L << 7) + Patient);
+        glow.Definition.ShouldBeSameAs(CritGlow);
+        glow.At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 0f), 90f), "PATTACH_ABSORIGIN_FOLLOW on a bone-merged weapon");
+        glow.Tick.ShouldBe(990);
+        glow.StopTick.ShouldBeNull();
+        glow.Model.ShouldNotBeNull()().ShouldBe(Boxes, "the weapon's boxes, not his");
+    }
+
+    [Test]
+    public void AddCritBoosts_AWeaponNoPassHasPosedOrThatCannotBeBoosted_IsNotOffered()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[Patient] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.Bursts.ShouldBeEmpty("his own boxes are not the weapon's");
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => false, 1001, systems);
+        bursts.Bursts.ShouldBeEmpty("no_crit_boost");
+    }
+
     [Test]
     public void AddOverheals_AnEarlierTickWithNoPlayedSampleOfHim_IsWhereThisFrameDrewHim()
     {

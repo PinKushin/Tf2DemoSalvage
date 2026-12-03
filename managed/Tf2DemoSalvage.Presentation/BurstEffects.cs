@@ -153,6 +153,9 @@ public sealed class BurstEffects
     /// <summary>Overhead icon keys sit above the decapitations': start, icon and player (B765).</summary>
     private const long OverheadKeys = 11L << 32;
 
+    /// <summary>Crit-boost glow keys sit above the overhead icons': start and player (B903).</summary>
+    private const long CritBoostKeys = 12L << 32;
+
     /// <summary>
     /// An econ item's attached effects sit above every other burst's, in a space wide enough for start, entry and entity
     /// whole (<see cref="EconKey"/>; B69 g, review F).
@@ -276,6 +279,14 @@ public sealed class BurstEffects
 
     /// <summary>Which players show overheal pluses, and since when.</summary>
     private readonly OverhealEffects _overheals = new();
+
+    /// <summary>Which weapons glow crit-boosted (B903).</summary>
+    private readonly CritBoostEffects _critBoosts = new();
+
+    /// <summary>The schema <see cref="_critHooks"/> was made over, and the hooks for `no_crit_boost`.</summary>
+    private ItemSchema? _critHooksOf;
+
+    private AttributeHooks? _critHooks;
 
     /// <summary>Every weapon flash in the window this tick, reused.</summary>
     private readonly List<(int Index, SceneMuzzleFlash Flash)> _weaponFlashesNow = [];
@@ -596,6 +607,8 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/beams", partAt);
         AddOverheals(timeline, tick, systems);
         partAt = Part("camera particles/bursts/overheals", partAt);
+        AddCritBoosts(timeline, tick, systems);
+        partAt = Part("camera particles/bursts/crits", partAt);
         AddOverheadIcons(timeline, tick, systems);
         partAt = Part("camera particles/bursts/overhead", partAt);
         // Decided at the start of the frame's pose (`DecideEconParticles`, B69 g); offered here, placed by that pose.
@@ -1298,6 +1311,82 @@ public sealed class BurstEffects
             _burstsNow.Add(
                 new ParticleBurst(
                     OverhealKeys + ((long)run.From << 7) + entity,
+                    definition,
+                    paused ? history(tick).At : now,
+                    run.From,
+                    null,
+                    run.Stop,
+                    history)
+                {
+                    Model = () => posed,
+                });
+        }
+    }
+
+    /// <summary>Draws the glow on every crit-boosted player's weapon — `CTFPlayerShared::UpdateCritBoostEffect` (B903).</summary>
+    /// <remarks>
+    /// `critgun_weaponmodel_red` or `_blu` on the weapon the run began with (`PATTACH_ABSORIGIN_FOLLOW`: a bone-merged
+    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes. Not offered until the weapon is posed
+    /// here. *Not built:* a holstered weapon is not posed here, where the engine still sets up its bones, so a glow left on
+    /// it by a switch draws nothing.
+    /// </remarks>
+    private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        if (!ReferenceEquals(_readOf?.Weapons.Items, _critHooksOf))
+        {
+            _critHooksOf = _readOf?.Weapons.Items;
+            _critHooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
+        }
+
+        AddCritBoosts(
+            timeline.PlayersAt,
+            timeline.RecorderEntityIndex,
+            then => PlayedAt(timeline, then),
+            !_frame.Playing,
+            player => CritBoostEffects.CanBeCritBoosted(_critHooks, player),
+            tick,
+            systems);
+    }
+
+    /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
+    /// <param name="recordedAt">The recorded players on a tick.</param>
+    /// <param name="recorder">The recording player's entity, or null.</param>
+    /// <param name="playedAt">Every player as a playing frame at a tick draws him, by entity.</param>
+    /// <param name="paused">Whether playback is paused.</param>
+    /// <param name="canBeCritBoosted">`CanBeCritBoosted` of a player's active weapon.</param>
+    /// <param name="tick">The tick being shown.</param>
+    /// <param name="systems">The loaded particle systems by name.</param>
+    internal void AddCritBoosts(
+        Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
+        int? recorder,
+        Func<int, Dictionary<int, ScenePlayer>> playedAt,
+        bool paused,
+        Func<ScenePlayer, bool> canBeCritBoosted,
+        int tick,
+        IReadOnlyDictionary<string, ParticleSystem> systems)
+    {
+        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted))
+        {
+            int entity = run.Entity;
+
+            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
+            if (!systems.TryGetValue(CritBoostEffects.EffectName(run.Team), out ParticleSystem? definition) ||
+                !_playersNow.TryGetValue(entity, out Vector3 drawn) ||
+                _models.PosedHitboxes(run.Weapon) is not { } posed)
+            {
+                continue;
+            }
+
+            ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
+            Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
+                (playedAt(then).TryGetValue(entity, out ScenePlayer was)
+                    ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                    : now,
+                 null);
+
+            _burstsNow.Add(
+                new ParticleBurst(
+                    CritBoostKeys + ((long)run.From << 7) + entity,
                     definition,
                     paused ? history(tick).At : now,
                     run.From,

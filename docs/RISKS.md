@@ -49062,9 +49062,29 @@ verified by looking.*
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
 censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
-view model, in the team's colour. Unread until now because the condition itself was never seen (B902). *Not read yet*:
-the client path, which starts at `C_TFPlayer`'s condition handling for `IsCritBoosted()` (`tf_player_shared.cpp`) and the
-weapons' crit material proxies; read it, every branch, before designing.
+view model, in the team's colour. Unread until now because the condition itself was never seen (B902).
+
+*Read*, three mechanisms:
+
+1. **The particle glow** — `CTFPlayerShared::UpdateCritBoostEffect` (`tf_player_shared.cpp:7501-7613`), quoted in
+   `CritBoostEffectsConformanceTests`. **BUILT (part 1)** for every player but the local one: `CritBoostEffects` decides,
+   `BurstEffects.AddCritBoosts` offers `critgun_weaponmodel_red`/`_blu` on the weapon's posed hitboxes. Two readings of
+   Valve's code that look like bugs and are kept as the code says: `CTFCondition_CritBoost::OnThink` means to move the
+   effect on a weapon switch but calls the update with its default `kCritBoost_Ignore` (`tf_player_shared.h:352`), which
+   only restarts emission on the existing effect, so the glow stays on the weapon that was active when it began; and the
+   disguise-team colour at `:7576-7580` is unreachable for anyone but the local player, whom `:7517-7520` alone lets show it
+   while disguised. Nothing in TF's weapon code stops a holstered weapon's particles (`CTFWeaponBase::Holster`,
+   `tf_weaponbase.cpp:1195-1224`), `CNewParticleEffect::DrawModel` has no owner-drawn test (`particles_new.cpp:509-584`), and
+   `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
+   *Open in part 1*: a holstered weapon is not posed here, so a glow a switch leaves on it draws nothing where Valve's
+   keeps glowing; `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
+   `mult_crit_when_health_is_below_percent`, `:8075-8091`) are not read; not verified against TF2 by looking.
+2. **The local player's glow** on view model 0, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`:7555-7557`, `:7587-7593`), and the
+   `Weapon_General.CritPower` loop (`:7603-7610`). OPEN.
+3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):
+   (80,8,5) red / (5,20,80) blue while the owner `IsCritBoosted()` and is not a disguised non-local spy; else the hype,
+   buff and shield-charge glows. Not implemented here at all (no reader of the proxy's name). OPEN — likely the larger
+   visible part.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 
