@@ -569,7 +569,11 @@ public sealed partial class EntityModelSet
             posed[index] = ModelHitbox.On(box.Min, box.Max, animating.Bones.Bone(box.Bone));
         }
 
-        return (posed, new System.Numerics.Vector3(seen.Pose.X, seen.Pose.Y, seen.Pose.Z));
+        // **A bone-merged item's boxes are on its wearer's bones, posed where the wearer stood** (B903): the item's own pose
+        // is (0, 0, 0) by construction, and carrying its boxes by a control point minus that zero moved them a world away.
+        ScenePose origin = seen.BoneMerged && seen.AttachedTo is { } wearer && InScene(wearer) is { } worn ? worn.Pose : seen.Pose;
+
+        return (posed, new System.Numerics.Vector3(origin.X, origin.Y, origin.Z));
     }
 
     /// <summary>How far a point lies outside one of an entity's posed hitboxes, in the box's own frame — an instrument.</summary>

@@ -49078,7 +49078,17 @@ view model, in the team's colour. Unread until now because the condition itself 
    `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
    *Open in part 1*: a holstered weapon is not posed here, so a glow a switch leaves on it draws nothing where Valve's
    keeps glowing; `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
-   `mult_crit_when_health_is_below_percent`, `:8075-8091`) are not read; not verified against TF2 by looking.
+   `mult_crit_when_health_is_below_percent`, `:8075-8091`) are not read.
+   *Compared with TF2 by looking* (2026-12-03, `demostf-koth_product_final-2026-08-07`, BLU's round-win crits from tick
+   29461, TF2 chasing `mishgral`'s heavy at its tick 29521): TF2 draws branching blue lightning round the minigun AND a
+   whole-model blue tint (mechanism 3). The first capture here drew neither. *Measured* why: the offered glow's weapon
+   boxes were in world space but paired with the weapon's own pose, which a bone-merged item holds at (0, 0, 0), so
+   `ParticleEffects` carried them by the player's whole origin and the glow was born a world position away — a lone blue
+   speck across the map. Fixed in `EntityModels.PosedHitboxes`, the shared query, which now pairs a bone-merged item's boxes
+   with its wearer's pose (`AttachmentQueryTests.PosedHitboxes_OnABoneMergedItem_ArePosedAtItsWearersOrigin`, red before
+   the fix on the origin with the box control green). The close-up at tick 29475 then shows the lightning on the minigun.
+   The lightning is the root system's own `effects\electric1` sprites (the `particles burst` probe printed only children
+   until now, and was fixed to print the root too).
 2. **The local player's glow** on view model 0, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`:7555-7557`, `:7587-7593`), and the
    `Weapon_General.CritPower` loop (`:7603-7610`). OPEN.
 3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):

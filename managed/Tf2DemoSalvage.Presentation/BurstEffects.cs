@@ -288,6 +288,9 @@ public sealed class BurstEffects
 
     private AttributeHooks? _critHooks;
 
+    /// <summary>The crit glows already logged, by burst key.</summary>
+    private readonly HashSet<long> _loggedCritBoosts = [];
+
     /// <summary>Every weapon flash in the window this tick, reused.</summary>
     private readonly List<(int Index, SceneMuzzleFlash Flash)> _weaponFlashesNow = [];
 
@@ -1368,11 +1371,26 @@ public sealed class BurstEffects
         foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted))
         {
             int entity = run.Entity;
+            long key = CritBoostKeys + ((long)run.From << 7) + entity;
+            bool loaded = systems.TryGetValue(CritBoostEffects.EffectName(run.Team), out ParticleSystem? definition);
+            bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
+            (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(run.Weapon);
 
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (!systems.TryGetValue(CritBoostEffects.EffectName(run.Team), out ParticleSystem? definition) ||
-                !_playersNow.TryGetValue(entity, out Vector3 drawn) ||
-                _models.PosedHitboxes(run.Weapon) is not { } posed)
+            // Once per run, at Information: the viewer logs no Debug, and whether a glow was offered is the first question.
+            if (_renderLog.IsEnabled(LogLevel.Information) && _loggedCritBoosts.Add(key))
+            {
+                // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+                _renderLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"crit glow from tick {run.From} on player {entity}, weapon {run.Weapon}: " +
+                        $"{(loaded ? "loaded" : "NO DEFINITION")}, {(shown ? "player drawn" : "player NOT DRAWN")}, " +
+                        $"{(posed is { Boxes.Count: > 0 } boxes ? $"{boxes.Boxes.Count} boxes posed at {boxes.PosedAt}, first box at {boxes.Boxes[0].Within(new Vector3(0.5f))}" : "weapon NOT POSED")}, " +
+                        $"player at {drawn}"));
+            }
+
+            if (!loaded || !shown || posed is not { } weaponBoxes)
             {
                 continue;
             }
@@ -1386,15 +1404,15 @@ public sealed class BurstEffects
 
             _burstsNow.Add(
                 new ParticleBurst(
-                    CritBoostKeys + ((long)run.From << 7) + entity,
-                    definition,
+                    key,
+                    definition!,
                     paused ? history(tick).At : now,
                     run.From,
                     null,
                     run.Stop,
                     history)
                 {
-                    Model = () => posed,
+                    Model = () => weaponBoxes,
                 });
         }
     }

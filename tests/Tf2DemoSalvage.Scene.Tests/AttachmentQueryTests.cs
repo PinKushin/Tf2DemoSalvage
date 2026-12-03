@@ -138,6 +138,33 @@ public sealed class AttachmentQueryTests
         (models.BuildsDrawing - before).ShouldBe(2);
     }
 
+    /// <remarks>
+    /// **A bone-merged item's boxes are posed on its wearer, so they were posed at the wearer's origin** (B903). Its own
+    /// pose is (0, 0, 0) by construction, and a particle effect carries boxes by the control point minus that origin
+    /// (`ParticleEffects`, B538): paired with the item's zero, a crit glow on a weapon was born a whole world position away
+    /// from it — seen as no glow on the minigun and a speck across the map. The control is the box itself, already where
+    /// the wearer's bone is.
+    /// </remarks>
+    [Test]
+    public void PosedHitboxes_OnABoneMergedItem_ArePosedAtItsWearersOrigin()
+    {
+        EntityModelSet models = new();
+        SceneProp hat = new(
+            Entity + 1, "models/player/items/hat.mdl", ScenePropTrack.Classify("models/player/items/hat.mdl"), new ScenePose(), Entity)
+        {
+            BoneMerged = true,
+        };
+        SceneProp[] props = [hat, Subject()];
+
+        models.Add(props, _ => Model());
+        models.Instances(props, [], seconds: 0d);
+
+        (IReadOnlyList<ModelHitbox> boxes, Vector3 posedAt) = models.PosedHitboxes(Entity + 1).ShouldNotBeNull();
+
+        Near(boxes[0].Within(new Vector3(0.5f)), new Vector3(100f, 200f, 300f));
+        Near(posedAt, new Vector3(100f, 200f, 300f));
+    }
+
     [Test]
     public void AttachmentPosition_ByName_IsTheBoneTimesTheLocalOffset()
     {
