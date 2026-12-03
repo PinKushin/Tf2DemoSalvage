@@ -383,12 +383,15 @@ public sealed class SimulationTimeConformanceTests
 
         ScenePropTrack track = timeline.TrackFor(SyntheticProp.PropEntityIndex, 131).ShouldNotBeNull();
 
-        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => track.Simulation.ChangeTimeAt(entry))];
+        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => (int)track.Simulation.ChangeTimeAt(entry))];
 
         // The pre-reset latch (98, behind the generation boundary), `ResetLatched`'s three seeds at `curtime` (100), and the
         // latch at 129 — nothing at 110 or 121, where the time held.
         stamps.ShouldBe([98, 100, 100, 100, 129]);
-        track.AppliedAt(2).ShouldBe(98, "the kept time's keyframe carries the kept time's stamp");
+
+        // A still prop's restatements collapse into its one keyframe (`_lastAdded == pose`), which keeps the first time's stamp.
+        track.Keyframes.Count.ShouldBe(1);
+        track.AppliedAt(0).ShouldBe(98, "the kept time's keyframe carries the kept time's stamp");
     }
 
     /// <summary>
@@ -428,13 +431,13 @@ public sealed class SimulationTimeConformanceTests
 
         ScenePropTrack track = timeline.TrackFor(SyntheticProp.PropEntityIndex, 111).ShouldNotBeNull();
 
-        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => track.Simulation.ChangeTimeAt(entry))];
+        int[] stamps = [.. Enumerable.Range(0, track.Simulation.Count).Select(entry => (int)track.Simulation.ChangeTimeAt(entry))];
 
         stamps.ShouldBe([98, 100, 100, 100, 108, 109]);
     }
 
     private static DecodedProperty Int(string table, string name, int value) =>
-        new(name.GetHashCode(StringComparison.Ordinal) & 0xFF,
+        new(StablePropertyIndex.Of(name),
             new FlatProperty(new SendProperty(SendPropType.Int, name, 1, string.Empty, 0f, 0f, 32, 0), table, null),
             PropertyValue.FromInt(value));
 

@@ -211,8 +211,9 @@ public sealed class VisionFrameTests
     /// <summary>
     /// **The render that reads packet T computes before T's `OnDataChanged`s; every render after, after them** (review 7,
     /// item 9c; `cdll_client_int.cpp:2151`, `:2194`). Goggles register at 10. A frame that had read through 9 and draws 10
-    /// read packet 10; one that had read through 10 did not. **A frame that reads 10 AND 11** — a slow frame, or a jump,
-    /// whose one read loop reads every command here — computes once before both, so 0.
+    /// read packet 10; one that had read through 10 did not. **A frame that reads 10 AND 11** — a slow frame — computes once
+    /// before both, so 0. **A jump draws the playthrough** (D270, B876): every tick before it rendered once, so 10's
+    /// `OnDataChanged`s ran before 12's render — Pyro (TF2's one read loop over every command here gave 0).
     /// </summary>
     /// <param name="frameRead">The tick the frame had read through.</param>
     /// <param name="tick">The tick it draws.</param>
@@ -221,7 +222,7 @@ public sealed class VisionFrameTests
     [TestCase(9.5d, 10.4d, 0)]
     [TestCase(10d, 10.5d, VisionModels.PyroFlag)]
     [TestCase(10d, 11d, VisionModels.PyroFlag)]
-    [TestCase(double.NegativeInfinity, 12d, 0)]
+    [TestCase(double.NegativeInfinity, 12d, VisionModels.PyroFlag)]
     [TestCase(9d, 11d, 0)]
     [TestCase(11d, 12d, VisionModels.PyroFlag)]
     [TestCase(-1d, 5d, 0)]
@@ -233,148 +234,53 @@ public sealed class VisionFrameTests
     }
 
     /// <summary>
-    /// **The engine's skip grid** (B873 review 10, item 3; `CDemoPlayer::ReadPacket` NULL at its 100th call, engine.dll
-    /// `0x1800741e0`): a read loop takes 99 `Packet` or `Signon` commands, counted from the file's first. The fixture's
-    /// opening empty full snapshot at 0 (`SyntheticDemo.From`, B880 review 13b), a signon, and packets at 1-150: the first
-    /// loop ends at the 99th command, packet 97, and the second does not end before 150. Red with the signon not counted
-    /// (98), with 100 a loop (98), or with the builder not noting reads (negative infinity).
+    /// **Every `Packet` and `Signon` command is a read, counted from the file's first** (B873 review 10, item 3; the vision
+    /// renders' `TickOfRead` reads it): the fixture's opening empty full snapshot at 0 (`SyntheticDemo.From`, B880 review 13b),
+    /// a signon, and packets at 1-150 — the 99th command is packet 97, the first none. Red with the signon not counted (98)
+    /// or with the builder not noting reads (negative infinity). (TF2's 99-command skip loop this once measured is gone with
+    /// D270.)
     /// </summary>
-    /// <param name="tick">A tick the skip reads.</param>
-    /// <param name="expected">The last tick of the loop before its loop.</param>
-    [TestCase(150d, 97d)]
-    [TestCase(98d, 97d)]
-    [TestCase(97d, double.NegativeInfinity)]
-    public void SkipReadBefore_ASignonAnd150Packets_EndsTheFirstLoopAtThe99thCommand(double tick, double expected)
+    /// <param name="read">How many commands are read.</param>
+    /// <param name="expected">The tick of the last of them.</param>
+    [TestCase(99, 97d)]
+    [TestCase(152, 150d)]
+    [TestCase(0, double.NegativeInfinity)]
+    public void TickOfRead_ASignonAnd150Packets_CountsEveryCommand(int read, double expected)
     {
         DemoCommand signon = SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0) with { Type = DemoCommandType.Signon };
         DemoCommand[] commands = [SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])), signon, .. Enumerable.Range(1, 150).Select(at => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, at))];
 
         DemoTimeline timeline = DemoTimeline.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, commands));
 
-        timeline.LocalVision.SkipReadBefore(tick).ShouldBe(expected);
+        timeline.LocalVision.TickOfRead(read).ShouldBe(expected);
     }
 
     /// <summary>
-    /// **A jump renders once a read loop, and a skip's event finds the render before its loop** (B873 review 10, item 3;
-    /// `cdll_client_int.cpp:2151`). Loops end at 10 and 11; packet 10 (the 99th command) carries goggles. A jump drawing 12
-    /// rendered after each loop: the third render follows the first loop's `OnDataChanged`s, Pyro. An event at 10 is in
-    /// the first loop, whose render before is the loading plaque's, which on a first open has no player: 0 (review 12, item
-    /// 8). One at 11 found the first loop's render, before the goggles' `OnDataChanged`: 0. One at 12, the second's: Pyro.
+    /// **A jump draws what the playthrough one frame a tick draws, and a seek's event finds the playthrough's frame before
+    /// it** (D270, above Valve; B876 — superseding TF2's read loops of 99 and its loading plaque, B873 reviews 10-13, whose
+    /// five tests asserted them). Goggles register at 10. A jump drawing 12 renders every tick before it once, so 10's
+    /// `OnDataChanged`s ran before 11's render: Pyro, as playing one frame a tick draws it. An event at 11 finds the
+    /// playthrough's render at 10 — before the goggles' `OnDataChanged` — 0; one at 12 finds 11's, Pyro. The control: the
+    /// same frames played one a tick from the first.
     /// </summary>
-    /// <param name="eventTick">The event's tick.</param>
-    /// <param name="expected">The flags it found.</param>
-    [TestCase(10d, 0)]
-    [TestCase(11d, 0)]
-    [TestCase(12d, VisionModels.PyroFlag)]
-    public void HeardInSkip_EventsInThreeLoops_FindTheRenderBeforeTheirLoop(double eventTick, int? expected)
+    [Test]
+    public void FrameAt_AJump_DrawsAndHearsThePlaythrough()
     {
-        LocalVisionHistory history = WithLoopsEndingAt10And11().History;
-        ConVarPlayback playback = new();
+        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 9).Read(10, Item(5, Goggles, 1, Local)).Through(11, 12).History;
+        ConVarPlayback played = new();
+        int drawn = history.FrameAt(double.NegativeInfinity, 1d, false, played).Vision;
 
-        (history.FrameAt(double.NegativeInfinity, 12d, false, playback).Vision, history.HeardInSkip(history.ReadsThrough(eventTick), null, null, playback)?.Vision)
-            .ShouldBe((VisionModels.PyroFlag, expected));
-    }
-
-    /// <summary>
-    /// **A skip's first loop hears the render before the skip** (B873 review 12, item 8): a reload's loading plaque renders
-    /// twice before going dark (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`), after the last frame's `OnDataChanged`s
-    /// (`cdll_client_int.cpp:2194`), over the state the viewer left; a first open's plaque has no local player, so 0
-    /// (`cdll_util.cpp:95-97`); a forward skip's is the frame drawn before it, the caller's (null). The viewer drew 10, which
-    /// read the goggles, then 10.5, which ran their `OnDataChanged`s — so the plaque computes Pyro.
-    /// </summary>
-    /// <param name="from">A forward skip's position, or null for one from the file's start.</param>
-    /// <param name="reloadedFrom">The tick drawn before a reload; null for a first open.</param>
-    /// <param name="expected">The flags the event found; null for the caller's.</param>
-    [TestCase(null, null, 0)]
-    [TestCase(null, 10, VisionModels.PyroFlag)]
-    [TestCase(5, null, null)]
-    public void HeardInSkip_AnEventInTheFirstLoop_HearsTheRenderBeforeTheSkip(int? from, int? reloadedFrom, int? expected)
-    {
-        LocalVisionHistory history = WithLoopsEndingAt10And11().History;
-        ConVarPlayback playback = new();
-
-        if (reloadedFrom is not null)
+        for (int tick = 2; tick <= 12; tick++)
         {
-            history.FrameAt(9d, 10d, false, playback);
-            history.FrameAt(10d, 10.5d, false, playback);
-            history.FrameAt(double.NegativeInfinity, 12d, false, playback);
+            drawn = history.FrameAt(tick - 1, tick, false, played).Vision;
         }
 
-        int? heard = history.HeardInSkip(history.ReadsThrough(10), from, reloadedFrom, playback)?.Vision;
+        ConVarPlayback playthrough = new();
 
-        heard.ShouldBe(expected);
+        (history.FrameAt(double.NegativeInfinity, 12d, false, new ConVarPlayback()).Vision, drawn,
+                history.PlayedBefore(11, playthrough).Vision, history.PlayedBefore(12, playthrough).Vision)
+            .ShouldBe((VisionModels.PyroFlag, VisionModels.PyroFlag, 0, VisionModels.PyroFlag));
     }
-
-    /// <summary>
-    /// **A forward skip counts its loops from its position** (B873 review 11, item 5): `demo_gototick` forward does not
-    /// reload, and `ReadPacket`'s counter starts at 0 there. One command a tick at 1-150, the holiday on from 60 (a packet
-    /// effect, seen by the render that reads it). From 50, an event at 100 is in the skip's first loop (commands 51-149),
-    /// whose render before is the frame drawn before the jump: null, for the caller to take; one at 150 hears the render of
-    /// that loop, which the viewer made. From the file's start an event at 100 is in the second loop, after the render of 99.
-    /// </summary>
-    [Test]
-    public void HeardInSkip_AForwardSkip_CountsItsLoopsFromItsPosition()
-    {
-        LocalVisionHistory history = new VisionScript().Read(1, Player(Local)).Through(2, 59).Read(60, Holiday(true)).Through(61, 150).History;
-        ConVarPlayback playback = new();
-        history.FrameAt(49d, 50d, false, playback);
-        history.FrameAt(50d, 149d, false, playback);
-
-        // A skip from the file's start is heard from its own replay, which production renders before asking (review 13, item 6).
-        ConVarPlayback reloaded = new();
-        history.FrameAt(double.NegativeInfinity, 150d, false, reloaded);
-
-        (history.HeardInSkip(100, 50, null, playback)?.Vision, history.HeardInSkip(100, null, null, reloaded)?.Vision, history.HeardInSkip(150, 50, null, playback)?.Vision)
-            .ShouldBe(((int?)null, (int?)VisionModels.HalloweenFlag, (int?)VisionModels.HalloweenFlag));
-    }
-
-    /// <summary>
-    /// **Inputs are keyed by command, so a loop boundary inside one tick splits its packets** (B873 review 11, item 6;
-    /// review 12, item 10, Sonnet F8). 98 commands at 5, two at 10 (the 99th and 100th), one at 11; the holiday comes on in
-    /// one of the two at 10. The 99th is in the first loop (the plaque's render, 0 on a first open); the 100th hears the
-    /// render after the first loop, which read the 99th and not the 100th — so the holiday only when it was in the 99th.
-    /// Keyed by tick, both packets at 10 merged into one record and the first loop's render saw the 100th's holiday. A
-    /// jump drawing 10 reads both, whichever carried it.
-    /// </summary>
-    /// <param name="inHundredth">Whether the holiday comes on in the 100th command rather than the 99th.</param>
-    /// <param name="heard">What the 100th command's event hears.</param>
-    [TestCase(false, VisionModels.HalloweenFlag)]
-    [TestCase(true, 0)]
-    public void HeardInSkip_TheNinetyNinthAndHundredthAtOneTick_FallInTwoLoops(bool inHundredth, int heard)
-    {
-        VisionScript script = new VisionScript().Read(5, Player(Local)).Repeat(97, 5);
-        script.Read(10, inHundredth ? [] : [Holiday(true)]).Read(10, inHundredth ? [Holiday(true)] : []).Read(11);
-        LocalVisionHistory history = script.History;
-        ConVarPlayback playback = new();
-
-        // The jump's replay first: a skip's events are heard from its renders (review 13, item 6).
-        int drawn = history.FrameAt(double.NegativeInfinity, 10d, false, playback).Vision;
-
-        (history.HeardInSkip(99, null, null, playback)?.Vision, history.HeardInSkip(100, null, null, playback)?.Vision,
-                drawn, history.SkipReadBefore(10), history.SkipReadBefore(11))
-            .ShouldBe(((int?)0, (int?)heard, VisionModels.HalloweenFlag, 10d, 10d));
-    }
-
-    /// <summary>
-    /// **A hundred commands or more at one tick span loops that all end at it** (B873 review 11, item 6). 250 commands at 7,
-    /// the first carrying goggles. The 50th is heard in the first loop (the plaque's render, 0 on a first open); the 150th
-    /// after the render of the first loop, before the goggles' `OnDataChanged` (0); the 220th after the second's, Pyro.
-    /// </summary>
-    [Test]
-    public void HeardInSkip_TwoHundredFiftyCommandsAtOneTick_TakeEachLoopsRender()
-    {
-        LocalVisionHistory history = new VisionScript().Read(7, Player(Local), Item(5, Goggles, 1, Local)).Repeat(249, 7).History;
-        ConVarPlayback playback = new();
-
-        // The jump's replay first: a skip's events are heard from its renders (review 13, item 6).
-        history.FrameAt(double.NegativeInfinity, 7d, false, playback);
-
-        (history.HeardInSkip(50, null, null, playback)?.Vision, history.HeardInSkip(150, null, null, playback)?.Vision, history.HeardInSkip(220, null, null, playback)?.Vision, history.SkipReadBefore(7))
-            .ShouldBe(((int?)0, (int?)0, (int?)VisionModels.PyroFlag, 7d));
-    }
-
-    private static VisionScript WithLoopsEndingAt10And11() =>
-        new VisionScript().Read(5, Player(Local)).Repeat(97, 5).Read(10, Item(5, Goggles, 1, Local)).Repeat(99, 11).Read(12);
 
     /// <summary>
     /// **A frame reading several packets draws the LAST one's state over the providers before the first** (review 8, item
@@ -479,15 +385,16 @@ public sealed class VisionFrameTests
     /// **One render runs each changed entity's `OnDataChanged` once, against its parity at the render before**
     /// (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2194`; `OnPreDataChanged` once per render, `c_baseentity.cpp:2153-2157`,
     /// `attribute_manager.cpp:138-161`; Sonnet's `m_hOldProvidee`). The local player owns goggles, which go to player 3 at 10
-    /// and back at 11. Read by one render — one host frame, or one read loop — the parity changed once and the providee is
-    /// the same, so the local list keeps its order: goggles first. Rendered tick by tick, `FindAndFastRemove` moved the last
-    /// provider into the goggles' place and the goggles came back at the tail.
+    /// and back at 11. Read by one render — one host frame — the parity changed once and the providee is the same, so the
+    /// local list keeps its order: goggles first. Rendered tick by tick, `FindAndFastRemove` moved the last provider into the
+    /// goggles' place and the goggles came back at the tail — and so does a jump, which renders the playthrough once a tick
+    /// (D270, B876; TF2's read loop of 99 read both packets in one render and kept the order).
     /// </summary>
     /// <param name="perTick">The control: a render per tick.</param>
-    /// <param name="skip">Whether the two packets are read by one read loop of a jump rather than one playing host frame.</param>
+    /// <param name="skip">Whether the frame is a jump to 13 rather than one playing host frame reading both packets.</param>
     /// <param name="expected">The local player's provider list as his last hook walked it.</param>
     [TestCase(false, false, new[] { 5, 7, 8 })]
-    [TestCase(false, true, new[] { 5, 7, 8 })]
+    [TestCase(false, true, new[] { 8, 7, 5 })]
     [TestCase(true, false, new[] { 8, 7, 5 })]
     public void FrameAt_AProvideeAToBToAInOneRender_KeepsTheListOrder(bool perTick, bool skip, int[] expected)
     {
@@ -689,8 +596,8 @@ public sealed class VisionFrameTests
     public void Frame_RandomBackwardJumpsFromCheckpoints_EqualAFullReplay(int every)
     {
         LocalVisionHistory history = EveryCheckpointedInputMoving();
-        VisionRenders full = new() { CheckpointLoops = 0 };
-        VisionRenders checkpointed = new() { CheckpointLoops = every };
+        VisionRenders full = new() { CheckpointRenders = 0 };
+        VisionRenders checkpointed = new() { CheckpointRenders = every };
         Random random = new(873);
         double drawn = 1200d;
 
@@ -703,7 +610,7 @@ public sealed class VisionFrameTests
             drawn = tick;
         }
 
-        checkpointed.ReplayedLoops.ShouldBeLessThan(full.ReplayedLoops);
+        checkpointed.ReplayedRenders.ShouldBeLessThan(full.ReplayedRenders);
     }
 
     /// <summary>
@@ -723,9 +630,9 @@ public sealed class VisionFrameTests
     public void Frame_AJumpOntoOrPastTheCheckpoints_EqualsAFullReplay(int? every, double first, double? playTo, double second)
     {
         LocalVisionHistory history = EveryCheckpointedInputMoving();
-        VisionRenders full = new() { CheckpointLoops = 0 };
-        VisionRenders checkpointed = every is { } spacing ? new() { CheckpointLoops = spacing } : new();
-        checkpointed.CheckpointLoops.ShouldBe(every ?? 8, "the control: the default spacing is the viewer's");
+        VisionRenders full = new() { CheckpointRenders = 0 };
+        VisionRenders checkpointed = every is { } spacing ? new() { CheckpointRenders = spacing } : new();
+        checkpointed.CheckpointRenders.ShouldBe(every ?? VisionRenders.DefaultCheckpointRenders, "the control: the default spacing is the viewer's");
 
         AgreeWithAFullReplay(history, full, checkpointed, double.NegativeInfinity, first);
 
@@ -734,11 +641,11 @@ public sealed class VisionFrameTests
             AgreeWithAFullReplay(history, full, checkpointed, drawn, drawn + 50d);
         }
 
-        int fullBefore = full.ReplayedLoops;
-        int checkpointedBefore = checkpointed.ReplayedLoops;
+        int fullBefore = full.ReplayedRenders;
+        int checkpointedBefore = checkpointed.ReplayedRenders;
         AgreeWithAFullReplay(history, full, checkpointed, double.NegativeInfinity, second);
 
-        (checkpointed.ReplayedLoops - checkpointedBefore).ShouldBeLessThan(full.ReplayedLoops - fullBefore);
+        (checkpointed.ReplayedRenders - checkpointedBefore).ShouldBeLessThan(full.ReplayedRenders - fullBefore);
     }
 
     /// <summary>
@@ -814,7 +721,7 @@ public sealed class VisionFrameTests
     public void Frame_ALoopEndingAtTheLastCommandRead_IsNotKeptWhileItsInputsCanGrow(double firstFrameRead)
     {
         VisionScript script = new VisionScript().Read(1, Player(Local)).Through(2, 99);
-        VisionRenders renders = new() { CheckpointLoops = 1 };
+        VisionRenders renders = new() { CheckpointRenders = 1 };
         renders.Frame(script.History, firstFrameRead, 99d, hostFrame: 1L).Vision.ShouldBe(0, "the control: no holiday yet");
 
         script.History.Record(Holiday(true));
@@ -828,7 +735,7 @@ public sealed class VisionFrameTests
         LocalVisionHistory history, VisionRenders full, VisionRenders checkpointed, double frameRead, double tick)
     {
         checkpointed.Frame(history, frameRead, tick).ShouldBe(full.Frame(history, frameRead, tick), $"{frameRead} {tick}");
-        (checkpointed.Plaque, checkpointed.Logged).ShouldBe((full.Plaque, full.Logged));
+        checkpointed.Logged.ShouldBe(full.Logged);
 
         for (int reads = 0; reads <= history.Reads + 1; reads++)
         {

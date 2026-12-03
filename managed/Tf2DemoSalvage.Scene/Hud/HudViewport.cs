@@ -728,6 +728,31 @@ public sealed class HudViewport : VguiEditablePanel
         }
 
         public bool Due(int now) => _tick.Due(now);
+
+        public void Shift(int milliseconds) => _tick.Shift(milliseconds);
+    }
+
+    /// <summary>
+    /// **A seek's reset frame carries what the moment drawn before scheduled across its clocks' step** (D270, above Valve; B876
+    /// review 10): its `curtime` and `realtime` jump to the window's, so a tick signal's next tick and an animation's or posted
+    /// message's times, all set on the old clocks, are moved by the same step. Unmoved, a seek back left every running
+    /// animation waiting for a `curtime` minutes away and every tick signal silent until `realtime` came round again; a seek
+    /// forward ran them all out at once. Moved, each goes on for the window as though no seek had come between.
+    /// </summary>
+    /// <param name="curTimeSeconds">The `curtime` step, new less old.</param>
+    /// <param name="realTimeFrom">The old `realtime`.</param>
+    /// <param name="realTimeTo">The new `realtime`.</param>
+    public void ShiftClocks(float curTimeSeconds, float realTimeFrom, float realTimeTo)
+    {
+        Animations.Shift(curTimeSeconds);
+
+        // In `GetTimeMillis`' own truncated milliseconds, the clock the schedules compare.
+        int milliseconds = VguiTickInterval.TimeMillis(realTimeTo) - VguiTickInterval.TimeMillis(realTimeFrom);
+
+        foreach (TickEntry entry in _tickSignals)
+        {
+            entry.Shift(milliseconds);
+        }
     }
 
     /// <summary>The item panels' shared loading schedule, static in the engine.</summary>

@@ -147,7 +147,8 @@ public sealed class SeekScanProbe : IProbe
         models.SimulatesOnly = true;
         int skipFrames = 0;
 
-        foreach (int through in DemoSkip.Frames(timeline.LocalVision, skipFrom, skipTo))
+        // A frame every 99 ticks (B876: `DemoSkip.Frames`, TF2's command grid, is gone with the skip it served).
+        for (int through = skipFrom + 99; through < skipTo; through += 99)
         {
             Frame(through);
             skipFrames++;

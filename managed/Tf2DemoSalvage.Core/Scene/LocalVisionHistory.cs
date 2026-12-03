@@ -57,9 +57,6 @@ public sealed class LocalVisionHistory
     /// <summary>The index in <see cref="_inputs"/> of each command's first input.</summary>
     private readonly List<int> _commandInputs = [];
 
-    /// <summary>How many commands one read loop of a skip takes: `CDemoPlayer::ReadPacket` answers NULL at its 100th call.</summary>
-    public const int SkipBatchCommands = 99;
-
     /// <summary>The install's facts the hooks are asked of; null for a recording built without them, which computes nothing.</summary>
     internal IModelFacts? Facts { get; set; }
 
@@ -75,6 +72,12 @@ public sealed class LocalVisionHistory
     /// <returns>Its span of inputs.</returns>
     internal ReadOnlySpan<VisionInput> InputsOf(int read)
     {
+        // A window's grid reads the recording's commands; one past its own decode it holds no inputs of (B876 review 6, R6).
+        if (read >= _commandInputs.Count && read > 0)
+        {
+            return [];
+        }
+
         int start = read == 0 ? 0 : _commandInputs[read];
         int end = read + 1 < _commandInputs.Count ? _commandInputs[read + 1] : _inputs.Count;
 
@@ -116,20 +119,22 @@ public sealed class LocalVisionHistory
             return 0;
         }
 
+        IReadOnlyList<int> ticks = Ticks;
+
         if (tick >= int.MaxValue)
         {
-            return _readTicks.Count;
+            return ticks.Count;
         }
 
         int floor = (int)Math.Floor(tick);
         int low = 0;
-        int high = _readTicks.Count;
+        int high = ticks.Count;
 
         while (low < high)
         {
             int middle = (low + high) / 2;
 
-            if (_readTicks[middle] <= floor)
+            if (ticks[middle] <= floor)
             {
                 low = middle + 1;
             }
@@ -142,89 +147,49 @@ public sealed class LocalVisionHistory
         return low;
     }
 
-    /// <summary>The tick the read loop starting after <paramref name="read"/> commands ends at; null when the file ends first.</summary>
-    /// <param name="read">The commands read before the loop.</param>
-    /// <returns>The tick of its 99th command.</returns>
-    public int? LoopEndAfter(int read) =>
-        read >= 0 && read + SkipBatchCommands <= _readTicks.Count ? _readTicks[read + SkipBatchCommands - 1] : null;
+    /// <summary>Every read noted, in order: what a walk hands its windows (B876 "Window vs whole").</summary>
+    internal IReadOnlyList<int> ReadTicks => _readTicks;
 
-    /// <summary>How many commands were read before the loop that reads command <paramref name="read"/>, in a skip from <paramref name="origin"/>.</summary>
-    internal static int LoopStart(int read, int origin) => origin + (Math.Max(read - origin, 1) - 1) / SkipBatchCommands * SkipBatchCommands;
+    /// <summary>The whole recording's reads, for a window decoded short of the file's end; null for a whole build.</summary>
+    private IReadOnlyList<int>? _recordingReads;
+
+    /// <summary>Hands a window the whole recording's reads, of which its own are the first (B876 "Window vs whole").</summary>
+    /// <param name="reads">The walk's <see cref="ReadTicks"/>, final.</param>
+    internal void KnowRecording(IReadOnlyList<int> reads) => _recordingReads = reads;
+
+    /// <summary>
+    /// The grid's reads: the whole recording's in a window, so a loop its decode stops inside ends, and is counted, where the
+    /// whole recording's does; this history's own otherwise. Equal through the window's last command.
+    /// </summary>
+    private IReadOnlyList<int> Ticks => _recordingReads ?? _readTicks;
 
     /// <summary>The tick of the last command among the first <paramref name="read"/>; negative infinity for none.</summary>
-    internal double TickOfRead(int read) => read > 0 ? _readTicks[Math.Min(read, _readTicks.Count) - 1] : double.NegativeInfinity;
+    internal double TickOfRead(int read) => read > 0 ? Ticks[Math.Min(read, Ticks.Count) - 1] : double.NegativeInfinity;
 
     /// <summary>
-    /// The tick the read loop before the one that reads a tick ended at, in a skip from <paramref name="from"/>; negative
-    /// infinity in the first loop of a skip from the file's start.
+    /// What a game event at <paramref name="tick"/> found in `g_nLocalPlayerVisionFlags` on the playthrough one frame a tick
+    /// (D270, above Valve; B876): the computation of the frame drawing the tick before, since an event fires as its packet
+    /// is read and the frame's own flags are computed after (`cdll_client_int.cpp:2151`; B873 review 8, item 4).
     /// </summary>
-    /// <param name="tick">A tick the skip reads.</param>
-    /// <param name="from">
-    /// The tick read through when the reading began: negative infinity for a reload (the file's start), else the position
-    /// — a forward jump's, or the frame before's while playing, since any non-skipping `ReadPacket` call resets the counter
-    /// (B873 review 12, item 1). Its first loop answers the last command at or below it.
-    /// </param>
-    /// <returns>The last tick read before the loop that reads <paramref name="tick"/>'s last command.</returns>
+    /// <param name="tick">The event's tick.</param>
+    /// <param name="playthrough">A playback of its own, never drawn: its renders are the playthrough's over the whole recording.</param>
+    /// <returns>That render's computation; 0 before any render.</returns>
     /// <remarks>
-    /// A tick is drawn once all its commands are read, so it is drawn by the loop that reads its last; with a loop boundary
-    /// inside the tick, the loop before ends AT it (review 11, item 6). *Interpolated, one part*: which loops share a host
-    /// frame — `_Host_RunFrame` runs one per tick the frame built up (FUN_1801a4570), the watcher's frame timing, which the
-    /// file does not hold (a named D259 exception) — taken as one, as <c>DemoSkip.Frames</c> takes it.
+    /// The answer for an event a seek's HUD hears from a window it did not play — a rewind's, a forward skip's, a cold
+    /// seek's — so the feed holds what playing to the tick holds, whichever path reached it. Replaces TF2's skip loops and
+    /// loading plaque (B873 reviews 10-13), which a seek no longer reads.
     /// </remarks>
-    public double SkipReadBefore(double tick, double from = double.NegativeInfinity) =>
-        TickOfRead(LoopStart(ReadsThrough(tick), ReadsThrough(from)));
-
-    /// <summary>
-    /// What a game event found in `g_nLocalPlayerVisionFlags` when a skip read it: the flags of the last render before its
-    /// read loop (B873 review 10, item 3; review 11, item 5).
-    /// </summary>
-    /// <param name="eventRead">The ordinal of the command that carried it (<see cref="SceneGameEvent.Read"/>).</param>
-    /// <param name="from">The tick the skip started from — a forward jump's position — or null for one from the file's start.</param>
-    /// <param name="reloadedFrom">For a skip from the file's start, the tick drawn before the reload; null for a first open.</param>
-    /// <param name="playback">The viewer's renders: the plaque's, and a forward skip's loops.</param>
-    /// <returns>
-    /// That render's computation. In the first loop: for a reload, the loading plaque's renders (below) — the after record at
-    /// the tick drawn before it, or 0 for a first open; for a forward skip null, the frame the viewer drew before the jump,
-    /// which the caller holds.
-    /// </returns>
-    /// <remarks>
-    /// An event fires as its packet is read; `UpdateLocalPlayerVisionFlags` runs at the render after the loop
-    /// (`cdll_client_int.cpp:2151`). That render drew the loop before's last tick, having read through the loop before it.
-    ///
-    /// **A reload's first loop reads the pre-rewind flags, not 0** (B873 review 11, item 9; engine.dll x64 PE stamp
-    /// `0x6ac41507`, disassembly read 2026-11-28): `CDemoPlayer::StartPlayback` (`0x180074ed0`, "Playing demo from %s") calls
-    /// `SCR_BeginLoadingPlaque` (`0x1800e9ba0`) first, which runs `SCR_UpdateScreen` (`0x1800e9d40`, gl_screen.cpp) twice
-    /// BEFORE setting `scr_disabled_for_loading` — each sends `FRAME_RENDER_START` (`FUN_18006f940(5)`), so `OnRenderStart`
-    /// (`cdll_client_int.cpp:2270-2285`, `:2151`) computes with the old, still-connected local player. No render runs again
-    /// until `CL_FullyConnected` (`0x18008d120`) ends the plaque at signon, inside the first loop, so its events find those
-    /// flags. A first open has no player then: `cdll_util.cpp:95-97` zeroes them.
-    /// </remarks>
-    public LocalVisionFlags? HeardInSkip(int eventRead, int? from, int? reloadedFrom, ConVarPlayback playback)
+    public LocalVisionFlags PlayedBefore(int tick, ConVarPlayback playthrough)
     {
-        ArgumentNullException.ThrowIfNull(playback);
+        ArgumentNullException.ThrowIfNull(playthrough);
 
-        int origin = from is { } position ? ReadsThrough(position) : 0;
-        int start = LoopStart(eventRead, origin);
-
-        if (start <= origin)
+        // A jump to the last command's tick renders every tick of the recording once; asked again only as the recording grows.
+        if (playthrough.Renders.ReadSoFar < Math.Min(ReadsThrough(tick), Reads))
         {
-            // A reload's first loop: the plaque's renders, after the last frame's `OnDataChanged`s (`:2194`), over the state
-            // the viewer left — which only the playback holds; a first open's had no player, 0 (B873 review 12, item 8). A
-            // forward skip's: the frame drawn before it, the caller's.
-            if (from is not null)
-            {
-                return null;
-            }
-
-            // Taken now if the reload's show has not run yet: the HUD resolves a batch before its show (B873 review 13, item 3).
-            return reloadedFrom is null ? default(LocalVisionFlags) : playback.Renders.TakePlaque(this);
+            playthrough.Renders.Frame(this, double.NegativeInfinity, TickOfRead(Reads));
         }
 
-        // The renders the playback made — a reload's replayed loops, a forward skip's batches — one answer for both (review
-        // 13, item 6): the last render before the loop, which for a loop late in a host frame is the render before that frame.
-        LocalVisionFlags? heard = playback.Renders.HeardAt(start);
-
-        return from is null ? heard ?? default : heard;
+        return playthrough.Renders.HeardAt(ReadsThrough(tick - 1d)) ?? default;
     }
 
     /// <summary>One command's inputs, then its local player's `PostDataUpdate`.</summary>
@@ -251,28 +216,26 @@ public sealed class LocalVisionHistory
     /// <param name="tick">The tick it draws.</param>
     /// <param name="spectatePyrovision">The watcher's `tf_spectate_pyrovision` as this frame reads it.</param>
     /// <param name="playback">The playback's renders and the cvar as each update was played; one call per drawn frame.</param>
-    /// <param name="reads">For a skip's frame, the commands its read loop ended having read; null for every one through the tick.</param>
     /// <param name="hostFrame">The host frame showing it (<see cref="VisionRenders.Frame"/>); null outside one.</param>
     /// <returns>The frame's flags.</returns>
     /// <remarks>
     /// **One render per host frame** (`cdll_client_int.cpp:2151`, `:2194`): every show inside one host frame keeps the first
     /// show's read tick (<c>MomentPresenter</c>), so a call with the read tick and host frame of the render still open
     /// replaces it — the render happens once, after all the frame's packets. A new read tick or host frame closes the render
-    /// before (its `OnDataChanged`s) and opens one. A jump or a read tick behind the playback reloads: the engine replays
-    /// from the file's start in read loops of 99 commands (`CDemoPlayer::ReadPacket`, `0x1800741e0`), each one render.
+    /// before (its `OnDataChanged`s) and opens one. A frame that does not read on from the last render replays the
+    /// playthrough, one render a tick (D270; <see cref="VisionRenders"/>).
     /// </remarks>
     public VisionFrame FrameAt(
         double frameRead,
         double tick,
         bool spectatePyrovision,
         ConVarPlayback playback,
-        int? reads = null,
         long? hostFrame = null)
     {
         ArgumentNullException.ThrowIfNull(playback);
 
         playback.Observe(frameRead, spectatePyrovision, playback.Renders.ReadSoFar);
-        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, reads, hostFrame).With(spectatePyrovision);
+        (int vision, int weaponVision) = playback.Renders.Frame(this, frameRead, tick, hostFrame).With(spectatePyrovision);
 
         return new VisionFrame(vision, weaponVision, playback);
     }

@@ -288,6 +288,9 @@ public sealed class PlayerCompletenessTests
         IsCoaching = true,
         Student = 6,
         Posture = new TfPosture(IsLoser: true, AirDashing: true),
+
+        // Non-zero, so a player that dropped it would restart no main cycle (B876 part 2).
+        MainRestarts = 4,
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

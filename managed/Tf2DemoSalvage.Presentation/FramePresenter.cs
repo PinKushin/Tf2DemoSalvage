@@ -150,6 +150,9 @@ public sealed partial class FramePresenter
     /// <summary>The decals on the world, its props and the players' models (B415, B421).</summary>
     private readonly DecalEffects _decals;
 
+    /// <summary>The decals, for a test to give a map without an install (<see cref="DecalEffects.Given"/>).</summary>
+    internal DecalEffects Decals => _decals;
+
     /// <summary>The light styles, the lightmaps they rebuild and the faces under the dynamic lights (B424, B425).</summary>
     private readonly LightStyleEffects _lights;
 
@@ -203,6 +206,8 @@ public sealed partial class FramePresenter
         ILogger map,
         ILogger audio)
     {
+        ArgumentNullException.ThrowIfNull(sound);
+
         _models = models;
         _moment = moment;
         _moments = moments;
@@ -229,7 +234,35 @@ public sealed partial class FramePresenter
         _shadows = new ShadowEffects(models);
         _walk = _decals.WorldOf;
         _styleScale = _lights.Scale;
+        _lightStep = new LightStep(moments, moment, models)
+        {
+            // A light tick's landings under the demo's camera, as the window's pre-roll hears its own (D272, B876 fix 8c item 2).
+            Landings = tick => _decals.LandingSounds(LightDecalFrameAt(tick)),
+
+            // And its tracers' whizzes, through the pre-roll deck's wait (B876 fix 11).
+            Whizzes = (tick, camera, gate) => _bursts.WhizzesAt(
+                LightBurstFrame(_frame.Timeline, _frame.Loaded, _frame.Game, tick, camera, _moments.Source, _sound.Scripts), gate),
+        };
+
+        // A played frame's whizzes go through the sound presenter's wait, which a seek's landing hands its pre-roll's (fix 11).
+        _bursts.Whizzes = sound.Whizzes;
     }
+
+    /// <summary>
+    /// What the bursts read at a tick nobody draws (B876 fix 11): a pre-roll's or the checkpoint pass's, heard from
+    /// <paramref name="camera"/>, playing.
+    /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="loaded">The map.</param>
+    /// <param name="game">The install.</param>
+    /// <param name="tick">The tick.</param>
+    /// <param name="camera">The ears.</param>
+    /// <param name="source">Where the tick's players come from, for a tracer's hitbox test.</param>
+    /// <param name="scripts">The level's catalog.</param>
+    /// <returns>The frame.</returns>
+    internal static BurstFrame LightBurstFrame(
+        DemoTimeline? timeline, LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
+        new(timeline, loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts, Silent: false);
 
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
@@ -288,6 +321,7 @@ public sealed partial class FramePresenter
         _strikes.Clear();
         _impacts.ClearMap();
         _shadows.ClearMap();
+        ViewLeaves = null;
 
         // A map load as the HUD's model panels see it. **The shutdown half at every load** (B779 review 12): it releases each
         // `CModelPanel`'s model as `CHLClient::LevelShutdown` does with every client entity (`cl_entitylist->Release()`,
@@ -320,6 +354,9 @@ public sealed partial class FramePresenter
         // `CPixelVisibilitySystem::LevelInitPreEntity`: the level's glows start from nothing, and whether the
         // device counts their occlusion is decided here for the whole level (B378).
         _frameParticles.LevelInit(doPixelVisibility);
+
+        // A seek's pre-roll collates its window over this level's main-view walk, as the draw does (B876).
+        ViewLeaves = map.Level.ViewLeaves();
 
         // A collection's `m_Sheet` is its material's, which `Lifetime From Sequence` reads at birth; null for a
         // material with none, as the engine's pointer is.
@@ -466,6 +503,10 @@ public sealed partial class FramePresenter
             _sound.Scripts,
             Replaying);
 
+    /// <summary>The same for a light tick, which shows no frame of its own: its bullets traced at the tick, playing.</summary>
+    private DecalFrame LightDecalFrameAt(int tick) =>
+        DecalFrameAt(tick) with { Bullets = new BulletScene(_frame.Timeline, _frame.Loaded?.Level, _moments.Source, tick, Playing: true) };
+
     /// <summary>`CVoiceStatus::DrawHeadLabels` for this frame (<see cref="HeadLabels"/>, B549), or none where its gate refuses.</summary>
     private IReadOnlyList<ParticleBatch> PlayerSprites(FreeCamera viewing)
     {
@@ -583,7 +624,7 @@ public sealed partial class FramePresenter
         // A client bullet's landing sound comes back for the sound presenter: presenters do not reach sideways (D92).
         foreach (SceneSound landed in _decals.Step(DecalFrameAt(tick), device))
         {
-            _sound.Emit(landed);
+            _sound.Emit(landed, view: true);
         }
 
         partAt = Part("camera particles/decals", partAt);
@@ -634,7 +675,8 @@ public sealed partial class FramePresenter
             _frame.ShownTick,
             seeked,
             _models.WorldView,
-            _frame.Playing);
+            _frame.Playing,
+            _moment.FrameClock);
 
         bool trails = _frameParticles.Trails(particles);
 
@@ -664,7 +706,7 @@ public sealed partial class FramePresenter
                          Replaying,
                          seeked)))
             {
-                _sound.Emit(whiz);
+                _sound.Emit(whiz, view: true);
             }
 
             _seekPending = false;

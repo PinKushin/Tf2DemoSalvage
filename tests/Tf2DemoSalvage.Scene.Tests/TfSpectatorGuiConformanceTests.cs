@@ -764,7 +764,7 @@ public sealed class TfSpectatorGuiConformanceTests
     }
 
     /// <summary><see cref="BuiltPlain"/>, with the localisation table to change under it.</summary>
-    private static (TfSpectatorGui Gui, HudState State, Dictionary<string, string> Strings) BuiltPlainWithStrings()
+    internal static (TfSpectatorGui Gui, HudState State, Dictionary<string, string> Strings) BuiltPlainWithStrings()
     {
         Dictionary<string, byte[]> files = new()
         {

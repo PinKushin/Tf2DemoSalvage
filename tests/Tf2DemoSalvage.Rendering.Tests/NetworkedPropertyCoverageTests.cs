@@ -196,15 +196,10 @@ public sealed class NetworkedPropertyCoverageTests
         // surfaces a table nobody thought to list.
         report.Append("## Every other table, worst first\n\n");
 
-        var others = declared
+        List<TableRow> others = declared
             .Where(entry => !Detailed.Contains(entry.Table, StringComparer.Ordinal))
             .GroupBy(entry => entry.Table, StringComparer.Ordinal)
-            .Select(group => new
-            {
-                Table = group.Key,
-                Total = group.Count(),
-                Unread = group.Count(entry => !read[entry.Property]),
-            })
+            .Select(group => new TableRow(group.Key, group.Count(), group.Count(entry => !read[entry.Property])))
             .Where(row => row.Unread > 0)
             .OrderByDescending(row => row.Unread)
             .ThenBy(row => row.Table, StringComparer.Ordinal)
@@ -213,7 +208,7 @@ public sealed class NetworkedPropertyCoverageTests
 
         report.Append("| table | unread | declared |\n|---|---|---|\n");
 
-        foreach (var row in others)
+        foreach (TableRow row in others)
         {
             report.Append(
                 CultureInfo.InvariantCulture,
@@ -226,6 +221,9 @@ public sealed class NetworkedPropertyCoverageTests
         TestContext.Out.WriteLine(
             $"{covered} of {declared.Count} wire properties mentioned; report at {ReportPath}");
     }
+
+    /// <summary>One table's row of the report: its name, its declared properties and how many are unread.</summary>
+    private sealed record TableRow(string Table, int Total, int Unread);
 
     private static bool Declares(
         IReadOnlyList<NetworkedProperty> declared, string table, string property) =>

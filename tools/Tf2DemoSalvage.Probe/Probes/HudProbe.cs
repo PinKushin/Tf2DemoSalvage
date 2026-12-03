@@ -63,10 +63,10 @@ public sealed class HudProbe : IProbe
                 };
             }
             // The flags production resolves with, by production's route (B873 review 10, item 9): a seek's first overlay is a
-            // reset, each event its own read loop's.
+            // reset, each event with the playthrough's flags (B876).
             HudEventFeed feed = new();
             (bool reset, IReadOnlyList<Tf2DemoSalvage.Core.Scene.SceneGameEvent> crossed, messages) = feed.Advance(timeline, tick);
-            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), reset, feed.ResetFrom, feed.ReloadedFrom, new TimelineMoments(timeline), null);
+            events = HudEventFeed.ResolveFrame(timeline, crossed, Path.GetFileNameWithoutExtension(arguments[0]), reset, new TimelineMoments(timeline), null);
             output.WriteLine($"events replayed: {events.Count}; chat messages replayed: {messages.Count}");
             output.WriteLine($"their vision flags, as ResolveFrame handed them: {string.Join(", ", events.GroupBy(fired => fired.LocalVisionFlags).OrderBy(group => group.Key).Select(group => $"{group.Key}: {group.Count()}"))}");
         }

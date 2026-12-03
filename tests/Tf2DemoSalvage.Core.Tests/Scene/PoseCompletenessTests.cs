@@ -277,7 +277,19 @@ public sealed class PoseCompletenessTests
         // against a default. This pair caught PlaybackRate the moment it was added, which is the
         // entire point of the control.
         PlaybackRate = 1.75f,
+
+        // Null is the default and the answer for every server-animated prop (B876 review 3, item 8(b)).
+        PlayedSeconds = 0.6875d,
+        PlayedAtSeconds = 2.5d,
+        ClockStart = ClientClockStart.FrameReset,
+        ClockStartSeconds = 1.75d,
+        FlipPrior = (7, 0.375f),
+
+        // Not 0, the default and the "no time ever sent" answer a stepped flip frame would span back from (B876).
+        FlipAnimTimeSeconds = 1.625d,
         Hidden = true,
+        OutOfPvs = true,
+        Effects = 0x31,
 
         // A reload in the slot it belongs to. Null is the default, and a pose that lost its
         // gestures in a rebuild would look identical to a player who is holding none — which is
@@ -291,7 +303,10 @@ public sealed class PoseCompletenessTests
         // A sentry's aim layer, which is the other source of layers and the one a player never
         // has (B285). Empty is the default, and an entity whose layers were dropped in a rebuild
         // looks exactly like one that sends none — which is most of them.
-        Layers = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f)],
+        Layers = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f, Element: 0, PrevCycle: 0.125f)],
+
+        // The same layer as the overlay element it is (B876): what the track's layer histories latch.
+        LayerElements = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.25f, Weight: 0.5f, Element: 0, PrevCycle: 0.125f)],
 
         // Four inputs, none of them the 0 or 1 an endpoint would produce anyway, so a rebuild that
         // dropped them reads as a bone at rest rather than as a bone bent to its limit (B288).
@@ -350,6 +365,9 @@ public sealed class PoseCompletenessTests
         // HandleJumping's answer, and not null — a pose that dropped it would draw a rocket jump as a run.
         JumpActivity = PlayerActivity.Airwalk,
 
+        // Non-zero, so a pose that dropped it would restart no cycle (B876 part 2).
+        MainRestarts = 3,
+
         // Neither at its default, so a pose that dropped either draws the winner's ordinary body (B437).
         ActivityOverride = PlayerActivityOverride.LoserState,
         CompetitiveWinnerClass = 8,
@@ -370,6 +388,13 @@ public sealed class PoseCompletenessTests
 
         // Waist deep, so a dropped value reads as dry land.
         WaterLevel = 2,
+
+        // False, the opposite of the default, so a dropped value reads as an anim state that writes (B876).
+        AnimStateWritesPose = false,
+
+        // False and non-empty, so a dropped value reads as a live anim state writing no weapon parameter (B876).
+        AnimStateUpdates = false,
+        WeaponPoseParameters = [("r_hand_grip", 14f)],
     };
 
     /// <summary>Every property of a type that a test can read.</summary>

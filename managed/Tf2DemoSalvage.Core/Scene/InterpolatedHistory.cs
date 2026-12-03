@@ -79,7 +79,21 @@ public sealed class InterpolatedHistory
 {
     private int _width;
 
-    private readonly List<int> _changeTimes = [];
+    /// <summary>Each entry's changetime, in the caller's unit: whole ticks for a latch on the wire, frame seconds for one per frame.</summary>
+    /// <remarks>
+    /// **A float because the engine's changetime is a float TIME, not a tick** (B876 session 5g) — the size an int was, so a
+    /// history copies no more than before (D217), and exact for whole ticks below 2^24 (70 hours at 66.7 ticks a second).
+    /// The per-frame
+    /// `LATCH_ANIMATION_VAR` latch stamps `GetLastChangeTime` = `GetAnimTime()` (`c_baseentity.cpp:5970-5972`), which the
+    /// previous `FrameAdvance` set to that frame's `curtime` (`c_baseanimating.cpp:5525`). Comparisons that the engine
+    /// makes with its `0.0001f` epsilon make it here too (<see cref="ChangeEpsilon"/>); on whole ticks it changes nothing.
+    /// The scheduler's int answers (<see cref="HeadChangeTime"/>, <see cref="LatestChangeTime"/>, <see cref="PrunedFloor"/>)
+    /// belong to tick histories, whose changetimes are whole.
+    /// </remarks>
+    private readonly List<float> _changeTimes = [];
+
+    /// <summary>The engine's changetime epsilon, `0.0001f` (`interpolatedvar.h:701`, `:844`, `:851`, `:1393`).</summary>
+    private const double ChangeEpsilon = 0.0001f;
 
     private readonly List<int> _received = [];
 
@@ -272,8 +286,54 @@ public sealed class InterpolatedHistory
     /// </remarks>
     internal void DropReceivedBefore(int cut, int tail)
     {
-        int drop = Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
+        // Nothing is received before `int.MinValue`, and `cut − 1` would wrap to `int.MaxValue` and drop all but the tail.
+        int drop = cut == int.MinValue ? 0 : Math.Min(LastReceivedAtOrBefore(cut - 1) + 1 - tail, _changeTimes.Count - 1);
 
+        if (drop > 0)
+        {
+            RemoveOldest(drop);
+        }
+    }
+
+    /// <summary>`RemoveEntriesPreviousTo`: deletes what the engine's prune deletes, for a history appended live (B876 session 5g).</summary>
+    /// <param name="time">The cut, `curtime − interpolation_amount − EXTRA_INTERPOLATION_HISTORY_STORED`.</param>
+    /// <remarks>
+    /// **The engine's, transcribed** (`interpolatedvar.h:782-795`): newest first, at the first entry older than the cut
+    /// keep it and two more, `Truncate( i + 3 )`, and delete the rest. Only for a history that is never asked about an
+    /// earlier moment — the per-frame latch, whose history a seek rebuilds (`NoteChanged` prunes it every latch,
+    /// `:667`); a history read for a scrub keeps every entry and answers the bound (<see cref="PrunedFloor"/>). A flushed
+    /// entry is not in the engine's list, so it is neither counted nor kept.
+    /// </remarks>
+    public void RemoveEntriesPreviousTo(double time)
+    {
+        int kept = -1;
+
+        for (int index = _changeTimes.Count - 1; index >= 0; index--)
+        {
+            if (_flushedAt[index] != Never)
+            {
+                continue;
+            }
+
+            if (kept >= 0 || _changeTimes[index] < time)
+            {
+                if (kept < 0)
+                {
+                    kept = 0;
+                }
+
+                if (++kept == ResetEntries)
+                {
+                    RemoveOldest(index);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>Deletes the first <paramref name="drop"/> entries.</summary>
+    private void RemoveOldest(int drop)
+    {
         if (drop <= 0)
         {
             return;
@@ -326,13 +386,13 @@ public sealed class InterpolatedHistory
     /// simulation-latched variable, <c>GetAnimTime()</c> for an animation-latched one
     /// (<c>c_baseentity.cpp:2808</c>).
     /// </returns>
-    public int ChangeTimeAt(int index) => _changeTimes[index];
+    public double ChangeTimeAt(int index) => _changeTimes[index];
 
     /// <summary>One entry's changetime, the anchor's reset entries reading as its arrival (B878).</summary>
     /// <param name="index">An entry, or <see cref="AnchorSlot"/>.</param>
     /// <param name="anchor">The anchor <see cref="BracketAnchored"/> was asked with.</param>
     /// <returns>The changetime the engine's entry carries.</returns>
-    public int ChangeTimeAt(int index, HistoryAnchor? anchor) =>
+    public double ChangeTimeAt(int index, HistoryAnchor? anchor) =>
         index == AnchorSlot && anchor is { } reset ? reset.Stamp ?? reset.Time : _changeTimes[index];
 
     /// <summary>The tick an entry arrived, and the tick a later append flushed it.</summary>
@@ -344,6 +404,22 @@ public sealed class InterpolatedHistory
     /// numbers <see cref="Bracket"/> reads.
     /// </remarks>
     public (int Received, int FlushedAt) ArrivalAt(int index) => (_received[index], _flushedAt[index]);
+
+    /// <summary>Whether an entry is the history's head — `m_VarHistory.Head()` — by a tick (B876 review 1).</summary>
+    /// <param name="index">The entry.</param>
+    /// <param name="arrivedBy">The tick being played.</param>
+    /// <returns>True when it is the newest live entry of the generation in force.</returns>
+    public bool IsHead(int index, int arrivedBy)
+    {
+        int available = LastReceivedAtOrBefore(arrivedBy);
+
+        return available >= 0 && index == Head(_generationStarts[available], arrivedBy);
+    }
+
+    /// <summary>The newest entry received by a tick, or −1 (B876 review 1).</summary>
+    /// <param name="arrivedBy">The tick.</param>
+    /// <returns>Its index.</returns>
+    public int NewestReceivedBy(int arrivedBy) => LastReceivedAtOrBefore(arrivedBy);
 
     /// <summary>The first entry of the generation an entry belongs to: the floor <see cref="BracketVariable"/> walks to.</summary>
     /// <param name="index">The entry.</param>
@@ -449,7 +525,7 @@ public sealed class InterpolatedHistory
     /// flushes at the moment of receipt and never seeks backwards; a viewer does, so the entry stays and
     /// <see cref="Bracket"/> ignores it from the tick it was flushed at.
     /// </remarks>
-    public void Add(int changeTime, int received, ReadOnlySpan<float> values, bool flushNewer = true)
+    public void Add(double changeTime, int received, ReadOnlySpan<float> values, bool flushNewer = true)
     {
         // **Shorter only where the history stores a prefix, and it reads back as zeros** (B870): a pose-parameter entry
         // stores what the wire stated, and a slot it never sent is zero in the engine's fixed array too.
@@ -469,7 +545,8 @@ public sealed class InterpolatedHistory
                 continue;
             }
 
-            if (_changeTimes[index] < changeTime)
+            // `(m_VarHistory[0].changetime+0.0001f) > changeTime` removes; anything else breaks (`interpolatedvar.h:701`).
+            if (_changeTimes[index] + ChangeEpsilon <= (float)changeTime)
             {
                 break;
             }
@@ -486,10 +563,10 @@ public sealed class InterpolatedHistory
 
         _lastGeneration = _generation;
 
-        _changeTimes.Add(changeTime);
+        _changeTimes.Add((float)changeTime);
         _received.Add(received);
         _flushedAt.Add(Never);
-        _maxLead = Math.Max(_maxLead, changeTime - received);
+        _maxLead = Math.Max(_maxLead, (int)Math.Ceiling(changeTime - received));
 
         // **Before the components, so it records where they land** (B386). This is the entry's
         // address; `index * _width` was a guess about it that a width change falsifies.
@@ -720,7 +797,7 @@ public sealed class InterpolatedHistory
 
         for (int index = anchor.Seed + 1; index <= available; index++)
         {
-            int changed = _changeTimes[index];
+            double changed = _changeTimes[index];
 
             while (length > 0 && ChangeTimeAt(list[length - 1], anchor) >= changed)
             {
@@ -735,7 +812,7 @@ public sealed class InterpolatedHistory
         for (int position = length - 1; position >= 0; position--)
         {
             int older = list[position];
-            int olderTime = ChangeTimeAt(older, anchor);
+            double olderTime = ChangeTimeAt(older, anchor);
 
             if (target < olderTime)
             {
@@ -750,14 +827,14 @@ public sealed class InterpolatedHistory
 
             int newerEntry = list[newer];
 
-            if (ChangeTimeAt(newerEntry, anchor) - olderTime <= 0)
+            if (ChangeTimeAt(newerEntry, anchor) - olderTime <= ChangeEpsilon)
             {
                 return new Bracketing(older, newerEntry, older, NoMoreChanges: false);
             }
 
             bool hasOldest = position > 0;
             int oldest = hasOldest ? list[position - 1] : older;
-            bool spline = hasOldest && olderTime - ChangeTimeAt(oldest, anchor) > 0;
+            bool spline = hasOldest && olderTime - ChangeTimeAt(oldest, anchor) > ChangeEpsilon;
             bool settled = newer == length - 1 && SameAt(newerEntry, older, anchor, first, count) &&
                 (!spline || SameAt(newerEntry, oldest, anchor, first, count));
 
@@ -831,9 +908,9 @@ public sealed class InterpolatedHistory
         // `if ( dt > 0.0001f )` (`interpolatedvar.h:844`), which always holds here: `Bracket` picks `newer` with a
         // changetime past the target and `older` at or before it, so the pair is a tick apart at least (B860 review 31,
         // Sonnet — a `longer <= 0` term that called such a pair settled was dead, and is gone).
-        int shorter = _changeTimes[older] - _changeTimes[oldest];
+        double shorter = _changeTimes[older] - _changeTimes[oldest];
 
-        return shorter <= 0 || Same(newer, oldest, first, count);
+        return shorter <= ChangeEpsilon || Same(newer, oldest, first, count);
     }
 
     /// <summary>The changetime of the newest entry held, or null when nothing is live.</summary>
@@ -850,7 +927,7 @@ public sealed class InterpolatedHistory
     public int? HeadChangeTime(int arrivedBy) =>
         LastReceivedAtOrBefore(arrivedBy) is var last && last >= 0 &&
         Head(_generationStarts[last], arrivedBy) is var head && head >= 0
-            ? _changeTimes[head]
+            ? (int)_changeTimes[head]
             : null;
 
     /// <summary>The tick the newest entry received by a tick arrived on — the last latch (B860).</summary>
@@ -907,7 +984,7 @@ public sealed class InterpolatedHistory
             {
                 if (_flushedAt[index] > arrivedBy)
                 {
-                    return _changeTimes[index];
+                    return (int)_changeTimes[index];
                 }
             }
 
@@ -1202,10 +1279,17 @@ public sealed class InterpolatedHistory
         /// <summary>Scan cursors, keyed by what the scan depends on.</summary>
         /// <remarks>
         /// One per schedule, variable and re-arming tick, freed only by a trim: for a variable that changes every tick, one
-        /// per frame a rise window examined — bounded by the windows' frames (*reasoned*, review 27, Fable).
+        /// per frame a rise window examined — bounded by the windows' frames (*reasoned*, review 27, Fable). One clock, the
+        /// playthrough's, on every path (D270).
         /// </remarks>
-        public Dictionary<(object Schedule, int First, int Count, int Changed), (int Through, int? Settled)> Settles { get; } = [];
+        public Dictionary<SettleKey, (int Through, int? Settled)> Cursors { get; } = [];
+
+        /// <summary>The cursors a trim carried from the untrimmed history (<see cref="PrimeSettle"/>), started from when none is kept.</summary>
+        public Dictionary<SettleKey, (int Through, int? Settled)> Primed { get; } = [];
     }
+
+    /// <summary>A settle cursor's key.</summary>
+    private readonly record struct SettleKey(object Schedule, int First, int Count, int Changed);
 
     /// <summary>
     /// The first frame from <paramref name="changed"/> through <paramref name="last"/> at which
@@ -1237,8 +1321,10 @@ public sealed class InterpolatedHistory
         lock (_memoLock)
         {
             Memos memos = _memos ??= new Memos();
-            (object, int, int, int) key = (schedule, first, count, changed);
-            (int through, int? settled) = memos.Settles.TryGetValue(key, out (int Through, int? Settled) known)
+            SettleKey key = new(KeyOf(schedule), first, count, changed);
+            Dictionary<SettleKey, (int Through, int? Settled)> cursors = memos.Cursors;
+            (int through, int? settled) = cursors.TryGetValue(key, out (int Through, int? Settled) known) ||
+                memos.Primed.TryGetValue(key, out known)
                 ? known
                 : (changed - 1, null);
 
@@ -1251,19 +1337,40 @@ public sealed class InterpolatedHistory
             {
                 if (settles(frame, state))
                 {
-                    memos.Settles[key] = (frame, frame);
+                    cursors[key] = (frame, frame);
                     return frame;
                 }
             }
 
             if (last > through)
             {
-                memos.Settles[key] = (last, null);
+                cursors[key] = (last, null);
             }
 
             return null;
         }
     }
+
+    /// <summary>
+    /// Restores a <see cref="SettleFrame{TState}"/> cursor a trim cleared, as the untrimmed history answered it (B876 review
+    /// 3, item 5): a variable armed before the cut and scanned from there would otherwise rescan entries the trim dropped.
+    /// </summary>
+    /// <param name="schedule">The schedule the cursor was computed under.</param>
+    /// <param name="first">The variable's first component.</param>
+    /// <param name="count">Its component count.</param>
+    /// <param name="changed">The arming tick the scan starts at.</param>
+    /// <param name="through">The last frame the scan asked.</param>
+    /// <param name="settled">The settle frame it found, or null.</param>
+    internal void PrimeSettle(InterpolationSchedule schedule, int first, int count, int changed, int through, int? settled)
+    {
+        lock (_memoLock)
+        {
+            (_memos ??= new Memos()).Primed[new SettleKey(KeyOf(schedule), first, count, changed)] = (through, settled);
+        }
+    }
+
+    /// <summary>A settle cursor's schedule key: the whole schedule a prefix belongs to (B876 review 4, item 2).</summary>
+    private static object KeyOf(object schedule) => schedule is InterpolationSchedule stepped ? stepped.Family : schedule;
 
     /// <summary>
     /// The changetime of the oldest entry a client still held after pruning before a threshold (B860).
@@ -1310,7 +1417,7 @@ public sealed class InterpolatedHistory
                 kept = older;
             }
 
-            return _changeTimes[kept];
+            return (int)_changeTimes[kept];
         }
 
         return null;
@@ -1333,7 +1440,7 @@ public sealed class InterpolatedHistory
     /// </remarks>
     private bool CutBefore(int index, int cutAt, Func<int, double> cutOf, Func<int, bool> prunes)
     {
-        int changeTime = _changeTimes[index];
+        double changeTime = _changeTimes[index];
         int generation = _generationStarts[index];
 
         // **No frame before the third newer entry arrived held three** (B860 review 11, Sonnet): the walk starts there, so
@@ -1429,7 +1536,7 @@ public sealed class InterpolatedHistory
 
             if (held && (oldest is not { } so || _changeTimes[index] < so))
             {
-                oldest = _changeTimes[index];
+                oldest = (int)_changeTimes[index];
             }
         }
 
@@ -1600,10 +1707,10 @@ public sealed class InterpolatedHistory
     /// <returns><c>false</c> when the older interval is empty and the curve must be linear.</returns>
     public bool TimeFixup(Bracketing pair, Span<float> into, ReadOnlySpan<bool> looping, HistoryAnchor? anchor)
     {
-        int longer = ChangeTimeAt(pair.Newer, anchor) - ChangeTimeAt(pair.Older, anchor);
-        int older = ChangeTimeAt(pair.Older, anchor) - ChangeTimeAt(pair.Oldest, anchor);
+        double longer = ChangeTimeAt(pair.Newer, anchor) - ChangeTimeAt(pair.Older, anchor);
+        double older = ChangeTimeAt(pair.Older, anchor) - ChangeTimeAt(pair.Oldest, anchor);
 
-        if (older <= 0)
+        if (older <= ChangeEpsilon)
         {
             return false;
         }
@@ -1614,32 +1721,45 @@ public sealed class InterpolatedHistory
         // Over the pair's own width, `m_nMaxCount` when it was appended; a stored prefix reads zeros after it (B870).
         int width = pair.Newer == AnchorSlot && anchor is { } reset ? reset.Values.Length : WidthOf(pair.Newer);
 
-        // `fabs( dt1 - dt2 ) > 0.0001f`, on integer ticks: the engine's epsilon is there because its
-        // changetimes are seconds, and a tick axis makes the same test exact.
-        //
-        // `Lerp( 1-frac, prev, start )` with `frac = dt1 / dt2`, which places the sample exactly
-        // `dt1` before `start` rather than wherever the packet happened to land. Already evenly spaced, the stored entry
-        // is the one the spline wants.
-        float toward = 1f - ((float)longer / older);
-
         for (int component = 0; component < width; component++)
         {
             float before = component < previous.Length ? previous[component] : 0f;
             float after = component < start.Length ? start[component] : 0f;
 
-            if (longer == older)
-            {
-                into[component] = before;
-                continue;
-            }
-
-            // `Lerp` is `A + (B - A) * flPercent` (`mathlib.h:629-635`); `float.Lerp` rounds differently.
-            into[component] = looping[component]
-                ? ScenePropTrack.LoopingLerp(before, after, toward)
-                : before + ((after - before) * toward);
+            into[component] = Respace(before, after, longer, older, looping[component]);
         }
 
         return true;
+    }
+
+    /// <summary>One component of `TimeFixup2_Hermite`'s respaced third sample (<c>interpolatedvar.h:1379-1405</c>).</summary>
+    /// <param name="before">The third sample's value, `prev`.</param>
+    /// <param name="after">The older of the pair's, `start`.</param>
+    /// <param name="longer">`dt1`, the bracketing interval in ticks.</param>
+    /// <param name="older">`dt2`, the older interval in ticks; positive, as the caller has checked.</param>
+    /// <param name="looping">Whether the component wraps, `m_bLooping[i]`.</param>
+    /// <returns>The value the spline reads as its third sample.</returns>
+    /// <remarks>
+    /// **Shared with the layers' guard** (B876), whose third sample may be one `CheckForLayerChanges` rewrote and so is not
+    /// a stored entry.
+    /// </remarks>
+    public static float Respace(float before, float after, double longer, double older, bool looping)
+    {
+        // `fabs( dt1 - dt2 ) > 0.0001f`: on whole ticks the same test as equality; on frame seconds the engine's own.
+        // Already evenly spaced, the stored entry is the one the spline wants.
+        if (Math.Abs(longer - older) <= ChangeEpsilon)
+        {
+            return before;
+        }
+
+        // `Lerp( 1-frac, prev, start )` with `frac = dt1 / dt2`, which places the sample exactly
+        // `dt1` before `start` rather than wherever the packet happened to land.
+        float toward = 1f - ((float)longer / (float)older);
+
+        // `Lerp` is `A + (B - A) * flPercent` (`mathlib.h:629-635`); `float.Lerp` rounds differently.
+        return looping
+            ? ScenePropTrack.LoopingLerp(before, after, toward)
+            : before + ((after - before) * toward);
     }
 
     /// <summary>When the next entry after a tick arrives, so a sampler can wake for it.</summary>

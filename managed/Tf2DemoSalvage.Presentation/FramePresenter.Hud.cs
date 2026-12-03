@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Threading.Tasks;
+
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
@@ -41,6 +45,10 @@ public readonly record struct OverlayFrame(
 /// <param name="Position">`cl_showpos`' subject.</param>
 /// <param name="RealSeconds">Seconds since the window opened, for VGUI's 250 ms ticks.</param>
 /// <param name="Eye">The first-person camera.</param>
+/// <param name="Followed">
+/// Whom the camera follows at a tick (`CameraPresenter.Followed`), as <see cref="HudView.Followed"/> is at its own: what a
+/// seek's item walk asks of the ticks before its window on SourceTV without building their views.
+/// </param>
 public sealed record HudWindow(
     IVguiGdi Gdi,
     Func<GameContent?> Game,
@@ -48,7 +56,8 @@ public sealed record HudWindow(
     Func<int, (HudView View, float[] WorldToScreen, ViewFrame Frame)> At,
     Func<PositionReadout> Position,
     Func<double> RealSeconds,
-    Func<FreeCamera?> Eye);
+    Func<FreeCamera?> Eye,
+    Func<int, int?> Followed);
 
 /// <summary>The frame's VGUI: the client's HUD and the tools panel over it (D214, thin view slice 5).</summary>
 /// <remarks>
@@ -86,8 +95,380 @@ public sealed partial class FramePresenter
 
         (HudView view, float[] worldToScreen, ViewFrame frame) = window.At(hudTick);
 
-        return HudStateAt(view with { Scripts = _hudScripts, Hooks = _hudHooks }, worldToScreen, frame, window.Eye);
+        BeginLedgerAhead(view);
+        ReadHudFades(view);
+
+        return HudStateAt(
+            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = HudClockAt(view.RealTime, hudTick, view.Timeline) },
+            worldToScreen,
+            frame,
+            window.Eye);
     }
+
+    /// <summary>The HUD's clock less the window's: set at a seek's landing, so the seek's own wall time never reaches the HUD.</summary>
+    private double _hudClockShift;
+
+    /// <summary>While a seek's window is heard: the HUD clock its landing reads, and the moment it lands on.</summary>
+    private (double Clock, double Tick)? _hudLanding;
+
+    /// <summary>A HUD pre-roll an overlay runs before a reset frame no seek's pre-roll led to: its landing tick and reach (D275).</summary>
+    private (double Lands, int Reach)? _overlayPreRoll;
+
+    /// <summary>The tick, clock and tick length of the HUD frame last asked for, which the reset frame's replays read.</summary>
+    private (int Tick, double Clock, double Interval) _hudFrame;
+
+    /// <summary>
+    /// The HUD's `gpGlobals->realtime` — which `system()->GetCurrentTime()`, a chat line's fade, runs on — at a tick (D270,
+    /// above Valve; B876 fix 10): the window's wall clock, as B530 has it, except that a seek's HUD pre-roll is heard at the
+    /// clock a playthrough at 1x read there — its landing's, less the demo time between — and the landing goes on from that
+    /// clock. So a line's age after a seek is its playthrough age, however long the seek took.
+    /// </summary>
+    /// <param name="wall">The window's wall clock.</param>
+    /// <param name="tick">The tick the HUD is heard at.</param>
+    /// <param name="timeline">The demo, or null.</param>
+    /// <returns>The clock.</returns>
+    /// <remarks>
+    /// *Reasoned*: the playthrough's wall time between two ticks is their demo time at 1x. **A server pause is in it already**
+    /// (B876 review 10, Grok's case judged false): a recording's demo ticks run on through a pause and only the client's tick
+    /// is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo ticks the transport plays at 1x.
+    /// **The landing is a whole reach after the clock the seek began on** (D275): the pre-roll's first tick is never before
+    /// the HUD's clock then, and anything the moment before left — a chat line, a banner, a notice — has aged at least the
+    /// reach by the landing, the longest any lives (`WindowSettings.HudSeconds`), so it is gone without a forget of its own;
+    /// a pre-roll cut short by the demo's first tick still ages it the whole reach.
+    /// </remarks>
+    private float HudClockAt(float wall, int tick, DemoTimeline? timeline)
+    {
+        double interval = timeline is null ? ScenePropTrack.Tf2TickInterval : HudEventFeed.Interval(timeline);
+        double clock;
+
+        (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : _overlayPreRoll;
+
+        if (running is { } preRoll)
+        {
+            _hudLanding ??= (wall + _hudClockShift + (preRoll.Reach * interval), preRoll.Lands);
+            clock = _hudLanding.Value.Clock - ((_hudLanding.Value.Tick - tick) * interval);
+        }
+        else
+        {
+            if (_hudLanding is { } landed)
+            {
+                _hudClockShift = landed.Clock + ((tick - landed.Tick) * interval) - wall;
+                _hudLanding = null;
+            }
+
+            clock = wall + _hudClockShift;
+        }
+
+        _hudFrame = (tick, clock, interval);
+
+        return (float)clock;
+    }
+
+    /// <summary>
+    /// The ticks before a reset HUD frame over which the spectator GUI's item walk is replayed (D270, above Valve; B876 fix 10),
+    /// as the HUD reads each — the tick before the span first, the seed.
+    /// </summary>
+    /// <returns>The states, oldest first; none with no window or no demo.</returns>
+    /// <remarks>
+    /// **The span reaches back to where the walk the frame inherits began** (B876 review 10, Fable M2), found in the per-demo
+    /// ledger rather than a fixed length: the last tick the GUI was up watching another player — whose walk the next target
+    /// change ends (`UpdateItemPanel`'s reset, tf_spectatorgui.cpp:952) — or the tick the GUI had been up watching the frame's
+    /// player for longer than one whole walk ((items + 2) × 8 s: an item a step until the walk comes round, :928-1012; a
+    /// finished walk is absorbing, :946/:962), or the demo's first. Ticks the GUI was down cost a state each but move nothing:
+    /// an alive recorder's update leaves the walk untouched (:944). **The seed is always a tick the GUI was up, or before the
+    /// demo** — so the first-show reload (SpectatorGUI.cpp:607-613) is made again exactly when the playthrough made it inside the
+    /// span: never after a shown seed, and from the demo's start by `SeedItemPanel`'s not-in-game rule (review 10, Gemini's
+    /// case cannot arise).
+    /// **On SourceTV the ticks' observer targets are the camera's now** (B876 fix 15): `HudStates.At` takes them from the
+    /// viewer's camera, which a spectate key, `--spectate` or `spec_autodirector` changes, so they are never kept — each tick
+    /// the scan reaches asks the camera (<see cref="HudWindow.Followed"/>), and no ledger is built: the GUI is up throughout
+    /// on SourceTV, so the scan stops within a walk of the frame.
+    /// </remarks>
+    private (IReadOnlyList<HudState> States, int Target, int Items) ItemWalkBefore()
+    {
+        (int tick, _, double interval) = _hudFrame;
+
+        if (_window is not { } window || ItemWalkStateAt(window, tick) is not ({ Timeline: { } demo } view, HudState now))
+        {
+            return ([], 0, 0);
+        }
+
+        int items = now.Player(now.ObserverTarget)?.Items?.Count ?? 0;
+        int first = demo.FirstTick;
+        Func<int, HudStep> stepAt;
+        int count;
+
+        if (demo.HasRecordedView)
+        {
+            (IReadOnlyList<HudStep> steps, count) = HudStepsBefore(now);
+            stepAt = at => steps[at];
+        }
+        else
+        {
+            count = Math.Max(tick - first, 0);
+            stepAt = at => HudStates.Step(demo, first + at, view.ClientConVars) with
+            {
+                ObserverTarget = HudStates.ObserverTargetOf(view.Mode, window.Followed(first + at)),
+            };
+        }
+
+        int seed = ItemWalkSeed(
+            stepAt,
+            count,
+            first,
+            player => (int)Math.Ceiling(((now.Player(player)?.Items?.Count ?? 0) + 2) * TfSpectatorGui.ItemPanelInterval / interval));
+
+        // From the demo's first tick, the seed is the moment before it: nothing shown, no target seen (`SeedItemPanel`).
+        List<HudState> walk = [seed < first ? default : ItemWalkStateAt(window, seed).State];
+
+        for (int at = Math.Max(seed + 1, first); at < tick; at++)
+        {
+            if (MovesTheItemWalk(stepAt(at - first)))
+            {
+                walk.Add(ItemWalkStateAt(window, at).State);
+            }
+        }
+
+        return (walk, now.ObserverTarget, items);
+    }
+
+    /// <summary>
+    /// Where an item walk's replay starts (<see cref="ItemWalkBefore"/>'s rule, B876 review 10): the tick before the frame's
+    /// span, found walking back over the ticks the GUI was up — the last one watching another player than the next shown tick
+    /// watches (that change resets the walk, :952, whatever came before), or the one past a whole walk's length of watching the
+    /// same player (a finished walk is absorbing), or one before the demo's first.
+    /// </summary>
+    /// <param name="stepAt">The step at an offset from the demo's first tick: asked only back as far as the scan goes.</param>
+    /// <param name="count">How many steps precede the frame.</param>
+    /// <param name="firstTick">The demo's first tick, offset 0.</param>
+    /// <param name="walkTicksOf">One whole walk of a player's items, in ticks: (items + 2) × 8 s.</param>
+    /// <returns>The seed tick.</returns>
+    internal static int ItemWalkSeed(Func<int, HudStep> stepAt, int count, int firstTick, Func<int, int> walkTicksOf)
+    {
+        ArgumentNullException.ThrowIfNull(stepAt);
+        ArgumentNullException.ThrowIfNull(walkTicksOf);
+
+        int seed = firstTick - 1;
+        int watching = 0;
+        int? later = null;
+        int walkTicks = 0;
+
+        for (int at = count - 1; at >= 0; at--)
+        {
+            if (stepAt(at) is not { Shown: true } step)
+            {
+                continue;
+            }
+
+            if (later is null)
+            {
+                later = step.ObserverTarget;
+                walkTicks = walkTicksOf(step.ObserverTarget);
+            }
+
+            if (step.ObserverTarget != later || ++watching > walkTicks)
+            {
+                seed = firstTick + at;
+                break;
+            }
+        }
+
+        return seed;
+    }
+
+    /// <summary>
+    /// Whether a tick of the span can move the item walk, so its state is built and replayed: **a tick with the GUI down and
+    /// nobody watched moves nothing** — its update finds no player (`state.Player( ObserverTarget )` null, :899) — and the first
+    /// tick after such a stretch watches somebody again, a change the playthrough and the replay both hear. So an alive
+    /// recorder's minutes cost nothing.
+    /// </summary>
+    /// <param name="step">The tick's ledger step.</param>
+    /// <returns>False for a tick the replay skips.</returns>
+    internal static bool MovesTheItemWalk(HudStep step) => step is not { Shown: false, ObserverTarget: 0 };
+
+    /// <summary>The HUD's state at a tick as the item walk reads it, no target ID traces or freeze callouts, and its view.</summary>
+    private (HudView View, HudState State) ItemWalkStateAt(HudWindow window, int tick)
+    {
+        (HudView view, float[] worldToScreen, _) = window.At(tick);
+
+        return (view, HudStates.At(view with { Scripts = _hudScripts, Hooks = _hudHooks }, null, worldToScreen));
+    }
+
+    /// <summary>
+    /// The spectator tip's and the item walk's inputs at every tick from the demo's first to the reset frame's (D270, above
+    /// Valve; B876 fix 10 (d)), for <see cref="TfSpectatorGui.ReplayTips"/> and <see cref="ItemWalkSeed"/> on a demo with a
+    /// recorded view: none on SourceTV, whose tip is one string and whose observer target is the camera's. **Kept across
+    /// seeks**: a tick's inputs are the demo's plus `cl_use_tournament_specgui`, so the whole demo's ledger is built once per
+    /// demo and that setting, each step read straight from the demo (`HudStates.Step`), **off the window thread** (B876 fix
+    /// 15), begun by the first HUD state of the demo (<see cref="BeginLedger"/>); a seek waits only for what is left of it.
+    /// </summary>
+    /// <param name="now">The reset frame's state; the caller asks only off SourceTV.</param>
+    /// <returns>The inputs, oldest first, and how many precede the frame.</returns>
+    private (IReadOnlyList<HudStep> Steps, int Count) HudStepsBefore(HudState now)
+    {
+        int tick = _hudFrame.Tick;
+
+        if (_window?.At(tick).View.Timeline is not { } demo)
+        {
+            return ([], 0);
+        }
+
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        HudStep[] steps = BeginLedger(demo, now.ConVars.GetBool(TournamentGui)).GetAwaiter().GetResult();
+
+        // Carried from the wait itself (B243): what the window thread spent on the ledger, summed over the reset frame's asks
+        // (the item walk's, then the tip's) until its log line takes them.
+        _ledgerWaited += System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+
+        int count = Math.Max(tick - demo.FirstTick, 0);
+
+        if (count <= steps.Length)
+        {
+            return (steps, count);
+        }
+
+        // A frame past the demo's last tick (the transport runs on past it): the ticks beyond read as any tick does.
+        List<HudStep> past = [.. steps];
+
+        for (int at = steps.Length; at < count; at++)
+        {
+            past.Add(HudStates.Step(demo, demo.FirstTick + at, _ledgerClient));
+        }
+
+        return (past, count);
+    }
+
+    /// <summary>
+    /// The ledger of a demo under a `cl_use_tournament_specgui`, begun on a worker if it is not the one held. The worker
+    /// reads only what the demo fixed when it was built — its frames, clock, rules, ConVar sets and spectator GUI changes —
+    /// and the setting as a constant, never the window's live ConVars.
+    /// </summary>
+    /// <param name="demo">The demo.</param>
+    /// <param name="tournamentGui">`cl_use_tournament_specgui`.</param>
+    /// <returns>The ledger's build: every tick from the demo's first to its last.</returns>
+    private Task<HudStep[]> BeginLedger(DemoTimeline demo, bool tournamentGui)
+    {
+        if (_ledger is { } held && ReferenceEquals(demo, _ledgerOf) && tournamentGui == _ledgerTournamentGui)
+        {
+            return held;
+        }
+
+        string setting = tournamentGui ? "1" : "0";
+        Func<string, string?> client = name => name == TournamentGui ? setting : null;
+
+        (_ledgerOf, _ledgerTournamentGui, _ledgerClient) = (demo, tournamentGui, client);
+        HudStepsBuilt += Math.Max(demo.LastTick - demo.FirstTick + 1, 0);
+        _ledger = Task.Run(() =>
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            HudStep[] steps = new HudStep[Math.Max(demo.LastTick - demo.FirstTick + 1, 0)];
+
+            for (int at = 0; at < steps.Length; at++)
+            {
+                steps[at] = HudStates.Step(demo, demo.FirstTick + at, client);
+            }
+
+            _ledgerBuilt = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+
+            return steps;
+        });
+
+        return _ledger;
+    }
+
+    /// <summary>Begins the ledger of a point-of-view demo the first time a HUD state of it is asked for, ahead of any seek.</summary>
+    private void BeginLedgerAhead(in HudView view)
+    {
+        if (view.Timeline is { HasRecordedView: true } demo && !ReferenceEquals(demo, _ledgerOf))
+        {
+            _ = BeginLedger(demo, new HudConVars(null, view.ClientConVars).GetBool(TournamentGui));
+        }
+    }
+
+    /// <summary>
+    /// **The seek's HUD reach takes the watcher's own fade times** (D278): `hud_deathnotice_time` (tf/hud_basedeathnotice.cpp:31),
+    /// `hud_saytext_time` (hud_basechat.cpp:37) and `cl_hud_killstreak_display_time` (tf_hud_deathnotice.cpp:53), as the
+    /// panels themselves read them, so a longer fade in a user's config lengthens the pre-roll. The streak's is clamped to
+    /// 1-100 as `AddStreakMsg` reads it (tf_hud_deathnotice.cpp:161); a value that is not a finite non-negative number
+    /// counts as zero, so it cannot make the reach NaN. A seek before the session's first HUD frame (a `--tick` launch) still
+    /// takes the defaults: the reach is read before any frame has handed over the watcher's ConVars.
+    /// </summary>
+    private void ReadHudFades(in HudView view)
+    {
+        HudConVars watcher = new(null, view.ClientConVars);
+        double deathNotice = Seconds(watcher.GetFloat("hud_deathnotice_time"));
+        double sayText = Seconds(watcher.GetFloat("hud_saytext_time"));
+        double streak = Math.Clamp(watcher.GetInt("cl_hud_killstreak_display_time"), 1, 100);
+        WindowSettings now = _hudEvents.Settings;
+        WindowSettings read = now with { DeathNoticeSeconds = deathNotice, SayTextSeconds = sayText, KillStreakSeconds = streak };
+
+        if (read != now)
+        {
+            _hudEvents.Settings = read;
+        }
+
+        static double Seconds(float value) => float.IsFinite(value) ? Math.Max(value, 0d) : 0d;
+    }
+
+    /// <summary>The setting the ledger's tip inputs read of the watcher's: `cl_use_tournament_specgui`.</summary>
+    private const string TournamentGui = "cl_use_tournament_specgui";
+
+    /// <summary>The ledger's build, or null before a point-of-view demo's first HUD state.</summary>
+    private Task<HudStep[]>? _ledger;
+
+    /// <summary>The demo <see cref="_ledger"/> is of.</summary>
+    private DemoTimeline? _ledgerOf;
+
+    /// <summary>The `cl_use_tournament_specgui` <see cref="_ledger"/> was built under.</summary>
+    private bool _ledgerTournamentGui;
+
+    /// <summary>The watcher's ConVars <see cref="_ledger"/> reads: that setting, as a constant.</summary>
+    private Func<string, string?>? _ledgerClient;
+
+    /// <summary>The last ledger's build time on its worker, in milliseconds: written before its task completes.</summary>
+    private double _ledgerBuilt;
+
+    /// <summary>What the window thread waited on the ledger since the last reset frame's log line, in milliseconds.</summary>
+    private double _ledgerWaited;
+
+    /// <summary>Every ledger step begun since the presenter was made, for the tests of the ledger's reuse.</summary>
+    internal int HudStepsBuilt { get; private set; }
+
+    /// <summary>Who a playthrough hears speaking at a tick (`VoicePresenter.SpeakingAt`), or null with no voice: the window's.</summary>
+    public Func<int, IReadOnlySet<int>>? SpeakingAt { get; set; }
+
+    /// <summary>The voice speaker list's replay before a reset frame (<see cref="VguiHud.VoiceBefore"/>): none with no voice or no demo.</summary>
+    private (Func<int, IReadOnlySet<int>> SpeakingAt, int First, int Tick, float Interval)? VoiceBefore()
+    {
+        (int tick, _, double interval) = _hudFrame;
+
+        return SpeakingAt is { } speakingAt && _window?.At(tick).View.Timeline is { } demo
+            ? (speakingAt, demo.FirstTick, tick, (float)interval)
+            : null;
+    }
+
+    /// <summary>The demo's duck level-ups at or before the reset frame's tick (<see cref="VguiHud.DuckLevelUpsBefore"/>): none with no demo.</summary>
+    private List<Core.Scene.SceneGameEvent> DuckLevelUpsBefore()
+    {
+        int tick = _hudFrame.Tick;
+        List<Core.Scene.SceneGameEvent> ducks = [];
+
+        if (_window?.At(tick).View.Timeline is { } demo)
+        {
+            foreach (Core.Scene.SceneGameEvent fired in demo.GameEvents)
+            {
+                if (fired.Tick <= tick && fired.Name == DuckLevelUp)
+                {
+                    ducks.Add(fired);
+                }
+            }
+        }
+
+        return ducks;
+    }
+
+    /// <summary>The duck level-up's game event.</summary>
+    private const string DuckLevelUp = "duck_xp_level_up";
 
     /// <summary>The engine's tools panel and `CFPSPanel` on it, drawn through VGUI; null until the game's files are open.</summary>
     /// <remarks>
@@ -130,8 +511,29 @@ public sealed partial class FramePresenter
     /// before any listener hears them, and nothing downstream can show which flags they carried.
     /// </remarks>
     internal IReadOnlyList<HudGameEvent> HudEventsHeard { get; private set; } = [];
-    /// <summary>One skip frame of the HUD: its batch's game events and user messages, heard and not painted.</summary>
-    private void SkipHudFrame(DemoTimeline timeline, int through)
+
+    /// <summary>Whether a pre-roll's HUD frame is running, whose script sounds <see cref="HudSound"/> deals (B876).</summary>
+    private bool _preRollHud;
+
+    /// <summary>
+    /// One tick of a seek's HUD pre-roll, not painted (D270, D275, above Valve; B876): its events and user messages, as the
+    /// playthrough's frame at that tick heard them. The pre-roll's first tick resets the HUD (the seek forgot it).
+    /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="tick">The tick heard.</param>
+    /// <param name="window">
+    /// Whether the tick is one of the scene's window (<see cref="SceneCheckpoints.PreRollTicks"/>), which renders its frame:
+    /// its events take the flags that frame before computed, and its script sounds are dealt into the pre-roll's deck. Before
+    /// the window nothing renders, so its events take the flags the playthrough's frame before each computed
+    /// (`VisionPlayedBefore`), and its sounds are no deck's: the HUD's are the view's, and no checkpoint keeps them (D272).
+    /// </param>
+    /// <remarks>
+    /// The HUD follows the watched player, so this is a view-dependent source of deals; with the HUD heard over the pre-roll,
+    /// the landing's overlay reads on from the tick before, as the playthrough's frame does. No callouts, as a skip had none
+    /// (B752): the freeze cam places them from a drawn view. *Interpolated*: a tick before the window is heard with the scene
+    /// as the pre-roll left it — no target ID traces it, and nothing in the HUD reads the posed scene but those.
+    /// </remarks>
+    private void HearHud(DemoTimeline timeline, int tick, bool window)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
         if (_vguiHud is not { } hud)
@@ -139,26 +541,85 @@ public sealed partial class FramePresenter
             return;
         }
 
-        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, through);
+        (bool reset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, IReadOnlyList<Core.Scene.SceneUserMessage> messages) = _hudEvents.Advance(timeline, tick);
 
-        // A skip's frames render (`_Host_RunFrame_Render` has no skip test, findings/31; `SCR_UpdateScreen` sends
-        // FRAME_RENDER_START, engine.dll 0x1800e9d40 in PE stamp 0x6AC41507), so a batch's events find the flags the last render computed: the
-        // previous batch's, or with several batches in one host frame, the render before that frame (B873 review 9, item 7).
-        // Production's one route (`ResolveFrame`; review 11, item 7): a back skip's first batch resets the feed, and its window's
-        // events each find the render before their own read loop.
-        HudEventsHeard = HudEventFeed.ResolveFrame(
-            timeline, crossed, _window?.MapName() ?? string.Empty, reset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _skipFrameVision.Running ? _skipFrameVision.Held : _moments.VisionDrawn);
+        HudEventsHeard = HudEventFeed.ResolveFrame(timeline, crossed, _window?.MapName() ?? string.Empty, reset || !window, _moments.Source, _moments.VisionHeld);
+        _preRollHud = window;
+        _hudReplaying = reset || !window;
 
-        hud.Frame(
+        try
+        {
+            hud.Frame(HudStateAt(tick) with { FreezeCallouts = null }, HudEventsHeard, reset, messages, paint: false);
+        }
+        finally
+        {
+            _preRollHud = false;
+            _hudReplaying = false;
+        }
 
-            // **No callouts in a skip**: the corpses' physics and the view are the last drawn frame's, not this tick's, and the
-            // engine draws no view while a demo skips, so `CalcFreezeCamView` starts no freeze cam there (B752).
-            // *Interpolated:* a freeze cam whose second passes inside a skip places none.
-            HudStateAt(through) with { FreezeCallouts = null },
-            HudEventsHeard,
-            reset,
-            messages,
-            paint: false);
+        LogItemWalk(hud, reset);
+    }
+
+    /// <summary>
+    /// The HUD's reset at a pre-roll's first tick (D275): the feed hears from there, or — from the demo's first tick —
+    /// everything before it, and the clock lands a reach on.
+    /// </summary>
+    private void BeginHudPreRoll(DemoTimeline timeline, int first)
+    {
+        _hudEvents.Forget(first > timeline.FirstTick ? first - 1 : int.MinValue / 2);
+        _hudLanding = null;
+    }
+
+    /// <summary>A seek's HUD reach in ticks under the feed's settings (<see cref="WindowReach.HudTicks"/>).</summary>
+    private int HudReachOf(DemoTimeline timeline) => WindowReach.HudTicks(_hudEvents.Settings, HudEventFeed.Interval(timeline));
+
+    /// <summary>
+    /// **A reset frame no seek's pre-roll led to runs one first** (D275): the first overlay of a session whose opening seek
+    /// ran before the HUD existed, or a step back with no seek — the HUD hears every tick of the reach before
+    /// <paramref name="tick"/>, unpainted, so the frame reads on from the tick before as a seek's landing does.
+    /// </summary>
+    private void HudPreRollBefore(DemoTimeline timeline, int tick)
+    {
+        int reach = HudReachOf(timeline);
+        int first = Math.Min(Math.Max(timeline.FirstTick, tick - reach), tick);
+
+        BeginHudPreRoll(timeline, first);
+        _overlayPreRoll = (tick, reach);
+
+        try
+        {
+            for (int at = first; at < tick; at++)
+            {
+                HearHud(timeline, at, window: false);
+            }
+        }
+        finally
+        {
+            _overlayPreRoll = null;
+        }
+    }
+
+    /// <summary>The start of the line a reset HUD frame writes with its item walk's replay: ticks and milliseconds.</summary>
+    public const string ItemWalkLine = "hud item walk: replayed";
+
+    /// <summary>Logs a reset frame's item-walk replay, as <see cref="VguiHud.LastItemWalk"/> carries it.</summary>
+    private void LogItemWalk(VguiHud hud, bool reset)
+    {
+        if (!reset)
+        {
+            return;
+        }
+
+        (int ticks, double milliseconds, int target, int items) = hud.LastItemWalk;
+        double waited = _ledgerWaited;
+
+        // The worker's figure is read only once its task has completed, which orders its write before this read.
+        (int steps, double built) = _ledger is { IsCompletedSuccessfully: true } ledger ? (ledger.Result.Length, _ledgerBuilt) : (0, 0d);
+
+        _ledgerWaited = 0d;
+
+        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+        _renderLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{ItemWalkLine} {ticks} ticks in {milliseconds:0.0} ms, watching {target} with {items} items; ledger waited {waited:0.0} ms, {steps} steps built in {built:0.0} ms off the window thread"));
     }
 
     /// <summary>
@@ -223,7 +684,7 @@ public sealed partial class FramePresenter
             new VguiTextureSizes(
                 material => _vguiLoads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
                 HudArchives).Size);
-        _vguiHud ??= new VguiHud(_vguiHost, _models);
+        _vguiHud ??= new VguiHud(_vguiHost, _models) { ItemWalkBefore = ItemWalkBefore, HudStepsBefore = HudStepsBefore, VoiceBefore = VoiceBefore, DuckLevelUpsBefore = DuckLevelUpsBefore };
         _vguiHud.Parts = Parts;
         _vguiTools ??= new VguiTools(_vguiHost);
         _vguiTools.Parts = Parts;
@@ -232,6 +693,15 @@ public sealed partial class FramePresenter
         {
             device.SetVguiResolver(_vguiLoads.Take);
             _vguiResolverDevice = device;
+        }
+
+        // **A frame between a seek's batches runs no HUD frame** (D275): its pre-roll hears every tick a frame a tick, and a
+        // frame at the transport's tick between them would be heard out of order — a think, its schedules and its walk at
+        // another moment. It shows the HUD drawn last, as the scene shows the pose drawn last; the first one only begins the
+        // surface, which the pre-roll's scheme is loaded at.
+        if (_rebuild is not null && _hudDrawn)
+        {
+            return _vguiHost.List;
         }
 
         _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
@@ -248,21 +718,6 @@ public sealed partial class FramePresenter
         }
 
         partAt = Part("hud setup", partAt);
-        int hudTick = _overlay.Tick;
-        IReadOnlyList<HudGameEvent>? hudEvents = null;
-        IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
-        bool hudReset = false;
-
-        if (_overlay.Timeline is { } hudTimeline)
-        {
-            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
-            // The moment was shown first this frame, so the events find the frame before's flags; a reset window, each its own
-            // read loop's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; review 10, item 3).
-            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _hudEvents.ResetFrom, _hudEvents.ReloadedFrom, _moments.Source, _moments.VisionHeld);
-            HudEventsHeard = hudEvents;
-        }
-
-        partAt = Part("hud events", partAt);
         _vguiHud.Viewport.Scripts = _hudScripts;
         _vguiHud.Viewport.ClassModels = game.Classes;
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
@@ -279,6 +734,34 @@ public sealed partial class FramePresenter
         _vguiHud.Viewport.SoundEmitter ??= PlayHudSound;
 
         partAt = Part("hud wiring", partAt);
+
+        // Between a seek's batches: the surface begun, the HUD wired, no frame heard (above).
+        if (_rebuild is not null)
+        {
+            return _vguiHost.List;
+        }
+
+        int hudTick = _overlay.Tick;
+        IReadOnlyList<HudGameEvent>? hudEvents = null;
+        IReadOnlyList<Core.Scene.SceneUserMessage>? hudMessages = null;
+        bool hudReset = false;
+
+        if (_overlay.Timeline is { } hudTimeline)
+        {
+            // A reset no seek's pre-roll led to runs its own first, so this frame reads on from the tick before (D275).
+            if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(hudTimeline)))
+            {
+                HudPreRollBefore(hudTimeline, hudTick);
+            }
+
+            (hudReset, IReadOnlyList<Core.Scene.SceneGameEvent> crossed, hudMessages) = _hudEvents.Advance(hudTimeline, hudTick);
+            // The moment was shown first this frame, so the events find the frame before's flags; a reset frame's, the
+            // playthrough's (`HudEventFeed.ResolveFrame`; B873 review 8, item 4; B876).
+            hudEvents = HudEventFeed.ResolveFrame(hudTimeline, crossed, _overlay.MapName ?? string.Empty, hudReset, _moments.Source, _moments.VisionHeld);
+            HudEventsHeard = hudEvents;
+        }
+
+        partAt = Part("hud events", partAt);
         HudState hudState = HudStateAt(hudTick);
         partAt = Part("hud state", partAt);
 
@@ -298,6 +781,7 @@ public sealed partial class FramePresenter
             _hudReplaying = false;
         }
 
+        LogItemWalk(_vguiHud, hudReset);
         partAt = Part("hud frame", partAt);
         _vguiTools.Frame(
             window.RealSeconds(),
@@ -317,9 +801,13 @@ public sealed partial class FramePresenter
         _overlayEndedAt = Part("hud upload", partAt);
         _forkableLast = _vguiHud.ForkableTicks + _vguiTools.PaintTicks;
         Parts?.Add("hud forkable", _forkableLast);
+        _hudDrawn = true;
 
         return _vguiHost.List;
     }
+
+    /// <summary>Whether an overlay has been drawn, which a frame between a seek's batches shows again.</summary>
+    private bool _hudDrawn;
 
     /// <summary>When the last overlay finished, for the `hud window` parts (finding 105 B7); 0 when not measuring.</summary>
     private long _overlayEndedAt;

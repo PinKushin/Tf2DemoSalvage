@@ -1136,17 +1136,16 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
-    /// **A skip's read loop computes once, over the providers before the loop and the loop's LAST state** (B873 review 11,
-    /// item 3; `cdll_client_int.cpp:2151`, `:2194`): a respawn's item enters with parity 1 at 20, registering Pyrovision in
-    /// its `OnDataChanged`, and the recorder goes to spectator at 40. A jump to 40 reads the whole loop (every packet is in
-    /// the first) in one frame: spectator, as 40 left him, and no Pyrovision, as before 20. Review 9's rule took the first
-    /// packet's record — not spectator. The control: a playing frame that had read through 30 draws Pyrovision.
+    /// **A jump draws what the playthrough draws** (D270, above Valve; B876): a respawn's item enters with parity 1 at 20,
+    /// registering Pyrovision in its `OnDataChanged`, and the recorder goes to spectator at 40. A jump to 40 renders every
+    /// tick before it once, as a playing frame that had read through 30 does: Pyrovision. TF2's skip read the whole loop in
+    /// one render, over the providers before it — no Pyrovision (B873 review 11, item 3; superseded, its case with it).
     /// </summary>
     /// <param name="frameRead">The tick the frame drawing 40 had read through; negative infinity for a jump.</param>
     /// <param name="vision">The vision flags drawn.</param>
-    [TestCase(double.NegativeInfinity, 0)]
+    [TestCase(double.NegativeInfinity, VisionModels.PyroFlag)]
     [TestCase(30d, VisionModels.PyroFlag)]
-    public void Build_ASkipLoopWithARespawnsProviderInside_TakesTheLastStateOverTheProvidersBefore(double frameRead, int vision)
+    public void Build_AJumpOverARespawnsProvider_DrawsWhatPlayingDraws(double frameRead, int vision)
     {
         RecordingWeaponFacts facts = new(Rainblower, FactsByModel()) { Pyrovision = new HashSet<int> { VisionItem } };
         int recorder = SyntheticAnimatingProp.WatcherSlot;

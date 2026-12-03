@@ -197,7 +197,7 @@ public sealed class HudModelLoadsProbe : IProbe
             presenter.HostFrame(true);
             presenter.Show(tick, view);
             presenter.HostFrame(false);
-            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, feed.ResetFrom, feed.ReloadedFrom, presenter.Source, presenter.VisionHeld);
+            IReadOnlyList<HudGameEvent> heard = HudEventFeed.ResolveFrame(timeline, crossed, map, reset, presenter.Source, presenter.VisionHeld);
             hud.Frame(state, heard, reset, messages);
 
             // Each event's flags as production resolved them — the value the HUD was handed (B243).
@@ -211,9 +211,10 @@ public sealed class HudModelLoadsProbe : IProbe
             control.Show(tick, view);
             control.HostFrame(false);
 
-            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, control.VisionHeld))
+            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, controlCrossed, map, controlReset, control.Source, control.VisionHeld))
             {
-                bool firstLoop = controlReset && controlFeed.ResetFrom is null && controlFeed.ReloadedFrom is null && fired.Event.Read <= LocalVisionHistory.SkipBatchCommands;
+                // Before the playthrough's first render nothing is computed: 0 (B876, D270).
+                bool firstLoop = fired.Event.Tick <= timeline.FirstTick;
                 SortedDictionary<int, int> counts = firstLoop ? controlFirstLoop : controlCounts;
                 counts[fired.LocalVisionFlags] = counts.GetValueOrDefault(fired.LocalVisionFlags) + 1;
             }
@@ -233,67 +234,8 @@ public sealed class HudModelLoadsProbe : IProbe
             }
         }
 
-        // **The back skip's first loop on real bytes** (B873 review 14, item 2): a first open's first loop answers the plaque's
-        // `default` whatever the instrument, so a 0 there checks a constant. A rewind's does not: the reload's plaque renders
-        // over the state the viewer left (`SCR_BeginLoadingPlaque`, engine.dll `0x1800e9ba0`), which after the control's
-        // forward pass is the spectator under `tf_spectate_pyrovision` — Pyro. Driven through production's route: a
-        // `SkipWalk` from the file's start, each batch's HUD resolved BEFORE its show as `RunSkipFrame` runs them
-        // (`FramePresenter.Seek.cs`, `_skipHudFrame` then `ShowOnly`), the batch shown with the commands its loop read.
-        int backTo = arguments.Count >= 4 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : timeline.FirstTick + ((timeline.LastTick - timeline.FirstTick) / 2);
-        SortedDictionary<int, int> backFirstLoop = [];
-        SortedDictionary<int, int> backLater = [];
-        int? backReloadedFrom = null;
-        SkipWalk walk = new(timeline, from: null, timeline.FirstTick, backTo, backTo);
-        MomentView backView = new(CurrentTick: backTo, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
-
-        control.Jump();
-        control.ShowsSkipFrames = true;
-
-        // `_skipFrameVision.Held` (`FramePresenter.Seek.cs`): the flags drawn when the host frame opened, which every batch's
-        // events in that frame resolve with (B873 review 15, Fable) — `VisionDrawn` before the frame's show, not `VisionHeld`,
-        // which is one render older.
-        void BackFrame(int through, int? reads, VisionFrame? held)
-        {
-            (bool backReset, IReadOnlyList<SceneGameEvent> backCrossed, _) = controlFeed.Advance(timeline, through);
-            backReloadedFrom ??= controlFeed.ReloadedFrom;
-
-            foreach (HudGameEvent fired in HudEventFeed.ResolveFrame(timeline, backCrossed, map, backReset, controlFeed.ResetFrom, controlFeed.ReloadedFrom, control.Source, held))
-            {
-                SortedDictionary<int, int> counts = fired.Event.Read <= LocalVisionHistory.SkipBatchCommands ? backFirstLoop : backLater;
-                counts[fired.LocalVisionFlags] = counts.GetValueOrDefault(fired.LocalVisionFlags) + 1;
-            }
-
-            control.SkipReads = reads;
-            control.Show(through, backView with { CurrentTick = through });
-        }
-
-        List<(int Through, int Reads)> batches = [];
-
-        while (walk.NextThrough() is { } through)
-        {
-            batches.Add((through, walk.Read));
-        }
-
-        // One batch a host frame, then the landing in a host frame of its own: production's `Land` runs two `StepWalk` steps
-        // after the last batch (`FramePresenter.Seek.cs`, Frames to Decals, then `Land`), so with a budget of a batch or two a
-        // frame it lands in a later host frame, holding the last batch's render (B873 review 16, Fable). One batch a host frame
-        // is one grouping `DemoSkip.BatchesThisFrame` gives (a short frame); a longer frame reads several in one host frame,
-        // whose events then hear the render before that frame (review 16, Sonnet) — the first loop's plaque either way.
-        foreach ((int through, int? reads) in batches.Select(static batch => (batch.Through, (int?)batch.Reads)).Append((backTo, null)))
-        {
-            control.HostFrame(true);
-            BackFrame(through, reads, control.VisionDrawn);
-            control.HostFrame(false);
-        }
-
-        control.ShowsSkipFrames = false;
-
-        output.WriteLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"back skip to {backTo} (reloaded from {backReloadedFrom?.ToString(CultureInfo.InvariantCulture) ?? "none"}), control: first loop " +
-            $"{string.Join(", ", backFirstLoop.Select(pair => $"{pair.Key}: {pair.Value}"))} (none when empty), after it " +
-            $"{string.Join(", ", backLater.Select(pair => $"{pair.Key}: {pair.Value}"))}"));
-
+        // B876: the back skip's first loop and its loading plaque (B873 review 14, item 2) are superseded with TF2's skip; a
+        // seek's events hear the playthrough (`TimelineMoments.VisionPlayedBefore`, `VisionFrameTests`).
         TfPlayerModelPanel classPanel = hud.PlayerStatus.PlayerClass.PlayerModelPanel;
 
         output.WriteLine(string.Create(
@@ -340,24 +282,7 @@ public sealed class HudModelLoadsProbe : IProbe
 
             if (controlFirstLoop.Keys.Any(flags => flags != 0))
             {
-                failed.Add("the control: an event in a first open's first loop resolved non-zero (the plaque has no local player)");
-            }
-
-            // The back skip's reload: the plaque is the pre-rewind spectator's, so every first-loop event hears Pyro.
-            if (backReloadedFrom is null)
-            {
-                failed.Add("the control: the back skip did not reload, so its first loop was never a rewind's");
-            }
-
-            // An empty first loop checked nothing (B873 review 15, Sonnet): an empty search needs a control.
-            if (backFirstLoop.Count == 0)
-            {
-                failed.Add("the control: the back skip's first loop heard no event, so the rewind's plaque was never tested");
-            }
-
-            if (backFirstLoop.Keys.Any(flags => (flags & VisionModels.PyroFlag) == 0) || backLater.Keys.Any(flags => (flags & VisionModels.PyroFlag) == 0))
-            {
-                failed.Add("the control: an event of the back skip resolved without Pyro (the reload's plaque is the pre-rewind state)");
+                failed.Add("the control: an event at the first tick resolved non-zero (no render before it)");
             }
         }
 

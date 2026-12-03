@@ -799,6 +799,34 @@ public class VguiRichText : VguiPanel
         return wide;
     }
 
+    /// <summary>
+    /// Each format item's run of text with the alpha <see cref="CalculateFade"/> gives it at <see cref="Clock"/> now, the
+    /// paint's own computation: a test's reading of what a paint draws, which needs no font (B876 fix 10).
+    /// </summary>
+    /// <returns>The runs in stream order, empty ones left out.</returns>
+    internal List<(string Text, int Alpha)> FadedRuns()
+    {
+        List<(string Text, int Alpha)> runs = [];
+
+        for (int i = 0; i < _format.Count; i++)
+        {
+            int start = _format[i].TextStreamIndex;
+            int end = i + 1 < _format.Count ? _format[i + 1].TextStreamIndex : _text.Count;
+
+            if (end <= start)
+            {
+                continue;
+            }
+
+            RenderState state = new() { Color = _format[i].Color, FormatIndex = i };
+
+            CalculateFade(ref state);
+            runs.Add((new string([.. _text.GetRange(start, end - start)]), state.Color.Alpha));
+        }
+
+        return runs;
+    }
+
     /// <summary>Valve's `== -1.0f` sentinel test, kept exact: the bits of -1.</summary>
     private static bool IsMinusOne(float value) => BitConverter.SingleToInt32Bits(value) == BitConverter.SingleToInt32Bits(-1f);
 

@@ -220,6 +220,16 @@ public readonly record struct ScenePlayer(
     /// <summary>What TF's `HandleDucking` and `HandleMoving` ask beyond the flags (B437); the scene adds the model's half.</summary>
     public TfPosture Posture { get => D.Posture; init => _detail = ScenePlayerDetail.Normal(D with { Posture = value }); }
 
+    /// <summary>
+    /// How many times the player's anim state has called `RestartMainSequence` (`multiplayer_animstate.cpp:787-795`) by
+    /// this tick: a jump's event, first frame and landing, an air walk's end, a swim's first frame (B876 part 2).
+    /// </summary>
+    /// <remarks>
+    /// The scene restarts his main cycle on a frame that sees it move, so the restart follows the anim state's own
+    /// flags rather than the activities' names: `ClearAnimationState` ends a jump at death without one.
+    /// </remarks>
+    public int MainRestarts { get => D.MainRestarts; init => _detail = ScenePlayerDetail.Normal(D with { MainRestarts = value }); }
+
     /// <summary>`GetMaxHealth()` — the player resource's `m_iMaxHealth`, which `C_TFPlayer` reads; null when not sent.</summary>
     /// <remarks>A full heal to it clears the player's model decals (`C_TFPlayer::OnDataChanged`, B415).</remarks>
     public int? MaxHealth { get => D.MaxHealth; init => _detail = ScenePlayerDetail.Normal(D with { MaxHealth = value }); }
@@ -308,6 +318,35 @@ public readonly record struct ScenePlayer(
     /// </summary>
     public bool IsControlStunned =>
         StunIndex is >= 0 && Conditions.Has(PlayerConditions.Stunned) && ((StunFlags ?? 0) & StunControls) != 0;
+
+    /// <summary>
+    /// Whether `CTFPlayerAnimState::Update` runs past `ShouldUpdateAnimState` this frame (`tf_playeranimstate.cpp:370-374`),
+    /// so writes the weapon's `m_PlayerPoseParams` (`:414-417`, whatever the stun); where it does not, every pose parameter
+    /// echoes its per-frame latch (B876).
+    /// </summary>
+    /// <remarks>
+    /// `ShouldUpdateAnimState` (`multiplayer_animstate.cpp:1381-1395`) is `IsAlive() || m_bDying` past NODRAW and dormancy
+    /// (the scene's to exclude). **`m_bDying` is always false in TF2**: only `PLAYERANIMEVENT_DIE` sets it (`:299-306`, under
+    /// `Assert( 0 )`, "not supporting this yet"), and nothing sends that event (*read*: clangd finds no reference to it
+    /// outside the case label, where `PLAYERANIMEVENT_JUMP`, the control, is found in `tf_gamemovement.cpp:1265` and
+    /// `tf_player.cpp:356`). So this is alive. Not modelled: a custom model without class animations (`:340-367`).
+    /// </remarks>
+    public bool AnimStateUpdates => IsAlive;
+
+    /// <summary>
+    /// Whether `CTFPlayerAnimState::Update` writes the movement and aim pose parameters this frame
+    /// (`tf_playeranimstate.cpp:325-515`); where it does not, they echo their per-frame latch (B876).
+    /// </summary>
+    /// <remarks>
+    /// Nothing where <see cref="AnimStateUpdates"/> is false. An immobilized player (`TF_COND_TAUNTING` or
+    /// `IsControlStunned()`) skips `ComputePoseParam_MoveYaw`, but a taunt writes `move_x`/`move_y` through
+    /// `Taunt_ComputePoseParam_*` and a kart through `Vehicle_ComputePoseParam_MoveYaw`, and both still aim
+    /// (`if ( !bIsImmobilized || bInTaunt || bInKart )`). So only a control-stunned player outside a taunt and a kart skips
+    /// the movement and the aim.
+    /// </remarks>
+    public bool AnimStateWritesPose =>
+        AnimStateUpdates &&
+        (!IsControlStunned || Conditions.Has(PlayerConditions.Taunting) || Conditions.Has(PlayerConditions.HalloweenKart));
 
     /// <summary>`TF_STUN_CONTROLS` (tf_shareddefs.h:1334).</summary>
     private const int StunControls = 1 << 1;
@@ -2018,6 +2057,14 @@ public sealed class DemoTimeline
         _props = props ?? [];
         _playerTracks = playerTracks ?? [];
 
+        // **`ShouldInterpolate()` at each `AddToInterpolationList` call** (B876 review 3, item 5): the latch and
+        // `OnNewModel` list only under it (`c_baseentity.cpp:2832-2835`, `c_baseanimating.cpp:1156-1157`), and its answer —
+        // the base `C_BaseEntity::ShouldInterpolate` (`:3029-3053`; no class this path serves overrides it) — is
+        // `Interpolates`, asked of the update's own stated pose. Lazily, because its move-child clause reads every track.
+        // The view entity is null: `GetViewEntity()` names a player or a camera, never one of these props.
+        _slots = new TrackSlots(_props.Concat(_playerTracks));
+        BindShouldInterpolate(_props, _slots);
+
         // Last track wins where a slot was reused: the later occupant is the one still alive at
         // any tick a caller can ask about after it started, and At answers null before that.
         for (int ordinal = 0; ordinal < _props.Count; ordinal++)
@@ -2035,41 +2082,13 @@ public sealed class DemoTimeline
             _trackByEntity[track.EntityIndex] = track;
         }
 
-        // **Every occupant of each slot, built here and never lazily** (B548): `TrackFor(entity, tick)` and the
-        // move-child walk ask it per child per sample, and a cache written on first read is a write a concurrent
-        // reader can race. Props then players, the order `TrackFor` has always searched.
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
-        {
-            if (!_tracksBySlot.TryGetValue(track.EntityIndex, out List<ScenePropTrack>? occupants))
-            {
-                _tracksBySlot[track.EntityIndex] = occupants = [];
-            }
-
-            occupants.Add(track);
-        }
     }
+
+    /// <summary>Every track by slot and every move child by parent (<see cref="TrackSlots"/>), props then players.</summary>
+    private readonly TrackSlots _slots;
 
     /// <summary>Every track by slot, in the order <see cref="TrackFor(int, double)"/> searches them.</summary>
-    private readonly Dictionary<int, List<ScenePropTrack>> _tracksBySlot = [];
-
-    /// <summary>The first tick after this one at which any occupant of a slot is born, or infinity (B548).</summary>
-    private double NextBirthInSlot(int entityIndex, double tick)
-    {
-        double next = double.PositiveInfinity;
-
-        if (_tracksBySlot.TryGetValue(entityIndex, out List<ScenePropTrack>? occupants))
-        {
-            foreach (ScenePropTrack occupant in occupants)
-            {
-                if (occupant.FirstTick > tick && occupant.FirstTick < next)
-                {
-                    next = occupant.FirstTick;
-                }
-            }
-        }
-
-        return next;
-    }
+    private Dictionary<int, List<ScenePropTrack>> TracksBySlot => _slots.BySlot;
 
     /// <summary>Every model-bearing entity the demo carried, with its pose over time.</summary>
     /// <summary>How far behind the packet each entity's simulation tick was, bucketed.</summary>
@@ -2137,6 +2156,23 @@ public sealed class DemoTimeline
     /// none at all — <c>SendProxy_AnimTime</c> asserts <c>!IsUsingClientSideAnimation()</c>.
     /// </remarks>
     public int AnimationLagUnknown { get; private set; }
+
+    /// <summary>Prop updates that latched the animation variables (B876 review 2), as `ScenePropTrack.Add` decided.</summary>
+    /// <remarks>
+    /// Its uncarried companion went in B876 review 4 (item 11): `Add` latches only on a carried time, so it was 0 by
+    /// construction and observed nothing.
+    /// </remarks>
+    public int AnimationLatches { get; private set; }
+
+    /// <summary>
+    /// B876 review 4 item 4, as `ScenePropTrack.Add` decided from the unpack's sent set: updates that wrote a pose parameter,
+    /// controller or layer field into an entity animating client-side before and after them; the entities that had one;
+    /// and the ticks each such entity's updates spanned after its first.
+    /// </summary>
+    public (int Writes, int Entities, long TicksAfter) ClientSideAnimationWrites { get; private set; }
+
+    /// <summary>Updates that carried <c>m_flAnimTime</c> into an entity animating client-side (B876 review 4, item 5(b)).</summary>
+    public int ClientSideAnimationTimesCarried { get; private set; }
 
     /// <summary>The gap between the two clocks, where an update carried both.</summary>
     private int[] _clockGap = new int[LagBuckets];
@@ -3082,7 +3118,7 @@ public sealed class DemoTimeline
     /// <summary>A timeline whose tracks are PLAYERS, with one frame naming them.</summary>
     /// <param name="tracks">The tracks, which go in the player list rather than the prop list.</param>
     /// <param name="players">The players that frame carries, matched to the tracks by entity.</param>
-    /// <returns>A timeline whose <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/> answers.</returns>
+    /// <returns>A timeline whose <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/> answers.</returns>
     /// <remarks>
     /// **The distinction this exists to make is the one B258 turned on.** `ForTracks` puts its
     /// tracks in `_props`, and `PropsAt` is therefore the only way to reach them — which is how two
@@ -3765,6 +3801,7 @@ public sealed class DemoTimeline
         private long messageTicks;
         private readonly int[] simulationLag;
         private readonly int[] animationLag;
+        private readonly int[] animationLatches = new int[5];
         private readonly int[] clockGap;
         private readonly Dictionary<string, int[]> lagByClass;
         private readonly Dictionary<int, SceneRagdoll> corpses;
@@ -3807,9 +3844,11 @@ public sealed class DemoTimeline
         /// The client's run time at a demo tick, in seconds (<see cref="ClientClock.ClientTickAt"/>): the clock a stamp is
         /// taken on when what it times steps by `gpGlobals->frametime` — a scene's `m_flCurrentTime`
         /// (c_sceneentity.cpp:992), a gesture's cycle (multiplayer_animstate.cpp:1289) — held by a server pause (B880 review
-        /// 14, item 1), not moved by a slam (item 5).
+        /// 14, item 1), not moved by a slam (item 5). **A double, on the route an event's stamp takes** (`FireGestures`):
+        /// a reload's skip-frame count orders a gesture's start against the grid frames' run times, so a landing rounded to a
+        /// float sorted after the frame that made it at about half of all ticks (B876 part 2).
         /// </summary>
-        private float ClientSeconds(int tick) => (float)(entities.Clock.ClientTickAt(tick) * interval);
+        private double ClientSeconds(int tick) => entities.Clock.ClientTickAt(tick) * interval;
 
         /// <summary>
         /// `gpGlobals->curtime` at a demo tick, in seconds (<see cref="ClientClock.CurTickAt"/>): the clock a stamp compared
@@ -4988,7 +5027,8 @@ public sealed class DemoTimeline
                         entity, entities, precache, tracks, props, playerTracks,
                         mergesItself, combatWeapons, noIk, predictsForOwner, protocol, command.Tick, interval,
                         simulationLag, animationLag, clockGap, lagByClass, corpses, replaced,
-                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls);
+                        lastHeld, recorderSlot, isSourceTv, serverConVars.Lookup(), modelFacts, weaponModels, weaponCalls,
+                        serverConVars.GetInt(ClientPredictConVar) != 0, animationLatches);
                 }
 
                 if (modelFacts is not null)
@@ -5441,13 +5481,16 @@ public sealed class DemoTimeline
                     // **`HandleMoving` runs only when nothing before it answered** (`CalcMainActivity`,
                     // `multiplayer_animstate.cpp:955-965`), and only then does moving cancel the deployed hold
                     // (`tf_playeranimstate.cpp:1301-1305`). The duck asked is the class model's, as above.
-                    PlayerActivity reached = PlayerActivityState.For(
-                        stateFlags,
-                        horizontal,
-                        player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel,
-                        alive,
-                        answered,
-                        posture with { LacksCrouchWalk = !ModelCrouchWalks(player, entities, classes, activityTable) });
+                    TfPosture ducking = posture with { LacksCrouchWalk = !ModelCrouchWalks(player, entities, classes, activityTable) };
+                    bool waistDeep = player.WaterLevel() >= PlayerActivityState.WaistDeepWaterLevel;
+                    PlayerActivity reached = PlayerActivityState.For(stateFlags, horizontal, waistDeep, alive, answered, ducking);
+
+                    // **`HandleSwimming` only when the jump and the duck did not answer**, and its first frame waist deep
+                    // restarts the main sequence (`multiplayer_animstate.cpp:869-895`, `:955-958`; B876 part 2).
+                    if (answered is null && !PlayerActivityState.Ducks(stateFlags, horizontal, ducking))
+                    {
+                        gestures.HandleSwimming(player.EntityIndex, waistDeep);
+                    }
 
                     if (answered is null && PlayerActivityState.IsMoving(reached))
                     {
@@ -5707,6 +5750,9 @@ public sealed class DemoTimeline
                     StunFlags = player.StunFlags(),
                     StunIndex = player.StunIndex(),
                     DesiredPlayerClass = player.Integer("DT_TFPlayerShared.m_iDesiredPlayerClass"),
+
+                    // The anim state's `RestartMainSequence` count, which the scene restarts the cycle on (B876 part 2).
+                    MainRestarts = gestures.MainRestarts(player.EntityIndex),
                     IsCoaching = IsCoaching(player),
                     Student = Student(entities, player),
                     IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
@@ -6128,14 +6174,27 @@ public sealed class DemoTimeline
         public void Trim(int cut, int trackCut)
         {
             lease.Refuse("trim");
+            int tracksFrom = trackCut;
+
+            // **The real `ShouldInterpolate` before any trim** (B876 review 4, item 3, Sonnet): a trim carries listings
+            // the predicate decides, and an unbound one answers true, which baked in listings the real gate refuses. The
+            // tracks so far hold every tick up to the cut; the timeline rebinds over the finished set.
+            BindShouldInterpolate(props, new TrackSlots(props.Concat(playerTracks)));
+
+            // **Every track's oldest kept listing answered before any track is trimmed** (B876 review 5, A4): its question
+            // reads the state before it, which the trim drops, and walks the move children, which are trimmed too.
+            foreach (ScenePropTrack track in props)
+            {
+                track.CarryListingAt(tracksFrom);
+            }
 
             foreach (ScenePropTrack track in props.Concat(playerTracks))
             {
-                track.TrimBefore(trackCut);
+                track.TrimBefore(tracksFrom);
             }
 
-            props.RemoveAll(track => track.EndTick <= trackCut);
-            playerTracks.RemoveAll(track => track.EndTick <= trackCut);
+            props.RemoveAll(track => track.EndTick <= tracksFrom);
+            playerTracks.RemoveAll(track => track.EndTick <= tracksFrom);
 
             // Frames at the TRACK cut, plus the frame in force at every game event inside the feed span: the HUD feed
             // resolves each event it replays against the players and rules at that event's own tick
@@ -6202,8 +6261,11 @@ public sealed class DemoTimeline
         /// <param name="FirstStated">Each player's first stated team and class, the final frame observed.</param>
         /// <param name="Everyone">Everyone who played, by user id.</param>
         /// <param name="WidestBounds">The server ConVars that delayed interpolation the most at any tick (B849).</param>
+        /// <param name="ReadTicks">The skip grid's every read, to the file's end (B876 "Window vs whole").</param>
+        /// <param name="Clock">The client clock over the whole file, whose skip frames a window's last loops end on.</param>
         internal sealed record EndFacts(
-            ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds);
+            ServerConVars ServerConVars, FirstStatedRoster FirstStated, Dictionary<int, PlayerInfo> Everyone, ServerConVars WidestBounds,
+            IReadOnlyList<int> ReadTicks, ClientClock Clock);
 
         /// <summary>This pass's end facts, once its last command has run: its final frame is observed here, being final.</summary>
         /// <returns>The facts, which nothing writes afterwards — the pass is finished — so every window shares them.</returns>
@@ -6217,7 +6279,7 @@ public sealed class DemoTimeline
                 firstStated.Observe(frames[^1]);
             }
 
-            return new EndFacts(serverConVars, firstStated, everyone, widestBounds);
+            return new EndFacts(serverConVars, firstStated, everyone, widestBounds, weaponModels.Vision.ReadTicks, entities.Clock);
         }
 
         /// <summary>The first frame's tick, kept when a trim drops that frame: the demo's start, for a walk's windows.</summary>
@@ -6336,6 +6398,13 @@ public sealed class DemoTimeline
         lease.HandOut();
         EndFacts end = whole ?? End();
 
+        // A window decoded short of the file's end closes its last read loops where the whole recording does (B876 "Window
+        // vs whole"): a client-side creation's first frame is the end of the loop that reads it, which may lie past the window.
+        if (whole is not null)
+        {
+            weaponModels.Vision.KnowRecording(whole.ReadTicks);
+        }
+
         // **The signon's sounds are the ambience already playing, and its clock is not the
         // recording's.** Measured on movement-test-pov-cp_process: six )ambient/machine_hum.wav
         // arrive from the signon stamped tick 4654 while every packet sound runs from 30 upward, so
@@ -6451,6 +6520,9 @@ public sealed class DemoTimeline
             SimulationLagUnknown = simulationLag[LagUnknownBucket],
             _animationLag = animationLag,
             AnimationLagUnknown = animationLag[LagUnknownBucket],
+            AnimationLatches = animationLatches[0],
+            ClientSideAnimationWrites = (animationLatches[1], animationLatches[2], animationLatches[3]),
+            ClientSideAnimationTimesCarried = animationLatches[4],
             _clockGap = clockGap,
             SimulationLagByClass = lagByClass,
             Phases = new TimelinePhases(
@@ -7314,7 +7386,9 @@ public sealed class DemoTimeline
         Func<string, string?> serverConVar,
         IModelFacts? modelFacts,
         TfWeaponModels weaponModels,
-        Dictionary<int, WeaponCall> weaponCalls)
+        Dictionary<int, WeaponCall> weaponCalls,
+        bool clientPredicts,
+        int[] animationLatches)
     {
         // **A corpse is captured here and never becomes a prop track**, because it has no model
         // index to make one from — `DT_TFRagdoll` is `NOBASE` (`PARITY-AUDIT.md` #4). Recorded on
@@ -7928,10 +8002,10 @@ public sealed class DemoTimeline
         // **Kept current on every update, as PostDataUpdate joins and leaves the list on every
         // update** (B259). A server-animated entity that is later told to animate itself must start
         // being advanced, and one told to stop must stop.
+        bool wasClientSide = track.ClientSideAnimated;
+
         if (state.ClientSideAnimation() is { } clientSide)
         {
-            bool wasClientSide = track.ClientSideAnimated;
-
             track.ClientSideAnimated = clientSide != 0;
 
             // **Its `m_flAnimTime` starts here** (B880 review 15, item 4): a new object's is 0 (`c_baseentity.cpp:1018`), so
@@ -7950,6 +8024,10 @@ public sealed class DemoTimeline
             {
                 track.AnimationJoinTick = tick;
                 track.AnimationStartSeconds = (track.NetworkedAnimationStamp ?? entities.Clock.CurTickAt(tick)) * interval;
+
+                // Its inputs, which a frame on another clock stamps on its own (B876 review 5, C1): curtime at the join
+                // is the highest from the join to it. A networked time is no clock's.
+                track.AnimationStartStamp = track.NetworkedAnimationStamp is null ? (tick, tick) : null;
                 track.NetworkedAnimationStamp = null;
             }
         }
@@ -7960,25 +8038,52 @@ public sealed class DemoTimeline
             track.NetworkedAnimationStamp = networkedAnimation + (entities.StampOffset ?? 0);
         }
 
+        // **A client-side-animated entity's cycle runs from its creation** (B876 review 3, item 8): the client constructs
+        // `m_flCycle` at 0 (`c_baseanimating.cpp:746-747`), keeps it over every update (`:4648`, `:4689-4692`) and
+        // `FrameAdvance` advances it from its first frame (`:5476-5546`), so its clock starts at the update that created it,
+        // not at the recording's start. A track's first update is the client's creation of the entity. **Its stamp is the
+        // join's** (above, curtime at the creating update; item 5(e)): the demo tick it was before parted from every other
+        // stamp of the clock wherever a slam or a pause had moved curtime.
+        // The recording's read grid, for which packet of a tick each update came in (R9).
+        track.Grid ??= weaponModels.Vision;
+
+        // **Asked once per frame, after its packets** (B876 review 6, R10): `OnPreDataChanged` saves the toggle at the frame's
+        // first update (`c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4760`) and the deferred `OnDataChanged`
+        // (`ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2052-2067`) compares the frame's last value under its last
+        // `m_bClientSideAnimation` (`c_baseanimating.cpp:5022-5028`). A frame is a played tick on every path (D270): the track
+        // keeps each change and finds the resets (`ScenePropTrack.ResetsOnClock`), where the start is put on it.
         if (state.ClientSideFrameReset() is { } reset)
         {
-            restarted |= track.LastFrameReset is not null
-                && reset != track.LastFrameReset
-                && state.ClientSideAnimation() is not 0 and not null;
-
             track.LastFrameReset = reset;
         }
 
+        track.NoteToggle(tick);
+
         // `gpGlobals->curtime` for the client's stamps below: the client's clock, which every frame drawing them reads
         // (`ClientClock.CurTickAt`, B880 review 14 items 1 and 5).
-        double clientSeconds = entities.Clock.CurTickAt(tick) * interval;
+        double clientSeconds = entities.Clock.CurTickAt(tick) * (double)interval;
 
+        // **A client-side cycle restarts only on the frame-reset toggle** (B876 review 4, item 5(c)): a new sequence parity
+        // resets `m_iv_flCycle` alone (`c_baseanimating.cpp:4737-4748`), and `PreDataUpdate`/`PostDataUpdate` keep the
+        // client's own cycle across the update (`:4648`, `:4689-4692`); only `ResetClientsideFrame` zeroes it
+        // (`:5021-5028`). A server-animated entity's restart is the wire's, as before.
+        //
         // **A restart's cycle counts from `m_flAnimTime`, which `FrameAdvance` never sets back** (B880 review 14, item 5): the
         // restart zeroes the cycle and leaves the stamp at the highest curtime drawn (`c_baseanimating.cpp:5480-5485,
         // 5525`), the clock `EntityModels.CycleSeconds` advances it on.
-        if (restarted)
+        // A client-side frame reset is the frame's clock's (above), stamped where the start is put on it.
+        if (!track.ClientSideAnimated && restarted)
         {
-            track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * interval;
+            track.AnimationStartSeconds = entities.Clock.HighestCurTickBetween(track.AnimationJoinTick, tick) * (double)interval;
+            track.AnimationStartStamp = (track.AnimationJoinTick, tick);
+        }
+
+        // **A flip to client-side animation keeps the client's cycle** (B876 review 3, item 8(a)): `PostDataUpdate` puts
+        // `m_flOldCycle` back (`c_baseanimating.cpp:4689-4692`) and joins the list; the track samples the seed lazily. A
+        // frame reset in the flip's frame zeroes the cycle after it (`:5021-5028`): on each clock, where the start is put.
+        else if (!fresh && !wasClientSide && track.ClientSideAnimated)
+        {
+            track.NoteFlip(tick, interval);
         }
 
         // **A discontinuity is a SEPARATE signal from a restart, and it must not be folded into
@@ -8105,6 +8210,9 @@ public sealed class DemoTimeline
         // later delta and the branch it takes has to follow.
         track.BoneMerged = boneMerged;
 
+        // `m_MoveType` as the receive proxy leaves it, for `IsFollowingEntity` (B876 review 3, item 5); unstated is `Clear()`'s.
+        track.MoveType = state.MoveType ?? 0;
+
         // **`EF_BONEMERGE_FASTCULL` by the same two halves** (B69): the wire's bit, or the class whose shared `Spawn` adds it
         // on the client — `CEconWearable::Spawn` (`econ_wearable.cpp:115-116`) and `CBaseCombatWeapon::Spawn`
         // (`basecombatweapon_shared.cpp:229`), outside any server guard; `mergesItself` is exactly those two families.
@@ -8125,6 +8233,11 @@ public sealed class DemoTimeline
         {
             track.EffectsReceived = tick;
         }
+
+        // **`GetPredictable()` as this update's latch reads it** (B876 review 2): `CheckInitPredictable` runs after the latch
+        // (`c_baseentity.cpp:2579-2587`, `:2622`), so what an EARLIER update made it — a TF weapon is predicted while the
+        // local player owns it (`tf_weaponbase.cpp:3433-3441`) and `cl_predict` is on (`ScheduleFor`, B860).
+        bool predictable = track.PredictedFor(clientPredicts, recorderSlot);
 
         // Ownership regardless of attachment, because the first-person view hides a followed
         // player's weapon by OWNER and a carried weapon that sends an origin is parented to nobody.
@@ -8240,6 +8353,10 @@ public sealed class DemoTimeline
         // which are the fastest things on screen, were being sampled with 60 ms of jitter that no
         // other entity shared.
         (float Pitch, float Yaw)? eyeAngles = state.EyeAngles();
+        IReadOnlyList<SceneAnimationLayer> layerElements = state.AnimationLayerElements();
+
+        // **Which animation fields this update carried**, the decoder's own list (B876 reviews 1-2, B885).
+        AnimationSent sent = EntityState.AnimationSentBy(entity);
 
         // **`CTFWeaponBase::UpdateModelIndex`, BEFORE everything `PostDataUpdate` does** (B873): the override runs it and only
         // then `BaseClass::PostDataUpdate` (`tf_weaponbase.cpp:3455-3460`) — so before the latch, `ValidateModelIndex`, the
@@ -8263,6 +8380,9 @@ public sealed class DemoTimeline
                 // A first "" is the NULL pointer a new entity already holds — no `OnNewModel` in the engine — but the track
                 // learns from it that its model has no header, which the parity block's `if ( hdr … )` reads.
                 SetModel(track, desired, tick, modelFacts, state.PoseParameters());
+
+                // `SetModelPointer`'s `UpdateVisibility`, before this update's latch (B876 review 5, Sonnet 1): only here.
+                track.ModelSetBeforeLatch(tick);
             }
         }
 
@@ -8283,6 +8403,11 @@ public sealed class DemoTimeline
             }
         }
 
+        // **The rate each update leaves in force**, integrated by the track (item 8(b), `:5492-5493`), with the sequence
+        // `FrameAdvance` reads: `GetSequence()`, a TF weapon's client-chosen one (`SetSequence( 0 )` above; B876 grid step).
+        track.NoteRate(
+            tick, interval, state.PlaybackRate() ?? 1f, tfWeapon ? track.ClientSequence : state.AnimationSequence() ?? 0, state.PoseParameters());
+
         // `gpGlobals->curtime` at this packet on the stamp axis (B880 review 10): its server tick, which `net_Tick` made the
         // client's (`ClientClock`), carried by the recording's one offset.
         int curtime = entities.StampOffset is { } offset ? entities.PacketTick + offset : tick;
@@ -8291,13 +8416,14 @@ public sealed class DemoTimeline
         // `net_Tick` the offset is 0 and `curtime` the demo tick, so `curtime − stampOffset` is not `PacketTick` there.
         int stampOffset = entities.StampOffset ?? 0;
 
-        track.Add(
+        AnimationLatch latched = track.Add(
             tick,
             new ScenePose
             {
                 // **When the animation now playing began**, so `elapsed` downstream is the time
                 // since the server stamped it rather than since the recording opened.
                 AnimationStartSeconds = track.AnimationStartSeconds,
+                AnimationStartStamp = track.AnimationStartStamp,
 
                 // **And where its `m_flAnimTime` began**: the cycle's clock is the highest curtime since (B880 review 15, 4).
                 AnimationJoinTick = track.AnimationJoinTick,
@@ -8356,7 +8482,10 @@ public sealed class DemoTimeline
                 // belong to everything else that animates — sentries carry two to four, measured
                 // on `z1800.dem`, and teleporters, dispensers, sappers and taunt props carry them
                 // too. `AccumulateLayers` walks them in `m_nOrder` over the main sequence.
-                Layers = state.AnimationLayers(),
+                Layers = SceneAnimationLayers.Accumulated(layerElements),
+
+                // **Every element, which the track's per-element histories latch** (B876).
+                LayerElements = layerElements,
 
                 // **Networked, and read by `CalcBoneAdj` to bend one bone** (B288). Decoded since
                 // the whitelist was written and applied by nothing until now — a sentry's barrel
@@ -8492,6 +8621,8 @@ public sealed class DemoTimeline
                 // EF_NODRAW, or gone from the visible set. A taken health pack is hidden rather
                 // than deleted because it respawns, so this is a property of the moment.
                 Hidden = !state.IsDrawn,
+                OutOfPvs = !state.IsVisible,
+                Effects = state.Effects(),
             },
             // **The time itself, on the stamp axis** (B880 review 10): `GetLastChangeTime` returns the kept
             // `m_flSimulationTime` (`c_baseentity.cpp:5964-5987`), a SERVER time, carried by the recording's one offset
@@ -8519,14 +8650,34 @@ public sealed class DemoTimeline
             animationAppliedAt: track.ClientSideAnimated ? curtime : (state.AnimatedAtTick + stampOffset) ?? curtime,
 
             // **The latch compares the TIME, not its stamp** (B880 review 9): `m_flSimulationTime != m_flOldSimulationTime`
-            // (`c_baseentity.cpp:2573`), null standing for the zeroed 0. A client-side-animated entity's anim time is
-            // `curtime` as `FrameAdvance` wrote it — the SERVER tick here, the axis a networked anim time is on, so a track
-            // whose `m_bClientSideAnimation` flips compares like with like (B880 review 10, Sonnet).
+            // (`c_baseentity.cpp:2573`), null standing for the zeroed 0.
             simulationTime: state.SimulatedAtTick,
-            animationTime: track.ClientSideAnimated ? curtime - stampOffset : state.AnimatedAtTick,
+
+            // **`m_flAnimTime` on the wire's own axis**, which the animation variables latch on when it changes (B876
+            // reviews 1-3): with none stated, `animTimeChanged` is never true and they never latch. A client-side-animated
+            // entity's is the client's own `curtime`, which any carried time differs from — the track's gate says so from
+            // `sent`, where B880 review 9 had passed `curtime` itself (the two reviews' one rule, taken at the merge).
+            animationTime: state.AnimatedAtTick,
 
             // What a reset in this update seeds with, and the birth stamp: the packet's server tick (B880 review 11, item 9).
-            curtime: curtime);
+            curtime: curtime,
+            sent,
+            predictable);
+
+        // **`GetPredictable()` after the update** (review 3): `CheckInitPredictable` at the end of `PostDataUpdate` and a TF
+        // weapon's `ShutdownPredictable` in `OnDataChanged` read the owner this update left, and the animation variables
+        // leave the var map or come back with it (`ScenePropTrack.SetPredictable`).
+        track.SetPredictable(track.PredictedFor(clientPredicts, recorderSlot));
+
+        // The measurement B876 review 2 asked for: animation latches on an update that did not carry `m_flAnimTime`, which
+        // the engine never makes (only a carried time's receive proxy changes it). The gate's own carried term (B243).
+        animationLatches[0] += latched.Latched ? 1 : 0;
+
+        // B876 review 4 item 4: client-side writes, the entities first written, and the ticks after a first write.
+        animationLatches[1] += latched.ClientSideWrite ? 1 : 0;
+        animationLatches[2] += latched.FirstClientSideWrite ? 1 : 0;
+        animationLatches[3] += latched.TicksAfterWrite;
+        animationLatches[4] += latched.ClientSideCarried ? 1 : 0;
 
         // **After the latch, because that is where the engine puts it** (B383).
         // `C_BaseAnimating::PostDataUpdate` runs `BaseClass::PostDataUpdate` — the latch — and reaches the
@@ -8804,7 +8955,8 @@ public sealed class DemoTimeline
 
         if (model.Length > 0 && modelFacts?.FactsOf(model) is { } facts)
         {
-            track.OnNewModel(facts.PoseParameterLoops, tick, facts.StaticProp, facts.SequenceLoops, arriving);
+            // The install's facts whole: pose parameters, sequence loops and bone controllers (B876).
+            track.OnNewModel(facts, tick, arriving);
         }
         else if (modelFacts is not null && !model.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
         {
@@ -8857,7 +9009,6 @@ public sealed class DemoTimeline
             ? mode is ObserverModes.None or ObserverModes.InEye
             : mode == ObserverModes.InEye && entities.Resolve(local.ObserverTargetHandle()) == holder;
     }
-
     }
 
     /// <summary>Every model that existed at a tick, with the pose it held then.</summary>
@@ -8903,8 +9054,16 @@ public sealed class DemoTimeline
     /// history is reset where the engine's would be for what that view has set up. Another instance than the last call's
     /// resyncs, as another view entity does.
     /// </param>
+    /// <param name="clock">
+    /// Unread: every frame runs the playthrough's clock, <see cref="Clock"/> (D270), which is what the scene passes.
+    /// </param>
     public void PropsAt(
-        double tick, ICollection<SceneProp> into, int? viewEntity = null, bool interpolating = true, BoneSetups? setups = null)
+        double tick,
+        ICollection<SceneProp> into,
+        int? viewEntity = null,
+        bool interpolating = true,
+        BoneSetups? setups = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -8939,7 +9098,9 @@ public sealed class DemoTimeline
 
         lock (_sampling)
         {
-            int at = (int)Math.Floor(tick);
+            // **At the frame's own tick and under the schedule it sampled with** (B887, B876 review 1): the layers' guard
+            // brackets the pair the frame drew, which between ticks is not the whole tick's.
+            double read = FrameRead(tick);
 
             foreach (int ordinal in _live)
             {
@@ -8947,7 +9108,7 @@ public sealed class DemoTimeline
 
                 if (entities.Contains(track.EntityIndex))
                 {
-                    setups.NoteSetUp(track, at);
+                    setups.NoteSetUp(track, tick, ScheduleFor(track, tick, read));
                 }
             }
         }
@@ -8975,7 +9136,8 @@ public sealed class DemoTimeline
     private readonly Lock _sampling = new();
 
     /// <summary><see cref="PropsAt"/>'s body, run under its lock.</summary>
-    private void Sample(double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
+    private void Sample(
+        double tick, ICollection<SceneProp> into, int? viewEntity, bool interpolating, BoneSetups? setups)
     {
         bool newSetups = !ReferenceEquals(setups, _sampledSetups);
 
@@ -9134,7 +9296,8 @@ public sealed class DemoTimeline
     /// <paramref name="lastRead"/>, so it interpolates under the delay as that tick left it (B860).
     /// </summary>
     /// <param name="lastRead">
-    /// The tick the previous frame was drawn at while playing on, or negative infinity after a jump.
+    /// The tick the previous frame was drawn at while playing on, or negative infinity after a jump, which reads as the
+    /// playthrough's frame at <paramref name="frameTick"/> had (<see cref="ScenePropTrack.UnannouncedRead"/>).
     /// </param>
     /// <param name="frameTick">The tick this frame draws: only a sample at exactly this tick is the frame's.</param>
     /// <remarks>
@@ -9149,29 +9312,23 @@ public sealed class DemoTimeline
     /// </remarks>
     public void FrameStart(double lastRead, double frameTick)
     {
-        // **A jump is read a loop at a time, on the one skip grid** (B860 review 1, Fable, Sonnet; B873 review 11): while the
-        // demo skips, `CDemoPlayer::ReadPacket` (`engine.dll` 0x1800741e0) returns NULL at its 100th call, so a read loop is
-        // 99 `Packet`/`Signon` commands counted from the file's start, and every frame of the skip has its own
-        // `FRAME_START`. The frame that reaches the target started having read through the loop before its tick's
-        // (<see cref="LocalVisionHistory.SkipReadBefore"/>, the grid the vision flags and the HUD read; one loop a host frame,
-        // a named D259 exception). **The grid starts where the reading began** (B873 review 12, item 1): any `ReadPacket`
-        // call made while not skipping resets the counter, so a frame played on from <paramref name="lastRead"/> — and a
-        // forward jump's landing, which counts from its position — counts its loop from there; only a reload counts from
-        // the file's start. A playing frame inside one loop of its start reads on from it.
+        // **A jump's frame starts as the playthrough's frame at its tick does** (D270, above Valve): having read through the
+        // tick before. TF2's skip reads 99 commands a host frame (`CDemoPlayer::ReadPacket`, `engine.dll` 0x1800741e0), so its
+        // landing frame starts on that loop's grid and can know a setting the playthrough's frame does not yet; the owner chose
+        // a seek that draws what playing there draws. A played frame starts where it read (`lastRead`), however many ticks it
+        // covers — TF2's own rule for a frame that reads several ticks (`CL_ReadPackets`).
         // **Never before the first packet** (B860 review 3, Sonnet): the signon, its `net_SetConVar`s among it, is read when
         // playback starts or restarts; this timeline holds those settings from the first packet's tick (B843). With no
-        // packets at all there is nothing to place the batch by, and the caller's start stands unless it is a jump's.
-        double batch = LocalVision.SkipReadBefore(frameTick, lastRead);
+        // packets at all a jump reads through the tick before, as any reader that names no frame does (B860 review 4). A
+        // fraction's playthrough frame follows one at or after the tick below it, so it had read that tick (B876 review 7 F).
+        double start = double.IsNegativeInfinity(lastRead) ? ScenePropTrack.UnannouncedRead(frameTick) : lastRead;
 
-        if (double.IsNegativeInfinity(batch) && _frames.Count > 0)
+        if (_frames.Count > 0)
         {
-            batch = Math.Min(_frames.TickAt(0), frameTick);
+            start = Math.Max(start, Math.Min(_frames.TickAt(0), frameTick));
         }
 
-        // A jump on a timeline with no packets to place it by reads its own tick (B860 review 4, Sonnet).
-        double start = Math.Max(lastRead, batch);
-
-        _frameStartState = new FrameStartState(double.IsNegativeInfinity(start) ? frameTick : start, frameTick);
+        _frameStartState = new FrameStartState(start, frameTick);
     }
 
     /// <summary>The last tick a frame drawing <paramref name="tick"/> had read when it started (B860).</summary>
@@ -9210,7 +9367,7 @@ public sealed class DemoTimeline
     /// <remarks>
     /// **Not every rule of the drawn moment** (review 14, Fable, Sonnet; B867): it always blends, where a paused or
     /// non-interpolating sample holds, and it cannot see the recorded view a point-of-view frame places the recorder at
-    /// (B56), which the presenter hands <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/>
+    /// (B56), which the presenter hands <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/>
     /// and this timeline never holds. The frame start applies only at the frame's own tick.
     /// </remarks>
     public ScenePose? DrawnPose(int entityIndex, ScenePropTrack track, double tick)
@@ -9408,10 +9565,10 @@ public sealed class DemoTimeline
     /// is when the engine would re-latch it.
     ///
     /// **Every input the decision read is a wake, and that is what makes a stepped sample a cold one**
-    /// (B438). Its own visibility changes only at its own keyframes, which are wakes already; the view
-    /// entity resyncs everything when it changes; and a move child's visibility, which the fourth clause
-    /// reads, can change at the child's keyframes — so the parent is looked at again then, or a door whose
-    /// grate appeared between the door's updates would hold where a scrub to the same tick blends it. A tied
+    /// (B438). The list changes only at the track's own latches, which are wakes already (B876 item 7: a move child
+    /// shown between its parent's updates lists nothing — only a latch, `OnNewModel` and `cl_interp_all`'s callback call
+    /// `AddToInterpolationList`, `c_baseentity.cpp:73`, `:2834`, `c_baseanimating.cpp:1158`); the view entity resyncs
+    /// everything when it changes, and the chain it hangs from is looked at again at the view's own changes. A tied
     /// wearable's prop reads one more input, its weapon's life (B770), whose births and ends are wakes too.
     /// </remarks>
     private void DeriveSample(
@@ -9421,26 +9578,24 @@ public sealed class DemoTimeline
         int? recorderTeam,
         bool interpolating = true)
     {
-        // **The last STATED pose, which is both answers this needs.** `IsVisible()` reports the last
-        // `UpdateVisibility`, and that runs on a data update — so the render mode and the draw flag
-        // that decide the list are the ones the newest keyframe carried, never an interpolated blend
-        // of two. It is also `Held` itself, so a track off the list costs one call rather than two.
+        // The last STATED pose: what a track off the list draws, and `Held` itself, so that costs one call.
         ScenePose? stated = track.Held(tick);
-
-        // **The engine's flag is global and it wins over every per-entity clause** —
-        // `IsInterpolationEnabled()` is read before `ShouldInterpolate`'s answer matters at all, so
-        // a paused client holds even the entity the view is attached to (B399).
-        double revisit = double.PositiveInfinity;
-
-        // **A beam is never drawn where interpolation put it.** `C_Beam::AddEntity` ends with
-        // `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), which writes the network origin back over whatever
-        // `Interpolate` produced, every frame — so a beam stands at the last position it was SENT, not between two.
-        // And a pause leaves it off the list until its next latch (B880 review 14, item 4).
-        bool blend = interpolating && stated?.Beam is null && !track.OffTheListAfterAPause(tick, _sampledResumed) &&
-            Interpolates(track, stated, tick, viewEntity, out revisit);
 
         // Who owns it is a held fact, so it changes only at a wake, where this runs again.
         InterpolationSchedule schedule = ScheduleFor(track, tick, _sampledRead);
+
+        // **On the list as the latches left it** (B876 item 7): `ShouldInterpolate` is asked at a latch, never per frame;
+        // the view entity and what it hangs from are the window's to choose, at any frame (`render->GetViewEntity()`,
+        // `c_baseentity.cpp:3031`). **The engine's flag is global and wins over both** — a paused client holds even the
+        // entity the view is attached to (B399). **A beam is never drawn where interpolation put it**: `C_Beam::AddEntity`
+        // ends with `MoveToLastReceivedPosition()` (`beam_shared.cpp:1075`), and a pause leaves it off the list until its
+        // next latch (B880 review 14, item 4).
+        double revisit = double.PositiveInfinity;
+        bool offAfterAPause = interpolating && stated?.Beam is null && track.OffTheListAfterAPause(tick, _sampledResumed);
+        int? heldSince = offAfterAPause ? track.LastInterpolatedBeforeAPause(tick, _sampledResumed) : null;
+        bool interpolates = interpolating && stated?.Beam is null && !offAfterAPause;
+        bool blend = interpolates &&
+            (track.OnTheListAt(tick, schedule) || ViewHangsFrom(viewEntity, track, tick, out revisit));
 
         track.SampledUnder = schedule;
         (bool changing, double nextWake) = track.Motion(tick, blend, schedule, _sampledSetups?.For(track));
@@ -9454,7 +9609,30 @@ public sealed class DemoTimeline
             nextWake = Math.Min(nextWake, WeaponLifeChangesAfter(weapon, tick));
         }
 
-        ScenePose? sampled = blend ? SampleAt(track, tick, schedule) : stated;
+        ScenePose? sampled = stated;
+
+        if (blend)
+        {
+            sampled = SampleAt(track, tick, schedule);
+        }
+        else if (interpolates && stated is { } received && SampleAt(track, tick, schedule) is { } live)
+        {
+            // **Off the list, an entity draws its live members** (B876 item 7): the origin and angles the last update
+            // left (`MoveToLastReceivedPosition`, `c_baseentity.cpp:2549-2555`), and animation variables whose arms no
+            // listing has taken — the sampler's live values, a restored last-networked one included — never the wire's.
+            sampled = live with
+            {
+                X = received.X, Y = received.Y, Z = received.Z,
+                Pitch = received.Pitch, Yaw = received.Yaw, Roll = received.Roll,
+            };
+        }
+        else if (heldSince is { } since && stated is { } state &&
+            SampleAt(track, since, ScheduleFor(track, since, ScenePropTrack.UnannouncedRead(since))) is { } last)
+        {
+            // **Off the list since a pause, the live members are what the last interpolated frame left** (B876 review 5,
+            // B2): the paused frames moved only the origin and angles to the last received (`c_baseentity.cpp:2841-2849`).
+            sampled = track.WithMembersOf(state, last, tick);
+        }
 
         // A hidden entity is not drawn but is still tracked: it is coming back.
         SetLive(track, sampled is { Hidden: false } pose
@@ -9481,20 +9659,66 @@ public sealed class DemoTimeline
         }
     }
 
+    /// <summary>`MAX_EDICTS` (`const.h`): no parent chain is longer, so a walk past it is a stated cycle.</summary>
+    private const int MaxEdicts = 2048;
+
+    /// <summary>
+    /// Whether the view entity is <paramref name="track"/> or hangs from it at a tick — `ShouldInterpolate`'s first clause,
+    /// directly or through the fourth (`c_baseentity.cpp:3031-3050`).
+    /// </summary>
+    /// <param name="viewEntity">Who the view is attached to, or null when nobody is.</param>
+    /// <param name="track">The track asked about.</param>
+    /// <param name="tick">The frame.</param>
+    /// <param name="revisit">The view's next change, when the chain was walked, so its parent links are asked again.</param>
+    private bool ViewHangsFrom(int? viewEntity, ScenePropTrack track, double tick, out double revisit)
+    {
+        revisit = double.PositiveInfinity;
+
+        if (viewEntity == track.EntityIndex)
+        {
+            return true;
+        }
+
+        if (viewEntity is not { } view || _slots.TrackFor(view, tick) is not { } hanging)
+        {
+            return false;
+        }
+
+        revisit = hanging.HeldChangesAfter(tick);
+
+        // Up the chain, bounded by the entity table's size: a demo can state any parent it likes, and a cycle must end as a
+        // "no", not a hang — without a set allocated per frame (review 5, Sonnet 9).
+        for (int steps = 0; steps < MaxEdicts && hanging.FactsAt(tick).AttachedTo is { } parent && parent != view; steps++)
+        {
+            if (parent == track.EntityIndex)
+            {
+                return true;
+            }
+
+            if (_slots.TrackFor(parent, tick) is not { } next)
+            {
+                return false;
+            }
+
+            revisit = Math.Min(revisit, next.HeldChangesAfter(tick));
+            hanging = next;
+        }
+
+        return false;
+    }
+
     /// <summary>A blended sample as the drawing view sees it (B878).</summary>
     private ScenePose? SampleAt(ScenePropTrack track, double tick, InterpolationSchedule schedule) =>
         track.At(tick, schedule, _sampledSetups?.For(track));
 
-    /// <summary><c>C_BaseEntity::ShouldInterpolate</c>, all four clauses (B385).</summary>
+    /// <summary><c>C_BaseEntity::ShouldInterpolate</c> as an update's latch asks it (B385; B876 item 7).</summary>
+    /// <param name="slots">Every track by slot and every move child (<see cref="TrackSlots"/>).</param>
     /// <param name="asked">The track being asked about.</param>
-    /// <param name="stated">Its last stated pose, or null when it has none at this tick.</param>
-    /// <param name="tick">The moment, for asking a movement child the same question.</param>
-    /// <param name="viewEntity">Who the view is attached to, or null when nobody is.</param>
-    /// <param name="revisit">
-    /// The first tick at which a move child walked here can answer differently — its birth, its next
-    /// keyframe or its end — or infinity when the answer read no child (B438).
+    /// <param name="at">The arrival whose latch asks.</param>
+    /// <param name="latch">
+    /// Which update's latch, where the arrival held several (B876 review 5, A5); null for the arrival's newest update.
     /// </param>
-    /// <returns>Whether its variables are blended rather than held.</returns>
+    /// <returns>Whether the latch lists it. The view clause is the window's, per frame (<see cref="ViewHangsFrom"/>).</returns>
     /// <remarks>
     /// **The engine's, in its order** (`c_baseentity.cpp:3029`):
     ///
@@ -9532,24 +9756,26 @@ public sealed class DemoTimeline
     /// and decoding must be total: <c>SetParent</c> refuses a cycle, our decode has no such authority,
     /// and a cycle down a recursive walk is a hang rather than a wrong answer.
     /// </remarks>
-    private bool Interpolates(
-        ScenePropTrack asked, ScenePose? stated, double tick, int? viewEntity, out double revisit)
+    private static bool Interpolates(
+        TrackSlots slots, ScenePropTrack asked, int at, ScenePropTrack.ListingLatch? latch = null)
     {
-        revisit = double.PositiveInfinity;
+        // `if ( index == 0 || !GetModel() ) return false;` BEFORE the child walk (`c_baseentity.cpp:3034`; review 5, Fable 5):
+        // a creating update, or one still holding no model, lists nothing whatever hangs from it.
+        // **The model clause reads the model the question sees** (C5): the update before's, or `OnNewModel`'s new one.
+        if (AtTheLatch(asked, at, latch) is not { } own
+            || !HoldsAModel(asked, latch is { NewModel: true, AfterFacts: { } model } ? model : own.Facts))
+        {
+            return false;
+        }
 
-        if (viewEntity == asked.EntityIndex)
+        if (Visible(asked, own.Pose, own.Facts))
         {
             return true;
         }
 
-        if (Visible(asked, stated, tick))
-        {
-            return true;
-        }
+        Dictionary<int, List<int>> moveChildren = slots.Children;
 
-        _moveChildren ??= MoveChildren();
-
-        if (!_moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
+        if (!moveChildren.TryGetValue(asked.EntityIndex, out List<int>? children))
         {
             return false;
         }
@@ -9565,49 +9791,47 @@ public sealed class DemoTimeline
 
         HashSet<int> walked = [asked.EntityIndex];
 
+        // **At a tick of several packets, each child as of the parent's packet** (B876 review 6, R9): the packets before it
+        // whole, and in it a lower index post-updated, a higher one decoded only.
+        int? read = null;
+        int first = 0;
+
+        if (asked.Grid is { } grid && grid.ReadsThrough(at) - grid.ReadsThrough(at - 1) > 1)
+        {
+            first = ScenePropTrack.FirstReadAt(grid, at);
+            read = latch?.Read ?? asked.UpdatesAt(at, first).Select(update => update.Read).LastOrDefault(first);
+        }
+
         while (pending.TryDequeue(out (int Child, int Parent) next))
         {
             int child = next.Child;
 
-            // **The occupant alive at the tick, or no child at all** (B548). The map is keyed by slot and holds every
+            // **The occupant alive at the latch, or no child at all** (B548). The map is keyed by slot and holds every
             // parent any occupant ever had, so the question is asked of the entity that exists now; a slot with no
             // live occupant has nothing hanging in it, and its grandchildren are not reached through it.
-            if (TrackFor(child, tick) is not { } hanging)
-            {
-                // Its wake still matters to the parent: the slot's NEXT occupant, whichever is born first after the
-                // tick, may hang here. A live child's own death is in its `HeldChangesAfter`, so the two together
-                // re-derive the parent when the child vanishes and when the slot is filled again.
-                revisit = Math.Min(revisit, NextBirthInSlot(child, tick));
-
-                continue;
-            }
-
-            // **The answer holds only until this child's own can change** (B438), which is the parent's to hear
-            // about. Taken for a FORMER child too: its next change may make it this parent's child again, between the
-            // mover's own wakes — `PropsAt_SteppedAcrossAFormerChildRejoining_MatchesACold` fails without it (B548).
-            revisit = Math.Min(revisit, hanging.HeldChangesAfter(tick));
-
-            // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
-            if (hanging.FactsAt(tick).AttachedTo != next.Parent || !walked.Add(child))
+            if (slots.TrackFor(child, at) is not { } hanging)
             {
                 continue;
             }
 
-            // The view entity counts only as a CURRENT child: the fourth clause asks `ShouldInterpolate` of each entity
-            // on `FirstMoveChild`'s list, and that list holds the children the parent has now (`c_baseentity.cpp:3031`).
-            if (viewEntity == child)
+            (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = read is { } packet
+                ? SeenAtRead(hanging, at, packet, first, child < asked.EntityIndex)
+                : SeenAtTheLatch(hanging, at, child < asked.EntityIndex);
+
+            if (seen is not { } state || state.Facts.AttachedTo != next.Parent || !walked.Add(child))
+            {
+                continue;
+            }
+
+            // The child's own pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's render mode
+            // decides, not the parent's.
+            if (Visible(hanging, state.Pose, state.Facts))
             {
                 return true;
             }
 
-            // The child's own last stated pose — the clause calls `ShouldInterpolate` on the CHILD, so the child's
-            // render mode decides, not the parent's.
-            if (Visible(hanging, hanging.Held(tick), tick))
-            {
-                return true;
-            }
-
-            if (_moveChildren.TryGetValue(child, out List<int>? theirs))
+            // The child's own `ShouldInterpolate` returns at its model clause before walking ITS children (Fable 5).
+            if (HoldsAModel(hanging, state.Facts) && moveChildren.TryGetValue(child, out List<int>? theirs))
             {
                 foreach (int grandchild in theirs)
                 {
@@ -9619,10 +9843,106 @@ public sealed class DemoTimeline
         return false;
     }
 
+    /// <summary>
+    /// A child as its parent's latch sees it in a tick of one packet, or null where it is not linked (B548, B5, R4).
+    /// </summary>
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtTheLatch(ScenePropTrack hanging, int at, bool lower)
+    {
+        // **A child of this parent only while it hangs from it** (B548): `FirstMoveChild` holds the parent it has now.
+        // **A child the packet has not post-updated yet is seen as it was** (B876 item 7): `CallPostDataUpdates` runs
+        // in entity order, so a higher index has decoded (its draw flag reached the leaf system) but not yet linked its
+        // parent, taken its model or closed its `UpdateVisibility`; a lower one has done all of it.
+        (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen = AtTheLatch(hanging, at);
+
+        // **A dormant child is unlinked** (B876 review 5, B5): `SHOULDTRANSMIT_END` calls `UnlinkFromHierarchy`
+        // (`c_baseentity.cpp:2116-2122`), and only its own `PostDataUpdate`'s `HierarchySetParent` links it again — still
+        // dormant, since `SHOULDTRANSMIT_START` comes after every `PostDataUpdate` (engine.dll `0x180089550`).
+        (int Tick, ScenePose Pose)? before = hanging.StatedBeforeUpdateAt(at);
+        bool dormant = before is { } stood && Dormant(stood.Pose);
+        bool relinked = lower && hanging.UpdatedAt(at);
+
+        if (dormant && !relinked)
+        {
+            return null;
+        }
+
+        // **A child leaving in this packet is still linked and visible** (B876 review 6, R4): a leave carries no data,
+        // so no `PostDataUpdate`, and its `SHOULDTRANSMIT_END` comes after every `PostDataUpdate` (engine.dll
+        // `0x180089550`): the latch sees it as the packet before left it.
+        if (!dormant && before is { } kept && hanging.UpdatedAt(at) && hanging.StatedAt(at) is { } left && Dormant(left))
+        {
+            return (kept.Pose, at - 1d, hanging.FactsAt(at - 1d));
+        }
+
+        if (lower)
+        {
+            return hanging.StatedAt(at) is { } done ? (done with { Hidden = done.Hidden || dormant }, at, hanging.FactsAt(at)) : null;
+        }
+
+        return seen;
+    }
+
+    /// <summary>
+    /// A child as its parent's latch in the packet read through <paramref name="read"/> sees it, in a tick of several
+    /// packets; null where it is not linked (B876 review 6, R9).
+    /// </summary>
+    /// <param name="hanging">The child.</param>
+    /// <param name="at">The tick.</param>
+    /// <param name="read">The parent's packet's read.</param>
+    /// <param name="first">The tick's first read (<see cref="ScenePropTrack.UpdatesAt"/>).</param>
+    /// <param name="lower">Whether the child's index is below the parent's.</param>
+    /// <remarks>
+    /// `CL_ProcessPacketEntities` (engine.dll x64 <c>0x180089550</c>) finishes a packet — every `PostDataUpdate`, then every
+    /// `NotifyShouldTransmit` — before the next is read, so an earlier packet's update, leave or re-entry stands whole by
+    /// the parent's. In the parent's own packet the rules of one packet (<see cref="SeenAtTheLatch"/>): a lower index has
+    /// post-updated (a re-entry relinked, still dormant), a higher one has only decoded its draw flag, a leave is still
+    /// linked. A later packet has not been read.
+    /// </remarks>
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? SeenAtRead(
+        ScenePropTrack hanging, int at, int read, int first, bool lower)
+    {
+        (ScenePose Pose, double AsOf, ScenePropFacts Facts)? seen =
+            hanging.StatedAt(at - 1d) is { } before ? (before, at - 1d, hanging.FactsAt(at - 1d)) : null;
+        bool dormant = seen is { } was && Dormant(was.Pose);
+
+        foreach ((int Read, ScenePropTrack.ListingLatch? Latch) update in hanging.UpdatesAt(at, first))
+        {
+            ScenePose? pose = update.Latch is { } own ? hanging.KeyframeAt(own.After)?.Pose : hanging.StatedAt(at);
+
+            if (pose is not { } stated || update.Read > read || (update.Read == read && Dormant(stated)))
+            {
+                continue;
+            }
+
+            ScenePropFacts facts = update.Latch?.AfterFacts ?? hanging.FactsAt(at);
+
+            if (update.Read < read)
+            {
+                seen = (stated, at, facts);
+                dormant = Dormant(stated);
+            }
+            else if (lower)
+            {
+                seen = (stated with { Hidden = stated.Hidden || dormant }, at, facts);
+                dormant = false;
+            }
+            else if (!dormant)
+            {
+                seen = AtTheLatch(hanging, at, update.Latch);
+            }
+        }
+
+        return dormant ? null : seen;
+    }
+
+    /// <summary>`ShouldInterpolate`'s second clause passed: <c>index != 0 &amp;&amp; GetModel()</c> (`c_baseentity.cpp:3034`).</summary>
+    private static bool HoldsAModel(ScenePropTrack track, in ScenePropFacts facts) =>
+        track.EntityIndex != 0 && facts.ModelPath.Length > 0;
+
     /// <summary><c>IsVisible()</c> — whether an entity holds a client render handle.</summary>
     /// <param name="track">The entity, for its model and its index.</param>
     /// <param name="stated">Its last stated pose, or null when the track states none here.</param>
-    /// <param name="tick">The moment, for the model the entity held then (B548).</param>
+    /// <param name="facts">The identity it held then, for its model (B548; per update where a tick held two, C5).</param>
     /// <returns>Whether <c>UpdateVisibility</c> would have it in the leaf system.</returns>
     /// <remarks>
     /// **<c>ShouldDraw()</c> in the engine's own order** (`c_baseentity.cpp:1435`) — the render mode
@@ -9636,63 +9956,98 @@ public sealed class DemoTimeline
     /// limitation, not the engine's, and refusing to interpolate one would hold a pose the engine
     /// blends.
     /// </remarks>
-    private static bool Visible(ScenePropTrack track, ScenePose? stated, double tick) =>
+    private static bool Visible(ScenePropTrack track, ScenePose? stated, in ScenePropFacts facts) =>
         stated is { Hidden: false, RenderMode: not RenderModes.None }
-        && track.FactsAt(tick).ModelPath.Length > 0
+        && facts.ModelPath.Length > 0
         && track.EntityIndex != 0;
 
-    /// <summary>Movement children by parent, which is <c>FirstMoveChild</c>/<c>NextMovePeer</c>.</summary>
-    /// <returns>Every entity that hangs off another, indexed by what it hangs off.</returns>
+    /// <summary>
+    /// Binds each prop track's `ShouldInterpolate()` at an arrival to <see cref="Interpolates"/> over
+    /// <paramref name="slots"/> (B876 review 3, item 5; review 4, item 3).
+    /// </summary>
+    /// <param name="props">The prop tracks.</param>
+    /// <param name="slots">Every track by slot and every move child, over the tracks the answers may need.</param>
     /// <remarks>
-    /// **Built once and not maintained, because sampling happens after decoding.** `AttachedTo` is
-    /// kept current per delta while the timeline is being built (`m_hMoveParent` follows the engine's
-    /// `HierarchySetParent`), and the first caller to reach this is a `PropsAt`, by which time every
-    /// delta has been read. A timeline that gained tracks afterwards would need this invalidated, and
-    /// none does.
+    /// **Asked of stated poses**, the state fields alone: `Visible` reads the render mode, the draw flag and the model,
+    /// never the cycle, so the client clock's lazy flip seed is not sampled from inside a listing question.
     ///
-    /// **Keyed by entity rather than by track, which is the reuse hazard**
-    /// (`docs/memory/an-entity-index-does-not-name-a-track.md`). A slot reused by a second prop
-    /// parented elsewhere contributes both parents, so the walk considers a child that is no longer
-    /// there — which errs toward interpolating a mover, and that direction is never a visible defect.
-    /// The alternative, keying on the track, would need the walk to know which occupant is alive at
-    /// the tick, and the engine's own list has no such notion: it holds ENTITIES.
+    /// **At the latch's own moment** (B876 item 7). `OnLatchInterpolatedVariables` asks `ShouldInterpolate` inside
+    /// `PostDataUpdate` (`c_baseentity.cpp:2579-2587`, `:2829`), before that update's `HierarchySetParent` (`:2604`), its
+    /// `ValidateModelIndex` (`:2609`, which sets the model and calls `UpdateVisibility`, `:1787-1790`) and its closing
+    /// `UpdateVisibility` for a changed parent or `ShouldDraw` (`:2647-2656`). So the model, the parent links and the
+    /// render mode are the previous update's (<see cref="AtTheLatch"/>); only `EF_NODRAW` is this one's.
     /// </remarks>
-    private Dictionary<int, List<int>> MoveChildren()
+    private static void BindShouldInterpolate(IEnumerable<ScenePropTrack> props, TrackSlots slots)
     {
-        Dictionary<int, List<int>> children = [];
-
-        // **Every parent the child EVER had, not its last** (B548): the walk keeps only the child whose parent
-        // at the asked tick is the one it came from, so a wearable that changed hands is visited under each.
-        // **Players too**: `FirstMoveChild` is a property of every `C_BaseEntity`, and a player hung on a parent is
-        // as much its move child as a prop is (B548).
-        foreach (ScenePropTrack track in _props.Concat(_playerTracks))
+        foreach (ScenePropTrack track in props)
         {
-            foreach ((int _, ScenePropFacts facts) in track.FactsHistory)
-            {
-                // Stryker disable once : a mutant that empties the guard body leaves 'parent'
-                // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
-                if (facts.AttachedTo is not { } parent || parent == track.EntityIndex)
-                {
-                    continue;
-                }
-
-                if (!children.TryGetValue(parent, out List<int>? hanging))
-                {
-                    children[parent] = hanging = [];
-                }
-
-                if (!hanging.Contains(track.EntityIndex))
-                {
-                    hanging.Add(track.EntityIndex);
-                }
-            }
+            track.ShouldInterpolateAt = (at, latch) => Interpolates(slots, track, at, latch);
         }
-
-        return children;
     }
 
-    /// <summary>Movement children by parent, or null before the first sampling built it.</summary>
-    private Dictionary<int, List<int>>? _moveChildren;
+    /// <summary>The state `IsVisible()` reflects when an update at <paramref name="at"/> latches, or null with no model yet.</summary>
+    /// <remarks>
+    /// The previous update's pose with this update's draw flag: `RecvProxy_EffectFlags` → `SetEffects` calls
+    /// `UpdateVisibility` during decode when the flags change (`c_baseentity.cpp:417-420`, `baseentity_shared.cpp:219-225`),
+    /// and `m_nRenderMode` decodes before `m_fEffects` (the server's `DT_BaseEntity` order), so that call sees this update's
+    /// render mode too — but its `ShouldDraw` is the same as at the previous update's end unless the flag moved, so the
+    /// previous render mode stands for every case but one: a render mode and a non-`EF_NODRAW` effect bit changing together,
+    /// which this project does not carry the raw flags to see. No previous update is the creating one: the model is
+    /// set after the latch, so `GetModel()` is null (`:3034`).
+    ///
+    /// **The facts are read the tick before**, not at the previous keyframe's: a restated pose adds no keyframe, so a
+    /// parent change carried by one would be missed. **A latch the track names carries its own** (B876 review 5, C5): the
+    /// facts the update before it left, so a second packet at one tick does not see its own model or parent change.
+    ///
+    /// **Each latch of a tick under its own previous state** (B876 review 5, A5): with several updates at one arrival, the
+    /// track names each latch's states (<see cref="ScenePropTrack.ListingLatch"/>), so the first asks under the state before
+    /// the tick and the second under the first's.
+    /// </remarks>
+    private static (ScenePose Pose, double AsOf, ScenePropFacts Facts)? AtTheLatch(
+        ScenePropTrack track, int at, ScenePropTrack.ListingLatch? latch = null)
+    {
+        if ((latch is { } own ? track.KeyframeAt(own.After)?.Pose : track.StatedAt(at)) is not { } now)
+        {
+            return null;
+        }
+
+        (int Tick, ScenePose Pose)? previous = latch is { } asked ? track.KeyframeAt(asked.Before) : track.StatedBeforeUpdateAt(at);
+
+        // **A TF weapon takes its model BEFORE the latch** (B876 item 7): `CTFWeaponBase::PostDataUpdate` runs
+        // `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), whose `SetModelIndex` → `SetModelPointer` ends in
+        // `UpdateVisibility` on the whole current state (`c_baseentity.cpp:1782-1790`) — so an update that changed the
+        // weapon's model, its creation included, latches under this update's pose and model.
+        // Only where `UpdateModelIndex` actually set a new pointer: a weapon whose wire already names the model it wants
+        // (another player's world model) sets none before the latch, and is asked as any entity (review 5, Sonnet 1).
+        // Not for `OnNewModel`'s own question, asked inside that `SetModelPointer` before its `UpdateVisibility` (B876
+        // review 6, R9): `IsVisible()` is still the update before's.
+        if (track.ModelWasSetBeforeLatchAt(at) && latch is not { NewModel: true })
+        {
+            return (now, at, latch?.AfterFacts ?? track.FactsAt(at));
+        }
+
+        if (previous is not { } before)
+        {
+            return null;
+        }
+
+        double asOf = before.Tick == at ? at : at - 1d;
+
+        // **A change of any effect bit refreshes membership during decode** (item 7c), after `m_nRenderMode` has decoded:
+        // that `UpdateVisibility` reads this update's render mode as well as its flag, with the old model.
+        int renderMode = now.Effects != before.Pose.Effects ? now.RenderMode : before.Pose.RenderMode;
+
+        // **A PVS re-entry latches while still dormant** (B876 review 5, B5): `CL_ProcessPacketEntities` (engine.dll x64
+        // `0x180089550`) runs every `PostDataUpdate` before the loop that calls `NotifyShouldTransmit( SHOULDTRANSMIT_START )`,
+        // where `SetDormant( false )` updates the visibility (`c_baseentity.cpp:2082-2087`).
+        bool hidden = now.Hidden || Dormant(before.Pose);
+
+        // **The facts the update before left, per packet** (C5): a second packet at one tick restamps the tick's.
+        return (before.Pose with { Hidden = hidden, RenderMode = renderMode }, asOf, latch?.BeforeFacts ?? track.FactsAt(asOf));
+    }
+
+    /// <summary>Whether a stated pose is a dormant entity's: out of the PVS (B5; carried apart from `Hidden` since review 6, R7).</summary>
+    private static bool Dormant(in ScenePose pose) => pose.OutOfPvs;
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
@@ -9716,7 +10071,7 @@ public sealed class DemoTimeline
     /// <summary>Whether a handle names an entity alive at a tick, slot and serial both (`CBaseHandle::Get`).</summary>
     private bool Resolves((int Entity, int Serial) handle, double tick)
     {
-        if (_tracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
+        if (TracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
         {
             foreach (ScenePropTrack occupant in occupants)
             {
@@ -9736,7 +10091,7 @@ public sealed class DemoTimeline
     {
         double next = double.PositiveInfinity;
 
-        if (_tracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
+        if (TracksBySlot.TryGetValue(handle.Entity, out List<ScenePropTrack>? occupants))
         {
             foreach (ScenePropTrack occupant in occupants)
             {
@@ -9932,7 +10287,6 @@ public sealed class DemoTimeline
     /// </remarks>
     private static int? ResourceTeam(EntityState? resource, int entity) =>
         resource?.Integer(ResourceKey.Team[entity]);
-
     /// <summary>
     /// `IsEnemyPlayer`'s local team (`c_tf_player.cpp:5391-5397`): the coached student's, else the local player's, each
     /// by <see cref="PlayerTeam"/>. The one route the living players and the death capture both take (B766).
@@ -9990,7 +10344,7 @@ public sealed class DemoTimeline
     /// </remarks>
     /// <param name="interpolating">
     /// False while paused, exactly as for <see cref="PropsAt(double, ICollection{SceneProp}, int?,
-    /// bool, BoneSetups?)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
+    /// bool, BoneSetups?, ClientClock?)"/> — one global flag in the engine (`c_baseentity.cpp:3226`), and a player's position
     /// is registered on <c>C_BaseEntity</c> like any other entity's (B399).
     /// </param>
     /// <param name="viewpoint">
@@ -10006,13 +10360,15 @@ public sealed class DemoTimeline
     /// Prediction's <c>m_vecVelocity</c> and ground for the local player this frame (D205, B768), or null when it did not
     /// run — the networked ones stand then.
     /// </param>
+    /// <param name="clock">Unread: every frame runs the playthrough's clock (D270), as <see cref="PropsAt"/>'s.</param>
     public void PlayersAt(
         double tick,
         ICollection<ScenePlayer> into,
         bool interpolating = true,
         RecordedView? viewpoint = null,
         PlayerFeet? playerFeet = null,
-        PredictedMotion? predicted = null)
+        PredictedMotion? predicted = null,
+        ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -10031,7 +10387,7 @@ public sealed class DemoTimeline
         }
     }
 
-    /// <summary>One player at a moment, interpolated as <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/> does, with no viewpoint.</summary>
+    /// <summary>One player at a moment, interpolated as <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/> does, with no viewpoint.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="entityIndex">The player.</param>
     /// <returns>The player, or null when the frame at that tick lists no such player.</returns>
@@ -10124,7 +10480,7 @@ public sealed class DemoTimeline
         // **One pair of samples for the speed and the heading**, where each asked for the same two: they are the
         // same differencing over the same window, and `At` is three of a frame's five track reads per player.
         // A point-of-view recorder no view placed is still the local player, predicted when `cl_predict` is on (B860).
-        ScenePose? now = track.At(tick, PlayerSchedule(player.EntityIndex, track, FrameRead(tick)));
+        ScenePose? now = PlayerPoseAt(track, tick);
 
         // A pause leaves him off the interpolation list until his next latch (B880 review 14, item 4).
         if ((interpolating && !track.OffTheListAfterAPause(tick, ViewerResumedAt) ? now : track.Held(tick)) is not { } pose)
@@ -10132,27 +10488,38 @@ public sealed class DemoTimeline
             return player;
         }
 
+        // **Off the list his eyes are what the last interpolated frame left** (B876 review 5, B2): a paused frame moves only
+        // the origin and angles (`MoveToLastReceivedPosition`, `c_baseentity.cpp:2841-2849`), and `m_angEyeAngles` is an
+        // interpolated member of its own (`m_iv_angEyeAngles`). His pose parameters and layers are his anim state's.
+        if (interpolating && track.LastInterpolatedBeforeAPause(tick, ViewerResumedAt) is { } last && PlayerPoseAt(track, last) is { } left)
+        {
+            pose = pose with { EyePitch = left.EyePitch, EyeYaw = left.EyeYaw };
+        }
+
         // Stryker restore all
 
-        double earlier = Math.Max(0d, tick - MotionWindowTicks);
-        ScenePose? was = now is null ? null : track.At(earlier, PlayerSchedule(player.EntityIndex, track, FrameRead(earlier)));
+        // **One `EstimateAbsVelocity` for every reader of the anim state** (B876 part 2): `GetOuterAbsVelocity`
+        // (`multiplayer_animstate.cpp:1837-1843`) is what the feet test (`:1709`), what `HandleMoving` and `HandleDucking`
+        // read as `GetOuterXYSpeed()` (`:1859`; `tf_playeranimstate.cpp:1299`, `:1351`), and what `ComputePoseParam_MoveYaw`
+        // takes its direction and `CalcMovementSpeed`'s `Length2D` from (`:1575-1638`, `:1650-1684`, `:1048-1062`).
+        (float X, float Y, float Z) velocity = track.SmoothVelocityAt(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
+        float speed = XySpeed(velocity);
 
         // The eyes the anim state is handed: `m_angEyeAngles` as the interpolator left it (B749), or the angles where
         // the demo sends no eyes, as the frame's own facing reads them.
         float eyeYaw = pose.EyeYaw ?? Normalize(pose.Yaw);
-        (float moveX, float moveY) = MoveParameters(HeadingOf(now, was), eyeYaw);
+        (float moveX, float moveY) = MoveParameters(HeadingOf(velocity, speed), eyeYaw);
 
         // **The body is drawn at the FEET, turned once a frame from the drawn eyes** (B750): `UpdateClientSideAnimation`
         // hands a non-local player's anim state `m_angEyeAngles` every frame (`c_tf_player.cpp:4287`), and
         // `ComputePoseParam_AimYaw` converges the feet by the frame time and draws the body at them (`:1759`, `:1765`).
         // This drew the pose's yaw, which for a player is his eyes, and twisted the torso on top by the timeline's
         // per-tick feet. With no carried feet — the seek scan's side-effect-free read — the timeline's per-tick feet.
-        // *Interpolated:* the moving test's speed is differenced over the motion window, where `EstimateAbsVelocity`
-        // takes the interpolated origin's smoothed derivative.
+        // The moving test's speed is `EstimateAbsVelocity`'s (B876 part 2): the origin history's smoothed derivative.
         bool custom = player.CustomAngles != CustomRenderAngles.None;
         float feetYaw = custom
             ? CustomModelYaw(player, tick, eyeYaw, playerFeet)
-            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, TravelOf(now, was), player.Yaw, IntervalPerTick, player.SerialNumber)
+            : playerFeet?.Advance(player.EntityIndex, tick, eyeYaw, Length(velocity), player.Yaw, IntervalPerTick, player.SerialNumber)
                 ?? player.Yaw;
 
         return player with
@@ -10168,11 +10535,15 @@ public sealed class DemoTimeline
             // and the twist were given, so the three agree where the demo sends no eyes (B750 review).
             EyePitch = pose.EyePitch ?? player.EyePitch,
             EyeYaw = eyeYaw,
-            Speed = SpeedOf(now, was),
+            Speed = speed,
             MoveX = moveX,
             MoveY = moveY,
         };
     }
+
+    /// <summary>A player's track sampled as the frame draws him, under the frame's clock.</summary>
+    private ScenePose? PlayerPoseAt(ScenePropTrack track, double tick) =>
+        track.At(tick, PlayerSchedule(track.EntityIndex, track, FrameRead(tick)));
 
     /// <summary>The round the game rules were in, or <c>null</c> when the demo does not say.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -10287,7 +10658,7 @@ public sealed class DemoTimeline
     /// <param name="entityIndex">The entity's slot.</param>
     /// <returns>Its track, or <c>null</c> when nothing about it was recorded.</returns>
     /// <remarks>
-    /// **Exposed so a test can predict what <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?)"/>
+    /// **Exposed so a test can predict what <see cref="PlayersAt(double, ICollection{ScenePlayer}, bool, RecordedView?, PlayerFeet?, PredictedMotion?, ClientClock?)"/>
     /// should report.** Asserting a player's yaw against a literal would test the demo rather than
     /// the code; asserting it against the track this reads from tests the plumbing between them,
     /// which is where the number was being dropped.
@@ -10323,21 +10694,7 @@ public sealed class DemoTimeline
     /// fewer subjects than <see cref="TrackFor(int)"/> does: a player's track lives in
     /// <see cref="PlayerTracks"/> and a scan of <see cref="Props"/> alone would find nothing for one.
     /// </remarks>
-    public ScenePropTrack? TrackFor(int entityIndex, double tick)
-    {
-        if (_tracksBySlot.TryGetValue(entityIndex, out List<ScenePropTrack>? occupants))
-        {
-            foreach (ScenePropTrack track in occupants)
-            {
-                if (track.Alive(tick))
-                {
-                    return track;
-                }
-            }
-        }
-
-        return null;
-    }
+    public ScenePropTrack? TrackFor(int entityIndex, double tick) => _slots.TrackFor(entityIndex, tick);
 
     /// <summary>Every track that has ever occupied one slot, in the order they were recorded.</summary>
     /// <param name="entityIndex">The entity's slot.</param>
@@ -10353,91 +10710,16 @@ public sealed class DemoTimeline
     public IReadOnlyList<ScenePropTrack> TracksFor(int entityIndex) =>
         [.. _props.Concat(_playerTracks).Where(track => track.EntityIndex == entityIndex)];
 
-    /// <summary>How fast a track is moving horizontally at a moment.</summary>
-    /// <remarks>
-    /// **Differenced from the positions, because velocity is networked only to its owner.**
-    /// <c>m_vecVelocity[0..2]</c> sit inside <c>DT_LocalPlayerExclusive</c>
-    /// (<c>server/player.cpp:8117</c>), sent through <c>SendProxy_SendLocalDataTable</c> — so a
-    /// SourceTV recording carries nobody's velocity at all, because SourceTV is not any of the
-    /// players, and a point-of-view recording carries only the recorder's.
-    ///
-    /// That makes differencing the only thing that works generally rather than a workaround: it is
-    /// the sole option for every player in an STV demo and for eleven of twelve in a POV one. The
-    /// recorder's own velocity IS available in a POV demo and would be exact; using it is a refinement
-    /// this does not make yet.
-    ///
-    /// An animation state needs speed to tell standing from running — <c>MOVING_MINIMUM_SPEED</c>
-    /// is 0.5 units a second in <c>base_playeranimstate.h</c>.
-    ///
-    /// Sampled over a tenth of a second rather than one tick. A single tick is 15 milliseconds and
-    /// the positions are interpolated, so differencing two adjacent samples measures the
-    /// interpolator's noise as much as the player's motion; a tenth of a second is long enough to
-    /// be a speed and short enough to still be this moment's.
-    ///
-    /// Vertical motion is left out, which is what <c>GetOuterXYSpeed</c> does — a falling player is
-    /// not running.
-    /// </remarks>
+    /// <summary>A velocity's three-dimensional length.</summary>
+    private static float Length((float X, float Y, float Z) v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
+
     /// <summary>
-    /// The seconds a player's speed and heading are differenced over — this project's choice, not an engine setting, and
-    /// a reader of the track that far before the tick, which a window's reach must cover (D220).
+    /// `m_flEstimateYaw` as `ComputePoseParam_MoveYaw` reads it: the velocity's direction in degrees while `CalcMovementSpeed`
+    /// says moving, `Length2D` over `MOVING_MINIMUM_SPEED` (`multiplayer_animstate.cpp:1048-1062`, `:1678-1682`); null else,
+    /// where `move_x` and `move_y` are zero and the carried estimate is never read (`:1633-1638`).
     /// </summary>
-    internal const double MotionWindowSeconds = 0.1d;
-
-    /// <summary>The motion window in ticks, at the 0.015 s tick it has always been differenced at — as a float, bit for bit.</summary>
-    private const double MotionWindowTicks = MotionWindowSeconds / (double)0.015f;
-
-    /// <summary>The horizontal speed between the track's pose now and <see cref="MotionWindowTicks"/> before.</summary>
-    private static float SpeedOf(ScenePose? now, ScenePose? was) => Differenced(now, was, vertical: false);
-
-    /// <summary>The three-dimensional speed over the same window: `vecVelocity.Length()`, which the feet test (B750).</summary>
-    private static float TravelOf(ScenePose? now, ScenePose? was) => Differenced(now, was, vertical: true);
-
-    /// <summary>The speed between the two poses, with or without the vertical.</summary>
-    private static float Differenced(ScenePose? now, ScenePose? was, bool vertical)
-    {
-        // Stryker disable once : a mutant that empties the guard body leaves the poses unassigned below (CS0165), and Safe
-        // Mode then drops every mutation in this method — B410.
-        if (now is not { } at || was is not { } before)
-        {
-            return 0f;
-        }
-
-        float across = at.X - before.X;
-        float along = at.Y - before.Y;
-        float up = vertical ? at.Z - before.Z : 0f;
-
-        return MathF.Sqrt((across * across) + (along * along) + (up * up)) / (float)MotionWindowSeconds;
-    }
-
-    /// <summary>Which way a track is travelling, in degrees, or null when it is still.</summary>
-    /// <remarks>
-    /// Differenced over the same pair as <see cref="SpeedOf"/> and for the same reason: velocity
-    /// is inside <c>DT_LocalPlayerExclusive</c>, so a SourceTV demo carries nobody's.
-    ///
-    /// Null rather than zero when stationary, because zero degrees is due east and a player
-    /// standing still is not facing east — it is a different question with no answer, and
-    /// answering it anyway makes every idle player run on the spot toward the same corner of the
-    /// map.
-    /// </remarks>
-    private static float? HeadingOf(ScenePose? now, ScenePose? was)
-    {
-        // Stryker disable once : a mutant that empties the guard body leaves the poses unassigned below (CS0165), and Safe
-        // Mode then drops every mutation in this method — B410.
-        if (now is not { } at || was is not { } before)
-        {
-            return null;
-        }
-
-        float across = at.X - before.X;
-        float along = at.Y - before.Y;
-
-        // Below this the direction is numerical noise in the position rather than movement:
-        // MOVING_MINIMUM_SPEED is 0.5 units a second (base_playeranimstate.h), which over a tenth
-        // of a second is 0.05 units.
-        return ((across * across) + (along * along)) < 0.0025f
-            ? null
-            : MathF.Atan2(along, across) * (180f / MathF.PI);
-    }
+    private static float? HeadingOf((float X, float Y, float Z) velocity, float xySpeed) =>
+        xySpeed > MovingMinimumSpeed ? MathF.Atan2(velocity.Y, velocity.X) * (180f / MathF.PI) : null;
 
     /// <summary>The local player as <c>InterpolateViewpoint</c> left him, animated as the client animates him (B56).</summary>
     /// <remarks>
@@ -10465,18 +10747,13 @@ public sealed class DemoTimeline
         (float X, float Y, float Z) velocity = predictedVelocity ?? player.Velocity ?? default;
 
         // `vecVelocity.Length() > 1.0f` (:1709): the three-dimensional length, unlike the XY speed below.
-        float length = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z));
         bool custom = player.CustomAngles != CustomRenderAngles.None;
         float feetYaw = custom
             ? CustomModelYaw(player, tick, eyeYaw, feet)
-            : feet.Advance(player.EntityIndex, tick, eyeYaw, length, player.Yaw, IntervalPerTick, player.SerialNumber);
+            : feet.Advance(player.EntityIndex, tick, eyeYaw, Length(velocity), player.Yaw, IntervalPerTick, player.SerialNumber);
 
         float speed = XySpeed(velocity);
-        float? heading = speed > MovingMinimumSpeed
-            ? MathF.Atan2(velocity.Y, velocity.X) * (180f / MathF.PI)
-            : null;
-
-        (float moveX, float moveY) = MoveParameters(heading, eyeYaw);
+        (float moveX, float moveY) = MoveParameters(HeadingOf(velocity, speed), eyeYaw);
 
         return player with
         {

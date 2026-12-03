@@ -45,7 +45,8 @@ public sealed class SoundPresenterClientSoundsTests
         "\"scraperough\" \"Stone.ScrapeRough\" \"scrapesmooth\" \"Stone.ScrapeSmooth\" \"audioroughnessfactor\" \"1\" \"scraperoughthreshold\" \"0.5\" } " +
         "\"flesh\" { \"impacthard\" \"Flesh.ImpactHard\" \"impactsoft\" \"Flesh.ImpactSoft\" \"audiohardnessfactor\" \"0.2\" \"impacthardthreshold\" \"0.5\" " +
         "\"scraperough\" \"Flesh.ScrapeRough\" \"scrapesmooth\" \"Flesh.ScrapeSmooth\" \"audioroughnessfactor\" \"0.1\" } " +
-        "\"water\" { \"stepleft\" \"Water.StepLeft\" \"stepright\" \"Water.StepRight\" }");
+        "\"water\" { \"stepleft\" \"Water.StepLeft\" \"stepright\" \"Water.StepRight\" } " +
+        "\"wade\" { \"stepleft\" \"Wade.StepLeft\" \"stepright\" \"Wade.StepRight\" }");
 
     private static readonly (string Name, string Wave)[] Sounds =
     [
@@ -60,6 +61,8 @@ public sealed class SoundPresenterClientSoundsTests
         ("Stone.ScrapeSmooth", "physics/stone/smooth.wav"),
         ("Water.StepLeft", "player/footsteps/slosh_left.wav"),
         ("Water.StepRight", "player/footsteps/slosh_right.wav"),
+        ("Wade.StepLeft", "player/footsteps/wade_left.wav"),
+        ("Wade.StepRight", "player/footsteps/wade_right.wav"),
     ];
 
     private static VphysicsSurfaceProps Parse(string text)
@@ -204,6 +207,69 @@ public sealed class SoundPresenterClientSoundsTests
         moment.Asked.ShouldBe((Tick + 0.5d, true), "the shown tick, interpolated while playing");
     }
 
+    /// <summary>
+    /// **A seek steps the playthrough's feet** (D270; B876 review 7 I, GLM R1): a walker waist-deep, stepping every tick
+    /// (event 7001) from 119, whose wade skips every fourth step and whose feet alternate. The playthrough steps each tick by
+    /// a played frame's walk; the seek steps the same ticks through the production deals — a light step's to the checkpoint
+    /// at 133, its deck saved, a pre-roll's restored from it and stepped through the window, adopted at the landing — and
+    /// from 140 both step the same feet: which foot, and which steps the wade skips. The control: a presenter that adopted
+    /// nothing (21 steps behind: the skip counter at 1, not 0; the right foot next, not the left) steps others.
+    /// </summary>
+    [Test]
+    public void AdoptDeck_AWaderAcrossACheckpoint_StepsThePlaythroughsFeet()
+    {
+        const int Start = 119;
+        const int Checkpoint = 133;
+        const int Target = 140;
+        DemoTimeline timeline = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
+        Moment wading = new(Walking(waterLevel: 2));
+        SoundScriptCatalog scripts = Presenter().Scripts!;
+
+        string Played(SoundPresenter presenter, int tick)
+        {
+            int before = presenter.Emitted.Count;
+
+            presenter.StepClientSoundsOver(Frame(tick, source: wading) with { Timeline = timeline }, World(), new FakePosedEntities { Fired = { Step() } });
+
+            return presenter.Emitted.Count > before ? presenter.Emitted[^1].Name : "skipped";
+        }
+
+        void Dealt(SoundPresenter deals, int from, int to)
+        {
+            for (int tick = from; tick <= to; tick++)
+            {
+                deals.EmitAnimationSounds(tick, [Step()], wading);
+                deals.DealOnly(tick);
+            }
+        }
+
+        string[] Next(SoundPresenter presenter) => [.. Enumerable.Range(Target, 8).Select(tick => Played(presenter, tick))];
+
+        SoundPresenter played = Presenter();
+
+        for (int tick = Start; tick < Target; tick++)
+        {
+            Played(played, tick);
+        }
+
+        SoundPresenter light = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        Dealt(light, Start, Checkpoint);
+
+        SoundPresenter window = SoundPresenter.DealsOnly(scripts, [], World(), timeline);
+        window.RestoreDeck(light.SaveDeck());
+        window.PositionAt(Checkpoint);
+        Dealt(window, Checkpoint + 1, Target - 1);
+
+        SoundPresenter sought = Presenter();
+        sought.AdoptDeck(window, Target - 1);
+
+        string[] expected = Next(played);
+
+        expected.ShouldContain("skipped", "the control: the wade skips");
+        Next(Presenter()).ShouldNotBe(expected, "the control: a presenter that adopted nothing steps other feet");
+        Next(sought).ShouldBe(expected);
+    }
+
     [Test]
     public void StepClientSoundsOver_AFootstepOnAnotherEntityThanTheWalker_IsSilent()
     {
@@ -255,6 +321,82 @@ public sealed class SoundPresenterClientSoundsTests
         presenter.StepClientSoundsOver(Frame(Tick + 1), World(), models);
 
         presenter.Emitted.Count.ShouldBe(1, "consumed");
+    }
+
+    /// <summary>
+    /// **A seek's deals read the frame's map, not the last one the client sounds stepped** (B876 review 8, 5f): after a load,
+    /// the first seek's pre-roll asks <see cref="SoundPresenter.WorldOf"/> with the new map before any frame has stepped it,
+    /// and gets the new map's world — where it read the previous map's (`World`, set only by a step). The control: the two
+    /// maps' levels are two.
+    /// </summary>
+    [Test]
+    public void WorldOf_ANewMapBeforeAnyFrameStepsIt_IsTheNewMaps()
+    {
+        SoundPresenter presenter = Presenter();
+        EntityModelSet models = new();
+        LoadedMap before = SyntheticMap.Read();
+        LoadedMap after = SyntheticMap.Read();
+
+        presenter.StepClientSounds(Frame() with { Loaded = before }, models);
+
+        after.Level.ShouldNotBeSameAs(before.Level, "the control: two maps");
+        presenter.WorldOf(after, null, models).Level.ShouldBeSameAs(after.Level);
+    }
+
+    /// <summary>
+    /// **A corpse's impacts deal nothing from the deck** (B876 review 8, item 4, found false): `physicssound::PlayImpactSounds`
+    /// reads its script with a plain `GetParametersForSound` and emits the wave it names (`vphysics_sound.h:61, 71, 77`), so
+    /// `PhysicsImpactSounds.For` draws with `emitted: false` (B503) and a playthrough's deck is the same with or without them —
+    /// which is why the checkpoint pass and a seek's pre-roll, which make no corpse, need not deal them. An impact every third
+    /// tick from 100 to 140 on a three-wave script, a frame a tick through the production step and update. The control: the
+    /// same script emitted by name (`emitted: true`) moves the deck.
+    /// </summary>
+    [Test]
+    public void Update_CorpseImpactsPlayedFrameAfterFrame_DealNothingFromTheDeck()
+    {
+        SoundPresenter played = ImpactPresenter();
+        string fresh = played.SaveDeck().Fingerprint();
+        int impacts = 0;
+
+        for (int tick = 100; tick <= 140; tick++)
+        {
+            if (tick % 3 == 0)
+            {
+                played.CorpseImpactHeard(tick, Impact(0.5f, new Vector3(tick, 0f, 0f)));
+            }
+
+            played.StepClientSoundsOver(Frame(tick), World(), new FakePosedEntities());
+            impacts += played.Emitted.Count;
+            played.Update(new ScriptWaveDeckConformanceTests.Silent(), tick, (0f, 0f, 0f), (0f, -1f, 0f), 0d);
+        }
+
+        impacts.ShouldBe(13, "the control: every impact (102, 105 … 138) was emitted");
+        played.SaveDeck().Fingerprint().ShouldBe(fresh);
+
+        played.Emit(EntitySounds.Emit(141, 0, "Flesh.ImpactSoft", (0f, 0f, 0f), played.Scripts!.Entries, emitted: true, ClientSoundPhase.Physics).ShouldNotBeNull());
+        played.Update(new ScriptWaveDeckConformanceTests.Silent(), 141, (0f, 0f, 0f), (0f, -1f, 0f), 0d);
+
+        played.SaveDeck().Fingerprint().ShouldNotBe(fresh, "the control: the script emitted by name deals");
+    }
+
+    /// <summary>A presenter whose catalog has the corpse impact scripts with three waves each, so a deal moves the flags.</summary>
+    private static SoundPresenter ImpactPresenter()
+    {
+        SoundPresenter presenter = Presenter(scripts: false);
+        byte[] manifest = Encoding.UTF8.GetBytes("\"game_sounds_manifest\"\n{\n\t\"precache_file\" \"scripts/test.txt\"\n}\n");
+        byte[] script = Encoding.UTF8.GetBytes(string.Concat(
+            new[] { "Flesh.ImpactHard", "Flesh.ImpactSoft" }.Select(static name =>
+                $"\"{name}\"\n{{\n\t\"channel\" \"CHAN_STATIC\"\n\t\"rndwave\"\n\t{{\n\t\t\"wave\" \"{name}1.wav\"\n\t\t\"wave\" \"{name}2.wav\"\n\t\t\"wave\" \"{name}3.wav\"\n\t}}\n}}\n")));
+
+        presenter.Scripts = SoundScriptCatalog.Load(path => path switch
+        {
+            "scripts/game_sounds_manifest.txt" => manifest,
+            "scripts/test.txt" => script,
+            _ => null,
+        });
+        presenter.Schedule = new SoundSchedule([]);
+
+        return presenter;
     }
 
     [TestCase(CorpsePhysics.HearingCatchUp - 1, 1, TestName = "StepClientSoundsOver_ACorpseImpactFifteenTicksOld_IsPlayed")]

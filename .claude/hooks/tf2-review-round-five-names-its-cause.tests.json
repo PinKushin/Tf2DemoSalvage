@@ -1,0 +1,15 @@
+{
+  "hook": "tf2-review-round-five-names-its-cause.ps1",
+  "event": "PostToolUse",
+  "remind": [
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b876-review-5.md", "content": "x" } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b876-review-7.md", "content": "x" } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:/credits-queue/prompts/b891-review-12.md", "content": "x" } }
+  ],
+  "silent": [
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b876-review-4.md", "content": "x" } },
+    { "tool_name": "Write", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b876-fix-6.md", "content": "x" } },
+    { "tool_name": "Edit", "tool_input": { "file_path": "F:\\credits-queue\\prompts\\b876-review-7.md" } },
+    { "tool_name": "Write", "tool_input": { "file_path": "docs/RISKS.md", "content": "x" } }
+  ]
+}

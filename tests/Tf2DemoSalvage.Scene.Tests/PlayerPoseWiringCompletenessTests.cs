@@ -200,6 +200,7 @@ public sealed class PlayerPoseWiringCompletenessTests
             Flags = 1,
             GroundEntity = 7,
             JumpActivity = PlayerActivity.JumpStart,
+            MainRestarts = 5,
             ActivityOverride = PlayerActivityOverride.KartState,
             CompetitiveWinner = true,
             EyePitch = 11f,

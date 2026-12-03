@@ -33,6 +33,40 @@ public sealed class TimelineCheckpointsTests
         yield return new TestCaseData(LongWalk()).SetArgDisplayNames("a long walk");
     }
 
+    /// <summary>
+    /// **The refusal, through a window** (B876 item 3; `c_baseentity.cpp:2832-2835`): 0.2 at 10, 0.6 latched at 40 on an
+    /// update stating `EF_NODRAW`, shown again at 43 restating 40's simulation and animation times, so nothing lists it and the
+    /// live 0.6 draws at 45. The control latches 0.6 visible and is still blending (0.56). The window resumes from the
+    /// checkpoint at 43 with one tick of track history, so its trim carries 40's arm, and `Builder.Trim` must have bound
+    /// the real gate to carry it unlisted (*sabotaged*: without the binding the window drew 0.56 where the whole drew 0.6).
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws(bool hidden)
+    {
+        byte[] demo = PoseLatchedWhile(hidden);
+        DemoTimeline whole = DemoTimeline.Build(demo);
+        DemoTimeline.Checkpoints checkpoints = DemoTimeline.Checkpoints.Walk(demo, Every, Lookback, trackLookbackTicks: 1)!;
+        List<SceneProp> drawn = [];
+
+        whole.PropsAt(45, drawn);
+        float expected = drawn.ShouldHaveSingleItem().Pose.PoseParameters[0];
+        drawn.Clear();
+        checkpoints.Window(45, 46).PropsAt(45, drawn);
+        (expected.CompareTo(0.6f) == 0).ShouldBe(hidden, $"whole drew {expected}");
+        drawn.ShouldHaveSingleItem().Pose.PoseParameters[0].ShouldBe(expected);
+    }
+
+    private static byte[] PoseLatchedWhile(bool hidden) => SyntheticAnimatingProp.EffectsDemo(
+        ["", "models/buildables/sentry1.mdl"],
+        [0, hidden ? 0x020 : 0, 0, 0, 0],
+        [null, null, 40, 40, 40],
+        (10, 1, [0.2f, 0f], null, null),
+        (40, 1, [0.6f, 0f], null, null),
+        (43, 1, [0.6f, 0f], null, null),
+        (60, 1, [0.6f, 0f], null, null),
+        (90, 1, [0.6f, 0f], null, null));
+
     /// <remarks>**The equivalence**: every quarter tick, latest first then earliest first, over something.</remarks>
     [TestCaseSource(nameof(Demos))]
     public void Window_AtEveryTickBackThenForward_AnswersAsTheWholeTimeline(byte[] demo)
@@ -280,8 +314,9 @@ public sealed class TimelineCheckpointsTests
     }
 
     /// <remarks>
-    /// **The comparison asks about the events the GIVEN settings replay**: at tick 60 a death at 30 is inside the default
-    /// 12 s span and outside a 0.1 s one (0.2 s doubled, 14 ticks).
+    /// **The comparison asks about the events the GIVEN settings' HUD pre-roll hears** (D275, `WindowReach.HudTicks`): at
+    /// tick 420 a death at 30 is inside the default 12 s span (800 ticks) and outside the span of 0.1 s feeds, where the
+    /// freeze cam's 5.65 s is the longest effect (377 ticks). Until D275 the span was the feed's alone (asked at tick 60).
     /// </remarks>
     [Test]
     public void At_EventsWorldUnderShorterFeedSettings_LeavesOutTheOlderDeath()
@@ -291,8 +326,8 @@ public sealed class TimelineCheckpointsTests
         static object? EventsWorld(List<(string Question, object? Answer)> answers) =>
             answers.Single(answer => answer.Question == "events' world").Answer;
 
-        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 60))!).Count.ShouldBe(1, "the control");
-        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 60, new WindowSettings(DeathNoticeSeconds: 0.1d, SayTextSeconds: 0.1d)))!)
+        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 420))!).Count.ShouldBe(1, "the control");
+        ((System.Collections.ICollection)EventsWorld(TimelineAnswers.At(whole, 420, new WindowSettings(DeathNoticeSeconds: 0.1d, SayTextSeconds: 0.1d)))!)
             .Count.ShouldBe(0);
     }
 

@@ -155,6 +155,13 @@ public readonly record struct MomentInfo(
     public Func<int, int?>? DormantSince { get; init; }
 
     /// <summary>
+    /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a jump — a seek's
+    /// first frame, or a demo opened part-way — else the position it read on from, a forward skip's batches included (B876
+    /// session 5m, item 3); null for a caller that does not say.
+    /// </summary>
+    public double? ReadFrom { get; init; }
+
+    /// <summary>
     /// The frame's local vision flags as the engine computes them, for `ValidateModelIndex` at the draw (B873 review 6,
     /// item 2); null for a caller with no recording, which validates nothing.
     /// </summary>
@@ -197,6 +204,9 @@ public readonly record struct MomentInfo(
     public ClientClock Clock { get => _clock ?? ClientClock.None; init => _clock = value; }
 
     private readonly ClientClock? _clock;
+
+    /// <summary>The clock a caller set, or null when none was — so a consumer with a clock of its own keeps it (B876).</summary>
+    public ClientClock? SetClock => _clock;
 
     /// <summary>Seconds per tick: the demo's own, or TF2's where it gave none.</summary>
     public double SecondsPerTick => IntervalPerTick > 0f ? IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;}

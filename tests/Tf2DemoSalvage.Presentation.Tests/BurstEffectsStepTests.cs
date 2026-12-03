@@ -133,6 +133,25 @@ public sealed class BurstEffectsStepTests
         Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", 0), Number("entindex", 2047),
         Number("m_iCustomParticleIndex", 65535));
 
+    /// <remarks>
+    /// **The bursts step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
+    /// skip left, which the moment source hands; with no source, the timeline's own stands.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_AFrameWhoseSourceHoldsASeeksClock_StepsTheEffectsOnIt(bool fromSource)
+    {
+        DemoTimeline timeline = Timeline(Explosion(100));
+        int fired = timeline.Explosions.All.ShouldHaveSingleItem().Tick;
+        (BurstEffects bursts, _, ParticleEffects particles) = Presenter();
+        ClientClock seek = new();
+        BurstFrame frame = Frame(timeline, fired);
+
+        bursts.StepOver(fromSource ? frame with { Source = new MomentPresenterTests.StubSource { Clock = seek } } : frame, World());
+
+        particles.Clock.ShouldBeSameAs(fromSource ? seek : timeline.Clock);
+    }
+
     [Test]
     public void StepOver_AnExplosionOnAFloor_IsTheDefaultEffectAtItsOriginFacingAlongTheNormal()
     {

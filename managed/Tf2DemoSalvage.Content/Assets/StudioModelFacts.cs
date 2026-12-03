@@ -84,9 +84,57 @@ public sealed class StudioModelFacts(
 
         StudioSequenceTable table = StudioSequenceTable.Merge(groups);
 
-        return new ModelFacts(
-            [.. MergedPoseParameters(files).Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(LoopingFlags(table, groups)));
+        (IReadOnlyList<StudioPoseParameter> pose, IReadOnlyList<IReadOnlyList<int>> masterPose) =
+            StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]);
+
+        bool[] looping = LoopingFlags(table, groups);
+        StudioRates rates = new(files, table, groups, pose, masterPose);
+
+        // **The root header's controllers alone** (B876): `CStudioHdr::numbonecontrollers` and `pBonecontroller` read the
+        // model's own `studiohdr_t`, not its includes.
+        return new ModelFacts([.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(looping))
+        {
+            BoneControllers =
+            [
+                .. StudioBoneControllers.Read(root).Select(
+                    controller => new ModelBoneController(controller.Type, controller.Start, controller.End, controller.InputField)),
+            ],
+            SequenceLooping = AsWritten(looping),
+            SequenceCycleRate = rates.SequenceCycleRate,
+        };
     }
+
+    /// <summary>The merged model's sequences and blend grids, with each animation's rate read once instead of its bytes.</summary>
+    /// <remarks>
+    /// **The scene's `Studio_CPS` and `GetSequenceCycleRate`, inherited, not a copy** (B876 session 5e). The sequences and
+    /// pose parameters are kept because the rate blends by the pose drawn; the model files are not, so a cached model holds
+    /// one float per animation rather than its animation data.
+    /// </remarks>
+    internal sealed record StudioRates : StudioMergedModel
+    {
+        private readonly float[][] _rates;
+
+        public StudioRates(
+            List<byte[]> files,
+            StudioSequenceTable table,
+            List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups,
+            IReadOnlyList<StudioPoseParameter> pose,
+            IReadOnlyList<IReadOnlyList<int>> masterPose)
+            : base([.. files.Select(_ => Array.Empty<byte>())], table, groups, pose, masterPose) =>
+            _rates =
+            [
+                .. files.Select(file => Enumerable.Range(0, StudioAnimation.Count(file))
+                    .Select(animation => StudioAnimation.CyclesPerSecond(file, animation))
+                    .ToArray()),
+            ];
+
+        protected override float AnimationCyclesPerSecond(int group, int animation) =>
+            animation >= 0 && animation < _rates[group].Length ? _rates[group][animation] : 0f;
+    }
+
+    /// <summary>`IsSequenceLooping( hdr, sequence )` as written: false out of range (`game/shared/animation.cpp:572-580`, B876).</summary>
+    internal static Func<int, bool> AsWritten(bool[] looping) =>
+        sequence => sequence >= 0 && sequence < looping.Length && looping[sequence];
 
     /// <summary>
     /// The merged pose parameters <see cref="FactsOf"/> reads its loop flags from — names, ranges and loops — for an

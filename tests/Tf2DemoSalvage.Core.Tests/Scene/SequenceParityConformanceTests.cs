@@ -173,9 +173,13 @@ public sealed class SequenceParityConformanceTests
             "the toggle means nothing to a server-animated entity, so nothing restarted");
     }
 
-    /// <summary>The animation clock on the track's final keyframe.</summary>
+    /// <summary>The animation clock as the track's final keyframe is drawn.</summary>
+    /// <remarks>
+    /// Drawn, not stored (B876 review 6, R10): a client-side frame reset is the drawing clock's, put on the pose where its
+    /// start is, so the keyframe the build stores no longer carries it.
+    /// </remarks>
     private static double Last(ScenePropTrack track) =>
-        track.Keyframes[^1].Pose.AnimationStartSeconds;
+        track.Held(track.Keyframes[^1].Tick)!.Value.AnimationStartSeconds;
 
     private static ScenePropTrack Single(DemoTimeline timeline)
     {
@@ -190,17 +194,7 @@ public sealed class SequenceParityConformanceTests
         throw new System.InvalidOperationException("the fixture produced no prop track");
     }
 
-    /// <summary>When the animation showing at that tick was stamped as having begun.</summary>
-    private static double Started(ScenePropTrack track, int at)
-    {
-        foreach ((int Tick, ScenePose Pose) frame in track.Keyframes)
-        {
-            if (frame.Tick == at)
-            {
-                return frame.Pose.AnimationStartSeconds;
-            }
-        }
-
-        throw new System.InvalidOperationException($"no keyframe at tick {at}");
-    }
+    /// <summary>When the animation showing at that tick was stamped as having begun, as drawn there.</summary>
+    private static double Started(ScenePropTrack track, int at) =>
+        track.Held(at)?.AnimationStartSeconds ?? throw new System.InvalidOperationException($"nothing drawn at tick {at}");
 }

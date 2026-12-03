@@ -21,6 +21,12 @@ interpolates when `curtime` fell below that entity's last interpolation time, so
 the fallen target once the entity is listed (moving, or a latch) — `ScenePropTrack.ReArmedAfter`; held only while off
 the list.
 
+**A seek leaves a clock of its own** (B876 session 5m, (A)): the landing is a skip frame (one advance, its read loop's
+slams), and every later frame advances from there, so the lag is the seek's until a packet slams it — maybe never.
+`DemoTimeline.ClockAfter` makes it, `TimelineMoments.Clock` holds it per view, and it is PASSED to `PropsAt`/`PlayersAt`
+(the timeline is shared; `ScenePropTrack.UnderFrameClock` scopes it to the call). A consumer that holds `timeline.Clock`
+reads the playthrough's — fine for `ClientTickAt` (no slams), wrong by the seek's offset for `CurTickAt`/`LagAt`.
+
 **Why:** four review rounds argued which packet's offset was right; the engine slams only past the limit.
 **How to apply:** a new history writer stamps `time + StampOffset`; a reset seeds with its packet's carried `curtime`, not
 the clock; a reader comparing a stamp with a frame tick subtracts the lag. Check a clock claim against the live

@@ -270,8 +270,27 @@ public sealed partial class EntityModelSet
         return _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) && frames.AnimatingShadow;
     }
 
-    /// <summary>Each simulated entity's model, sequence and cycle, as <c>Simulate</c> last set them (B723).</summary>
-    private readonly Dictionary<int, (string Model, int Sequence, float Cycle)> _cycles = [];
+    /// <summary>
+    /// Each simulated entity's model, sequence and cycle, as <c>Simulate</c> last set them (B723); the bone frame that set
+    /// them, and the cycle the frame before that one left (B876 session 5m: a stepped flip's seed, <see cref="DrawnBefore"/>).
+    /// </summary>
+    private readonly Dictionary<int, (string Model, int Sequence, float Cycle, long Frame, float Before)> _cycles = [];
+
+    /// <summary>Stores what <c>Simulate</c> set this pass, keeping the cycle the frame before left.</summary>
+    private void NoteCycle(int entity, string model, int sequence, float cycle) =>
+        _cycles[entity] = (model, sequence, cycle, _boneFrames.Frame, DrawnBefore(entity) ?? float.NaN);
+
+    /// <summary>`m_flCycle` as the frame before this one left it, read at any pass of this frame; null when never simulated.</summary>
+    private float? DrawnBefore(int entity)
+    {
+        if (!_cycles.TryGetValue(entity, out (string Model, int Sequence, float Cycle, long Frame, float Before) held))
+        {
+            return null;
+        }
+
+        float before = held.Frame == _boneFrames.Frame ? held.Before : held.Cycle;
+        return float.IsNaN(before) ? null : before;
+    }
 
     /// <summary>
     /// A prop's animation as its shadow reads it for <c>ANIMATION_CHANGED</c> (B723): the sequence and CYCLE it is animated
@@ -298,7 +317,7 @@ public sealed partial class EntityModelSet
     {
         ArgumentNullException.ThrowIfNull(prop);
 
-        return _cycles.TryGetValue(prop.EntityIndex, out (string Model, int Sequence, float Cycle) held) &&
+        return _cycles.TryGetValue(prop.EntityIndex, out (string Model, int Sequence, float Cycle, long Frame, float Before) held) &&
             string.Equals(held.Model, prop.ModelPath, StringComparison.Ordinal)
                 ? (held.Sequence, held.Cycle)
                 : (prop.Pose.Sequence, prop.Pose.Cycle);
@@ -430,7 +449,7 @@ public sealed partial class EntityModelSet
             return Sent(parameters.Count, pose.PoseParameters);
         }
 
-        float[] values = Filled(parameters, pose.MoveX, pose.MoveY, pose.EyePitch, pose.AimYaw);
+        float[] values = Filled(parameters, pose.MoveX, pose.MoveY, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
 
         // **The speed scaling, and it happens HERE rather than in the scene layer because only this
         // side can open a model.** ComputePoseParam_MoveYaw finishes with
@@ -466,7 +485,7 @@ public sealed partial class EntityModelSet
         float scale = speed / authored;
 
         return Filled(
-            parameters, pose.MoveX * scale, pose.MoveY * scale, pose.EyePitch, pose.AimYaw);
+            parameters, pose.MoveX * scale, pose.MoveY * scale, pose.EyePitch, pose.AimYaw, pose.WeaponPoseParameters);
     }
 
     /// <summary>The values an entity sent, sized to the model that will consume them.</summary>
@@ -500,7 +519,8 @@ public sealed partial class EntityModelSet
         float moveX,
         float moveY,
         float? eyePitch,
-        float? aimYaw)
+        float? aimYaw,
+        IReadOnlyList<(string Name, float Value)> weapon)
     {
         float[] values = new float[parameters.Count];
 
@@ -526,7 +546,9 @@ public sealed partial class EntityModelSet
                 // there with them.
                 "body_yaw" => aimYaw ?? 0f,
 
-                _ => 0f,
+                // The weapon's `m_PlayerPoseParams`, set before the movement and the aim and by name, which
+                // `Studio_LookupPoseParameter` matches without case (`tf_playeranimstate.cpp:414-417`, B876).
+                _ => WeaponValue(weapon, parameters[index].Name),
             };
 
             // Stored normalised, as the engine stores it - see StudioBlendGrid.Normalize.
@@ -536,6 +558,19 @@ public sealed partial class EntityModelSet
         return values;
     }
 
+    /// <summary>The raw value the last of the weapon's list sets on a named parameter, or the unset zero.</summary>
+    private static float WeaponValue(IReadOnlyList<(string Name, float Value)> weapon, string name)
+    {
+        for (int i = weapon.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(weapon[i].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return weapon[i].Value;
+            }
+        }
+
+        return 0f;
+    }
 
     /// <summary>Which axis a model is longest along, named for the log.</summary>
     /// <remarks>

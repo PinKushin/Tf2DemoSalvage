@@ -57,7 +57,8 @@ public sealed class TfHudPasstimeConformanceTests
         return (text, title, bonus);
     }
 
-    private static string? Strings(string tag) => tag == "#Msg_T" ? "%subject% scored" : null;
+    // The context's lookup takes a token without its '#' (`VguiLocalize.Find`); `Find` skips it, as Valve's does.
+    private static string? Strings(string tag) => tag == "Msg_T" ? "%subject% scored" : null;
 
     /// <remarks>`Tick` (:588): in 0.1 s, shown 3 s, out 0.25 s, then a 0.1 s pause; `IsElapsed` is strictly past the end.</remarks>
     [Test]

@@ -130,7 +130,7 @@ public sealed class DecalEffectsTests
         return new DecalAssets(materials, [], [], new Dictionary<int, PlacedProp>());
     }
 
-    private static DecalContent Content(IReadOnlyList<ShotImpact>? bullets = null, bool blood = true) =>
+    internal static DecalContent Content(IReadOnlyList<ShotImpact>? bullets = null, bool blood = true) =>
         new(new DecalMap(Empty, bullets ?? [], Decals(), SolidBrushEntities.None, Assets(blood)), Surfaces, Scripts);
 
     private static DecalFrame Frame(int tick, bool silent = false, params ScenePlayer[] shown) =>
@@ -411,7 +411,7 @@ public sealed class DecalEffectsTests
     }
 
     /// <summary>The client's own bullet along −x from the shooter's side, which the world stops far behind the victim.</summary>
-    private static ShotImpact Pellet(int bullet = 0, int team = Red) =>
+    internal static ShotImpact Pellet(int bullet = 0, int team = Red) =>
         new(0, bullet, BulletTick, Shooter, team, (100f, 0f, 0f), (-500f, 0f, 0f), (-900f, 0f, 0f), 0);
 
     private static IReadOnlyList<SceneSound> FleshSounds(int bullet) => ImpactSounds.For(
@@ -432,6 +432,33 @@ public sealed class DecalEffectsTests
         heard.ShouldNotBeEmpty();
         heard.ShouldBe(FleshSounds(0), "flesh's bulletimpact at the trace's end, in the shot's place in the stream");
         device.ModelDecals.ShouldNotBeNull().For(Victim).ShouldNotBeNull().Batches.ShouldHaveSingleItem().MaterialIndex.ShouldBe(BloodMaterial);
+    }
+
+    /// <remarks>
+    /// **A pre-roll tick hears the landings a played frame at that tick hears, and places nothing** (B876, D270): the same
+    /// landing logic over the one tick's bullets, the decals' state left to the landing's replay. Two enemies' pellets a tick
+    /// apart, stepped one frame a tick on one presenter and asked tick by tick of another — whose frames say silent, which a
+    /// pre-roll tick is heard through all the same.
+    /// </remarks>
+    [Test]
+    public void LandingSoundsOver_EachTick_HearsWhatAPlayedFrameHearsAndPlacesNoDecal()
+    {
+        (DecalEffects played, FakeDecalUpload device, _, _) = Presenter();
+        (DecalEffects preRoll, _, _, _) = Presenter();
+        DecalContent content = Content([Pellet(), Pellet() with { Shot = 1, Tick = BulletTick + 1 }]);
+        List<SceneSound> heard = [];
+        List<SceneSound> dealt = [];
+
+        for (int tick = BulletTick - 2; tick <= BulletTick + 2; tick++)
+        {
+            heard.AddRange(played.StepOver(Frame(tick), content, device));
+            dealt.AddRange(preRoll.LandingSoundsOver(Frame(tick, silent: true), content));
+        }
+
+        heard.Select(static sound => sound.Tick).Distinct().ShouldBe([BulletTick, BulletTick + 1], "the control: both pellets heard, each at its tick");
+        played.ModelDecalCount.ShouldBe(2, "the control: the played frames decal both");
+        dealt.ShouldBe(heard);
+        preRoll.ModelDecalCount.ShouldBe(0);
     }
 
     [Test]
@@ -494,6 +521,23 @@ public sealed class DecalEffectsTests
 
         heard.ShouldBe(FleshSounds(0), "ImpactSoundGroup: the same sound within 300 units of one this shot played");
         decals.ModelDecalCount.ShouldBe(2, "and each pellet still leaves its own decal");
+    }
+
+    /// <remarks>
+    /// **A shot's sound group lasts its own landing** (`StartGroupingSounds`/`EndGroupingSounds` around one
+    /// `FX_FireBullets`, `tf_fx_shared.cpp:40-99`; B876): a step back and the same shot landing again — playing on after a
+    /// rewind — is heard again, as it was the first time, rather than refused by the group its first landing left open.
+    /// </remarks>
+    [Test]
+    public void StepOver_AShotLandingAgainAfterAStepBack_IsHeardAgain()
+    {
+        (DecalEffects decals, FakeDecalUpload device, _, _) = Presenter();
+        DecalContent content = Content([Pellet()]);
+
+        decals.StepOver(Frame(BulletTick), content, device).ShouldBe(FleshSounds(0), "the control: heard the first time");
+        decals.StepOver(Frame(BulletTick - 1), content, device);
+
+        decals.StepOver(Frame(BulletTick), content, device).ShouldBe(FleshSounds(0));
     }
 
     [Test]

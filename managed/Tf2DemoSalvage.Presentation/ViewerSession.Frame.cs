@@ -822,7 +822,7 @@ public sealed partial class ViewerSession
     {
         // **The demo's clock waits while a skip reads ahead** (B708): the frame's work is the skip's batch, and the frame it lands on
         // shows the tick asked for, with playback going on from there by the next frame's time and not the walk's.
-        if (_presenter.StepSkip())
+        if (_presenter.StepSkip(_transport.Playing))
         {
             _playback.HoldClock();
         }

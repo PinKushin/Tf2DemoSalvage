@@ -105,8 +105,11 @@ public sealed partial class EntityModelSet
         _restingFace.Clear();
         _faces.Clear();
         _delays.Clear();
-        _lastFace[0].Clear();
-        _lastFace[1].Clear();
+        // Every half, the seek's undrawn one included (B876 review 9).
+        for (int half = 0; half < _lastFace.Length; half++)
+        {
+            _lastFace[half].Clear();
+        }
         _swaps.Clear();
         _raw.Clear();
         _packedRebuilt.Clear();
@@ -127,14 +130,19 @@ public sealed partial class EntityModelSet
         _drawnPlacements.Clear();
         _parentPlacements.Clear();
         _propsByEntity.Clear();
-        _skinning[0].Clear();
-        _skinning[1].Clear();
+        foreach (Dictionary<int, float[][]> half in _skinning)
+        {
+            half.Clear();
+        }
         _queriedSkinning.Clear();
         _inView.Clear();
         _eventStates.Clear();
         _clientCycles.Clear();
+        _propClocks.Clear();
         _mainSequences.Clear();
         _restartCycles.Clear();
+        _gestureClocks.Clear();
+        _slotChecks.Clear();
         _fired.Clear();
 
         // Every entity is destroyed with the level, so the rest of what `Forget` drops for one goes for all (B727).
@@ -144,8 +152,10 @@ public sealed partial class EntityModelSet
         _barrelSpin.Clear();
         _cycles.Clear();
         _shadowBias.Clear();
-        _faceShading[0].Clear();
-        _faceShading[1].Clear();
+        foreach (Dictionary<int, StudioFace> half in _faceShading)
+        {
+            half.Clear();
+        }
         _occupants.Clear();
 
         // Log dedup is per-level too: the next map's missing frames and poses deserve their own

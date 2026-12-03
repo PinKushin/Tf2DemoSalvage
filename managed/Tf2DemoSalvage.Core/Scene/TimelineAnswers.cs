@@ -71,12 +71,12 @@ internal static class TimelineAnswers
     }
 
     /// <summary>
-    /// What <c>HudEventFeed.Resolve</c> asks after a seek: every event the feed replays — those within the settings'
-    /// feed span, converted as the feed converts it — with the players and rules at the event's OWN tick.
+    /// What <c>HudEventFeed.Resolve</c> asks over a seek's HUD pre-roll (D275): every event within the settings' HUD span,
+    /// converted as the seek converts it — with the players and rules at the event's OWN tick.
     /// </summary>
     private static List<(int, IReadOnlyList<ScenePlayer>, SceneGameRules)> EventsWorld(DemoTimeline timeline, int whole, WindowSettings settings)
     {
-        int span = WindowReach.FeedTicks(settings, timeline.IntervalPerTick);
+        int span = WindowReach.HudTicks(settings, timeline.IntervalPerTick);
 
         return
         [

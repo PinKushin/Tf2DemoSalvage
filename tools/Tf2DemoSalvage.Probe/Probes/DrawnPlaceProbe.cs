@@ -106,7 +106,7 @@ public sealed class DrawnPlaceProbe : IProbe
 
         return reset + string.Concat(new[] { ("oldest", found.Oldest), ("older", found.Older), ("newer", found.Newer) }.Select(entry =>
         {
-            int changed = history.ChangeTimeAt(entry.Item2);
+            double changed = history.ChangeTimeAt(entry.Item2);
             int arrived = history.ArrivalAt(entry.Item2).Received;
             ReadOnlySpan<float> values = history.ValuesAt(entry.Item2);
             // **Every packet's offset at that demo tick, not the last one's** (B880 review 12d, item 2): a burst writes several

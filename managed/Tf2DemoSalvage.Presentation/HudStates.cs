@@ -41,32 +41,13 @@ public static class HudStates
             return default;
         }
 
-        HudState state = new(InGame: true, HasLocalPlayer: false, HideHud: 0, Health: 0, Alive: false);
         IReadOnlyList<ScenePlayer> players = timeline.PlayersAt(tick);
+        float interval = Interval(timeline);
 
-        if (timeline.RecorderEntityIndex is { } recorder)
+        return Local(timeline, tick, players, scripts, hooks) with
         {
-            foreach (ScenePlayer player in players)
-            {
-                if (player.EntityIndex == recorder)
-                {
-                    state = From(player, tick, scripts, hooks);
-                    break;
-                }
-            }
-        }
-
-        // The recording server's own interval — the clock the event feed stamps notices with.
-        float interval = timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
-
-        return state with
-        {
-            // `gpGlobals->curtime`: the client's curtime, which a server pause holds and a slam moves (B880 review 14, 1 and 5).
-            CurTime = (float)(timeline.CurTickAt(tick) * interval),
-
             // The run clock the panels tell a seek by, which a slam does not move (B880 review 15, item 3).
             RunTime = (float)(timeline.ClientTickAt(tick) * interval),
-            Rules = timeline.RulesAt(tick),
             LocalIndex = timeline.RecorderEntityIndex ?? 0,
             FrozenFlag = timeline.FrozenFlag,
             Players = players,
@@ -88,16 +69,74 @@ public static class HudStates
             Buildings = timeline.BuildingsAt(tick),
             IdEntities = timeline.IdEntitiesAt(tick),
             ScoreboardPlayers = timeline.ScoreboardPlayersAt(tick),
-            IsHltv = timeline.IsSourceTv,
 
             // `Q_FileBase( GetLevelName() )`: `GetLevelName` is `maps/%s.bsp` of the ServerInfo map, so the base is the map
             // past its last folder — with no formatting and stripping back each frame.
             LevelBaseName = timeline.LevelName is { } level ? level[(level.LastIndexOfAny(PathSeparators) + 1)..] : null,
+            KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
+        };
+    }
+
+    /// <summary>
+    /// What a seek's replays read of the HUD at a tick (<see cref="HudStep"/>), straight from the demo: the same fields
+    /// <see cref="At"/> would give, without building the rest of a HUD state (B876 fix 15) — a whole state cost about 12 µs a
+    /// tick, so a point-of-view demo's per-demo ledger took 697 ms on z1800's first seek.
+    /// </summary>
+    /// <param name="timeline">The demo.</param>
+    /// <param name="tick">The tick.</param>
+    /// <param name="clientConVars">The watcher's convars, which `cl_use_tournament_specgui` is read from.</param>
+    /// <returns>The step; on a demo with no recorded view its observer target is 0, the camera's to give (<see cref="ObserverTargetOf"/>).</returns>
+    public static HudStep Step(DemoTimeline timeline, int tick, Func<string, string?>? clientConVars)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+
+        HudState state = Local(timeline, tick, timeline.PlayersAt(tick), null, null);
+
+        return HudStep.Of(state with { ConVars = state.ConVars with { Client = clientConVars } });
+    }
+
+    /// <summary>
+    /// **On SourceTV the local player's observer target is the HLTV camera's** (`C_BasePlayer::GetObserverTarget`,
+    /// c_baseplayer.cpp:645): whom this viewer's camera follows in first person or on the shoulder, nobody when it is free.
+    /// </summary>
+    /// <param name="mode">The camera.</param>
+    /// <param name="followed">Whom it follows, or null.</param>
+    /// <returns>The entity index, 0 for nobody.</returns>
+    public static int ObserverTargetOf(CameraMode mode, int? followed) =>
+        mode is CameraMode.FirstPerson or CameraMode.ThirdPerson ? followed ?? 0 : 0;
+
+    /// <summary>The recording server's own interval — the clock the event feed stamps notices with.</summary>
+    private static float Interval(DemoTimeline timeline) =>
+        timeline.IntervalPerTick > 0f ? timeline.IntervalPerTick : (float)ScenePropTrack.Tf2TickInterval;
+
+    /// <summary>The local player's state at a tick with the demo's clock, rules, kind, spectator GUI and server ConVars.</summary>
+    private static HudState Local(
+        DemoTimeline timeline, int tick, IReadOnlyList<ScenePlayer> players, TfWeaponData? scripts, AttributeHooks? hooks)
+    {
+        HudState state = new(InGame: true, HasLocalPlayer: false, HideHud: 0, Health: 0, Alive: false);
+
+        if (timeline.RecorderEntityIndex is { } recorder)
+        {
+            foreach (ScenePlayer player in players)
+            {
+                if (player.EntityIndex == recorder)
+                {
+                    state = From(player, tick, scripts, hooks);
+                    break;
+                }
+            }
+        }
+
+        return state with
+        {
+            // `gpGlobals->curtime`: the client's curtime, which a server pause holds and a slam moves (B880 review 14, 1 and 5).
+            CurTime = (float)(timeline.CurTickAt(tick) * Interval(timeline)),
+            Rules = timeline.RulesAt(tick),
+            IsHltv = timeline.IsSourceTv,
             SpectatorGuiShown = timeline.SpectatorGuiShownAt(tick),
 
             // Replicated cvars: what the server sent, or Valve's declared default (FCVAR_REPLICATED, iconvar.h).
             ConVars = ServerConVars(timeline, tick),
-            KeyLookupBinding = bindings is null ? null : bindings.KeyForCommand,
         };
     }
 
@@ -255,7 +294,7 @@ public static class HudStates
                     CameraMode.ThirdPerson => Core.Scene.ObserverModes.Chase,
                     _ => Core.Scene.ObserverModes.Roaming,
                 },
-                ObserverTarget = view.Mode is CameraMode.FirstPerson or CameraMode.ThirdPerson ? view.Followed ?? 0 : 0,
+                ObserverTarget = ObserverTargetOf(view.Mode, view.Followed),
             };
         }
 

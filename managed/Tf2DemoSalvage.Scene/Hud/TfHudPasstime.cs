@@ -301,22 +301,52 @@ public sealed class TfHudPasstimeBallStatus : VguiEditablePanel, IVguiTickSignal
             OnTickVisible(state, passtime);
         }
 
-        // :1379-1392: after a reset, the carrier's name from who holds the ball (`TryForceBallGet`), else hidden while a ball
-        // exists (`TryForceBallFree`); kept pending until one holds. `m_bHasPasstimeBall` is the ball's carrier.
-        if (_reset)
-        {
-            _eventText.Clear();
+        GuessAfterReset(state, passtime);
+    }
 
-            if (passtime.Carrier != 0)
-            {
-                ShowCarrierName(state.Names?.GetValueOrDefault(passtime.Carrier) ?? string.Empty);
-                _reset = false;
-            }
-            else if (passtime.Ball != 0)
-            {
-                _carrierName!.Visible = false;
-                _reset = false;
-            }
+    /// <summary>
+    /// :1379-1392: after a reset, the carrier's name from who holds the ball (`TryForceBallGet`), else hidden while a ball
+    /// exists (`TryForceBallFree`); kept pending until one holds. `m_bHasPasstimeBall` is the ball's carrier.
+    /// </summary>
+    private void GuessAfterReset(HudState state, ScenePasstime passtime)
+    {
+        if (!_reset)
+        {
+            return;
+        }
+
+        _eventText.Clear();
+
+        if (passtime.Carrier != 0)
+        {
+            ShowCarrierName(state.Names?.GetValueOrDefault(passtime.Carrier) ?? string.Empty);
+            _reset = false;
+        }
+        else if (passtime.Ball != 0)
+        {
+            _carrierName!.Visible = false;
+            _reset = false;
+        }
+    }
+
+    /// <summary>
+    /// A seek's reset frame (D270, above Valve; B876 fix 15): the state guessed now, before the frame's own events are heard,
+    /// where `Reset`'s guess, at the next tick, emptied the queue they had just filled; and the event text idle, since a notice
+    /// from the moment before runs on timers of another `curtime`. The HUD pre-roll then ticks it a frame a tick (D275).
+    /// </summary>
+    /// <param name="state">The reset frame's state.</param>
+    /// <remarks>
+    /// **Interpolated:** the playthrough's event text at the pre-roll's first tick is taken as idle — true unless a backlog of
+    /// notices queued before it outlives the HUD's reach (`WindowSettings.PasstimeNoticeSeconds` a notice).
+    /// </remarks>
+    public void SeekReset(HudState state)
+    {
+        _reset = true;
+        _eventText.Forget();
+
+        if (_initialized && state.Passtime is { } passtime && state.HasLocalPlayer)
+        {
+            GuessAfterReset(state, passtime);
         }
     }
 
@@ -398,7 +428,7 @@ public sealed class TfHudPasstimeBallStatus : VguiEditablePanel, IVguiTickSignal
     private void ShowCarrierName(string name)
     {
         Func<string, string?>? localize = HudViewport.Of(this)?.Context?.Localize;
-        string format = localize?.Invoke("#TF_Passtime_CarrierName") ?? "%s1";
+        string format = (localize is null ? null : TfHudPasstimeEventText.Find(localize, "#TF_Passtime_CarrierName")) ?? "%s1";
 
         // The `wchar_t*` `SetText`, which never looks a '#' name up.
         _carrierName!.SetText(VguiLocalize.ConstructString(format, 128, name), null);
@@ -754,6 +784,14 @@ public sealed class TfHudPasstimeEventText
     /// <summary>`Clear` (:667): the queue emptied; the notice showing plays on.</summary>
     public void Clear() => _queue.Clear();
 
+    /// <summary>A seek's reset (D270, above Valve; B876 fix 15): nothing queued or showing.</summary>
+    public void Forget()
+    {
+        _queue.Clear();
+        State = Stage.Idle;
+        SetAlpha(0);
+    }
+
     /// <summary>`EnqueueGeneric` (:749) and the tail of `Enqueue` (:741-745): each tag localised with the keys, or empty.</summary>
     /// <param name="localize">`g_pVGuiLocalize->Find`, the token with its '#'.</param>
     /// <param name="title">The title tag.</param>
@@ -773,7 +811,16 @@ public sealed class TfHudPasstimeEventText
 
     /// <summary>`ConstructNewString` (:714): the tag found and built with the keys, else empty.</summary>
     private string Construct(Func<string, string?> localize, string? tag) =>
-        !string.IsNullOrEmpty(tag) && localize(tag) is { } format ? VguiLocalize.ConstructString(format, Keys) : string.Empty;
+        !string.IsNullOrEmpty(tag) && Find(localize, tag) is { } format ? VguiLocalize.ConstructString(format, Keys) : string.Empty;
+
+    /// <summary>
+    /// `g_pVGuiLocalize->Find( tag )`, which skips a leading '#' (vgui_localize.cpp `CLocalizedStringTable::Find`); the
+    /// context's lookup takes the token without it (`VguiLocalize.Find`), so a `#` tag found nothing (B876 fix 15).
+    /// </summary>
+    /// <param name="localize">The context's lookup.</param>
+    /// <param name="tag">The tag, with or without its '#'.</param>
+    /// <returns>The string, or null.</returns>
+    internal static string? Find(Func<string, string?> localize, string tag) => localize(tag.StartsWith('#') ? tag[1..] : tag);
 
     /// <summary>`Tick` (:588).</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>

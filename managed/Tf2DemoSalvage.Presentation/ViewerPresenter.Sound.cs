@@ -83,9 +83,8 @@ public sealed partial class ViewerPresenter
         {
             if (!_effects.Skipping)
             {
-                // A landing sat out: what a skip's frames read is no later pass's (B550).
+                // A landing sat out leaves nothing for a later pass (B550).
                 _sound.Pass(_effects.Skip);
-                _sound.DropSkip();
             }
 
             return;
@@ -126,19 +125,19 @@ public sealed partial class ViewerPresenter
         if (SoundListener.From(listener())
             is not { } ears)
         {
-            // A skip's move is its landing's to take; a landing sat out leaves nothing for a later pass (B550).
+            // A seek's move is its landing's to take (B550).
             if (!_effects.Skipping)
             {
                 _sound.Pass(_effects.Skip);
-                _sound.DropSkip();
             }
 
             return;
         }
 
+        // A seek's pre-roll starts nothing: what is playing follows the ears until the landing (B708).
         if (_effects.Skipping)
         {
-            _sound.PlaySkipFrames(output, ears.Origin, ears.Right);
+            _sound.FollowListener(output, ears.Origin, ears.Right);
 
             return;
         }
@@ -173,6 +172,9 @@ public sealed partial class ViewerPresenter
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice = new();
+
+    /// <summary>Nobody speaking: the answer for a demo whose voice plan is not laid out yet.</summary>
+    private static readonly System.Collections.Generic.IReadOnlySet<int> NoSpeakers = new System.Collections.Generic.HashSet<int>();
 
     /// <summary>The timeline <see cref="_voice"/>'s plan was laid out from.</summary>
     private DemoTimeline? _voiceTimeline;

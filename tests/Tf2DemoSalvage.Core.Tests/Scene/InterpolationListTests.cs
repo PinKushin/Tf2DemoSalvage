@@ -176,6 +176,26 @@ public sealed class InterpolationListTests
     }
 
     /// <remarks>
+    /// **No model returns before the child walk** (`c_baseentity.cpp:3034`; B876 review 5, Fable 5): a mover holding no model
+    /// is never listed, whatever draws beneath it — and a modelless CHILD's own `ShouldInterpolate` returns there too, so a
+    /// drawing grandchild beneath it lists nothing. Both hold at 200.
+    /// </remarks>
+    [Test]
+    public void PropsAt_ForAModellessParentOrChildAboveADrawingProp_HoldsItsLastStatedPose()
+    {
+        ScenePropTrack modelless = new(entityIndex: 3, string.Empty);
+        modelless.Add(0, new ScenePose { X = 0f });
+        modelless.Add(14, new ScenePose { X = 200f });
+
+        DrawnX(3, [modelless, Hanging(4, 3)]).ShouldBe(200f, "a modelless parent");
+
+        ScenePropTrack nameless = new(entityIndex: 4, string.Empty) { AttachedTo = 3 };
+        nameless.Add(0, new ScenePose { X = 0f, Y = -1f, Z = 5f });
+
+        DrawnX(3, [Invisible(3), nameless, Hanging(5, 4)]).ShouldBe(200f, "a modelless child above a drawing grandchild");
+    }
+
+    /// <remarks>
     /// **The child is asked about the parent it has AT the tick** (B548). It hangs on 9 until tick 20 and on the
     /// invisible mover 3 from then — the demo's end — so at tick 14 it forces nothing on 3. Keyed by the last parent,
     /// the walk visited it under 3 at every tick.
@@ -290,11 +310,12 @@ public sealed class InterpolationListTests
 
     /// <summary>
     /// The invisible mover 3, moving 0 → 300 between keyframes 0 and 30, sampled stepped at 10, 31 and 34 beside a
-    /// cold sample at 34 — the only shape in which a CHILD's wake is observable.
+    /// cold sample at 34 — the shape in which a CHILD event between the mover's latches would show.
     /// </summary>
     /// <remarks>
-    /// The mover wakes itself at its own arrival (30) and its changetime plus the delay (38), so a child event
-    /// between 31 and 34 is seen at 34 only if the child's wake brings the mover back; without it the mover holds 300.
+    /// **It shows nothing** (B876 item 7, reversing B548's reading): the mover is listed only at its own latches and model
+    /// changes (`c_baseentity.cpp:2834`, `c_baseanimating.cpp:1158`), so a child that hangs on it from 32 lists nothing
+    /// before the mover's next update — both samples hold 300, and stepping still matches cold.
     /// </remarks>
     private static (float Stepped, float Cold) SteppedAndCold(Func<ScenePropTrack[]> children)
     {
@@ -323,11 +344,11 @@ public sealed class InterpolationListTests
     }
 
     /// <remarks>
-    /// **A slot reused three times wakes the parent at the occupant born NEXT** (B548): A died at 5, B is born at 32
-    /// on 3, C is born at 60 elsewhere. At 31 the slot is empty; the wake must be B's birth, not the last occupant's.
+    /// **A slot reused three times** (B548): A died at 5, B is born at 32 on 3, C is born at 60 elsewhere. B's birth
+    /// between the mover's latches lists nothing, so the mover holds.
     /// </remarks>
     [Test]
-    public void PropsAt_SteppedAcrossTheNextOccupantOfAReusedSlot_MatchesACold()
+    public void PropsAt_SteppedAcrossTheNextOccupantOfAReusedSlot_HoldsLikeACold()
     {
         (float stepped, float cold) = SteppedAndCold(() =>
         {
@@ -341,15 +362,13 @@ public sealed class InterpolationListTests
             return [first, second, third];
         });
 
-        cold.ShouldBeLessThan(300f, "the control: at 34 the cold sample blends");
+        cold.ShouldBe(300f, "B's birth lists nothing");
         stepped.ShouldBe(cold);
     }
 
-    /// <remarks>
-    /// **A FORMER child's wake is what brings the parent back when it rejoins** (B548): on 9 until 32, then on 3.
-    /// </remarks>
+    /// <remarks>**A FORMER child rejoining between the mover's latches** (B548): on 9 until 32, then on 3; it lists nothing.</remarks>
     [Test]
-    public void PropsAt_SteppedAcrossAFormerChildRejoining_MatchesACold()
+    public void PropsAt_SteppedAcrossAFormerChildRejoining_HoldsLikeACold()
     {
         (float stepped, float cold) = SteppedAndCold(() =>
         {
@@ -363,7 +382,7 @@ public sealed class InterpolationListTests
             return [child];
         });
 
-        cold.ShouldBeLessThan(300f, "the control: at 34 the cold sample blends");
+        cold.ShouldBe(300f, "the rejoin lists nothing");
         stepped.ShouldBe(cold);
     }
 
@@ -399,4 +418,94 @@ public sealed class InterpolationListTests
     [Test]
     public void PropsAt_ForTheViewEntity_BlendsEvenWhileInvisible() =>
         DrawnX(3, [Invisible(3)], viewEntity: 3).ShouldBe(85.71429f);
+
+    /// <remarks>
+    /// **A TF weapon's model is set before its latch** (B876 item 7): `CTFWeaponBase::PostDataUpdate` calls
+    /// `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`), and its `SetModelPointer` ends in `UpdateVisibility`
+    /// (`c_baseentity.cpp:1782-1790`). So the weapon's creating update is listed — where any other entity's is not
+    /// (`PropsAt_TheUpdateBringingTheFirstModel_HoldsItsStatedPose`) — and the frame at 14 blends: 6/14 of 200.
+    /// </remarks>
+    /// <remarks>
+    /// The control (review 5, Sonnet 1): `UpdateModelIndex` sets the pointer only when the wanted index differs from the
+    /// client's `m_nModelIndex` (`tf_weaponbase.cpp:3480`) — another player's weapon, whose wire names the world model it
+    /// wants, sets none before the latch and is asked as any entity: no model yet, so it holds its stated 200.
+    /// </remarks>
+    [TestCase(true, 85.71429f)]
+    [TestCase(false, 200f)]
+    public void PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatchOnlyIfSetBeforeIt(bool setBeforeLatch, float drawn)
+    {
+        ScenePropTrack weapon = new(3, string.Empty);
+        weapon.Add(0, new ScenePose { X = 0f, WeaponState = 2 });
+        weapon.Stamp(0);
+        weapon.Follow("models/weapons/w_models/w_rocketlauncher.mdl");
+
+        if (setBeforeLatch)
+        {
+            weapon.ModelSetBeforeLatch(14);
+        }
+
+        weapon.Add(14, new ScenePose { X = 200f, WeaponState = 2 });
+        weapon.Stamp(14);
+
+        DrawnX(3, [weapon]).ShouldBe(drawn);
+    }
+
+    /// <summary>A mover drawn under <paramref name="before"/> at tick 0 and <paramref name="after"/> at tick 14.</summary>
+    /// <remarks>`EF_NODRAW`, which reaches the leaf system during decode, is held by `PropsAt_ALatchOnAnUpdateThatHidTheEntity_ListsNothing`.</remarks>
+    private static ScenePropTrack Flipping(int entity, int before, int after, int effectsAfter = 0)
+    {
+        ScenePropTrack track = new(entity, "models/props/crate.mdl");
+
+        track.Add(0, new ScenePose { X = 0f, RenderMode = before });
+        track.Add(14, new ScenePose { X = 200f, RenderMode = after, Effects = effectsAfter });
+
+        return track;
+    }
+
+    /// <remarks>
+    /// **An effect bit changing with the render mode refreshes membership before the latch** (B876 item 7c): `m_nRenderMode`
+    /// decodes before `m_fEffects` (the server's `DT_BaseEntity` order), and `SetEffects` on any changed flag calls
+    /// `UpdateVisibility` (`baseentity_shared.cpp:219-225`) — so the mover made drawable, with `EF_NOSHADOW` (0x10) set in
+    /// the same update, is in the leaf system when it latches, and blends: 6/14 of 200. The same flip without the bit holds
+    /// (`PropsAt_AnUpdateTurningAMoverVisible_HoldsUnderThePreviousVisibility`).
+    /// </remarks>
+    [Test]
+    public void PropsAt_AnUpdateTurningAMoverVisibleWithAnEffectBit_Blends() =>
+        DrawnX(3, [Flipping(3, RenderModes.None, RenderModes.Normal, effectsAfter: 0x10)]).ShouldBe(85.71429f);
+
+    /// <remarks>
+    /// **The latch asks `IsVisible()` before the update's render mode reaches it** (B876 item 7). `PostDataUpdate` latches
+    /// (`c_baseentity.cpp:2579-2587`, `OnLatchInterpolatedVariables` → `ShouldInterpolate` `:2829`) and only at its end
+    /// calls `UpdateVisibility` for a changed `ShouldDraw` (`:2653-2656`); `SetRenderMode` only stores the mode
+    /// (`:5651-5654`). So an update that turns a mover `kRenderNone` and carries a time is listed under the
+    /// membership the PREVIOUS update left — visible — and the frame blends: 6/14 of 200.
+    /// </remarks>
+    [Test]
+    public void PropsAt_AnUpdateTurningAMoverInvisible_BlendsUnderThePreviousVisibility() =>
+        DrawnX(3, [Flipping(3, RenderModes.Normal, RenderModes.None)]).ShouldBe(85.71429f);
+
+    /// <remarks>The reverse: an update that makes a `kRenderNone` mover drawable is latched while it is still out of the leaf system, so it holds.</remarks>
+    [Test]
+    public void PropsAt_AnUpdateTurningAMoverVisible_HoldsUnderThePreviousVisibility() =>
+        DrawnX(3, [Flipping(3, RenderModes.None, RenderModes.Normal)]).ShouldBe(200f);
+
+
+    /// <remarks>
+    /// **The first model is set after the latch** (B876 item 7). `ValidateModelIndex` (`c_baseentity.cpp:2609`) runs after
+    /// `OnLatchInterpolatedVariables`, and `SetModelPointer` calls `OnNewModel` then `UpdateVisibility` (`:1787-1790`); until
+    /// then `GetModel()` is null and `ShouldInterpolate`'s second clause refuses (`:3034`). So the update that brings the
+    /// mover its first model is not listed and holds.
+    /// </remarks>
+    [Test]
+    public void PropsAt_TheUpdateBringingTheFirstModel_HoldsItsStatedPose()
+    {
+        ScenePropTrack track = new(3, string.Empty);
+        track.Add(0, new ScenePose { X = 0f });
+        track.Stamp(0);
+        track.Follow("models/props/crate.mdl");
+        track.Add(14, new ScenePose { X = 200f });
+        track.Stamp(14);
+
+        DrawnX(3, [track]).ShouldBe(200f);
+    }
 }

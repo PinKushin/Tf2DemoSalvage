@@ -64,6 +64,16 @@ public interface IMomentSource
     {
     }
 
+    /// <summary>The players' feet as the frames so far turned them, copied for a seek's checkpoint (D270); null for none carried.</summary>
+    /// <returns>The copy, or null.</returns>
+    public SavedFeet? SaveFeet() => null;
+
+    /// <summary>The feet put back as a checkpoint kept them, or forgotten for null (D270).</summary>
+    /// <param name="saved">The checkpoint's feet, or null.</param>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+    }
+
     /// <summary>Fills a buffer with the props at a moment, fraction included.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="into">The buffer to fill; cleared first.</param>
@@ -118,23 +128,17 @@ public interface IMomentSource
     /// which draws with that packet's receiving flags (B873 review 7, item 9c).
     /// </param>
     /// <param name="tick">The moment being drawn; asked once per drawn frame, in playback order.</param>
-    /// <param name="reads">For a skip's frame, the commands its read loop ended having read (B873 review 13, item 1); else null.</param>
     /// <param name="hostFrame">The host frame showing it (B873 review 14, item 1); null outside one.</param>
     /// <returns>The frame's flags, or null.</returns>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null) => null;
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null) => null;
 
     /// <summary>
-    /// The local player's vision flags a game event found when a skip read it — a rewind's window, a far jump forward, or the
-    /// first overlay of a demo opened part-way (B873 review 10, item 3; review 11, item 5).
+    /// The local player's vision flags a game event found on the playthrough one frame a tick — for the events a seek's HUD
+    /// hears from a window it did not play: a rewind's, a forward skip's, a cold seek's (D270, above Valve; B876).
     /// </summary>
     /// <param name="fired">The event.</param>
-    /// <param name="from">The tick a forward skip started from, or null for one from the demo's start.</param>
-    /// <param name="reloadedFrom">For a skip from the demo's start, the tick drawn before the reload; null for a first open.</param>
-    /// <returns>
-    /// `g_nLocalPlayerVisionFlags` as the last render before the event's read loop left it; null when that render is the one
-    /// drawn before the skip (its first loop forward), or for a source with no recording.
-    /// </returns>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom) => null;
+    /// <returns>`g_nLocalPlayerVisionFlags` as the frame drawing the tick before it left them; null for a source with no recording.</returns>
+    public int? VisionPlayedBefore(SceneGameEvent fired) => null;
 
     /// <summary>`m_halloweenScenario` at a tick (<see cref="SceneGameRules.HalloweenScenario"/>); 0 with no game rules.</summary>
     /// <param name="tick">The moment being shown.</param>
@@ -330,7 +334,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// The cvar is read every frame, as `GetVisionFilterFlags` reads it (`c_tf_player.cpp:8083`): a console change takes
     /// effect at the next frame, with no decode (B873 review 6, item 3; review 5's re-decode is gone).
     /// </remarks>
-    public VisionFrame? VisionFrameAt(double frameRead, double tick, int? reads = null, long? hostFrame = null)
+    public VisionFrame? VisionFrameAt(double frameRead, double tick, long? hostFrame = null)
     {
         // A timeline built without the install's facts computed no flags: no frame, so the scene falls back to the holiday.
         if (!timeline.LocalVision.Computed)
@@ -340,19 +344,22 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
         bool spectatePyrovision = LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision));
 
-        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, reads, hostFrame);
+        return timeline.LocalVision.FrameAt(frameRead, tick, spectatePyrovision, _spectatePyrovision, hostFrame);
     }
 
     /// <inheritdoc />
-    /// <remarks>The cvar as read now: the skip's renders ran with the watcher's console as it stands.</remarks>
-    public int? VisionHeardInSkip(SceneGameEvent fired, int? from, int? reloadedFrom)
+    /// <remarks>The cvar as read now, as a played frame's events find it.</remarks>
+    public int? VisionPlayedBefore(SceneGameEvent fired)
     {
         ArgumentNullException.ThrowIfNull(fired);
 
-        return timeline.LocalVision.Computed && timeline.LocalVision.HeardInSkip(fired.Read, from, reloadedFrom, _spectatePyrovision) is { } heard
-            ? heard.With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
+        return timeline.LocalVision.Computed
+            ? timeline.LocalVision.PlayedBefore(fired.Tick, _playthrough).With(LocalVisionHistory.IsTrue(WatcherConVar?.Invoke(SpectatePyrovision))).Vision
             : null;
     }
+
+    /// <summary>The playthrough's renders, never drawn: what a seek's HUD events found (B876).</summary>
+    private readonly ConVarPlayback _playthrough = new();
 
     private const string SpectatePyrovision = "tf_spectate_pyrovision";
 
@@ -377,7 +384,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void PlayersAt(
         double tick, ICollection<ScenePlayer> into, bool interpolating = true) =>
         timeline.PlayersAt(
-            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick));
+            tick, into, interpolating, Player?.InterpolateViewpoint(tick), _playerFeet, Prediction?.MotionAt(tick), Clock);
 
     /// <inheritdoc />
     /// <remarks>
@@ -401,6 +408,21 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void FrameStart(double lastRead, double frameTick) => timeline.FrameStart(lastRead, frameTick);
 
+    /// <inheritdoc/>
+    public SavedFeet? SaveFeet() => _playerFeet.Save();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// **And the view's bone setups forgotten** (B876 review 7 E): a seek's window sets them up again as playing through it
+    /// would (each is remembered for less than the window), where a setup kept from after the target would judge the window's
+    /// samples against a frame the playthrough never drew. Made again at the next report, as a new source's.
+    /// </remarks>
+    public void RestoreFeet(SavedFeet? saved)
+    {
+        _playerFeet.Restore(saved);
+        _setups = null;
+    }
+
     /// <summary>
     /// The drawing view's bone setups (B878), made at the first report: until then nothing has said what is drawn, and a
     /// reader that never reports samples as before.
@@ -423,7 +445,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     {
         ArgumentNullException.ThrowIfNull(into);
 
-        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups);
+        timeline.PropsAt(tick, into, viewEntity, interpolating, _setups, Clock);
         InformOccupants(tick, into);
 
         // **A rewind forgets every corpse's timer**, for the reason `DemoTimeline.PropsAt`
@@ -442,7 +464,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         // **Temp models are drawn by the client like any studio model**, so they join the props after the timeline's.
         if (Arrows?.Invoke() is { Count: > 0 } arrows)
         {
-            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, timeline.Clock);
+            BoltImpacts.Fill(arrows, tick, timeline.IntervalPerTick, into, Clock);
         }
 
         // **After, because `PropsAt` clears the buffer first.** Corpses are not prop tracks and
@@ -479,7 +501,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
                 Appearance?.Invoke(),
                 Bodygroups?.Invoke(),
                 timeline.RecorderEntityIndex,
-                timeline.Clock);
+                Clock);
         }
     }
 
@@ -566,6 +588,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public int? Recorder => timeline.RecorderEntityIndex;
 
     /// <inheritdoc />
+    /// <remarks>The playthrough's on every path, a seek's included (D270, above Valve).</remarks>
     public ClientClock Clock => timeline.Clock;
 
     /// <inheritdoc />

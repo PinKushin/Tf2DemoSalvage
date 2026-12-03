@@ -74,7 +74,8 @@ public sealed class InterpolatedHistoryTests
     /// <summary>
     /// **The memos are keyed by variable and by schedule** (B860 review 18, Sonnet). Two components, the first changing
     /// every tick to 20 and the second fixed after 5: the first's latest change is 20, the second's 5. And one change
-    /// asked under two schedules settles where each says, not where the first one asked found.
+    /// asked under two schedules settles where each says, not where the first one asked found. (The client-clock key went
+    /// with the per-seek clock, D270.)
     /// </summary>
     [Test]
     public void LatestChangeAndSettleFrame_EachKeyPartVaried_AnswerTheirOwn()
@@ -99,7 +100,8 @@ public sealed class InterpolatedHistoryTests
             history.SettleFrame(schedule, 0, 1, 11, 50, 43, static (frame, at) => frame == at),
         ];
 
-        (latest, settled[0], settled[1], settled[2], settled[3], settled[4]).ShouldBe(((20, 5), 30, 40, 41, 42, 43));
+        (latest, settled[0], settled[1], settled[2], settled[3], settled[4])
+            .ShouldBe(((20, 5), 30, 40, 41, 42, 43));
     }
 
     /// <summary>
@@ -635,8 +637,24 @@ public sealed class InterpolatedHistoryTests
     }
 
     /// <remarks>
+    /// **A cut at <c>int.MinValue</c> drops nothing** (B876 review 5, C2's "first loop keeps everything" cut): no entry is
+    /// received before it. Read as <c>cut − 1</c> it wrapped to <c>int.MaxValue</c> and dropped all but the tail of 8 —
+    /// the window answer that moved (X 36 for 26 at 45 in <c>Walk_BoundsRaisedMidRecordingThenLowered</c>).
+    /// </remarks>
+    [Test]
+    public void DropReceivedBefore_CutAtIntMinValue_KeepsEveryEntry()
+    {
+        InterpolatedHistory history = Twenty();
+
+        history.DropReceivedBefore(int.MinValue, 8);
+
+        (history.Count, history.ChangeTimeAt(0)).ShouldBe((20, 1));
+    }
+
+    /// <remarks>
     /// **A trim gives back the capacity** (D217 step 4): a copy copies a list's whole backing array, so a history grown to
-    /// 1,000 and cut to its last 2 must copy five int lists of 2 and one float list of 2, not of 1,024.
+    /// 1,000 and cut to its last 2 must copy four int lists of 2 and two float lists of 2 (the values, and the changetimes —
+    /// floats since B876 session 5g), not of 1,024.
     /// </remarks>
     [Test]
     public void DropReceivedBefore_AfterAThousand_CopiesOnlyWhatIsKept()
@@ -652,6 +670,6 @@ public sealed class InterpolatedHistoryTests
         System.Collections.Generic.Dictionary<System.Type, (long Objects, long Elements)> created = [];
         StateCopy.Of(history, new System.Collections.Generic.HashSet<object>(), prior: null, out _, created);
 
-        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (5L, 10L), (1L, 2L)));
+        (history.Count, created[typeof(int[])], created[typeof(float[])]).ShouldBe((2, (4L, 8L), (2L, 4L)));
     }
 }

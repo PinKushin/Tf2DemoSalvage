@@ -570,6 +570,8 @@ public sealed class EntityStateTable
         // it, so the door is described against itself and keeps its parent.
         IReadOnlyList<DecodedProperty> properties = entity.Properties;
 
+        // An `Enter` therefore writes every field, which is why `EntityState.AnimationSentBy` answers "everything" for one
+        // (B876 reviews 1-2): the baseline read here is what the unpack writes over the restore.
         if (entity.UpdateType == EntityUpdateType.Enter)
         {
             properties = _baselines.EffectiveProperties(entity);
@@ -581,6 +583,7 @@ public sealed class EntityStateTable
         }
 
         // A decoded list hands over its key and value without building the property and its definition (D217 step 4).
+        // Which tick-encoded times the update wrote is noted by `EntityState.Set` (B880 review 8; B876 review 2's rule).
         for (int index = 0; properties is DecodedProperties decoded && index < decoded.Count; index++)
         {
             state.Set(decoded.KeyAt(index), decoded.ValueAt(index));

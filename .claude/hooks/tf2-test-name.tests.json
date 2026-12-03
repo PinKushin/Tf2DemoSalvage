@@ -1,0 +1,11 @@
+[
+  { "name": "new prose test", "input": {"file_path": "tests/Tf2DemoSalvage.Core.Tests/A.cs", "old_string": "}", "new_string": "    [Test]\n    public void TheSoundIndexIsFourteenBits()\n    {\n    }\n}"}, "expect": "deny" },
+  { "name": "new two-part name", "input": {"file_path": "C:\\repo\\tests\\X.Tests\\A.cs", "old_string": "}", "new_string": "    [TestCase(1)]\n    public void Decode_IsFourteen(int x) { }\n}"}, "expect": "deny" },
+  { "name": "Write with a prose test", "input": {"file_path": "tests/X.Tests/New.cs", "content": "class C {\n    [Test]\n    [Explicit]\n    public async Task RunsTheWholeThing() { }\n}"}, "expect": "deny" },
+  { "name": "new convention test", "input": {"file_path": "tests/X.Tests/A.cs", "old_string": "}", "new_string": "    [Test]\n    public void Decode_AtProtocol23_Is14Bits() { }\n}"}, "expect": "allow" },
+  { "name": "TestCaseSource, attributes between", "input": {"file_path": "tests/X.Tests/A.cs", "old_string": "}", "new_string": "    [TestCaseSource(nameof(Cases))]\n    [Category(\"x\")]\n    public void RoundTrip_EveryWritableKind_ReproducesBytes(int k) { }\n}"}, "expect": "allow" },
+  { "name": "edit near an old prose name keeps it", "input": {"file_path": "tests/X.Tests/A.cs", "old_string": "    [Test]\n    public void OldProseName()\n    {\n        a();", "new_string": "    [Test]\n    public void OldProseName()\n    {\n        b();"}, "expect": "allow" },
+  { "name": "renaming an old name into the convention", "input": {"file_path": "tests/X.Tests/A.cs", "old_string": "    [Test]\n    public void OldProseName()", "new_string": "    [Test]\n    public void Parse_AnEmptyFile_ReturnsNothing()"}, "expect": "allow" },
+  { "name": "helper method, no attribute", "input": {"file_path": "tests/X.Tests/A.cs", "old_string": "}", "new_string": "    private static void Helper() { }\n}"}, "expect": "allow" },
+  { "name": "production file", "input": {"file_path": "managed/X/A.cs", "old_string": "}", "new_string": "    [Test]\n    public void Prose() { }\n}"}, "expect": "allow" }
+]

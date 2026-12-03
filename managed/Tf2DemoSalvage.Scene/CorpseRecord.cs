@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
@@ -82,8 +83,83 @@ public sealed class CorpseRecord
     public IReadOnlyList<CorpseFriction> FrictionsAt(int tick) =>
         tick <= Reached && _frictions.TryGetValue(tick, out CorpseFriction[]? heard) ? heard : [];
 
+    /// <summary>Every corpse the record holds.</summary>
+    public IReadOnlyList<RecordedCorpse> Corpses => _corpses;
+
     /// <summary>The last tick every corpse's pose has been recorded for, or <see cref="int.MinValue"/> before the first.</summary>
     public int Reached => Volatile.Read(ref _reached);
+
+    /// <summary>Whether <see cref="Run"/> has ended — finished, cancelled or failed — so <see cref="Reached"/> moves no further.</summary>
+    public bool Ended => Volatile.Read(ref _ended);
+
+    /// <summary>How many readers <see cref="WaitFor"/> holds now, for a test that orders a race on it.</summary>
+    internal int Waiters => Volatile.Read(ref _waiters);
+
+    private readonly object _gate = new();
+    private bool _ended;
+    private int _waiters;
+
+    /// <summary>
+    /// Blocks until the record has reached <paramref name="tick"/> (or the last tick it records, for a later one), its run has
+    /// ended, or <paramref name="token"/> is cancelled: for a reader on another thread that must not run ahead of it (B876
+    /// fix 8d item 4, the checkpoint pass's death cam).
+    /// </summary>
+    /// <param name="tick">The tick wanted.</param>
+    /// <param name="token">Ends the wait.</param>
+    /// <returns>Whether the record has reached the tick.</returns>
+    public bool WaitFor(int tick, CancellationToken token)
+    {
+        int last = int.MinValue;
+
+        foreach (RecordedCorpse recorded in _corpses)
+        {
+            last = Math.Max(last, recorded.LastTick);
+        }
+
+        int wanted = Math.Min(tick, last);
+
+        if (Reached >= wanted)
+        {
+            return Reached >= tick;
+        }
+
+        using CancellationTokenRegistration woken = token.Register(Wake);
+
+        lock (_gate)
+        {
+            _waiters++;
+
+            try
+            {
+                while (Reached < wanted && !_ended && !token.IsCancellationRequested)
+                {
+                    Monitor.Wait(_gate);
+                }
+            }
+            finally
+            {
+                _waiters--;
+            }
+        }
+
+        return Reached >= tick;
+    }
+
+    /// <summary>Wakes every <see cref="WaitFor"/> to look again.</summary>
+    private void Wake()
+    {
+        lock (_gate)
+        {
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    /// <summary>Publishes a recorded tick to readers and waiters.</summary>
+    private void Publish(int tick)
+    {
+        Volatile.Write(ref _reached, tick);
+        Wake();
+    }
 
     /// <summary>A corpse's recorded pose at a tick.</summary>
     /// <param name="entity">The index the corpse is drawn under.</param>
@@ -115,6 +191,28 @@ public sealed class CorpseRecord
             ? track[tick - born]
             : null;
 
+    /// <summary>Runs <see cref="Run"/> on the pool: the background pass the viewer starts.</summary>
+    /// <param name="geometry">The map's loaded model frames, by path — read only.</param>
+    /// <param name="createWorld">The environment with the map loaded; null for none.</param>
+    /// <param name="surfaces">The game's surfaces.</param>
+    /// <param name="intervalPerTick">The demo's seconds per tick.</param>
+    /// <param name="token">Stops the pass between ticks.</param>
+    /// <param name="clock">The demo's client clock; null for none.</param>
+    /// <returns>The pass: cancelled, failed or finished, it has ended (<see cref="Ended"/>) by the time this completes.</returns>
+    /// <remarks>
+    /// **The token is not the task's** (B876 review 9, Sonnet 2): a task cancelled before its body runs never runs it, so
+    /// <see cref="Ended"/> stayed false and a <see cref="WaitFor"/> with no token of its own waited forever. The body always
+    /// runs, and <see cref="Run"/> ends at once on a cancelled token.
+    /// </remarks>
+    public Task Start(
+        Func<string, PropModels.ModelFrames?> geometry,
+        Func<float, IvpRagdollWorld>? createWorld,
+        VphysicsSurfaceProps surfaces,
+        float intervalPerTick,
+        CancellationToken token,
+        ClientClock? clock = null) =>
+        Task.Run(() => Run(geometry, createWorld, surfaces, intervalPerTick, token, clock), CancellationToken.None);
+
     /// <summary>Simulates every corpse straight through, recording as it goes — the background pass.</summary>
     /// <param name="geometry">The map's loaded model frames, by path — read only.</param>
     /// <param name="createWorld">The environment with the map loaded, as the live viewer builds it; null for none.</param>
@@ -134,6 +232,26 @@ public sealed class CorpseRecord
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(surfaces);
 
+        try
+        {
+            Record(geometry, createWorld, surfaces, intervalPerTick, clock, token);
+        }
+        finally
+        {
+            // A waiter whose tick will never be recorded is let go, whatever ended the run.
+            Volatile.Write(ref _ended, true);
+            Wake();
+        }
+    }
+
+    private void Record(
+        Func<string, PropModels.ModelFrames?> geometry,
+        Func<float, IvpRagdollWorld>? createWorld,
+        VphysicsSurfaceProps surfaces,
+        float intervalPerTick,
+        ClientClock? clock,
+        CancellationToken token)
+    {
         if (_corpses.Length == 0)
         {
             return;
@@ -242,7 +360,7 @@ public sealed class CorpseRecord
             }
 
             pendingFrictions.Clear();
-            Volatile.Write(ref _reached, tick);
+            Publish(tick);
         }
     }
 

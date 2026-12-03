@@ -667,6 +667,15 @@
         "why": "The stock-HUD goldens' viewer side (D222): recorded with TF2's `record` on a local listen server on cp_process_f12, 2026-10-17, in the same session as the TF2 captures. BLU soldier from about tick 400, 40 health from about 2600, medic with the medigun from about 4500, dead from about 5400. Held locally because its userinfo carries the owner's Steam ID.",
         "map": "cp_process_f12",
         "pointOfView": "First Person"
+      },
+      {
+        "file": "b876_control_stun.dem",
+        "sha256": "39a3ed47e71b784d3a7d340b65166daea13d932ce110f0fc5357de7f185391c5",
+        "sizeBytes": 1479209,
+        "why": "B876 session 5l, item 3: fourteen searched demos held no TF_STUN_CONTROLS tick, so one was authored. Recorded 2026-11-29 with TF2's `record` on a listen server (build 11191711, the TF2 MCP), cp_granary: a RED Heavy bot moved in front of the recorder and stunned by a VScript `StunPlayer( 4.0, 0.5, 2 /* TF_STUN_CONTROLS */ )`. Held locally because its userinfo carries the owner's Steam ID.",
+        "map": "cp_granary",
+        "pointOfView": "First Person",
+        "result": "control-stun-search: player 2 stunned with flags 2 at ticks 2022-2330 (309 ticks); its anim state skips the movement and aim on exactly those ticks."
       }
     ]
   }

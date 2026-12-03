@@ -577,6 +577,9 @@ public sealed partial class EntityModelSet
     /// </summary>
     private float _barrelFrameTime;
 
+    /// <summary>The previous frame's demo time, NaN before the second frame: what a client-side prop's creation is placed against.</summary>
+    private double _previousFrameSeconds = double.NaN;
+
     /// <summary>The bone frame <see cref="_barrelFrameTime"/> was taken for.</summary>
     private long _barrelBoneFrame = -1;
 
@@ -589,6 +592,7 @@ public sealed partial class EntityModelSet
         }
 
         _barrelBoneFrame = _boneFrames.Frame;
+        _previousFrameSeconds = _barrelSeconds;
         _barrelFrameTime = double.IsNaN(_barrelSeconds) ? 0f : (float)Math.Max(seconds - _barrelSeconds, 0d);
         _barrelSeconds = seconds;
     }

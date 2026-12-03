@@ -129,7 +129,7 @@ public sealed class ModelResetConformanceTests
         [OneParameter] = new([false], StaticProp: false, SequenceLoops: null),
     });
 
-    private sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
+    internal sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) : IModelFacts
     {
         public ModelFacts? FactsOf(string modelPath) => facts.GetValueOrDefault(modelPath);
 
@@ -218,7 +218,7 @@ public sealed class ModelResetConformanceTests
     /// **Each update states its animation time on its own tick**, as a server-animated prop does whenever it animates
     /// (`StudioFrameAdvance` sets `m_flAnimTime`, `SendProxy_AnimTime` sends it). Without one the engine's
     /// `animTimeChanged` (`c_baseentity.cpp:2570`) is a zeroed 0 against 0 and nothing animation-latched ever blends —
-    /// which this fixture leaned on the packet-tick fallback to hide until B880 review 9.
+    /// which this fixture leaned on the packet-tick fallback to hide until B880 review 9 (and B876 review 2).
     /// </remarks>
     private static byte[] Demo(params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
         SyntheticAnimatingProp.Demo(

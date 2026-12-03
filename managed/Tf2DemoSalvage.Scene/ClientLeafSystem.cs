@@ -268,8 +268,9 @@ public sealed class ClientLeafSystem
         into.Clear();
         _frame++;
 
-        // Ours: an unplaced box touches no leaf and is never culled, so it goes at place 0 — of the main view only.
-        if (includeUnplaced)
+        // Ours: an unplaced box touches no leaf and is never culled, so it goes at place 0 — of the main view only. Not into a
+        // view that sees nothing (a seek's pre-roll, D271): that view sets up no bones for drawing, whatever touches no leaf.
+        if (includeUnplaced && !frustum.SeesNothing)
         {
             foreach (int handle in _unplaced)
             {

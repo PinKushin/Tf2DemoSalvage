@@ -152,7 +152,12 @@ public sealed class MomentPresenter
     // way on its first frame as on its thousandth. The first-frame special case went with the field.
 
     /// <summary>The players at a moment, refilled each time rather than reallocated.</summary>
-    private readonly List<ScenePlayer> _players = [];
+    private List<ScenePlayer> _players;
+
+    /// <summary>The players a full show fills, and the ones an entities-only show (a seek's batch) fills (B876 review 9).</summary>
+    private readonly List<ScenePlayer> _fullPlayers = [];
+
+    private readonly List<ScenePlayer> _batchPlayers = [];
 
     /// <summary>
     /// The players the last frame was built from — interpolated while playing, last received while paused — for an
@@ -169,7 +174,20 @@ public sealed class MomentPresenter
     /// </summary>
     /// <param name="tick">The whole tick asked about.</param>
     /// <returns>The frame's players, or null when the frame was of another tick or there has been none.</returns>
-    public IReadOnlyList<ScenePlayer>? PlayersShownAt(int tick) => _shownTick == tick ? _players : null;
+    /// <remarks>
+    /// **A frame drawn between a seek's batches is handed the last full show's players** (B876 review 9, Fable M3, Gemini): it
+    /// draws that show's instances (`MomentScene.Drawn`), so its shadows and head labels stand where they were drawn, whatever
+    /// tick the transport names; the batch's are its own poses' only.
+    /// </remarks>
+    public IReadOnlyList<ScenePlayer>? PlayersShownAt(int tick)
+    {
+        if (!_moment.EntitiesOnly && ReferenceEquals(_players, _batchPlayers))
+        {
+            return _fullPlayers;
+        }
+
+        return _shownTick == tick ? _players : null;
+    }
 
     /// <summary>The props at a moment, refilled each time.</summary>
     private readonly List<SceneProp> _props = [];
@@ -186,6 +204,7 @@ public sealed class MomentPresenter
         ArgumentNullException.ThrowIfNull(render);
 
         _moment = moment;
+        _players = _fullPlayers;
         _ledger = ledger;
         _render = render;
     }
@@ -232,6 +251,21 @@ public sealed class MomentPresenter
 
     private IMomentSource? _source;
 
+    /// <summary>
+    /// **The one fact that travels from the models back to the demo** (B269): only a model says which pose parameters wrap,
+    /// and only the interpolator needs to know — `OnNewModel` in the engine. Read through <see cref="Source"/> per call, because
+    /// the source arrives with a demo. Every posing pipeline is wired by this, the window's and the checkpoint pass's (D271).
+    /// </summary>
+    /// <param name="models">The models whose resolutions this hears.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="models"/> is null.</exception>
+    public void Hear(EntityModelSet models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+
+        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
+            Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
+    }
+
     /// <summary>The tick the last frame was shown at, or null before the first of this source (B860).</summary>
     private double? _framedAt;
 
@@ -266,9 +300,15 @@ public sealed class MomentPresenter
     /// <summary>
     /// While true, a moment is built from the players alone — no world prop, projectile, building or worn item. For a
     /// seek's model-decal replay, which needs only the struck player's bones: his body comes from the player, and his
-    /// sequence from the timeline, so nothing it poses depends on a prop.
+    /// sequence from the timeline, so nothing it poses depends on a prop. **The models hear it too** (B876 review 6): the
+    /// one flag reaches <c>EntityModelSet.PlayersOnly</c> through <see cref="MomentScene.PlayersOnly"/>, so a replay that
+    /// sets it cannot leave the main-sequence cache writable.
     /// </summary>
-    public bool PlayersOnly { get; set; }
+    public bool PlayersOnly
+    {
+        get => _moment.PlayersOnly;
+        set => _moment.PlayersOnly = value;
+    }
 
     /// <summary>While true, the frames shown are a skip's — its batches and the one it lands on — which read on from the last.</summary>
     /// <remarks>Not <c>FramePresenter.Skipping</c>, which is also true while a rewind rebuilds (B873 review 10, Sonnet).</remarks>
@@ -283,13 +323,27 @@ public sealed class MomentPresenter
     public bool PreRolls { get; set; }
 
     /// <summary>
-    /// While a skip's frames show, the commands its last read loop ended having read; null otherwise (B873 review 13, item 1).
+    /// A seek forgets this view's bone-setup bookkeeping (B878; B876 review 7 E): what the frame before it posed is no frame of
+    /// the playthrough its window poses again, so nothing of it is reported — as for a new source.
     /// </summary>
-    /// <remarks>
-    /// `CDemoPlayer::ReadPacket` (engine.dll `0x1800741e0`) ends a loop at its 100th call, counted in commands, so a loop
-    /// boundary can fall between two commands of one tick: the frame draws that tick having read only the first.
-    /// </remarks>
-    public int? SkipReads { get; set; }
+    public void ForgetSetUps()
+    {
+        _setUpAt = null;
+        _bonesSetUp.Clear();
+        _viewReported = false;
+        _untaken = false;
+    }
+
+    /// <summary>
+    /// The next show reads on from <paramref name="tick"/>, as if a frame had just drawn it: a seek's pre-roll from a
+    /// checkpoint kept there, whose first tick the checkpoint pass read on from it (B876 review 7 D).
+    /// </summary>
+    /// <param name="tick">The checkpoint's tick.</param>
+    public void ReadOnFrom(double tick)
+    {
+        _framedAt = tick;
+        _hostFrameRead = null;
+    }
 
     /// <summary>The next show is a jump from the file's start (negative infinity), whatever was shown before it.</summary>
     public void Jump()
@@ -323,6 +377,20 @@ public sealed class MomentPresenter
         }
     }
 
+    /// <summary>
+    /// A seek's pre-roll window tick is its own frame of the playthrough (D270, B876), though several are posed inside one host
+    /// frame of the viewer's: the next show reads on from the last and renders its own `OnRenderStart`.
+    /// </summary>
+    public void NextPreRollFrame()
+    {
+        if (_inHostFrame)
+        {
+            _hostFrameRead = null;
+            _hostFrameDrawn = false;
+            _hostFrames++;
+        }
+    }
+
     /// <summary>Whether a host frame is open (<see cref="HostFrame"/>).</summary>
     private bool _inHostFrame;
 
@@ -338,6 +406,12 @@ public sealed class MomentPresenter
     /// <summary>Whether this host frame has computed its flags once.</summary>
     private bool _hostFrameDrawn;
 
+    /// <summary>
+    /// While true, every show samples as a playing frame whatever the transport says: a seek's window ticks, which are the
+    /// playthrough's played frames even when the seek was made paused (D270; B876 review 7 C). The landing keeps its own.
+    /// </summary>
+    public bool PlaysThrough { get; set; }
+
     /// <summary>Shows the moment at a tick.</summary>
     /// <param name="tick">The moment, which may fall between ticks.</param>
     /// <param name="view">What the window knows and the recording does not.</param>
@@ -346,6 +420,19 @@ public sealed class MomentPresenter
     /// is open — a resize or a repaint arrives before anything is loaded.
     /// </remarks>
     public void Show(double tick, in MomentView view)
+    {
+        if (PlaysThrough && !view.Playing)
+        {
+            ShowAs(tick, view with { Playing = true });
+        }
+        else
+        {
+            ShowAs(tick, view);
+        }
+    }
+
+    /// <summary><see cref="Show"/>'s body, under the view it settled on.</summary>
+    private void ShowAs(double tick, in MomentView view)
     {
         // Stryker disable once : a mutant that empties the guard body leaves 'source'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
@@ -450,6 +537,7 @@ public sealed class MomentPresenter
         }
 
         source.ViewerPause(_viewerResumedAt);
+        _players = _moment.EntitiesOnly ? _batchPlayers : _fullPlayers;
         source.PlayersAt(tick, _players, view.Playing);
         _shownTick = (int)Math.Floor(tick);
 
@@ -549,6 +637,8 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+            // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
+            ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
             // players-only replay builds no prop and must not reset the record of what each update was played with.
             Vision = PreRolls ? VisionDrawn : DrawnVision(source, tick),
@@ -596,7 +686,7 @@ public sealed class MomentPresenter
         _visionHostFrame = _inHostFrame ? _hostFrames : null;
         _hostFrameDrawn = _inHostFrame;
 
-        VisionDrawn = source.VisionFrameAt(_frameRead, tick, SkipReads, _inHostFrame ? _hostFrames : null);
+        VisionDrawn = source.VisionFrameAt(_frameRead, tick, _inHostFrame ? _hostFrames : null);
 
         return VisionDrawn;
     }

@@ -717,21 +717,17 @@ public sealed class InterpolationRiseConformanceTests
     }
 
     /// <summary>
-    /// **A jump forward is read a hundred packets at a time** (B860 review 1): while skipping, `CDemoPlayer::ReadPacket`
-    /// stops after its hundredth call (`engine.dll` 0x1800741e0) and every frame of the skip starts afresh. A packet a tick,
-    /// a jump from 10 to 180 across the rise at 50: the frame at 180 had read at least to 80, so it knows the rise and
-    /// aims at 180 − 34 = 146, 1460; started at 10 it would aim at 180 − 8 = 172, 1720.
+    /// **A jump's frame draws the playthrough's; a long played frame starts where it read** (D270; `CL_ReadPackets` reads
+    /// every packet to the frame's tick). A packet a tick, the rise at 50. A jump (negative infinity) to 180 or to 60 starts
+    /// having read the tick before, as the playthrough's frame there did: 180 − 34 = 146, 1460; 60 − 34 = 26, 360 (TF2's
+    /// skip started the frame at 60 inside its first batch, before the rise: 520). A played frame read through 10 drawing
+    /// 180 — one host frame covering 170 ticks — starts at 10, before the rise: 180 − 8 = 172, 1720 (B860's 1460 was TF2's
+    /// skip batches; D270 lands a skip by a pre-roll a frame a tick, so this is a slow played frame only).
     /// </summary>
-    /// <remarks>
-    /// A rewind or a scrub is a jump too, read the same way (B860 review 2, Sonnet): from negative infinity the frame at
-    /// 180 still starts at 80, 1460. A jump landing inside the first hundred packets started having read the signon and
-    /// the first packet at most (*interpolated*: where the skip's first batch ends is frame timing), so the frame at 60,
-    /// whose first packet is at 0, runs under the first delay: 60 − 8 = 52, 520.
-    /// </remarks>
-    [TestCase(10d, 180, 1460f)]
+    [TestCase(10d, 180, 1720f)]
     [TestCase(double.NegativeInfinity, 180, 1460f)]
-    [TestCase(double.NegativeInfinity, 60, 520f)]
-    public void PropsAt_AFrameAfterAJump_KnowsWhatTheLastSkipBatchRead(double lastRead, int frameTick, float expected)
+    [TestCase(double.NegativeInfinity, 60, 360f)]
+    public void PropsAt_AFrameAfterAJumpOrALongPlayedFrame_StartsAsThePlaythroughOrWhereItRead(double lastRead, int frameTick, float expected)
     {
         ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
         List<TimelineFrame> frames = [];
@@ -759,16 +755,14 @@ public sealed class InterpolationRiseConformanceTests
     }
 
     /// <summary>
-    /// **The frame start of a jump is the skip grid's** (B873 review 11): one count of `CDemoPlayer::ReadPacket`'s loop, 99
-    /// commands, for the interpolation, the vision flags and the HUD. 98 commands at 40, the 99th and 100th at 50, one at
-    /// 60: the loop boundary falls inside tick 50, so the frame drawing 60 started having read through 50
-    /// (<see cref="LocalVisionHistory.SkipReadBefore"/>) and knows the rise there: 360, the delay rising from 50 as the
-    /// frame start knew it. Red with a count of frames (three, all inside one batch), which starts it at the first packet,
-    /// before the rise: 60 − 8 = 52, 520, as <see cref="PropsAt_AFrameAfterAJump_KnowsWhatTheLastSkipBatchRead"/>'s
-    /// landing inside the first loop.
+    /// **A jump's frame starts as the playthrough's frame at its tick does** (D270, above Valve): having read through the
+    /// tick before, whatever TF2's 99-command skip grid says. 98 commands at 40, the 99th and 100th at 50, one at 60 — a
+    /// grid whose loop boundary falls inside tick 50 (B873 review 11's case). The frame drawing 60 after a jump draws what
+    /// the playthrough's frame at 60, having read 59, draws: the rise known, 360. Red with the grid's start at the first
+    /// packet when no loop ended (520), the control below.
     /// </summary>
     [Test]
-    public void PropsAt_AJumpWhoseLoopEndsInsideATick_StartsWhereTheSkipGridSays()
+    public void PropsAt_AJumpsFrame_StartsAsThePlaythroughsFrameAtItsTick()
     {
         ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
 
@@ -791,27 +785,68 @@ public sealed class InterpolationRiseConformanceTests
 
         timeline.FrameStart(double.NegativeInfinity, 60);
         timeline.PropsAt(60, props);
+        float jumped = props.ShouldHaveSingleItem().Pose.X;
 
-        (timeline.LocalVision.SkipReadBefore(60), props.ShouldHaveSingleItem().Pose.X).ShouldBe((50d, 360f));
+        timeline.FrameStart(59, 60);
+        timeline.PropsAt(60, props);
+        float played = props.ShouldHaveSingleItem().Pose.X;
+
+        timeline.FrameStart(40, 60);
+        timeline.PropsAt(60, props);
+        props.ShouldHaveSingleItem().Pose.X.ShouldBe(520f, 0.01f, "the control: a frame started at the first packet, before the rise");
+
+        (jumped, played).ShouldBe((360f, 360f));
+    }
+
+    /// <summary>
+    /// **A jump to a fraction starts as the playthrough's frame there does** (D270; B876 review 7 F, Gemini L, Fable L1): the
+    /// playthrough's frame drawing 50.5 follows one at or after 50, so it had read 50, where the delay rose to 34 — 50.5 − 34
+    /// = 16.5 floored at 30, 300 — not 49.5, before the rise, aiming at 50.5 − 8 = 42.5, 425 (the control, read through 49).
+    /// </summary>
+    [Test]
+    public void PropsAt_AJumpToAFraction_StartsAsThePlaythroughsFrameThere()
+    {
+        ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };
+
+        for (int tick = 0; tick <= 99; tick += 3)
+        {
+            crate.Add(tick, new ScenePose { X = tick * 10f });
+        }
+
+        DemoTimeline timeline = DemoTimeline.ForTracks([crate]);
+        List<SceneProp> props = [];
+
+        timeline.FrameStart(49, 50.5);
+        timeline.PropsAt(50.5, props);
+        props.ShouldHaveSingleItem().Pose.X.ShouldBe(425f, 0.01f, "the control: a frame that had read only 49");
+
+        timeline.FrameStart(50, 50.5);
+        timeline.PropsAt(50.5, props);
+        float played = props.ShouldHaveSingleItem().Pose.X;
+
+        timeline.FrameStart(double.NegativeInfinity, 50.5);
+        timeline.PropsAt(50.5, props);
+
+        (props.ShouldHaveSingleItem().Pose.X, played).ShouldBe((300f, 300f));
     }
 
     /// <summary>
     /// **The grid counts from where the reading began** (B873 review 12, item 1): any `ReadPacket` call made while not
-    /// skipping resets the counter (engine.dll `0x1800741e0`), so a playing frame or a forward jump's landing counts its
-    /// loop from the tick it had read through, and only a reload from the file's start. A packet a tick 0-199 and a crate
-    /// ten a tick; extra commands at tick 0 place the file-start grid's boundary.
+    /// skipping resets the counter (engine.dll `0x1800741e0`), and a played frame reads every packet up to its tick
+    /// (`CL_ReadPackets`), so it starts where it read, whatever any skip grid would say — and since D270 no seek lands on a
+    /// grid. A packet a tick 0-199 and a crate ten a tick; extra commands at tick 0 place where a file-start grid's boundary
+    /// would fall, which must not move the answer.
     /// </summary>
     /// <remarks>
-    /// (1) A playing frame read through 49 drawing 54, the file grid's boundary at 52 (47 commands at 0): it reads on from 49,
-    /// before the rise, aiming at 54 − 8 = 46, 460; started at the file grid's 52 it knew the rise. (2) A boundary inside
-    /// the frame's own tick 50 (49 at 0, a second command at 50), read through 49: 50 − 8 = 42, 420; the file grid started
-    /// it AT 50. (3) A forward jump from 20 landing at 130 (60 at 0): its first loop ends at command 179, tick 119, after
-    /// the rise, so 130 − 34 = 96, 960; the file grid started it at 39, before the rise: 1220.
+    /// (1) Read through 49 drawing 54, a grid boundary at 52 (47 commands at 0): from 49, before the rise, 54 − 8 = 46, 460.
+    /// (2) A boundary inside the frame's own tick 50 (49 at 0, a second command at 50), read through 49: 50 − 8 = 42, 420.
+    /// (3) A frame covering 110 ticks, read through 20 drawing 130 (60 at 0): from 20, before the rise, 130 − 8 = 122, 1220
+    /// (B873's forward landing drew 960 from its first loop's end; D270 lands a forward skip by a pre-roll a frame a tick).
     /// </remarks>
     [TestCase(47, false, 49d, 54, 460f)]
     [TestCase(49, true, 49d, 50, 420f)]
-    [TestCase(60, false, 20d, 130, 960f)]
-    public void PropsAt_AFramePlayedOnOrLandedForward_CountsItsLoopFromWhereItRead(
+    [TestCase(60, false, 20d, 130, 1220f)]
+    public void PropsAt_APlayedFrame_StartsWhereItRead(
         int commandsAtZero, bool twoAtFifty, double lastRead, int frameTick, float expected)
     {
         ScenePropTrack crate = new(entityIndex: 1, "models/props_farm/wooden_barrel.mdl") { Interpolation = RiseAtFifty() };

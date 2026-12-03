@@ -1,3 +1,9 @@
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|ctor|.ctor|Public|(System.Boolean,System.Int32,System.Int32,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.Single])|ctor
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Animates|()|System.Boolean|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Controllers|()|System.Collections.Generic.IReadOnlyList`1[System.Single]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Pose|()|System.Collections.Generic.IReadOnlyList`1[System.Single]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|Sequence|()|System.Int32|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags|property|WireSequence|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|ctor|.ctor|Public|(System.Int32,System.Single,System.Double,System.Single,System.Single)|ctor
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|property|Cycle|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FadingSequence|property|FadeOutSeconds|()|System.Single|get=True|set=True
@@ -16,6 +22,12 @@ Tf2DemoSalvage.Scene.EntityModelSet+FiledPlacement|property|X|()|System.Single|g
 Tf2DemoSalvage.Scene.EntityModelSet+FiledPlacement|property|Yaw|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FiledPlacement|property|Y|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+FiledPlacement|property|Z|()|System.Single|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|ctor|.ctor|Public|(Tf2DemoSalvage.Scene.FrameLatchedArray[],System.Single[][],System.Boolean[],System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneAnimationLayer],System.Double)|ctor
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|property|Histories|()|Tf2DemoSalvage.Scene.FrameLatchedArray[]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|property|Live|()|System.Single[][]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|property|Looping|()|System.Boolean[]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|property|Seconds|()|System.Double|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch|property|Stated|()|System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneAnimationLayer]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|ctor|.ctor|Public|(System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int32,System.Int32,System.Int32,System.Int64,System.Int32,System.Int32,System.Int64,System.Int64,System.Int64,System.Int64,System.Int32,System.Int64,System.Int32,System.Int32,System.Int32,System.Int32,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int64,System.Int32,System.Int32,System.Int64,System.Int64,System.Int32,System.Int32,System.Int64,System.Int64,System.Int32,System.Int64,System.Int32,System.Int64,Tf2DemoSalvage.Scene.FlexCounters,Tf2DemoSalvage.Animation.Animating.RootSetupParts)|ctor
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|method|Since|Public|(Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters)|Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|property|Advance|()|System.Int64|get=True|set=True
@@ -64,6 +76,12 @@ Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|property|Setup|()|System.Int64|
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|property|Simulate|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|property|Skin|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters|property|WornLight|()|System.Int64|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|ctor|.ctor|Public|(Tf2DemoSalvage.Scene.FrameLatchedArray,System.Single[],System.Boolean[],System.Collections.Generic.IReadOnlyList`1[System.Single],System.Double)|ctor
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|property|History|()|Tf2DemoSalvage.Scene.FrameLatchedArray|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|property|Live|()|System.Single[]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|property|Looping|()|System.Boolean[]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|property|Seconds|()|System.Double|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch|property|Stated|()|System.Collections.Generic.IReadOnlyList`1[System.Single]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+ResolvedModel|ctor|.ctor|Public|()|ctor
 Tf2DemoSalvage.Scene.EntityModelSet+ResolvedModel|property|Batches|()|System.Collections.Generic.List`1[System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.WorldBatch]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet+ResolvedModel|property|Frames|()|Tf2DemoSalvage.Scene.PropModels+ModelFrames|get=True|set=True
@@ -100,11 +118,14 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|Opaque|Private static readonly|System.
 Tf2DemoSalvage.Scene.EntityModelSet|field|PlaceZero|Private static readonly|System.Int32[]
 Tf2DemoSalvage.Scene.EntityModelSet|field|RagdollRestActivity|Private static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ShadowPass|Public static|System.String
+Tf2DemoSalvage.Scene.EntityModelSet|field|ShortestFrameAdvance|Private static|System.Double
+Tf2DemoSalvage.Scene.EntityModelSet|field|SlotChecksKept|Private static|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|field|UndrawnPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|ViewmodelPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|WorldPass|Public static|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|field|_absolute|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.ScenePose]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_ahead|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Core.Scene.SceneProp]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_animationFlags|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+AnimationFlags]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_armsCentre|Private|System.Nullable`1[System.ValueTuple`3[System.Single,System.Single,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_attachmentOf|Private|System.Func`3[System.Int32,System.Int32,System.Single[]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_attachments|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]]
@@ -118,9 +139,10 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_boneFrames|Private readonly|Tf2DemoSa
 Tf2DemoSalvage.Scene.EntityModelSet|field|_byModel|Private readonly|System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.List`1[System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.WorldBatch]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_clientCycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Double,System.Double,System.Double]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_colourMeshOrigins|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Single,System.Single,System.Single]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_controllerLatches|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_corpseRequests|Private readonly|System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.CorpseRequest]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_currentSequence|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Int32,System.Single,System.Double,System.Int32,System.Single]]
-Tf2DemoSalvage.Scene.EntityModelSet|field|_cycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.String,System.Int32,System.Single]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_cycles|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.String,System.Int32,System.Single,System.Int64,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_decalLights|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.DecalLighting]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_delays|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Single[],System.Double]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_drawableStatics|Private|System.Int32
@@ -148,12 +170,17 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_flexedCorners|Private readonly|System
 Tf2DemoSalvage.Scene.EntityModelSet|field|_frameProps|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_frames|Private readonly|System.Collections.Generic.Dictionary`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_geometry|Private|System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_gestureClocks|Private readonly|System.Collections.Generic.Dictionary`2[System.ValueTuple`2[System.Int32,Tf2DemoSalvage.Core.Scene.GestureSlot],System.ValueTuple`4[System.Int64,System.Double,System.Double,System.Int64]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_handleOf|Private readonly|System.Collections.Generic.Dictionary`2[System.ValueTuple`3[System.Int32,System.String,System.Int32],System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_inView|Private readonly|System.Collections.Generic.HashSet`1[System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lastFace|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Single[],System.Single[],System.Single[],System.Single[],Tf2DemoSalvage.Scene.FlexedCorners]][]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_latchFrame|Private|System.ValueTuple`3[System.Int64,System.Boolean,System.Boolean]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_latchListed|Private readonly|System.Collections.Generic.HashSet`1[System.Int32]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_latchPrevious|Private|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lateHolderKeys|Private readonly|System.Collections.Generic.List`1[System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lateLightBuffer|Private readonly|System.Collections.Generic.List`1[System.Collections.Generic.KeyValuePair`2[System.Int32,Tf2DemoSalvage.Scene.DecalLighting]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lateLitVersion|Private|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|field|_layerLatches|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_leafSystem|Private|Tf2DemoSalvage.Scene.ClientLeafSystem
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lightPoints|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Single,System.Single,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lighting|Private readonly|Tf2DemoSalvage.Scene.ModelLighting
@@ -162,7 +189,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_loggers|Private readonly|Microsoft.Ex
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lookableGathered|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lookable|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`3[System.Int32,System.ValueTuple`3[System.Single,System.Single,System.Single],System.ValueTuple`3[System.Single,System.Single,System.Single]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_mainCollated|Private readonly|Tf2DemoSalvage.Scene.CollatedRenderables
-Tf2DemoSalvage.Scene.EntityModelSet|field|_mainSequences|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int32,System.Double,System.String,System.Boolean]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_mainSequences|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int32,System.Double,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_matrices|Private readonly|System.Collections.Generic.Dictionary`2[System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance],Tf2DemoSalvage.Scene.InstanceMatrices]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_mergedLocal|Private readonly|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_modelsGeneration|Private|System.Int32
@@ -179,10 +206,13 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_parentPlacements|Private readonly|Sys
 Tf2DemoSalvage.Scene.EntityModelSet|field|_passesThisFrame|Private readonly|System.Collections.Generic.HashSet`1[System.String]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_pendingBlends|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.PendingBlend]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_placements|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_poseLatches|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_posedSize|Private readonly|System.Collections.Generic.Dictionary`2[System.String,System.String]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_prePoseOne|Private|System.Action`1[System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_prePoseSeconds|Private|System.Double
+Tf2DemoSalvage.Scene.EntityModelSet|field|_previousFrameSeconds|Private|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|field|_propByHandle|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[Tf2DemoSalvage.Core.Scene.SceneProp,System.ValueTuple`6[System.Single,System.Single,System.Single,System.Single,System.Single,System.Single]]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_propClocks|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`3[System.Double,System.Single,System.Double]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_propsByEntity|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_props|Private readonly|Microsoft.Extensions.Logging.ILogger
 Tf2DemoSalvage.Scene.EntityModelSet|field|_queriedSkinning|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]]
@@ -203,12 +233,14 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_rewritten|Private readonly|System.Col
 Tf2DemoSalvage.Scene.EntityModelSet|field|_rootTicks|Private|System.Int64[]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_roots|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`2[Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Animation.Animating.AnimatingEntity]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_scenes|Private readonly|System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_sequenceResets|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.Int32,System.Double]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_shadowBias|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[System.String,System.Byte]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_shadowLods|Private|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|field|_simulatedSeconds|Private|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|field|_simulating|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skinning|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]][]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_skyCollated|Private readonly|Tf2DemoSalvage.Scene.CollatedRenderables
+Tf2DemoSalvage.Scene.EntityModelSet|field|_slotChecks|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.Collections.Generic.List`1[System.ValueTuple`2[System.Int64,System.Boolean]]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_staleEntities|Private readonly|System.Collections.Generic.List`1[System.ValueTuple`3[System.Int32,System.String,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_stateFor|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`4[System.Int64,System.Int64,System.Int32,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_staticByEntity|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]
@@ -232,14 +264,15 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_worldBoneFrame|Private|System.Int64
 Tf2DemoSalvage.Scene.EntityModelSet|method|AbsOrigin|Public|(System.Int32)|System.Nullable`1[Tf2DemoSalvage.Content.Assets.ParticleControlPoint]
 Tf2DemoSalvage.Scene.EntityModelSet|method|Absolute|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Int32)|Tf2DemoSalvage.Core.Scene.ScenePose
 Tf2DemoSalvage.Scene.EntityModelSet|method|AccumulatePose|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Single,System.Single,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Int32,System.Double,System.Collections.Generic.List`1[Tf2DemoSalvage.Animation.Animating.PoseLayer])|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|ActiveAt|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,Tf2DemoSalvage.Core.Scene.SceneGesture,System.Double)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|ActivityBegan|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.String)|System.Int64
 Tf2DemoSalvage.Scene.EntityModelSet|method|ActivityPickSeed|Assembly static|(System.Int32,System.String,System.Int64)|System.UInt64
 Tf2DemoSalvage.Scene.EntityModelSet|method|Add|Public|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp])|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|Add|Public|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames])|System.Boolean
+Tf2DemoSalvage.Scene.EntityModelSet|method|Adopt|Public|(Tf2DemoSalvage.Scene.SavedEntityState,System.Boolean)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|AdvanceCorpsesAlone|Assembly|(System.Collections.Generic.List`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|AdvanceCorpses|Private|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Double)|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|Advance|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double,System.Double,System.Double)|System.Double
+Tf2DemoSalvage.Scene.EntityModelSet|method|AdvanceProp|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double,System.Double,System.Double,System.Boolean)|System.Double
+Tf2DemoSalvage.Scene.EntityModelSet|method|Advance|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double,System.Double,System.Double,System.Boolean)|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|method|AimEntDrawn|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|AimEntOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Int32&)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|AllFrames|Public|(System.String)|System.Collections.Generic.IReadOnlyList`1[System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Scene.WorldBatch]]
@@ -274,6 +307,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|BuildColourMesh|Private|(Tf2DemoSalva
 Tf2DemoSalvage.Scene.EntityModelSet|method|CanDraw|Public static|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|ChargeSetup|Private|(Tf2DemoSalvage.Scene.EntityModelSet+SetupMark,System.Boolean,System.Boolean)|System.Int64
 Tf2DemoSalvage.Scene.EntityModelSet|method|Collate|Private|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],Tf2DemoSalvage.Scene.ViewFrustum,Tf2DemoSalvage.Scene.RenderableViews,System.String)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Components|Private static|(Tf2DemoSalvage.Core.Scene.SceneAnimationLayer)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|CorpsePlayer|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Nullable`1[System.ValueTuple`3[System.Int32,System.Boolean,System.Nullable`1[System.ValueTuple`3[System.Single,System.Single,System.Single]]]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|CorpseSequence|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|CycleOf|Public|(System.Int32)|System.Nullable`1[System.ValueTuple`2[System.Int32,System.Single]]
@@ -282,6 +316,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|DecalLightAt|Private|(System.Int32,Sy
 Tf2DemoSalvage.Scene.EntityModelSet|method|DecalLightOf|Private|(System.Int32,System.Single,System.Single,System.Single)|Tf2DemoSalvage.Scene.DecalLighting
 Tf2DemoSalvage.Scene.EntityModelSet|method|Delayed|Private|(System.Int32,System.Single[],System.Double)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|DesiredSequence|Private static|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Single)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|DrawnBefore|Private|(System.Int32)|System.Nullable`1[System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|DropVertices|Private|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|DuckJumpOffsetOf|Public|(System.Int32)|System.Nullable`1[System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|EnsureFace|Private|(System.Int32,System.String,System.Double)|System.Void
@@ -294,7 +329,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|FaceShading|Private|(Tf2DemoSalvage.C
 Tf2DemoSalvage.Scene.EntityModelSet|method|FileStaticProps|Private|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|FileWaterEntries|Private|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|FillEntries|Private|(Tf2DemoSalvage.Scene.CollatedRenderables,System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.ViewEntry],System.Nullable`1[Tf2DemoSalvage.Scene.RenderableView])|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|Filled|Private static|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioPoseParameter],System.Single,System.Single,System.Nullable`1[System.Single],System.Nullable`1[System.Single])|System.Single[]
+Tf2DemoSalvage.Scene.EntityModelSet|method|Filled|Private static|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioPoseParameter],System.Single,System.Single,System.Nullable`1[System.Single],System.Nullable`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]])|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|FindBodygroup|Public|(System.String,System.String)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|FindMdl|Public|(System.String)|Tf2DemoSalvage.Scene.PropModels+ModelFrames
 Tf2DemoSalvage.Scene.EntityModelSet|method|FiresEvents|Private static|(System.String)|System.Boolean
@@ -302,11 +337,13 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|FlexFor|Private|(Tf2DemoSalvage.Core.
 Tf2DemoSalvage.Scene.EntityModelSet|method|FlexedCornersOf|Private|(System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames,System.Int32[])|Tf2DemoSalvage.Scene.FlexedCorners
 Tf2DemoSalvage.Scene.EntityModelSet|method|FlexedSlotsOf|Public|(System.String)|System.Nullable`1[System.ValueTuple`2[Tf2DemoSalvage.Scene.FlexedCorners,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|FollowOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|Tf2DemoSalvage.Animation.Animating.AnimatingEntity
+Tf2DemoSalvage.Scene.EntityModelSet|method|ForgetDrawn|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ForgetEntities|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Forget|Private|(System.Int32)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Fraction|Private static|(System.Single)|System.Single
 Tf2DemoSalvage.Scene.EntityModelSet|method|FrameFor|Public|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|Gathered|Private|(Tf2DemoSalvage.Scene.CollatedRenderables,System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`2[Tf2DemoSalvage.Core.Scene.SceneProp,System.ValueTuple`6[System.Single,System.Single,System.Single,System.Single,System.Single,System.Single]]],System.Boolean,System.Boolean)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|GestureBehind|Private|(System.Int32,Tf2DemoSalvage.Core.Scene.SceneGesture,System.Double)|System.Double
 Tf2DemoSalvage.Scene.EntityModelSet|method|GestureScenes|Private static|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.FaceScene]
 Tf2DemoSalvage.Scene.EntityModelSet|method|GestureSequence|Private static|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.String,Tf2DemoSalvage.Core.Scene.SceneGesture)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|HasGeometry|Private static|(Tf2DemoSalvage.Scene.EntityModelSet+ResolvedModel,System.Int32)|System.Boolean
@@ -314,6 +351,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|HeadBone|Public|(System.Int32)|System
 Tf2DemoSalvage.Scene.EntityModelSet|method|HiddenWearerPlacement|Private|(System.Int32,Tf2DemoSalvage.Content.Bsp.PropTransform&)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|HitboxGap|Public|(System.Int32,System.Int32,System.Numerics.Vector3)|System.Nullable`1[System.ValueTuple`2[System.Single,System.Numerics.Vector3]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|HitboxPointNearest|Public|(System.Int32,System.Int32,System.Numerics.Vector3)|System.Nullable`1[System.Numerics.Vector3]
+Tf2DemoSalvage.Scene.EntityModelSet|method|Holder|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneGesture],System.Double)|System.Nullable`1[System.ValueTuple`2[Tf2DemoSalvage.Core.Scene.SceneGesture,System.Int32]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|HoldsAcross|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.String,System.Double)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|IkFor|Assembly static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Single,System.Single,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.List`1[System.ValueTuple`4[Tf2DemoSalvage.Content.Assets.StudioIkRule,System.Numerics.Vector3,System.Numerics.Quaternion,System.Single]])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|IlluminationPoint|Public|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Core.Scene.ScenePose)|System.ValueTuple`3[System.Single,System.Single,System.Single]
@@ -328,9 +366,16 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|IsScenePlayer|Private|(Tf2DemoSalvage
 Tf2DemoSalvage.Scene.EntityModelSet|method|IsUnplacedDeadPlayersCorpse|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|IsViewmodel|Private static|(System.Int32)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|LastFaceWeights|Assembly|(System.Int32,System.Int32)|System.Nullable`1[System.ValueTuple`2[System.Single[],System.Single[]]]
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchAnimationVariables|Public|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Double)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchFrameIsASeek|Private|(System.Double)|System.ValueTuple`2[System.Boolean,System.Boolean]
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchLayers|Private|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Int32,System.Double,Tf2DemoSalvage.Core.Scene.InterpolationSchedule,System.Boolean)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchPlayerPose|Private|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Int32,System.Double,Tf2DemoSalvage.Core.Scene.InterpolationSchedule,System.Boolean)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchProp|Private|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Int32,System.Double,Tf2DemoSalvage.Core.Scene.InterpolationSchedule,System.Boolean)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|LatchesEveryFrame|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double)|System.Boolean
+Tf2DemoSalvage.Scene.EntityModelSet|method|Latch|Private|(System.Collections.Generic.Dictionary`2[System.Int32,Tf2DemoSalvage.Scene.EntityModelSet+PoseLatch],Tf2DemoSalvage.Core.Scene.SceneProp,System.Boolean,System.Collections.Generic.IReadOnlyList`1[System.Single],Tf2DemoSalvage.Core.Scene.SceneProp,System.Double,Tf2DemoSalvage.Core.Scene.InterpolationSchedule,System.Boolean)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|LayersFor|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Double,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.List`1[Tf2DemoSalvage.Animation.Animating.PoseLayer])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|LayersOf|Public|(System.Int32)|System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Animation.Animating.PoseLayer]
-Tf2DemoSalvage.Scene.EntityModelSet|method|Layer|Private static|(System.Collections.Generic.List`1[Tf2DemoSalvage.Animation.Animating.PoseLayer],Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,Tf2DemoSalvage.Core.Scene.SceneGesture,System.Double,System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Layer|Private static|(System.Collections.Generic.List`1[Tf2DemoSalvage.Animation.Animating.PoseLayer],Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,Tf2DemoSalvage.Core.Scene.SceneGesture,System.Double,System.Collections.Generic.IReadOnlyList`1[System.Single],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|LensOf|Private|(Tf2DemoSalvage.Scene.RenderableView)|System.Nullable`1[Tf2DemoSalvage.Core.Scene.ScreenFadeView]
 Tf2DemoSalvage.Scene.EntityModelSet|method|LevelShutdown|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|LightDecalHolders|Public|()|System.Void
@@ -346,6 +391,8 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|MergedBoneLocal|Private|(System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|ModelAttachmentIndex|Public|(System.String,System.String)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|MonitorEntriesOf|Public|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance])|System.Collections.Generic.IReadOnlyList`1[System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Scene.ViewEntry]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|Named|Assembly static|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioAttachment],System.String)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|NetworkedSequence|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|NoteCycle|Private|(System.Int32,System.String,System.Int32,System.Single)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Occupy|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|OneLeaf|Private static|()|Tf2DemoSalvage.Scene.ClientLeafSystem
 Tf2DemoSalvage.Scene.EntityModelSet|method|PackCounted|Private|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames])|System.Boolean
@@ -365,6 +412,8 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|PlacementOf|Private|(Tf2DemoSalvage.C
 Tf2DemoSalvage.Scene.EntityModelSet|method|PointOf|Private static|(System.ReadOnlySpan`1[System.Single])|Tf2DemoSalvage.Content.Assets.ParticleControlPoint
 Tf2DemoSalvage.Scene.EntityModelSet|method|PointOf|Private static|(System.Single[])|System.Nullable`1[Tf2DemoSalvage.Content.Assets.ParticleControlPoint]
 Tf2DemoSalvage.Scene.EntityModelSet|method|PoseIndex|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,Tf2DemoSalvage.Content.Assets.StudioAutoLayer,System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Single
+Tf2DemoSalvage.Scene.EntityModelSet|method|PoseLoops|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Int32)|System.Boolean[]
+Tf2DemoSalvage.Scene.EntityModelSet|method|PoseParametersListed|Public|(System.Int32)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|PoseValuesOf|Public|(System.Int32)|System.Collections.Generic.IReadOnlyList`1[System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|PoseValues|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,Tf2DemoSalvage.Core.Scene.ScenePose,System.Int32)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|PosedAttachmentMatrix|Private|(System.Int32,Tf2DemoSalvage.Scene.AttachmentPick)|System.Single[]
@@ -383,19 +432,22 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|RenderOriginOf|Private|(Tf2DemoSalvag
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReplaceProp|Private|(System.Collections.Generic.IList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReportPosedExtents|Private|(System.String,System.Collections.Generic.IReadOnlyList`1[System.Single[]],System.String)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReportPosedSize|Private|(System.String,System.Collections.Generic.IReadOnlyList`1[System.Single[]],System.Int32)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Resized|Private static|(Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneAnimationLayer])|Tf2DemoSalvage.Scene.EntityModelSet+LayerLatch
 Tf2DemoSalvage.Scene.EntityModelSet|method|Resize|Private static|(System.Collections.Generic.List`1[System.Collections.Generic.List`1[Tf2DemoSalvage.Scene.ViewEntry]],System.Int32)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ResolvedFor|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|Tf2DemoSalvage.Scene.EntityModelSet+ResolvedModel
 Tf2DemoSalvage.Scene.EntityModelSet|method|Resolved|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames)|System.Void
-Tf2DemoSalvage.Scene.EntityModelSet|method|RestartsTheCycle|Private static|(System.String)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestingFaceOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames,System.Int32[])|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestingKey|Private static|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.String
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestingWeightsOf|Private|(System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames)|System.Single[]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RestoreStaticPropColours|Private|()|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Restore|Public|(Tf2DemoSalvage.Scene.SavedEntityState,System.Boolean)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ReusedIkErrors|Assembly static|(Tf2DemoSalvage.Animation.Animating.SkeletonPose)|System.Collections.Generic.List`1[System.ValueTuple`4[Tf2DemoSalvage.Content.Assets.StudioIkRule,System.Numerics.Vector3,System.Numerics.Quaternion,System.Single]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|RewriteFrame|Public|(System.Func`2[Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Core.Scene.SceneProp])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|RootBone|Public|(System.Int32)|System.Nullable`1[Tf2DemoSalvage.Content.Assets.ParticleControlPoint]
 Tf2DemoSalvage.Scene.EntityModelSet|method|SameActivity|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Int32,System.String)|System.Boolean
+Tf2DemoSalvage.Scene.EntityModelSet|method|SameValues|Private static|(System.Collections.Generic.IReadOnlyList`1[System.Single],System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SampledCycle|Private static|(Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.Single,System.Double,System.Collections.Generic.IReadOnlyList`1[System.Single])|System.Single
+Tf2DemoSalvage.Scene.EntityModelSet|method|Save|Public|()|Tf2DemoSalvage.Scene.SavedEntityState
 Tf2DemoSalvage.Scene.EntityModelSet|method|Scaled|Private static|(Tf2DemoSalvage.Content.Assets.StudioBox,System.Single)|Tf2DemoSalvage.Content.Assets.StudioBox
 Tf2DemoSalvage.Scene.EntityModelSet|method|Scan|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Int32,System.String,System.Int64)|System.ValueTuple`2[System.Int64,System.Boolean]
 Tf2DemoSalvage.Scene.EntityModelSet|method|SelectFor|Public|(Tf2DemoSalvage.Core.Scene.SceneProp,System.Double)|System.ValueTuple`3[System.Int32,System.Int32,System.Single]
@@ -404,6 +456,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|Sent|Private static|(System.Int32,Sys
 Tf2DemoSalvage.Scene.EntityModelSet|method|SequenceByActivity|Public|(System.String,System.String)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|SequenceFor|Public|(System.String,System.Single,System.Nullable`1[System.Int32],System.Boolean,System.String,System.Nullable`1[Tf2DemoSalvage.Core.Scene.PlayerActivity],System.Nullable`1[System.Int32],Tf2DemoSalvage.Core.Scene.PlayerActivityOverride,System.Nullable`1[System.Int32],System.Collections.Generic.IReadOnlyDictionary`2[System.String,System.String],Tf2DemoSalvage.Core.Scene.TfPosture)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|SetBodygroup|Public|(System.String,System.Int32,System.Int32,System.Int32)|System.Int32
+Tf2DemoSalvage.Scene.EntityModelSet|method|SetUpWhatACheckpointKeeps|Private|(System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|SetsViewTarget|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SettleEach|Private|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ShadowAnimation|Public|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`2[System.Int32,System.Single]
@@ -421,9 +474,12 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|SkinSwap|Public|(System.String,System
 Tf2DemoSalvage.Scene.EntityModelSet|method|SkinningOf|Public|(System.Int32)|System.Nullable`1[System.ValueTuple`4[System.String,System.Collections.Generic.IReadOnlyList`1[System.Single[]],System.Int32,System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.Int32,System.Int32]]]]
 Tf2DemoSalvage.Scene.EntityModelSet|method|Skinning|Private static|(System.Int32,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioBone],Tf2DemoSalvage.Animation.Animating.BoneAccessor,System.Collections.Generic.Dictionary`2[System.Int32,System.Single[][]])|System.Single[][]
 Tf2DemoSalvage.Scene.EntityModelSet|method|Skinning|Private|(System.Int32,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Content.Assets.StudioBone],Tf2DemoSalvage.Animation.Animating.BoneAccessor)|System.Single[][]
+Tf2DemoSalvage.Scene.EntityModelSet|method|SlotActive|Private|(System.Int32,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.ValueTuple`2[Tf2DemoSalvage.Core.Scene.SceneGesture,System.Int32],Tf2DemoSalvage.Core.Scene.SceneGesture,System.Double)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|SpinBarrel|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,Tf2DemoSalvage.Animation.Animating.SkeletonPose)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|Stamp|Private|(System.Int32,System.Double,System.Double,System.Double,System.Boolean)|System.Single
 Tf2DemoSalvage.Scene.EntityModelSet|method|StateIsCurrent|Private|(System.Int32)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|StaticAlphaFrom|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.RenderableView)|System.Nullable`1[System.Int32]
+Tf2DemoSalvage.Scene.EntityModelSet|method|StepGestureClocks|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+SkinnedModel,System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneGesture],System.Double)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|SweepResolved|Private|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|TakeFiredEvents|Public|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.FiredAnimationEvent])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|Tallest|Private static|(System.Single,System.Single,System.Single)|System.String
@@ -441,8 +497,11 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|Uploaded|Public|()|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|ViewModelEffectPoint|Public|(Tf2DemoSalvage.Content.Assets.ParticleControlPoint)|Tf2DemoSalvage.Content.Assets.ParticleControlPoint
 Tf2DemoSalvage.Scene.EntityModelSet|method|ViewTargetOf|Private|(Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.PropModels+ModelFrames,Tf2DemoSalvage.Animation.Animating.BoneAccessor)|System.ValueTuple`3[System.Single,System.Single,System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|WaterEntriesOf|Public|(System.Collections.Generic.ICollection`1[Tf2DemoSalvage.Scene.ModelInstance])|System.Collections.Generic.IReadOnlyList`1[System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Scene.ViewEntry]]
+Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponValue|Private static|(System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]],System.String)|System.Single
+Tf2DemoSalvage.Scene.EntityModelSet|method|WeaponWrites|Private static|(System.Collections.Generic.IReadOnlyList`1[System.ValueTuple`2[System.String,System.Single]],System.String)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|WithBodygroup|Public|(System.String,System.String,System.Int32,System.Int32)|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|WorldBoxFor|Private|(Tf2DemoSalvage.Core.Scene.SceneProp)|System.ValueTuple`6[System.Single,System.Single,System.Single,System.Single,System.Single,System.Single]
+Tf2DemoSalvage.Scene.EntityModelSet|method|WritesDrawnState|Private|(Tf2DemoSalvage.Scene.PendingBlend)|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_AppliedIkLocks|Public|()|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Counters|Public|()|Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Count|Public|()|System.Int32
@@ -472,10 +531,13 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticPropColours|Public|(System.
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticPropLighting|Public|(System.Func`4[System.Single,System.Single,System.Single,System.ValueTuple`2[Tf2DemoSalvage.Content.Bsp.PointLighting,System.Nullable`1[Tf2DemoSalvage.Scene.SunLight]]])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticProps|Public|(System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Core.Scene.SceneProp])|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_Tree|Public|(Tf2DemoSalvage.Content.Bsp.BspLeafTree)|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|nested|AnimationFlags|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FadingSequence|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FiledObject|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|FiledPlacement|nonpublic
+Tf2DemoSalvage.Scene.EntityModelSet|nested|LayerLatch|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|PoseCounters|public
+Tf2DemoSalvage.Scene.EntityModelSet|nested|PoseLatch|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|ResolvedModel|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|nested|SetupMark|nonpublic
 Tf2DemoSalvage.Scene.EntityModelSet|property|AdvanceTicks|()|System.Int64|get=True|set=True
@@ -517,6 +579,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|EntityTint|()|System.Func`2[System.
 Tf2DemoSalvage.Scene.EntityModelSet|property|Eras|()|Tf2DemoSalvage.Scene.SequenceEras|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Faces|()|Tf2DemoSalvage.Scene.FaceSources|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|FlexedInstances|()|System.Int32|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|FrameReadFrom|()|System.Nullable`1[System.Double]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|FurthestBarrelAngle|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|FurthestChamberAngle|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|GathersStaticProps|()|System.Boolean|get=True|set=True
@@ -533,6 +596,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|JigglingBones|()|System.Int32|get=T
 Tf2DemoSalvage.Scene.EntityModelSet|property|LateDecalLights|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LevelScreenFade|()|Tf2DemoSalvage.Core.Scene.ScreenFadeRange|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightAverage|()|Tf2DemoSalvage.Scene.ModelLightAverage|get=True|set=False
+Tf2DemoSalvage.Scene.EntityModelSet|property|LightStep|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LightingTicks|()|System.Int64|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LoaderGeneration|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LocalPlayerView|()|System.Nullable`1[System.ValueTuple`4[System.Int32,System.Single,System.Single,System.Single]]|get=True|set=True
@@ -559,6 +623,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|PlaceTicks|()|System.Int64|get=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerAlive|()|System.Func`2[System.Int32,System.Nullable`1[System.Boolean]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerOrigin|()|System.Func`2[System.Int32,System.Nullable`1[System.ValueTuple`3[System.Single,System.Single,System.Single]]]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PlayerPropAt|()|System.Func`3[System.Double,System.Int32,Tf2DemoSalvage.Core.Scene.SceneProp]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|PlayersOnly|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PortalWindowsFaded|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|PoseHalf|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Posed|()|System.Int32|get=True|set=True

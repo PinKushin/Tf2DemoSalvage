@@ -31,6 +31,54 @@ public sealed partial class EntityModelSet
     /// </summary>
     private readonly Dictionary<int, (double Seconds, double Cycle, double Ran)> _clientCycles = [];
 
+    /// <summary>
+    /// Each player's gesture in each slot: its start (bits), how far its frame-time clock has fallen behind the run clock, the
+    /// run time and the bone frame it was last advanced in.
+    /// </summary>
+    private readonly Dictionary<(int Entity, GestureSlot Slot), (long Started, double Behind, double Run, long Frame)> _gestureClocks = [];
+
+    /// <summary>
+    /// How far a gesture's `UpdateGestureLayer` clock is behind the run clock: its cycle is `(run − started − behind) × rate`.
+    /// </summary>
+    /// <remarks>
+    /// **`flCycle += rate × gpGlobals->frametime` every frame the anim state updates** (`multiplayer_animstate.cpp:1287-1289`).
+    /// Every frame this viewer runs has its run step for a frame time — a played one, and a seek's pre-roll, which poses one
+    /// frame a tick (D270, above Valve: TF2's skip frames and a reload's new anim states are not reproduced) — so the closed
+    /// form on the run clock stands and nothing falls behind it: zero. Recorded once per bone frame, whichever pass asks
+    /// first, for <see cref="SlotActive"/>'s last-frame read.
+    /// </remarks>
+    private double GestureBehind(int entity, SceneGesture gesture, double run)
+    {
+        long started = BitConverter.DoubleToInt64Bits(gesture.StartedSeconds);
+        long frame = _boneFrames.Frame;
+
+        if (!_gestureClocks.TryGetValue((entity, gesture.Slot), out (long Started, double Behind, double Run, long Frame) clock) ||
+            clock.Started != started || clock.Frame != frame)
+        {
+            _gestureClocks[(entity, gesture.Slot)] = (started, 0d, run, frame);
+        }
+
+        return 0d;
+    }
+
+    /// <summary>`ComputeGestureSequence`'s step of every slot this frame (and a taunt's scene, `DoThink`): the holder of the
+    /// attack-and-reload slot and each other gesture.</summary>
+    private void StepGestureClocks(SceneProp prop, PropModels.SkinnedModel skinned, IReadOnlyList<SceneGesture> gestures, double seconds)
+    {
+        foreach (SceneGesture gesture in gestures)
+        {
+            if (gesture.Slot != GestureSlot.AttackAndReload)
+            {
+                GestureBehind(prop.EntityIndex, gesture, seconds);
+            }
+        }
+
+        if (Holder(prop, skinned, gestures, seconds) is { } holder)
+        {
+            GestureBehind(prop.EntityIndex, holder.Gesture, seconds);
+        }
+    }
+
     /// <summary>The longest step <see cref="Advance"/> integrates; past it, a seek, the cycle is recomputed.</summary>
     private const double LongestCycleStep = 1d;
 
@@ -40,15 +88,15 @@ public sealed partial class EntityModelSet
     /// m_flPlaybackRate` each frame (`c_baseanimating.cpp:5493`), and a run's `Studio_CPS` follows the pose parameters.
     /// `start + elapsed × rate now` jumps the phase whenever the rate changes, which crossed footstep cycles that the
     /// engine's feet never reach. Everything else keeps the closed form: a viewmodel restarts from its own
-    /// <c>AnimationStartSeconds</c>, and a prop's rate is constant. A seek, or the first frame, starts from the closed form.
+    /// <c>AnimationStartSeconds</c>, and a prop's closed form takes its track's integrated rate (B876 review 3, item 8(b)).
+    /// A seek, or the first frame, starts from the closed form. **A client-side prop with a track clock integrates too**
+    /// (B876 session 5e): <see cref="AdvanceProp"/>. A viewmodel keeps `C_BaseViewModel::Interpolate`'s closed form.
     /// </remarks>
-    private double Advance(SceneProp prop, double elapsed, double seconds, double rate)
+    private double Advance(SceneProp prop, double closed, double seconds, double rate, bool loops)
     {
-        double closed = prop.Pose.Cycle + (elapsed * rate);
-
         if (prop.Pose.Speed is null)
         {
-            return closed;
+            return prop.FirstPerson || prop.Pose.PlayedSeconds is null ? closed : AdvanceProp(prop, closed, seconds, rate, loops);
         }
 
         // A seek is told by the run clock: a slam's fall of curtime over a second is no seek, and `FrameAdvance` adds its
@@ -79,6 +127,619 @@ public sealed partial class EntityModelSet
 
         _clientCycles[prop.EntityIndex] = (seconds, cycle, ran);
         return cycle;
+    }
+
+    /// <summary>Each entity whose out-of-range networked sequence a bone setup reset to 0, and the frame it did (B876 session 5g).</summary>
+    private readonly Dictionary<int, (int Networked, double Seconds)> _sequenceResets = [];
+
+    /// <summary>`GetSequence()` as `FrameAdvance` reads it: the networked number, or 0 once a bone setup reset it.</summary>
+    /// <remarks>
+    /// `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model lacks (`c_baseanimating.cpp:1967-1970`), so
+    /// only the frames up to the first `SetupBones` advance at `SequenceDuration`'s 10 cycles a second (`:5604-5608`); the
+    /// client keeps 0 until the wire sends a different number. A frame at or before the reset (a seek back) reads the wire.
+    /// </remarks>
+    private int NetworkedSequence(SceneProp prop, double seconds) =>
+        _sequenceResets.TryGetValue(prop.EntityIndex, out (int Networked, double Seconds) reset) &&
+        reset.Networked == prop.Pose.Sequence && seconds > reset.Seconds
+            ? 0
+            : prop.Pose.Sequence;
+
+    /// <summary>Each client-side prop's `m_flCycle` and `m_flAnimTime` as `FrameAdvance` left them, and its clock's start.</summary>
+    private readonly Dictionary<int, (double Seconds, float Cycle, double Start)> _propClocks = [];
+
+    /// <summary>`FrameAdvance`'s floor: an interval at or below it advances nothing and stamps nothing (`:5480-5484`).</summary>
+    private const double ShortestFrameAdvance = 0.001d;
+
+    /// <summary>`C_BaseAnimating::FrameAdvance( 0.0f )` on the viewer's own frames, for a client-side-animated prop.</summary>
+    /// <remarks>
+    /// **The engine's per-frame rule** (`c_baseanimating.cpp:5476-5546`, run each frame from `UpdateClientSideAnimation`,
+    /// `:5134-5146`): `flInterval = curtime − m_flAnimTime`, nothing at or below 0.001 s; zero while `m_flAnimTime` is 0;
+    /// `addcycle = flInterval × cyclerate × m_flPlaybackRate` at THIS frame's sequence, pose and rate, so a change applies
+    /// to the whole interval of the first frame that reads it (items 5(d), 5(f)); then `m_flAnimTime = curtime` and the
+    /// loop or clamp (`:5533-5544`). Its starts:
+    /// - **creation**: the server never sends `m_flAnimTime` for a client-side entity (`baseentity.cpp:148-157`), so the
+    ///   first frame at or after the creating update advances nothing and stamps (`:5487-5490`);
+    /// - **frame reset**: `SetCycle( 0 )` alone (`c_baseanimating.h:348`), so the next frame integrates from the frame
+    ///   before the reset;
+    /// - **flip**, a seek or a first frame: the track's cold value, <paramref name="closed"/> — the flip's first frame
+    ///   spans back to the server's last `m_flAnimTime` (item 5(a)).
+    /// A sequence change continues the cycle. A frame further than <see cref="LongestCycleStep"/> from the last, or
+    /// behind it, is a seek.
+    /// </remarks>
+    private double AdvanceProp(SceneProp prop, double closed, double seconds, double rate, bool loops)
+    {
+        // `_previousFrameSeconds` is the frame before this one: `SimulatePass` takes it at the frame's first pass.
+        ScenePose pose = prop.Pose;
+        double start = pose.ClockStartSeconds;
+
+        if (_propClocks.TryGetValue(prop.EntityIndex, out (double Seconds, float Cycle, double Start) last) &&
+            seconds - last.Seconds is >= 0d and <= LongestCycleStep)
+        {
+            double interval = seconds - last.Seconds;
+
+            if (BitConverter.DoubleToInt64Bits(last.Start) == BitConverter.DoubleToInt64Bits(start))
+            {
+                return interval <= ShortestFrameAdvance
+                    ? last.Cycle
+                    : Stamp(prop.EntityIndex, seconds, last.Cycle + (interval * rate), start, loops);
+            }
+
+            if (pose.ClockStart == ClientClockStart.FrameReset && start > last.Seconds)
+            {
+                return interval <= ShortestFrameAdvance
+                    ? Stamp(prop.EntityIndex, last.Seconds, 0d, start, loops)
+                    : Stamp(prop.EntityIndex, seconds, interval * rate, start, loops);
+            }
+        }
+
+        // **A flip seeds `m_flCycle` as this frame's read loop found it** (B876 session 5m, open part (a)): `PreDataUpdate`
+        // saves `GetCycle()` (`c_baseanimating.cpp:4648`), which between frames only the entity's updates write — restored,
+        // then unpacked (`c_baseentity.cpp:2164-2167`). So the update before the flip when this frame read it, else the cycle
+        // the frame before drew: read before this frame's first pass rewrote it (`DrawnBefore`). A B878 reset the view had
+        // not seen is already in that drawn value (item 8). **The flip's frame is one `FrameAdvance`** (item 5(a); session
+        // 5m): `curtime − m_flAnimTime`, back to the server's last time, at THIS frame's sequence and rate (`:5480-5493`) —
+        // not the track's split of that span by the sequences its updates stated. At or below 0.001 s it neither advances
+        // nor restamps (`:5480-5485`).
+        if (pose.ClockStart == ClientClockStart.Flip && _barrelSeconds - _previousFrameSeconds is >= 0d and <= LongestCycleStep &&
+            DrawnBefore(prop.EntityIndex) is { } drawn)
+        {
+            float seed = pose.FlipPrior is { } prior && prior.Tick * (double)IntervalPerTick > _previousFrameSeconds ? prior.Cycle : drawn;
+            double span = seconds - pose.FlipAnimTimeSeconds;
+
+            return span <= ShortestFrameAdvance
+                ? Stamp(prop.EntityIndex, pose.FlipAnimTimeSeconds, seed, start, loops)
+                : Stamp(prop.EntityIndex, seconds, seed + (span * rate), start, loops);
+        }
+
+        // Whether a packet this frame read created it: on the DEMO's clock (`_barrelSeconds` is this frame's), since `start`
+        // is the creation's curtime stamp (item 5(e)) and the creating update's tick is its join.
+        double created = pose.AnimationJoinTick * (double)IntervalPerTick;
+        bool createdSinceLastFrame = pose.ClockStart == ClientClockStart.Creation &&
+            _previousFrameSeconds < created && created <= _barrelSeconds && _barrelSeconds - _previousFrameSeconds <= LongestCycleStep;
+
+        return Stamp(prop.EntityIndex, seconds, createdSinceLastFrame ? pose.Cycle : closed, start, loops);
+    }
+
+    /// <summary>Stores a prop's advanced cycle with `FrameAdvance`'s loop or clamp, and returns it.</summary>
+    private float Stamp(int entity, double seconds, double cycle, double start, bool loops)
+    {
+        float stored = ScenePropTrack.FrameAdvanceCycle((float)cycle, loops);
+        _propClocks[entity] = (seconds, stored, start);
+        return stored;
+    }
+
+    /// <summary>Each client-side-animated entity's `m_iv_flPoseParameter`, latched every frame, with the wire value last seen.</summary>
+    private readonly Dictionary<int, PoseLatch> _poseLatches = [];
+
+    /// <summary>One entity's per-frame pose-parameter latch: the history, `m_flPoseParameter`, the wire's last value, the frame.</summary>
+    private sealed record PoseLatch(FrameLatchedArray History, float[] Live, bool[] Looping, IReadOnlyList<float> Stated, double Seconds);
+
+    /// <summary>The entities latched this frame, the engine's interpolation list for `LATCH_ANIMATION_VAR` (B879 reads it).</summary>
+    private readonly HashSet<int> _latchListed = [];
+
+    /// <summary>Whether a client-side-animated entity's pose parameters are on the interpolation list after this frame's latch.</summary>
+    /// <param name="entity">The entity index.</param>
+    /// <returns>`m_bNeedsToInterpolate` for `m_iv_flPoseParameter`; false for an entity that does not latch per frame.</returns>
+    /// <remarks>
+    /// `OnLatchInterpolatedVariables` arms a variable whose latched value differs from the head, and `AddToInterpolationList`
+    /// when `ShouldInterpolate()` (`c_baseentity.cpp:2828-2835`); an interpolation answering `noMoreChanges` disarms it.
+    /// </remarks>
+    public bool PoseParametersListed(int entity) => _latchListed.Contains(entity);
+
+    /// <summary>
+    /// `InterpolateServerEntities` then `UpdateClientSideAnimation`'s `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )`, for the
+    /// pose parameters of each client-side-animated prop (B876 session 5h, item 4).
+    /// </summary>
+    /// <param name="props">The entities, updated in place where the drawn pose parameters differ from the wire's.</param>
+    /// <param name="seconds">The frame's `curtime`.</param>
+    /// <remarks>
+    /// **Who latches** (`c_baseanimating.cpp:5134-5146`): an entity with `m_bClientSideAnimation` and a sequence other than −1,
+    /// except a `C_DynamicProp` whose sequence has no cycle rate (`c_props.cpp:104-117`: its list flags are 0, so
+    /// `UpdateClientSideAnimations` skips it). A player's pose parameters are its anim state's, not the wire's, and take
+    /// <see cref="LatchPlayerPose"/>. **The wire's value reaches the variable only when it changes**: a packet writes `m_flPoseParameter`,
+    /// and an armed variable's interpolation then overwrites it before the latch reads it (<see cref="FrameLatchedArray"/>).
+    /// A seek (<see cref="LatchFrameIsASeek"/>) starts from the wire's value (D270: no skip frames are replayed).
+    /// </remarks>
+    public void LatchAnimationVariables(IList<SceneProp> props, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        InterpolationSchedule schedule = Faces?.Interpolation ?? InterpolationSchedule.Constant(IntervalPerTick);
+        (_, bool readsOn) = LatchFrameIsASeek(seconds);
+
+        for (int index = 0; index < props.Count; index++)
+        {
+            SceneProp prop = props[index];
+
+            if (prop.Pose.Speed is not null)
+            {
+                LatchPlayerPose(props, index, seconds, schedule, readsOn);
+                continue;
+            }
+
+            // A seek starts the latch from the wire; its pre-roll latches one frame a tick from there, as playing through did
+            // (D270, above Valve: TF2's skip frames are not replayed).
+            LatchProp(props, index, seconds, schedule, continuing: readsOn);
+        }
+    }
+
+    /// <summary>
+    /// The tick this frame's reading began at (<see cref="MomentInfo.ReadFrom"/>): negative infinity a reload, else the
+    /// position it read on from; null for a caller that does not say, which tells a seek by the gap alone.
+    /// </summary>
+    public double? FrameReadFrom { get; set; }
+
+    /// <summary>The bits of the last frame <see cref="LatchAnimationVariables"/> ran and its answer; NaN before the first.</summary>
+    private (long Seconds, bool Seek, bool ReadsOn) _latchFrame = (BitConverter.DoubleToInt64Bits(double.NaN), false, false);
+
+    /// <summary>The last frame's curtime the latch ran at, NaN before the first.</summary>
+    private double _latchPrevious = double.NaN;
+
+    /// <summary>
+    /// Whether this frame is a seek for the latch, and whether it reads on from the frame before however far it is — each pass
+    /// of one frame answers alike.
+    /// </summary>
+    /// <remarks>
+    /// A seek is the first frame, a step back, or a jump (negative infinity): a seek's pre-roll starts there and latches one
+    /// frame a tick on (D270). A frame reading on from a position continues the histories however far it is. A caller that
+    /// does not say where the frame read from takes a step past <see cref="LongestCycleStep"/> for a seek, as before.
+    /// </remarks>
+    private (bool Seek, bool ReadsOn) LatchFrameIsASeek(double seconds)
+    {
+        long bits = BitConverter.DoubleToInt64Bits(seconds);
+
+        if (bits == _latchFrame.Seconds)
+        {
+            return (_latchFrame.Seek, _latchFrame.ReadsOn);
+        }
+
+        bool seek = double.IsNaN(_latchPrevious) || seconds < _latchPrevious || FrameReadFrom switch
+        {
+            null => seconds - _latchPrevious > LongestCycleStep,
+            { } from => double.IsNegativeInfinity(from),
+        };
+        bool readsOn = !seek && FrameReadFrom is not null;
+        _latchPrevious = seconds;
+        _latchFrame = (bits, seek, readsOn);
+        return (seek, readsOn);
+    }
+
+    /// <summary>
+    /// One prop's per-frame latch, its layers, controllers and pose parameters; <paramref name="continuing"/> keeps a
+    /// history from an earlier frame however far back it is (a seek's replay).
+    /// </summary>
+    private void LatchProp(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
+    {
+        SceneProp prop = props[index];
+        IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+        bool latches = LatchesEveryFrame(prop, seconds);
+
+        if (latches)
+        {
+            LatchLayers(props, index, seconds, schedule, continuing);
+            prop = props[index];
+            stated = prop.Pose.PoseParameters;
+        }
+        else
+        {
+            _layerLatches.Remove(prop.EntityIndex);
+        }
+
+        // `m_iv_flEncodedController`: the same latch, spline, never looping (`c_baseanimating.cpp:889`).
+        if (Latch(_controllerLatches, prop, latches, prop.Pose.BoneControllers, loopsFrom: null, seconds, schedule, continuing) is { } controllers)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { BoneControllers = controllers } });
+            prop = props[index];
+        }
+
+        if (Latch(_poseLatches, prop, latches, stated, loopsFrom: prop, seconds, schedule, continuing) is { } poses)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = poses } });
+        }
+
+        if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latched) && latched.History.NeedsToInterpolate)
+        {
+            _latchListed.Add(prop.EntityIndex);
+        }
+        else
+        {
+            _latchListed.Remove(prop.EntityIndex);
+        }
+    }
+
+    /// <summary>
+    /// A TF2 player's pose parameters through `C_TFPlayer::UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`): the
+    /// frame-start interpolation, then `m_PlayerAnimState->Update` writing the parameters its branch computes, then
+    /// `C_BaseAnimating`'s per-frame latch (B876 session 5j).
+    /// </summary>
+    /// <remarks>
+    /// The anim state writes `move_x`, `move_y`, `body_pitch` and `body_yaw` unless <see cref="ScenePose.AnimStateWritesPose"/>
+    /// is false (dead, or control-stunned outside a taunt and a kart) or the player is NODRAW (`ShouldUpdateAnimState`,
+    /// `multiplayer_animstate.cpp:1381-1395`); then they echo the interpolation. The weapon's `m_PlayerPoseParams` are
+    /// written on every update, stunned or not, and echo only where <see cref="ScenePose.AnimStateUpdates"/> is false or
+    /// the player is NODRAW. The anim state never writes the model's other parameters, which echo their history.
+    /// </remarks>
+    private void LatchPlayerPose(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
+    {
+        SceneProp prop = props[index];
+        int entity = prop.EntityIndex;
+        _latchListed.Remove(entity);
+
+        if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Sequence == -1 ||
+            !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned)
+        {
+            _poseLatches.Remove(entity);
+            return;
+        }
+
+        float[] written = PoseValues(skinned, prop.Pose, prop.Pose.Sequence);
+
+        if (written.Length == 0)
+        {
+            _poseLatches.Remove(entity);
+            return;
+        }
+
+        if (!_poseLatches.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != written.Length ||
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
+        {
+            float[] seed = [.. written];
+            latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, PoseLoops(prop, written.Length), written, seconds);
+        }
+
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        double amount = schedule.SecondsAtTime(frameRead);
+        latch.History.InterpolateIfArmed(seconds, amount, latch.Live, latch.Looping, []);
+
+        if (prop.Pose.AnimStateUpdates && !prop.Pose.Hidden)
+        {
+            IReadOnlyList<StudioPoseParameter> parameters = skinned.PoseParameters;
+
+            for (int i = 0; i < written.Length; i++)
+            {
+                string name = parameters[i].Name;
+
+                // The weapon's `m_PlayerPoseParams` whatever the stun (`tf_playeranimstate.cpp:414-417`), then the
+                // movement and the aim where the branch computes them.
+                if ((prop.Pose.AnimStateWritesPose && name is "move_x" or "move_y" or "body_pitch" or "body_yaw") ||
+                    WeaponWrites(prop.Pose.WeaponPoseParameters, name))
+                {
+                    latch.Live[i] = written[i];
+                }
+            }
+        }
+
+        latch.History.Latch(seconds, amount, latch.Live);
+        _poseLatches[entity] = latch with { Stated = written, Seconds = seconds };
+
+        if (latch.History.NeedsToInterpolate)
+        {
+            _latchListed.Add(entity);
+        }
+
+        if (!SameValues(written, latch.Live))
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { PoseParameters = [.. latch.Live] } });
+        }
+    }
+
+    /// <summary>Whether the weapon's list names a parameter, matched as `Studio_LookupPoseParameter` does, without case.</summary>
+    private static bool WeaponWrites(IReadOnlyList<(string Name, float Value)> weapon, string name)
+    {
+        foreach ((string Name, float Value) entry in weapon)
+        {
+            if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Each client-side-animated entity's `m_iv_flEncodedController`, latched every frame (B876 session 5i).</summary>
+    private readonly Dictionary<int, PoseLatch> _controllerLatches = [];
+
+    /// <summary>One float array's per-frame latch for one entity.</summary>
+    /// <param name="store">The variable's latches.</param>
+    /// <param name="prop">The entity.</param>
+    /// <param name="latches">Whether the entity latches this frame.</param>
+    /// <param name="stated">The wire's value.</param>
+    /// <param name="loopsFrom">The entity whose model's pose parameters say which components wrap; null for none.</param>
+    /// <param name="seconds">The frame's `curtime`.</param>
+    /// <param name="schedule">The interpolation schedule.</param>
+    /// <param name="continuing">Whether a kept history continues however far back its last frame is (a seek's replay).</param>
+    /// <returns>The drawn values when they differ from the wire's; null otherwise.</returns>
+    private float[]? Latch(
+        Dictionary<int, PoseLatch> store, SceneProp prop, bool latches, IReadOnlyList<float> stated, SceneProp? loopsFrom,
+        double seconds, InterpolationSchedule schedule, bool continuing)
+    {
+        int entity = prop.EntityIndex;
+
+        if (!latches || stated.Count == 0)
+        {
+            store.Remove(entity);
+            return null;
+        }
+
+        if (!store.TryGetValue(entity, out PoseLatch? latch) || latch.Live.Length != stated.Count ||
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
+        {
+            float[] seed = [.. stated];
+            bool[] loops = loopsFrom is null ? [] : PoseLoops(loopsFrom, stated.Count);
+            latch = new PoseLatch(new FrameLatchedArray(seed, seconds), seed, loops, stated, seconds);
+        }
+        else if (!SameValues(stated, latch.Stated))
+        {
+            // A packet wrote the variable since the last frame: only the elements it sent (`RecvProxy` per element).
+            for (int i = 0; i < stated.Count; i++)
+            {
+                if (BitConverter.SingleToInt32Bits(stated[i]) != BitConverter.SingleToInt32Bits(latch.Stated[i]))
+                {
+                    latch.Live[i] = stated[i];
+                }
+            }
+        }
+
+        // `FRAME_START` hands the variable its amount before the frame's packets are read (B860).
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        latch.History.InterpolateAndLatch(seconds, schedule.SecondsAtTime(frameRead), latch.Live, latch.Looping);
+        store[entity] = latch with { Stated = stated, Seconds = seconds };
+
+        return SameValues(stated, latch.Live) ? null : [.. latch.Live];
+    }
+
+    /// <summary>Each client-side-animated entity's `m_iv_AnimOverlay` elements, latched every frame (B876 session 5i).</summary>
+    private readonly Dictionary<int, LayerLatch> _layerLatches = [];
+
+    /// <summary>One entity's per-frame overlay latch: a history per element, the live elements, their `SetLooping` flags.</summary>
+    private sealed record LayerLatch(
+        FrameLatchedArray[] Histories, float[][] Live, bool[] Looping, IReadOnlyList<SceneAnimationLayer> Stated, double Seconds);
+
+    /// <summary>
+    /// The overlays' share of the per-frame latch: each element's watcher interpolated if armed and latched
+    /// (`c_baseanimatingoverlay.cpp:107`, `LATCH_ANIMATION_VAR`), then `CheckForLayerChanges` at the frame's `curtime`
+    /// (`DoAnimationEvents`, `:441`; the setup's call at `:325` then finds nothing left to rewrite).
+    /// </summary>
+    /// <remarks>
+    /// A packet writes only the fields it sent, here the fields whose wire value changed, as the pose parameters' elements
+    /// are. No frame tells this from writing the element whole while an echo runs (its interpolation overwrites every
+    /// field before the latch, and a 3000-frame echo never settled, session 5j), but it is the engine's shape. A change in
+    /// the element count, a seek or a first frame starts every element from the wire.
+    /// </remarks>
+    private void LatchLayers(IList<SceneProp> props, int index, double seconds, InterpolationSchedule schedule, bool continuing)
+    {
+        SceneProp prop = props[index];
+        IReadOnlyList<SceneAnimationLayer> stated = prop.Pose.LayerElements;
+
+        if (stated.Count == 0)
+        {
+            _layerLatches.Remove(prop.EntityIndex);
+            return;
+        }
+
+        if (!_layerLatches.TryGetValue(prop.EntityIndex, out LayerLatch? latch) ||
+            (!continuing && (seconds < latch.Seconds || seconds - latch.Seconds > LongestCycleStep)))
+        {
+            FrameLatchedArray[] histories = new FrameLatchedArray[stated.Count];
+            float[][] seeded = new float[stated.Count][];
+
+            for (int element = 0; element < stated.Count; element++)
+            {
+                seeded[element] = Components(stated[element]);
+                histories[element] = new FrameLatchedArray(seeded[element], seconds);
+            }
+
+            latch = new LayerLatch(histories, seeded, new bool[stated.Count], stated, seconds);
+        }
+        else
+        {
+            if (latch.Live.Length != stated.Count)
+            {
+                latch = Resized(latch, stated);
+            }
+
+            for (int element = 0; element < stated.Count; element++)
+            {
+                float[] sent = Components(stated[element]);
+                float[] before = Components(latch.Stated[element]);
+
+                // A packet writes only the fields it sent.
+                for (int field = 0; field < sent.Length; field++)
+                {
+                    if (BitConverter.SingleToInt32Bits(sent[field]) != BitConverter.SingleToInt32Bits(before[field]))
+                    {
+                        latch.Live[element][field] = sent[field];
+                    }
+                }
+            }
+        }
+
+        PropModels.SkinnedModel? skinned = _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) ? frames.Skinned : null;
+        Func<int, bool> sequenceLoops = sequence => skinned is not null && sequence >= 0 && sequence < skinned.Sequences.Count &&
+            skinned.Loops(sequence);
+        double frameRead = latch.Seconds < seconds ? latch.Seconds : seconds;
+        double amount = schedule.SecondsAtTime(frameRead);
+        bool changed = false;
+        SceneAnimationLayer[] drawn = new SceneAnimationLayer[stated.Count];
+
+        for (int element = 0; element < stated.Count; element++)
+        {
+            float[] live = latch.Live[element];
+
+            latch.Histories[element].InterpolateAndLatch(
+                seconds, amount, live, [false, latch.Looping[element], false, false, false], FrameLatchedArray.LayerKinds);
+            latch.Histories[element].CheckForLayerChanges(seconds, amount, live, ref latch.Looping[element], sequenceLoops);
+
+            drawn[element] = new SceneAnimationLayer(
+                (int)live[FrameLatchedArray.LayerOrder], (int)live[FrameLatchedArray.LayerSequence], live[FrameLatchedArray.LayerCycle],
+                live[FrameLatchedArray.LayerWeight], stated[element].Element, live[FrameLatchedArray.LayerPrevCycle]);
+            changed |= drawn[element] != stated[element];
+        }
+
+        _layerLatches[prop.EntityIndex] = latch with { Stated = stated, Seconds = seconds };
+
+        if (changed)
+        {
+            ReplaceProp(props, index, prop with { Pose = prop.Pose with { Layers = SceneAnimationLayers.Accumulated(drawn) } });
+        }
+    }
+
+    /// <summary>
+    /// `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`): the surviving elements keep their histories,
+    /// live values and looping flags and are re-added armed; an added element starts with no history, armed, at the wire's
+    /// value; a removed one is dropped.
+    /// </summary>
+    private static LayerLatch Resized(LayerLatch latch, IReadOnlyList<SceneAnimationLayer> stated)
+    {
+        int count = stated.Count;
+        FrameLatchedArray[] histories = new FrameLatchedArray[count];
+        float[][] live = new float[count][];
+        bool[] looping = new bool[count];
+        SceneAnimationLayer[] before = new SceneAnimationLayer[count];
+        double animTime = latch.Histories[0].AnimTime;
+
+        for (int element = 0; element < count; element++)
+        {
+            if (element < latch.Live.Length)
+            {
+                histories[element] = latch.Histories[element];
+                histories[element].Readd();
+                live[element] = latch.Live[element];
+                looping[element] = latch.Looping[element];
+                before[element] = latch.Stated[element];
+            }
+            else
+            {
+                histories[element] = new FrameLatchedArray(animTime);
+                live[element] = Components(stated[element]);
+                before[element] = stated[element];
+            }
+        }
+
+        return latch with { Histories = histories, Live = live, Looping = looping, Stated = before };
+    }
+
+    /// <summary>An overlay element as <see cref="FrameLatchedArray.LayerComponents"/> floats.</summary>
+    private static float[] Components(SceneAnimationLayer layer) =>
+        [layer.Sequence, layer.Cycle, layer.Weight, layer.Order, layer.PrevCycle];
+
+    /// <summary>Whether `UpdateClientSideAnimation` latches this entity this frame.</summary>
+    private bool LatchesEveryFrame(SceneProp prop, double seconds)
+    {
+        if (!prop.ClientSideAnimated || prop.FirstPerson || prop.Pose.Speed is not null || prop.Pose.Sequence == -1)
+        {
+            _animationFlags.Remove(prop.EntityIndex);
+            return false;
+        }
+
+        if (prop.ClassName is not ("CDynamicProp" or "CBasePropDoor" or "CPropVehicleChoreoGeneric"))
+        {
+            return true;
+        }
+
+        int sequence = NetworkedSequence(prop, seconds);
+
+        // `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`) recomputes the list flags only at
+        // `AddToClientSideAnimationList` (`:6324`), at `PostDataUpdate` when the wire changed the sequence, the pose
+        // parameters or the controllers (`:4721-4734`), and at `SetSequence` to a different number (`:5306-5311`).
+        if (_animationFlags.TryGetValue(prop.EntityIndex, out AnimationFlags? flags) && flags.Sequence == sequence &&
+            flags.WireSequence == prop.Pose.Sequence && SameValues(flags.Pose, prop.Pose.PoseParameters) &&
+            SameValues(flags.Controllers, prop.Pose.BoneControllers))
+        {
+            return flags.Animates;
+        }
+
+        // `C_DynamicProp::ComputeClientSideAnimationFlags` (`c_props.cpp:104-117`), on the live pose parameters: the
+        // latched values, with the elements the wire changed written over them.
+        IReadOnlyList<float> stated = prop.Pose.PoseParameters;
+        float[] live = [.. stated];
+
+        if (_poseLatches.TryGetValue(prop.EntityIndex, out PoseLatch? latch) && latch.Live.Length == stated.Count)
+        {
+            for (int i = 0; i < live.Length; i++)
+            {
+                if (BitConverter.SingleToInt32Bits(stated[i]) == BitConverter.SingleToInt32Bits(latch.Stated[i]))
+                {
+                    live[i] = latch.Live[i];
+                }
+            }
+        }
+
+        bool animates = !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) || frames.Skinned is not { } skinned ||
+            skinned.SequenceCycleRate(sequence, PoseValues(skinned, prop.Pose with { PoseParameters = live }, sequence)) != 0f;
+
+        _animationFlags[prop.EntityIndex] = new AnimationFlags(animates, sequence, prop.Pose.Sequence, stated, prop.Pose.BoneControllers);
+        return animates;
+    }
+
+    /// <summary>Each `C_DynamicProp`'s client-side animation list flags, as last computed (B876 session 5j).</summary>
+    private readonly Dictionary<int, AnimationFlags> _animationFlags = [];
+
+    /// <summary>Whether the flags are non-zero, and the sequence, wire sequence, pose and controllers they were computed at.</summary>
+    private sealed record AnimationFlags(
+        bool Animates, int Sequence, int WireSequence, IReadOnlyList<float> Pose, IReadOnlyList<float> Controllers);
+
+    /// <summary>Which of the model's pose parameters wrap (`m_iv_flPoseParameter.SetLooping`, `c_baseanimating.cpp:1124-1130`).</summary>
+    private bool[] PoseLoops(SceneProp prop, int count)
+    {
+        bool[] loops = new bool[count];
+
+        if (_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames))
+        {
+            IReadOnlyList<bool> known = frames.PoseParameterLoops;
+
+            for (int i = 0; i < count && i < known.Count; i++)
+            {
+                loops[i] = known[i];
+            }
+        }
+
+        return loops;
+    }
+
+    /// <summary>Bit-for-bit equality of two pose-parameter lists.</summary>
+    private static bool SameValues(IReadOnlyList<float> first, IReadOnlyList<float> second)
+    {
+        if (ReferenceEquals(first, second))
+        {
+            return true;
+        }
+
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (BitConverter.SingleToInt32Bits(first[i]) != BitConverter.SingleToInt32Bits(second[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The bits of the demo time <see cref="_fired"/> belongs to; NaN's before the first frame.</summary>
@@ -190,32 +851,20 @@ public sealed partial class EntityModelSet
             return;
         }
 
-        // **The attack-and-reload slot's holder, decided before it is drawn** (B437): a voice command waiting behind it
-        // takes the slot only if the holder is no longer active when the command arrives. Drawn when the walk moves past
-        // the slot, so the layer keeps its place in slot order.
-        (SceneGesture Gesture, int Sequence)? holder = null;
+        // **The attack-and-reload slot's holder, decided before it is drawn** (B437, <see cref="Holder"/>). Drawn when the
+        // walk moves past the slot, so the layer keeps its place in slot order.
+        (SceneGesture Gesture, int Sequence)? holder = Holder(prop, skinned, gestures, seconds);
 
         foreach (SceneGesture gesture in gestures)
         {
             if (gesture.Slot == GestureSlot.AttackAndReload)
             {
-                int resolved = gesture.ActivityName is { Length: > 0 } asked
-                    ? GestureSequence(prop, skinned, TranslateGesture(prop, skinned, asked, gesture.Translation), gesture)
-                    : 0;
-
-                if (!gesture.OnlyIfSlotIdle ||
-                    holder is not { } held ||
-                    !ActiveAt(skinned, held.Sequence, held.Gesture, gesture.StartedSeconds))
-                {
-                    holder = (gesture, resolved);
-                }
-
                 continue;
             }
 
             if (holder is { } playing)
             {
-                Layer(layers, skinned, playing.Sequence, playing.Gesture, seconds, values);
+                Layer(layers, skinned, playing.Sequence, playing.Gesture, seconds, values, GestureBehind(prop.EntityIndex, playing.Gesture, seconds));
                 holder = null;
             }
 
@@ -232,8 +881,10 @@ public sealed partial class EntityModelSet
                 // how far into it we are.** `DispatchProcessLoop` sets the scene's time back to the
                 // loop's parameter (`c_sceneentity.cpp:594`), so a press-and-hold taunt crosses its
                 // gesture event again and `StartGestureSceneEvent` restarts the layer — which in
-                // closed form is folding the elapsed time into the loop's window.
-                float scene = taunt.TimeAt((float)(seconds - gesture.StartedSeconds));
+                // closed form is folding the elapsed time into the loop's window. **On frame time, as every gesture is**
+                // (B876 part 2): `DoThink` adds `gpGlobals->frametime` to the scene's clock (`c_sceneentity.cpp:986-992`)
+                // and `UpdateGestureLayer` the same to the layer started from it, so both fall behind the run clock alike.
+                float scene = taunt.TimeAt((float)(seconds - GestureBehind(prop.EntityIndex, gesture, seconds) - gesture.StartedSeconds));
 
                 if (taunt.At(scene) is { } staged)
                 {
@@ -243,7 +894,8 @@ public sealed partial class EntityModelSet
                         skinned.Find(staged.Gesture.Sequence),
                         gesture with { StartedSeconds = seconds - staged.Elapsed },
                         seconds,
-                        values);
+                        values,
+                        behind: 0d);
                 }
 
                 continue;
@@ -325,12 +977,12 @@ public sealed partial class EntityModelSet
             // this model does not have, rather than substituting one. That still holds for every
             // other slot, and for a flinch on a model carrying no flinch at all: the substitution
             // above reaches this same check with the chest activity and is abandoned on it.
-            Layer(layers, skinned, sequence, gesture, seconds, values);
+            Layer(layers, skinned, sequence, gesture, seconds, values, GestureBehind(prop.EntityIndex, gesture, seconds));
         }
 
         if (holder is { } last)
         {
-            Layer(layers, skinned, last.Sequence, last.Gesture, seconds, values);
+            Layer(layers, skinned, last.Sequence, last.Gesture, seconds, values, GestureBehind(prop.EntityIndex, last.Gesture, seconds));
         }
     }
 
@@ -363,22 +1015,89 @@ public sealed partial class EntityModelSet
             atStart is { } c ? c.ItemActivities : prop.Pose.ItemActivities,
             name => skinned.ForActivity(name) >= 0);
 
-    /// <summary>`IsGestureSlotActive`: whether a gesture still holds its slot at a moment (B437).</summary>
-    /// <remarks>
-    /// `m_bActive` is set when `AddToGestureSlot` finds a sequence and cleared only when an auto-kill gesture's cycle
-    /// passes one (`UpdateGestureLayer`'s `ResetGestureSlot`); one that does not auto-kill holds until replaced. A
-    /// gesture whose activity resolved to nothing never became active.
-    /// </remarks>
-    private static bool ActiveAt(PropModels.SkinnedModel skinned, int sequence, SceneGesture gesture, double seconds)
+    /// <summary>The attack-and-reload slot's holder: a voice command waiting behind it takes the slot only if the holder is
+    /// no longer active when the command arrives (B437).</summary>
+    private (SceneGesture Gesture, int Sequence)? Holder(
+        SceneProp prop, PropModels.SkinnedModel skinned, IReadOnlyList<SceneGesture> gestures, double seconds)
     {
-        if (sequence <= 0)
+        (SceneGesture Gesture, int Sequence)? holder = null;
+
+        foreach (SceneGesture gesture in gestures)
         {
-            return false;
+            if (gesture.Slot != GestureSlot.AttackAndReload)
+            {
+                continue;
+            }
+
+            int resolved = gesture.ActivityName is { Length: > 0 } asked
+                ? GestureSequence(prop, skinned, TranslateGesture(prop, skinned, asked, gesture.Translation), gesture)
+                : 0;
+
+            if (!gesture.OnlyIfSlotIdle || holder is not { } held || !SlotActive(prop.EntityIndex, skinned, held, gesture, seconds))
+            {
+                holder = (gesture, resolved);
+            }
         }
 
-        float rate = skinned.CyclesPerSecond(sequence);
+        return holder;
+    }
 
-        return !gesture.AutoKill || (rate > 0f ? (seconds - gesture.StartedSeconds) * rate : 0d) <= 1d;
+    /// <summary>Each waiting voice command's `IsGestureSlotActive` answer, by player and command start: asked once.</summary>
+    private readonly Dictionary<int, List<(long Command, bool Active)>> _slotChecks = [];
+
+    /// <summary>How many answers a player keeps: the feed keeps 8 commands waiting (`PlayerGestureFeed`), so twice that.</summary>
+    private const int SlotChecksKept = 16;
+
+    /// <summary>`IsGestureSlotActive( GESTURE_SLOT_ATTACK_AND_RELOAD )` as a voice command's `DoAnimationEvent` asks it.</summary>
+    /// <remarks>
+    /// **Asked once, on the first frame that sees the command** (`tf_playeranimstate.cpp:1053-1060`: a busy slot drops it),
+    /// and the answer kept — a seek restores the answers from its checkpoint (D270). `m_bActive` is set when `AddToGestureSlot` finds a sequence
+    /// and cleared only when an auto-kill gesture's cycle passes one in `UpdateGestureLayer`
+    /// (`multiplayer_animstate.cpp:1287-1301`); one that does not auto-kill holds until replaced, and one whose activity
+    /// resolved to nothing never became active. **The cycle is the gesture's frame-time clock** (<see cref="GestureBehind"/>,
+    /// B876 part 2) as the last frame's update left it; a holder with no clock from an earlier frame — first seen with the
+    /// command — is read on this frame's clock at the command's arrival.
+    /// </remarks>
+    private bool SlotActive(
+        int entity, PropModels.SkinnedModel skinned, (SceneGesture Gesture, int Sequence) held, SceneGesture command, double seconds)
+    {
+        long frame = _boneFrames.Frame;
+        long asked = BitConverter.DoubleToInt64Bits(command.StartedSeconds);
+
+        // **One answer per command, every command still waiting** (review 5, B6): the feed offers each waiting command every
+        // frame, so one answer per player (Fable 10's eviction) re-asked an older dropped command once a newer one was asked —
+        // moving the slot's clock to the holder's and dropping a command already playing. Bounded per player: the oldest
+        // answer goes first, and an answer older than the feed's queue is never offered again.
+        if (!_slotChecks.TryGetValue(entity, out List<(long Command, bool Active)>? kept))
+        {
+            kept = [];
+            _slotChecks[entity] = kept;
+        }
+
+        foreach ((long Command, bool Active) answer in kept)
+        {
+            if (answer.Command == asked)
+            {
+                return answer.Active;
+            }
+        }
+
+        float rate = held.Sequence > 0 ? skinned.CyclesPerSecond(held.Sequence) : 0f;
+        double started = held.Gesture.StartedSeconds;
+        double elapsed =
+            _gestureClocks.TryGetValue((entity, GestureSlot.AttackAndReload), out (long Started, double Behind, double Run, long Frame) clock) &&
+            clock.Started == BitConverter.DoubleToInt64Bits(started) && clock.Frame != frame
+                ? clock.Run - started - clock.Behind
+                : command.StartedSeconds - started - GestureBehind(entity, held.Gesture, seconds);
+
+        bool active = held.Sequence > 0 && (!held.Gesture.AutoKill || (rate > 0f ? elapsed * rate : 0d) <= 1d);
+        if (kept.Count == SlotChecksKept)
+        {
+            kept.RemoveAt(0);
+        }
+
+        kept.Add((asked, active));
+        return active;
     }
 
     /// <summary>Turns one resolved gesture sequence into a pose layer, or into nothing.</summary>
@@ -388,6 +1107,7 @@ public sealed partial class EntityModelSet
     /// <param name="gesture">The gesture, for its start and its auto-kill.</param>
     /// <param name="seconds">Demo time now.</param>
     /// <param name="values">The pose parameters in force, for the gesture's own autolayers (B624).</param>
+    /// <param name="behind">How far the gesture's frame-time clock is behind <paramref name="seconds"/> (<see cref="GestureBehind"/>).</param>
     /// <remarks>
     /// **Shared by the activity path and the VCD path because everything after the lookup is
     /// identical.** The engine's own split is the same shape: `AddToGestureSlot` and
@@ -402,7 +1122,8 @@ public sealed partial class EntityModelSet
         int sequence,
         SceneGesture gesture,
         double seconds,
-        IReadOnlyList<float> values)
+        IReadOnlyList<float> values,
+        double behind)
     {
         // `if ( iGestureSequence <= 0 ) return;` — the engine abandons a gesture the model does not
         // have rather than substituting one.
@@ -415,7 +1136,7 @@ public sealed partial class EntityModelSet
 
         // A sequence with no rate has one frame and nothing to advance through; the engine's
         // cycle would stay at zero, which is that single frame.
-        double cycle = rate > 0f ? (seconds - gesture.StartedSeconds) * rate : 0d;
+        double cycle = rate > 0f ? (seconds - behind - gesture.StartedSeconds) * rate : 0d;
 
         if (cycle < 0d)
         {

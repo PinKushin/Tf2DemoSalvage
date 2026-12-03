@@ -67,7 +67,7 @@ public sealed partial class ViewerPresenter
 
         _viewerWindow = window;
         _effects.AttachHud(new HudWindow(
-            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera));
+            gdi, () => _game, () => _demo?.MapName, HudWindowAt, _camera.ReadPosition, window.VguiSeconds, _camera.FirstPersonCamera, _camera.Followed));
     }
 
     /// <summary>Whether a demo is open.</summary>
@@ -120,6 +120,13 @@ public sealed partial class ViewerPresenter
     /// </summary>
     private System.Collections.Generic.IReadOnlySet<int>? SpeakingNow => ReferenceEquals(_voiceTimeline, _timeline) ? _voice.Speaking : null;
 
+    /// <summary>
+    /// Who the HUD hears speaking at a tick: the live channels at the transport's tick, and at any other — a seek's window, a
+    /// replay — who the playthrough heard (B876 review 10, GLM F1), the live set being another moment's.
+    /// </summary>
+    private System.Collections.Generic.IReadOnlySet<int>? SpeakingAtHud(int hudTick) =>
+        hudTick == Window.Frame().Tick || !ReferenceEquals(_voiceTimeline, _timeline) ? SpeakingNow : _voice.SpeakingAt(hudTick);
+
     /// <summary>What the HUD reads at a tick, its projection, and the frame — asked for by the HUD.</summary>
     private (HudView View, float[] WorldToScreen, ViewFrame Frame) HudWindowAt(int hudTick) =>
         (new HudView(
@@ -134,7 +141,7 @@ public sealed partial class ViewerPresenter
             _camera.EffectiveMode,
             _camera.Followed(hudTick),
             _lastViewing,
-            SpeakingNow,
+            SpeakingAtHud(hudTick),
             Window.ClientConVarsAt),
          _camera.ViewMatrix(),
          ViewFrameNow);
@@ -158,6 +165,9 @@ public sealed partial class ViewerPresenter
             return;
         }
 
+        // A `demo_*` change since the pass began restarts it, so its checkpoints are kept under one setting (B876 review 7).
+        RestartCheckpointPassIfTheViewChanged();
+
         // What a seek rebuilds on the way is the frame presenter's (D214); it comes back to show each tick it needs.
         _effects.ShowMoment(
             ViewFrameNow,
@@ -175,9 +185,12 @@ public sealed partial class ViewerPresenter
     /// <summary>Whether a skip is under way, so the moment shown is on its way to the transport's tick (B708).</summary>
     public bool Skipping => _effects.Skipping;
 
-    /// <summary>Runs this frame's part of a skip under way.</summary>
+    /// <summary>Runs this frame's part of a skip under way, or begins an approximate seek's owed exact rebuild (D271).</summary>
     /// <returns>Whether a skip took this frame, the one it lands on included.</returns>
-    public bool StepSkip() => _effects.Skipping && _effects.StepSkip(ViewFrameNow);
+    /// <param name="playing">Whether the transport plays now: the frame's own, which the window's last placed frame does not yet
+    /// know (B876 review 8, 5c — an owed rebuild begun here reads it).</param>
+    /// <remarks>Not gated on <see cref="Skipping"/>: the owed rebuild is due with no skip under way (review 7, Fable H1).</remarks>
+    public bool StepSkip(bool playing) => _effects.StepSkip(ViewFrameNow with { Playing = playing });
 
     /// <summary>Opens or closes one host frame: <see cref="MomentPresenter.HostFrame"/>.</summary>
     /// <param name="open">True at the frame's start, false at its end.</param>

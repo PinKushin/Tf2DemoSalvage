@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>
 /// What a rewind (D246) waits on, through the production path: `FramePresenter`'s rebuild, a pre-roll of
-/// <see cref="FramePresenter.RewindPreRollTicks"/> ticks, timed by the presenter's own log line, and a backward scrub drag
+/// <see cref="SceneCheckpoints.PreRollTicks"/> ticks, timed by the presenter's own log line, and a backward scrub drag
 /// whose every event is a jump (B727).
 /// </summary>
 /// <remarks>
@@ -78,27 +78,27 @@ public sealed class RewindCostProbe : IProbe
 
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, timeline, 0, NullLoggerFactory.Instance, mapPath);
 
-        if (map.Assets is not { } assets)
+        if (map.Assets is null)
         {
             output.WriteLine("The map loaded with no assets.");
             return;
         }
 
-        EntityModelSet models = new() { Geometry = assets.Geometry };
+        // The window's own binding (D271): the map's tree among it, so a pre-roll collates as the viewer's does.
+        EntityModelSet models = new();
         MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance)
         {
-            Lighting = map.Lighting,
-            Weapons = game.Weapons,
-            StaticProps = assets.StaticModels,
             SequenceEra = SequenceEras.Shipped.EraFor(timeline.NetworkProtocol),
             Viewmodels = new TimelineViewmodels(timeline),
         };
         MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        PlayerAppearances appearances = new(NullLogger.Instance) { Timeline = timeline };
 
-        moments.Appearances = new PlayerAppearances(NullLogger.Instance) { Game = game, Timeline = timeline };
+        moments.Hear(models);
+        LevelSystems.Bind(moment, models, map, map.Lighting);
+        LevelSystems.BindGame(moment, appearances, game);
+        moments.Appearances = appearances;
         moments.Source = new TimelineMoments(timeline);
-        models.ModelResolved = (entity, looping, staticProp, sequenceLoops) =>
-            moments.Source?.OnNewModel(entity, looping, staticProp, sequenceLoops);
 
         SoundPresenter sound = new(
             new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
@@ -106,10 +106,7 @@ public sealed class RewindCostProbe : IProbe
             static _ => null,
             NullLogger.Instance);
         LineLogger render = new();
-        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance, NullLogger.Instance)
-        {
-            RewindsAtOnce = true,
-        };
+        FramePresenter frames = new(models, moment, moments, sound, render, NullLogger.Instance, NullLogger.Instance);
 
         ViewFrame Frame(double shown) =>
             new(timeline, null, null, (int)shown, shown, false, false, null, 1280, 720, 0.016f, 0d, true, true, true, 2048, 50);
@@ -137,7 +134,7 @@ public sealed class RewindCostProbe : IProbe
             return (wall, render.Lines.FirstOrDefault(static line => line.StartsWith(FramePresenter.RewindRebuiltLine, StringComparison.Ordinal)));
         }
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {timeline.FirstTick}-{timeline.LastTick}, pre-roll {FramePresenter.RewindPreRollTicks}"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)}, ticks {timeline.FirstTick}-{timeline.LastTick}, pre-roll {SceneCheckpoints.PreRollTicks}"));
 
         // The opening seek: a forward jump from nothing, shown at once with no scripts to deal.
         (double opening, _) = Move(tick, jump: true);
@@ -178,7 +175,7 @@ public sealed class RewindCostProbe : IProbe
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"rewind rebuild: median {Median(rebuilds):0.0} ms, {Median(rebuilds) / FramePresenter.RewindPreRollTicks:0.000} ms a pre-roll tick, first {rebuilds[0]:0.0} ms"));
+                $"rewind rebuild: median {Median(rebuilds):0.0} ms, {Median(rebuilds) / SceneCheckpoints.PreRollTicks:0.000} ms a pre-roll tick, first {rebuilds[0]:0.0} ms"));
         }
 
         // A backward scrub drag: every event a jump (`OnScrubbed`), each its own rewind.
@@ -253,6 +250,23 @@ public sealed class RewindCostProbe : IProbe
                 $"the last landed after {landing.Count} more frames, median {Median(landing):0.0} ms, max {landing.Max():0.0}; {landed ?? "NO REBUILD LOGGED"}"));
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  each event and its frame, in order: {string.Join(" ", spread.Select(static ms => ms.ToString("0.0", CultureInfo.InvariantCulture)))}"));
         }
+
+        // The checkpoints the pre-rolls kept (D270), carried from the presenter, and what one costs to hold: the bytes this
+        // thread allocates copying the state a checkpoint copies — every byte of a copy is kept — the least of five copies
+        // (`docs/memory/a-thread-allocation-counter-counts-the-runtime.md`).
+        long each = long.MaxValue;
+
+        for (int copy = 0; copy < 5; copy++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(models.Save());
+            GC.KeepAlive(moments.Source?.SaveFeet());
+            each = Math.Min(each, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"checkpoints kept: {frames.Checkpoints}, {each / 1024d:0.0} KiB each at the last tick, {frames.Checkpoints * each / (1024d * 1024d):0.00} MiB for all at that size"));
     }
 
     /// <summary>The milliseconds the presenter's rebuild line carries, or null when none was logged.</summary>

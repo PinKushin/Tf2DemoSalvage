@@ -591,7 +591,25 @@ internal static class SyntheticPlayer
         /// player (entity 1) the recorder, any other slot someone else.
         /// </summary>
         public byte RecorderSlot { get; init; }
+
+        /// <summary>
+        /// Read from the FIRST snapshot only: whether a <c>CTFPlayerResource</c> names the player's team and class, which is
+        /// where a drawn player's class is read (`DemoTimeline`), so the player has a model and is posed (B876 review 8).
+        /// </summary>
+        public bool PlayerResource { get; init; }
+
+        /// <summary>
+        /// Whether this snapshot sends <c>m_bClientSideAnimation</c> set, as every TF2 player does (`tf_player.cpp:953`), so
+        /// the client runs the player's cycle and walks its events (B876 review 8); unset sends nothing.
+        /// </summary>
+        public bool ClientSideAnimation { get; init; }
     }
+
+    /// <summary>Class id of the <c>CTFPlayerResource</c> a <see cref="GestureSnapshot.PlayerResource"/> demo sends.</summary>
+    private const int GestureResourceClassId = 5;
+
+    /// <summary>That resource's entity slot, above every other entity the gesture demo sends.</summary>
+    private const int GestureResourceEntityIndex = 50;
 
     /// <summary>`TF_CLASS_SCOUT`, the class whose script is <c>scout.txt</c>.</summary>
     public const int ScoutClass = 1;
@@ -764,6 +782,19 @@ internal static class SyntheticPlayer
                     }) with { SerialNumber = 1 });
             }
 
+            if (index == 0 && snapshot.PlayerResource)
+            {
+                entities.Add(Entity(
+                    decoder,
+                    GestureResourceClassId,
+                    GestureResourceEntityIndex,
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_iTeam.001"] = PropertyValue.FromInt(team),
+                        ["m_iPlayerClass.001"] = PropertyValue.FromInt(playerClass),
+                    }) with { SerialNumber = 1 });
+            }
+
             byte[] body = decoder.EncodeEntities(entities, [], isDelta: index > 0, 0, out int bits);
 
             List<INetMessage> messages =
@@ -816,22 +847,24 @@ internal static class SyntheticPlayer
     public static byte[] DemoOfANemesis(string tournament, string hide)
     {
         DemoSchema gestures = SchemaWithGestures();
-        int resourceClassId = gestures.ServerClasses.Count;
+
+        // The gesture schema's own resource, with `m_bConnected` appended.
+        int resourceClassId = GestureResourceClassId;
         DemoSchema schema = new(
             [
-                .. gestures.Tables.Select(table => table.Name == "DT_TFPlayerShared"
-                    ? table with { Properties = [.. table.Properties, Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe")] }
-                    : table),
+                .. gestures.Tables.Select(table => table.Name switch
+                {
+                    "DT_TFPlayerShared" => table with { Properties = [.. table.Properties, Table("m_bPlayerDominatingMe", "m_bPlayerDominatingMe")] },
+                    "DT_TFPlayerResource" => table with { Properties = [.. table.Properties, Table("m_bConnected", "m_bConnected")] },
+                    _ => table,
+                }),
 
                 // tf_player_shared.cpp:523: one bool per player slot, `MAX_PLAYERS_ARRAY_SAFE` (102) of them.
                 new SendTable("m_bPlayerDominatingMe", NeedsDecoder: true,
                     [.. Enumerable.Range(0, 102).Select(slot => UnsignedInt(slot.ToString("D3", CultureInfo.InvariantCulture), bits: 1))]),
-                ArrayTable("m_iTeam"),
                 ArrayTable("m_bConnected", bits: 2),
-                new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
-                    [Table("m_iTeam", "m_iTeam"), Table("m_bConnected", "m_bConnected")]),
             ],
-            [.. gestures.ServerClasses, new ServerClass(resourceClassId, "CTFPlayerResource", "DT_TFPlayerResource")]);
+            gestures.ServerClasses);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         ServerInfoMessage serverInfo = ServerInfo(0.015f, playerSlot: 0, sourceTv: false);
         GestureSnapshot standing = new(100, 0f, PlayerActivityState.OnGround);
@@ -893,6 +926,11 @@ internal static class SyntheticPlayer
         if (snapshot.DisguiseClass is { } disguiseClass)
         {
             values["m_nDisguiseClass"] = PropertyValue.FromInt(disguiseClass);
+        }
+
+        if (snapshot.ClientSideAnimation)
+        {
+            values["DT_BaseAnimating.m_bClientSideAnimation"] = PropertyValue.FromInt(1);
         }
 
         return values;
@@ -970,8 +1008,9 @@ internal static class SyntheticPlayer
         foreach (SendTable table in baseline.Tables)
         {
             tables.Add(
-                table.Name == "DT_TFPlayer"
-                    ? table with
+                table.Name switch
+                {
+                    "DT_TFPlayer" => table with
                     {
                         Properties =
                         [
@@ -981,8 +1020,12 @@ internal static class SyntheticPlayer
                             Table("playershared", "DT_TFPlayerShared"),
                             Table("bcc", "DT_BaseCombatCharacter"),
                         ],
-                    }
-                    : table);
+                    },
+
+                    // `m_bClientSideAnimation`, appended so no earlier property moves (`GestureSnapshot.ClientSideAnimation`).
+                    "DT_BaseAnimating" => table with { Properties = [.. table.Properties, UnsignedInt("m_bClientSideAnimation", bits: 1)] },
+                    _ => table,
+                });
         }
 
         // The held weapon (B437): its handle on the player, its item on the weapon.
@@ -1028,6 +1071,16 @@ internal static class SyntheticPlayer
             Int("m_nData", bits: 32),
         ]));
 
+        // The resource a `PlayerResource` demo sends, as `SchemaWithResource` declares it; listed last, so no other class
+        // or table moves.
+        tables.Add(ArrayTable("m_iTeam"));
+        tables.Add(ArrayTable("m_iPlayerClass"));
+        tables.Add(new SendTable("DT_TFPlayerResource", NeedsDecoder: true,
+        [
+            Table("m_iTeam", "m_iTeam"),
+            Table("m_iPlayerClass", "m_iPlayerClass"),
+        ]));
+
         return new DemoSchema(
             tables,
             [
@@ -1036,6 +1089,7 @@ internal static class SyntheticPlayer
                 new ServerClass(AnimEventClassId, "CTEPlayerAnimEvent", "DT_TEPlayerAnimEvent"),
                 new ServerClass(GestureWeaponClassId, GestureWeaponClass, "DT_GestureWeapon"),
                 new ServerClass(GestureSniperRifleClassId, "CTFSniperRifle", "DT_GestureWeapon"),
+                new ServerClass(GestureResourceClassId, "CTFPlayerResource", "DT_TFPlayerResource"),
             ]);
     }
 
@@ -2769,6 +2823,30 @@ internal static class SyntheticPlayer
             ]);
     }
 
+    /// <summary>A demo whose one player moves only along Z and turns his eyes, a snapshot per entry (B876 review 5, B6).</summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Each snapshot's tick, Z position and eye yaw.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    public static byte[] DemoOfARiseOverTicks(float intervalPerTick, params (int Tick, float Z, float EyeYaw)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        return DemoOfSnapshots(
+            Schema(),
+            intervalPerTick,
+            [
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)
+                    new Dictionary<string, PropertyValue>
+                    {
+                        ["m_vecOrigin"] = PropertyValue.FromVectorXY(0f, 0f),
+                        ["m_vecOrigin[2]"] = PropertyValue.FromFloat(snapshot.Z),
+                        ["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f),
+                        ["m_angEyeAngles[1]"] = PropertyValue.FromFloat(snapshot.EyeYaw),
+                    })),
+            ]);
+    }
+
     /// <summary>A player who enters stating no team and states teams on later ticks (D217's first-stated table).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="snapshots">Each snapshot's tick and the team it states, or null for none; the first enters.</param>
@@ -2847,8 +2925,8 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>
-    /// A recorder (entity 1) and a bystander (entity 2), both running four units a tick along X from tick 100 to 110,
-    /// eye yaw zero — the recorder's networked <c>m_vecVelocity</c> saying (0, 300, 0) all the while (B56).
+    /// A recorder (entity 1) and a bystander (entity 2), both running four units a tick along X from tick 100 to
+    /// <c>lastTick</c>, eye yaw zero — the recorder's networked <c>m_vecVelocity</c> saying (0, 300, 0) all the while (B56).
     /// </summary>
     /// <remarks>
     /// **The velocity disagrees with the motion on purpose**: a body animated from differenced positions runs along X
@@ -2863,8 +2941,11 @@ internal static class SyntheticPlayer
     /// How far the recorded LOCAL view yaw (<c>democmdinfo_t.localViewAngles</c>, his <c>pl.v_angle</c>) turns each tick
     /// from zero at tick 100, when <paramref name="viewed"/>. Zero holds it still, as before.
     /// </param>
+    /// <param name="lastTick">The last snapshot's tick; 110 as before, later for a demo a seek's skip frames cross (B876).</param>
+    /// <param name="recorderVelocityY">The recorder's networked <c>m_vecVelocity[1]</c>; 300 as before.</param>
     /// <exception cref="ArgumentException">A turn is asked for without a view to carry it (B611).</exception>
-    public static byte[] DemoOfARecorderAndABystander(bool viewed = false, float localYawPerTick = 0f)
+    public static byte[] DemoOfARecorderAndABystander(
+        bool viewed = false, float localYawPerTick = 0f, int lastTick = 110, float recorderVelocityY = 300f)
     {
         if (!viewed && localYawPerTick != 0f)
         {
@@ -2896,7 +2977,7 @@ internal static class SyntheticPlayer
             SyntheticDemo.DataTables(schema),
         ];
 
-        for (int tick = 100; tick <= 110; tick++)
+        for (int tick = 100; tick <= lastTick; tick++)
         {
             bool enter = tick == 100;
             List<DecodedEntity> players = [];
@@ -2919,7 +3000,7 @@ internal static class SyntheticPlayer
                     if (entity == 1)
                     {
                         values["m_vecVelocity[0]"] = PropertyValue.FromFloat(0f);
-                        values["m_vecVelocity[1]"] = PropertyValue.FromFloat(300f);
+                        values["m_vecVelocity[1]"] = PropertyValue.FromFloat(recorderVelocityY);
                         values["m_vecVelocity[2]"] = PropertyValue.FromFloat(0f);
                     }
                 }
@@ -2948,6 +3029,95 @@ internal static class SyntheticPlayer
             commands.Add(viewed
                 ? packet with { Prologue = ViewPrologue((tick * 4f, 100f, 64f), (tick - 100) * localYawPerTick) }
                 : packet);
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>
+    /// A point-of-view recorder (entity 1) standing at <paramref name="x"/> facing +X, who dies at <paramref name="deathTick"/>
+    /// and watches his death cam from then to <paramref name="lastTick"/>: `m_lifeState` 2, `m_iObserverMode`
+    /// `OBS_MODE_DEATHCAM`, `m_flDeathTime` the death's (B876 fix 8d item 3). Every packet carries his recorded view at his eye,
+    /// local yaw zero. No corpse entity: what the death cam aims at is the test's to give (`SpectatorView.RagdollOf`).
+    /// </summary>
+    /// <param name="x">Where he stands along X.</param>
+    /// <param name="deathTick">The tick he dies.</param>
+    /// <param name="lastTick">The last packet's tick; the first is 1.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfADeathCam(float x, int deathTick, int lastTick)
+    {
+        const float Interval = 0.015f;
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        List<SendTable> tables = [];
+
+        foreach (SendTable table in baseline.Tables)
+        {
+            tables.Add(table.Name == "DT_BasePlayer"
+                ? table with
+                {
+                    Properties =
+                    [
+                        .. table.Properties,
+                        Table("localdata", "DT_LocalPlayerExclusive"),
+                        UnsignedInt("m_iObserverMode", bits: 3),
+                    ],
+                }
+                : table);
+        }
+
+        tables.Add(new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true, [NoScaleFloat("m_flDeathTime")]));
+
+        DemoSchema schema = new(tables, baseline.ServerClasses);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(Interval, sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int tick = 1; tick <= lastTick; tick++)
+        {
+            bool enter = tick == 1;
+            Dictionary<string, PropertyValue> values = [];
+
+            if (enter)
+            {
+                values["m_vecOrigin"] = PropertyValue.FromVectorXY(x, 0f);
+                values["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[1]"] = PropertyValue.FromFloat(0f);
+                values["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+                values["m_lifeState"] = PropertyValue.FromInt(0);
+            }
+
+            if (tick == deathTick)
+            {
+                values["m_lifeState"] = PropertyValue.FromInt(2);
+                values["m_iObserverMode"] = PropertyValue.FromInt(ObserverModes.DeathCam);
+                values["m_flDeathTime"] = PropertyValue.FromFloat(deathTick * Interval);
+            }
+
+            EntityUpdateType update = enter ? EntityUpdateType.Enter : EntityUpdateType.Delta;
+            DecodedEntity[] updated = values.Count == 0 ? [] : [Entity(decoder, PlayerClassId, 1, values) with { UpdateType = update }];
+            byte[] body = decoder.EncodeEntities(updated, [], isDelta: !enter, 0, out int bits);
+
+            commands.Add(
+                SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol,
+                    tick,
+                    new PacketEntitiesMessage(
+                        MaxEntries: 64,
+                        IsDelta: !enter,
+                        DeltaFromTick: enter ? null : tick - 1,
+                        BaselineIndex: false,
+                        UpdatedEntries: updated.Length,
+                        LengthBits: bits,
+                        UpdateBaseline: false,
+                        Body: body)) with
+                {
+                    Prologue = ViewPrologue((x, 0f, 64f)),
+                });
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
@@ -3030,8 +3200,10 @@ internal static class SyntheticPlayer
                 UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta,
             };
 
+            // A later snapshot stating nothing leaves the player out of its packet (B876 review 6, R5).
+            DecodedEntity[] updated = index > 0 && stated.Count == 0 ? [] : [player];
             byte[] body = decoder.EncodeEntities(
-                [player], [], isDelta: index > 0, 0, out int bits);
+                updated, [], isDelta: index > 0, 0, out int bits);
 
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
@@ -3043,7 +3215,7 @@ internal static class SyntheticPlayer
                         IsDelta: index > 0,
                         DeltaFromTick: index > 0 ? snapshots[index - 1].Tick : null,
                         BaselineIndex: false,
-                        UpdatedEntries: 1,
+                        UpdatedEntries: updated.Length,
                         LengthBits: bits,
                         UpdateBaseline: false,
                         Body: body),
@@ -3077,6 +3249,42 @@ internal static class SyntheticPlayer
                         ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
                         ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                     })),
+            ],
+            preludes:
+            [
+                .. snapshots.Select(snapshot => snapshot.Paused is { } paused
+                    ? new INetMessage[] { new NetTickMessage(snapshot.ServerTick, 0, 0), new SetPauseMessage(paused) }
+                    : [new NetTickMessage(snapshot.ServerTick, 0, 0)]),
+            ]);
+    }
+
+    /// <summary>
+    /// <see cref="DemoOfAServerPause"/> with the player's eye yaw stated in every packet (B876 review 5, B2): what a pause
+    /// leaves of `m_angEyeAngles`, an interpolated member `MoveToLastReceivedPosition` does not move.
+    /// </summary>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Demo tick, the server's tick, the player's X (NaN leaves him out of that packet) and eye
+    /// yaw, and the pause message's <c>m_bPaused</c>, or null for none.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshots"/> is null.</exception>
+    public static byte[] DemoOfAServerPauseWithEyes(
+        float intervalPerTick, params (int Tick, int ServerTick, float X, float EyeYaw, bool? Paused)[] snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        return DemoOfSnapshots(
+            Schema(),
+            intervalPerTick,
+            [
+                .. snapshots.Select(snapshot => (snapshot.Tick, (IReadOnlyDictionary<string, PropertyValue>)(float.IsNaN(snapshot.X)
+                    ? new Dictionary<string, PropertyValue>()
+                    : new Dictionary<string, PropertyValue>
+                    {
+                        ["m_vecOrigin"] = PropertyValue.FromVectorXY(snapshot.X, 0f),
+                        ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                        ["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f),
+                        ["m_angEyeAngles[1]"] = PropertyValue.FromFloat(snapshot.EyeYaw),
+                    }))),
             ],
             preludes:
             [
@@ -3181,7 +3389,15 @@ internal static class SyntheticPlayer
     /// **A reused slot** (B548's `TrackFor(entity, tick)`): the edict is recycled, so the slot holds two tracks and
     /// "the track for slot 1" names neither until a tick is given.
     /// </remarks>
-    public static byte[] DemoOfAReusedSlot(float intervalPerTick, params (int Tick, float X, int Serial)[] snapshots)
+    public static byte[] DemoOfAReusedSlot(float intervalPerTick, params (int Tick, float X, int Serial)[] snapshots) =>
+        DemoOfAReusedSlot(intervalPerTick, eyeYawOfSerial: null, snapshots);
+
+    /// <inheritdoc cref="DemoOfAReusedSlot(float, ValueTuple{int, float, int}[])"/>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="snapshots">Each snapshot's tick, X position and occupant serial, in slot 1.</param>
+    /// <param name="eyeYawOfSerial">Each occupant's eye yaw, sent in every snapshot, by serial; null sends none.</param>
+    public static byte[] DemoOfAReusedSlot(
+        float intervalPerTick, Func<int, float>? eyeYawOfSerial, params (int Tick, float X, int Serial)[] snapshots)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
 
@@ -3207,6 +3423,12 @@ internal static class SyntheticPlayer
                 ["m_lifeState"] = PropertyValue.FromInt(0),
                 ["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red),
             };
+
+            if (eyeYawOfSerial is not null)
+            {
+                values["m_angEyeAngles[0]"] = PropertyValue.FromFloat(0f);
+                values["m_angEyeAngles[1]"] = PropertyValue.FromFloat(eyeYawOfSerial(serial));
+            }
 
             DecodedEntity player = Entity(decoder, PlayerClassId, 1, values) with
             {

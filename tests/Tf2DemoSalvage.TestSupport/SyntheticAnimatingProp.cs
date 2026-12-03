@@ -54,7 +54,18 @@ internal static class SyntheticAnimatingProp
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Demo(models, animationLag, kinds, fullPackets: null, frames);
+        Demo(models, animationLag, kinds, fullPackets: null, clientSideAnimated: false, frames);
+
+    /// <summary>The same, each update stating `m_bClientSideAnimation` 1 (B876 review 3).</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        bool clientSideAnimated,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Demo(models, animationLag: null, kinds: null, fullPackets: null, clientSideAnimated, frames);
 
     /// <summary>The same, with the frames whose packet is full (non-delta) named; the first always is.</summary>
     /// <param name="models">The model precache table.</param>
@@ -69,7 +80,41 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Build(models, animationLag, kinds, fullPackets, weapon: null, frames);
+        Demo(models, animationLag, kinds, fullPackets, clientSideAnimated: false, frames);
+
+    /// <summary>The general form.</summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="animationLag">How far `m_flAnimTime` trails the packet tick; null for none.</param>
+    /// <param name="kinds">One per frame; null for `Enter` first and `Delta` after.</param>
+    /// <param name="fullPackets">The indices of the frames sent in a full packet besides the first; null for none.</param>
+    /// <param name="clientSideAnimated">Whether every update states `m_bClientSideAnimation` 1.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        int? animationLag,
+        IReadOnlyList<EntityUpdateType>? kinds,
+        IReadOnlySet<int>? fullPackets,
+        bool clientSideAnimated,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag, kinds, fullPackets, clientSideAnimated ? [.. frames.Select(_ => (bool?)true)] : null, null, frames);
+
+    /// <summary>
+    /// The same, each update stating `m_bClientSideAnimation` and `m_flPlaybackRate` as given (B876 review 3, item 8): a
+    /// flip to client-side animation, or a rate change mid-sequence. Every update carries `m_flAnimTime` on its own tick,
+    /// so each latches the cycle's history as a real server-animated entity's does.
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Demo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames);
 
     /// <summary>
     /// The same entity as a TF weapon of an item (B873): its class reaches `DT_TFWeaponBase` and every update states
@@ -105,16 +150,226 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<string> models,
         TfWeaponSpec weapon,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Build(models, animationLag: null, weapon.Kinds, weapon.FullPackets, weapon, frames);
+        Build(models, animationLag: null, weapon.Kinds, weapon.FullPackets, clientSide: null, rates: null, frames, weapon: weapon);
+
+    /// <summary>
+    /// The same, except that an update stating the entity client-side animated carries no `m_flAnimTime`, as a real server
+    /// sends it: `SendProxy_ClientSideAnimation` sends no time for such an entity (<c>baseentity.cpp:148-157</c>; B876
+    /// review 4, item 5(a)).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true);
+
+    /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each update also stating `m_bClientSideFrameReset` (B876 session 5f): a change of the stated bit is the toggle
+    /// `ResetClientsideFrame` answers (<c>c_baseanimating.cpp:5021-5028</c>).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets);
+
+    /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, IReadOnlyList{bool?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each update also stating `m_nSequence` (B876, the skip grid's item 5(d)).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="sequences">One per frame: the sequence stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] ServerFaithfulDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        IReadOnlyList<int?> sequences,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences);
+
+    /// <summary>
+    /// The prop as <see cref="Demo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// writes it, preceded by <paramref name="emptyPacketsBefore"/> empty packets, one a tick up to the first frame's: they
+    /// count toward the skip grid's read loops (B876, the grid step), so a fixture can end the first loop at its creating
+    /// update and a cold seek past it runs the client's clock from there.
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame.</param>
+    /// <param name="animationLag">How far `m_flAnimTime` trails the packet tick; null for none.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none; null for a demo that never states it.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedDemo(
+        int emptyPacketsBefore,
+        int? animationLag,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?>? clientSide,
+        IReadOnlyList<float?>? rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag, kinds: null, fullPackets: null, clientSide, rates, frames, emptyPacketsBefore: emptyPacketsBefore);
+
+    /// <summary>
+    /// <see cref="PaddedDemo"/> as <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// writes it: an update stating the entity client-side animated carries no `m_flAnimTime`.
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedServerFaithfulDemo(
+        int emptyPacketsBefore,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, emptyPacketsBefore: emptyPacketsBefore);
+
+    /// <summary>
+    /// The same server-animated prop, each update stating `m_fEffects` as given (B876 item 3): an update stating
+    /// `EF_NODRAW` latches without listing the entity (<c>c_baseentity.cpp:2832-2835</c>).
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="effects">One per frame: the effects stated, or null for none.</param>
+    /// <param name="animationTicks">One per frame: the tick `m_flAnimTime` and `m_flSimulationTime` state, or null for the packet's own.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] EffectsDemo(
+        IReadOnlyList<string> models,
+        IReadOnlyList<int?> effects,
+        IReadOnlyList<int?> animationTicks,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide: null, rates: null, frames, effects: effects, animationTicks: animationTicks);
+
+    /// <summary>
+    /// The prop with one overlay element whose weight each update states (B876 item 3): the decoded half of the overlay
+    /// latch, through the timeline, with `m_bClientSideAnimation` stated on every update.
+    /// </summary>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSideAnimated">Whether every update states the entity client-side animated.</param>
+    /// <param name="weights">One per frame: the overlay's weight, or null to send no overlay field.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] OverlayDemo(
+        IReadOnlyList<string> models,
+        bool clientSideAnimated,
+        IReadOnlyList<float?> weights,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(
+            models,
+            animationLag: 0,
+            kinds: null,
+            fullPackets: null,
+            [.. frames.Select(_ => (bool?)clientSideAnimated)],
+            rates: null,
+            frames,
+            timeOnlyServerSide: true,
+            overlayWeights: weights);
+
+    /// <summary>
+    /// <see cref="ServerFaithfulDemo(IReadOnlyList{string}, IReadOnlyList{bool?}, IReadOnlyList{float?}, IReadOnlyList{bool?}, IReadOnlyList{int?}, ValueTuple{int, int, float[], float?, int?}[])"/>
+    /// with each packet's `net_Tick` carrying <paramref name="serverTick"/> of its demo tick (B876 item 5(e)): a jump past
+    /// the drift limit slams the client's clock (`ClientClock.Note`), so curtime parts from the demo's tick.
+    /// </summary>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="rates">One per frame: the rate stated, or null for none.</param>
+    /// <param name="frameResets">One per frame: the reset bit stated, or null for none.</param>
+    /// <param name="sequences">One per frame: the sequence stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] SlammedDemo(
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<float?> rates,
+        IReadOnlyList<bool?> frameResets,
+        IReadOnlyList<int?> sequences,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates, frames, timeOnlyServerSide: true, frameResets, sequences: sequences, serverTick: serverTick);
+
+    /// <summary>The slammed demo with each server-animated update's `m_flAnimTime` stated (D270: a networked time ahead of the playthrough's curtime).</summary>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="animationTicks">One per frame: the tick `m_flAnimTime` states, or null for the packet's own.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] AnimTimedDemo(
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        IReadOnlyList<int?> animationTicks,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates: null, frames, timeOnlyServerSide: true, animationTicks: animationTicks, serverTick: serverTick);
+
+    /// <summary>
+    /// <see cref="SlammedDemo"/> preceded by <paramref name="emptyPacketsBefore"/> empty packets, each carrying its own
+    /// `net_Tick`, so the client's clock can slam before the entity is created (B876 review 5, B6).
+    /// </summary>
+    /// <param name="emptyPacketsBefore">How many empty packets precede the first frame, one a tick.</param>
+    /// <param name="serverTick">The server tick each packet's `net_Tick` carries, by its demo tick.</param>
+    /// <param name="models">The model precache table.</param>
+    /// <param name="clientSide">One per frame: the flag stated, or null for none.</param>
+    /// <param name="frames">The updates.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] PaddedSlammedDemo(
+        int emptyPacketsBefore,
+        Func<int, int> serverTick,
+        IReadOnlyList<string> models,
+        IReadOnlyList<bool?> clientSide,
+        params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
+        Build(
+            models, animationLag: 0, kinds: null, fullPackets: null, clientSide, rates: null, frames, timeOnlyServerSide: true,
+            emptyPacketsBefore: emptyPacketsBefore, serverTick: serverTick);
+
+    private const string OverlayTable = "DT_Animationlayer";
 
     private static byte[] Build(
         IReadOnlyList<string> models,
         int? animationLag,
         IReadOnlyList<EntityUpdateType>? kinds,
         IReadOnlySet<int>? fullPackets,
-        TfWeaponSpec? weapon,
-        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames)
+        IReadOnlyList<bool?>? clientSide,
+        IReadOnlyList<float?>? rates,
+        (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames,
+        bool timeOnlyServerSide = false,
+        IReadOnlyList<bool?>? frameResets = null,
+        TfWeaponSpec? weapon = null,
+        IReadOnlyList<int?>? effects = null,
+        IReadOnlyList<int?>? animationTicks = null,
+        IReadOnlyList<float?>? overlayWeights = null,
+        IReadOnlyList<int?>? sequences = null,
+        int emptyPacketsBefore = 0,
+        Func<int, int>? serverTick = null)
     {
+        // Any demo that states the flag states the interval too, so a flip's server-animated half runs on TF2's clock.
+        bool clientSideAnimated = clientSide is not null;
+
         if (kinds is not null && kinds.Count != frames.Length)
         {
             throw new ArgumentException($"{kinds.Count} kinds for {frames.Length} frames; give one per frame", nameof(kinds));
@@ -132,7 +387,14 @@ internal static class SyntheticAnimatingProp
         }
 
         // A recording made from a player slot is a POV demo whose local player is that slot: its `svc_ServerInfo` says so.
-        ServerInfoMessage? serverInfo = weapon?.RecorderSlot is { } recorder ? ServerInfo(recorder, schema, weapon.SourceTv) : null;
+        // A client-side-animated prop's clock is demo time, so its demo states TF2's tick interval in `svc_ServerInfo` too
+        // (B876 review 3); the others keep the interval-less header every earlier test was written against.
+        ServerInfoMessage? serverInfo = clientSideAnimated ? ServerInfo(0, schema, sourceTv: true) : null;
+
+        if (weapon?.RecorderSlot is { } recorder)
+        {
+            serverInfo = ServerInfo(recorder, schema, weapon.SourceTv);
+        }
 
         List<INetMessage> signon = [SyntheticDemo.StringTable(ModelPrecache.TableName, [.. models], maxEntries: 32)];
 
@@ -163,6 +425,16 @@ internal static class SyntheticAnimatingProp
             SyntheticDemo.DataTables(schema),
         ];
 
+        for (int empty = frames[0].Tick - emptyPacketsBefore; empty < frames[0].Tick; empty++)
+        {
+            // A slammed demo's empty packets carry its `net_Tick` too, so the clock can slam before the entity exists.
+            INetMessage[] tickOnly = serverTick is null ? [] : [new NetTickMessage(serverTick(empty), 0, 0)];
+
+            commands.Add(serverInfo is not null
+                ? SyntheticDemo.PacketAfter(serverInfo, empty, tickOnly)
+                : SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, empty, tickOnly));
+        }
+
         for (int index = 0; index < frames.Length; index++)
         {
             (int tick, int modelIndex, float[] pose, float? cycle, int? parity) = frames[index];
@@ -181,13 +453,14 @@ internal static class SyntheticAnimatingProp
                 properties.Add(Property(flat, $"{parameter:000}", PropertyValue.FromFloat(pose[parameter])));
             }
 
-            if (animationLag is { } lag)
+            if (animationLag is { } lag && !(timeOnlyServerSide && clientSide?[index] == true))
             {
                 // Beside a simulation time on the packet tick, as a real entity sends both: the decode carries the
                 // animation time onto the demo's axis through the simulation time's base.
                 int networkBase = EntityState.NetworkBase(tick, EntityIndex);
-                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((tick - lag - networkBase) & 0xff)));
-                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt((tick - networkBase) & 0xff)));
+                int animated = animationTicks?[index] ?? tick - lag;
+                properties.Add(Property(flat, "m_flAnimTime", PropertyValue.FromInt((animated - networkBase) & 0xff)));
+                properties.Add(Property(flat, "m_flSimulationTime", PropertyValue.FromInt(((animationTicks?[index] ?? tick) - networkBase) & 0xff)));
             }
 
             // **A TF weapon is client-side animated** (B873 review 16, Sonnet): the SERVER's `CBaseCombatWeapon` constructor
@@ -212,6 +485,41 @@ internal static class SyntheticAnimatingProp
             if (parity is { } counter)
             {
                 properties.Add(Property(flat, "m_nNewSequenceParity", PropertyValue.FromInt(counter)));
+            }
+
+            if (weapon is null && clientSide?[index] is { } flag)
+            {
+                properties.Add(Property(flat, "m_bClientSideAnimation", PropertyValue.FromInt(flag ? 1 : 0)));
+            }
+
+            if (overlayWeights?[index] is { } overlayWeight)
+            {
+                // One element: sequence 1, cycle 0.3, order 0, as `LayerLatchConformanceTests`' stated prop.
+                properties.Add(Property(flat, "lengthprop15", PropertyValue.FromInt(1)));
+                properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(1), OverlayTable));
+                properties.Add(Property(flat, "m_flCycle", PropertyValue.FromFloat(0.3f), OverlayTable));
+                properties.Add(Property(flat, "m_flWeight", PropertyValue.FromFloat(overlayWeight), OverlayTable));
+                properties.Add(Property(flat, "m_nOrder", PropertyValue.FromInt(0), OverlayTable));
+            }
+
+            if (effects?[index] is { } flags)
+            {
+                properties.Add(Property(flat, "m_fEffects", PropertyValue.FromInt(flags)));
+            }
+
+            if (frameResets?[index] is { } toggle)
+            {
+                properties.Add(Property(flat, "m_bClientSideFrameReset", PropertyValue.FromInt(toggle ? 1 : 0)));
+            }
+
+            if (rates?[index] is { } rate)
+            {
+                properties.Add(Property(flat, "m_flPlaybackRate", PropertyValue.FromFloat(rate)));
+            }
+
+            if (sequences?[index] is { } sequence)
+            {
+                properties.Add(Property(flat, "m_nSequence", PropertyValue.FromInt(sequence)));
             }
 
             if (weapon is not null && classId != ClassId)
@@ -394,7 +702,7 @@ internal static class SyntheticAnimatingProp
             // A tick-encoded time decodes against the SERVER tick, which `net_Tick` carries (`EntityState.NoteTickEncodedTimes`).
             List<INetMessage> messages = animationLag is null
                 ? [entities]
-                : [new NetTickMessage(tick, 0, 0), entities];
+                : [new NetTickMessage(serverTick?.Invoke(tick) ?? tick, 0, 0), entities];
 
             // A model precached mid-recording: the whole table restated with it appended, before this frame's entities.
             if (weapon?.PrecachedAt is { } added && added.Frame == index)
@@ -654,6 +962,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_flSimulationTime", 1, string.Empty, 0f, 0f, 8, 0),
                 new SendProperty(SendPropType.VectorXY, "m_vecOrigin", 1, string.Empty, -16384f, 16384f, 32, 0),
                 new SendProperty(SendPropType.Float, "m_vecOrigin[2]", 1, string.Empty, -16384f, 16384f, 32, 0),
+                new SendProperty(SendPropType.Int, "m_fEffects", 1, string.Empty, 0f, 0f, 10, 0),
             ]),
             new SendTable("m_flPoseParameter", NeedsDecoder: false,
             [
@@ -669,10 +978,36 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.Int, "m_nSequence", 1, string.Empty, 0f, 0f, 9, 0),
                 new SendProperty(SendPropType.Int, "m_nNewSequenceParity", 1, string.Empty, 0f, 0f, 3, 0),
                 new SendProperty(SendPropType.Int, "m_bClientSideAnimation", 1, string.Empty, 0f, 0f, 1, 0),
+                new SendProperty(SendPropType.Int, "m_bClientSideFrameReset", 1, string.Empty, 0f, 0f, 1, 0),
+
+                // Sent at 32 bits over a synthetic range, so a stated rate decodes within the quantization the tests allow.
+                new SendProperty(SendPropType.Float, "m_flPlaybackRate", 1, string.Empty, -4f, 12f, 32, 0),
             ]),
             new SendTable("DT_ServerAnimationData", NeedsDecoder: false,
             [
                 new SendProperty(SendPropType.Float, "m_flCycle", 1, string.Empty, 0f, 1f, 32, 0),
+            ]),
+            // One overlay element in the real nested shape (`DT_OverlayVars`, `c_baseanimatingoverlay.cpp`; B876 item 3).
+            new SendTable("DT_Animationlayer", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "m_nSequence", 1, string.Empty, 0f, 0f, 11, 0),
+                new SendProperty(SendPropType.Float, "m_flCycle", 1, string.Empty, 0f, 1f, 32, 0),
+                new SendProperty(SendPropType.Float, "m_flWeight", 1, string.Empty, 0f, 1f, 32, 0),
+                new SendProperty(SendPropType.Int, "m_nOrder", 1, string.Empty, 0f, 0f, 5, 0),
+                new SendProperty(SendPropType.Float, "m_flPrevCycle", 1, string.Empty, 0f, 1f, 32, 0),
+            ]),
+            new SendTable("_LPT_m_AnimOverlay_15", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.Int, "lengthprop15", 1, string.Empty, 0f, 0f, 4, 0),
+            ]),
+            new SendTable("_ST_m_AnimOverlay_15", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "lengthproxy", 1, "_LPT_m_AnimOverlay_15", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "000", 1, "DT_Animationlayer", 0f, 0f, 0, 0),
+            ]),
+            new SendTable("DT_OverlayVars", NeedsDecoder: false,
+            [
+                new SendProperty(SendPropType.DataTable, "m_AnimOverlay", 1, "_ST_m_AnimOverlay_15", 0f, 0f, 0, 0),
             ]),
             new SendTable("DT_DynamicProp", NeedsDecoder: true,
             [
@@ -682,6 +1017,7 @@ internal static class SyntheticAnimatingProp
                 new SendProperty(SendPropType.DataTable, "baseanimating", 1, "DT_BaseAnimating", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "serveranimdata", 1, "DT_ServerAnimationData", 0f, 0f, 0, 0),
                 new SendProperty(SendPropType.DataTable, "m_nModelIndexOverrides", 1, "m_nModelIndexOverrides", 0f, 0f, 0, 0),
+                new SendProperty(SendPropType.DataTable, "overlay_vars", 1, "DT_OverlayVars", 0f, 0f, 0, 0),
             ]),
             // One element of the item's own attribute list, in the real nested shape (`SendPropUtlVectorDataTable`, B234).
             new SendTable("DT_ScriptCreatedAttribute", NeedsDecoder: false,

@@ -41906,6 +41906,8 @@ included), on show, and hides for a won round or `cl_spec_carrieditems 0`.
 - **A point-of-view recorder in `OBS_MODE_ROAMING` has no observer target**: `GetObserverTarget` answers NULL there
   (c_baseplayer.cpp:556-559), so `HudStates` no longer passes the stale handle on, for every HUD reader.
 - A seek starts the walk afresh (`ResetItemPanel`): *interpolated*, a game played to that tick would be part-way through.
+  **Superseded by B876 fix 10 (D270)**: a seek replays the walk over the ticks before its window (`VguiHud.ItemWalkBefore`,
+  `TfSpectatorGui.ReplayItemPanel`); its limit is recorded in B876.
 - Observed: `--shot` at tick 24150 draws "slugmundo is carrying:" over his Wrap Assassin, its attributes and set, at the
   bottom right. The white "[unknown]" over the name, which TF2 also drew, is there too.
 - Tests: `TfSpectatorItemPanelConformanceTests` (11) and `CorpusSpectatorItemPanelTests` (lcor), which drives the panel
@@ -47770,6 +47772,17 @@ rise inside the window after such a reset can then hold or floor the target agai
 hold. No test combines the two. Fix shape: derive the cycle's target and floor from the anchored list when an anchor is
 in force; a conformance test of a rise across an unseen reset.
 
+## B891 — a delay rise floors at the furthest-aiming frame, which need not be the frame whose cut the engine kept (2026-11-27) — FIXED
+
+**This branch holds only the merge note below; B891's entry is on `fix/b891-r4`. At B891's merge, fold this paragraph
+into that entry and keep one heading.** B876 item 12 (session 5m, `fix/b876-r5m-item12`) made `ScenePropTrack` the one
+owner of the client-side rules: `ClientSideFlipReArms`, `CycleExcludedAt`, `LatchedEachFrameBefore` and `FollowingAt`.
+B891 deletes its copies at merge and uses these: its `Excluded` becomes `CycleExcludedAt`, and its flip record
+(`_clientSideFlips`, filled in `Stamp` by comparing `ClientSideAnimated`; `ClientSideFlipAtOrBefore`) is either dropped
+for `_cycleWrites.ArmedBy` (the flip already arms `_cycleWrites` here) or, if the settle walk's jump still needs the last
+flip, filled from `Add` where `ClientSideFlipReArms` answers true. The two flip rules differ in one term — ours skips an
+update while prediction holds the cycle out (`!Removed`) — and ours stands. Full record: B876, item 12.
+
 ## B880 — a sequence transition forced at bone setup by a parity the last setup did not see (2026-11-26) — FIXED
 
 Found in B878 review 1 (Fable, the cavecrew reviewer), *not read beyond the call*. `MaintainSequenceTransitions` calls
@@ -49045,6 +49058,49 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
+
+Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
+where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding
+code is the closed engine's demo player (`engine.dll`; the SDK on disk has no `cl_demo.cpp`), so the claim is
+unverified. First step: disassemble the `dem_consolecmd` case of the demo player's read loop and list what it passes to
+the command buffer (all text, or a filtered set).
+
+**Why it matters, if true:** a POV recorder's mid-demo `hud_saytext_time`, binds or HUD toggles would change the HUD as
+the demo plays, and a seek would have to replay them (D270). **It meets an owner decision:** D190 makes interp the
+watcher's setting, read from the viewer's config; a recorded `cl_interp` executed on playback would override it. If the
+engine executes such commands, which ones run is the owner's call against D190, not a parity default.
+
+Found by B876 fix round 8 (the synthetic scout was never posed because the gesture demo sent no player resource).
+`ScenePlayer.PlayerClass` comes only from the player resource; `C_TFPlayer::ValidateModelIndex` picks the model from
+`GetPlayerClass()`, the entity's own networked `m_PlayerClass` (`c_tf_player.cpp:9017-9020`), and every class read on the
+client (`IsPlayerClass`, the anim state) is the same member. *Read*, not measured: where the two can differ on a real demo
+(a class change between resource updates, a resource lagging the entity) is unmeasured. *Not fixed*.
+
+## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN
+
+Found in B876 part 2 (session 5m), *read* in the SDK, *not measured*, not built (out of B876's scope). Three pieces of
+`CTFPlayerAnimState` state step by `gpGlobals->frametime` and carry from frame to frame; the viewer has none of them, in
+playback or on a seek:
+
+- **A moving taunt's movement parameters** — `Taunt_ComputePoseParam_MoveX` (`tf_playeranimstate.cpp:821-860`) integrates
+  `m_flTauntMoveX` toward ±1 from `IN_FORWARD`/`IN_BACK` in `m_nButtons` by `frametime / GetTauntMoveAcceleration()`
+  (1 a frame when that is 0), decays it to 0 by the same step when no button is held, zeroes it outside a taunt that
+  `CanMoveDuringTaunt`, and writes `move_x` as `Sign( x ) * SimpleSpline( |x| )`. `Taunt_ComputePoseParam_MoveY` (`:866-901`)
+  does the same for `m_flTauntMoveY` from the sign of `GetTauntYaw() - GetPrevTauntYaw()` by `frametime /
+  GetTauntTurnAccelerationTime()`. The viewer writes `move_x`/`move_y` from the velocity in a taunt.
+- **The kart's lean** — `Vehicle_LeanAccel` (`:933-944`) is a damped spring: `accel = 0.1 × (in − pos) − 1.5 × vel`,
+  `vel += accel × frametime`, `pos += vel × frametime`, then `pos −= 0.1 × pos` and a clamp to ±1;
+  `Vehicle_ComputePoseParam_AccelLean` writes `m_flVehicleLeanPos` to `move_x` (`:928-931`). Its caller and input (`flInAccel`)
+  are not read here.
+- **The kart's ground smoothing** — in a kart, `m_vecSmoothedUp` approaches the ground normal under a 64-unit trace
+  (or straight up) by `0.2 × frametime` a component (`Approach`, `:447-458`), and the drawn angles are built from it
+  (`:460` on, not read past `:464`).
+
+Each is per-frame state, so once it exists the seek replay (`PlayerFeet`'s skip frames, D267) carries it: a reload runs it
+from its constructor's zeros once a skip frame. Fix shape: a conformance test per integrator from a hand-driven oracle
+(the buttons, the taunt yaw, the lean input), then the state beside `PlayerFeet`, then the seek replay. *Not fixed*.
+
 ## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
 
 Found in B873 review 16 (Fable), *read*: `Interp_Interpolate` skips a variable whose `m_bNeedsToInterpolate` is false
@@ -49281,7 +49337,15 @@ read*). Two halves survive where the engine's recreation would not:
    (`DemoTimeline.RecordProp`), so after a full packet it keeps the old clock whenever the toggle is unchanged (or
    absent from the rebuilt bag). `OnNewModel` also does not run (`modelSet` needs a new track or a changed
    path), where a recreated entity holds no model and runs it; for an unchanged model its pose reset equals
-   `ResetLatched`'s at the same tick, so that part draws nothing different (*reasoned*).
+   `ResetLatched`'s at the same tick (*reasoned*) — but **not its controllers** (B876): `OnNewModel` overwrites the live
+   `m_flEncodedController` with `SetBoneController( i, 0.0 )` (`c_baseanimating.cpp:1148`), which `ResetLatched` then
+   seeds, so a recreated entity holds the model's zero for every controller the packet does not restate.
+3. **A restated entity's controllers and layers take a restore** (from B885, moved here by B876 review 1): the same
+   track's next `ScenePropTrack.Add` is not its first, so `PreDataUpdate`'s restore from the last networked value runs
+   (`ReceiveControllers`) where the recreated entity's `DATA_UPDATE_CREATED` skips it (`c_baseentity.cpp:2161-2166`), and its
+   layer watchers continue where the new entity's are new. Every field is written either way — an `Enter` carries
+   everything (`EntityState.AnimationSentBy`) — so what differs is the controllers' `OnNewModel` zero above and the
+   layers' histories, which a new track gives.
 
 Measured 2026-11-26 on branch `fix/b871-created-reset` (`dotnet run --project managed/Tf2DemoSalvage.Cli -c Release --
 <demo> -t -o out.txt -q`, then a count of `svc_packetentities delta 0` lines, beside `delta 1`): all 15 gcor demos
@@ -49306,7 +49370,59 @@ as the engine's new entity does (`WeaponWorldModelBranchConformanceTests.Build_A
 this entry keeps: the omitted entities, and every other track's memory across a full packet — the wire-model `modelSet`
 of a non-weapon included.
 
-## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN
+## B887 — the layers' guard is recorded per whole tick, and the no-view rule for an earlier pair is arithmetic (2026-11-27) — FIXED
+
+**Fixed inside B876 (review 1, 2026-11-27)**: B876's own work, so finished on its branch (D261) — see B876's review 1
+paragraph for all three parts and their tests. **The finding below is as filed and is superseded by that fix**; its
+closing "*Not fixed*" is the state when filed.
+
+
+Found writing B876, *reasoned*. A view's `BoneSetups.NoteSetUp` takes the frame's tick floored, so the pair its
+`CheckForLayerChanges` record names is the one bracketed at the whole tick, where a frame between ticks brackets at its
+own target; with no view, whether the guard ran on an earlier pair is "the older entry arrived before the delayed target
+reached its changetime" on the integer arrival and the schedule's delay there, and the element's looping flag is "a
+sequence changed between latches at or before the older entry" — neither asks whether a flushed entry or a rise kept a
+frame from bracketing that pair. And `Motion` settles a layer on its stored entries, where the engine's
+`COMPARE_HISTORY` reads entries the guard rewrote. Each shows only at a boundary frame or a flushed or risen pair. Fix
+shape: pass the frame's own tick to `NoteSetUp`; walk the pair's frames for the no-view rule; settle on the rewritten
+entries. *Not fixed*.
+
+## B886 — a later model change's controller overwrite draws until the next update when the variable is not interpolating (2026-11-27) — OPEN
+
+Found writing B876, *read*. `OnNewModel` writes `SetBoneController( i, 0.0 )` into the live `m_flEncodedController`
+(`c_baseanimating.cpp:1148`) on every model set. On a creation `ResetLatched` makes it the history (fixed in B876); on a
+later update it is transient — the next `PreDataUpdate` restores the networked value (`c_baseentity.cpp:2164-2167`) — but
+until then `Interp_Interpolate` writes the variable only while its `m_bNeedsToInterpolate` is set
+(`c_baseentity.cpp:879-880`), so a controller that did not change on that update draws the encoded zero for one update
+interval. This project draws the interpolated history then. Needs `m_bNeedsToInterpolate` per variable, which B860's
+settle machinery approximates. *Not fixed*.
+
+**The widened half is B876's and is fixed there (review 2, D261)**: review 1 found that ANY write the latch does not
+follow draws live once the variable has stopped interpolating — an update carrying an animation field without changing
+the animation time (`animTimeChanged`, `c_baseentity.cpp:2570`) restores the last networked value and unpacks over it, and
+that live value draws until a latch that changes the value re-arms it (`:2828-2829`). Review 2 models it for every
+animation variable, latched before or not (`ScenePropTrack.LiveValue`). **What stays here is the model change's
+overwrite alone**: `OnNewModel`'s encoded zero written into a settled variable's live value, which the track does not yet
+note as a live write.
+
+## B885 — a re-entry or a recreation re-sends every field, which the track's "sent" test misses (2026-11-27) — FIXED
+
+**Closed by B876 review 1 (2026-11-27)**: the re-entry half was B876's own and is fixed there — the decoder's list of the
+properties each update carried, `EntityState.AnimationSentBy` (everything on an `Enter`), replaces the compare of two
+states. The recreation half is B877's: a recreation is a new entity, which B877's new track per restated entity makes.
+
+
+Found writing B876, *reasoned*. The controller and layer histories store the client's values: restored from the last
+networked value, then the fields the delta carried (B876). A field counts as sent when its bits differ from the previous
+update's, which holds for a delta, and the track's first update sends everything. But an `Enter` of a delta packet for
+an entity the client still holds decodes from the baseline (`CL_CopyNewEntity`, not read here), writing every field, and
+a full packet's recreation (`JustCreated` on a later update of the same track) is a new entity — no restore, every field,
+and `OnNewModel` again (which the build calls only when the path differs, B870). Both leave an unsent element at the
+restored or overwritten value here where the engine has the networked one. Fix shape: pass the update kind to
+`ScenePropTrack.Add` (the entity table knows it) and treat both as sending everything; call `OnNewModel` on every
+creation. *Not fixed*.
+
+## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN, gated parts merge (D278); D276's reverse-play HUD owed on the reset base
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
 interpolated, animation-latched variables: `m_iv_flEncodedController` (`AddVar( m_flEncodedController, …,
@@ -49318,17 +49434,2958 @@ interpolate. Each needs its own history (and `ResetLatched`, B871, then resets i
 with `CheckForLayerChanges`' guard for the layers (`c_baseanimatingoverlay.cpp`). Fix shape: conformance tests of a
 sweeping controller and a layer weight blending between two updates, then the histories. *Not fixed*.
 
+**Fixed (2026-11-27, `fix/b876-interpolate-layers-and-controllers`).** Read: `AddBaseAnimatingInterpolatedVars`
+(`c_baseanimating.cpp:887-897`), `OnNewModel`'s controller block (`:1140-1149`), `SetBoneController` (`:5971-5982`),
+`Studio_SetController` and `FindController` (`public/bone_setup.cpp:4975-5044`), `PreDataUpdate`'s
+`Interp_RestoreToLastNetworked` (`c_baseentity.cpp:2164-2167`, `:816-835`), `PostDataUpdate`'s latch and `ResetLatched`
+(`:2570-2620`), `OnLatchInterpolatedVariables` (`:2806-2836`), `ResizeAnimationLayerCallback`, `CheckForLayerChanges` and
+`AccumulateLayers` (`c_baseanimatingoverlay.cpp:67-111`, `:207-290`, `:294-325`), `C_AnimationLayer`'s `Lerp` family
+(`client/animationlayer.h:111-170`), and `CInterpolatedVarArrayBase`'s `NoteChanged`, `Reset`, `GetInterpolationInfo`,
+`SetMaxCount`, `_Interpolate`, `TimeFixup2_Hermite` and `_Interpolate_Hermite`, and the two constructors
+(`interpolatedvar.h:627-671`, `:740-751`, `:799-907`, `:1279-1299`, `:1310-1341`, `:1372-1458`, `:1562-1587`).
+
+- **Controllers**: `ScenePropTrack` keeps `m_iv_flEncodedController` (four wide until `OnNewModel` sets the model's count,
+  looping where the controller rotates), latched with the cycle. Its entries are the CLIENT's array: every update but a
+  creation restores the last networked value and then writes what the delta changed; `OnNewModel` resizes (a changed
+  width wipes and reseeds from the live value) and overwrites the live value with `Studio_SetController( 0.0 )`. On a
+  creation `ResetLatched` then seeds that overwrite and makes it the last networked value, so an element the server never
+  changes again keeps the model's zero. Interpolated as the pose parameters are (`ArrayBetween`, shared).
+- **Layers**: the decode keeps every element, with its element index, `m_flPrevCycle` and unused slots; `ScenePose.Layers`
+  is `SceneAnimationLayers.Accumulated` of them (the lower element wins an order, `:313-321`), `LayerElements` the vector.
+  Each element has its own `C_AnimationLayer` history per watcher life (a shrink past it ends the life). A sample is a
+  bone setup: when the pair plays two sequences the older entry takes the newer's sequence, prev cycle and weight, the
+  third sample an extrapolated cycle, and the element's looping flag the sequence's; then the cycle lerps or splines and
+  the weight lerps. A view's setups record each pair whose guard they ran (`BoneSetup.Layers`, `LayerGuard`), so the
+  rewritten third sample and the flag — which starts false and nothing else sets — persist as the engine's do, per view;
+  no view sets up every frame.
+
+Tested by `LayerControllerInterpolationConformanceTests` (7: a sweeping controller 0.4; a rotating one across the wrap
+0.95; a created entity's controller 0.5 then `Lerp_Hermite` 0.425; a layer's cycle and weight 0.4 and 0.6; the guard's
+cycle from the prev cycle 0.2 with the weight held at 0.8; the flag persisting into a later pair 0.9875 against 0.7375;
+a view that did not set up across the change 0.7375 against one that did 0.9875), `AnimationLayerStateTests` (2 new:
+elements kept with their index and prev cycle; the lower element wins an order). Sabotaged one at a time, each reddening
+its tests: the controllers' fraction zeroed (the three controller tests), their looping flags inverted (the wrap test),
+the overwrite dropped (the creation test), the layers' fraction zeroed (the four layer tests), the guard's prev cycle and
+its weight dropped (the guard test, each), the no-view flag never set (the persistence test), the view's recorded flag
+inverted (the per-view test), the order claim made non-exclusive (the shared-order test), the prev cycle not decoded (both
+decode tests). Filed: B885 (a re-entry or recreation re-sends every field), B886 (a later model change's transient
+overwrite), B887 (the guard record per whole tick; the no-view rule's arithmetic; settling on stored entries). Not
+modelled: `m_flOverlayPrevEventCycle`'s reset (`:281`), the layers' animation events, which this project does not fire.
+*Not verified by looking.*
+
+**Review 1 (2026-11-27, `fix/b876-r2` — the branch above was checked out in another worktree; Fable, Sonnet, the cavecrew
+reviewer, Codex).** Read further: `PostDataUpdate`'s `animTimeChanged` gate (`c_baseentity.cpp:2570-2590`),
+`AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:887-897`: `m_bClientSideAnimation` adds `EXCLUDE_AUTO_INTERPOLATE`
+to the CYCLE alone, so it does not touch the controllers or the layers), `AddVar` (`:6372-6416`, `m_bNeedsToInterpolate`
+set at registration), `Interp_Interpolate` (`:861-893`), `Interp_Reset`/`ResetLatched` (`:5866-5885`), `NoteChanged`
+(`interpolatedvar.h:627-665`), the three-index `GetInterpolationInfo` (`:892-907`, whose `oldest` is taken whenever valid),
+and `SetBoneController`/`FindController`/`Studio_SetController` (`c_baseanimating.cpp:5971-5982`,
+`bone_setup.cpp:4975-5044`).
+
+- **A real-demo assertion** (`LayerInterpolationCorpusTests`, z1800, 3,000 ticks): 48 layered prop draws, 29 layers drawn
+  strictly between the two keyframes around their moment, and a nonzero `m_flPrevCycle` decoded under that name — the
+  production wiring (`DemoTimeline`'s `LayerElements`) is now the only thing that makes it pass. **Controllers have no
+  such assertion**: every model the 2013 SourceTV foundry demo draws, buildings included, declares zero (measured,
+  `StudioBoneControllers.cs`) — **one demo's models, not TF2's content as a whole** (review 2: the claim rests on that one
+  sample) — so the synthetic tests are their evidence.
+- **The latch is `animTimeChanged`, and an entity that states no animation time never latches its controllers or its
+  layers** (`Add(…, animationTimeStated, sent)`; the build passes whether `m_flAnimTime` was ever stated). Its histories
+  are `ResetLatched`'s; they stop interpolating the first frame whose target reaches the reset, and from then the live
+  value — the reset's networked value restored and each update's carried fields over it — draws at each update's arrival
+  (`ScenePropTrack.UnlatchedWrites`; an empty history draws the live value from the first update). *Superseded by review
+  2*, which gives the cycle and the pose parameters the same gate and the live draw to every variable, latched or not
+  (`LiveValue`).
+- **What an update carried is the decoder's list** (`EntityState.AnimationSentBy`: an `Enter` is everything), replacing
+  the compare of two states (B243); a track's first update writes everything. B885's re-entry half is closed by it; its
+  recreation half moved to B877, whose "draws nothing different" is corrected for the controllers.
+- **B887, all three parts, here** (D261): a view records its setup at the frame's own tick under the schedule the frame
+  sampled with (`DemoTimeline.NoteBonesSetUp` → `BoneSetups.NoteSetUp(track, tick, schedule)`); with no view, whether the
+  guard ran on a pair is answered by walking the frames that could bracket it (`FramesBracket`), and the element's flag by
+  walking the frames after each sequence change, newest first; and `Motion` settles a layer on the entries as the guards
+  left them (`LayersSettled`, `COMPARE_HISTORY` on the rewritten older entry and third sample). *Arithmetic*: every delay
+  is a whole number of ticks (`DelayTicksFor`, `InterpolationSchedule.TicksAt`) and every changetime a tick, so a frame
+  between ticks brackets the pair its floored tick does — part 1 changes no answer today and is kept as the engine's
+  rule; the test that moves is the schedule's (item 10).
+- **A view's guard from a setup after the moment drawn — a seek back — is not believed** (`LayerGuard.At`): the no-view
+  rule answers in its place (*our choice*; the engine never seeks back), and the next setup drops it.
+- **The guard's `fabs( t0 - t1 ) > 0.001f`** is transcribed (`t0 != t1 ? … : 0`); a bracket of two entries always has
+  `t0 > t1` on ticks, so the zero arm is unreachable here and stays as the engine wrote it.
+- **Performance, no behaviour change**: `PoseKeyframes.SameValues`/`WithoutLists` include `LayerElements`, so a layered
+  prop's rest is shared again (D217); a model declaring no controller skips the controller history (nothing reads it);
+  `TrimBefore` walks the layer lives with no lambda and no empty list; `LayerGuardsAt` copies the record only when it
+  writes; `LayersAt` assembles on the stack and allocates only the answer; a never-latched controller array is drawn
+  without a copy. Measured before and after on z1800: inconclusive, and allocation per frame read higher after
+  (`docs/measurements/2026-11-27-b876-review-1-frame.md`).
+- **Dead code**: `ReceiveLayers`' `created` arm is gone (a creation's elements are all new watchers, which take the
+  fields the update carried over the constructor's zeros); `ModelBoneController.Encode` became `EncodeZero`, keeping only
+  the arms zero reaches.
+- **The `Describe` path** (a model the build reaches only through the view) keeps a four-wide controller history with no
+  loops and no zero: B873 part 3.
+
+Tested by `LayerControllerReviewConformanceTests` (28) and `AnimationLayerStateTests` (2 new), plus the corpus test.
+Sabotaged one at a time, each reddening exactly the tests named: the `LayerElements` wiring emptied and `m_flPrevCycle`
+renamed (the corpus test, each); the animation-time gate ignored and the live draw inverted (the two no-animation-time
+tests, each); the controllers' and the layers' sent mask ignored (the created controller test and the restated-equal
+false case; the no-animation-time layer test and the layer false case); `num` forced to 0 and the extrapolation's
+looping inverted (both extrapolation cases, each); the no-view pair walk inverted (the rewritten third sample, the settle
+true case); `Before` ignored (the later-guard test); the future bound removed (the scrubbed-back and two-changes tests);
+the walk's sequence test removed (the flushed test); the settle read from stored entries (the settle true case); the
+controllers' and the layers' settle terms skipped (their Motion tests; the layers' also the false case); the shrink not
+ending a watcher (the shrink test); `ResetLatched` not resetting the layers (the reset test); `FindController` ignoring
+the input (the out-of-order test); the rotation wrap arms disabled (the 200..400 and −500..−300 cases); the width capped
+at one (the two-controller and out-of-order tests); the setup's schedule replaced by the track's (the longer-delay case);
+the decoder's weight bit moved (the `AnimationSentBy` delta test). *Not verified by looking.*
+
+**Review 2 (2026-11-27, `fix/b876-r3` from `6185affa5` — `fix/b876-r2` was checked out in another worktree; Fable,
+Sonnet, the cavecrew reviewer, Codex).** Read further: the latch's `!bPredictable && !IsClientCreated()`
+(`c_baseentity.cpp:2579-2594`), `OnLatchInterpolatedVariables` (`:2810-2836`, the re-arm at `:2828-2829`),
+`Interp_Interpolate` (`:861-893`), `AddVar`/`RemoveVar` (`:6372-6441`), `Interp_Reset` (`:5865-5875`), `Reset`, `NoteChanged`
+and `RestoreToLastNetworked` (`interpolatedvar.h:627-686`, `:740-751`), `ResizeAnimationLayerCallback`
+(`c_baseanimatingoverlay.cpp:84-108`), `C_BaseAnimating::PostDataUpdate` (`c_baseanimating.cpp:4685-4750`). The engine is
+written up in findings 116.
+
+- **One animation latch** (item 1): `ScenePropTrack.Add` gates the cycle, the pose parameters, the controllers and the
+  layers on one test, `!predictable && animationTimeStated && animTimeChanged`. The entry review 1 filed for the cycle and
+  pose parameters is deleted and finished here (D261; its number also collided with another branch's). `predictable` is
+  the build's `GetPredictable()` before this update: a TF weapon owned, at the previous update, by a POV recorder while
+  `cl_predict` is on (`DemoTimeline.RecordProp`). **Players**: the path reaches their tracks, but a player's drawn pose
+  takes only origin, angles and eyes from `At` (`DemoTimeline.Sampled`), and its sequence, cycle, pose parameters and
+  layers from the client's own animation state, so nothing drawn for a player changes (*read*); their tracks stop
+  storing a cycle and pose entry per update. A client-side-animated cycle is still handed over unblended —
+  `PostDataUpdate` puts back `m_flOldCycle` (`c_baseanimating.cpp:4689-4692`).
+- **The animation time converts only when carried** (item 2): `EntityStateTable.Apply` passes which tick-encoded times the
+  update carried; re-decoding the retained offset against a later base moved it by 100 after a rollover. *Measured*,
+  `animation-latches z1800` (Release, under the lock): with the fix reverted, **16,879 latches, 1,629 on an update that
+  did not carry `m_flAnimTime`**; with it, **15,251 and 0**.
+- **`m_bNeedsToInterpolate` per variable** (items 3-4, `LiveValue`): armed by `AddVar` (the track's first update; every
+  surviving layer element at each resize) and by a latch whose `NoteChanged` found a change; `Reset` arms nothing. Once a
+  variable's first frame from its arming finds no more changes (`SettleFrame`, each frame under its own schedule, memoized),
+  an update after that frame draws its live value — restore plus what it carried — latched before or not. This is B886's
+  widened half, done here; B886 keeps the model change's overwrite. Live writes are stamped with the arrival; `Motion`
+  wakes at each (`LiveWriteAfter`). `FramesBracket` walks under the caller's schedule. Its bound — the walk stopped
+  once the target passed the newer entry, so a delay rise that brought the target back before it was not followed — was
+  a divergence, not a bound of ours: closed by review 3 (item 4).
+- **The restore after a track's first update** (item 5): a track begun on an entity the client already held seeds the last
+  networked value with the whole state (controllers, cycle, pose parameters, layers), where it restored zeros; a
+  creation's `ResetLatched` copies the same value. Output-level: `PropsAt_ANeverLatchedLayerUpdatedInOneField_…`
+  (synthetic, through `DemoTimeline.PropsAt`). Not checked on z1800 for such an entity.
+- **Performance** (item 6): `TargetFor`'s capturing lambdas moved to `PrunedFloor`, so no closure is made on its early
+  returns; `LiveDrawn` reads its live value first and walks nothing for a variable that latches every update (a latch is a
+  marker, no array); the controllers' and pose parameters' live answer is merged once per stored write (`MergedArray`,
+  documented as an aliased read-only array); `LayersAt` keeps its last answer while the elements are equal (one array per
+  miss — an interpolating layered prop pays it every frame). Measured paired Release on z1800
+  (`docs/measurements/2026-11-27-b876-review-2-frame.md`): **inconclusive** — the after run began at 100% machine load and
+  the two runs covered different frames and ticks. (This paragraph first claimed total allocation fell, 1,234 → 1,089 MB,
+  and "corrected" review 1's record the same way; review 3 withdrew both, since totals over different frames compare no
+  better than per-frame figures.)
+- **Tests and records** (items 7-8): the build's two arguments have an output-level test through `DemoTimeline.Build`
+  (`PropsAt_ABuiltPropStatingNoAnimationTime_…`); the controller bit, the three-digit ordinal and both list shapes of
+  `AnimationSentBy` are tested; the two guard tests have controls (a twin whose guard ran differs); the corpus test asserts
+  a floor of 25 under the frame's own schedule; `BoneSetups.NoteSetUp(track, double)` is deleted (D180). The fingerprint
+  test is re-recorded with its control. The `Enter`-is-everything rule is cited at `EntityState.AnimationSentBy`.
+
+Tested by `AnimationLatchConformanceTests` (15), `AnimationLayerStateTests` (6 new), `LayerControllerReviewConformanceTests`
+(controls), the corpus test. Sabotaged one at a time, each reddening the tests named: the predictable term dropped (the
+predicted case); the animation-time term dropped (nine no-animation-time tests); every time converted (the rollover
+case); writes after a latch dropped (the three after-latch tests); a reset that arms (the second-reset test); the resize
+arm skipped (the resize case); the first-update seed skipped (the `PropsAt` layer test); the write wake removed (the
+`Motion` test); the build's sent list or its animation-time flag made constant (the built-prop test, each); the
+controller bit shifted (two decode tests); the ordinal widened (three decode tests); every latch re-arming (the unchanged
+latch test); `update >= settled` (the resize case); the cycle's latch always re-arming (the unchanged cycle test).
+*Not verified by looking.*
+
+**Review 3 (2026-11-27, `fix/b876-r4` from `49f440640` — `fix/b876-r3` was checked out in another worktree; Fable, Sonnet,
+the cavecrew reviewer, Codex).** Read further: `SetPredictable` → `UpdateRelevantInterpolatedVars` and
+`Remove`/`AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:856-912`), `CheckInitPredictable`
+(`c_baseentity.cpp:2674-2713`), `CTFWeaponBase::OnDataChanged`'s `ShutdownPredictable` (`tf_weaponbase.cpp:3509-3512`),
+`OnStoreLastNetworkedValue` (`c_baseentity.cpp:2768-2797`), `AddVar` (`:6370-6417`; `m_bNeedsToInterpolate = true` is
+`:6404`, which earlier records cited as `:6406`), `BaseInterpolatePart1` and `IsFollowingEntity` (`:2838-2873`,
+`:3176-3179`), the listing calls (`:2832-2835`, `c_baseanimating.cpp:1156-1157`), `GetInterpolationInfo`
+(`interpolatedvar.h:799-879`), `C_BaseAnimating::PreDataUpdate`/`PostDataUpdate`'s `m_flOldCycle` (`:4648`, `:4689-4697`).
+Engine side written up in findings 116.
+
+- **Item 1, predicted entities**: the cycle, pose parameters and controllers leave the var map while predicted — no
+  restore, no reset, no interpolation, the live value draws (`ScenePropTrack.SetPredictable`, called by the build after
+  each update with `GetPredictable()` as the update left it). Prediction ending re-adds them armed. The layers stay in the
+  map and take `OnStoreLastNetworkedValue`. Not modelled: `UpdateRelevantInterpolatedVars`' other removal terms (no model
+  or no sequences, client-created).
+- **Item 2**: a settled variable draws its live value after a latch that changed nothing (the history's head), as after
+  an unlatched write; review 2's "latched or not" was true of the engine and not of the model. **This closes B864 for the
+  four animation variables**; B864 stays open for origin and angles, whose sampler does not use the live draw.
+- **Item 3**: one layer settle rule (`LayerSettles`, `COMPARE_HISTORY` on the entries the guards rewrote), used by
+  `Motion` and by the walk that finds a layer's settle frame for the live draw.
+- **Item 4**: the guard walk follows a delay rise back to a pair it had passed (closes review 2's "*our bound*").
+- **Item 5**: a trim carries each kept arm's first interpolated frame and settle frame from the untrimmed track, under the
+  track's own schedule, and primes the history's cursor with them. Another schedule still rescans after a trim.
+- **Item 6, 9**: `animTimeChanged` compares `m_flAnimTime` on the wire's axis (`Add` takes the raw `int? animationTime`),
+  only for a carried time; a client-side-animated entity latches on any carried time (its frames re-stamp the time).
+  `Add` returns the gate's own `(Latched, Carried)`, which the build's counter reads. **The counter's 0 is now 0 by
+  construction** (the gate requires the carried term); its sabotage is the carried term dropped. *Not done*: the gcor run
+  of `animation-latches` on both points of view and the 15,250-vs-15,251 explanation (below).
+- **Item 7**: an armed variable is written only while the entity is listed; an arm that is not a listing (resize,
+  prediction ending, client-side flip) takes effect at the next listing when the entity had left the list, and the live
+  value draws until then. A bone-merged entity with a parent never interpolates its animation variables. *Assumed*:
+  `ShouldInterpolate` true at a listing; `cl_interp_all` not modelled; the follower's move type not read.
+- **Item 8**: the client-side flip re-arms `m_iv_flCycle` (`AddVar`'s `EXCLUDE_AUTO_INTERPOLATE` change), and the
+  latch above. **The drawn cycle diverged, and is fixed** (`0786e1764`): Scene's client advance draws
+  `Pose.Cycle + (seconds − AnimationStartSeconds) × rate` (`EntityModels.Layers.cs:44`), and `Pose.Cycle` was the
+  wire's cycle and the start the recording's. The engine never takes the wire's cycle — `PreDataUpdate` saves the client's
+  (`:4648`), `PostDataUpdate` puts it back (`:4689-4692`), the constructor starts it at 0 (`:746-747`), `FrameAdvance`
+  advances it (`:5476-5546`, no server-intended correction for a prop, `c_baseanimating.h:430-431`). Now the seed is 0
+  and the clock starts at the creating update. **Not modelled**: the cycle a flip to client-side keeps (the build cannot
+  sample the frame before without breaking build-before-sample), and a prop's rate change mid-sequence (the closed form).
+
+**Review 3's second round** (the owner's list, 2026-11-27; round 4 on `fix/b876-r4b` from `0e3d1df2f`, because
+`fix/b876-r4` was checked out in another worktree):
+- **Item 6, answered** (the builds at `0e3d1df2f` and `49f440640`, Release, under the lock, *measured*): a temporary per-update dump (entity,
+  tick, wire-axis `m_flAnimTime`, carried, latched, created, client-side), added to scratch copies of both builds and
+  never committed, gives 472,886 updates on z1800 for each. **Not one line differs**: both builds latch the same 15,251
+  updates, every one carried. The 15,250 was neither build's. It was the earlier session's "fix reverted" experiment,
+  16,879 latches less 1,629 uncarried, whose gate compared the **demo-axis** changetime. Emulated from the head's dump
+  on the **wire's** axis, a gate that latches on any stated change, carried or not, selects the same 15,251 updates. So
+  no uncarried update ever changes the wire-axis value, and all 1,629 uncarried latches came from the demo-axis offset
+  moving with the packet (*arithmetic over the measured dump*). *Interpolated*: the net one fewer carried latch is an
+  uncarried demo-axis latch moving `_statedAnimationTime` onto the value a later carried update then matched. The dump
+  holds no demo-axis value, so that update is not named. **The engine's build is the head's**: only a carried time's
+  receive proxy changes `m_flAnimTime` (`c_baseentity.cpp:316`), and `animTimeChanged` compares the network's value
+  (`:2570`).
+- **Item 11, done except the output check** (`5d04b6d33`): wake tests for the cycle, controllers and layers (the pose
+  had one); the reseed on a width change, with a no-resize control; `MergedArray`'s bit-equal reuse and its per-update
+  cache; `LiveValue.DropBefore` at a cut on an arming. The `Array.Clear` beside the reseed was unread, since every reader
+  reads below the width the copy covers, so it went. **Found on the way**: the keyframe store's sharing
+  (`PoseKeyframes.SameValues`, D217) compared the pose-parameter and controller lists as floats, so a stated +0 after
+  a −0 was held as the −0. They are now compared by bits. *The scalars and the layer records still compare by
+  `float.Equals`*, which calls −0 and +0 equal. That is the same fault (closed in round 4c, below).
+  **Not done** in round 4: the gcor POV players-unchanged output check (done in round 4c, below).
+- **Item 5, (a)-(c) done** (`be2ec3d80`). (a) clangd finds three `ShouldInterpolate` definitions: `C_BaseEntity`,
+  `C_BasePlayer` (players are not prop tracks) and `C_SpotlightEnd` (not animating), so the served classes use the base
+  rule (`:3029-3053`). Each `AddToInterpolationList` call now lists only under it, answered by the timeline's
+  `Interpolates` of that update's stated pose, lazily because the move-child clause reads every track. The view entity
+  is taken as none of these props. `ENTCLIENTFLAG_ALWAYS_INTERPOLATE` is a viewmodel's (`baseviewmodel_shared.cpp:44`),
+  which is not a prop track either. (b) `cl_interp_all` is the watcher's (D190): declared in `EngineConVars` (`"0"`,
+  flags 0, `c_baseentity.cpp:82`), read and saved by the viewer's config, and carried through `ClientInterp.All` to
+  `InterpolationSchedule.InterpolateAll`. Under it a listed entity never leaves the list (`:2869-2870`). (c) The
+  follower's move type is the wire's `movetype` (`server/baseentity.cpp:290`, `RecvProxy_MoveType` `:397-400`), or
+  `Clear()`'s `MOVETYPE_NONE` until stated. **Not done in round 4, (d)** (shown impossible in round 4c, below): a trim under another schedule is neither tested nor
+  shown impossible. `TrimBefore`'s only production caller is the checkpoint trim (`DemoTimeline`, D217), and whether a
+  windowed sample can run under a schedule other than the track's own — a weapon's predicted schedule, B860 — was not
+  established.
+- **Item 8, not done in round 4** (done in round 4c, below): (a) the cycle a flip to client-side keeps; (b) a playback-rate change mid-sequence. Read for
+  both: `FrameAdvance` adds `interval × cyclerate × m_flPlaybackRate` per frame (`c_baseanimating.cpp:5492-5493`) with
+  the latest received rate, not the delayed keyframe's. A flip seeds from `m_flOldCycle`, the cycle the client held the
+  frame before (`:4648`, `:4689-4692`): the interpolated or live value the server-animated regime drew. The fix needs an
+  integral of the playback rate from the clock's start, kept per update by the track, with the Scene multiplying it by
+  `cyclerate`, plus a lazily sampled pre-flip seed. Neither was built this round (both are in round 4c, below). After the item 5 and 11 changes, not after an item 8 fix
+  (*measured*, Debug): Core 3,514 passed, 40 skipped, 3,554 total; Content 2,121 passed, 29 skipped, 2,150 total;
+  Scene 5,438 of 5,438; Presentation 2,338 of 2,338; Corpus with `TF2DEMOSALVAGE_GCOR_ONLY=1` 153 passed, 93
+  skipped, 246 total; Rendering's cvar and round-trip tests 52 of 52. The build has 0 warnings. **No performance
+  claim** is made for round 4: the frame measurement is the lead's, before the gate.
+- **Item 10**: `LayersAt` keeps an answer only when every element drew live and compares bits; `LiveValue.WriteAfter` is a
+  binary search; the live merge returns the stated list when bit-equal. **Found on the way**: `LiveValue.Wrote`'s
+  equal-value skip compared floats, so a −0 written after a +0 was dropped — now bits. The false allocation claims of
+  reviews 1 and 2 are withdrawn in both measurement records. **Not measured**: the machine never went idle in 25 minutes
+  of sampling (load 20-100%, other agents), so no performance claim is made for review 3; the paired Release run over a
+  fixed tick range, allocation per thread and per tick, is owed.
+- **Item 6's 15,250 vs 15,251** (the fix reverted: 16,879 latches less 1,629 uncarried; with it: 15,251): **answered
+  in round 4 above** — both builds latch 15,251; the 15,250 was the reverted experiment's demo-axis count. Review 3's gate leaves z1800 at
+  15,251 latches, 0 uncarried, and every gcor era demo at 0 uncarried on both points of view (*measured*, Release, under
+  the lock).
+
+**Review 3's second round, finished** (round 4c, 2026-11-27, on `fix/b876-r4c` from `0a9878f88`, because `fix/b876-r4b`
+was checked out in another worktree):
+- **Item 8, done** (`33a3af5fd`). (a) The timeline notes an update that flips a track from server- to client-side
+  animation without a restart; for a moment whose clock has not been restamped since, the seed is the server-animated
+  cycle drawn at the last moment below the flip's tick (which read the update before it) and the clock runs from the
+  flip (`:4648`, `:4689-4692`, `:5480`, *read*). The seed is sampled lazily and kept, and `TrimBefore` reads it before
+  dropping what it reads. *Not a view's*: sampled with no bone setup, so a B878 reset a view had not seen is not
+  applied to it. (b) The timeline notes the rate each update leaves in force; the track keeps the rate's integral at
+  each change and hands `ScenePose.PlayedSeconds`, the integral from the clock's start to the moment drawn; Scene's
+  closed form is `Cycle + PlayedSeconds × cyclerate` (`:5492-5493`, *read*). Tested by a flip at 120 seeding
+  `0.3 + 0.4 × (20 − delay) / 16` and a rate change 1 → 2 at 110 playing 20 rate-weighted ticks by 115, both worked by
+  hand, each with a control, and a Scene test of the closed form (*tested*).
+- **Item 5(d), shown impossible — WRONG, corrected by review 4 (item 2)**: every step but the last of a multi-step
+  schedule samples under its own `AsOf` instance, which the carry's `ReferenceEquals(schedule, Interpolation)` refused;
+  the claim below covered only the predicted schedule. (`5d619f349`, *read*, pinned by a test). The trim carries only the cycle, pose
+  parameters, controllers and layers. `ScheduleFor` hands the predicted schedule exactly where `PredictedFor` has taken
+  those variables out of the var map (the same three terms, `cl_predict` from the same server convars), and a TF weapon
+  is a `CBaseAnimating` with no layers (`tf_weaponbase.h:266-268`, `basecombatweapon_shared.h:121-123`,
+  `econ_entity.h:35`, found by PowerShell `Select-String` over the SDK). The one seam, a whole tick whose update turns
+  `cl_predict` off, arms at that tick, never before a cut. The test's control, the predicted schedule on a track still
+  in the var map, does diverge after a trim (0.6 against 0.9).
+- **The −0 compare, done** (`4f2e46792`): the scalars, by a bit comparer compiled once over every float-valued property
+  of the pose, and the layer records (*tested*, a case per field kind). The floats inside the nested sprite, beam,
+  trail, rope and gesture records still compare by the record's equality.
+- **Item 11's output check, done** (`PlayerOriginCorpusTests`, *measured*): every gcor era's POV and SourceTV specimen
+  (14), each player's drawn origin at every tick through `PlayersAt`, folded by bits into an FNV-1a hash. The build
+  before B876 (`02afc0757`, in a scratch worktree, Debug) and this branch give the same fourteen hashes and drawn
+  counts (15,850 to 51,515 players drawn per specimen), now pinned. Controls by sabotage: the origin's interpolation
+  fraction halved reddens all fourteen; B876's animation latch gate made to latch on every update leaves all fourteen
+  green, so the origin path does not read it.
+- **Item 6's answer, as found** (round 4, *measured*): both builds latch 15,251 on z1800; the 15,250 was the reverted
+  experiment's demo-axis count. Nothing in round 4c touches the latch.
+- **Re-runs after round 4c** (*measured*, Debug, at `1c9e8c212`): build 0 warnings, 0 errors; Core 3,524 passed, 40
+  skipped, 3,564 total; Content 2,121 passed, 29 skipped, 2,150 total; Scene 5,440 of 5,440; Presentation 2,338 of
+  2,338; Rendering, the whole suite, 1,758 passed, 58 skipped, 1,816 total; Corpus with `TF2DEMOSALVAGE_GCOR_ONLY=1` 167
+  passed, 93 skipped, 260 total. **No performance claim**: the frame measurement is the lead's, before the gate.
+
+Tested by `AnimationReview3ConformanceTests` (20) and the re-spaced looping control; the fingerprint re-recorded with its
+control (a latch's marker never drawn live returns 0x218063165807FBC5); the trim-copy count with the listings and the
+primed cursors. Sabotaged one at a time, each reddening only the tests named: the removed-variable restore made
+unconditional (three predicted tests); the removal term dropped from the live draw (removed mid-interpolation);
+prediction never ending; the carried term dropped (two drift cases); the demo-axis compare (one drift case); a latch's
+marker never drawn live (the head test, the fingerprint); no trim carry (the trim test, the fingerprint); every arm
+listed (the unlisted resize case); the follower inverted (the follower case); the walk's stop restored (the rise test);
+the walk's schedule replaced (both rise tests); the layer walk on stored entries (the guard-made-equal test); the
+float-equal write skip and a never-matching reuse compare (the reuse test, each). Round 4's tests and sabotages are
+listed in `5d04b6d33` and `be2ec3d80`. *Not verified by looking.*
+
+**Review 4** (2026-11-27, `fix/b876-r5` from `c3354a764` — `fix/b876-r4c` was checked out in another worktree; Fable,
+Sonnet, the cavecrew reviewer, Haiku). **Done**, each with a test and a sabotage named in its commit:
+- **Item 1, the frozen client cycle** (`010ead07b`, Fable HIGH, a regression from `33a3af5fd`). `At` stamped the rate
+  integral at the sampled tick, and a settled track is served its last wake's pose, so a client-side prop created at 100
+  with no later update drew 0 played at 166 where the engine and a cold seek had played 66 ticks (*tested*). The pose now
+  carries `PlayedSeconds` measured to `PlayedAtSeconds` — the later of the clock's start and the last rate change read —
+  constant between updates, and the scene extends it to the frame drawn; `At`, its first-pose answer and `Held` share
+  one rule (`WithClientClock`), so `Held` no longer hands the wire's cycle (*tested*: stepped = cold every tick 100-166;
+  `Held` = `At`). `FrameAdvance` every frame, `:5134-5146` (*read*).
+- **Item 2, the trim carry under a multi-step schedule** (`010ead07b`). `InterpolationSchedule.Family` keys the settle
+  memo, `PrimeSettle` and the carry; a frame's settle target is `AsOf( frame − 1 )`'s (`ScenePropTrack.FrameTarget`), so
+  every prefix answers as the whole schedule for the frames its sampler can ask (*read*, *argued*). Fixture: `ArmedLongAgo`
+  under a step at 1500, trimmed at 1000: 0.9 trimmed and untrimmed (*tested*). Item 5(d) above corrected.
+- **Item 3, the refused listing under a trim** (`154ad6e62`). `TrackSlots` holds the slot index and move-child map;
+  `Builder.Trim` binds the real `ShouldInterpolate` before trimming. **Open in it**: no checkpointed-build fixture carries
+  a refused listing across a cut, so the `Builder.Trim` binding itself is covered by reading only.
+- **Item 5(c), a sequence change keeps a client-side cycle** (`154ad6e62`): only the frame-reset toggle restamps it
+  (`:4737-4748`, `:5021-5028`, *read*; *tested*). **Open in it**: `C_BaseObject::ResetClientsideFrame`'s 1.0 under
+  reversed construction (`c_baseobject.cpp:740-743`).
+- **Item 9** (`010ead07b`): the flip seed is published through one `StrongBox` reference with `Volatile`. Race test
+  added in session 5c (`At_AFlipSeedSampledFromManyThreadsAtOnce_IsOneCycle`; sabotage: a thread-dependent seed reddens
+  it). x64's memory model hides a missing barrier, so the test catches a nondeterministic or torn seed, not a fence.
+- **Item 11, first half** (`154ad6e62`): `AnimationLatchesUncarried` deleted, 0 by construction.
+
+**Session 5b (2026-11-27, `fix/b876-r5b` from `f131d1653`; `fix/b876-r5` was checked out in another worktree)**:
+- **Item 5(a), done.** The first `FrameAdvance` after a flip spans back to the last `m_flAnimTime` the server sent
+  (`ClientSideFlip.ClockFrom`): `flInterval = curtime − m_flAnimTime` (`c_baseanimating.cpp:5480`), nothing on the client
+  stamps it while server-animated (`StudioFrameAdvance` returns at once only for client-side, `:5321-5322`, but
+  `FrameAdvance` runs only off the client-side list, `:5134-5146`), and the flip's update carries no time
+  (`SendProxy_ClientSideAnimation`, `baseentity.cpp:148-157`) (*read*). With none ever sent, `!m_flAnimTime` zeroes the
+  first interval (`:5487-5490`), so the clock starts at the flip. A time carried by the flip's own update counts (its
+  receive proxy runs before `PostDataUpdate`). Fixture: carried 100, flip 120, read 125 → 25 ticks (was 5); carried 119 →
+  6 (*tested*; sabotage: the lead zeroed reddens both cases; the same-tick carry ignored reddens review 3's
+  `PropsAt_AFlipToClientSideAnimation_KeepsTheCycleDrawnTheFrameBefore(True)`). On the packet tick's axis: 5(e).
+- **Item 6, done, and it found a defect.** `ClientSideCycleCorpusTests.PropsAt_ClientSideAnimatedPropsSteppedThroughA
+  RealMatch_DrawAsAColdSeekDoes`: z1800, one timeline stepped every tick of 3000, a fresh one only at every 250th; every
+  client-side prop's (cycle, played clock, moment) bit-equal. **It failed first**: entity 558 at 2755, stepped (0,
+  0.9075, 40.47) against cold (0, 1.0200, 40.59) — rate changes at 2698 (0.9375) and 2706 (1); the stepped sample, taken at
+  its wake at 2706, measured to 2698's change beside 2706's rate. Root cause: `NoteRate` was handed `tick * interval` with a
+  `float` interval — a float product — while `WithClientClock` reads `now × IntervalPerTick` in double; 2706 × 0.015f
+  rounds past the double, so a sample AT the change's tick missed it (*measured*: restoring the float product alone
+  reproduces the exact failing values; *arithmetic*). Fixed: `NoteRate(tick, interval, rate)` multiplies in double. Now
+  1,416 props compared, 216 with a played clock (*measured*). A rate-change wake was tried first and was NOT the cause
+  (sabotaging it left the corpus test green); removed. No synthetic test pins it: a two-update fixture at 2690/2706 stayed
+  green under the float sabotage (its wakes differ), so it was deleted; the corpus assertion is the instrument.
+  *Not checked*: the other `tick * interval` float products in that method (`AnimationStartSeconds`,
+  `DiscontinuitySeconds`, `ChamberStartedSeconds`) against double readers — the same class, filed here.
+- **Item 4, measured and read; NOT modelled — the review's expected values are wrong, and the engine's behaviour is
+  frame-dependent.** *Measured through production* (`ScenePropTrack.Add`'s own sent set, `animation-latches` probe):
+  z1800 — 98 updates wrote a pose parameter, controller or layer field into an entity client-side before and after them,
+  over 39 entities, 221,521 ticks of those entities' updates after a first such write; the 2026 gullywash
+  (`demostf-cp_gullywash_f9-2026-08-09-0326`) — 441 writes over 117 entities, 1,438,613 ticks after (*measured*; ticks
+  stand in for frames at one frame a tick, *interpolated*).
+  *Read* (`cdll_client_int.cpp:2156`, `:2189`; `c_baseentity.cpp:2806-2836`, `:861-893`; `interpolatedvar.h:626-668`,
+  `:799-890`, `:968-1058`): each frame runs `InterpolateServerEntities` FIRST — which for an armed, listed variable writes
+  the interpolated value over the live one — and THEN `UpdateClientSideAnimations`, whose `OnLatchInterpolatedVariables
+  ( LATCH_ANIMATION_VAR )` notes the LIVE value at `changetime = m_flAnimTime` (the previous frame's `curtime`) and makes it
+  the last networked value (`NoteLastNetworkedValue`). So after a network write of 0.8 over a settled 0.2: that frame draws
+  0.8 (the variable is not armed, nothing interpolates); its latch arms it with (t₋₁, 0.8); every later frame interpolates
+  at `curtime − lerp`, where the history is still 0.2, writes 0.2 live, and latches 0.2 — and the next update's
+  `PreDataUpdate` restores that 0.2. **The 0.8 does not persist**: the history becomes a delay line of what was drawn, with
+  period `lerp − frame interval`, and the 0.8 recurs as an echo smeared by each interpolation (*read*, *reasoned*; not
+  observed in TF2). The cavecrew fixture's "≈0.2 ramping to 0.8 over the delay" omits that the latch records the
+  interpolated live value. The cycle is spared (`EXCLUDE_AUTO_INTERPOLATE` for client-side, `c_baseanimating.cpp:892-896`).
+  **Why not modelled this session**: the result depends on the actual frame times (the history's entries are frame
+  times, and the echo period is `lerp − dt`), so a cold seek cannot reproduce it without a frame grid — this conflicts
+  with B438 (stepped = cold) and needs the lead's design call on the frame model. Sentries, dispensers and teleporters
+  are client-side-animated (`tf_obj_*.cpp` `UseClientSideAnimation`) and their pose parameters are networked, which is
+  why the count is not zero. The `:5353` citation is corrected (`StudioFrameAdvance` returns at once for client-side,
+  `:5321-5322`; the stamp that runs is `FrameAdvance`'s `:5525`); findings 116's list of ways in is extended.
+- **Item 5(b), measured; model waits on 5(e).** Updates carrying `m_flAnimTime` into an entity client-side before and
+  after: z1800 **0**, 2026 gullywash **0** (*measured*, production gate's carried term). On the packet tick's axis the rewind is zero by
+  construction (the carried time IS the arrival); its size is `arrival − wire time`, which is 5(e)'s decoded time.
+- **Items 5(d)/5(f), read; NOT done.** `EntityModelSet.Advance` already is the engine's per-frame rule on the viewer's
+  real frames (`cycle += (seconds − last) × rate`, the frame's rate, `:5492-5493`): a 0.9 s frame IS 1.8 in the engine too.
+  The closed form is the fine-frame limit (1.3); the engine on 0.1 s frames gives 1.4 — the arrival frame integrates its
+  whole interval at the new rate (*arithmetic*). One rule for stepped and cold needs a frame model (same question as
+  item 4) and the sequence's cyclerate in Core (`ModelFacts` has none; `Studio_CPS` depends on pose parameters).
+
+**Open — not started this round** (each is the review's own wording, condensed):
+- **Item 5(e)** the clock is the wire's `m_flAnimTime`, not `tick × interval` (fixtures with a nonzero
+  `animationLag`: flip at 120 with `AnimatedAtTick` 117 → engine 8 ticks at 125, ours 5; rate 2 at 110, lag 3, read at
+  115 → engine 23, ours 20), built against B880's decoded absolute time (`011e46e8e`) — **B880 merges first**. Item 5(a)'s
+  `ClockFrom` and 5(b)'s rewind both move onto it then.
+- **Items 4, 5(d), 5(f)** — the frame-model question is now settled by the engine (session 5c, Part A, below). *Built
+  on B873's grid in session 5m's grid step (below): 5(d) and 5(f) in the cold clock; item 4 holds by the scene's seek
+  rule, with one reasoned divergence recorded there.*
+
+**Session 5c (2026-11-27, `fix/b876-r5c` from `a6a65359a`; `fix/b876-r5b` was checked out in another worktree) — Part
+A, what TF2 does on a demo seek.** The demo player is closed engine code, so this is a *disassembly/decompile read* of
+the installed `engine.dll` (x64, PE `TimeDateStamp` `0x6ac41507`, the same file Ghidra holds — compared this session).
+Addresses belong to that build only.
+- **`demo_gototick` → `CDemoPlayer::SkipToTick`** (`0x180074e10`, ETW string `"DemoPlayer: SkipToTick"`): a tick
+  behind the current one reloads the demo (`StartPlayback`, vtable `+0x28`) and ORs `0x88000000` into the target, so the
+  skip runs from the file's start; a tick ahead skips from where playback is. The target goes into `m_nSkipToTick`
+  (`this+0x5bc`). With `pause`, `PausePlayback(-1)` (vtable `+0x68`).
+- **`IsSkipping`** (`0x180073d90`): `m_bPlayingBack (this+0x5b0) && m_nSkipToTick != -1` (*disassembly*).
+- **`CDemoPlayer::ReadPacket`** (`0x1800741e0`): (1) while skipping, a per-call counter (`this+0x5c8`) counts every
+  call; on the 100th it resets and returns NULL before reading — **at most 99 network/signon packets per read loop**;
+  while not skipping it is zeroed. (2) `GetPlaybackTick() >= m_nSkipToTick` (and no reload flag) ends the skip
+  (`"DemoPlayer: SkipToTick done"`, `m_nSkipToTick = -1`). (3) The "packet is in the future, wait" return is taken only
+  when NOT skipping (`bVar9 = !IsSkipping()`): a skip does not pace by time. (4) Each network packet read while skipping
+  resyncs the start tick (`this+0x550 = host_tickcount − cmdtick`), so the playback tick IS the packet's tick. Synctick,
+  console commands, user commands, datatables and stringtables are consumed inside the loop and do not count (*decompile*).
+- **`_Host_RunFrame`** (`0x1801a5eb0`, ETW `"_Host_RunFrame"`): the host's tick loop runs `_Host_RunFrame_Client`
+  (`0x1801a71a0`) once per elapsed tick (`numticks = host_remainder / interval`), and when `numticks == 0` and the demo
+  player `IsPlayingTimeDemo() || IsSkipping()` (vtable `+0x40`, `+0x48`, both checked by disassembly) it runs it once
+  anyway. Then, on a client (not dedicated), `_Host_RunFrame_Render` (`0x1801a7670`) every host frame — **no skip
+  gate** — which calls `SCR_UpdateScreen` (`0x1800e9d40`, gl_screen.cpp), which runs `FrameStageNotify(
+  FRAME_RENDER_START)` (`FUN_18006f940(5)`) with no skip gate either (*decompile*). `FRAME_RENDER_START` is
+  `OnRenderStart` (`cdll_client_int.cpp:2136-2189`): `InterpolateServerEntities` (`:2156`) then
+  `UpdateClientSideAnimations` (`:2189`) (*read*).
+- **`Host_AccumulateTime`** (`0x1801a1920`): `host_frametime` is the wall-clock frame time (clamped to 0.001-0.1 s), or
+  one interval under a timedemo or `host_framerate`; **there is no skip branch** (*decompile*).
+- **So the engine's skip runs whole client frames — one per host frame — each after up to 99 packets (times the frame's
+  tick count when a frame spans two or more ticks of wall time); the client's curtime in that frame is the last packet's
+  tick.** Every per-frame rule (item 4's latch, item 5(f)'s `FrameAdvance` at the frame's rate) runs at those frames: a
+  `FrameAdvance` after a 99-packet chunk spans ~99 ticks of `curtime − m_flAnimTime`. *Interpolated*: the client clock
+  following each packet's `net_Tick` during playback is the closed client-tick code, not read this session; the caller
+  loop (`CL_ReadPackets` reading until `ReadPacket` returns NULL) is not traced past `_Host_RunFrame_Client`.
+- **Consequence for the viewer (brief's case 1, a fixed step).** A cold seek reproduces TF2's skip from the file start
+  (the backwards `demo_gototick`, the only one whose state does not depend on where playback was): client frames at
+  every 99th network packet from the first, then the target. Only a frame whose wall time spans ≥2 ticks breaks the
+  99-packet grid; a skip frame renders and is normally well under two intervals, so the grid is deterministic on a
+  machine fast enough for it (*argued*, not measured in TF2). Stepped playback keeps the viewer's real frames. A
+  forward `demo_gototick` skips from the current position — its grid starts there, so TF2's own state after a seek
+  differs between a forward and a backward goto by this much.
+- **Session 5b's item-4 claim, re-read and held.** `OnRenderStart` runs `C_BaseEntity::InterpolateServerEntities()`
+  (`cdll_client_int.cpp:2156`), which writes each armed variable's interpolated value over the live one, before
+  `C_BaseAnimating::UpdateClientSideAnimations()` (`:2189`), whose `UpdateClientSideAnimation` calls
+  `OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR )` (`c_baseanimating.cpp:5141-5142`) and then `FrameAdvance( 0.0f )`
+  (`:5144`), only for `m_bClientSideAnimation` with a sequence (`:5136-5139`) (*read*). So the latch records what was
+  drawn, and the history is a delay line of drawn values (*read*). Under the skip grid, a frame's interpolation target
+  `curtime − lerp` lies ~99 ticks after the previous frame's latch, so during a skip each frame draws its latest
+  network value (*reasoned*, untested).
+- **The float-product class (session 5b's filing), done.** `AnimationStartSeconds` (creation and restart),
+  `DiscontinuitySeconds` and `ChamberStartedSeconds` were `tick * interval` with a float interval; now double products
+  like `NoteRate`'s. Only `AnimationStartSeconds` has a double reader at its own tick: every update also notes its rate,
+  so at a creation tick whose float product rounds BELOW the double (0.015f: 103-106, 111-115, 120-123, ... — about half of
+  all ticks, *arithmetic*), `WithClientClock` took the rate change as the later start and played the gap (`PlayedSeconds`
+  ≈ 2e-8 s at its own tick, not 0) (*tested*: `PropsAt_AClientSidePropAtItsCreationTick_HasPlayedExactlyNothing(103)`
+  red under the float product, 101 the control green either way). `DiscontinuitySeconds` is compared only with itself
+  (`EntityModels.Autoplay.cs`, every write on one route); `ChamberStartedSeconds` is carried, double on both sides now.
+  *Not measured through production on z1800/gullywash*: the share is arithmetic, and the error is ~2e-8 s of clock, below
+  any drawn difference; the stepped-vs-cold corpus assertion compares two routes that share the stamp, so it could not
+  see it. Two review-4 tests had written their expectations on 0.015d and passed only because 100 × 0.015f rounds to
+  exactly 1.5; they now use the demo's own interval, `(double)0.015f`.
+- **Item 13, done where it stood.** `:5480` is `FrameAdvance`'s READ (`flInterval = curtime − m_flAnimTime`); the stamp
+  is `:5525` (`m_flAnimTime = curtime`) (*read*). Corrected in `ScenePropTrack`'s `AnimationStartSeconds` remarks and
+  review 3's flip test (which said `FrameAdvance` runs "from the flip's time": it runs from the last time the server sent,
+  item 5(a)). The other `:5480` citations name the read and stand.
+- **Item 5(c)'s open part, read; not built.** `C_BaseObject::ResetClientsideFrame` sets the cycle to 1.0 when
+  `GetReversesBuildingConstructionSpeed() != 0` (`c_baseobject.cpp:740-743`); that is nonzero only when `HasSapper()` and
+  the FIRST move child is a `C_ObjectSapper` (`:483-495`) whose builder's attribute `sapper_degenerates_buildings` is
+  nonzero (`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( GetBuilder(), …)`, `c_obj_sapper.cpp:45-51`) (*read*). It runs on the frame
+  reset (`c_baseanimating.cpp:5027`) and also when `m_bBuilding` turns on (`c_baseobject.cpp:198-201`), a second trigger
+  the timeline does not model. Building it needs the attribute hook, which lives in Scene (`AttributeHooks`), while the
+  seed is set in Core (`DemoTimeline`'s frame-reset stamp): the seed has to become a Scene decision carried from Core as
+  "reset by the frame toggle or the building flag at tick T", resolved against the sapper and its builder's items at T.
+- **Session 5c stopped here on context.** Still open, in the brief's order: the skip-grid build for items 4, 5(d),
+  5(f) (Part A above); 5(c)'s 1.0; item 3's `Builder.Trim` fixture; items 7, 8 (open parts), 10, 11's
+  `PlayerOriginCorpusTests` half, 12. 5(e) waits on B880.
+- **Item 7**, `ShouldInterpolate`'s inputs at the engine's moment: `m_nRenderMode` and the parent take effect after the
+  latch (`UpdateVisibility` `:2653`, parent `:2604`); `OnNewModel`'s call precedes the first model's `UpdateVisibility`
+  (`:1787-1790`). Fixtures: a kRenderNone flip carrying a time; the first model.
+- **Item 8's open parts**: the flip seed under an unseen B878 reset; nested sprite/beam/trail/rope/gesture floats by bits
+  plus a completeness test that every float-carrying `ScenePose` property type has a comparer; the other var-map removal
+  terms (no model, no sequences, client-created); `GetViewEntity()==index` (`c_baseentity.cpp:3031`, still assumed null
+  for these props — `BindShouldInterpolate`); `cl_interp_all`'s on-change callback (`:62-77`); the backwards-clock re-arm
+  (`:863-871`) — record, with the read, that the seek path replaces it with a cold recompute.
+- **Item 10**, cost — **done** (`fix/b876-r5m-item10`): `ShouldInterpolate` at each listing arrival is asked once and kept
+  in a per-track `ConcurrentDictionary` made on first use (`ListingCounts`), dropped when the predicate is rebound (every
+  `Builder.Trim` rebinds), when `List` inserts and in `TrimBefore`; `ListedAt`, `FirstListing` and `NextListingAfter` all
+  read it. `InterpolatingThrough` answers each (track, frame, schedule) once per outermost call through a thread-static
+  memo cleared at depth 0, so a chain of unlisted resizes no longer branches once per element per level; the depth is
+  still the chain's length (frames strictly fall). *Measured*: `At_AChainOfUnlistedResizes_AsksEachListingOnce` (twelve
+  resizes at 20-31, nothing moving) took 8 min 31 s before the change and asked the predicate more than 2^31 times (the
+  int counter wrapped to −523,726,715); after, 107 ms and once, at arrival 0 (both durations observed as the NUnit
+  console's per-test time, not kept as a file) — every level's `FirstListing`, no listing
+  following any arm. `At_ARebindingThatRefusesTheListing_DrawsTheLiveValue` holds the invalidation: with the forget made
+  a no-op it reddened (0.4, the first predicate's answer, where 0.8 was due). (`Interpolates`' move-child map is built once
+  per `TrackSlots` through `Lazy`; the walk's `Queue`/`HashSet` still allocate.)
+- **Item 11, second half**: `PlayerOriginCorpusTests` to a recorded number or an `[Explicit]` diagnostic per D38, keeping
+  a gate-level control that can fail for B876.
+- **Item 12**, ownership: one named predicate each in `ScenePropTrack` for the client-side flip re-arm, the client-side
+  exclusion, the per-frame client-side latch and the follower rule, so B891 (`fix/b891-r4`, its own
+  `ClientSideFlipAtOrBefore`) deletes its copy at merge; record in B876 and B891; B880's kept tick-encoded times against
+  `animationTime: state.AnimatedAtTick`.
+  **Done** (session 5m, `fix/b876-r5m-item12` from `1e086e1cb`; a pure refactor, no behavior change). Each rule is one
+  internal method of `ScenePropTrack`, and every former inline use routes through it:
+  (a) `ClientSideFlipReArms(created, clientSide)` — the update's `m_bClientSideAnimation` change re-adds `m_iv_flCycle`
+  armed (`c_baseanimating.cpp:4690-4697`, `c_baseentity.cpp:6378-6382`), not on the creating update nor while prediction
+  holds the variable out; one use, in `Add`.
+  (b) `CycleExcludedAt(tick)` — the cycle is `EXCLUDE_AUTO_INTERPOLATE` at that tick (`c_baseanimating.cpp:892-896`); five
+  uses: `At`'s first-pose answer and its cycle, `Held`, `CycleAnchor`, `InterpolatingThroughOnce`.
+  (c) `LatchedEachFrameBefore(created)` — the frames before the update ran `UpdateClientSideAnimation`'s latch and
+  re-stamp (`:5134-5146`, `:5525`); three uses in `Add`: the `animTimeChanged` arm, `ClientSideWrite`, `ClientSideCarried`.
+  (d) `FollowingAt(now)` — already one method with one use (`LiveDrawn`); made internal.
+  **Sabotage, each inverted then restored by the inverse edit** (Core): (a) 5 red (over-arming), and removing it reddened
+  NOTHING, so `At_AFlipOffTheClientSideListWithAnUnlatchedWrite_ReArmsTheCycle` was written first (client-side at 0,
+  server-animated at 20 with 0.9 unlatched: re-armed draws the history's 0.2; the control draws 0.9) — removal reddens
+  exactly its flipped case; (b) 65 red, e.g. `At_ForAClientSideAnimatedEntity_DoesNotInterpolateTheCycle`,
+  `PropsAt_AFlipAfterTheLastCarriedTime_AdvancesFromThatTime`; (c) 11 red (over-latching), and removing it likewise
+  reddened nothing, so `Add_ACarriedUnchangedTimeAfterClientSideFrames_LatchesOnlyAClientSideEntity` was written first —
+  removal reddens exactly its client-side case; (d) 89 red, e.g. all three `At_ABoneMergedFollower_DrawsItsLiveValue`
+  cases.
+  **B891's copy**: `fix/b891-r4` records its own flip list in `Stamp` (`_clientSideFlips`, `ClientSideFlipAtOrBefore`)
+  and its own exclusion (`Excluded`, `FactsAt(frame).ClientSideAnimated`). At its merge B891 deletes both copies of the
+  RULES: its exclusion becomes `CycleExcludedAt`, and whatever flip arrivals it still needs are the updates where
+  `ClientSideFlipReArms` answered true in `Add` — not a second comparison in `Stamp`. They differ: ours excludes an update
+  while prediction holds the cycle out (`!Removed`), B891's does not. Its `ArmedAt` (latest flip or latest change) is what
+  `_cycleWrites.ArmedBy` already answers here, since the flip arms `_cycleWrites`; whether its walk's jump to the frame
+  before the last flip still needs a lookup is B891's to settle at the merge (recorded under B891 too).
+  **The last clause, already done** (*read*, *tested*): session 5l kept main's `NoteTickEncodedTimes(tick)`, so
+  `state.AnimatedAtTick` is B880's kept decoded time — an update that does not carry `m_flAnimTime` passes the time the
+  entity holds, not a re-decode — and `DemoTimeline` hands it to the track as `animationTime`. The track's gate reads
+  `sent.AnimationTime` beside it (`carried`), and that is the term a kept time needs: removing `sent.AnimationTime` from
+  `carried` reddens `PropsAt_AFlipAfterTheLastCarriedTime_AdvancesFromThatTime` (both cases: through the build, the flip
+  update carries no time but holds the kept one, and its `ClockFrom` moved) and
+  `Add_AnAnimationTimeWhoseDemoStampDrifts_LatchesOnlyWhenTheWiresChanged`'s two uncarried cases; restored. Item 5(e) —
+  the clock read off that kept time rather than the packet tick — is separate and still open.
+- **Item 13**: the `:5480` misread is corrected (session 5c, below). Findings 116 is not yet updated for review 4.
+
+**Session 5d (2026-11-27, `fix/b876-r5d` from `32f8f462d`; `fix/b876-r5c` was checked out in another worktree) — Part A's
+two inferred parts closed; the grid build designed, NOT built (context).** Same `engine.dll` (PE `0x6ac41507`).
+- **The read loop above `_Host_RunFrame_Client`, closed.** `_Host_RunFrame_Client` (`0x1801a71a0`) calls `CL_ReadPackets`
+  (`0x18008e4f0`, telemetry `cl_main.cpp` line `0x202`) first. It bumps the client tick (`DAT_180538a14 += 1`; the server
+  tick follows it when `IsClockCorrectionEnabled`, `0x180165f20`, is false), then, while the demo player
+  `IsPlayingBack` (vtable `+0x30`) and the netchannel exists, calls the netchannel's vtable `+0x118`
+  (telemetry zone `"ReadPacket"`, line `0x21c`). That is `CNetChan::ProcessPlayback` (`0x1801d2870`):
+  `while ((packet = demoplayer->ReadPacket()) != NULL)` (vtable `+0x98`) { flow stats; `PacketStart`; `ProcessMessages`,
+  breaking on failure; `PacketEnd` } (*decompile*). So one client frame per NULL, as Part A argued.
+- **The client tick after each packet, closed — with one condition.** `net_Tick` → `CClockDriftMgr::SetServerTick`
+  (`0x180165fa0`; `cl_clock_correction_force_server_tick` read at `0x180165ffe`): at its default 999, the client tick is
+  set to `nTick − simTicksThisFrame + 1` unless clock correction is enabled AND the client tick is nonzero AND within
+  `cl_clockdrift_max_ms / interval + 0.5` ticks of it (*decompile*). Correction is enabled only with `cl_clock_correction`
+  and either the threaded host mode (`DAT_1807531a8`, set by `0x1801a4860` only with an active local server of more than
+  one client) or `NET_IsMultiplayer()` (`DAT_18077b528`). That flag is set only by `Host_NewGame` (`0x1801a3f00`,
+  `maxplayers > 1`) and `connect` (`0x18008c540`), cleared by the `disconnect` command (`0x1801aa190`) and
+  `NET_Shutdown` (`0x1801daf40`); nothing in the demo player sets it (callers of `NET_SetMultiplayer`, `0x1801dae80`,
+  listed) (*decompile*). **So in a fresh game, or after `disconnect`, the client tick is each packet's tick**, and a skip
+  frame's `curtime` is the last packet's tick. *Divergence the viewer cannot see*: a user who `playdemo`s straight from a
+  live server without `disconnect` keeps correction on, and the client tick then lags the packets by up to
+  `cl_clockdrift_max_ms / interval + 0.5` ticks (a cvar setting; its default was not read this session). Recorded, not
+  modelled. The timeline's axis is the command
+  tick, the packet's `net_Tick` is the server tick: the frame time on the server's axis is 5(e)'s, after B880.
+- **What the grid build must do — the design, read, for the next session.** (1) **The grid counts packets, not
+  `_frames`**: `_frames` merges every packet of one tick into one frame (`Builder.Run`, the `frames[^1].Tick >=
+  command.Tick` branch), and the signon packets count toward the first batch (a backwards goto reloads and skips from the
+  file's first command, `0x180074e10`). So the Builder counts every `Packet` and `Signon` command and keeps the tick of
+  each 99th: frame k's time is that tick. `FrameStart`'s B860 batch (`SkipBatchPackets = 100`, over `_frames`) is the same
+  quantity estimated, and moves onto it (B860's tests run on `ForTracks` timelines with no commands, so they keep the
+  estimate there or gain a grid). (2) **One per-frame rule** for a client-side clock, run over the grid cold and over the
+  viewer's real frames stepped: each frame `cycle += (f − m_flAnimTime) × cps(sequence at f) × rate at f`, stamp
+  `m_flAnimTime = f`, nothing below 0.001 s (`:5480-5525`). Its edges, *read*: **creation** — `m_flAnimTime` is never sent
+  for a client-side entity (`baseentity.cpp:148-157`), so the first frame on the list advances nothing and stamps
+  (`:5487-5490`): the clock starts at the first frame at or after the creation tick, not the tick (today
+  `AnimationStartSeconds = tick × interval`); **frame reset** — `SetCycle(0)` only (`c_baseanimating.h:348`), so the next
+  frame integrates from the frame before the reset; **flip** — from `ClockFrom` (5(a)); **rate and sequence changes** —
+  apply to the whole interval of the first frame that reads them (5(d), 5(f)). (3) **The cold grid cannot ship without the
+  stepped rule**: with the grid in `WithClientClock` alone, every viewer frame would show "a cold seek to this frame", and a
+  rate change at c would jump the drawn cycle by `(c − previous grid frame) × Δrate × cps` — up to 99 ticks' worth —
+  during ordinary playback. So Scene's `EntityModelSet.Advance` (players only today, `prop.Pose.Speed is null` returns
+  the closed form) must run for client-side props too, reseeding from Core's cold value on a seek or first frame and on a
+  creation or flip, zeroing with one frame's advance on a frame reset, and continuing through a sequence change. Its
+  seek test today is a 1 s jump; a backwards goto in TF2 is always a cold reload. (4) **The sequence's cycle rate in
+  Core**: `GetSequenceCycleRate` is `1 / SequenceDuration` with `Studio_Duration( hdr, seq, m_flPoseParameter )`, so it
+  depends on the pose parameters drawn that frame; Core needs it per sequence for the cold segments before the current
+  sequence (`ModelFacts` gains it from the model, as Scene's `BlendedCyclesPerSecond` computes it — one implementation in
+  Content), and the current sequence's stays Scene's. (5) Callers of the cold path, by engine operation: the viewer's seek
+  and the D257 rewind rebuild are a backwards `demo_gototick` (grid from the file start); B438's cached walk and the
+  checkpoints' windows sample `At` at a tick and must give the same grid answer — the grid is the Builder's state, so a
+  window resumed from a checkpoint carries the packet count (`StateCopy` copies Builder fields).
+- **Item 4 under the grid** (*reasoned*, not built): during a skip each frame's interpolation target `f − lerp` lies ~99
+  ticks after the previous frame's latch, so the cold value is the latest network value; stepped, the latch makes the
+  history a delay line of what was drawn (session 5b). It needs the same frame source as (2).
+- **Not done this session (open, in order)**: the grid build and its conformance test (cold seek = a stepped walk on the
+  grid frames); item 4; items 5(d)/5(f) with `ModelFacts`' cycle rate; the output-level corpus assertion through
+  `PropsAt` (z1800 and a modern match). Still for session 5e: 5(c)'s 1.0, item 3's Trim fixture, items 7, 8, 10, 11, 12;
+  5(e) waits on B880.
+
+**Session 5e (2026-11-27, `fix/b876-r5e` from `8d5bb4ce1`; `fix/b876-r5d` was checked out in another worktree).**
+- **Step 1, done: the sequence cycle rate in `ModelFacts`.** `GetSequenceCycleRate` is `1.0f / SequenceDuration`
+  (`c_baseanimating.cpp:5258-5267`); `SequenceDuration` is 0.1 for a sequence out of range (`:5592-5612`), else
+  `Studio_Duration`, `1.0f / Studio_CPS` or 0 (`bone_setup.cpp:5555-5564`); `Studio_CPS` sums `fps / (numframes − 1) ×
+  weight` over `Studio_SeqAnims`' corners, skipping zero weights and one-frame animations (`:5532-5549`) (*read*). One
+  implementation in Content, `StudioMergedModel` (`Studio_SeqAnims`, `Studio_CPS`, `SequenceCycleRate`); Scene's
+  `SkinnedModel` derives from it, and `StudioModelFacts` builds one that keeps a float per animation instead of the
+  model's bytes. `ModelFacts.SequenceCycleRate(sequence, pose values)`. The two float divisions are observable: 24 fps
+  over 26 frames is 0.96 by `Studio_CPS` and 0.9599999 by `GetSequenceCycleRate` (*tested*,
+  `StudioMergedModelTests`). *Divergence found, not fixed*: the scene's `FrameAdvance` multiplies by `Studio_CPS` of
+  the PLAYED sequence (an out-of-range one mapped to 0), where the engine takes `GetSequenceCycleRate( hdr,
+  GetSequence() )` — the reciprocal pair, and 10 cycles a second for a sequence the model lacks. Open.
+- **Step 2, cycle half done: client-side props advance frame by frame.** `EntityModelSet.Advance` runs `FrameAdvance`'s
+  rule (`c_baseanimating.cpp:5476-5546`) for a client-side prop with a track clock (`AdvanceProp`): the interval since
+  the last frame at THIS frame's rate and cps, nothing at or below 0.001 s, then the loop or clamp. The pose names its
+  clock's start (`ScenePose.ClockStart`, stamped by `WithClientClock`): **creation** — the first frame after the
+  creating update stamps only (`:5487-5490`; `m_flAnimTime` never sent, `baseentity.cpp:148-157`); **frame reset** —
+  `SetCycle( 0 )` alone, so the next frame integrates from the frame before (`c_baseanimating.h:348`); **flip**, seek
+  (over 1 s, or backwards) or first frame — the track's cold value. *Tested*: 5(d)/5(f)'s fixture on 0.1 s frames reaches
+  1.4 (closed form 1.3); creation between frames 0 then 0.1; reset 0.1 then 0.2; flip from the track's value
+  (`ClientCycleConformanceTests`); the pose's start (`AnimationReview4ConformanceTests`). Sabotaged.
+- **Not done this session (open, for 5f, in order)**: item 4's per-frame `LATCH_ANIMATION_VAR` latch
+  (`c_baseanimating.cpp:5141-5142`, after `InterpolateServerEntities` `cdll_client_int.cpp:2156`, before `:2189`) for
+  pose parameters and layers on client-side props — it needs the scene to keep per-frame histories for those variables,
+  since the interpolation is Core's, and the engine's values for cavecrew's pose 0.2 → 0.8 and Haiku's layer 0.8 → 0.4
+  fixtures; a frame-reset fixture through `SyntheticAnimatingProp` (it writes no `m_bClientSideFrameReset`, so Core's
+  `FrameReset` stamp is tested only from the scene side); a sequence-change fixture in the scene (`ModelFramesFixture`
+  has one rate); then step 3 — the seek grid (count `Packet` and `Signon` commands, keep each 99th's tick; B860's
+  `SkipBatchPackets = 100` onto the real count), its conformance test (cold seek to T = a stepped walk on the grid) and
+  the z1800 corpus assertion through `PropsAt`, which is also the first output-level check of `AdvanceProp` on a real
+  demo. Also still: 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
+**Session 5f (2026-11-28, `fix/b876-r5f` from `b22133237`; `fix/b876-r5e` was checked out in another worktree).**
+- **Divergence §14, fixed: a client-side prop's per-frame rate is `GetSequenceCycleRate( hdr, GetSequence() )`.**
+  `AdvanceProp` takes `StudioMergedModel.SequenceCycleRate` (the one implementation `ModelFacts.SequenceCycleRate` answers
+  from) of the networked sequence, unmapped, times `m_flPlaybackRate` (`c_baseanimating.cpp:5492-5493`). *Tested*
+  (`ClientCycleConformanceTests`): sequence 0 at 1 cycle a second, 0.01 after 0.01 s; a sequence the model lacks, 0.1
+  (`SequenceDuration`'s 0.1 s, `:5604-5608`). Sabotaged (the played sequence's `Studio_CPS` reddens the second).
+  *Not modelled, from the citation in `SkinnedModel.Played`*: `StandardBlendingRules` sets `SetSequence( 0 )` for an
+  out-of-range sequence when the entity is set up (`:1967-1970`), so in the engine only the frames before its first `SetupBones` play at 10; this viewer keeps the
+  networked number on the pose and plays 10 until the wire changes it. Players' integrated advance (`Advance` with a
+  speed) still takes the played sequence's `Studio_CPS`: the same function in the engine, open.
+- **Fixtures from 5e, done.** `SyntheticAnimatingProp.ServerFaithfulDemo(…, frameResets, …)` writes
+  `m_bClientSideFrameReset`; Core names a toggle at 110 as a frame reset (control: no toggle, the creation at 100)
+  (`AnimationReview4ConformanceTests`; sabotaged, the toggle test read as `==` reddens both). `ModelFramesFixture.TwoRateLoop`
+  has sequence 1 at 2 cycles a second; the scene's sequence change at 0.5 on 0.1 s frames gives 0.6 then 0.8 (control
+  0.5, 0.6), 5(f) (`ClientCycleConformanceTests`; sabotaged, `AdvanceProp` bypassed reddens it with four others).
+- **Item 4, read; NOT built — the one-owner place needs a time unit `InterpolatedHistory` does not have.**
+  `UpdateClientSideAnimation` latches BEFORE `FrameAdvance` (`c_baseanimating.cpp:5139-5144`: `OnLatchInterpolatedVariables(
+  LATCH_ANIMATION_VAR )`, then `FrameAdvance( 0.0f )`), so the entry's `changetime` (`GetLastChangeTime`, `m_flAnimTime`,
+  `c_baseentity.cpp:2808`) is the PREVIOUS frame's `curtime`; `NoteChanged` adds the live value unconditionally
+  (`interpolatedvar.h:649`) and makes it the last networked value (`:651-654`) (*read*). The latched value is the live one
+  `InterpolateServerEntities` just wrote, so the history is a delay line of drawn values (5b). The only owner that holds
+  these histories is Core's `InterpolatedHistory`, whose change times are **integer ticks** (`Add(int changeTime, …)`);
+  the viewer's frames are arbitrary doubles. Reusing it (no second implementation) means either change times in a finer
+  unit or the per-frame latch only on tick-aligned frames — a design call on the history's time axis, filed for the lead,
+  not taken here. On the skip grid (below) every frame IS a packet tick, so the cold half fits the integer axis as is.
+- **The seek grid, scoped; NOT built.** The packet count belongs in `Builder.Run`'s command loop (`frames[^1].Tick >=
+  command.Tick` merges a tick's packets, so the count cannot come from `_frames`); a list the pass appends to must join
+  the length-marked outputs of `BuilderSnapshot` (D217) so a checkpoint's window resumes with it. B860's `FrameStart`
+  reads `_frames.TickAt(frame − SkipBatchPackets)`; on the real count its far end is the packet 99 back (100 calls, the
+  last NULL), and the signon's packets count toward the first batch while B860 review 3's floor (never before the first
+  packet) still holds — B860's tests on command-less `ForTracks` timelines keep the estimate.
+- **Open, in order, for 5g**: item 4's time-axis call, then its latch; the grid, its conformance test (cold seek to T =
+  a stepped walk on the grid) and the z1800 `PropsAt` assertion; players' `Studio_CPS` advance (above). Also still:
+  5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
+**Session 5g (2026-11-28, `fix/b876-r5g` from `dae226eb2`; `fix/b876-r5f` was checked out in another worktree).**
+- **Step 0**: the whole Scene suite after 5f's snapshot update: 5450 of 5450 (*measured*).
+- **Item 4, the time axis, done (`94823234a`): `InterpolatedHistory`'s changetimes are floats at frame resolution** —
+  the engine's own type, the size the ints were (a checkpoint copies no more), exact for whole ticks below 2^24. The engine settles
+  it: the per-frame latch stamps `GetLastChangeTime( LATCH_ANIMATION_VAR )` = `GetAnimTime()` (`c_baseentity.cpp:5970-5972`),
+  which the previous `FrameAdvance` set to that frame's `curtime` (`c_baseanimating.cpp:5525`) — a frame time (*read*). One
+  history, no second implementation: a wire latch keeps whole ticks, the per-frame latch stores frame seconds, and the
+  engine's `0.0001f` epsilon now sits where the engine has it — `AddToHead`'s flush (`interpolatedvar.h:701`), the
+  spline's `dt2` gate, `TimeFixup2_Hermite`'s `fabs( dt1 − dt2 )` (`:1393`), the layer guard's `fabs( t0 − t1 ) > 0.001f`
+  — each identical to the old integer test on whole ticks. `RemoveEntriesPreviousTo` (`:782-795`, `Truncate( i + 3 )`) is
+  public, deleting, for a history appended live (the per-frame latch's, which `NoteChanged` prunes every latch, `:667`).
+  *Tested* (`FrameTimeHistoryConformanceTests`): frame-second bracketing; a latch 0.00005 s after the head flushes it,
+  0.0002 s keeps it; intervals 0.125/0.12505 do not respace, 0.25/0.125 respace to 1.5; a cut at 0.45 over 0.1…0.6 keeps
+  0.4, 0.3, 0.2. Sabotaged (each epsilon removed, the keep count 2): the three matching tests redden.
+- **Item 4, the latch itself: NOT built (context).** What remains, in order: a Scene-side latch per client-side entity
+  that, each frame, first interpolates every armed pose-parameter and layer variable at `curtime − lerp` over its
+  frame-second history (`InterpolateServerEntities`, `cdll_client_int.cpp:2156`), then — only for `m_bClientSideAnimation`
+  with a sequence (`c_baseanimating.cpp:5137-5140`) — `NoteChanged( m_flAnimTime, live )`: append with the flush, arm on a
+  value differing from the head (`interpolatedvar.h:633-649`), prune at `curtime − lerp − EXTRA_INTERPOLATION_HISTORY_STORED`
+  (`:667`), and list the entity when `ShouldInterpolate()` (`c_baseentity.cpp:2832-2835`), before `FrameAdvance` stamps
+  `m_flAnimTime = curtime`. A seek rebuilds it (the cold value). **Engine values for the pose fixture, by hand**
+  (*arithmetic*; assumes `m_iv_flPoseParameter` splines, not checked against `INTERPOLATE_LINEAR_ONLY`): settled at 0.2,
+  frames every 0.04 s, lerp 0.1, the wire writes 0.8 before the 1.00 frame. 1.00 draws 0.8 (not armed) and latches
+  (0.96, 0.8); 1.04 interpolates at 0.94 between (0.92, 0.2) and (0.96, 0.8) with third sample 0.2, frac 0.5:
+  `Hermite_Spline` 0.425, latched at 1.00; 1.08 at 0.98 over 0.2, 0.8, 0.425: 0.734375; 1.12 at 1.02 over 0.8, 0.425,
+  0.734375: 0.494140625 — the echo session 5b read. The layer fixture (0.8 → 0.4) goes through `CheckForLayerChanges`'
+  guard and was not computed. **B879 overlap**: B879 fix-16 item 1 needs this listing and pruning; the prune is reachable
+  now (`InterpolatedHistory.RemoveEntriesPreviousTo`), the listing arrives with the latch. B879 keeps its minimal copy and
+  switches after B876 merges.
+- **Players' advance rate, fixed (`643f72175`).** `Advance` takes `GetSequenceCycleRate( hdr, GetSequence() )` for a player too
+  (`c_baseanimating.cpp:5492`), one rate argument for both paths.
+- **The out-of-range sequence reset, fixed (`643f72175`).** `StandardBlendingRules` does `SetSequence( 0 )` for a sequence the model
+  lacks (`c_baseanimating.cpp:1967-1970`), inside `SetupBones`; `BuildBlend` (the scene's bone setup) records it, and
+  `FrameAdvance`'s `GetSequence()` reads 0 after that frame until the wire sends another number. So only the frame whose
+  interval first reads the new number advances at 10. *Tested* (`ClientCycleConformanceTests`, prop and player): sequence
+  0 to 0.01, the wire's sequence 1 at 0.02 gives 0.11, then 0.12 (without the reset 0.21; control, sequence 0: 0.02,
+  0.03); a prop created on a missing sequence advances at sequence 0's rate from its first frame (the 5f test's 0.1 there
+  was the divergence). Sabotaged (no reset recorded): those three cases redden.
+- **The seek grid is B873's, not built here** — *done in session 5m's grid step (below): the cold path, its conformance
+  test, the z1800 assertion; B860's batch was already on it.* B873 (merging before B876) builds the engine's skip grid
+  (`LocalVisionHistory`, keyed by packet ordinal; `DemoSkip` reads it; B873 fix-11 item 5). After merging main with B873,
+  this branch: uses that grid for the client-side cold path, adds the conformance test (a cold seek to T equals a stepped
+  walk on the grid), the z1800 `PropsAt` output-level assertion, and folds B860's `SkipBatchPackets = 100` onto it.
+- **Open, in order, for 5h**: item 4's latch (above) with the pose fixture's values and a layer fixture; then, after
+  merging main with B873, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
+**Session 5h (2026-11-28, `fix/b876-r5h` from `4caf8d288`; `fix/b876-r5g` was checked out in another worktree).**
+- **The interpolation type, read.** `m_iv_flPoseParameter` and `m_iv_flEncodedController` register `LATCH_ANIMATION_VAR`
+  with no `INTERPOLATE_LINEAR_ONLY` (`c_baseanimating.cpp:889-890`), and so does each overlay
+  (`c_baseanimatingoverlay.cpp:107`): a third sample more than `0.0001f` older splines (`interpolatedvar.h:851-859`). An
+  overlay's cycle splines and its weight is always linear (`animationlayer.h:157-165`). 5g's assumption holds.
+- **Item 4, the pose-parameter latch, done.** `FrameLatchedArray` (Scene) is the engine's short per-frame list for one
+  `LATCH_ANIMATION_VAR` array: interpolate if armed (`Interp_Interpolate` re-arms on a step back), `NoteChanged` at the
+  animation time (flush, arm on a differing head, prune at `curtime − amount − 0.05`), then `FrameAdvance`'s stamp past
+  0.001 s. **One implementation**: `ActorFace` already ran this latch for flex weights with its own copy of the
+  interpolator; both use `FrameLatchedArray` now, over Core's `Curve`, `LoopingCurve`, `LoopingLerp` and
+  `InterpolatedHistory.Respace` (made public). `EntityModelSet.LatchAnimationVariables` runs it each frame for every
+  client-side-animated entity with a sequence other than −1, no player speed and not first person, except a
+  `CDynamicProp` whose sequence has no cycle rate (`c_props.cpp:104-117`); `MomentScene` calls it after
+  `UpdateClientSideAnimations`, before `Instances` (`cdll_client_int.cpp:2156`, `:2189`). A wire change reaches the
+  variable only on the frame it lands; a seek (back, or over 1 s) reseeds from the wire. *Tested*
+  (`PoseLatchConformanceTests`): the 5g fixture at an explicit 0.1 s amount gives 0.8, 0.425, 0.734375, 0.494140625;
+  through the scene at a 1/40 s tick the amount is 0.125 s (`GetInterpolationAmount` rounds to ticks and adds one, so
+  0.1 s is unreachable) and the echo is 0.8, 0.2, 0.716796875, 0.29140625 (*arithmetic* in the test); a server-animated
+  control draws the wire; the listing; the seek. *Observed* (`PoseLatchCorpusTests`, z1800, chosen because the era
+  specimens are solo and carry no buildings): entity 558, a `CObjectTeleporter`, settled at 0 for 30 ticks, the wire's
+  0.5019608 at tick 1970 is drawn that frame and the next frame draws 0 — the armed interpolation overwrites the wire.
+  Sabotaged: no spline (three echo tests redden), no seek reset (the seek test), the wire write dropped (three scene
+  tests), no interpolation (the corpus test). Not verified by looking.
+- **B879 overlap**: the listing is `EntityModelSet.PoseParametersListed(entity)` (`m_bNeedsToInterpolate` after the
+  frame's latch) and the prune is `FrameLatchedArray`'s; B879 fix-16 item 1 switches to them after B876 merges.
+- **The layer fixture, by hand** (*arithmetic*; no sequence change, so `CheckForLayerChanges` leaves it alone): weight
+  settled at 0.8, the wire's 0.4 before the 1.00 frame, 0.04 s frames, 0.1 s amount — linear (`animationlayer.h:164`):
+  0.4, then 0.6 (target 0.94 between (0.92, 0.8) and (0.96, 0.4)), 0.5, 0.55.
+- **Open, in order, for 5i**: the per-frame latch for the overlays (the weights above; the cycle through the guard), the
+  encoded controllers (`m_iv_flEncodedController`, the same latch), and a player's pose parameters (its anim state writes
+  them inside `UpdateClientSideAnimation`; the order against the latch is unread). **A question to read first**:
+  `AddBaseAnimatingInterpolatedVars` runs in the constructor (`c_baseanimating.cpp:694`) before
+  `m_bClientSideAnimation` is received, so `m_iv_flCycle` may lack `EXCLUDE_AUTO_INTERPOLATE` and interpolate per frame
+  too — find whether anything re-adds it. `CDynamicProp`'s exemption is checked by class name only (a subclass networked
+  under another name would be missed) and per frame rather than at `ClientSideAnimationChanged` (`:5110-5127`). Then,
+  after B873 merges, the grid step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880.
+
+**Session 5i (2026-11-28, `fix/b876-r5i` from `8a6d0e432`; `fix/b876-r5h` was checked out in another worktree).**
+- **The cycle, read: latched every frame, never interpolated** (`00e42bdb8`; findings 116 §18). The first `PostDataUpdate`
+  carrying `m_bClientSideAnimation` re-adds `m_iv_flCycle` with `EXCLUDE_AUTO_INTERPOLATE` at the var map's tail
+  (`c_baseanimating.cpp:4689-4692`, `:6326`; `c_baseentity.cpp:6380-6384`), before any frame; `Interp_Interpolate` walks only
+  the head entries (`:866`, `:875`). Nothing reads the cycle's per-frame history, so nothing is built.
+- **The overlays' per-frame latch, done.** `FrameLatchedArray` takes a per-component blend (`LatchedComponent`: the curve, an
+  always-linear weight, the newer's sequence/order/prev cycle — `animationlayer.h:111-170`); an overlay extrapolates to the
+  newer entry (the template default, `interpolatedvar.h:126-130`); `oldest` is kept whenever it exists (`:849-853`); and
+  `CheckForLayerChanges` (`c_baseanimatingoverlay.cpp:207-290`) runs on the per-frame history after the latch, rewriting
+  `pPrev1`/`pPrev2`, setting the element's looping flag and re-interpolating. `LatchAnimationVariables` latches each element
+  of a client-side-animated entity. *Tested* (`LayerLatchConformanceTests`): the weight echo 0.4, 0.6, 0.5, 0.55; the guard
+  across a sequence change draws 0.075 where the bare spline gives 0.35; the looping flag; through the scene at 0.125 s
+  0.4, 0.8, 0.45, 0.75, and a server-animated control drawing the wire. Sabotaged: the weight splined (two echo tests),
+  the guard never firing (two guard tests), `pPrev2` not rewritten (the guard test), the scene not latching layers (the
+  scene test). **No output-level check is possible on `z1800`** (*measured*, a probe over every tick): the only entities
+  there with overlay elements are `CObjectSentrygun`s, all server-animated; a client-side-animated entity with overlays
+  needs another demo (taunt props, per `PlayerGestureFeed`'s note, are the candidates). A packet writes only the fields it
+  sent, but the scene writes a changed element (and a changed pose array) whole: the write arms the variable and its
+  interpolation overwrites every field before the latch, and a 5000-frame echo never settled, so no frame tells the two
+  apart (*measured* in a fixture, not kept as a test). A resize of the overlay vector restarts every element (ponytail
+  comment in `LatchLayers`). Not verified by looking.
+- **The bone controllers' per-frame latch, done.** `m_iv_flEncodedController` takes the same latch as the pose parameters
+  (`c_baseanimating.cpp:889`: `LATCH_ANIMATION_VAR`, spline, never set looping); the pose block became one helper
+  (`EntityModelSet.Latch`) for both, which also reads the pose parameters' looping flags on every reseed rather than only
+  the first. *Tested* (`PoseLatchConformanceTests`): the 5h echo 0.8, 0.2, 0.716796875, 0.29140625 on a controller, the
+  pose parameters untouched. Sabotaged (controllers not latched): that test reddens. **No output-level check is possible on
+  `z1800`** (*measured*, every tick): client-side-animated entities there carry controllers but not one value ever changes.
+- **A player's pose parameters, read, not built (context).** The latch DOES run for a TF2 player: `C_TFPlayer::
+  UpdateClientSideAnimation` (`c_tf_player.cpp:4275-4303`) runs `m_PlayerAnimState->Update` and then
+  `BaseClass::UpdateClientSideAnimation`, which is `C_BaseAnimating`'s latch and `FrameAdvance`. So each frame: the frame-start
+  interpolation writes the pose parameters from the per-frame history, the anim state overwrites the ones it computes, and
+  the latch records the result. What is drawn is the anim state's value **where it writes** and the interpolated echo where
+  it does not. `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325-515`) skips writes in three places: a custom model
+  without class animations, and `!ShouldUpdateAnimState()` (dead), both via `ClearAnimationState(); return;`; an
+  immobilized player (`TF_COND_TAUNTING` or `IsControlStunned()`) skips `ComputePoseParam_MoveYaw`; a stunned, non-taunting
+  player also skips `AimPitch`/`AimYaw`; a taunt writes `move_x`/`move_y` through `Taunt_ComputePoseParam_*` instead; the
+  weapon's `m_PlayerPoseParams` are written every update. **To build in 5j**: the scene's player pose parameters (Core's anim
+  state) through the same `EntityModelSet.Latch`, with the anim state's write after the interpolation and only for the
+  parameters that frame's branch writes; a stun is the test (move_yaw echoes back an interpolation amount and holds).
+- **`C_DynamicProp`'s exemption, read, not built (context).** `ComputeClientSideAnimationFlags` (`c_props.cpp:104-117`) is
+  recomputed only in `ClientSideAnimationChanged` (`c_baseanimating.cpp:5110-5127`), which runs at
+  `AddToClientSideAnimationList` (`:6324`), at `PostDataUpdate` when the wire changed the controllers, the pose parameters or
+  the sequence (`:4721-4734`; the cycle cannot count, `:4691` restores it first), and at `SetSequence` to a different number
+  (`:5306-5311`, which includes `StandardBlendingRules`' reset to 0). It reads the LIVE pose parameters then. The classes
+  that take the override on the wire are `CDynamicProp`, `CBasePropDoor` (`c_props.cpp:121`) and
+  `CPropVehicleChoreoGeneric` (`c_vehicle_choreo_generic.cpp`); the scene tests `CDynamicProp` alone, per frame, with the
+  stated pose. **To build in 5j**: the three names; a stored flag recomputed only at those three events, from the latched
+  pose values; tests for both branches need a fixture sequence whose `GetSequenceCycleRate` is 0 (none of
+  `ModelFramesFixture`'s has one; the rate is `1 / SequenceDuration`, `:5258-5267`, so the fixture needs a duration the
+  read has not yet pinned down).
+- **Open, in order, for 5j**: the player latch and the `C_DynamicProp` exemption (above); then, after B873 merges, the grid
+  step; 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; 5(e) after B880. An output-level check for the overlay and
+  controller latches needs a demo with a client-side-animated entity whose overlays or controllers change (none in
+  `z1800`).
+
+**Session 5j (2026-11-28, `fix/b876-r5j` from `1b191393f`; `fix/b876-r5i` was checked out in another worktree).**
+- **Partial writes, done (`de205c368`).** A packet writes only the pose/controller elements and overlay fields it sent;
+  the scene now copies only the components whose wire value changed (the engine's shape). No test can tell it from a
+  whole write: an armed element's interpolation overwrites every field before the latch, and a 3000-frame echo of the
+  0.8 → 0.4 fixture never settled (*measured*, a throwaway probe test; it oscillates near 0.61).
+- **A resize keeps the survivors, done (`de205c368`).** `ResizeAnimationLayerCallback` (`c_baseanimatingoverlay.cpp:67-111`)
+  keeps each surviving watcher and its history and re-adds it armed (`AddVar`, `c_baseentity.cpp:6404`); an added element
+  starts with no history, armed. *Tested* (`LayerLatchConformanceTests`, an element added and one removed mid-echo: the
+  survivor's echo 0.4, 0.8, 0.45, 0.75 runs on). Sabotaged (a resize restarts every element): both redden.
+- **A player's pose parameters, done (`318495fb8`).** The anim state writes after the interpolation and before the latch;
+  read again in full (`tf_playeranimstate.cpp:325-515`), only a control stun outside a taunt and a kart, death, or
+  NODRAW leave `move_x`, `move_y`, `body_pitch`, `body_yaw` to echo — a taunt writes the movement through
+  `Taunt_ComputePoseParam_*` (unconditionally, `:821-860`), so 5i's "move yaw echoes when taunting" was wrong.
+  `ScenePlayer.AnimStateWritesPose` (Core) is the branch; `EntityModelSet.LatchPlayerPose` the latch. *Tested*
+  (`PoseLatchConformanceTests`, stunned: 0.8, 0.2, 0.716796875, 0.29140625; `AnimStatePoseWritesConformanceTests`, six
+  states). Sabotaged: always writing; the taunt dropped. Not modelled: the weapon's `m_PlayerPoseParams`, `m_bDying`, a
+  custom model without class animations. No real-demo assertion yet: it needs a control stun on a chosen demo.
+- **`C_DynamicProp`'s exemption, done (step 4 commit).** The flags are stored per entity of `CDynamicProp`,
+  `CBasePropDoor`, `CPropVehicleChoreoGeneric` and recomputed only on joining the list or a change of the wire's
+  sequence, pose or controllers or of the effective sequence, from the live (latched) pose. *Tested*
+  (`PoseLatchConformanceTests`, the three classes on a rate-0 sequence draw the wire; a switch to it stops the echo;
+  `ModelFramesFixture.LoopAndStill`). Sabotaged: a class dropped; the sequence left out of the recompute.
+- **The real-demo assertion for the overlay and controller latches: no demo searched has the case** (*measured*,
+  probe `client-side-latch-search`, through `PropsAt`, every tick of each named demo). Searched: gcor `z1800`,
+  `tf2-live-build11138802-spec-stv-cp_granary`, `tf2-2013-build1729296-spec-stv-cp_granary`; lcor
+  `demostf-cp_process_f12-2026-08-08-2207`, `demostf-cp_sunshine-2026-08-07-2001`,
+  `20140607_2350_koth_pro_viaduct_rc4_red_red`, `20171114_2143_cp_badlands_red_blu`. Client-side-animated entities
+  (players excluded): 321, 115, 102, 212, 284, 92, 229 — every one carries controllers, **none carries an overlay
+  element**, and no controller value changes after 30 settled ticks in any. **Control**: the same change test on the
+  pose parameters fires on `z1800` (20) and viaduct (4), so the instrument sees changes. No assertion is kept: there is
+  no drawn value for it to read. A demo with a taunt prop or another client-side entity with overlays is what is needed.
+- **Open, in order**: a stunned player's pose on a chosen demo (the probe could add a control-stun search); then 5(c), item 3's Trim fixture, items 7, 8, 10, 11, 12; the grid after B873; 5(e) after B880.
+
+**Session 5k (2026-11-28, `fix/b876-r5k` from `b5df889b9`; `fix/b876-r5j` was checked out in another worktree).**
+- **The weapon's `m_PlayerPoseParams`, done (step 1 commit).** `CTFPlayerAnimState::Update` sets the active weapon's
+  `GetPlayerPoseParamList` on the player every update past `ShouldUpdateAnimState`, before the movement and the aim and
+  whatever the stun (`tf_playeranimstate.cpp:392-417`). The list is `CTFWeaponBase`'s, the item's `player_poseparam` for
+  the owner's team (`tf_weaponbase.cpp:748-759`), except `CTFGrapplingHook`'s own table by the owner's class
+  (`tf_weapon_grapplinghook.cpp:171-198`). `PlayerProps.WeaponPoseParameters` builds it onto `ScenePose`;
+  `PoseValues` sets it by name without case; `LatchPlayerPose` writes it whenever `ScenePose.AnimStateUpdates` holds and
+  the player is drawn, so a stunned player's weapon parameter is written while the aim echoes. *Tested*
+  (`PoseLatchConformanceTests`, stunned: 0.8 throughout; not updating: 0.8, 0.2, 0.716796875, 0.29140625;
+  `WeaponPoseParametersConformanceTests`, the item's block, both grappling tables, no weapon). Sabotaged: the weapon write
+  dropped; the weapon write gated on the stun; the grappling table's class test inverted.
+- **`m_bDying` is dead in TF2** (*read*). Only `PLAYERANIMEVENT_DIE` sets it (`multiplayer_animstate.cpp:299-306`, under
+  `Assert( 0 )`), and clangd finds no reference to that event outside its case label; the control, `PLAYERANIMEVENT_JUMP`,
+  is found in `tf_gamemovement.cpp:1265` and `tf_player.cpp:356`. So `ShouldUpdateAnimState` is alive past NODRAW:
+  `ScenePlayer.AnimStateUpdates` is `IsAlive`, and `AnimStateWritesPose` builds on it. *Tested*
+  (`AnimStatePoseWritesConformanceTests`, alive, stunned, dying, dead). Sabotaged (dying counted): the dying case reddens.
+  Still not modelled: a custom model without class animations (`tf_playeranimstate.cpp:340-367`).
+- **The real-demo assertion for the player pose latch: no searched demo holds a control stun** (*measured*, new probe
+  `control-stun-search`, through `PlayersAt` and `ScenePlayer.AnimStateWritesPose`/`AnimStateUpdates`, every tick).
+  `TF_STUN_CONTROLS` is set only by the Sandman's max-range ball off a boss (`tf_weapon_bat.cpp:748-752`), the
+  stun-on-hit attributes (`tf_weaponbase.cpp:5343`, `:5357`, `:5399`), `trigger_stun` (`tf_triggers.cpp:83`), the MvM
+  sapper (`tf_obj_sapper.cpp:736`), a grappled flag carrier (`tf_weapon_grapplinghook.cpp:596`) and `tf_player_shared.cpp:4607`
+  (*read*, clangd references). Searched (lcor, by absolute path; live player-ticks / stunned ticks by flags): the pubs
+  `tf2-2026-pub-pov-clean` (383,598; flags 1: 2,026, 5: 21) and `-cheater` (115,107; none); the 2010 pubs
+  `auto-20100615-2238-koth_disneyworld_b1` (1,360,065; 1: 7,084) and `auto-20101109-2141-cp_badlands` (1,214,119; 1: 340);
+  `demostf-koth_harvest_event-1491260` (180,117; 193: 1,772, 257: 1,017, the ghosts' loser state); 
+  `tf2-2009-build3862-pov-cp_badlands` (35,060; none); `esea_match_2184869` (2,080,223; none);
+  `demostf-cp_process_f12-2026-08-08-2207` (929,784; none); `rgl-pug-2026-08-10-pov` (1,068,817; none);
+  `serveme-627619-stv-2026-08-07` (679,902; none); `etf2l-12030-stv-2020-07-23` (1,226,199; none);
+  `20120909_1804_cp_gullywash_final1_red_fags` (232,667; 1: 111); `20111228-2032-cp_quay_a3` (857,082; 1: 413);
+  `tf2-2026-pov-koth_lakeside-triggers` (563; none). Fourteen demos, **zero ticks with flag 2**. **Control**: the same
+  instrument reads stuns in six of them (flags 1, 5, 193, 257), so it sees `TF_COND_STUNNED` and the flags; the branch
+  itself is held by the Core tests. No assertion is kept. Needed: a recording with a Sandman moonshot at max range, a
+  `trigger_stun`, or a stun-on-hit weapon (a pub or a Halloween map with `trigger_stun`, recorded with the TF2 MCP).
+- **The client-side overlay/controller latch's real-demo assertion: six more demos, still none** (*measured*,
+  `client-side-latch-search`, same control). Chosen for client-side animated props: `demostf-koth_harvest_event-1491260`
+  (Halloween map props), `rd_asteroid_bots` (robot destruction's robots and cores), `demostf-pass_coastal_rc8-1491292`
+  (PASS Time's goals and ball), `demostf-pl_upward_f12-1491354` (a payload cart and its props), and the 2026 pubs
+  `tf2-2026-pub-pov-clean` and `-cheater` (pub taunts, unusual props). Client-side-animated entities (players excluded):
+  137, 33, 157, 447, 334, 259 — every one carries controllers, **none an overlay element**, and no controller changes
+  after 30 settled ticks. **Control**: the pose-parameter change test fires on `rd_asteroid_bots` (4),
+  `pl_upward` (32) and the clean pub (5). Thirteen demos across 5j and 5k now: no client-side-animated non-player entity
+  with overlays exists in any of them. No assertion is kept.
+- **Item 11's second half, started; a gap found, not built.** Before turning `PlayerOriginCorpusTests` into an
+  `[Explicit]` diagnostic (D38), the gate-level control it must keep was looked for by sabotage: `InterpolatingThrough`'s
+  origin and angles term (`ScenePropTrack.cs`, "armed only by a latch that changed them, which lists") made never to
+  report a variable still interpolating leaves **all of Core green (3596)** (*measured*, restored). So nothing in the
+  gate holds the term that keeps an entity listed through its origin's interpolation; the corpus hash was the only
+  check, and its own sabotage (B876's latch gate latching every update) showed it does not read B876's work. For 5l:
+  a Core fixture where the origin's latch keeps the entity listed while the animation has settled, asserting the
+  listing (or the drawn animation value it changes) — that is the control; then the hash becomes a `*Diagnostic`.
+- **Open, in order, for 5l**: item 11 as above; 5(c), item 3's Trim fixture, items 7, 8, 10, 12; the grid after B873;
+  5(e) after B880; the two real-demo assertions above wait on a recording that holds the case.
+
+**Session 5l** (`fix/b876-r5l`, from `6a1b85e66`; the 5k branch was checked out elsewhere).
+
+- **Main merged in** (`29e5dbfd2`: B880, B873). B876 review 2 and B880 review 8 had fixed the same engine fact (only a
+  carried time decodes) in two shapes; main's `NoteTickEncodedTimes(tick)` is kept and B876's overload dropped. The
+  animation latch keeps B876's gate (`sent`, `predictable`, a client-side entity's re-stamp) with B880's stamps, its
+  simulation-time compare and the packet's `curtime`; every `Reset`/`SetMaxCount` takes B876's live array and B880's
+  stamp. Two tests changed meaning, both for review: the B873 Caber control now expects no update latch for a client-side
+  weapon (no time sent, `c_baseentity.cpp:2570`; the per-frame latch is the scene's `FrameLatchedArray`), and B880's
+  still-prop test now finds one collapsed keyframe where main stored four (why main's poses differed is not established).
+  `PlayerOriginCorpusTests` is now `PlayerOriginCorpusDiagnostic`, `[Explicit]`: B880 moved every stamp onto the server
+  clock, so all fourteen pre-B876 hashes moved by design.
+- **Item 11 fixed.** `At_AnUnlistedResizeWhileTheOriginInterpolates_InterpolatesTheLayer`: a move at 18 keeps the entity
+  listed at 19 (`c_baseentity.cpp:2925-2928`), so the unlisted resize at 20 interpolates element 0 (0.4); the control
+  moves nothing and draws the live 0.8. **Sabotage**: the origin/angles term made never to report interpolating reddens
+  exactly the moving case (Core 3973/4014, restored 3974/4014).
+- **Item 2 fixed.** `DemoCorpus.Find` with no match wrote nothing, so a probe in a worktree (no lcor) answered with
+  silence. It now writes `DEMO NOT FOUND`, the fragment, the count searched, the gcor directory and lcor's state (absent,
+  skipped by `TF2DEMOSALVAGE_GCOR_ONLY`, or searched). `DemoCorpusTests`: a name no demo carries, and the control, a
+  committed specimen found with no such line. **Sabotage** (the line written only when found) reddens both; restored.
+- **Item 3, the control stun: specimen authored, assertion written.** `b876_control_stun.dem` (lcor, manifest entry with
+  SHA-256): build 11191711, cp_granary listen server, POV; a Heavy bot stunned by VScript `StunPlayer( 4.0, 0.5, 2 )`
+  (`TF_STUN_CONTROLS` is `1 << 1`; VScript has no constant for it). `control-stun-search` (*measured*): player 2, flags
+  2 at 2022-2330 (309 ticks), anim state skipping the movement and aim on exactly those. `ControlStunCorpusTests` asserts
+  the same through `PlayersAt` per tick (309 stunned ticks, writes elsewhere); on a gcor run it skips (lcor demo), so
+  **it has not run** — the probe is the measurement until an lcor run. The weapon-pose echo half needs a weapon pose
+  change mid-stun, which this recording does not hold.
+- **Item 3, the client-side overlay/controller latch: not attempted.** No stock-map entity is known to be client-side
+  animated with overlays or changing controllers (13 demos searched in 5j-5k, none); nothing recorded this session.
+- **Item 5(c): no divergence in the SDK** (session 5m, *read*). `C_BaseObject::ResetClientsideFrame`'s
+  `SetCycle( 1.0 or 0.0 )` (`c_baseobject.cpp:740-743`), from the `m_bBuilding` turn-on (`:198-201`) or the frame
+  toggle, writes `m_flCycle` alone. A building is server-animated: `CBaseObject` never calls `UseClientSideAnimation`
+  (constructor and `Spawn`, `server/tf/tf_obj.cpp:237-264`, `:381-423`), and `DeterminePlaybackRate` runs
+  `StudioFrameAdvance` on the server (`:725-774`; the sapper's reverse is a negative playback rate there, so the sent
+  cycle already runs backward). So `m_iv_flCycle` is in its histories (`c_baseanimating.cpp:892-896`), the same update's
+  latch put it on the interpolation list (`c_baseentity.cpp:2832-2835`), and the next `Interpolate` overwrites the
+  client's cycle before any draw. The toggle trigger is unreachable for a building (above, `:47413-47419`). Live TF
+  *not read*; a building sending `m_bClientSideAnimation` 1 would reopen it.
+- **Item 3's `Builder.Trim` binding: tested** (session 5m). `TimelineCheckpointsTests
+  .Window_APoseLatchedWhileHidden_DrawsWhatTheWholeTimelineDraws`: 0.6 latched at 40 under `EF_NODRAW`, shown at 43
+  restating both times, so the whole draws the live 0.6 at 45; the visible control blends (0.56). Walked with one tick of
+  track history, the window resumes from the checkpoint at 43 and its trim carries 40's arm. **Sabotage**: without the
+  binding in `Builder.Trim` the window drew 0.56 where the whole drew 0.6 (hidden case only); restored. Two traps on the
+  way: the default `trackLookbackTicks` (`int.MaxValue`) never trims a track, and an unhide whose simulation time moves
+  latches and lists the entity (`c_baseentity.cpp:2832-2835`), as the engine's does.
+- **Item 3, the client-side overlay latch: a synthetic demo replaces the specimen** (session 5m; owner, 2026-11-29: *"can
+  you make a synthetic demo for the specimen? or no?"*, then *"ok"* to doing so under D38). The specimen only showed a
+  real recording holds such an entity, a claim about TF2 rather than our behaviour. `SyntheticAnimatingProp.OverlayDemo`
+  sends one `DT_OverlayVars` element and `m_bClientSideAnimation` 1; `LayerLatchConformanceTests
+  .LatchAnimationVariables_AnOverlayDecodedFromADemo_DrawsWhatTheStatedPropDraws` asserts `PropsAt` hands each tick the
+  wire's live weight with the flag set, and the scene latches it to exactly what the hand-stated prop draws (the echo
+  proved by arithmetic beside it), some frame drawing a weight the wire never sent. **Sabotage**: `PropsAt` dropping the
+  flag reddens this test alone (Scene 7/8); restored. The controller half is unchanged: its latch is the pose block's.
+- **Item 7, `ShouldInterpolate` at the engine's moment: fixed** (session 5m, *read*). Only three callers list an
+  entity — the latch (`c_baseentity.cpp:2834`), `OnNewModel` (`c_baseanimating.cpp:1158`) and `cl_interp_all`'s
+  callback (`:73`); `ProcessInterpolatedList` walks the list as it stands with no per-frame question (`:3123-3137`). At the
+  latch the model (`ValidateModelIndex` `:2609`), the parent (`:2604`) and the closing `UpdateVisibility` (`:2647-2656`)
+  are still the previous update's; only `EF_NODRAW` is this one's (`SetEffects` → `UpdateVisibility` during decode,
+  `baseentity_shared.cpp:219-225`; `m_nRenderMode` decodes before `m_fEffects` in the server table). A creating update is
+  never listed (no model yet). `CallPostDataUpdates` runs in index order, so a lower-index child is seen updated, a higher
+  one as it was. Built: `DemoTimeline.AtTheLatch`/`Interpolates(slots, asked, at)`, `ScenePropTrack.StatedBeforeUpdateAt`
+  (a second packet at one tick included), the frame gate `OnTheListAt` (newest listing, or still listed), the window's
+  view entity kept per frame (`ViewHangsFrom`), and an entity off the list drawing its live members — the received origin
+  and angles, the sampler's live animation values — not the wire's. **Reversed B438/B548's reading**: a child shown or
+  rejoining between its parent's latches lists nothing; the three tests that asserted otherwise now assert the hold.
+  Owner-visible: such a door now holds until its own next update. Tests: `InterpolationListTests.PropsAt_AnUpdateTurning
+  AMoverInvisible_BlendsUnderThePreviousVisibility`, `…Visible_HoldsUnderThePreviousVisibility`, `PropsAt_TheUpdateBringing
+  TheFirstModel_HoldsItsStatedPose`. **Sabotage**: the latch reading the update's own pose reddens those three alone; the
+  previous update's draw flag reddens the three existing hide-at-latch tests; the off-list path drawing the wire's pose
+  reddens `AnimationLatchConformanceTests.PropsAt_ABuiltPropStatingNoAnimationTime_DrawsWhatEachUpdateLeft` with the hold
+  tests; all restored. **The TF weapon part, built**: `CTFWeaponBase::PostDataUpdate` sets its model first
+  (`tf_weaponbase.cpp:3455-3484`) and `SetModelPointer` ends in `UpdateVisibility` (`c_baseentity.cpp:1782-1790`), so a
+  weapon update that changed the model, its creation included, latches under its own pose and model
+  (`InterpolationListTests.PropsAt_AWeaponTakingItsFirstModel_IsListedAtThatLatch`; sabotage inverting the weapon test
+  reddens it and the non-weapon first-model test, restored). **Item 7c, built**: `ScenePose.Effects` carries the raw
+  `m_fEffects`; an update changing any bit latches under its own render mode (the decode-time `UpdateVisibility` after
+  `m_nRenderMode`), else the previous one. `InterpolationListTests.PropsAt_AnUpdateTurningAMoverVisibleWithAnEffectBit_
+  Blends`; sabotage inverting the test reddens it and both flip tests, restored. Item 7 closed.
+- **Item 8, nested floats by bits, done** (session 5m): `PoseKeyframes.SameValues` is the record's equality plus
+  `Bits<ScenePose>`, a comparer compiled per type that recurses into this assembly's records, value tuples, nullables and
+  lists (element equality, then bits), so the sprite, beam, trail, rope and gesture floats compare by bits; a type hiding a
+  float the builder cannot reach throws (`PoseKeyframesBitsTests`, four tests). Sabotage: the nested member check skipped
+  reddens the sprite test; the list bit check skipped reddens the gesture test and two existing −0 tests; restored.
+- **Item 8's records** (session 5m, *read*). (1) **`cl_interp_all`'s callback** (`c_baseentity.cpp:62-77`) lists every
+  entity whose `ShouldInterpolate` holds at the moment the cvar turns on; from a config it runs before any demo entity
+  exists, a no-op, and after a seek (`demo_gototick` back reloads from the file start) the cvar is simply on throughout —
+  which is what the schedule's whole-timeline `InterpolateAll` models. Only a change made while playing on without a seek
+  differs, and the viewer re-derives every track on a setting change, i.e. treats it as that seek. (2) **The backwards-clock
+  re-arm** (`Interp_Interpolate`, `:863-871`: `currentTime < m_lastInterpolationTime` re-arms every entry): the seek path
+  replaces it with a cold recompute — every arm is derived from the history at the tick asked, so a backwards frame is a
+  cold sample, which is what that re-arm produces. (3) **`GetViewEntity() == index`** (`:3031`): now asked per frame of the
+  window (`ViewHangsFrom`, item 7), the camera being the viewer's choice; at a latch the engine's view entity is the
+  recorder, a player, which is not a prop track. **The removal terms, built** (`UpdateRelevantInterpolatedVars`,
+  `c_baseanimating.cpp:872-884`, called from `SetPredictable`, `OnNewModel` with a header `:1186`, and client-side list
+  flips `:6326`/`:6362`): `ScenePropTrack.Relevant` takes the variables out when predicted or holding no model pointer
+  (`HeldModel` set empty by the build) and `OnNewModel` puts them back armed; `Predict` makes no call on an unchanged
+  prediction. Tests `At_AFlipOnAnEntityHoldingNoModel_RemovesTheCycleAndDrawsLive`, `At_AModelSetAfterANoModelFlip_
+  ReArmsTheCycle`; sabotages (no-model never true; no re-add) redden each alone, restored. `SequencesAvailable` is false
+  only when a model's include models fail to load, which the install's facts cannot say; client-created and
+  marked-for-deletion never apply to a demo entity's track. The flip seed under an unseen B878 reset: done in session
+  5m's flip-seed step (below).
+- **Open, in order**: items 8, 10 (subagent, `fix/b876-r5m-item10`), 12,
+  the grid (B873 now merged), 5(e) (B880 now merged: the creation clock still stamps demo ticks beside B880's join stamp).
+
+**Session 5m, the grid step (2026-11-29, `fix/b876-r5m-grid` from `2c64938de`) — the client-side cold path on B873's
+grid; items 5(d), 5(f) built, item 4 holds by the seek rule.** No engine read this session: the rules are session 5c Part
+A and 5d's design, all *read* there (engine.dll PE `0x6ac41507`).
+- **The cold clock is the per-frame rule over the skip grid** (`ScenePropTrack.WithClientClock`; the track holds
+  `LocalVision` as `Grid`, set in `RecordProp`). Not a second walk: the closed form with every event placed where the
+  grid's frames see it, which is exact because between two updates nothing the rule reads changes, so the frames inside
+  an interval add up linearly. Creation: the clock runs from `FrameAtOrAfter(creation)`, the end of the read loop that
+  read it (that frame stamps only), or positive infinity when the file ends first — the pose then says `PlayedAtSeconds
+  = ∞` and the scene clamps `seconds − PlayedAtSeconds` at 0 (`EntityModels.Simulation`), so a seek landing in the
+  creating loop has played nothing. Rate and sequence changes (5(f), 5(d)): `NoteRate` places each at `FrameBefore(u)`
+  (`SkipReadBefore`, the grid as noted through the update's own command), so the frame reading it applies it to its
+  whole interval; lookups take only changes whose update tick is at or before `now`, since a later update in the same
+  loop is placed before moments an earlier frame draws. Frame reset: `NoteFrameReset` keeps the client clock at the grid
+  frame before the reset (`HighestCurTickBetween(join, FrameBefore(r))`), and `WithClientClock` integrates from it (or
+  from the creating loop's end, if later); `AnimationStartSeconds` stays the reset's own stamp, which the scene's stepped
+  rule (`AdvanceProp`) keys on. 5(d): an interval played on a sequence other than the one now stated moves off the
+  clock into the seed at `ModelFacts.SequenceCycleRate` with the pose parameters then stated (the track keeps it from
+  `OnNewModel`); with no facts it stays on the clock, as before. No grid (`ForTracks`, no commands): every placement is
+  the update's own moment, the old closed form.
+- **Tested** (*tested*, synthetic first, D38): `ClientClockGridConformanceTests` — the reference is `FrameAdvance` run in
+  the test over the grid's frames (`LoopEndAfter` every 99 commands, then the target), at each frame's stated rate and
+  sequence: rates 1/2/0.5 at 100/220/320, frames 196, 295, 394 (asserted: two counted commands precede the first
+  packet) — 208, 225.5 and 250.5 ticks at 300, 350, 400, closed form 335 at 350; a frame reset at 250 — 154 (closed
+  form 100); sequences 0/1/2 at 1/2/4 cycles a second — 418 cycle-ticks (closed form 1000); a seek landing in the
+  creating loop — 0; a flip, then a later rate change in the same loop — 11, not 31. Scene: a pose measured past its
+  frame plays nothing (`Simulate_APropWhoseTrackIntegratedItsRate_AdvancesByTheIntegral(0, 0.6)`). **Sabotaged, each
+  restored by inverse edit**: creation off the grid reddens the three rate cases, the sequence case and the
+  creating-loop case; rate changes unplaced reddens those four and `PropsAt_ARateChangeMidSequence…(2, 30)`; no
+  read-by-`now` filter reddens only the flip case `(3)` (it was a survivor until that case was written); reset from its
+  stamp reddens the reset case; no sequence split reddens the sequence case; no clamp in the scene reddens its new case.
+- **Existing tests moved onto the grid, and why.** Four review-3/4 fixtures had one packet per update, so the whole demo
+  is one read loop and every cold seek lands in the creating loop: 0 played, where they asserted the closed form. Each now
+  pads 96 empty packets before the creation (`SyntheticAnimatingProp.PaddedDemo`) so the first loop ends AT the creation
+  (`LoopEndAfter(0) == 100`, asserted) and their numbers stand — except `PropsAt_ARateChangeMidSequence_IntegratesTheRateThatWasInForce`,
+  whose rate 2 at 110 is read by the frame drawing 115 with the whole interval from 100: 30, not 20 (20 is what a viewer
+  stepping a frame a tick draws, the scene's `AdvanceProp`).
+- **The output-level assertion, z1800** (*measured*, gcor): `PropsAt_AColdSeekIntoARealMatch_PlaysEachCreatedClientSidePropOverTheGrid`
+  — a cold `PropsAt` at tick 3000 against the same walk over z1800's own grid: 8 frames to 3000 (z1800 averages about
+  four ticks a packet), 116 creation-clocked client-side props compared, 19 with a nonzero clock. Sabotage (creation off
+  the grid) reddens it at entity 168, created at 0; restored. The existing stepped-vs-cold z1800 test still holds (1,414 compared); its control
+  counted `PlayedSeconds > 0`, which on the grid is 0 until a later change, so it now counts the clock the frame plays
+  (216 nonzero).
+- **Item 4 under the grid, read against the scene and not built**: `LatchAnimationVariables` treats a step over
+  `LongestCycleStep` (1 s) as a seek and starts from the wire's value; a skip frame is 99 commands — 1.485 s at one packet
+  a tick, about 5.6 s on z1800 — so every skip frame draws the latest network value, the design's reasoned answer.
+  *Reasoned divergence, not tested*: the engine runs the real latch on each skip frame, and a variable still armed from
+  the frame before (it changed in the previous loop) is overwritten by its interpolation, whose target lies past the
+  newest entry, before the latch reads it — so a second change in the very next loop is not drawn until a later one.
+  The seek rule draws it at once.
+- **B860's `SkipBatchPackets`**: already on the grid (B873 review 11, `FrameStart` reads `LocalVision.SkipReadBefore`);
+  nothing to fold.
+- **Open from this step**: a flip's seed — the cold seek's frame before a flip is the grid frame `FrameBefore(f)`, but
+  `FlipSeed` samples the moment before the flip, which is the stepped viewer's; making it the grid's needs the scene's
+  stepped flip to seed from its own previous frame (`_cycles`) first. A TF weapon's cold sequence segments take the
+  wire's sequence, not `ClientSequence` (`ponytail:` in `RecordProp`). A non-looping sequence that clamps at 1 before a
+  sequence change is summed unclamped across it (the engine clamps each frame). The clock axes still mix (the creation
+  and grid on demo ticks, a reset on `HighestCurTickBetween`'s curtime): 5(e).
+
+**Session 5m, item 5(e) and the grid step's open parts (2026-11-29, `fix/b876-r5m-5e` from `222eca738`).** Engine read
+this session: `C_BaseAnimating::FrameAdvance` (`c_baseanimating.cpp:5476-5546`, SDK) for the clamp; the rest is B880's
+reading (`ClientClock`) and B873 review 3 item 10's.
+- **5(e) built: every stamp of the client-side clock is on curtime** (*read*: `FrameAdvance`'s `curtime − m_flAnimTime`,
+  `:5480-5481`, then `m_flAnimTime = curtime`, `:5525`). `ScenePropTrack.StampAt` is a frame's stamp,
+  `HighestCurTickBetween(join, frame)` — the creation's first grid frame, each rate or sequence change's `FrameBefore`, a
+  flip's frame. A flip's `ClockFrom` is the join's stamp (`AnimationStartSeconds`: the last networked `m_flAnimTime`, or
+  the flip's curtime), which replaces the demo tick of the last update that carried one. `DemoTimeline` no longer
+  overwrites the creation's join stamp with the demo tick; the track tells a creation by that curtime stamp. The scene
+  extends the integral on the entity's clock (`cycleClock`, not the demo's `seconds`), and tells "created since the last
+  frame" on the demo's clock from the join tick (`_previousFrameSeconds`, `_barrelSeconds`), since the stamp is now
+  curtime. *Assumed, not read*: a skip frame's curtime is `HighestCurTickBetween` at its tick, as the lead specified; a
+  skip frame reads 99 packets, so the drift test (`SetServerTick`) likely slams it to its last packet's server tick each
+  frame, which differs only by a lag under the 10-tick limit — not settled.
+- **Tested** (*tested*, synthetic, D38): `SyntheticAnimatingProp.SlammedDemo` (a `net_Tick` server tick per demo tick).
+  `ClientClockGridConformanceTests.At_AColdSeekAcrossASlam_RunsEachGridFrameOnCurtime` — rates 1/2/0.5 at 100/220/320,
+  the server 30 ticks ahead from 150 (225.5 ticks, demo axis 240.5) or 250 (285.5, demo 240.5); the reference walk now
+  stamps each frame on curtime. `At_AFlipAfterASlam_StampsCurtimeAndSpansBackToTheNetworkedTime` — flip at 110 read at
+  curtime 140: clock 140, first advance 40 (demo axis 110, 10); control without the slam. Scene:
+  `Simulate_APropWhoseClockASlamMoved_ExtendsItsIntegralOnCurtime` (0.8, demo 0.6) and a third case of
+  `Simulate_APropCreatedBetweenTwoFrames_…` (stamp 0.25 past the frame at 0.1, still created). z1800's two corpus
+  assertions moved onto curtime and hold. **Sabotaged, each restored by inverse edit**: creation `from` on demo ticks
+  reddens the slam-150 case; `NoteRate` on demo ticks both slam cases; the flip's stamp on demo ticks the flip's slam
+  case; the scene extending on `seconds` the scene curtime case; "created" on the curtime stamp the 0.25 case.
+  **Untested**: dropping the demo-tick creation stamp — no fixture creates the entity after the first `net_Tick` has
+  slammed (the synthetic prop is created at the first packet, where the lag is 0 by definition).
+- **(c) built: a TF weapon's cold sequence is the client's** (*read*, B873 review 3 item 10: `SetSequence( 0 )`,
+  `tf_weaponbase.cpp:3474-3477`; `FrameAdvance` reads `GetSequence()`, `:5492`). `NoteRate` moved after
+  `ClientSequence` is set and takes it for a TF weapon; the `ponytail:` is gone.
+  `WeaponItemModelResetConformanceTests.At_AWorldModelWeaponAfterWireSequenceChanges_AdvancesOnTheClientsSequence`: a
+  world-model weapon whose wire sends 5, 6, 7 keeps seed 0 (the wire's numbers moved 99 ticks of 6 into it, 10.395);
+  control, the recorder's first-person weapon, moves it. Sabotage (the wire's sequence) reddens the world case.
+- **(d) built: each earlier run clamps or wraps by its sequence** (*read*, `:5533-5544`). `WithClientClock` moves every
+  run before the current sequence's trailing run into the seed IN ORDER (a flip's first advance with the run it fell in),
+  applying `FrameAdvance`'s end per run when the model's looping is known; unknown, nothing clamps, as before. Per run is
+  per frame: within one sequence the cycle is monotone at a non-negative rate, and a wrap is modular.
+  `At_AColdSeekPastANonLoopingSequencesEnd_ClampsBeforeTheNextSequenceAdds`: non-looping 2 for 99 ticks (5.94 → 1), then
+  looping 0 for 55 (0.825): 0.825, where the unordered sum gives 0.765; control, 2 looping, 0.765 both ways. Sabotage (no
+  clamp) reddens the non-looping case.
+- **(a) not built — the flip seed on the grid** (built in the flip-seed step below) (*read*, `c_baseanimating.cpp:4648`, `:4689-4692`; reasoned): the seed is
+  `m_flCycle` when the flip's `PreDataUpdate` runs, which on a skip frame is the LAST wire cycle an earlier packet of the
+  same read loop wrote, else the cycle the grid frame before (`FrameBefore`) interpolated. The scene's stepped flip must
+  first seed from its own previous frame's drawn cycle (`_cycles`, set per pass, so a second pass of the same frame has
+  already overwritten it — the read must be taken before the frame's first pass). Not attempted this session for that
+  reason; `FlipSeed` still samples the moment before the flip.
+- **(b) stopped, the engine reading is ambiguous against the brief**: the brief says a pose parameter changing in two
+  consecutive skip loops shows "a loop late". Reasoned from the latch order (packets, then `InterpolateServerEntities`,
+  then `UpdateClientSideAnimation`'s latch, `c_baseanimating.cpp:5134-5146`): at the frame after a change the variable is
+  armed, the frame's target (curtime − lerp) lies past the newest entry (skip frames are 99 ticks apart), so its
+  interpolation writes the newest entry, V1, over the packet's V2, and finds no more changes; the latch reads V1 and
+  disarms. The next frame's packet writes nothing for an unchanged field, so V2 is NEVER drawn — V1 holds until the wire
+  changes again, which is then drawn on time. That is "not drawn until a later one" (the grid step's entry above), not "a
+  loop late". Which the owner/lead means needs settling before a test; building it also needs the scene's seek path to
+  replay the latch over the grid frames, and `PoseKeyframes` is off-limits this session.
+- **(b) settled by the lead** (session 5m, *read*): the agent's reading is the engine's, and the brief's "a loop late" was
+  the lead's misreading of the grid step's own note. For a client-side-animated entity the per-frame latch runs AFTER
+  `InterpolateServerEntities` (`UpdateClientSideAnimation`, `c_baseanimating.cpp:5134-5146`), so an armed variable's
+  interpolation past its newest entry writes V1 over the packet's V2 and disarms; the latch then reads V1, and
+  `PreDataUpdate`'s restore keeps V1 (the last networked) — V2 is never drawn, and the wire's next change is drawn on
+  time. A server-animated entity latches in `PostDataUpdate`, before the interpolation, so V2 is drawn. To build: the
+  scene's seek path replays that latch over the grid frames for client-side-animated entities.
+- **The skip-frame curtime, read by the lead** (session 5m, *disassembly as recorded in B880*): `CL_ReadPackets`
+  advances the client tick once per frame (`0x18008e4f0`) while a skip frame reads up to 99 packets, so the server tick
+  runs ~98 ahead and `CClockDriftMgr::SetServerTick` (`0x180165fa0`) slams the client tick to it — a skip frame's curtime is
+  its last packet's server tick, lag 0. `ScenePropTrack.StampAt` reads `ClientClock.HighestCurTickBetween(joined, f)`,
+  which carries the normal-playback slam lag at `f` (under 10 ticks): wrong by that lag on a grid frame. To build: a grid
+  frame's stamp is the frame's server tick on the curtime axis (`CurTickAt` with that frame's lag zeroed), still under
+  the running maximum since the join.
+- **Open**: (a); (b) to build as settled above; the skip-frame stamp above.
+
+**Session 5m, the flip seed (2026-11-29, `fix/b876-r5m-flip` from `a36ad2b77`): open part (a) and item 8's flip seed under
+an unseen B878 reset, both built.** Engine read this session (SDK): `C_BaseAnimating::PreDataUpdate`
+(`c_baseanimating.cpp:4644-4664`: `m_flOldCycle = GetCycle()` FIRST, then `BaseClass::PreDataUpdate`), `PostDataUpdate`
+(`:4685-4749`: `SetCycle( m_flOldCycle )` for a client-side entity), `UpdateClientSideAnimation` (`:5134-5155`),
+`FrameAdvance` (`:5476-5546`) and `C_BaseEntity::PreDataUpdate` (`c_baseentity.cpp:2149-2200`:
+`Interp_RestoreToLastNetworked` on every non-creating update, `:2164-2167`).
+- **What `m_flCycle` holds at the flip** (*read*): between two frames only the entity's own updates write it — each
+  restores `m_LastNetworkedValue`, then unpacks what it carried — and `InterpolateServerEntities` runs once, after the
+  read loop. So the seed is the cycle an earlier update of the SAME read loop left (restored and unpacked, so ANY update,
+  not only one that carried the cycle; a creation in the loop counts), else what the frame before drew. The engine
+  reading is not ambiguous; the brief's "last wire cycle written" is that, widened by the restore.
+- **The cold seek** (`ScenePropTrack.FlipSeed`): on the grid, the flip's `ClientSideFlip.Prior` (the track's update before
+  it and the `_cycleLive` it left, kept in `_cycleUpdates`) when its arrival is past `SkipReadBefore(flip)` — which includes
+  a flip in the first read loop — else the pose `At` the grid frame before. No grid keeps the moment before the flip.
+  **Corrected**: review 3's `PropsAt_AFlipToClientSideAnimation_KeepsTheCycleDrawnTheFrameBefore` asserted the stepped
+  blend, 0.3 + 0.4 × (20 − delay) / 16; all three of its updates are in one read loop, so a cold seek seeds 116's 0.7.
+- **The stepped scene** (`EntityModelSet.AdvanceProp`): a flip met on a frame contiguous with the last seeds
+  `ScenePose.FlipPrior`'s cycle when that update's tick is past the previous frame (this frame read it), else the cycle
+  the frame before drew, `DrawnBefore` — `_cycles` now keeps the bone frame that wrote it and the cycle the frame before
+  left, so a later pass of the frame reads the frame before, not the world pass's write. The track's advance from the
+  seed is kept (`closed − pose.Cycle`: item 5(a)'s span back to the server's `m_flAnimTime`). `ponytail:` that drops the
+  track's folded runs (5(d)) when the sequence changed between the flip and the frame — one frame's interval.
+- **Item 8, the unseen B878 reset** (*read*, B878's mechanism): the frame before drew the cycle over the view's history, so
+  under a reset the view's setups had not seen it holds the reset's value. Cold: `FlipSeed` takes the view's `BoneSetup`
+  (`At` → `Sample` → `WithClientClock`) and samples under it, uncached, when `UnseenResetAt(frame before)` names one;
+  otherwise the shared cached seed. Stepped: already in `DrawnBefore`, the scene's drawn cycle being the view's sample.
+  *Ceiling*: a view's sample after a trim dropped the frame before reads what the trim kept; the setups are the view's
+  latest, B878's own *our choice* across a seek.
+- **Tested** (*tested*, synthetic, D38): `ClientClockGridConformanceTests.At_AColdSeekToAFlip_SeedsTheCycleItsReadLoopLeft`
+  (every tick 100-260, cycle (tick − 100) / 200: flip 250 seeds 249's cycle; flip 197, first of its loop, seeds `At(196)`;
+  control: the moment before each flip differs), `PropsAt_AFlipAfterAResetTheViewDidNotSee_SeedsTheResetsCycle` (flip 197
+  under a never-set-up view seeds 196's own 0.48, no view the blend 0.445); `ClientCycleConformanceTests.Simulate_AFlipTo
+  ClientSideAnimation_SeedsWhatItsReadLoopLeftThenIntegrates` (prior read this frame 0.35/0.45, read earlier 0.55/0.65; the
+  cold seed's 0.75 was the old answer) and `Simulate_AFlipMetInALaterPassOfTheFrame_SeedsTheFrameBeforesCycle` (0.31; the
+  world pass's write gives 0.41). **Sabotaged, each restored by inverse edit**: the same-loop prior never taken reddens the
+  250 case, review 3's corrected test and the many-threads seed test; the grid frame before replaced by the moment before
+  reddens the 197 case; the view's setup dropped from the sample reddens the unseen-reset test; the prior's read-this-frame
+  test against this frame's time reddens the stepped 10 case; `DrawnBefore` on another entity reddens both stepped cases;
+  its frame check inverted reddens the later-pass test.
+- **Open**: (b) of the grid step, and 5(e)'s skip-frame curtime question, as above. *Not verified by looking.*
+
+**Session 5m, the last three parts (2026-11-29, `fix/b876-r5m-last` from `827855fcc`).** Engine read this session: B880's
+recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`) and `CClockDriftMgr::SetServerTick` (`0x180165fa0`), as
+`ClientClock`'s remarks hold it; `C_BaseAnimating::FrameAdvance` (`c_baseanimating.cpp:5476-5546`, SDK).
+- **The skip-frame stamp, built — and not "lag 0"** (*read*, the recorded disassembly; *arithmetic*): the client tick
+  advances once per frame (unless paused) BEFORE the frame's packets, and each packet's `net_Tick` slams only past the
+  drift limit (10 ticks at 66.67 Hz) — `ClientClock.Note`'s own rule, which its remarks already say holds within a burst:
+  "each compares against the tick the last slam left". A read loop of 99 packets spans ~98 server ticks, so the frame
+  slams every time a packet is more than 10 past the last slam and ENDS AT THE LAST SLAM, up to 10 ticks behind its last
+  packet — not at the last packet's server tick, which the lead's note ("lag 0") reads. One packet a tick from server
+  1000: loop 1 slams 1000, 1011 … 1088 (its last packet is 1098); loop 2 starts at 1089 and slams 1100 … 1188.
+  `ClientClock.NoteRead` (called beside `LocalVisionHistory.NoteRead`, the same commands) runs that test over each loop of
+  a skip from the file's start and keeps one client tick per loop; `SkipCurTickAfter(reads)` answers it on the stamp axis
+  (server tick + the first offset, `CurTickAt`'s). `ScenePropTrack.StampAt` takes it for a frame that is a loop's end (the
+  last loop ending at that tick), the highest over the grid frames since the join — `FrameAdvance` does not restamp at or
+  below `m_flAnimTime` (`:5480-5485`); any other moment keeps `HighestCurTickBetween`. The frame reset's cold `from`
+  (`DemoTimeline`, `NoteFrameReset`) now goes through `StampAt` too.
+- **Tested** (*tested*, synthetic, D38): `ClientClockTests.SkipCurTickAfter_ReadLoopsOfAPacketATick_EndAtTheirLastSlamNotTheirLastPacket`
+  (88 and 188 above; a pause open at the loop's end holds the advance: 187). `ClientClockGridConformanceTests`, numbers
+  re-derived by hand on the skip frames' curtimes (188, 288, 388 asserted as the instrument): rates 224/231/256 (was
+  208/225.5/250.5), reset 162 (154), sequences 448 (418), slams 228/300 (225.5/285.5); the clamp test moved to sequence 0
+  then 1 (0.86, control 0.36), since 100 ticks of sequence 2 are a whole 6 cycles and clamp and wrap alike. New:
+  `At_AColdSeekPastASkipFrameThatSteppedBack_IntegratesFromTheHighestStampSinceTheJoin` (server 120 behind from 300:
+  394's skip curtime 268 is below 295's 288; a reset read at 400 advances 12 from 288, 32 from 268). Each reference walk
+  takes the skip frame's curtime and restamps only above the stamp. z1800's grid assertion takes the same, and holds.
+  **Sabotaged, each restored by inverse edit**: no per-frame advance reddens the unit test (false case) and eight grid
+  cases; the lead's "lag 0" (every packet slams) reddens all twelve affected, both unit cases included; the grid stamp
+  ignored reddens ten; the running maximum dropped reddens only the step-back test; the frame reset's `from` back on
+  `HighestCurTickBetween` reddens the reset test; the pause not holding reddens the paused unit case.
+- **Open from it**: the TARGET frame of a seek — the frame that reads from the last loop's end up to the target — is also
+  a skip frame by this rule and still stamps `HighestCurTickBetween`; and after a seek the played clock continues from
+  that frame's tick, not from the playthrough's slams. Neither is built. *Interpolated*: the per-frame advance assumes
+  `simTicksThisFrame` constant across the skip (the slam formula's terms cancel only then).
+- **(3) The flip seed's shortcut, replaced** (*read*, `:5480-5493`): a stepped flip frame is ONE `FrameAdvance`, `( curtime
+  − m_flAnimTime ) × GetSequenceCycleRate( GetSequence() ) × m_flPlaybackRate` at THIS frame's sequence and rate, back to
+  the server's last `m_flAnimTime`; at or below 0.001 s it neither advances nor restamps. `closed − pose.Cycle` took the
+  track's split of that span, which drops the runs the track folds into its seed when a sequence changed (5(d)) and
+  weighs the lead at the flip's rate. The pose now carries `FlipAnimTimeSeconds` (the flip's `ClockFrom`), carried through
+  `At`'s rebuild; `AdvanceProp` seeds as before and adds `( seconds − FlipAnimTimeSeconds ) × rate`, or holds and keeps
+  that stamp. **Tested**: `ClientCycleConformanceTests.Simulate_AFlipFrameWhoseTrackFoldedARun_AdvancesItsWholeIntervalAtTheFramesSequence`
+  (0.35 whether the track left 0.1 s played or folded 0.07 and left 0.03 — the old code drew 0.28, observed before the
+  fix), `Simulate_AFlipFrameBeforeTheNetworkedAnimTime_HoldsTheSeedAndCountsFromThatTime` (sent 0.25: 0.2 then 0.25;
+  restamping at 0.2 reddens it), the slam flip test asserts `FlipAnimTimeSeconds` (dropping it in `WithClientClock`
+  reddens both cases), and `PoseCompletenessTests` caught the field missing from `At`'s rebuild. *Not verified by looking.*
+- **(1) (b) built as the lead settled it** (*read*, `c_baseanimating.cpp:5134-5146`; the scene's own latch is the
+  engine's interpolate-then-latch, `FrameLatchedArray`): a seek no longer starts a client-side entity's per-frame latch from
+  the wire. `EntityModelSet.LatchAnimationVariables` tells a seek once per frame (the first frame, backwards, or more than
+  `LongestCycleStep` on) and, for each non-player prop, runs the same per-prop latch (`LatchProp`: layers, controllers,
+  pose parameters) over the frames a backwards skip renders before the moment, then this frame, continuing those histories
+  across the 99-command gaps rather than reseeding (`continuing`). The frames come from
+  `ScenePropTrack.SkipLatchFrames` — each loop's end from the entity's creation or client-side join, its skip curtime
+  (`SkipCurTickAfter`) and `StatedAt` — through `DemoTimeline.SkipLatchFrames`, `IMomentSource.SkipLatchFramesAt`,
+  `MomentInfo.SkipLatchFrames` (the presenter's cached delegate) and `MomentScene.ClockTheCycles`. So a variable changed in
+  two consecutive loops is interpolated back to the first value before the latch reads the second, which is never drawn;
+  a later change is drawn on time; a target frame just past a loop's end blends over the replayed history as the engine's
+  does. A server-animated entity is untouched (it latches in `PostDataUpdate`, and `LatchesEveryFrame` is false).
+- **Tested** (*tested*, synthetic, D38): `PoseLatchConformanceTests.LatchAnimationVariables_ASeekPastChangesInConsecutiveSkipLoops_NeverDrawsTheSecond`
+  (frames 1.0/2.5/4.0 s stating 0.2/0.8/0.5, seek at 5.5 stating 0.5: 0.8; control 0.2/0.8/0.8: 0.5) and the output
+  through a recording, `LatchAnimationVariables_ASeekIntoARecording_DrawsWhatItsSkipFramesLatched` (`DemoTimeline` of a
+  prop at 0.2, 0.8 from 220, 0.5 from 300; seek to 400: 0.8; no recording: 0.5); `ClientClockGridConformanceTests.SkipLatchFrames_ASeekAcrossTwoWireChanges_IsEachSkipFrameAtItsCurtimeWithTheWiresPose`
+  (188/288/388 with 0.2/0.8/0.5; to 250, one frame). **Sabotaged, each restored by inverse edit**: the replay never run
+  reddens the 0.8 case (drew the wire's 0.5); the replay reseeding at each 1.5 s gap reddens it too; the frames' times
+  on demo ticks instead of skip curtimes reddens the `SkipLatchFrames` test. **Untested**: the delegate's route from the
+  presenter (`MomentInfo.SkipLatchFrames`, `MomentScene.ClockTheCycles`) — no test drives a seek through `MomentScene`.
+- **Open from (1)**: a player's pose parameters (`LatchPlayerPose`, the anim state's writes) are not replayed — the same
+  latch order applies, but the anim state's per-frame writes need the player's state at each skip frame. The layers' and
+  controllers' replay runs the same code as the pose parameters' and has no test of its own. The replay uses the
+  current prop's class and model for every skip frame (`LatchesEveryFrame`'s `C_DynamicProp` flags then read the skip
+  frame's sequence and pose, but not an earlier model). A forward jump does not reload in the engine (`SkipToTick`), so its
+  loops count from the position, not the file's start; both are replayed from the file's start here, as the cold clock is.
+
+**Session 5m, the seek replay's open parts (2026-11-29, `fix/b876-r5m-seek` from `afc444019`).** Engine read this session:
+`CMultiPlayerAnimState::ComputePoseParam_AimYaw`, `ConvergeYawAngles`, `GetOuterAbsVelocity`
+(`multiplayer_animstate.cpp:1702-1844`, SDK); the rest is session 5c Part A's `SkipToTick` and B873's skip walk, as recorded.
+- **(3) A forward jump continues from the current frame, built** (*read*, `SkipToTick` `0x180074e10` reloads only for a
+  target behind the current tick, session 5c Part A; `FramePresenter`'s skip walk draws each forward read loop): the
+  presenter's frame start (`frameRead`: negative infinity for a reload, else the position read on from) rides
+  `MomentInfo.ReadFrom` to `EntityModelSet.FrameReadFrom`. `LatchFrameIsASeek` now tells a seek by the first frame, a step
+  back or a reload, and a frame reading on — a forward skip's batch, however far — continues every latch (props' pose
+  parameters, controllers, overlay, and players' pose parameters) across the 99-command gap; no file-start replay is
+  asked for. A caller that does not say keeps the old gap rule. So "both are replayed from the file's start" above no
+  longer holds for a forward jump: the viewer's own batches are the engine's frames.
+- **(4) Each skip frame's model, built** (*read*, `ValidateModelIndex` re-applies `m_nModelIndex` every update,
+  `c_baseentity.cpp:2531`): `SkipLatchFrame` (Core) carries the frame's curtime, wire pose and the model `FactsAt` the
+  loop's end held, named only where it differs from the seek moment's (a TF weapon's model is the scene's own resolution,
+  so an unchanged model keeps the prop's). The replay latches each frame as that model (`LatchesEveryFrame`'s
+  `C_DynamicProp` cycle-rate test, the pose loops). The class is the entity's throughout: a track is one entity.
+- **(5) Tests added**: `PoseLatchConformanceTests.LatchAnimationVariables_ASeekPastControllerAndOverlayChangesInConsecutiveSkipLoops_NeverDrawsTheSecond`
+  (controller and overlay weight 0.8 / control 0.5), `…_ASkipFrameUnderAnEarlierModel_LatchesAsThatModelDid` (a still
+  model at 2.5 drops the history: 0.5; the moment's model: 0.8), `…_AForwardSkipsReadLoops_ContinueTheHistoriesWithoutAReplay`
+  (reading on: 0.8 and no replay asked; unsaid or a reload: 0.5 and one replay),
+  `…_APlayerAcrossAForwardSkipsGap_ContinuesItsHistory` (`body_pitch` 0.8 reading on, 0.5 unsaid);
+  `ClientClockGridConformanceTests.SkipLatchFrames_ASeekAcrossAModelChange_NamesEachFramesEarlierModel` (196 under the
+  earlier model, 295 and 394 null); `MomentPresenterTests.PoseNow_AReloadThenAFrameReadingOnThenAJumpBack_AsksForTheSkipFramesAtEachReloadOnly`
+  (the presenter → `MomentInfo` → `MomentScene` → `EntityModelSet` route: asked at 400 and at the jump back to 300, not at
+  the batch read on to 500, 1.5 s later). **Sabotaged, each restored by inverse edit**: the replay ignoring the frame's
+  model reddens the still-model case; Core naming the moment's model for every frame reddens the model-change test;
+  reading on never continuing reddens the forward 0.8 case, and for a player alone the player's 0.8 case; a forward gap still a seek reddens all three forward cases;
+  controllers and overlay both reseeding in the replay, and the overlay alone, redden the controller/overlay 0.8 case (the
+  second on its weight line); the presenter dropping `ReadFrom`, and the scene dropping the delegate, redden the route test.
+- **(1) Stopped — the seek's landing frame and the clock after it; the engine is clear, the build is a design choice.**
+  *Built as (A), the next entry (the lead's choice).*
+  *Read*: the landing frame reads from the last loop's end to the target with one client-tick advance, so its curtime is
+  the drift test over that partial loop (`ClientClock.NoteRead`'s rule), and afterwards the client tick runs on from it,
+  slamming only past the drift limit — the lag after a seek is set by the seek, not by the playthrough's slams, and can
+  persist until a burst. Building only the landing's stamp makes the next frame's curtime (the playthrough's) step back
+  by up to the drift limit, which `LatchFrameIsASeek` reads as a backwards seek and replays again — a regression, so not
+  built. The rest needs the clock to stop being a pure function of the demo tick: `ClientClock.CurTickAt`/`LagAt` are read
+  in about sixty places, the timeline's own interpolation targets among them, on a timeline shared across threads. Two
+  shapes for the lead: (A) a per-seek clock — the skip frames' curtimes up to the landing, then the drift test run on from
+  the landing's client tick over every later `net_Tick`, which the clock would then keep per packet — handed to the scene
+  through `MomentInfo.Clock` and to the timeline's sampling per caller; (B) the scene alone keeps the seek's offset against
+  the playthrough's lag until the next slam either side, for B876's consumers only (the latch and the cycle clock),
+  leaving interpolation targets on the playthrough's clock. (A) is the engine; (B) is smaller and leaves a known
+  divergence everywhere else.
+- **(2) Stopped — a player's pose parameters on a seek; the engine's inputs are per frame, not per tick** (*built as (b),
+  session 5m part 2, below; the frame time is D267's*) (*read*,
+  `multiplayer_animstate.cpp:1702-1844`): the anim state's writes the latch reads come from `ConvergeYawAngles` stepped by
+  `gpGlobals->frametime` (`:1759`, 720°/s scaled by the remaining turn) and `GetOuterAbsVelocity` → `EstimateAbsVelocity`
+  (`:1837-1844`), the origin's change over the frame. On a skip frame both span 99 commands, so the feet yaw converges in
+  one step and the velocity is the loop's average. Two readings: (a) replay `LatchPlayerPose` with the per-tick player
+  state the timeline answers at each skip frame's tick (the scene's `PlayerProps` conversion run per frame) — what the
+  viewer would draw stepping there, not what the skip's frames compute; (b) run the anim state per skip frame on the
+  skip's frametime and origin deltas, which the viewer computes per tick in the timeline, not per frame. (b) is the
+  engine; it needs the anim state's per-frame state on the scene side first.
+- **Observed** (*measured*, gcor): Core 4017/4057 (40 skipped), Scene 5622/5622, Animation 5454/5455, Presentation
+  2453/2454; z1800's three client-side corpus tests hold — stepped vs cold 1,414 client-side props compared, 216 with a
+  played clock; the grid walk 8 frames to 3000, 116 created client-side props compared, 19 played; the pose latch's
+  teleporter (entity 558, tick 1970) draws 0.5019608 then 0.
+- *Not verified by looking.*
+
+**Session 5m, the seek's clock — (1) above, built as (A) (2026-11-30, `fix/b876-r5m-clock` from `6da06c738`; the lead chose
+(A), the engine's).** Engine read this session: B880's recorded disassembly of `CL_ReadPackets` (`0x18008e4f0`: the client
+tick advances once a host frame unless `cl.IsPaused()`, before the frame's packets), `CClockDriftMgr::SetServerTick`
+(`0x180165fa0`: a slam only past the drift limit) and `GetTime` (`0x1800a4320`: the client tick plus the remainder), as
+`ClientClock`'s remarks hold them; `SkipToTick` (`0x180074e10`, session 5c Part A: a reload only for a target behind).
+- **The clock a seek leaves** (*read*; *arithmetic*): the landing frame is one skip frame over the commands after the last
+  whole read loop, so it ends at its last slam (`ClientClock.NoteRead`'s rule), and every frame after it is played — one
+  advance, then each packet's drift test against where the landing left the client. Nothing resets the client to the
+  playthrough's clock: the seek's lag holds until a packet slams it, which with a steady offset within the limit is never.
+  A forward skip does not reload: its frames run on from the clock playback had, one advance per 99 commands.
+- **Built**: `ClientClock` keeps every `net_Tick` run-length coded (a run is packets one command, one demo tick and one
+  server tick apart, so a packet a tick at a steady offset is one entry) and each skip loop's starting client tick.
+  `AfterReload(grid, tick)` and `AfterSkip(grid, frameRead, tick)` run the landing's drift test and then `Note`'s played
+  rule over the later packets, into a new clock sharing the recording's packets and pauses, with slams of its own, until
+  its state is the playthrough's again (then it takes the playthrough's later slams). A landing that leaves the client
+  where the clock the frame before ran on would have it returns that clock itself, so a one-tick skip frame (a rewind's
+  pre-roll) keeps the instance and a sample kept under it. `DemoTimeline.ClockAfter(current, frameRead, tick, skipping)`
+  picks the rule; `IMomentSource.FrameClock`, which `MomentPresenter` calls after `FrameStart` with `ShowsSkipFrames`, keeps
+  the result per view in `TimelineMoments`, whose `Clock` then hands it to `MomentInfo.Clock` (the scene: `Seconds`, the
+  cycle clock, the latch), to `PropsAt`/`PlayersAt` and to the bolts and the live ragdolls. **The timeline is shared, so the
+  clock is passed, never stored on it**: `DemoTimeline.PropsAt`/`PlayersAt` take it as a parameter and scope it to the
+  call's thread (`ScenePropTrack.UnderFrameClock`, a `[ThreadStatic]` the track's `Clock` reads before its own), the kept
+  sample resyncs when it changes (`_sampledClock`), and `NoteBonesSetUp` runs under the sample's.
+- **`LatchFrameIsASeek` and the landing are consistent by construction**: the landing's curtime and the next frame's are on
+  one clock, which advances a tick a frame from the landing, so the step back the last agent found (the landing on the
+  skip's clock, the next frame on the playthrough's) cannot happen.
+- **Before the landing, the seek's clock reads the landing's lag** (*our choice*, *reasoned*): the skip's frames are not
+  kept per tick (their curtimes are `SkipCurTickAfter`, the cold path's), every one of them aimed no further than the
+  landing (the client only advances or slams toward the packets), so no interpolation walk may see a rise there; the
+  playthrough's slams before the seek were never drawn on this path. A stamp the build took before the landing (on the
+  playthrough's clock) compared with a moment after it is off by the two clocks' difference at the stamp — within the drift
+  limit.
+- **Tested** (*tested*, synthetic, D38): `ClientClockSeekConformanceTests` — a reload to 250 with server = demo lands at
+  244 and stays 6 behind (254 at 260, 394 at 400; a 40-tick jump at 300 both clocks take joins them: 360 at 320); a reload
+  whose loops slam up to packets 9 ahead lands at 258 and plays 259, 308, where the playthrough reads 250, 251 (the step
+  back); a forward skip from 200 lands at 289 (to 299) and 390 (to 400, rendering 299 and 398 on the way); a landing on the
+  playthrough's clock is that instance, and a one-tick skip frame keeps its clock; `PropsAt_UnderAReloadsClock_InterpolatesAtThatClocksTarget`
+  (a pose parameter (t − 100) / 300 to 240, then held, drawn at 251 under the 8-tick delay: settled at 140 / 300 played
+  (target 243), 137 / 300 on the seek's clock (237), and 140 / 300 again after). `SeekClockConformanceTests.LatchAnimationVariables_TheFrameAfterASeeksLanding_ReadsOnWithoutASecondReplay`
+  (one replay on the seek's clock; the control on the playthrough's replays twice — the regression).
+  `MomentPresenterTests.Show_ASkipsFramesThenAPlayedOne_StepsTheClockFromEachFramesStart` (the presenter's route).
+  **Corrected**: `ClientFrameTimeTests`' cycle and pause cases showed one cold frame at their tick, which is a reload; they
+  now play each tick from the first (`PlayTo`), the playthrough their numbers are.
+  **Sabotaged, each restored by inverse edit**: a reload's loop start without its advance reddens the five reload cases and
+  the `PropsAt` test; the played rule never slamming after the landing reddens only the 40-tick-jump case; a forward skip
+  landing in one frame reddens the 400 case; no advance per skip frame reddens both forward cases and the one-tick-skip
+  assertion; a one-tick skip not keeping its clock reddens that assertion; `PropsAt` not scoping the passed clock reddens
+  the `PropsAt` test; the source dropping a skip frame's clock reddens both latch cases (the instrument); the presenter never
+  saying "skipping" reddens the route test. **Survived**: the kept sample's `newClock` resync dropped — this fixture's track
+  is re-derived on that call anyway, so no test here sees it; kept as the guard for a track whose wake was named on the
+  other clock, untested. Removing the convergence shortcut is equivalent by construction (the same rule runs on).
+- **Observed** (*measured*, gcor, against `6da06c738`'s Core 4017/4057, Scene 5622, Animation 5454/5455, Presentation
+  2453/2454): Core 4027/4067, Scene 5624/5624, Animation 5454/5455, Presentation 2454/2455; Corpus 190 passed, 0 failed (trx total 333; no base measured).
+  *Not verified by looking.*
+- **Follow-ups by the lead** (session 5m): **the `newClock` resync is removed** (`f4c6913af`) — a track whose answer a
+  clock can move is re-sampled every frame by `Motion`, as for a clock step (B880 review 11 item 3);
+  `PropsAt_SteppedOntoASeeksClock_MatchesAFreshSampleOnIt` holds that mechanism. **The listed readers now take the
+  frame's clock**: viewmodels (`ViewmodelScene.Build`'s `clock`, `5f4d91c2b`), the rocket trails (`ParticleFrame.Clock`
+  from `MomentScene.FrameClock`), the bursts and the heal beams (`BurstFrame.Source.Clock`, set before any offerer)
+  (`8b433ed81`), and the live corpses (`MomentScene` sets `CorpsePhysics.Clock` from the moment's), each with a test whose
+  sabotage reddens its handed case alone. **Face scenes read `ClientTickAt`**, which a slam never moves: no divergence.
+  **The corpse record stays on the playthrough's clock** (*reasoned*): it is simulated once on a background thread, and its
+  ages are differences of two curtimes, so a seek's constant lag cancels — it differs only where a slam falls between a
+  corpse's birth and the frame on one path and not the other. **Settled by the lead** (*read*, *reasoned*): the record holds
+  physics poses by tick, stepped on frame time, which no slam moves; its one curtime reader is the settle check
+  (`CorpsePhysics.CheckSettle`, a difference of two stamps). The fade, the corpse's one curtime timer a watcher sees, is
+  computed live per frame in `RagdollProps.Fill`, which `TimelineMoments` already hands the frame's clock. And a reload's
+  corpses alive at the landing were all born inside the skip, where TF2 makes none (D250, above Valve) — so no corpse the
+  engine would draw is aged on the wrong clock. No divergence.
+- **The voice-command slot check's two untested paths** (session 5m, the lead): the fallback for a holder with no earlier
+  clock is now held by `LayersOf_AVoiceCommandFirstSeenWithItsHolder_ReadsTheHolderAtTheCommandsArrival` (0.1; its
+  sabotage — reading the holder at the frame, not the command's arrival — reddens it alone). **The stored answer
+  (`_slotChecks`) is still untested**: a fixture of a busy holder that ends while a non-auto-kill command waits passes with
+  and without the store (once the holder ends, `LayersOf` finds no holder and never consults the store), so whether a
+  dropped command is ever drawn later — the engine asks `IsGestureSlotActive` once, at the event — needs reading against
+  that holder-less branch. Open for the fix round.
+- **Open from it**: consumers that hold the recording's clock rather than the frame's still read the playthrough's — the
+  particles' trail sleep (`BurstEffects`, `FrameParticles` set `ParticleEffects.Clock` from the timeline), the heal beam's
+  fade, the viewmodels (`TimelineViewmodels.Clock`), the face scenes (`DemoAppearance`), and the corpse record
+  (`CorpsePhysics.Clock`, a recording simulated once on a background thread, so per-seek it cannot be). The run-time
+  readers (`ClientTickAt`) are unaffected: a slam does not move it, and the pauses are shared. A forward jump the presenter
+  shows without `ShowsSkipFrames` runs on per tick. *Interpolated*: as before, `simTicksThisFrame` constant across a skip.
+
+**Session 5m, part 2 — (2) above, players' pose parameters on a seek, built as reading (b) (2026-11-30,
+`fix/b876-r5m-players` from `bdd59b363`; the frame time is D267's).** Engine read this session (SDK):
+`CMultiPlayerAnimState`'s constructor, `ClearAnimationState`, `Update`, `ShouldUpdateAnimState`, `ComputePoseParam_MoveYaw`,
+`EstimateYaw`, `ComputePoseParam_AimPitch`, `ComputePoseParam_AimYaw`, `ConvergeYawAngles`, `GetOuterAbsVelocity`
+(`multiplayer_animstate.cpp:45-146`, `:1327-1395`, `:1566-1844`); `CTFPlayerAnimState::Update` and its taunt and kart pose
+paths (`tf_playeranimstate.cpp:325-504`, `:780-953`); `C_BaseEntity::EstimateAbsVelocity` (`c_baseentity.cpp:5852-5864`).
+- **Which anim-state writes carry state from frame to frame** (*read*): only the feet. `body_pitch` is the frame's eye pitch;
+  `move_x`/`move_y` are the frame's velocity against its eye yaw (`m_flEstimateYaw` is carried, but a moving frame
+  overwrites it from the velocity and a still one writes zeros, so it never reaches a parameter); the velocity is
+  `GetDerivative_SmoothVelocity` of the origin history at curtime, a function of the packets read, not of the frames. The
+  feet (`m_flGoalFeetYaw`, `m_flCurrentFeetYaw`, `body_yaw` and the drawn yaw) step by `gpGlobals->frametime` and carry.
+- **Normal playback was already per frame** (*read*): `PlayerFeet` (B450, B750) turns each drawn player's feet once a
+  rendered frame by that frame's time. What diverged was the seek: a move back planted every player at the timeline's
+  per-tick feet, and a skip's frames turned by the 99 ticks each jumps (1.5 s, so the feet converged in one frame).
+- **Built**: a reload's frame (`−∞`, or any move back) with a frame time runs each player's NEW anim state
+  (`FeetYaw.Spawned`: feet and goal at 0, `:63-64`; moving updates set the goal and converge from 0, the plant waits for a
+  standing update because only that branch sets `m_PoseParameterData.m_flLastAimTurnTime`, `:1726-1731`) once per grid
+  frame before it, from the frame that created him, at his eyes and three-dimensional speed then, by the frame time
+  (`PlayerFeet.Replay`, `DemoTimeline.SkipFeetFrames`); a frame where he is dead or drawn by a custom model's branch does
+  not turn the feet. Then the frame's own update. A skip's frames (`ShowsSkipFrames`: a forward skip's batches, a walk's,
+  the pre-roll and the landing) turn by the frame time, not the ticks between. **The frame time is the real time since the
+  frame before** (D267: `gpGlobals->frametime` is the host's, so a skip frame's is how long the viewer's own frame took):
+  `MomentPresenter` hands `MomentView.RealTime`'s step to `IMomentSource.FrameTime`, which `TimelineMoments` gives its
+  `PlayerFeet`. **The replayed frames, which the viewer never runs, each take the landing frame's step** (*our choice*:
+  the only measure of this seek's frame the viewer has). With no real time (a caller without one) everything is as before.
+- **Tested** (*tested*, synthetic, D38): `SkipFrameFeetConformanceTests` — a new anim state moving at 90 by 0.01 s turns to
+  7.2 from 0, then plants at 80 standing (control: `default` plants at 90 at once); a skip frame turns by 4 ms, not 99
+  ticks (control: a played frame); a reload replays frames (0), dead, (90) and its own (90) by 4 ms (oracle: `FeetYaw`
+  by hand), once a frame; with no frame time it plants the timeline's 30 as before; `PlayersAt` over a still player looking
+  at 0 then 90 from 200, reloading at 350 by 4 ms and 8 ms, runs the grid frames 196 and 295 at his eyes then (the
+  instrument: 0 and 90) — about 4 degrees, where the control (no frame time) plants the timeline's 45.
+  `SeekClockConformanceTests.PlayersAt_AReloadsFrameTime_TurnsTheCarriedFeetOverTheSkipFrames` (the source's route);
+  `MomentPresenterTests.Show_ASkipsFramesThenAPlayedOne_HandsEachFramesRealTimeStep` (a reload with no frame before, skip
+  frames 4 and 6 ms, a players-only replay no frame, the played frame 20 ms after the last frame).
+  **Sabotaged, each restored by inverse edit**: the spawned state planting while moving reddens the spawn case; the frame
+  time taken only on a reload reddens the skip-frame case; the replay gate inverted reddens both reload cases, the
+  no-frame-time case, both `PlayersAt` reload cases and two `OtherPlayersFeetConformanceTests` (a move back with no time
+  replaying); the grid frames handing no inputs reddens both `PlayersAt` reload cases; the source dropping the frame time
+  reddens the route test's handed case; the presenter keeping the first real time reddens the presenter test.
+  **Untested guard**: `SkipFeetFrames`' check that a grid frame's occupant of the slot is this player's track (a reused
+  slot's earlier player would otherwise lend his frames); its creation bound is redundant with the frame's player list.
+- **Observed** (*measured*, gcor, against `bdd59b363`'s Core 4027/4067, Scene 5624/5624, Animation 5454/5455,
+  Presentation 2454/2455): Core 4033/4073, Scene 5626/5626, Animation 5454/5455, Presentation 2455/2456 (trx counters;
+  build warnings 0). *Not verified by looking.*
+- **Open from it, each a divergence the engine is clear on, not built here**:
+  1. **A player first asked for during play is planted at the timeline's feet** (`PlayerFeet.Advance`, the class's
+     departure note), where a new anim state — a player created, or the first frame after a custom model's branch — starts
+     at 0 and converges while he moves. Building it moves every existing `PlayerFeet` test's first frame (each plants at
+     the timeline's 0 under eyes at 100), so it is a separate change. The timeline's own per-tick feet keep the plant too.
+  2. **The taunt's `move_x`/`move_y` and the kart's lean are not implemented at all**: `Taunt_ComputePoseParam_MoveX/Y`
+     integrate `m_flTauntMoveX/Y` by `gpGlobals->frametime` from the buttons and the taunt yaw (`tf_playeranimstate.cpp:821-901`),
+     `Vehicle_LeanAccel` integrates the lean (`:933-944`) and the kart smooths `m_angRender` toward the ground normal
+     (`:456-458`); this viewer writes the movement parameters from the velocity in a taunt. Per-frame state, so the seek
+     replay would carry it once it exists.
+  3. **The viewed recorder's skip frames are read on his networked track** (eyes and speed), where the engine hands him
+     `EyeAngles()` and `GetAbsVelocity()` (`c_tf_player.cpp:4279-4284`, `c_baseentity.cpp:5854-5858`); his played frames
+     keep the view's.
+  4. *Interpolated*, as before: the speed is the motion window's difference, not `GetDerivative_SmoothVelocity`; each skip
+     frame is sampled at its loop's last tick under the frame's clock (the seek's, which before the landing reads the
+     landing's lag).
+  5. `ComputeSequences` (the main sequence and the gesture layers) also runs per frame by the frame time; not a pose
+     parameter, outside this part, unaudited for the seek.
+
+**Session 5m, part 2 continued (2026-11-30, `fix/b876-r5m-players2` from `8851d54fe`).** Base counts measured on
+`8851d54fe` (trx counters): Core 4034/4074, Scene 5628/5628, Animation 5454/5455, Presentation 2455/2456.
+- **D268 built — the feet start under the eyes on every path** (*above Valve*, the owner's choice; `docs/ABOVE-VALVE.md`).
+  `FeetYaw.Spawned` is gone (nothing else used it): `PlayerFeet.Replay` starts each new anim state from `default`, which
+  plants goal and feet under the eyes at its first update, moving or not, as the timeline's feet and a first-sight
+  `Advance` already did. So open item 1 above closes as the plant, and a seek draws what playing through drew. **Tested**
+  (*tested*, synthetic): `SkipFrameFeetConformanceTests.PlayersAt_APlayerFirstSeenMoving_SeekDrawsThePlaythroughsFeet` — a
+  runner at 300 units a second, eyes at 90 from his creation at 100, drawn at 350 by a play-through (the control: under his
+  eyes, 89.978 as decoded), a reload with a frame time (8.64 before the fix: 0, then 720 × 0.004 three times), a reload
+  without one, a forward skip and a rewind, each equal to the play-through within 0.001;
+  `Replay_ANewAnimStateFirstUpdatedMoving_StartsUnderTheEyes` replaces the spawned-state test (14.4 before). **Sabotaged**,
+  each restored by inverse edit: the plant only when standing reddens both; the replay starting at a planted 0 reddens both
+  and both `PlayersAt_AReload_…` cases; a first-sight plant at 0 reddens the equality test and six others (the timeline-feet
+  plants).
+- **Open item 4 built — the feet's speed is `EstimateAbsVelocity`'s, in playback and on each skip frame** (*read*:
+  `c_baseentity.cpp:5852-5864`, `interpolatedvar.h:798-888`, `:1080-1147`, `:1371-1417`, `:1490-1531`; `CInterpolationContext`
+  `:58-120`, `interpolatedvar.cpp:22-29`; `cdll_client_int.cpp:2153-2189`). `ScenePropTrack.SmoothVelocityAt` is
+  `GetDerivative_SmoothVelocity` on the origin history at the frame's target (the same target and pruned floor `At` uses):
+  a spline pair lerps the respaced older segment's velocity and the pair's by the fraction (`TimeFixup2_Hermite` points
+  `prev` at the fixup, `:1404`, so the older segment spans `dt1` when respaced); a target past every entry extrapolates the
+  last segment, ramped to zero over the second 0.25 s past it — **always, on a demo**: `UpdateClientSideAnimations` runs
+  after `InterpolateServerEntities`' context closed, so `GetLastTimeStamp()` is the static's 0 and "choking" always holds;
+  else the pair's linear slope. `DemoTimeline.EstimatedTravel` hands its length to `PlayerFeet.Advance` and to each skip
+  frame (sampled at its loop's last tick under the frame's clock, as `PlayersAt` samples — the clock is the lead's
+  `ClientClock`). The motion window's `TravelOf` is deleted. **Not changed**: `Speed`, `MoveX`/`MoveY` (the activity and the
+  movement blend) still difference the 0.1 s window, where the engine reads the same `EstimateAbsVelocity`
+  (`GetOuterAbsVelocity`, `multiplayer_animstate.cpp:1837-1847`; `GetOuterXYSpeed`, `:1859`) — see open (a) below.
+  **Tested** (*tested*, synthetic): `SmoothVelocityConformanceTests` — an accelerating runner halfway between entries reads
+  the lerp of his two segments, 2n a tick; the first segment, with no third entry, its slope (300); past the last entry 300,
+  150 and 0 at 5, 25 and 40 ticks past; playback of a runner who looks round while running, stops and looks on, each frame's
+  feet equal to a hand-driven `FeetYaw` on the smoothed speed (the control: on the 0.1 s difference they end over a degree
+  elsewhere); a reload over a runner who stopped at 280 (standing at the grid frame 295 by the smoothed speed, running by the
+  difference) and one who never stops. **Sabotaged**, each restored by inverse edit: the playback travel zeroed reddens the
+  playback test; a skip frame's travel zeroed reddens the never-stops reload; the spline branch disabled reddens the
+  accelerating case; the ramp removed reddens the 25- and 40-tick cases; the extrapolation removed the 5- and 25-tick ones.
+- **Open item 3 built — a point-of-view recorder's skip frames are the local player's** (*read*: `c_tf_player.cpp:4279-4284`,
+  `c_baseentity.cpp:5854-5858`): when the frame hands the recorder a viewpoint, each skip frame takes his recorded local view
+  yaw (`RecordedViewAt`, the last view recorded by the loop's end — *interpolated*: not `InterpolateViewpoint`'s blend) and
+  the length of his networked `m_vecVelocity` (not prediction's, which a skip frame does not run here); his track before
+  any view. **Tested**: `SkipFrameFeetConformanceTests.PlayersAt_AReloadOfAViewedRecorder_HandsEachSkipFrameTheViewsEyesAndHisVelocity`
+  (view turning 0.5 a tick, networked velocity zero, track eyes 0 and running). **Sabotaged**: the view route inverted, and
+  his travel taken from his track, each redden it.
+- **The untested guard** (a grid frame whose slot holds another player's track): `PlayersAt_AReloadOverAReusedSlot_RunsOnlyItsOccupantsFrames`
+  (slot 1 held a player looking at 0 from 100 to 250, then one looking at 90 from 260; a reload at 350 lands at 90). **The
+  guard alone cannot redden it**: his own track has no pose before its first keyframe, so a frame the slot's earlier
+  occupant held hands no update anyway — the guard is a skip, not a rule. The creation bound beside it (`through <
+  track.FirstTick`) was redundant with it and is deleted. Sabotaged: removing the guard AND reading the frame's occupant's
+  pose reddens it.
+- **Open item 5 audited — `ComputeSequences` on a seek** (*read*: `multiplayer_animstate.cpp:1107-1317`). Per frame it runs
+  `ComputeMainSequence` (the activity; `ResetSequence` on a change, so the change lands on the first frame that sees it),
+  `UpdateInterpolators` (`m_flMaxGroundSpeed`, which nothing in TF2's hierarchy reads for the main sequence —
+  `PlayerAnimation`'s remarks) and `UpdateGestureLayer` (`cycle += rate × frametime × playback rates`, `:1289`). What
+  the viewer does: a skip's frames run the main-sequence choice (`EntityModels.MainSequence`, `SimulatesOnly`) and the
+  landing recovers every player's roll by the tick his activity began (D233, the owner's: a seek shows what playing
+  through showed); a gesture's cycle is the closed form on the run clock. **Two divergences found, neither built, both
+  on the per-seek clock the lead holds**: (i) a gesture started during a skip advances, in TF2, by the skip frames' own
+  frame times (D267), so it lands nearly where it began; the closed form reads whatever the seek's run clock reads
+  (`ClientClock`, not touched here); (ii) a jump, air-walk or swim edge first seen on a skip frame restarts the cycle at
+  that frame in TF2 (`RestartMainSequence`), where `MainSequence` holds nothing across a skip frame's 99 ticks and so adds
+  no restart — the restart's cycle then runs on the client clock. Either is the lead's call with the clock.
+- **Open from it**: (a) `Speed`, `MoveX`/`MoveY` from `EstimateAbsVelocity` too — the engine reads one velocity for all
+  three, but the activity scan (`ActivityBegan`) and every activity choice move with it, which is beyond the feet; not
+  built here. (b) The two `ComputeSequences` divergences above. (c) B899 (the taunt's and the kart's per-frame state).
+
+**Session 5m, part 2, the players' last three (2026-11-30, `fix/b876-r5m-players3` from `2b023b404`; the lead decided all
+three go here, the engine's way).** Base counts measured on `2b023b404` (trx counters): Core 4045/4085, Scene 5628/5628,
+Animation 5454/5455, Presentation 2455/2456. Engine read this session (SDK): `GetOuterAbsVelocity`, `GetOuterXYSpeed`,
+`CalcMovementSpeed`, `EstimateYaw`, `ComputePoseParam_MoveYaw`, `HandleMoving`, `HandleDucking`
+(`multiplayer_animstate.cpp:845-860`, `:931-943`, `:1048-1062`, `:1566-1684`, `:1837-1862`; `tf_playeranimstate.cpp:1297-1365`),
+every caller of `GetOuterAbsVelocity` (clangd: `:1052`, `:1658`, `:1706`, `:1862`, and the two debug printers),
+`RestartMainSequence` (`:787-795`), `UpdateGestureLayer` (`:1275-1317`).
+- **Open (a) built — one `EstimateAbsVelocity` for every reader** (*read*): the feet, the activity (`HandleMoving`,
+  `HandleDucking`: `GetOuterXYSpeed`, the XY length) and the movement blend (`ComputePoseParam_MoveYaw`: `m_flEstimateYaw` is
+  the velocity's direction while `CalcMovementSpeed`'s `Length2D` is over 0.5, else `move_x`/`move_y` are 0) all read
+  `GetOuterAbsVelocity`. `DemoTimeline.Sampled` takes one `SmoothVelocityAt` a player a frame for all three, so playback,
+  the seek scan (`PlayerAt`, which `ActivityBegan` walks) and every skip frame's `PlayersAt` read the same velocity, under
+  the frame's clock. The 0.1 s motion window (`SpeedOf`, the old `HeadingOf`, `MotionWindowSeconds`) is deleted, and with
+  it its term in `WindowReach` — nothing reads the track further back than the delay now (15 → 8 track ticks at the
+  defaults). **Path-independent** (the velocity is a function of the packets read and the frame's clock), so held as an
+  equality: `SmoothVelocityConformanceTests.PlayersAt_ARunnerWhoStops_ReadsSpeedAndMoveFromTheSmoothedVelocity` (runner
+  along X, eyes 90, stops at 280; every tick 250-300 in playback, the seek scan, a reload and a forward skip: `Speed` is the
+  smoothed XY length, `move_x` 0, `move_y` 1 while over 0.5 else 0; the control: some tick after the stop is still
+  running by the 0.1 s difference). Failed first on `Speed`, 266.26 where the velocity says 150.03 at 289. **Sabotaged**,
+  each restored by inverse edit: the velocity sampled 7 ticks early reddens it and the feet's playback test; the heading's
+  threshold at zero reddens it. **Untested**: `Length2D` against the 3D length (the synthetic player has no Z motion).
+- **Divergence (b) built — a jump, landing, air-walk or swim edge restarts the cycle on the first frame that sees it**
+  (*read*: the anim state runs once a frame however many ticks its read loop covered). `MainSequence` restarts whenever
+  the player's anim state continues from a frame before — any earlier frame on the same model, not a step back, not a
+  reload's frame (`FrameReadFrom` negative infinity: new anim states) — and the activity changed across an edge; before,
+  only within four ticks or a held stretch, so a skip's read loop, its landing, and a played frame after a gap (a low rate)
+  added none. **Path-dependent by the engine's own rule**: which frame first sees an edge differs between a playthrough and
+  a skip, and the cycle runs on curtime from there. **Tested**: `SkipFrameAnimStateConformanceTests` —
+  `UpdateClientSideAnimations_AJumpFirstSeenOnASkipFrame_RestartsTheCycle` and `…AfterAPlayedGap…` (standing at 100 and
+  101, in the air at 200 with the run clock a tick on: cycle 0, where it was 1); `…OnAReloadsFirstFrame_RestartsNothing`
+  (passes before and after: the guard). **Sabotaged**: the restart only within four ticks reddens both restart cases; the
+  reload guard inverted (`IsPositiveInfinity`) reddens the reload case. *New edge, not measured*: a player who died
+  airborne and respawns standing now restarts on his first frame back, where the engine's `ClearAnimationState` ends the
+  jump without `RestartMainSequence`; the activity-name test (`RestartsTheCycle`) cannot tell that edge from a landing.
+- **Divergence (a) built — a gesture advances by its frames' frame times** (*read*: `flCycle += rate × frametime`, `:1289`).
+  The closed form on the run clock stands for a played frame (its frame time is its run step). A skip's frame — a read loop
+  or its landing — takes D267's frame time instead (`MomentInfo.SkipFrameSeconds`: the same real-time step
+  `IMomentSource.FrameTime` hands the feet, null on a played frame): each gesture keeps how far its frame-time clock is
+  behind the run clock (`EntityModelSet.GestureBehind`, per player and slot, once a bone frame), so a gesture playing
+  through a forward skip barely moves, and one first seen on a skip frame is that frame's time in. **A reload's frame**
+  runs each new anim state's gesture over the grid frames before it that read it (`DemoTimeline.SkipFramesSince`: grid
+  frames whose run time is at or past the gesture's start — *interpolated*, the playthrough's run time at each loop's last
+  tick), each by this frame's time, as the feet's replay is. Never ahead of the run clock. **Path-dependent by the engine's
+  own rule** (D267: how long each skip frame took), so each path is held to its own answer, not to a playthrough:
+  `LayersOf_AGesturePlayingThroughAForwardSkip_AdvancesByEachSkipFramesTime` (0.05 at the played frame, 0.062 after three
+  4 ms skip frames where the run clock says 0.095, 0.077 a played frame on), `…StartedDuringASkip…` (0.004 at its first
+  frame, 0.012 at the landing), `…OnAReloadsFrame…` (two grid frames and the landing: 0.012; the control with no frame time
+  ended it on the run clock); `SkipFrameFeetConformanceTests.SkipFramesSince_AGestureStart_CountsTheGridFramesBeforeTheFrameThatReadIt`;
+  `MomentPresenterTests.PoseNow_ASkipsFrameThenAPlayedOne_HandsTheModelsTheSkipFrameTimeAndTheSkipFrames` (the route: the
+  feet's step carried, null on the played frame, the source's count over the shown tick). **Sabotaged**, each restored by
+  inverse edit: a skip frame adding its run step reddens the forward and started-during cases; the reload ignoring the
+  grid frames, and the reload keeping the clocks from before it, each redden the reload case; `>` for `>=` in the count
+  reddens its test; the presenter handing the step on every frame reddens the route test.
+- **Not changed, named**: the voice command's `IsGestureSlotActive` test (`ActiveAt`) still reads the holder's closed form
+  at the command's start; a taunt's VCD layer keeps the scene's own clock; a player not posed on a skip frame does not
+  advance his gestures' clocks that frame (the anim state would); the rewind's per-tick pre-roll frames take the real step
+  between them (zero within a host frame) until its landing's reload replaces them.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4047/4087, Scene 5634/5634, Animation
+  5454/5455, Presentation 2456/2457; build warnings 0. *Not verified by looking.*
+
+**Session 5m, part 2, the players' last named four (2026-11-30, `fix/b876-r5m-players4` from `30f82db22`).** Base counts
+measured on `30f82db22` (trx counters): Core 4047/4087, Scene 5636/5636, Animation 5454/5455, Presentation 2460/2461.
+Engine read this session (SDK): `CMultiPlayerAnimState`'s constructor, `ClearAnimationState`, `DoAnimationEvent`'s jump and
+spawn, `RestartMainSequence`, `HandleSwimming`, `HandleDying`, `CalcMainActivity`, `ComputeMainSequence`,
+`ComputeGestureSequence`, `UpdateGestureLayer`, `AddVCDSequenceToGestureSlot`, `Update`, `ShouldUpdateAnimState`,
+`OnNewModel` (`multiplayer_animstate.cpp:45-146`, `:288-313`, `:693-795`, `:869-980`, `:1125-1200`, `:1257-1395`,
+`:2146-2151`); `CTFPlayerAnimState::ClearAnimationState`, `Update`, `ShouldUpdateAnimState`, `CalcMainActivity`, the air
+dash and the voice command in `DoAnimationEvent`, `HandleJumping` (`tf_playeranimstate.cpp:97-117`, `:274-374`, `:722-763`,
+`:1053-1060`, `:1180-1204`, `:1427-1538`); `C_TFPlayer::UpdateClientSideAnimation`, `CleanUpAnimationOnSpawn`,
+`StartGestureSceneEvent`, `StopGestureSceneEvent` (`c_tf_player.cpp:4275-4303`, `:6778-6797`, `:9453-9508`);
+`C_BaseAnimating::UpdateClientSideAnimations`, `PostDataUpdate`'s list membership, `UpdateOnRemove`
+(`c_baseanimating.cpp:6368-6381`, `:4685-4697`, `:2299-2304`); `C_SceneEntity::DoThink`, `SetCurrentTime`, the
+`m_flForceClientTime` recv prop (`c_sceneentity.cpp:969-993`, `:1046-1050`, `:49`).
+- **The regression, fixed — the restart follows the anim state's calls, not the activities' names** (*read*). The edge the
+  last session named: a player who died in the air restarted his main cycle on his first frame back, where
+  `ClearAnimationState` (every dead frame, `:1337-1342`, and the spawn event, `:310-313`) ends the jump with no
+  `RestartMainSequence`. The names disagreed with the flags twice more: entering an air walk restarts nothing (only its end,
+  `:1449-1460`), and leaving water restarts nothing (only `HandleSwimming`'s first frame waist deep, `m_bFirstSwimFrame`,
+  `:74`, `:871-892`, reached only when the jump and the duck did not answer, `:955-958`). **Built**: `PlayerGestureFeed` counts
+  the anim state's calls — the jump event (`:288-295`), the air dash when no jump was in force (`:1184-1190`),
+  `m_bFirstJumpFrame` (`:1484-1488`, set by both, cleared only by the jump block), the jump's water and landing (`:1491-1503`),
+  the air walk's landing and water (`:1449-1460`), `HandleSwimming` (the timeline calls it where `CalcMainActivity` reaches it,
+  `PlayerActivityState.Ducks`); a new occupant's anim state starts with `m_bFirstJumpFrame` false and `m_bFirstSwimFrame`
+  true (`Forget`). `ScenePlayer.MainRestarts` → `ScenePose.MainRestarts`, and `EntityModels.MainSequence` restarts when the
+  count moved since the frame before (`_mainSequences` keeps the count seen); `RestartsTheCycle` is deleted. A reload's frame
+  still restarts nothing. **The air walk shuts out the jump's first frame**, and the engine's own: a jump whose rise passes
+  300 units a second air-walks from its first frame, so `m_bFirstJumpFrame` waits until the air walk lands — measured on the
+  fixture, the count read (0, 1, 4) at standing, in the air and landed, where a slow rise reads (0, 2, 3).
+  **Tested**: `PlayerGestureFeedTests` — `MainRestarts_AJumpAndItsLanding_CountsTheEventTheFirstFrameAndTheLanding` (1, 2, 2, 3),
+  `…ADeathInTheAirAndARespawnStanding_CountsNothingAfterTheJump` (2 throughout), `…AnAirWalk_CountsOnlyItsEnd` (0 airborne, 1
+  landed; 1 in the water), `HandleSwimming_EnteringStayingLeavingAndReentering_CountsEachEntry` (1, 1, 1, 2);
+  `SkipFrameFeetConformanceTests.PlayersAt_AJumpAndItsLanding_CarriesTheAnimStatesRestartCount` (0, 2, 3 through the timeline)
+  and `…InAndOutOfWaistDeepWater_CountsARestartAtEachEntry` (0, 1, 1, 2); `SkipFrameAnimStateConformanceTests` —
+  `UpdateClientSideAnimations_ARespawnAfterAMidAirDeath_RestartsNothing` (the count unmoved: integrates on, held at the
+  one-shot's end, 1; failed first at 0) and its control `…ALandingAfterTheSameGap_RestartsTheCycle` (0); the two jump-gap
+  cases now hand the count. The completeness tests carry the field (`PoseCompletenessTests`, `PlayerCompletenessTests`,
+  `PlayerPoseWiringCompletenessTests`). **Sabotaged**, each restored by inverse edit: `ClearAnimationState` restarting a jump
+  in force reddens the death case; the timeline handing `HandleSwimming` dry water reddens the water case; the first jump
+  frame not restarting reddens the jump, the death (its instrument) and the timeline jump cases; the scene restarting on an
+  UNmoved count reddens all four restart cases and `Pose_ForAClientSideAnimatedPlayer_AdvancesTheFrameOverTime`.
+- **(2) Built — the voice command's slot check on the holder's real clock** (*read*: `DoAnimationEvent` drops the command
+  while `IsGestureSlotActive`, `tf_playeranimstate.cpp:1053-1060`; `m_bActive` clears only when `UpdateGestureLayer`'s
+  frame-time cycle passes one, `:1294-1301`). `EntityModels.SlotActive` asks once per command (kept by player and command
+  start; a reload's new anim states ask again) and reads the holder's frame-time clock as the last frame's update left it
+  (`_gestureClocks`), or this frame's clock at the command's arrival when the holder has none from an earlier frame. The
+  holder choice is one function (`Holder`), for the layers and the clock step. **Tested**:
+  `LayersOf_AVoiceCommandOverAReloadBehindTheRunClock_IsDropped` (a reload held through skip frames at 2, 2.5 and 3 is 0.058
+  in after 2.5's update; a command at 2.9 is dropped, the reload plays on at 0.062; failed first at 0.004, the command's).
+  **Sabotaged**: the last frame's clock read as the closed form reddens it. **Untested**: the fallback branch (no earlier
+  clock) and the keep across frames.
+- **(3) Built — every animated player's gesture clocks step every frame, drawn, culled or on a skip's frame** (*read*:
+  `UpdateClientSideAnimations` walks the whole client-side animation list, `c_baseanimating.cpp:6368-6381`, which an entity
+  joins at its first update and leaves only when removed or no longer client-animated, `:4689-4697`, `:2301`; the player's
+  update runs `ComputeGestureSequence` while `ShouldUpdateAnimState` holds). The step was taken only when a layer was built,
+  which happens with the bones, so a skip frame — which builds none — never stepped a clock. `Simulate` now calls
+  `StepGestureClocks` for each player with gestures before a skip frame stops. **Tested**:
+  `LayersOf_AGestureThroughSkipFramesThatPoseNothing_AdvancesByEachSkipFramesTime` (0.077; failed first at 0.11).
+  **Sabotaged**: the step gated off reddens it and the taunt case.
+- **(4) Not changed, and why — a rewind's pre-roll is replaced by its landing's reload** (*read*: `SkipToTick` reloads for a
+  target behind, session 5c Part A). The pre-roll is this viewer's own posing (D246), draws nothing, and its landing is a
+  jump (`MomentPresenter.Jump`, negative infinity): every frame-time state it stepped is rebuilt there — the feet's replay,
+  each gesture's clock over the grid frames (`SkipFramesSince` × the landing's frame time), the main sequences (no restart),
+  the slot checks. So the zero step inside one host frame reaches nothing drawn. **Making the pre-roll's frames the engine's**
+  would mean running the file-start grid instead of D246's per-tick window — a change to the pre-roll's purpose (what it
+  rebuilds for the corpses, the events and the barrel) that is the owner's, not this branch's; both readings are in the
+  report. **Tested**: `LayersOf_ARewindsLanding_DiscardsWhatItsPreRollStepped` (three zero-step pre-roll frames, then the
+  landing: 0.012, the reload case's). **Sabotaged**: the reload keeping a clock from an earlier frame reddens it and the
+  reload case.
+- **(5) Not changed to the seek's clock, and why — the count is by read loop, so the run time is only an order key** (*read*:
+  the frames a new anim state's gesture runs over are the grid frames whose loop read its event, session 5c Part A; no clock
+  enters). The gesture's start and each loop end are both on the playthrough's run clock, which is monotone, so the
+  comparison orders them as the reads do; the seek's clock would compare a start on one clock with loop ends on another.
+  *Interpolated*: where the run clock holds (a server pause) between a loop's end and a later event at the same run time, the
+  count includes a loop that did not read it. **Fixed on the way — one route for every start**: a landing gesture's start was
+  `(float)(ClientTickAt × interval)` (`DemoTimeline.ClientSeconds`) where an event's is the double product, so a landing on a
+  grid frame's own tick could sort after the frame that made it (about half of all ticks round up,
+  `docs/memory/a-float-tick-time-misses-a-double-read.md`). `ClientSeconds` is the double now (scenes and landings alike).
+  **Tested**: `SkipFramesSince_ALandingOnAGridFramesOwnTick_CountsThatFrame` (the landing at 196 starts at
+  `ClientTickAt(196) × interval` exactly and is counted by both grid frames; failed first at 2.93999982 against 2.93999993).
+  **Sabotaged**: `ClientSeconds` back to the float reddens it.
+- **Taunts, built — the scene's clock runs on frame time** (*read*: `DoThink` adds `gpGlobals->frametime` to
+  `m_flCurrentTime`, `c_sceneentity.cpp:986-992`; `StartGestureSceneEvent` takes the layer's cycle from that scene time and
+  `UpdateGestureLayer` steps it by frame time). The scene's time is the run clock's less the VCD slot's frame-time lag
+  (`GestureBehind`), the layer within it as before, so a taunt falls behind on a skip as a reload does; on played frames it
+  is unchanged. **Tested**: `LayersOf_ATauntThroughSkipFrames_AdvancesByEachSkipFramesTime` (0.077; failed first at 0.11).
+  **Sabotaged**: the lag dropped from the scene's time reddens it. *Interpolated*, not modelled: the server's resync
+  (`m_flForceClientTime`, `SetCurrentTime`), which would pull a lagging scene back to the server's time.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4054/4094, Scene 5642/5642, Animation
+  5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
+
+**Review 5 fixes, group A** (2026-11-30, `fix/b876-fix5a` from `6e78ecb94`; the four seats on `247ac05cc`, the lead's
+accepted list). Base counts measured on `6e78ecb94`: Core 4054/4094, Scene 5643/5643, Animation 5454/5455, Presentation
+2460/2461. Tests in `AnimationReview5GroupAConformanceTests`, synthetic (D38).
+- **A1, settle cursors and flip seeds per client clock, done** (*read*: a frame's target is `curtime − lerp` on the
+  client's own clock, B880 review 10; `BaseInterpolatePart1`, `c_baseentity.cpp:2838-2873`). `InterpolatedHistory`'s
+  settle cursors are keyed by the frame's clock (the newest four clocks keep theirs; a `ConditionalWeakTable` first tried
+  broke when a checkpoint copied it by reflection — `At_SeededHistories_MatchMainsFingerprintBitForBit` and the long-walk
+  window case threw), which
+  `Listed`, `InterpolatingThroughOnce` and `LastListedTarget` all read through `SettleFrame`; a flip's seed is published
+  per clock. **The timeline resyncs its kept sample on a new clock**, reversing `f4c6913af`'s removal: a client-side
+  prop's flip seed is drawn on the clock and its kept prop names no wake for it
+  (`PropsAt_AFlipSeededOnThePlaythroughThenDrawnOnASeeksClock_IsTheSeeksOwn`, 0.44 for 0.41 without it); one rebuild per
+  seek. *Ceiling, not the engine*: a trim's carried settle cursors and flip seeds were computed on the playthrough's clock,
+  and a seek's clock in a trimmed window starts from them for an arm or a seed older than the cut, the entries its own
+  scan would read being gone; the lag differs by at most the drift limit. `LiveValue.Carried` (the effective arm) is the
+  same. Tested: `At_ASettleAnsweredOnThePlaythroughThenAskedOnALaggedClock_IsTheLaggedClocksOwn` (0.8 for 0.4 first),
+  the flip-seed test, and `InterpolatedHistoryTests`' key-part case for the clock.
+- **A2, the build-time stamps on the playthrough's clock: NOT built (stopped).** `NoteRate`'s seconds and played prefix,
+  `NoteFlip`'s `Seconds` and `ClockFrom`, `NoteFrameReset`'s `From`, and `ScenePose.AnimationStartSeconds` (the
+  timeline's join and restart stamps, read by the scene's cycle clock) are all taken at build on the recording's clock;
+  `WithClientClock`'s creation test compares the latter with `Clock.CurTickAt` on the frame's, so under a seek's clock it
+  can also misname a creation as a frame reset (*reasoned*, not tested). The fix is one representation change: store
+  each stamp's inputs (frame, join) and evaluate `StampAt` on the frame's clock at sample, with the rate prefix per clock.
+  The open question for the lead: a stamp before the landing — on the grid `GridCurTickAt` already gives the skip
+  frame's curtime on both clocks; off the grid, the seek clock reads the landing's lag there (session 5m's *our choice*).
+  The *our choice* paragraph under the seek's clock above is a divergence under D89, as the review says.
+- **A3, a flip's seed across a trim, done (no-view half)** (*read*: `c_baseanimating.cpp:4648`, `:4689-4692`). A trim
+  primes every flip whose frame before is behind the cut (one after the cut included), and keeps the cycle drawn at the
+  one grid frame before the cut a flip the build has not reached can seed from (the last read loop's end so far: every
+  later loop ends at or after the newest command). Tested: `Window_AFlipAfterACheckpoint_SeedsWhatTheWholeTimelineSeeds`
+  (230 read after the checkpoint, 230 read before the trim but after its cut, control 150; 0.445 for 0.44). **The view's
+  half is not built**: under an unseen B878 reset the seed is sampled under the view's setup, which no trim can prime for
+  every setup; the window reads what the trim kept (the existing ceiling). The complete fix keeps a track's history back
+  to that grid frame, up to one read loop (~99 ticks) more than the track reach (8) per track per checkpoint — a memory
+  cost for the owner to weigh, not taken here.
+- **A4, a trim's oldest listing, done** (*read*: `OnLatchInterpolatedVariables`, `:2829-2835`). The newest listing at or
+  before the cut is answered before any track is trimmed (`CarryListingAt`, from `Builder.Trim` over every prop track,
+  since the question walks the move children) and kept across rebinds. Tested:
+  `Window_AListingWhosePredecessorTheTrimDropped_StaysListed` — listing-level: that fixture's origin never moves and the
+  settle carry already draws its pose, so no drawn value differs. Builder.Trim's pre-pass (a child's dropped state under
+  a parent's question) reddens no test.
+- **A5, two latches at one tick, done** (*read*: each `PostDataUpdate` asks `ShouldInterpolate` under the state the update
+  before it left, `:2647-2656`; `AddToInterpolationList` only adds). A track records each update's latch states by
+  keyframe index on a tick of several updates (`ListingLatch`), `ListingCounts` ORs the tick's latches, `AtTheLatch` takes
+  them when named. Tested: `PropsAt_TwoLatchesAtOneTickTheFirstListing_Blends` (held 200 for 100 × 6/13). *Ceilings,
+  named in code*: facts are per tick, so a model or parent change by the second packet is seen by the first latch's
+  question; an `OnNewModel` listing at a tick a latch listed is not asked on its own. **Overlap with the lead**:
+  `AtTheLatch`'s previous-state lookup now takes the latch; the weapon branch's condition (`previous is null || …`) and
+  the child walk are unchanged and read that previous state.
+- **A6, a packet at the flip's own tick, done.** `NoteFlip` runs before the flip's own `Add`, so the prior is always
+  the last update read — one at the flip's tick included; the two-update tuple is one field. Tested:
+  `PropsAt_AFlipAfterAPacketAtItsOwnTick_SeedsThatPacketsCycle` (0.3 for 0.7 first; control a tick later).
+- **Found on the way, not fixed** (*read*, `interpolatedvar.h:799-879`, `:649`): `AddToHead` keeps two entries of one
+  changetime, and `GetInterpolationInfo` walking from the head brackets the OLDER of the two at a target before them;
+  our bracket takes the newer (two latches at 14 with simulation time 14 drew 200 × 6/14 where the engine's walk gives
+  100 × 6/14). Arises only for two latching packets at one tick with one simulation time.
+- **Sabotaged, each restored by inverse edit**: the settle key without the clock reddens the settle test, the key-part
+  case and the flip-seed test; the seed without its clock reddens the flip-seed test alone; no resync on a new clock
+  reddens the flip-seed test alone; no kept sample at the cut reddens (230, 1) alone; priming only flips at or before the
+  cut reddens (230, 5) alone; the old prior condition reddens the 120 case alone; no latch split reddens the
+  `kRenderNone` case alone; the carried listing ignored reddens the window listing case alone.
+- **Observed** (*measured*, gcor, trx counters, against the base above): Core 4064/4104 (ten new cases), Scene 5643/5643,
+  Animation 5454/5455, Presentation 2460/2461; build warnings 0. *Not verified by looking.*
+
+**Review 5 fixes, group B and group A's leftovers** (2026-11-30, `fix/b876-fix5b` from `cc3530956`; the lead's list of
+2026-11-30). Base counts measured on `cc3530956`: Core 4066/4106, Scene 5643/5643, Animation 5454/5455, Presentation
+2460/2461. Tests in `AnimationReview5GroupBConformanceTests` (Core, synthetic, D38) and one appended to
+`SkipFrameAnimStateConformanceTests` (Scene).
+- **C1, every client-clock stamp on the frame's own clock, done** (*read*: `FrameAdvance` stamps `m_flAnimTime = curtime`,
+  `c_baseanimating.cpp:5480-5525`, on the client tick the frame runs, B880). `NoteRate`'s seconds and running integral,
+  `NoteFlip`'s stamp and `m_flAnimTime`, `NoteFrameReset`'s stamp and cold `m_flAnimTime`, and the pose's
+  `AnimationStartSeconds` keep their inputs (grid frame, join, tick — `ScenePose.AnimationStartStamp`) and are evaluated
+  on the frame's clock at sampling; the build's values stand on the build's clock. A grid frame's stamp
+  (`GridCurTickAt`) is the same on every clock — a seek's clock now reads the recording's last unclosed loop too. The
+  creation test compares two stamps on one clock, so a creation is no longer named a frame reset under a seek's clock;
+  **the flip-or-start order is decided by the updates' ticks**, not their stamps, which a lagging clock can reorder (a
+  networked `m_flAnimTime` ahead of the flip frame's curtime: the negative lead is `FrameAdvance` waiting for curtime to
+  pass it, `:5480-5485`). Tested: creation, flip, rate change and frame reset each on a reload's clock.
+- **C4, two latches at one simulation time: ours already matched the engine.** Group A's note above (the engine's walk
+  brackets the older of two entries at one changetime) read `GetInterpolationInfo` without `AddToHead`'s flush:
+  `NoteChanged` passes `bFlushNewer` (`interpolatedvar.h:649`), which removes every head entry with `changetime + 0.0001
+  > changeTime` (`:701-712`), so the second latch's entry replaces the first's and the history never holds both (only
+  `Reset` adds equal changetimes). 200 × 6/14 is the engine's. *Read*; the conformance test (control: the first stamped 13)
+  reddens with the flush disabled. **The "found on the way" bullet above is wrong.**
+- **C5, facts per update and `OnNewModel` asked on its own, done.** Each update's latch carries the facts the update
+  before it left and its own (`ListingLatch.BeforeFacts`/`AfterFacts`), so the second packet of a tick no longer sees its
+  own model. An `OnNewModel` listing is its own question (`c_baseanimating.cpp:1156-1158`): asked inside `SetModelPointer`
+  before its `UpdateVisibility` (`c_baseentity.cpp:1782-1791`), so the model clause reads the new model and `IsVisible()`
+  the state before — a parent getting its first model lists through a visible child. Tested, and **a window test that
+  reddens without `Builder.Trim`'s A4 pre-pass** (two packets at 41 put a child's 40 behind the first cut that reaches it).
+  *Ceiling, unchanged*: `ModelWasSetBeforeLatchAt` (a TF weapon's model set before its latch) is per tick.
+- **B1, an origin a refused latch changed, done**: the var-map walk and the prune walk (`Listed`) count origin and angles
+  from the first listing at or after the latch (`EffectiveArm`). Tested on the var-map walk (a resize after a refused move
+  keeps the live 0.8). **The prune walk's half reddens no test**: no fixture yet reaches a delay rise after a refused
+  latch on a settled entity. AnimationReview3's chain test now asks the origin's latch at 10 too, once.
+- **B2, off the list after a pause, done for props**: drawn as the stated pose with the cycle, pose parameters, layers and
+  controllers the last interpolated frame (the one before the pause) left — the paused frames moved only the origin and
+  angles (`c_baseentity.cpp:2841-2849`); a client-side cycle stays the client's; a beam keeps its stated pose. *Ceilings*:
+  the viewer's own pause is held from its whole tick; **the players' path (`Held`) is unchanged** — a TF player's pose
+  parameters and layers are his anim state's, not interpolated members, but his eye angles are interpolated and are not
+  carried here (open).
+- **B5, dormancy order, read in engine.dll and done** (*disassembly and decompile*, PE stamp `0x6AC41507`):
+  `CL_ProcessPacketEntities` (`0x180089550`) parses the packet, calls every entity's `PostDataUpdate` (vtable +0x38; the
+  `CL_CallPostDataUpdates` loop), and only then walks the entity list calling `NotifyShouldTransmit` (+0x18): END for an
+  undormant entity the frame lacks, START for a dormant one it holds. START's `SetDormant( false )` is where the entity's
+  visibility comes back (`c_baseentity.cpp:2082-2087`). So **a PVS re-entry latches while dormant**: its question is
+  asked hidden. And END's `UnlinkFromHierarchy` (`:2116-2122`) unlinks a dormant child: the walk skips one dormant before
+  the packet unless a lower index relinked it in its own `PostDataUpdate` (then it is walked, hidden). Tested both; the
+  relinked-lower-child path is not.
+- **B4, done**: `GestureBehind` no longer clamps at the run clock (`multiplayer_animstate.cpp:1287-1289` adds the frame
+  time, bounded by nothing).
+- **B7, done**: the predicate and its memoised answers are one object, replaced whole; no deterministic test can schedule
+  the race.
+- **Not built this round (open)**: **B3** (the main restart stepped every frame for every animated player): the anim-state
+  pass `UpdateClientSideAnimations` already runs over the drawn, undrawn and hidden lists every frame and notes the restart
+  there; the cycle's `Advance` consumes it — where a frame posts a restart and no `Advance` runs until later, the restart
+  lands late. Not reproduced or tested here. **B6** (tests for `_slotChecks`' stored answer, `Length2D` against the 3D
+  length, the demo-tick creation stamp after a slam): not written. **C2/C3** (one read loop of extra history per track per
+  checkpoint, for the view's unseen-B878 flip seed and a seek clock's settle carries): not built; the memory cost is not
+  measured.
+- **Sabotaged, each restored by inverse edit**: each C1 stamp on the build clock reddens its own test alone (creation,
+  flip, rate, reset); the flush disabled reddens C4's 14 case alone; the latch's facts per tick, `OnNewModel` asked as the
+  latch, and `Builder.Trim`'s pre-pass skipped each redden their own C5 test alone; B1's var-map walk without the listing
+  (the code before) reddened its 0.8 case; B2's stated pose (the code before) reddened the 25 case; B5's re-entry asked
+  visible (the code before) and the dormant child walked each redden their own case alone; B4's clamp reddened its 0.02
+  case.
+- **Observed** (*measured*, gcor, trx counters): Core 4085/4125 (nineteen new cases), Scene 5645/5645 (two new),
+  Animation 5454/5455, Presentation 2460/2461 (on the final code); build warnings 0.
+  *Not verified by looking.*
+
+**Review 5 fixes, the rest** (2026-11-30, `fix/b876-fix5c` from `945db0229`; the lead's brief of what groups A and B left
+open). Base counts measured on `945db0229`: Core 4085/4125, Scene 5645/5645, Animation 5454/5455, Presentation 2460/2461.
+Tests in `AnimationReview5RestConformanceTests` (Core, new), one appended to `SmoothVelocityConformanceTests` and
+`AnimationReview5GroupBConformanceTests`, three to `SkipFrameAnimStateConformanceTests` (Scene); synthetic (D38).
+- **C2 + C3: removed by the lead, then RESTORED (review 6, R3) — the removal was the lead's mistake.** The lead cut the
+  extension (+168.5 MB, 8 % of the walk on z1800) because no test reddened without it; review 6 (all four seats) showed
+  every instrument consulted was blind to its case — `TimelineWindowsProbe` has no `ClockAfter`, and the window tests sampled
+  on the playthrough clock. R3's window-vs-whole test on a seek clock (track reach 16) seeded 0.44 against the whole's 0.41
+  without it, so `HistoryCut` is back, reshaped (one reach before the earlier of the track cut and the grid frame). Lesson:
+  "no test reddens" proves nothing until a test can reach the case. What it was, as first built:
+- **C2 + C3, the extra history per checkpoint, built; no fixture shows it is needed.** `Builder.HistoryCut` moves each
+  checkpoint's track-history cut back to the grid frame before the track cut, less the track reach — up to one read loop
+  (99 packets) more than the reach — so a flip after the cut samples its frame before, and a seek's clock settles and
+  seeds, on kept history (`c_baseanimating.cpp:4648`). Frames and outputs keep their cuts. A trim now primes every flip's
+  seed and keeps the grid-frame sample whatever the cut (a caller's reach shorter than the interpolation's own, as the
+  A3 tests use, does not cover the frame). *Measured* (`timeline-windows z1800 2 20`, Release, the extension on and
+  replaced by the track cut): retained heap 2,052.9 → 2,221.4 MB (+168.5 MB, +8.2 %), a resume's copy 81.5 → 85.3 MB on
+  average (largest 107.7 → 113.4 MB), `weaponCalls` kept 431.1 → 578.3 MB; warm walk 101.0 → 104.7 s. Window against
+  whole: 18 of 40 seeks differ on both (entity 656's `PlayedAtSeconds` ∞ in the window at 50355.75, track 331) — **a
+  window divergence that predates this branch**, not opened here. **What the tests found**: the view half's seed under an
+  unseen B878 reset is the reset's own update, which a trim's eight-entry `HistoryTail` already keeps, so
+  `Window_AFlipAfterACheckpointUnderAnUnseenReset_SeedsWhatTheWholeTimelineSeeds` holds with the extension replaced by the
+  track cut (an equality, not a proof); a flip with an update after the grid frame seeds that update (`Prior`). C3's seek
+  clock settle carries are reasoned covered (an arm more than a loop before the window settled on either clock, the lag
+  bounded by the drift limit) and **not tested**. Found on the way: `TrimBefore( int.MinValue )` (a first-loop cut taken
+  as "keep everything") changed a window's answer in `Walk_BoundsRaisedMidRecordingThenLowered` (X 36 for 26 at 45),
+  where a cut of −956 does not — *interpolated*: an overflow inside the trim, not traced. A first loop keeps the track
+  cut instead; the cause is open.
+- **B3, the main restart while culled: no defect on any production path found** (*read*): `UpdateClientSideAnimations`
+  runs `MainSequence` over the drawn, undrawn and hidden lists in every `Build`, and every `Pose` simulates the same three
+  lists (`Instances` → `Simulate` → `Advance`) before the frustum cull, so a culled player's restart is consumed at its
+  own frame. Tested: `UpdateClientSideAnimations_ALandingWhileCulled_RestartsAtTheLanding` (posed at 140 after a landing at
+  130 while culled: 0.15) — green on the base. **Open**: a `Build` with no `Pose` before the next `Build` (a decal
+  replay's players-only build at earlier ticks writes `_mainSequences` at that tick) is not traced.
+- **B6, the slot check's stored answer: a defect, fixed** (*read*, `tf_playeranimstate.cpp:1053-1060`: each command
+  asked once at arrival). One answer per player (Fable 10's eviction) re-asked an older waiting command once a newer one
+  was asked; the re-ask's fallback moved the slot's frame-time clock to the holder's and dropped a command already
+  playing. Now one answer per command, a player's bounded at 16 (the feed waits 8). Tested:
+  `LayersOf_ACommandPlayingBesideAnOlderDroppedOne_AdvancesThroughASkipFrame` (0.054; 0.004, the reload's, first) and
+  `LayersOf_TwoVoiceCommandsDroppedBehindAReload_StayDroppedAfterItEnds` (green on the base: the re-ask in that order
+  answered the same). **`Length2D` against the 3D length, tested**: a player rising straight up has speed and `move_y` 0
+  while his feet follow his eyes (`multiplayer_animstate.cpp:1053`, `:1709`, `:1863`). **The creation stamp after a slam,
+  tested**: a prop created at 200 after a slam at 150 stamps `CurTickAt(200)`.
+- **Group B's untested paths**: B5's lower-index child re-linked in the same packet, tested (walked, hidden: the mover is
+  listed through it); C1's `SkipCurTickAfter` branch for the recording's unclosed last loop on a seek's clock, tested.
+  **B1's prune walk: still untested** — no fixture reaches a delay rise after a refused latch on a settled entity.
+- **B2's open half, the players' eyes after a pause, done** (*read*, `c_baseentity.cpp:2841-2849`): off the list a
+  player is drawn at his last received origin with the eyes the last interpolated frame left (`m_iv_angEyeAngles` is an
+  interpolated member `MoveToLastReceivedPosition` does not move). Tested:
+  `PlayersAt_AfterAPauseOffTheList_KeepsTheEyesTheLastInterpolatedFrameLeft`.
+- **Sabotaged, each restored by inverse edit**: one answer per player reddens the command-beside test alone; the restart
+  never consumed reddens the culled-landing test and the three restart tests before it; the speed as the 3D length, and
+  the feet handed the XY length, each redden the rising test alone; the creation on the demo tick reddens the new creation
+  test (and five older clock tests); the eyes not carried, the clock branch on the seek's own loop count, and the relink
+  refused each redden their own test alone (run together); the extension replaced by the track cut reddens nothing.
+- **Observed** (*measured*, gcor, trx counters): Core 4093/4133 (eight new cases), Scene 5648/5648 (three new; the
+  `EntityModelSet` member snapshot updated for the per-command store), Animation 5454/5455, Presentation 2460/2461;
+  build warnings 0. *Not verified by looking.*
+
+**Window vs whole** (2026-11-30, `fix/b876-windows` from `cbcef2ffa`; the lead removed `Builder.HistoryCut` in its own
+tree, and nothing here reintroduces or needs it). Base counts (console; the new tests subtracted from this branch's runs,
+which change no other test): Core 4093 passed of 4133, Scene 5648, Animation 5454 of 5455, Presentation 2460 of 2460.
+- **The 18 of 40 window seeks that differ on z1800 are B876's, and fixed** (*measured*, `timeline-windows z1800 2 20`,
+  Release): `main` (`3319eb77c`, scratch worktree) 0 of 40, IDENTICAL; `cbcef2ffa` 18 of 40 (`props Pose` and `tracks`,
+  entity 656's `PlayedAtSeconds` 760.21 s in the whole timeline, ∞ in the window at 50355.75); this branch 0 of 40,
+  IDENTICAL, "two windows leave their checkpoint unchanged", retained heap 2,221.4 MB as before. Cause (*read*, ours): the
+  grid step's creation clock (`WithClientClock`) stamps at the end of the read loop that reads the creating update
+  (`FrameAtOrAfter`, `StampAt` → `GridCurTickAt` → `ClientClock.SkipCurTickAfter`), and that loop can end past a window's
+  last command: the window's grid answered "the file ends first" (∞) and, given the loop's end, its clock had not seen
+  the loop's slams. The walk read the whole file, so it now hands every window the recording's read ticks and its clock
+  (`EndFacts.ReadTicks`, `EndFacts.Clock`): a window's `LoopEndAfter`, `ReadsThrough` and `TickOfRead` read the
+  recording's ticks (equal through its own last command), and its playthrough clock asks the walk's for a skip frame
+  past its own loops. **Tried first and refused**: an answer keyed on the moment asked (a loop end after `now` taken as
+  ∞) — the client clock is fixed from one update to the next, and `ClientSideCycleCorpusTests` caught a stepped timeline
+  answering differently from a cold one (entity 592 at 499). Tested:
+  `Window_ACreationWhoseLoopEndsAfterTheMoment_AnswersTheClockAsTheWholeTimeline` (whole 2.82 s; window ∞ before, 2.94 s
+  with the reads alone). Sabotaged: the window keeping its own reads, and the clock's hand-off disabled, each redden it
+  alone.
+- **`TrimBefore( int.MinValue )`, the cause found**: `InterpolatedHistory.DropReceivedBefore` read `cut − 1`, which wraps
+  to `int.MaxValue` and dropped every entry but the tail of 8. A cut of `int.MinValue` now drops nothing. Tested:
+  `DropReceivedBefore_CutAtIntMinValue_KeepsEveryEntry` ((8, 13) before, (20, 1) after). With the first loop's cut put
+  back to `int.MinValue`, `Walk_BoundsRaisedMidRecordingThenLowered` is green with the fix and red at 45 without it.
+- **B1's prune walk, tested**: `At_ARiseAfterARefusedLatchMovedASettledCrate_PrunesOnlyAtTheLatch` — a crate turned
+  `kRenderNone` at 40 is moved at 49 by a refused latch, listed again at 56, the delay rising 8 → 34 at 50: the furthest
+  prune is frame 49's own (`NoteChanged`, target 41), so 60 draws the oldest kept entry 35, 350; the control, visible,
+  prunes on frame 50 (target 42) and draws 360. Sabotaged (`Listed` arming from the change, not the first listing):
+  the `kRenderNone` case alone reddens.
+- **B3's open half, a decal replay's build with no frame of its own, a defect, fixed** (*read*): the replay
+  (`FramePresenter.StepDecalWalk`) shows and poses players at ticks behind the last drawn frame, a reload's read; its
+  `MainSequence` wrote `_mainSequences` with its own tick and restart count, so the next drawn frame compared against the
+  replay's count and ran a restart the culled landing had already consumed (cycle 0 at 140, where the engine, which
+  renders no replay frame, draws 0.15). A replay ahead of the last frame recorded the landing's count instead, and the
+  next frame never restarted (0.255). `EntityModelSet.PlayersOnly` (set with `MomentPresenter.PlayersOnly` around the
+  replay) leaves `_mainSequences` alone; the replay's own pose still consumes a restart it sees, and the next drawn frame
+  runs it again from the last drawn frame's count. Tested: `UpdateClientSideAnimations_ADecalReplayBehindACulledLanding_
+  RestartsOnlyAtTheLanding` and `…_ADecalReplayAheadOfTheLanding_LeavesTheRestartToTheNextFrame`. Sabotaged: the held
+  path's write reddens the "ahead" test alone, the roll path's the "behind" test alone. **Not tested**: that the replay
+  sets the flag (a seek test with no map poses no tick; only the restore is asserted).
+- **Observed** (*measured*, gcor, console): Core 4097 of 4137 (four new cases), Scene 5651 (three new; the member
+  snapshot gains `PlayersOnly`), Animation 5454 of 5455, Presentation 2460; `ClientSideCycleCorpusTests` and the corpus
+  window tests 3 of 3; solution build 0 warnings, 0 errors. *Not verified by looking.*
+- **Open**: B3's flag set by the replay is untested (above); the gate (two phases) is the lead's.
+
+**Review 6 fixes** (2026-11-30, `fix/b876-fix6` from `0291f6108`; the lead's accepted list from the four seats, R1-R10;
+the LEAD items are the lead's, inline). Base counts measured on `0291f6108`: Core 4097/4137, Scene 5651/5651, Animation
+5454/5455, Presentation 2460/2460. Tests in `AnimationReview6ConformanceTests` (Core, new), three appended to
+`AnimationReview5GroupBConformanceTests`; synthetic (D38).
+- **R1, a trim primes only the flips whose seed sample it cuts, done** (*read*: the seed is the cycle drawn at the grid
+  frame before, at `curtime − lerp` on the frame's own clock, `c_baseanimating.cpp:4648`): a flip is primed, and the
+  unread flips' kept sample taken, only when the frame less its interpolation delay is behind the cut — a primed seed
+  is the build's clock's, so a frame the window still answers stays each clock's own sample. The kept sample is taken
+  once, while its history is whole. Tested: `Window_AFlipSeedFrameTheTrimKept_SeedsOnTheSeeksClockAsTheWholeTimeline`
+  (reach 80; 0.44, the playthrough's, for the seek's 0.41 first).
+- **R3, `Builder.HistoryCut` restored — a window test on a seek's clock reddens without it** (standing decision: its cost
+  is accepted). `Window_AFlipSeedFrameBehindTheTrackReach_SeedsOnTheSeeksClockAsTheWholeTimeline`: track reach 16, cut
+  236, the flip's grid frame 196 with an update every tick between — the window handed the primed 0.44 for 0.41. **The
+  `4bc6ddab1` shape did not fix it**: with no loop ended before the cut it returned the track cut, so a checkpoint at
+  212 (cut 196) dropped what the flip at 197 — whose grid frame is 196, at the cut — samples, and later cuts never bring
+  it back. It now keeps the reach before the earlier of the cut and the grid frame before it. **The window-vs-whole
+  instruments were blind to it, as the brief said**: `TimelineWindowsProbe` has no `ClockAfter`, and every earlier
+  window test sampled on the playthrough's clock. *Not measured*: the retained-heap cost of this shape on z1800 (the old
+  shape's was +168.5 MB); not written: a seek-clock settle carry on an arm older than the cut.
+- **R2, the negative lead, done** (*read*: `FrameAdvance` returns without advancing or restamping while
+  `curtime − m_flAnimTime <= 0.001`, `c_baseanimating.cpp:5480-5485`): with the networked time ahead of the flip
+  frame's curtime the clock runs from that time, its first advance at the rate then read; the lead is never negative.
+  Tested: `PropsAt_AFlipBehindTheNetworkedAnimTimeOnASeeksClock_HoldsTheSeedUntilThatTime` (integral −0.075 s, five
+  ticks, first). The scene's stepped flip frame already held (`Simulate_AFlipFrameBeforeTheNetworkedAnimTime_…`).
+- **R4, a child leaving in its parent's packet, done** (*disassembly*, `CL_ProcessPacketEntities` `0x180089550`: every
+  `PostDataUpdate` before `NotifyShouldTransmit(END)`; a leave carries no data, so no `PostDataUpdate`): the walk sees the
+  leaving child as the packet before left it. Tested: `OnTheListAt_AChildLeavingInTheParentsPacket_IsWalkedAsItWas`.
+- **R5, an update on a paused frame, done** (*read*: `Interp_RestoreToLastNetworked` then the unpack,
+  `c_baseentity.cpp:2164-2167`): an arrival in [pause start, end) leaves the wire's members — the stated pose, a
+  player's stated eyes. Tested: `PropsAt_AnUpdateOnAPausedFrame_DrawsTheWiresMembers`. **Review 5's eyes test asserted the
+  opposite** — its pause packet carried the player — and now takes the pause in packets without him
+  (`SyntheticPlayer.DemoOfAServerPauseWithEyes`: an X of NaN leaves him out), with him as a second case (the wire's 90).
+- **R10, the frame-reset toggle per frame, done** (*read*: `OnPreDataChanged` saves the toggle at the frame's first
+  update, `c_baseentity.cpp:2153-2157`, `c_baseanimating.cpp:4756-4761`; `OnDataChanged` deferred to
+  `ProcessOnDataChangedEvents`, `cdll_client_int.cpp:2051-2067`, `:2194`): compared against the value before the frame,
+  under the frame's latest `m_bClientSideAnimation`, noted once a frame. Tested:
+  `PropsAt_AFrameResetToggledWhileServerAnimatedThenFlippedInOneFrame_Resets`. *Ceilings*: a frame is a demo tick (a
+  cold seek's loop-sized frame is not split this way); a later packet of the frame toggling back cannot undo a reset
+  already noted.
+- **R6, a window's grid past its decode end, made total**: a reload landing past the window's last command is the walk's
+  clock's (`ClientClock.AfterReload`, which threw); a vision replay past it reads no inputs (`InputsOf`, which threw).
+  Tested: `ClockAfter_AReloadPastTheWindowsDecodeEnd_IsTheWholeTimelines`. **Not confirmed** whether any production
+  caller asks past `through + 1`; the empty inputs are a wrong answer if one does.
+- **R7, dormancy carried as the PVS bit, done**: `ScenePose.OutOfPvs` (`!IsVisible`), kept by the pose rebuild; B5's
+  `Hidden && !EF_NODRAW` inference is gone, and with it `DemoTimeline`'s private `EF_NODRAW` constant (**overlaps the
+  lead's `NoDrawEffect` item**). Tested: `OnTheListAt_AHolsteredEntityReenteringThePvs_IsAskedWhileDormant`.
+- **R8, a flip's stamp and seed frame by its packet, done**: a flip keeps its packet's read; its seed frame is the end of
+  the loop before that read's (below its tick), its stamp evaluated with every command at the tick on every clock.
+  **Found writing the test**: with a loop ending inside the flip's tick after its packet, the seed frame by tick was the
+  flip's own tick, and the sample met the flip and recursed until the test host's stack overflowed — a crash any
+  recording with such a burst would hit. Tested: `PropsAt_AFlipInABurstALoopEndsInside_StampsTheSameOnEveryClock`.
+  *Ceiling*: a loop ending in the tick before the packet leaves the frame at the tick, sampled a hair below it.
+- **R9, the weapon half done; the child-walk half open.** A TF weapon's pre-latch `OnNewModel` question now asks the
+  state before (`IsVisible()` before `SetModelPointer`'s `UpdateVisibility`, C5); tested:
+  `OnTheListAt_AWeaponsNewModelBeforeItsLatch_IsAskedOfTheStateBefore`. **Open**: the parent's first latch of a two-packet
+  tick still sees a higher-index child after the child's first packet — it needs each update's packet read carried per
+  track (the parent's latch read, the child's updates at the tick by read), not built.
+- **Sabotaged, each restored by inverse edit**: priming every flip reddens R1's test alone; the delay term dropped from
+  the prime test reddens `Window_AFlipAfterACheckpoint_SeedsWhatTheWholeTimelineSeeds(230,1,232)` alone; the history cut
+  at the track cut, and `4bc6ddab1`'s first-loop branch, each redden R3's test alone; the negative lead, the leave
+  branch, the pause arrival check each redden their own test (and R5's the eyes case); the toggle against the last
+  packet's value reddens R10's case alone; the `InputsOf` guard removed throws in R6's test; the old dormancy inference
+  reddens R7's leaving case and the rebuild without the field `EveryFieldOfAPose_SurvivesInterpolation`; the build's own
+  flip stamp reddens R8's test (2.25 for 2.16); the before-latch shortcut for every question reddens R9's listing case.
+- **Observed** (*measured*, gcor, console): Core 4113/4153 (sixteen new cases), Scene 5651/5651, Animation 5454/5455, Presentation 2460/2460; build warnings 0. *Not verified by looking.*
+
+**Review 6 fixes, the rest** (2026-11-30, `fix/b876-fix6b` from `eb65ea9b3`; what the entry above left open). Base counts
+measured on `eb65ea9b3`: Core 4113/4153. Tests appended to `AnimationReview6ConformanceTests`; synthetic (D38).
+- **R9's child-walk half, done** (*disassembly*: `CL_ProcessPacketEntities`, engine.dll x64 `0x180089550`, finishes a
+  packet — its `PostDataUpdate`s, then its `NotifyShouldTransmit`s — before reading the next; inside one, entity order):
+  each update keeps its packet's read (`ListingLatch.Read`), and a track keeps its updates at a tick where it had two or
+  one outside the tick's first packet (`ScenePropTrack.UpdatesAt`). At a tick of several packets the walk takes the
+  parent's packet and sees each child through `SeenAtRead`: earlier packets whole (a leave or re-entry there complete),
+  its own by the one-packet rules (a lower index post-updated, a higher one its draw flag only, a leave still linked),
+  later ones unread. A one-packet tick keeps the old path. Tested:
+  `OnTheListAt_AChildShownInALaterPacketOfTheParentsTick_IsWalkedAsThePacketBefore` (child above and below the parent).
+- **R10's ceiling, the toggle back, done** (*read*: `OnDataChanged` compares the frame's last toggle,
+  `c_baseanimating.cpp:5021-5028`, deferred, `cdll_client_int.cpp:2052-2067`): a later packet of the frame answering no
+  undoes a noted reset — the clock's start restored, the record dropped, and a flip of the same update, which the reset
+  had kept from being noted, noted (`UndoFrameReset`). Tested: `PropsAt_AFrameResetToggledAndBackInOneFrame_DoesNotReset`.
+  **Superseded by the per-clock rule below** (`fix/b876-fix6c`): the undo is gone with the build-time reset it undid.
+- **R10, reset existence per clock, done** (`fix/b876-fix6c`; *read* by the lead: `PreDataUpdate` calls
+  `OnPreDataChanged` only at the frame's first `AddDataChangeEvent`, `c_baseentity.cpp:2153-2157`, saving
+  `m_bLastClientSideFrameReset`, `c_baseanimating.cpp:4760`; the deferred `OnDataChanged` compares the frame's last
+  value under the frame-end `m_bClientSideAnimation`, `:5022-5028`). On any clock: a reset iff the toggle after the
+  frame's last packet differs from before its first, client-side at the frame's end, stamped at that frame's curtime.
+  **Frames are the clock's**: `ClientClock.Skips` carries each skip the clock ran (a reload's from the file's start, a
+  forward skip's appended to the clock it left), and `FrameOf` answers a read loop, a landing or a played tick. A clock
+  a landing leaves where playing through would is now a copy carrying its skip, unless every skip frame read exactly one
+  tick (a one-tick skip stays the same instance). The build no longer stamps a client-side reset: the track keeps every
+  change of the toggle or the mode with its read (`NoteToggle`), and `ResetsOnClock` finds the frame's clock's resets
+  (cached per clock); `StartOnClock` puts the latest at or after the pose's built start on it, `ResetFrom` integrates from
+  the grid frame before, a read loop's stamp is its skip frame's curtime (`GridCurTickThrough`), and a reset owns a flip
+  its frame read (`FlipOwns`: by read; a flip found by `FlipClockFrom` after a reset stamps from it). `_frameResets`,
+  `NoteFrameReset`, the build's frame-reset fields and the undo are gone. Tested on every path at once (D269):
+  `FrameResetPerClockConformanceTests` — two toggles in one skip frame (two resets played, none on a reload, a rewind, a
+  forward skip or a window, each equal to the toggle-free control on its clock), a toggle while server-animated then a
+  flip in one skip frame (a flip played, a reset on every seek, stamped at the loop's `SkipCurTickAfter`), a toggle at
+  the landing (a reset on every clock at its curtime); and the lead's harness,
+  `EveryPath_AFrameResetToggledAndBackAndAcrossAFlip_DrawsOneAnswerPerClock` (fresh, stepped and windowed on four clocks).
+  **A moment before a seek's landing is the skip frame that drew it** (`fix/b876-fix6d`; the lead's ruling: the landing's
+  lag carried back was a divergence): each `SkipRun` keeps its read loops' curtimes — a reload's the recording's
+  (`SkipCurTickAfter`), a forward skip's the client tick `AfterSkip` leaves each loop (`SkipDrift`/`Advanced`) — and the
+  clock it skipped from. `ClientClock.CurTickAt` and `LagAt` answer a pre-landing moment with the frame that read its last
+  command (a read loop, the landing frame, or the clock before the skip's origin), and `HighestCurTickBetween` counts the
+  skip's frames, a slam only after the landing. So every reader of a pre-landing curtime on a seek's clock takes it at the
+  source: a reset's stamp (`ResetSeconds`, a read loop's own curtime with the frames before it), a start or a flip stamped
+  before the landing (`StartSecondsOnClock`, `FlipSeconds` through `StampAt`'s fallback), and a sample's interpolation target
+  at a pre-landing moment (a flip's seed frame, through `LagAt`). Tested: `CurTickAt_AForwardSkipWhoseLaterLoopSlams_DrawsEachLoopAtItsOwnCurtime`
+  and `HighestCurTickBetween_AForwardSkipsLoopAboveItsLanding_IsTheLoops` (a server jump inside the skip; the oracle a skip
+  landing at the first loop's end alone), `PropsAt_AResetInAForwardSkipsReadLoop_IsStampedAtThatLoopsCurtime`, and the
+  harness's `EveryPath_AFrameResetAcrossAServerJumpInsideAForwardSkipsLoops_DrawsOneAnswerPerClock` (a `skipBack` argument,
+  default the old 60, lets a forward skip run read loops; the harness's own skips never did). **Tests changed**: the
+  forward-skip clock test asserted the carried lag at 200 (now: 250 at the first loop's 289, 200 played);
+  `PropsAt_ARateChangeDrawnOnASeeksClock_PlaysToItOnThatClock` — one skip frame now reads both the flip and the rate, so
+  its advance runs at rate 2 from the networked time; R2's test moved its flip to 195, inside the first loop, since at 150
+  the loop's curtime (188) no longer lags the networked time. Sabotaged: the forward skip's loops read the landing's lag
+  reddens the three forward-skip value tests (not the harness, which checks consistency); the skip's frames left out of
+  `HighestCurTickBetween` reddens the peak test alone; the skip frame's lag off reddens the `LagAt` assertion; the reset
+  cache ignoring the clock reddens both harness R10 cases. **Open, found doing it**: the grid readers — `StampAt`'s
+  `GridCurTickAt`, `FrameBefore`, `FrameAtOrAfter`, `FlipSampleAt`, `SkipLatchFrames`, a rate change's frame — place the
+  cold seek's frames on the recording's read loops from read 0 on every clock. That is a reload's; a forward skip's loops
+  start at its origin, so on a forward skip's clock those readers pick a reload's frame. Not changed here.
+  **Tests changed, with the reason**: `SequenceParityConformanceTests` and two `ClientFrameTimeTests` read the stored
+  keyframe's `AnimationStartSeconds`, which no longer carries a client-side reset — they read the drawn pose (`Held`);
+  `ClockAfter_AReloadThatLandsOnThePlaythroughsClock_IsThePlaythroughsClock` asserted one instance, and is now
+  `…_RunsThePlaythroughsTimeOnItsOwnFrames` (the same curtime at every tick, its skip carried), since that landing frame
+  read the header's commands with 100's. Sabotaged, each restored by inverse edit: the reset cache ignoring the clock
+  reddens the every-path R10 case and the two skip-frame cases; every frame taken per tick reddens the two skip-frame
+  cases alone (the harness checks consistency, not value); the flip owning over a reset in its frame reddens the
+  server-animated-then-flip case and both R10 cases of review 6 that flip; a read loop stamped on the clock's tick
+  reddens that case's seconds; the mode read at the frame's first change reddens it and review 6's flip-in-one-frame case.
+  **Observed** (*measured*, gcor, console): Core 4129/4169 (the lead's harness, four cases, plus four new), Scene
+  5651/5651, Animation 5454/5455, Presentation 2461/2461; build warnings 0. *Not verified by looking.*
+- **R6, confirmed: no production caller asks past `through + 1`.** The one production reader of a window is
+  `WindowCheck` (`WindowCache.At` → `WindowEquivalence.Start` → `TimelineAnswers.At`), which asks at the seek's own tick —
+  inside the window that `TimelineWindows.IndexAt` chose — on the playthrough clock; `ClockAfter`'s only production
+  caller (`TimelineMoments.FrameClock`, `IMomentSource.cs:442`) is built on the loaded demo's whole timeline
+  (`DemoSystems.cs:262-263`), never a window. So the
+  empty inputs past a window's decode are reached by tests alone; were a window ever served to frames, they would be
+  wrong (the engine reads the commands) and would need the walk's inputs, as `AfterReload` already takes the walk's clock.
+- **R3, the settle half: written, and it is the history tail that answers it.**
+  `Window_AnArmBehindTheCut_DrawsOnASeeksClockAsTheWholeTimeline` (reach 7, the arm's keyframe trimmed, a lagging
+  reload's 0.2 where the playthrough draws 0.6): green; still green with the settle priming removed; the history tail cut
+  from 8 to 2 reddens both cases. *Measured* (a scratch sweep, not kept): every arm 150-210 × write 2-22 ticks after it,
+  reaches 7, 8 and 10 — no window-vs-whole difference on the seek's clock; at reach 1 (a test-only value) the window
+  drew the playthrough's side wherever the arm fell behind the kept history. So no case was found where the live write
+  lands between the two clocks' settle frames with the arm already behind the kept history — the one case a carry
+  primed on the build's clock could answer wrongly; it stays a *ceiling* (`InterpolatedHistory.PrimeSettle`: every clock
+  starts from the playthrough's cursor), unreached. **Found doing it**: the track reach is the interpolation delay on the
+  playthrough's clock (`WindowReach.TrackTicks`); a seek's clock lags further, and only the 8-entry tail and
+  `HistoryCut`'s grid frame cover the difference — a seek lag beyond them would draw the playthrough's side.
+- **R3, the restored `HistoryCut`'s cost, measured** (*measured*, `timeline-windows z1800 2 20`, Release, gcor, this
+  branch at `a8efd07ed`; the control is the same build with `HistoryCut` returning the track cut): retained heap
+  **2234.5 MB with it, 2064.3 MB without — +170.2 MB** (kept by owners 2120.9 vs 1952.0 MB, 424 checkpoints; both
+  runs' output, this session, not kept). Neither run differs from the whole timeline at its 40 seeks; that probe has no
+  `ClockAfter`, so it cannot see what the cut is for. Accepted under the standing decision; the old shape's was +168.5 MB.
+- **`ClientSideFlip.Seconds` removed**: since R8 `FlipSeconds` evaluates the stamp per clock, and its one reader set a
+  `ClockFrom` that `CarriedItsOwn` leaves unread.
+- **Sabotaged, each restored by inverse edit**: the several-packet walk disabled reddens R9's two "shown later" cases
+  alone; the suppressed flip not restored on undo reddens R10's flipped case alone (before the fix both cases failed on
+  `ClockStart`); the history tail at 2 reddens R3's two cases, the settle priming removed reddens only
+  `At_AfterATrimPastAnOldArm_DrawsWhatTheUntrimmedTrackDraws`.
+- **Observed** (*measured*, gcor, console): Core 4121/4161 (eight new cases), Scene 5651/5651, Animation 5454/5455,
+  Presentation 2461/2461; build warnings 0. *Not verified by looking.*
+- **Overlaps with the lead's inline items**: `TrimBefore` gains one line (`DropKeysBefore(_updatesInBursts, cut)`) after
+  the listings' trim, beside the `CarryListingAt` and `_modelsSetBeforeLatch` work; nothing in `_stampInterval`,
+  `StartOnClock` or `StartSecondsOnClock` changed.
+
 **The skip grid is B873's** (B873 review 11, item 5): `LocalVisionHistory` keeps the tick of every `Packet`/`Signon`
 command (`ReadsThrough`, `LoopEndAfter`), and `DemoSkip.Frames`, `SkipWalk` and the HUD's reset windows read it. B873
 merges first; **this branch deletes its own grid at merge** and reads that one. `DemoTimeline.FrameStart`'s
 `SkipBatchPackets` (100 frames back, B860) was a third count of the same loop; B873 review 11 moved it onto the grid
-(`LocalVision.SkipReadBefore`), so B876 has no grid of its own left to delete beyond the one it records here.
+(`LocalVision.SkipReadBefore`), so B876 has no grid of its own left to delete beyond the one it records here. **The
+client-side cold clock reads it too** (session 5m, the grid step, above): `ScenePropTrack.Grid`.
 
 **Overlap with B880 review 9, recorded there**: a client-side-animated entity's animation clock is the client's —
 `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame at `GetAnimTime()` and `FrameAdvance` then sets
 `m_flAnimTime = curtime` (`c_baseanimating.cpp:5134-5146`, `:5525`). B880 review 9 keeps such an entity's animation
 latch on the packet tick (`DemoTimeline.RecordProp`, `track.ClientSideAnimated`) rather than any networked time it may
 hold; the per-FRAME latch the engine runs is this entry's, when the animation histories are built.
+
+**A corpus expectation the B5 fix out-dated, found by the gate** (2026-12-01): `KeptSimulationTimeCorpusTests` (z1800
+entity 739 at 11204) drew 660.031 where it asserted 660.256. Bisected to `84521188b` (review 5 B5); not a regression.
+*Measured* with an instrument in `AtTheLatch`: the sentry's track runs from 1886, it was out of the PVS at 10998 and
+re-entered at 11202, so its latch there is asked dormant and it is listed only from 11206 — the engine's order
+(`CL_ProcessPacketEntities` `0x180089550`: every `PostDataUpdate` before `SHOULDTRANSMIT_START`, `c_baseentity.cpp:2082-2085`;
+no interpolation reset on START). The test (B880 review 9) read the slide from where it left the PVS as "a still prop
+starting to move under a kept time"; re-pointed to the network origin with 660.256 as its control. The owner asked whether
+the test had out-dated before the code was blamed; it had.
+
+**D270: the per-seek clock removed** (owner, 2026-11-30, above Valve; branch `fix/b876-d270-core`). A seek, scrub, skip,
+rewind or window at tick T draws what playing through to T draws, so everything that existed only to give a seek its own
+client clock or its own frame grouping is gone from Core, and the cold clock is the played frames' on every path, not the
+skip grid's. Removed: `ClientClock.AfterReload`/`AfterSkip`/`Landed`/`SkipRun`/`Skips`/`FrameOf`'s skip loop/
+`SkipFrameCurTick` and the run-length packet log they replayed, the `played` slam filter in `HighestCurTickBetween`;
+`ScenePropTrack`'s thread-static frame clock, per-clock reset/rate/seed caches, `StartSecondsOnClock`, the grid branches
+of `FrameBefore`/`FrameAtOrAfter`/`FlipSampleAt`/`StampAt` (and `GridCurTickAt`, `_keptFlipSample`); `DemoTimeline`'s
+`HistoryCut` (its +170 MB was for a seek's own flip seed), `_sampledClock` rebuild; `InterpolatedHistory`'s per-clock
+settle cursors. Kept, read by the skip-frame replay the lead owns: `ClientClock.NoteRead`/`SkipCurTickAfter`/
+`KnowRecording`, `ScenePropTrack.Grid`/`SkipLatchFrames`. **Playback changed with it**: the grid step's cold clock was the
+playthrough's too (one stateless rule for every sampler), so a rate change, frame reset, creation and flip seed are now
+counted from the played frame that reads them — the closed form — where they were counted from the skip grid's frame
+before. `EveryPathConformanceTests` green; the seek-clock and grid-walk tests deleted or re-pointed at the playthrough (Core 4173
+cases to 4140, 4100 passed; Scene 5649/5651 — its two `SeekClockConformanceTests` cases assert a seek's own clock and
+are the lead's; Animation 5454/5455, Presentation 2461/2461).
+- **The playback halves the removal left untested, re-guarded** (lead, `PlaybackClockStartConformanceTests`, D269: no
+  removal without a reaching test). **A frame reset counts from the tick that reads it** — the engine's own answer is the
+  frame rate's (`ResetClientsideFrame` is `SetCycle( 0 )` alone, `c_baseanimating.h:348`, and that frame's `FrameAdvance`
+  spans back to the frame before's curtime, `c_baseanimating.cpp:5480-5493`, `:5525`: one tick back at 66 fps, nearer the
+  reading tick the faster the client runs). *Lead's call*: the fast limit, which is deterministic (D270) and within a tick
+  of TF2 at any real frame rate; the same holds for a rate change read by a frame. Sabotage: the stamp at tick − 1 reddens
+  it. **R2's hold** (`Math.Max(clock, flipFrom)`) is reached on the playthrough by a networked `m_flAnimTime` ahead of the
+  packet (`SyntheticAnimatingProp.AnimTimedDemo`); sabotage `from = clock` reddens the lead case alone.
+
+**D270, the scene half** (branch `fix/b876-d270-scene`, design the lead's: checkpoint the accumulated scene state and pose
+one frame a tick; above Valve). **The oracle is a playthrough one frame a tick from the demo's first tick**; a seek — a
+rewind, a forward skip's landing, a seek with nothing to deal — forgets every entity, restores the newest checkpoint at
+least `SceneCheckpoints.PreRollTicks` (133) before its target, or nothing from the first tick, and poses every tick from
+there (`FramePresenter.BeginRebuild`), keeping a checkpoint every 133 ticks it crosses. Only such a pass keeps one, never a
+played frame: playback's frame rate is the viewer's. One mechanism (`SceneCheckpoints`, `EntityModelSet.Save`/`Restore`,
+`PlayerFeet.Save`/`Restore`), holding only what has no bound on its memory; the rest is posed again by the 133-tick window,
+as B527's rewind always was.
+
+Inventory — what the scene carries from frame to frame that changes what is drawn, whether a seek equals the playthrough,
+and how a seek rebuilds it (*read* in the code; tested where named):
+
+| State | Memory | A seek, now | Held by |
+|---|---|---|---|
+| player main cycle `_clientCycles`, restarts `_restartCycles`, `_mainSequences` (restart count, rolled sequence) | unbounded (integral since the last restart or first sight) | checkpoint | `SeekDrawsThePlaythroughTests` (a 3x rate burst; a landing on the first pre-roll tick) |
+| gesture clocks `_gestureClocks` | none since D270 (closed form on the run clock: `Behind` is always 0) | checkpoint (harmless) | the same oracle's layers |
+| players' feet `PlayerFeet` | unbounded (standing feet keep an old turn) | checkpoint | `PlayerFeetTests.Restore_ThenATickAFrame_DrawsWhatTheCheckpointCarries` |
+| client-side prop cycle `_propClocks` | unbounded | checkpoint | **no oracle case** (open) |
+| minigun barrel `_barrelSpin` | unbounded (the angle) | **checkpointed under the demo's own camera** (D272, `fix/b876-fix8b`): the pass and a seek's light ticks set bones up for what that camera draws — since `fix/b876-fix8c`, only an entity whose setup can write this or the reset (`EntityModelSet.WritesDrawnState`, the writers' own guards); restored for a seek watched with it, otherwise forgotten at the window's first tick and rebuilt over the window under `CameraAt` | `DemoCameraSeekTests.Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`; `SeekCheckpointOracleTests.Seek_AMinigunDrawnInTheWindow_…` |
+| the frame clock (`_barrelSeconds`, `_previousFrameSeconds`; `SavedEntityState.FrameClock`) | one frame | checkpoint | `CheckpointPassTests` oracles (the fingerprint's `frame clock` line) |
+| voice commands answered `_slotChecks` | long (the feed's 8 commands) | checkpoint | `SeekCheckpointOracleTests.Seek_AVoiceCommandDroppedBehindABusySlot_StaysDropped` (no control: the fallback rebuilds it) |
+| sequence resets `_sequenceResets` | a reset until the wire changes | **checkpointed under the demo's own camera**, as the barrel (D272); with another camera a reset made before the window is still lost | the same `DemoCameraSeekTests` oracle; `SeekCheckpointOracleTests.Seek_AWireSequenceTheModelLacks_…` |
+| transitions, event walk, per-frame pose/controller/layer latches, duck jumps, faces and flex delays, `_cycles`, `_stateFor`, animation flags | bounded below 133 ticks (B527's reading) | forgotten, posed again | B527's tests; **no per-state oracle** (open) |
+| light average (`r_lightaverage`) | converges, not bit-exact | forgotten, posed again | not tested (open) |
+| B878 bone setups (`TimelineMomentSource._setups`) | which updates reset a cycle depends on what was drawn | the pre-roll poses `ViewFrustum.Nothing`: **differs** from a drawn playthrough | open |
+| corpses | a ragdoll's life | seeded at its death moment and stepped from there whatever tick first meets it: **equal at the scene level** with or without a pre-roll (`SeekCorpseOracleTests`, control: a seed at the meeting tick stands elsewhere); the presenter's pre-roll hold is still unmeasured | presenter-level oracle open |
+| model decals | their own replay window (`DecalEffects.Replay`) | unchanged | existing |
+| particle bursts | stepped from two seconds back | unchanged | `Bursts_SeekToATick_MatchesPlayingThroughToIt` |
+| HUD feed | bounded by the feed's window | **the playthrough's** (`fix/b876-d271d`): every seek forgets the feed; the pre-roll window's ticks hear it a frame a tick, the first replaying the window before it, each event with the playthrough's flags (`VisionPlayedBefore`) | `ShowMoment_ASeeksWindow_…`, `ShowMoment_ASeekOverTwoPacketsATick_…` |
+| vision flags (`VisionStep`) | unbounded (entities, providers, opt-in caches) | **the playthrough's**: a frame that does not read on replays one render a tick from the renders' own checkpoints (every 256); the window's ticks render | `FrameAt_AJump_DrawsAndHearsThePlaythrough`, the paused/spread rewind tests |
+| sounds dealt (decks) | every sound played since the start | the checkpoint's deck per script, dealt on over the pre-roll; **two decks per checkpoint since `fix/b876-fix8c`**: the camera-free one and the demo camera's (plus its bullet landings and viewmodel `AE_CL_PLAYSOUND`s), restored by camera; the HUD's script sounds are in neither (open), dealt over the window only | `Seek_ColdRewindAndForward_…Deck`, `ShowMoment_AHudSoundInTheWindow_…`; bullet landings over the window: done (`fcf77852e`, `Seek_AClientBulletLandingInTheWindow_…`); corpse impacts deal nothing (review 8 item 4, found false) |
+| viewmodels | none (closed form) | — | — |
+| client clock | the playthrough's (Core, above) | — | `EveryPathConformanceTests` |
+
+**Removed**, each giving a seek only TF2's skip frames (each with the oracle green): `EntityModelSet.SkipFrameSeconds`,
+`SkipFramesSince`, `SkipLatchFrames`, `ReplaySkipLatch`, the reload (`FrameReadFrom` −∞) branches of `GestureBehind`,
+`SlotActive` (`_slotChecksReload`) and `MainSequence` — restoring that last reddens the oracle at nine targets, the
+landing on the first pre-roll tick; `MomentInfo`'s three fields; `IMomentSource.FrameClock`/`FrameTime`/
+`SkipLatchFramesAt`/`SkipFramesSinceAt` and the source's `_frameClock`; `PlayerFeet.NoteFrame`/`ReplaysAt`/`Replay`;
+`DemoTimeline.SkipFeetFrames`/`SkipFramesSince`/`SkipLatchFrames`/`ClockAfter`; `ScenePropTrack.SkipLatchFrames`,
+`SkipLatchFrame`; `ClientClock.NoteRead`/`SkipCurTickAfter`/`KnowRecording`. **Kept**: `ScenePropTrack.Grid` (R9's
+several-packet tick reads it), `DemoSkip.Frames`/`SkipWalk` (the forward walk still deals HUD and animation-event sounds),
+`VisionHeardInSkip`/`HeardInSkip`. Superseded tests deleted, each asserting a TF2 skip-frame value: Scene 22 cases, Core
+19, Presentation 4, Corpus 1 (the commit body says 12 and 17: miscounted); `ClientClockSeekConformanceTests.cs` and Scene
+`SeekClockConformanceTests.cs` are left empty for deletion.
+
+**Measured** (*measured*, `measurements/2026-11-30-d270-seek-checkpoints.md`: `rewind-cost <demo> <tick> 600 5 30 20`,
+Release, through `FramePresenter`, no device, no sound scripts, so the opening is a cold seek with no walk; base
+`c686c95d5` and this branch, the base runs sharing the machine, so their absolute times are inflated — compare the
+per-tick and the shapes):
+
+| | z1800 at 30000 (ticks 0-57549) | f12 `demostf-cp_process` at 60000 (0-96628) |
+|---|---|---|
+| cold seek, base (shows at once, no pre-roll) | 3409 ms | 3723 ms |
+| cold seek, D270 (every tick from 0) | **42 048 ms** (1.40 ms a tick) | **55 025 ms** (0.92 ms a tick) |
+| rewind 600 back, base (133 ticks) | median 399 ms | median 294 ms |
+| rewind 600 back, D270 (from a checkpoint: 191-262 ticks) | median 282 ms | median 147 ms |
+| backward drag, over frames, D270 | median 52 ms an event and its frame; last landed after 31 frames | 32 ms; 24 frames |
+| checkpoints kept after the cold seek | 226, 23.4 KiB each, 5.2 MiB | 452, 14.8 KiB each, 6.5 MiB |
+
+A checkpoint's size is the bytes `Save` allocates (the least of five copies; every byte of a copy is kept) at the last
+tick's population. **The cold seek is the cost**: every first seek past the furthest checkpoint poses every tick from the
+first, spread over drawn frames at `RewindTicksPerFrame` (8) — f12 at 60000 is about 7 500 frames. Once a pass has crossed a
+region, a seek anywhere in it poses 133 to 266 ticks. **Open — the background pass** (the lead's step 2): a second,
+undrawn pipeline one frame a tick from load, keeping checkpoints ahead of the user; on f12 it would take about 90 s of
+posing at the measured rate. Not built here: the pass needs every collaborator `LevelSystems` wires into the live models
+(weapons, appearances, faces, `ModelResolved`), or its checkpoints are not the live pre-roll's state, and a model-geometry
+loader it may share across threads. Until it exists, scrubbing into an unvisited region is not smooth.
+
+**D271, the light step, the pass and the approximate seek** (branch `fix/b876-d271`; *measured*,
+`measurements/2026-12-01-d271-light-step-and-pass.md`):
+- **Light step** (`Presentation/LightStep.cs`, `MomentScene.LightStep`, `EntityModelSet.LightStep`): a pre-roll's ticks before
+  its target's own window build and pose only what a checkpoint keeps — no econ particle inputs, no dynamic lights, no faces,
+  no world collation — through one fixed view (playing, third person, following nobody), and only those ticks keep a
+  checkpoint. `LightStepTests` (Scene) holds it bit for bit against the full step at 133, 266 and 399 (skipping
+  `UpdateClientSideAnimations` or the simulation in the light step reddens it); on z1800's first 3000 ticks 23 checkpoints
+  agreed on each of z1800 and f12, 0 differing. **ms a tick** (ticks 0-3000, light favoured by warm caches): z1800 full
+2.58, light 1.94; f12 full 1.71, light 1.03. Most of a
+  light step is still `PackModels` growing the packed vertex list and players into props: **open** — a step that draws
+  nothing needs the models' resolution, not their vertices.
+- **The view that sees nothing collates nothing** (`ViewFrustum.SeesNothing`, `ClientLeafSystem.BuildRenderablesList`): an
+  unplaced renderable used to join it, so a pre-roll set up bones for every entity touching no leaf (every entity, with no
+  tree bound — the D270 probe's case, whose 42 s cold seek this inflated).
+- **The background pass** (`CheckpointPass`, started beside the corpse record in `ViewerPresenter.PrecacheTheDemosLevel`,
+  stopped on a demo or map change and on close, never waited for): a long-running thread below normal priority decodes the
+  demo again and walks the light step from the first tick to the last over a pipeline of its own, bound by the window's own
+  methods (`LevelSystems.Bind`, `LevelSystems.BindGame`, `DemoSystems.Bind`, `MomentPresenter.Hear`), keeping a checkpoint
+  every 133 ticks into its own `SceneCheckpoints` (one `System.Threading.Lock`, held for a lookup or an insert), which the
+  window's seeks then read and keep into (`FramePresenter.Follow`). Shared with the frame: the map's model frames (read-only
+  after load), the install's weapon table and schema (each lazy part under its own lock); never the timeline, whose sample,
+  frame start and feet are kept between calls. `CheckpointPassTests.Pass_EveryCheckpoint_EqualsAPlaythroughsFullStep` (a pass
+  skipping every other tick reddens it). **z1800: 76 s, 27.7 s of it decoding; 433 checkpoints, 7.7 MiB held. f12: 172 s, 103 s
+  decoding; 727 checkpoints, 8.2 MiB.** **The heap while it runs** (corrected below, "finishing the presenter side"): sampled
+  with no collection, 5.5 GB before to 12.7 GB on z1800, mostly garbage; live, +1.34 GB. **Open — the decode is most of f12's pass**: the pass could
+  share the window's decoded timeline's immutable record with a sampler of its own instead of decoding it again.
+- **The approximate seek**, f12 at 60000: 0.74 s.
+- **The approximate seek** (D271): a seek past the pass's progress forgets every entity, restores nothing and poses the
+  target's window (z1800 at 30000: 1.35 s); the exact rebuild is owed (`FramePresenter.Approximate`) and run in one call on
+  the first frame after the pass covers the target (`Snap`), redrawing it; playing on moves the owed tick with the transport.
+  Nothing of it is kept. `CheckpointPassTests.Seek_BeforeThePassReachesIt_IsApproximateThenExactOnceItHas` (never snapping,
+  or keeping a window tick, reddens it).
+- **The window's ticks are culled by the camera at each** (the lead's design): `FramePresenter.CameraAt`, the
+  `CameraPresenter.ViewCameraAt` of the mode on now (the free camera is the user's now; zero seconds, so no chase recovery
+  advances), so B878's bone setups and `r_lightaverage` remember what playing through the window would have drawn; the light
+  ticks and the pass stay camera-free. `CheckpointPassTests.Seek_TheWindowsTicks_ArePosedThroughTheCameraAtEach` (posing the
+  window with nothing reddens it). **Open**: the frustum alone — every leaf, not the device's visible set from the camera's
+  cluster — so an entity behind a wall inside the frustum is set up here and not in playing; no sky, water or monitor view;
+  and the lead's oracle (a prop culled then drawn, a model's light average pixel-equal at 8 bits, max channel difference) is
+  not built: no synthetic map with a tree and lighting to hold it at Presentation level.
+- **Open — a checkpoint depends on the view it was kept under**: the light step's fixed view is a playthrough's, but a
+  watcher following an entity (not interpolated) or paused samples differently, and the integrated cycles a checkpoint holds
+  read the sample; not measured. Sequence resets and voice answers advance only in a bone setup, which the light ticks and the
+  pass never run, so a checkpoint holds none an earlier drawn frame made (they were never in a pre-roll's either).
+
+**D271, finishing the presenter side** (branch `fix/b876-d271b`; *measured*, `measurements/2026-12-01-b876-pass-one-window.md`):
+- **The pass, one window at a time** (`CheckpointPass` with a `Posing.Walk`): the demo walked into checkpoints every
+  `CheckpointPass.WindowTicks` (1064) and posed a window at a time, each span cut at the checkpoint tick at or after a walked
+  tick (`CheckpointPass.Spans`), its window bound in place of the last and the pass's own checkpoint restored at its start.
+  **The appearance stays the whole recording's** across the rebinds (`ViewerPresenter.StartCheckpointPass`): a window's frames
+  lost a voice command's scene and made 423 of 433 z1800 checkpoints differ. **z1800: 433 checkpoints, f12: 727, 0 differing
+  from the whole-timeline pass's** (`checkpoint-pass … whole`). `CheckpointPassTests.Pass_OneWindowAtATime_…` (a scout who jumps and
+  turns in every window; binding only the first window reddens it); **the restore at a span's start is not seen by it** —
+  restoring nothing there stays green on the synthetic demo — only by the probe. **The +7.2 GB was the instrument**: D271
+  sampled the heap with no collection, garbage included; live (after a compacting collection), the whole pass holds +1.34 GB
+  on z1800 and +1.98 GB on f12 at its sampled peak, the windowed one +1.11 and +1.20 GB, and the windowed pass takes 119 s
+  against 73 s on z1800 (the demo is decoded twice: the walk, then the windows). **Open, the lead's decision**: keep it or return to the whole timeline; a pass that
+  decodes once would finish a copy of the walk's builder at each window's end (Core). *Interpolated, not measured*: the first
+  frame after a rebind is a jump to the presenter (`MomentPresenter.Source` forgets its framing); carrying the framing across
+  changed no checkpoint to tick 4687.
+- **The pre-roll's cull is the draw's world list** (`ViewLeaves`, `MapLevel.ViewLeaves`, set at `FramePresenter.LevelInit`):
+  each window tick collates over the leaves its camera's main view lists — the same PVS and frustum walk
+  (`WorldVisibility.Leaves`) the device's world list comes from, the sky room's area left out — not every leaf.
+  `ViewLeavesTests` (a two-leaf one-way-PVS map: from above only its own leaf; from below both; with no vis data both) and
+  `CheckpointPassTests.Seek_TheWindowsTicks_CollateOverTheCamerasWorldList` (collating over every leaf reddens it). Not the
+  water views' pruning, the 3D sky view or the monitors'. **Not built**: an entity-level test (a prop behind the wall set up
+  neither playing nor in the pre-roll), which needs the models' tree and a recorded set-up.
+- **A checkpoint does not depend on the watcher's view** on the synthetic scout: a playthrough following him, behind or
+  through his eyes, keeps at every checkpoint what the light step's fixed view keeps
+  (`Checkpoint_UnderAWatcherFollowingTheScout_EqualsTheLightStepsView`; a paused view reddens it, and a pause is never a
+  one-frame-a-tick playthrough, so no checkpoint is kept under one). *Measured on one synthetic player only*; a real demo's
+  followed-entity interpolation is not.
+- **Not done on this branch** (the brief's items 4-7): sound decks into the checkpoint, the HUD feed and vision flags on a
+  forward skip, the presenter-level oracle, and the light step's unused model packing.
+
+**D271, the pass is one whole timeline again** (branch `fix/b876-d271c`; *measured*,
+`measurements/2026-12-01-b876-pass-one-window.md`, amended conclusion). **The lead's call**: the windowed pass saved 0.2 GB
+(z1800) / 0.8 GB (f12) of live heap but took 63-77% longer (z1800 73 → 119 s), which keeps D271's approximate frames up
+longer; the +7.2 GB that motivated it was uncollected garbage (`docs/memory/instrument-bugs-outnumber-decoder-bugs.md`, last
+entry). So the pass decodes once, whole, and its +1.3-2 GB is released when it ends. Removed with the windowing:
+`Posing.Walk`/`Bind`, `CheckpointPass.Spans`/`WindowTicks`, the appearance kept across rebinds (it served only the rebinds:
+the whole pass binds once, and its checkpoints equal a playthrough's below), the probe's `whole`/`restore` modes, and the
+tests `Pass_OneWindowAtATime_…` and `Spans_…` (superseded: they asserted the windowing). Kept: the view-independence test, the
+pre-roll cull (`ViewLeaves`), `window-gestures` (now on the viewer's window spacing). New:
+`Pass_ATurningScout_EveryCheckpointEqualsAPlaythroughsFullStep` (the whole pass over the scout who turns before every
+checkpoint; stepping every other tick reddens it and the older pass test). **Numbers**: the pass's checkpoints against the
+full step's one frame a tick from the first tick, every checkpoint — **z1800 433 of 433 equal, f12 727 of 727**; z1800 pass
+78.6 s (27.9 s decoding); live heap (after a compacting collection) z1800 4539 → 5735 MiB at the sampled peak (+1.17 GB) →
+4549 MiB once it ended (+10 MiB, the store); f12 +1.98 GB at the peak.
+- **Not built: the entity-level cull test** (a prop behind a wall inside the frustum, set up neither playing nor in the
+  pre-roll). The one-way two-leaf map holds the geometry, but neither instrument sees a set-up without a device: over the
+  test pipeline (`Pipe`, as `CheckpointPassTests` builds it) `MomentScene.BonesSetUp` and `EntityModelSet.InView` stayed
+  empty for 133 ticks under the default frustum, with and without the tree, and `MomentScene.Drawn` was 0 — the control
+  failed, so the instrument, not the cull, is unproved. `Seek_TheWindowsTicks_CollateOverTheCamerasWorldList` (the leaves
+  collated) stays the only hold.
+- **Item 4 is a design question, not done**: **the deck a playthrough leaves depends on the view.** Three emitters deal
+  from it only for what the camera hears or the HUD shows: the tracer near-miss (`BurstEffects.Whiz` → `TracerWhiz.Hears(…,
+  eye)` → `Bullets.DefaultNearmiss`, `EmitSound` → `GetParametersForSoundEx` deals), the HUD's script sounds
+  (`FramePresenter.HudSound`, whose elements follow the watched player), and a client bullet's landing
+  (`DecalEffects.Step` → `ImpactSounds`, `emitted: true`). So a deck kept by the pass under the light step's fixed view
+  (no eye, no HUD) is not the deck a watcher's playthrough leaves, and a free camera's history cannot be replayed by a pass
+  that runs ahead of it. D270 says a seek equals the playthrough *with the same view*; for the deck that view is the whole
+  session's camera path. Options for the lead: (a) the deck's oracle is the playthrough under the light step's view for the
+  camera-gated emitters (the pass deals only the view-independent ones: scheduled temp-entity script sounds and
+  `AE_CL_PLAYSOUND`s), the window's 133 ticks dealing the rest under `CameraAt`; or (b) the deck is never checkpointed and a
+  seek keeps the deck playing left (the reading B504 has today for a reload: the flags live in soundemittersystem.dll and no
+  reload resets them). Items 5 and 6 wait on it: removing the forward skip's batches (`SkipWalk`, `DemoSkip.Frames`,
+  `HeardInSkip`) removes the deals they make, so the sound half of 5 is this decision, and the oracle of 6 asserts its
+  result.
+
+**The lead's call on item 4 (2026-12-01; the owner to see it): option (a), per script.** A deck's flags are per script, so
+every script no view-dependent source deals is dealt by the pass and checkpointed exactly; the view-dependent ones are left
+out of the checkpoint and dealt over the pre-roll, so a seek to T is deterministic for a given camera. **D270: a free camera's
+earlier path is not part of the picture at T.** Correction to the list above, *read in the code*: the tracer whiz is not
+view-dependent for the deck — `TracerWhiz.SoundAt` draws with `emitted: false`, which clears no flag (a read's refill of an
+empty list is what the next emitted pick would do first, so no read changes what any later deal sees). The view-dependent
+sources that deal: **the HUD's script sounds** (`FramePresenter.HudSound`), **a client bullet's landing**
+(`DecalEffects.Step` → `ImpactSounds`, decided by the drawn frame's hitboxes), and — *found, not handled* — **a first-person
+viewmodel's `AE_CL_PLAYSOUND`s** (the viewmodel pass fires events, `EntityModels.FiresEvents`; nothing in a
+`FiredAnimationEvent` says which pass fired it, so they are not yet registered).
+- **Built** (branch `fix/b876-d271c`): `SoundPresenter.DealOnly` deals what a played frame at a tick deals — the schedule's
+  sounds and the `AE_CL_PLAYSOUND`s its pose fired, in frame order, the first call the opening's skip — starting nothing;
+  the pass (`Posing.Deals`, `SoundPresenter.DealsOnly` over its own cursor into the window's schedule's sounds) and a seek's
+  pre-roll (`FramePresenter.PreRollDeals`, light and window ticks alike) deal through it, and `SceneCheckpoints` keeps the
+  deck beside the models and feet (one mechanism). A pre-roll restores the checkpoint's deck with every script the window has
+  heard from a view-dependent source (`SoundPresenter.NoteHeardByView`; `Bounce.Shrapnel` from the start) put back with
+  every wave available, and deals on from there; the window's deck adopts it at the landing (`AdoptDeck`, patches kept), and
+  the landing's update deals the target's own frame silently and none of a skip's batches.
+- **Tests** (`CheckpointPassTests`; the oracle is the production `SoundPresenter.Update` one frame a tick from the first
+  tick): `Pass_EveryCheckpointsDeck_EqualsAPlaythroughs`, `Seek_ColdRewindAndForward_LandWithThePlaythroughsDeck` (a cold
+  seek, a forward skip and a rewind), `Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh` (the playthrough whose flags
+  for the script were fresh after the restored checkpoint). Sabotage, each restored by the inverse edit: the light step
+  dealing nothing reddens the pass and seek tests; the landing never taking the pre-roll's deals (the skip's batches dealt
+  instead) reddens both seek tests; no leave-out at the restore reddens the view test; no adoption reddens both seek tests;
+  the window ticks dealing nothing reddens the seek test only (the view test's deck coincides).
+- **Open**: the viewmodel's events (above); the view-dependent sources are not dealt over the pre-roll's window under
+  `CameraAt` — the HUD paints and the decals step only on drawn frames, not per pre-roll tick — so such a script lands dealt
+  only by the schedule and animation events since the checkpoint; the synthetic oracle has no animation event that plays a
+  sound, so the `AE_CL_PLAYSOUND` half is held only by reading `PlaySoundOf`, shared with the played frame's
+  `StepAnimationSounds`; a spread skip's first update still deals TF2's batches before the landing replaces the flags (the
+  patches those deals keep stay held). **Items 5 and 6 are otherwise not done**: the forward skip's walk (`SkipWalk`,
+  `DemoSkip.Frames`, `HeardInSkip`, `VisionHeardInSkip`) still deals the HUD feed and vision flags TF2's batches give, and the
+  presenter-level oracle covers the deck only — props, players, corpses, the feed and the vision flags are not in it. Item 7
+  and the entity-level cull test are skipped (reasons above).
+- **The lead's call refined (review 7 H, 2026-12-01; Sonnet MED, Gemini MED): the view set is deleted.**
+  `_heardByView` grew with what the session heard, so the same seek to T with the same camera landed two decks (measured:
+  a seek to 450, a HUD sound of the schedule's own script at 800, the seek to 450 again — `TEST.EXPLODE=110` where the first
+  landed `000`); and the viewmodel's deals in a pre-roll noted into the temporary deals' set, never merged. Now the checkpoint
+  holds the deck exactly as the camera-free pass deals it (the schedule and the world's animation sounds), and the window's
+  camera ticks add the view's deals (HUD, client bullet landings, the viewmodel's `AE_CL_PLAYSOUND`s) on top, so the landing
+  deck is a function of T and the camera alone. A script both a view source and the schedule deal takes the schedule's flags
+  at the checkpoint plus the window's view deals. Removed: `NoteHeardByView`, `HeardByView`, `NoteIfTheViewsAlone`,
+  `RestoreDeck`'s and `ReplaceWaves`' leave-out. `FiredAnimationEvent.Viewmodel` is now read by no production code.
+  Tests: `CheckpointPassTests.Seek_TheSameTwiceWithAHudSoundHeardBetween_LandsTheSameDeck` (red before, the deck above)
+  replaces `Seek_AScriptTheViewDeals_IsDealtFromTheCheckpointFresh`; `Seek_AClientBulletLandingInTheWindow_…` keeps its
+  cold-seek and rewind equalities without the view-set asserts.
+
+**D270, the presenter side finished, part 3** (branch `fix/b876-d271d`; the lead's per-script call; not verified by looking —
+synthetic demos through `FramePresenter`, no device or HUD scheme):
+- **TF2's skip walk is gone**: every seek is the pre-roll from a checkpoint (`BeginRebuild`); a jump during one drops it and
+  starts again. Removed: `SkipWalk` (left: `DecalWalk`, the decals' replay), `DemoSkip`, `SoundSkip`/`SkipFrame`,
+  `RunSkipFrame`, `SkipHudFrame`, `SkipLandedLine`, `SoundPresenter.Skipped`/`SkipFrameRead`/`PlaySkipFrames`/`DropSkip` and
+  the per-frame skip deal, `MomentPresenter.SkipReads`, `VisionRenders` plaque and loop grid, `LocalVisionHistory.HeardInSkip`,
+  `HudEventFeed.ResetFrom`/`ReloadedFrom`. The spread skip's first update no longer deals a batch (no batch exists; the
+  landing adopts the pre-roll's deck). Superseded tests deleted (each named in its file's remarks): Core 10 cases, Presentation
+  36 cases, the UI `SkipFramesUiTests` (file emptied, for deletion).
+- **Vision flags** (unbounded, so checkpointed by the renders themselves): `VisionRenders` replays the playthrough one render a
+  tick on any frame that does not read on, checkpoints every 256 renders. **HUD feed** (bounded): forgotten at every seek;
+  the window's ticks hear it a frame a tick (`PreRollHud`), events resolved with `VisionPlayedBefore` (a playthrough
+  `ConVarPlayback` no frame draws) on a reset and the frame-before flags otherwise; the window's shows render their vision
+  (`NextPreRollFrame`: one frame each inside one host frame).
+- **View-dependent deals over the window**: the HUD's script sounds (dealt into the pre-roll's deck, silently) and a
+  first-person viewmodel's `AE_CL_PLAYSOUND` (`FiredAnimationEvent.Viewmodel`, from the pass that fired it: the event names
+  no source of its own), noted as the view's.
+- **Client bullet landings over the window, done** (branch `fix/b876-open2`): each window tick, after its pose under
+  `CameraAt`, asks `DecalEffects.LandingSounds` for the bullets landing at that tick — the played frame's own bullet loop
+  (`LandBullets`, shared with `StepModelDecals`), placing no decal and moving none of the decals' state, which the landing's
+  replay rebuilds — and deals them silently into the pre-roll's deck, noted as the view's. **Found on the way, fixed**: the
+  shot's impact-sound group (`ShotSoundGroup`) stayed open across frames keyed on the shot, so a shot landing again after a
+  seek back was refused as a repeat of itself — on a played frame as on a pre-roll; it now closes at the end of each landing
+  step (`End`, `EndGroupingSounds`, `tf_fx_shared.cpp:99`), the shot's pellets all landing on its own tick. Tests:
+  `DecalEffectsTests.LandingSoundsOver_EachTick_HearsWhatAPlayedFrameHearsAndPlacesNoDecal`,
+  `…StepOver_AShotLandingAgainAfterAStepBack_IsHeardAgain`, and
+  `CheckpointPassTests.Seek_AClientBulletLandingInTheWindow_LandsWithThePlaythroughsDeck` (a cold seek and a rewind to 450
+  against a playthrough whose drawn frames, `DrawOver`, heard a brush-only bullet land at 400; the map is the decals'
+  synthetic one through `DecalEffects.Given`, no install). Not reached: a landing judged on posed hitboxes in the window (the
+  scout's skeleton is not set up in this pipeline, see the oracle below); the hitbox half is shared code with the played
+  frame and held by `DecalEffectsTests`. The forward skip to 800 is not compared: its checkpoint (665) follows the landing,
+  whose script is put back fresh there (the lead's call).
+- **The pass-to-event wiring, tested**: `AnimationEventWalkConformanceTests.Instances_AnEventTheViewmodelPassFires_IsTheViewmodels`
+  and `…TheWorldPassFires_IsNotTheViewmodels` (`TakeFiredEvents`, the output the sound presenter reads; its use is
+  `StepClientSoundsOver_AViewmodelsPlaySound_IsHeardByTheViewAlone`). A presenter-level first-person run firing a viewmodel
+  event is not reachable here (the same unset skeleton).
+- **Presenter oracle** `Seek_ColdForwardAndRewind_LandOnThePlaythroughsWholeFrame`: cold 450, forward 800, rewind 450 against
+  a playthrough one frame a tick with the same camera — the kept models' state and feet, the vision flags, the deck.
+  **Measured unreachable** in this device-free pipeline: the posed skeleton (`CycleOf` none; kept cycles and sequences empty
+  on both sides) and so the synthetic `AE_CL_PLAYSOUND` (declared on every sequence, never fired); corpses (no death);
+  the HUD's entries (no scheme); moving vision flags (no facts); B878 and the light average (no map).
+- **Closed since** (`eaa4dbe0f`, `8c408eb5e`, `b838ccbb7`): `DemoTimeline.FrameStart` placed a jump's frame start on TF2's
+  99-command grid; a jump's frame start is now the playthrough frame's (`eaa4dbe0f`, a fraction's by `8c408eb5e`), and the
+  skip-loop helpers went with their last reader (`b838ccbb7`).
+
+**Review 7, items F and I and the snap's cost** (branch `fix/b876-fix7b`, 2026-12-01):
+- **F, fractional ticks, fixed** (Gemini L, Fable L1): a jump's `FrameStart` read through `frameTick - 1`, so a seek to 500.5
+  started at 499.5 where the playthrough's frame there had read 500; it now reads `ScenePropTrack.UnannouncedRead`. The owed
+  snap followed the shown tick only on a whole-tick change, so a played frame at 450.5 after an approximate seek to 450 was
+  rebuilt at 450; it now follows the tick shown. Tests: `InterpolationRiseConformanceTests.PropsAt_AJumpToAFraction_…`,
+  `CheckpointPassTests.Seek_ApproximateThenPlayedOnInsideItsTick_SnapsToTheFractionShown`, each red before.
+- **I, footsteps, fixed** (GLM R1): the checkpoint's deck is now `SavedDeals` (the flags and `Footsteps.Save`), saved,
+  restored and adopted by the deck's own methods; the light step and the window deal footsteps per tick by the played
+  frame's own event walk (`SoundEvents`), the deals bound to the map and install for the ground trace (the pass from the
+  ones it is opened with, a seek from the window presenter's). Test:
+  `SoundPresenterClientSoundsTests.AdoptDeck_AWaderAcrossACheckpoint_StepsThePlaythroughsFeet` (next foot and wade skips). **Open**: no presenter-level test fires a 7001 through
+  `FramePresenter` or `LightStep` (the scout is never set up in that pipeline), so their passing of the source and world is
+  held by shared code; and a seek in the first frame after a load, before the window's sounds have bound the new map, would
+  deal its footsteps against the previous map's world (*interpolated*, not measured).
+- **`FiredAnimationEvent.Viewmodel` removed** (D180): no production reader after the view set went; its two
+  `AnimationEventWalkConformanceTests` cases and the two-case PLAYSOUND test that set it are deleted.
+- **The snap's worst frame, measured** (`measurements/2026-12-01-b876-snap-worst-frame.md`): z1800, an approximate seek to
+  30000 while playing, the exact rebuild once the pass reached the shown tick (260 ticks from 31920) — 34 frames, worst
+  **16.0 ms**, median 10.2 ms, against 300.5 ms in one call (both measured, the file above). The worst frame of the sequence is the approximate seek's
+  first, 1.9 s (cold caches after load). **Superseded as the snap's cost**: that seek drew nothing (the probe's camera
+  sees nothing), so it measures the posing alone; replaced by `measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`
+  (review 8 part 2, below).
+- **A commit prefix that undersold its reach**: `fcf77852e` (`not-parity:`, bullet landings over the pre-roll) also changed
+  PLAYBACK — `ShotSoundGroup.End` closes a shot's impact-sound group at the end of every landing step, played frames
+  included (`tf_fx_shared.cpp:99`, `EndGroupingSounds`). Recorded here so the history does not read it as seek-only.
+
+**Review 8 fixes** (2026-12-01, `fix/b876-fix8` from `4c07bfb22`; the lead's list `b876-fix-8.md`, items 1-8; not verified by
+looking — synthetic demos through `FramePresenter` and `ViewerSession`, no device unless named). Base counts at `eb607dccc`
+(the brief's): Core 4119, Scene 5648, Presentation 2448, Animation 5455.
+- **Item 3, between-batch frames advance nothing, done** (Fable M2): a frame between a seek's batches showed the tick posed
+  last (`ShowOnly(Next - 1)`), and the frame's pose then set bones up for a new build — a barrel's spin, B878's setups, a
+  sequence reset, and in the light phase what the next checkpoint keeps — so a spread seek landed other than the same seek
+  in one call. The show is gone; with no new build the frame's pose is a no-op (`MomentPresenter.PoseNow` poses a build once),
+  so it draws what the batch's own poses left: the window's last tick under `CameraAt`, or, in the light phase, no entity.
+  `ViewerSessionTests.RenderFrame_BetweenASeeksBatches_PosesNothing` (the session's step and pose; the show put back reddens
+  it, 3837 stopwatch ticks of simulation between batches). `FramePresenterSeekTests.StepSkip_TheFrameItDraws_…` asserted the
+  old frame and is rewritten (`…TheFrameBetweenBatches_ShowsNothing…`). **Not reached**: an outcome oracle (spread == one call
+  == playthrough on a barrel's angle or a B878 setup) — the synthetic scout is never set up in these pipelines (the
+  instrument failure recorded above), so the test holds the mechanism, not a drawn value.
+- **Item 4, corpse impacts, FALSE** (Fable M3): `physicssound::PlayImpactSounds` reads the script with a plain
+  `GetParametersForSound` and emits the resolved wave (`vphysics_sound.h:61, 71, 77`), which `PhysicsImpactSounds.For` models
+  as `emitted: false` (B503) — no flag is cleared, so the pass and the pre-roll need deal none.
+  `SoundPresenterClientSoundsTests.Update_CorpseImpactsPlayedFrameAfterFrame_DealNothingFromTheDeck` (13 impacts over 41
+  played frames leave a fresh deck; drawing them `emitted: true` reddens it; the control, the script emitted by name, deals).
+- **5a, done**: a `demo_*` change restarts the pass and now begins a seek under way again over the new store
+  (`FramePresenter.RestartSeek`), approximate until the new pass reaches it. The restart's cost is the pass's own re-decode,
+  **28-103 s** (z1800-f12, measured in the D271 entries above) before its first checkpoint, during which every seek past the
+  last one kept is approximate. Tests: `CheckpointPassTests.RestartSeek_…`, `ViewerSessionTests.KeyPressed_ADemoViewConVarSetMidSeek_…`.
+- **5b, done**: a playing seek to 500.5 poses 500 as its own frame (the window ends one past the target, as a paused seek's
+  does). `CheckpointPassTests.Seek_PlayingToAFraction_LandsOnThePlaythroughThroughItsWholeTick` (red before).
+- **5c, done**: the snap reads the transport the session hands `StepSkip`, not the seek frame's `Paused`.
+  `CheckpointPassTests.Seek_ApproximatePausedThenPlayed_SnapsAsAPlayedFrame`.
+- **5d, done**: `DropRebuild` clears an owed snap. `CheckpointPassTests.DropSkip_WithAnExactRebuildOwed_OwesNothing`.
+- **5e, done**: `ViewerSessionTests.KeyPressed_ADemoViewConVarSetMidSeek_…` and `…WhileThePassDecodes_EndsItBeforeItPoses`
+  (a restart right after the load ends the old pass while it opens, no tick posed). **Not seen**: whether the decode itself
+  stops early — the synthetic demo decodes too fast; removing the in-decode check stays green (the check after the decode
+  catches it).
+- **5f, done in part**: a seek's pre-roll deals read `SoundPresenter.WorldOf` with the frame's map and install, not the world
+  the last stepped frame left (the previous map's after a load). `SoundPresenterClientSoundsTests.WorldOf_ANewMap…`. **Open**:
+  a presenter-level test that fires a 7001 through `FramePresenter` or `LightStep` — the synthetic scout's skeleton is never
+  set up there (same instrument failure), so no animation event fires.
+- **Item 8, done but one**: the culled-minigun test cut, `EntitiesOnly()`, `SavedEntityState.FrameClock`, `DealsOnly`'s
+  initializer, `SavedFootsteps.Fingerprint`. **`DecalEffects.Given` stays**: the presenter-level landing test seeks through
+  `FramePresenter`, whose pre-roll calls `LandingSounds(frame)`; `LandingSoundsOver(frame, content)` is not reachable from
+  there.
+- **Item 1 (D272), item 2 (the snap's rebuild made invisible) and item 6 (the snap measured with a camera that draws): open**,
+  not started on this branch. Item 2's design question for the lead (*reasoned*, not built): the snap rebuilds on the live
+  model set, so a frame between its batches can show either the batch's state (the past, Fable H2) or nothing new (a frozen
+  frame, item 3's behaviour now) — never the transport's tick, which needs a second posing pipeline. A cheap alternative that
+  needs none: the pass keeps a checkpoint at every multiple of 133 anyway, so once it has passed the transport, the first
+  played frame at or past the next checkpoint tick could put the checkpoint's unbounded state into the live set in place
+  (no forgetting; the bounded state was rebuilt by the approximate seek's window and has played on since), one frame's cost,
+  clock not held, sounds going on. It needs a restore that keeps the bounded state, and a paused approximate frame still
+  needs the rebuild.
+
+**Review 8 fixes, part 2** (2026-12-01, `fix/b876-fix8b` from `75ecf1501`; the lead's list `b876-fix-8b.md`, items 1-4; not
+verified by looking — synthetic demos through `FramePresenter` and `ViewerSession`, no device, and probe runs on z1800):
+- **Item 1, D272, done in part** (`e3d836160`): the pass and a seek's light ticks pose under the demo's own camera —
+  `DemoCamera`, a `CameraPresenter` of their own over a `SpectatorView` of their own, opened as a fresh viewer opens the demo
+  (never the window's rig: a spectator view steps state between frames). Under it a light tick collates and sets bones up for
+  what it draws; `SavedEntityState` keeps the barrel spin and the sequence resets, each checkpoint says whether it was kept under
+  the demo camera, and a seek whose camera at the target is the demo's shot (`DemoShot.Is`) restores them, any other forgets them
+  at the window's first tick. Oracle `DemoCameraSeekTests` (production seek, playing, a pass on its own thread; a barrel at
+  velocity 20 and a reset made before the window; control: a camera a unit aside). **Read, not the brief's words**: a fresh
+  viewer opens a SourceTV demo in the free camera at its opening place (`CameraPresenter.DemoOpening`), and this viewer has no
+  director camera — the auto-director only picks whom a chase or first-person camera follows — so D272's "the director's shot"
+  is built as that free camera (*read*; for the lead to confirm). **Open**: the view's deck deals in the pass — HUD script
+  sounds and client bullet landings are not dealt by the pass (it has no HUD and no decal step), and a first-person demo
+  camera's viewmodel `AE_CL_PLAYSOUND`s are dealt into the one deck, which a seek under another camera then restores (one deck
+  per script cannot hold two cameras' deals; two decks per checkpoint would). B878's setups are bounded below the window and
+  rebuilt by it, so not kept. The death cam in the pass's rig has no corpses and no buildings (`RagdollOf`, `EntityOf` null).
+  **Cost** (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`): the pass on z1800 takes **343.8 s against 84.7 s**
+  without the camera (posing 5.8×), +162 MiB at the sampled peak, nothing more retained — the approximate stretch after a load
+  is four times longer. A design question for the lead, not decided here.
+- **Item 2, the snap without replaying the past, done** (`e00b8e0c4`): while playing, the first played frame that crosses a
+  checkpoint the pass has kept, a pre-roll past the approximate landing, adopts it in place (`SceneCheckpoints.Adopt`,
+  `EntityModelSet.Adopt`: no entity forgotten), the feet too, and the deck's flags from the first sound that frame deals past
+  the checkpoint (`SoundPresenter.AdoptCheckpointDeck`); paused, the full rebuild as before; `Snap` no longer rebuilds while
+  playing, so no clock is held. Tests: `CheckpointPassTests.Seek_ApproximateWhilePlaying_AdoptsTheFirstKeptCheckpointItCrosses`
+  (the models equal a playthrough one frame a tick to 665 then the same frames), `…_AdoptsTheCheckpointsDeck` (a crossing frame
+  from 780 to 800 over the checkpoint at 798), `ViewerSessionTests.RenderFrame_PlayingOnFromAnApproximateSeek_…`. *Reasoned*,
+  not tested: in a frame that crosses several ticks the in-frame order deals an emitted (later-tick) sound before an earlier
+  scheduled one, so a scheduled sound at or before the checkpoint met after an emitted one is dealt on the adopted deck.
+- **Item 3, measured with a camera that draws** (measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md): the frame that adopts costs 19.0 ms (played frames median 7.5 ms, worst 89 ms,
+  the pass drawing beside them); nothing held or replayed after the seek's own window, whose first frame after load is still
+  the worst (1.5 s, cold caches). Same file.
+- **Item 4, a 7001 fired through `LightStep` and `FramePresenter`, done** (`7b66ffd72`): the instrument failure recorded above
+  (the synthetic scout never set up) had two causes, found with a control: the scout's class is read from `CTFPlayerResource`,
+  which the gesture demo never sent, so he had no model; and with one, `m_bClientSideAnimation` was never sent, so his cycle
+  stayed the wire's 0. Both are opt-ins on `GestureSnapshot` now. `CheckpointPassTests.Pass_AFootstepEvent_KeepsThePlaythroughsFeet`
+  and `Seek_AFootstepEventInThePreRoll_LandsThePlaythroughsFeet` (a scout waist deep, so each step turns `iSkipStep` with no map).
+  **Observed, not filed**: `ScenePlayer.PlayerClass` comes only from the resource, where `C_TFPlayer::ValidateModelIndex` reads the
+  entity's own `m_PlayerClass` (`c_tf_player.cpp:8998`); for the lead to judge whether it is a divergence.
+
+**Review 8 fixes, part 3** (2026-12-01, `fix/b876-fix8c` from `b0920b951`; the lead's list `b876-fix-8c.md`, finishing D272; not
+verified by looking — synthetic demos through `FramePresenter`, probe runs on z1800 and f12):
+- **Item 1, the pass's cost, done**: under the demo's camera a light tick collates as before but sets up only an entity whose
+  setup can write a kept draw-dependent state — `EntityModelSet.WritesDrawnState`, the writers' own guards (`BuildBlend`'s
+  sequence-not-the-wire's, `SpinBarrel`'s minigun state and `barrel` bone), with the draw loop's refusals. *Measured*
+  (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`, addendum): every checkpoint equals a full setup's on z1800
+  (433) and f12 (727), 0 differing; the z1800 pass **343.8 → 154.4 s** (camera-free 84.7 s), f12 535.7 s. Test
+  `DemoCameraSeekTests.Step_UnderTheDemosCamera_SetsUpOnlyWhatAKeptStateWriterReaches` (4 cases).
+- **Item 2, two decks per checkpoint, done but two parts**: `SavedDeals.View` is the demo camera's deck (the camera-free deals
+  plus its bullet landings and a first-person viewmodel's `AE_CL_PLAYSOUND`s, which the camera-free deck no longer takes); a
+  seek watched with the demo's camera deals on from it at the window's first tick, any other from the camera-free deck plus its
+  own window's; an approximate seek's adoption takes the watching camera's. Test
+  `CheckpointPassTests.Seek_ALandingBeforeTheWindow_LandsTheDeckOfTheCameraWatching` (cold and from a checkpoint, both cameras).
+  **Open**: (a) the HUD's script sounds before the window are in neither deck — the pass has no HUD, and one would be a second
+  `VguiHud` on the pass thread over the window's GDI and a `HudView` from the demo camera's rig (*reasoned*, not tried); (b) the
+  viewmodel filter has no reaching test (no synthetic first-person viewmodel fires an event through `LightStep`).
+- **Item 3, the death cam's targets, done in part**: `DemoCamera` reads the window's corpse record (`RecordedObserverRagdolls`, a
+  reader of its own per rig, read as `ObserverRagdolls.Of` reads the window's live corpses) and the timeline's buildings
+  (`ObserverRagdolls.BuildingOf`, now the window's `ObjectOf` too). The brief's alternative — that the aim changes no kept state —
+  is false: the aim decides the culling, which decides the barrel and the reset. Test
+  `CorpseRecordTests.Of_RecordedCorpses_AreWhatTheWindowsDeathCamReads` (sabotage: never showing the record's tick reddens it).
+  **Open**: no `DemoCamera`-level death-cam test (no synthetic POV death-cam fixture); a tick the record has not reached has no
+  corpse in the demo camera (the pass outrunning the record).
+
+**Review 8 fixes, part 4** (2026-12-01, `fix/b876-fix8d` from `32bbc8031`; the lead's list `b876-fix-8d.md`, D272's last open
+parts; not verified by looking — synthetic demos, no device, no probe run):
+- **Item 4, the pass ahead of the corpse record, done** (`ddc12742c`): the pass's death-cam reader waits on the record
+  (`CorpseRecord.WaitFor`) until it reaches the tick (or its last), its run ends — finished, cancelled or failed, `Ended` set in a
+  `finally` — or the pass is cancelled; the window's reader never waits (its light ticks run behind the pass, which waited).
+  Waiting was chosen over a second record on the pass thread: the same simulation twice for nothing. Test
+  `CorpseRecordTests.Of_APassAheadOfTheRecord_WaitsForItsTick`, ordered on the record's own waiter count (not the clock);
+  sabotage, the reader not waiting, reddens it. **Pass time not re-measured** (*interpolated*): the wait can only add time when
+  the pass is ahead of the record, and the record ran a whole demo in 52.8 s (finding 84) against the pass's own decode of
+  28-103 s before its first tick and 154-536 s in all, so it should not wait; the probe's pass has no corpses and cannot show it.
+  **Not reached**: a `WaitFor` that wakes for an earlier tick than asked stays green (the synchronous record outruns the reader).
+- **Item 2, the viewmodel filter reached, done** (`12404d270`): `CheckpointPassTests.Step_AFirstPersonViewmodelsPlaySound_
+  DealsIntoTheDemoCamerasDeckAlone` — a POV recorder's viewmodel (`DemoWithViewmodel`) whose sequences fire the deck's script,
+  stepped by `LightStep` under a first-person demo camera: the demo camera's deck deals it, the camera-free deck does not; control,
+  third person, neither. The first draft's moment had no viewmodel source (production's is set by `DemoSystems.Bind`). Sabotage,
+  the filter widened past every viewmodel index, reddens it.
+- **Item 3, the death cam through `DemoCamera`, done** (`d4da248b1`): fixture `SyntheticPlayer.DemoOfADeathCam` (a POV recorder
+  dying into `OBS_MODE_DEATHCAM`); `DemoCameraSeekTests.Step_UnderTheDemosDeathCam_DrawsWhatItsCorpseAims` — given his corpse
+  behind a minigun, the demo camera looks over it, sees the minigun and the light ticks spin its barrel; with none, it looks over
+  his own place and nothing spins. Sabotage, `DemoCamera` asking for the wrong player's corpse, reddens it. The corpse is the
+  test's own function; the record reader's equality with the live death cam is `CorpseRecordTests.Of_RecordedCorpses_…`.
+- **Item 1, the HUD's script sounds before the window: OPEN, not built.** What triggers each (*read*, `Scene/Hud`):
+  | sound | trigger | reads |
+  |---|---|---|
+  | `HudChat.Message` | `SayText` (always), `SayText2` (wants-to-chat) user messages | the message alone |
+  | `Game.PenetrationKill` | `player_death` with `playerpenetratecount` > 0, not MvM | the event, the rules |
+  | `Game.Domination` / `Nemesis` / `Revenge` | a death's domination or revenge flags with the local player a side | the event, `LocalPlayerIndex` |
+  | `Game.KillStreak` | the streak notice for the local player at a tier, only if its `#Msg_*Streak*` string localizes | the event, the local player, the HUD's localization |
+  | an item meter's beep | progress crossing 1 since the meter's **last update**, owner alive, `ShouldBeep` | the HUD's own `_oldProgress`, the local player's loadout meters |
+  | the cap countdown lines and `Announcer.AM_CapEnabledRandom` (`TfHudControlPointIcons`, `TfHudArenaCapPointCountdown`) | five to one seconds before unlock, one line a **VGUI 100 ms tick** | the HUD's own `_fire` flags, its real-time tick (`HudViewport.TimeMillis`), round state |
+  | a match's start sound (`TfHudMatchStatus.ShowMatchStartDoors`) | the restart countdown's event at the first round | the event, the rules, the match group |
+  The meter, the countdowns and the streak's localization need the HUD's own state, so by the brief the pass needs a HUD of its
+  own; none of the rest can be dealt from data without restating those elements. **Design for the lead, *reasoned*, not
+  tried**: a `VguiHud` of the pass's own on the pass thread over a `VguiSurfaceHost` with an `IVguiGdi` the view hands a factory
+  for (a new `GdiVgui`, never the window's), `HudView` from the `DemoCamera` rig (its mode and followed player) and the window's
+  bindings and client ConVars read once at the pass's start (as `DemoViewConVars` are), `paint: false`, its `SoundEmitter`
+  dealing into `ViewDeals` at the tick; the VGUI clock would be demo time there, which the window's is not — so the countdown
+  lines, which ride the window's real-time 100 ms tick, are not a function of the tick even for playing, and need deciding first.
+  The HUD wiring now inside `FramePresenter.BuildOverlay` (scripts, hooks, event feed, emitters) would move to one class both
+  use. A CI test cannot reach it: with no install the HUD has no scheme and `VguiHud.Think` returns before any element hears.
+  **Closed by the lead's call** (2026-12-01): no HUD on the pass; the HUD's script sounds are not kept in either checkpoint
+  deck and are dealt by the 133-tick window under the viewer's camera, as the pass already behaves. Why: a deck's flags decide
+  only which wave a script deals, and only for a script with several; the cap countdown that would need the HUD's state rides the
+  window's real-time 100 ms VGUI tick, so even playing through has no tick-determined answer to match (D270 asks a seek to equal
+  the playthrough, and here the playthrough is not a function of the tick); and a second HUD on the pass thread is a GDI and
+  scheme stack per demo for a wave choice. A seek can therefore deal a HUD beep's other wave than playing through would have.
+  Recorded, not filed: it is the decided behaviour, not a gap.
+
+**Review 8 item 3's regression, fixed** (2026-12-01, `fix/b876-statics` from `970655c61`; bisected by the lead to
+`75ecf1501`): `WiringUiTests.TheOpaqueModels_BeforeBeingDrawn_WereSpreadAcrossMoreThanOneSizeBucket` read a frame drawn
+between a seek's batches, `21 of 23 models kept (0 of them static props)`. With the between-batch show gone, that frame draws
+what the last batch's pose wrote into the lists the draw reads, and every batch pose is entities only (`StepRebuild` and
+`LightStep` set `EntitiesOnly`, so no static prop is gathered; a light tick with no camera clears the world list outright). So
+the map's props flickered out for the length of a spread seek. **The lead's reading was half of it** (*read*): a batch ending
+on a window tick does the same — that is the `21 of 23` the line shows, entities collated and no statics — so the fix is on
+every entities-only pose, not the light tick's. **Fix**: an entities-only pose writes a third copy of every per-half buffer
+(`PoseHalves.Undrawn`: the instance lists, the viewmodel camera, skinning, face streams, the light average's locals) and moves
+no half; `MomentScene`'s drawn lists read the last full pose's half. A frame between batches therefore draws the last full
+frame's lists exactly, statics included, and still poses nothing (review 8 item 3 and Fable M2 hold). Test
+`DemoCameraSeekTests.StepSkip_TheFrameBetweenBatches_DrawsTheLastFullFramesListsStaticPropsIncluded` (posed at 100 with a
+static crate and the minigun in view, a seek to 600 spread over frames; after a light-tick batch and after a window-tick batch
+the drawn lists are 100's; red before the fix at the light-tick batch). Sabotage: the drawn half following every pose reddens
+it at the light-tick batch; following every pose but a light tick's reddens it at the window-tick batch. **Not reached by a
+test**: the frame's other readers of the moment between batches (`Drawn`, the decals' and shadows' inputs) still see the
+batch's build; nothing drawn from them was seen to flicker, not looked at on a device. *(Closed by review 9 fixes, below.)*
+
+**Review 9 fixes** (2026-12-01, `fix/b876-fix9` from `5dc48860b`; the lead's list `b876-fix-9.md`). The method this round
+added: **stateful collaborators real on both sides** — the round-8 oracles stubbed the camera with a pure function, which
+cannot see a defect in a rig's state.
+
+- **Fable H1, Fable M1 — one cause: the window had a demo-camera rig of its own, and asked rigs about other ticks.** *Measured
+  red*: after an approximate seek, every played frame's `AdoptCrossed` asked the window's live camera (`CameraAt`, the real
+  `CameraPresenter` → `SpectatorView.Eye`) about the next checkpoint's tick, two seconds ahead, before testing whether the frame
+  crossed it; the frame's own camera at its own tick was then a jump back of more than a second, which `Eye` takes as a reload
+  (`B738`): a POV death cam's chase distance went 96, 16, 16, 16… on every frame while the seek was owed. And the window's own
+  `DemoCamera` rig, asked at the target first and then from the restored checkpoint on, was a reload too, so a death cam across a
+  checkpoint aimed otherwise than the pass's rig, played once a tick from the first. **Fix**: the pass records the shot its rig
+  culled each tick by (`CheckpointPass.ShotAt`, written before `Reached`), and a seek's light ticks cull by that record, a lookup
+  with no state; the window has no demo-camera rig. "Watched with the demo's camera" is the camera's kind, decided without asking
+  the live rig about another tick: the frame's `FirstPerson`/`Followed` against the pass's shot (the same eyes are the same camera
+  at every tick once the field of view and shape match, which L2 keeps), and for a free camera — which no tick moves — the camera
+  at the frame's own tick. Tests: `ViewerSessionTests.RenderFrame_PlayingOnFromAnApproximateSeekInADeathCam_TheDeathCamKeepsItsChaseDistance`
+  (the session's real camera, a held pass over a real `DemoCamera`, playing); `DemoCameraSeekTests.StepSkip_LightTicksUnderADeathCamAcrossCheckpoints_CullByThePlaythroughsShots`
+  (real `DemoCamera`s on both sides, a recorder dead from 300, seeks to 790 and 620 spread over playing frames across the
+  checkpoints at 532 and 399; every light tick's shot is the playthrough's). Memory: one shot a tick, *interpolated* at about
+  90 bytes (a `FreeCamera` and the nullable struct) — some 5 MB on z1800, 9 MB on f12 — not measured. **Limit**: the barrel and
+  reset oracle (`Seek_WatchedWithTheDemosCamera_LandsThePlaythroughsBarrelAndReset`) keeps a pure camera on the pass's side: its
+  synthetic prop demo has no recorded view, and the real rig's opening free camera over no map is not placed to see the prop. The
+  window's side of it is now the pass's record, so it shares no shortcut the window takes.
+- **Fable L1, L3**: a restore puts back the draw-dependent state whenever the checkpoint was kept under the demo's camera, and the
+  window forgets it for another camera, deciding once, at the last tick the demo's camera drew before the window
+  (`SceneCheckpoints.Restore` lost its `demoCamera` argument; the adoption decides at the checkpoint's tick). Sabotage of the
+  window's forget reddens the barrel oracle's other-camera control.
+- **Fable L2, GLM 4**: the pass's camera is opened with the window's shape and `demo_fov_override`; a change of the viewport,
+  of exclusive full screen or of that setting now restarts the pass, as a `demo_*` change does
+  (`ShowMoment_AfterTheViewportIsResized_RestartsThePass`). The restart's cost is the pass's whole re-decode (28-103 s, above):
+  a window dragged through many sizes restarts once per frame it changed, each cancelling the last.
+- **Fable L4 — OPEN** *(closed by review 11 fixes, below)*: an adoption under another camera takes the checkpoint's camera-free deck from its tick on, dropping the
+  view's own deals playing had made since the landing (`SoundPresenter.AdoptCheckpointDeck`). The exact seek adds them by dealing
+  its window under the viewer's camera; an in-place adoption has no window to deal, and merging two decks' flags per script is
+  not designed. Consequence: after such an adoption a script with several waves can deal another wave than playing through.
+- **Sonnet 3, 4**: the adoption tests the crossing first, adopts the newest checkpoint the frame crossed, and is a step of its
+  own rather than a guard's side effect (`Seek_ApproximateThenAFrameCrossingThreeCheckpoints_AdoptsTheNewest`: 931 of 665, 798,
+  931). *Read*: a played frame crosses at most one spacing (133 ticks against `Host_FilterTime`'s 0.1 s cap times the
+  timescale) unless the timescale passes 20, so the case is reached through the presenter, not the session.
+- **Fable M3, Gemini, GLM — between batches, the frame reads the last full build**: an entities-only build (a seek's batch)
+  now fills its own `Drawn`, undrawn, hidden, hidden-instance and viewmodel-wearable lists, and an entities-only show its own
+  players; read outside a batch, `MomentScene.Drawn`, `UndrawnInstances`' gate, `ViewmodelWearables` and
+  `MomentPresenter.PlayersShownAt` give the last full build's — so shadows (`ShadowEffects` gathers from `Drawn` and the
+  players), head labels, effects and monitor models match the instances drawn. Test: the between-batches oracle now also
+  asserts `Drawn` and `PlayersShownAt`. **`InView` is not split** (*read*): its one reader is the corpse fade at a show
+  (`DemoSystems`' `InView`), and a frame between batches shows nothing. Not looked at on a device.
+- **Sonnet 2** (playback, `fix:`): `CorpseRecord.Start` runs the record with no token on the task, so a record cancelled
+  before its body ran still ends and lets its readers go (`Start_WithATokenCancelledBeforeItRuns_EndsTheRecordAndLetsItsReadersGo`).
+  **Fable L5**: its end is logged, `corpse record: … (cancelled)` or an error with the tick it stopped at; not tested.
+- **Ponytail**: the demo camera's deck is made at the first tick that needs it; one `LightStep.SaveDecks` for the pass and
+  the seek; the window's deck choice is one line.
+- **Measured** (`docs/measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`, addendum; z1800, one run each): the pass
+  145.4 s (was 154.4 s), the adoption frame 21.31 ms against a 7.84 ms median and 82.04 ms worst played frame (was 19.00 ms);
+  neither difference is claimed as a change.
+- **Gate phase 1** at `a1308f6c7` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2480, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed; solution build 0 warnings. No UI
+  test was touched; phase 2 not run here.
+
+**Review 10 fixes** (2026-12-01, `fix/b876-fix10` from `3886dbfbb`; the lead's list `b876-fix-10.md`, from his look at z1800
+first-person, a `--shot` at 20011 against a played frame at 20010: the kill feed matched, these did not). Each oracle is a
+playthrough a played frame a tick from the demo's start, the seek through production, playing unless pause is the subject.
+
+- **Chat after a seek — fixed.** *Measured red*: a seek replayed the window's lines at the seek's own wall clock, so a line
+  10.5 s old at the target was drawn fresh (alpha 255) by a quick seek and long faded (0) by a slow one, against the
+  playthrough's 153 — the lead's cold shot took ~30 s. Both readings of the brief were the one cause. **Fix**: the HUD's clock
+  (`gpGlobals->realtime`, which `InsertFade` runs on) is the window's wall clock plus a shift; a seek's window is heard at its
+  landing's clock less the demo time to each tick, and the landing sets the shift so the HUD goes on from there
+  (`FramePresenter.HudClockAt`); a reset frame's replayed items are each heard at the frame's clock less their demo age
+  (`VguiHud.ReplayedRealTime`; the kill streak's banner clock too); and a reset ends every history line's fade
+  (`VguiRichText.EndFades` — `ResetAllFades` passes over the first item, so a rewind kept the first line ever printed). Tests:
+  `FramePresenterHudTests.Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage` (quick and two-seconds-a-frame
+  seeks; the HUD heard through a chosen HUD folder holding an empty `ClientScheme.res`, the production HUD), and
+  `Seek_BackBeforeAChatLine_DrawsTheLineNoMore`. *Reasoned*: the playthrough's wall time between two ticks is their demo time
+  at 1x; a server pause, which stops the ticks and not the wall clock, is not added.
+- **The "is carrying" panel — fixed, with a limit.** *Read*, correcting the brief: a change of another player's observer
+  target does not restart a walk — the eight-second gate holds for the same player (tf_spectatorgui.cpp:946) — so the walk's
+  start is the last switch of the watched player. **Fix**: a reset HUD frame replays the walk over the ticks before it
+  (`FramePresenter.ItemWalkBefore`): one eight-second step per item the watched player carries and two more, from a seed at
+  the tick before (the GUI shown as then, every target taken as seen), each tick doing what `Update` does to the walk
+  (`TfSpectatorGui.ReplayItemPanel`); a span reaching the demo's first tick seeds from before it, so the first show's scheme
+  reload (SpectatorGUI.cpp:607-613) is made again as the playthrough made it. Tests:
+  `VguiHudSpectatorGuiTests.Frame_ASeeksResetFrame_LandsOnThePlaythroughsItemPanel` (eight ticks across two walks and two
+  target changes, each item predicted), `FramePresenterHudTests.ShowMoment_ASeekWithTheHudHearing_AsksTheItemWalkBeforeItsWindow`.
+  **Limit**: a walk stalled longer than the span behind a hidden GUI restarts (ponytail note at `ItemWalkBefore`). Its cost
+  is (e) below.
+- **Other time-stepped HUD state a seek resets** (inventory, *read*): the death notices and the crosshair's restart-timer hide
+  come from feed events the window replays (equal; the kill feed matched in the lead's check); the spectator player panels are
+  rebuilt whole from the state every 0.1 s (equal within a step); the countdowns' `SeekLanded` spends the announcer lines a
+  seek skips (a sound, deliberately not replayed; the panels read the state). **OPEN, since fixed (d, below)**: the spectator tip (`_nextTipChangeTime`,
+  ten seconds, `TfTips` drawing from a random stream) is not replayed, so a seek's tip is the session's next draw and a
+  playthrough's the stream's Nth — neither is TF2's (the engine's stream is unrecoverable, `TfTips`), but D270 asks the two to
+  agree. **Not looked at this round**: the freeze panel's, flag panel's, robot destruction's, Pass Time ball's and training
+  panel's `Reset`s.
+- **L4 — OPEN** *(closed, with the whiz below, by review 11 fixes)*. *Read*: under another camera the window's deck for a script only the view deals is fresh plus that view's
+  deals over the 133 ticks before the target; the in-place adoption takes the checkpoint's camera-free flags at its tick and
+  deals on, dropping the view's deals between the target less 133 and the checkpoint. The merge that would match needs the
+  view's deals told apart where they are emitted while playing — the HUD's (`FramePresenter.HudSound`), client bullet
+  landings (`FramePresenter.cs:602`), a viewmodel's `AE_CL_PLAYSOUND`s (`SoundPresenter.ClientSounds`) — logged for a
+  pre-roll's length and dealt again onto the adopted flags; exact for a script only the view deals, an interleaving guess for
+  one both deal. Not built; the coordinator asked for it built, with a script both sides deal shown equal by test or its exact
+  rule found. **Found writing it** (*read*, not measured): a tracer's near-miss whiz (`FramePresenter.cs:684`) is dealt by a
+  played frame and by neither the pass nor a pre-roll, so a whiz script's next wave after any seek can differ from the
+  playthrough's. **OPEN, designed, not built**: the whiz decision (`BurstEffects.Whiz`, with its 0.1 s cooldown) moves to one
+  helper over the tracers of a tick, the muzzle (`EntityModelSet.AttachmentPosition`), `BulletStrikes.End` and the eye; the
+  played frame, the window's ticks (under `CameraAt`) and the pass's light ticks (under the demo camera's shot, beside
+  `LightStep.Landings`) all deal through it, and the landing hands the window's cooldown to the played frames. The red test
+  needs tracers without a loaded map — a seam like `DecalEffects.LandingSoundsOver`.
+- **The paused first-person camera — equal, the network sample** (the coordinator's correction: z1800 is SourceTV, so
+  `--first-person` is the in-eye camera, `SpectatorView.SpectatingEye` → `PlayersAt( tick, into, interpolating )`, not the
+  recorded view my first, uncommitted run had tried). *Measured*, synthetic:
+  `ViewerSessionTests.RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye` — one player sent every third tick,
+  played from 200 to 220 and paused, against a paused seek to 220: both eyes 218, the newest packet at or before 220, not
+  interpolated (B399). The control: a played frame interpolates, eight ticks behind and between packets (206.667 draws
+  198.667). Red (212, 212) with `SpectatingEye` interpolating while paused. So the lead's shots differed by pause — a paused
+  seek against a played frame — not by the seek. **A side finding**: run with its whole class, the test's first played frames
+  did not move the clock (alone they did); the test plays until the clock reaches 220. Cause not found.
+- **The z1800 shot's flamethrower is the camera's history, not the walk** (*measured*, `measurements/2026-12-01-b876-item-walk-replay.md`):
+  `--first-person` is entered after the opening seek (`ViewerSession.Capture.cs:277-288`), so the seek's window is heard in the
+  free camera, watching no one — "hud item walk: replayed 1068 ticks in 37.3 ms, watching 0 with 0 items" — and the first
+  person view then restarts the walk at its first item, as a playthrough in the free camera that switched at 20011 would. The
+  lead's played comparison had been in first person for 600 ticks: another camera history (D272). The chat lines are drawn in
+  the same shot.
+- **(e) The item walk's replay cost** (*measured*, `measurements/2026-12-01-b876-item-walk-replay.md`; z1800, Debug, one landed seek to 20011): 1,068 ticks in 37.3 ms (a first run
+  35.9 ms), about 35 µs a tick; a twelve-item player's 3,734-tick span would be about 130 ms (*interpolated*).
+- **(d) The spectator tip after a seek.** *Read*: on SourceTV the tip is the constant `Tip_HLTV` (`TfSpectatorGui.UpdateKeyLabels`,
+  tf_spectatorgui.cpp:470-490), so a seek already draws the playthrough's — z1800's case. **OPEN for a point-of-view demo**:
+  `TfTips` walks one class-tip index and draws from one random stream (class 0, the abuse chance) per tip change, and changes
+  happen every ten seconds of curtime while the GUI is up and on each desired-class change; so the tip at T is a function of
+  every change since the HUD was made. Equality needs that schedule from the demo's first tick (the GUI's shown spans, the
+  class, the tournament gate, curtime's holds) — a pass over the demo, or keyed into the checkpoints. **Fixed by the lead**
+  (D270, above Valve): a reset frame off SourceTV replays the tip walk from a fresh `g_TFTips` over every tick before it
+  (`TfSpectatorGui.ReplayTips`, through the one `StepTip` that `UpdateKeyLabels` now calls), its inputs per tick
+  (`TipStep`: curtime, desired class, arena, whether the GUI updates there) walked once per demo and
+  `cl_use_tournament_specgui` and only extended after (`FramePresenter.TipStepsBefore`). Tests:
+  `TfSpectatorGuiTipReplayTests.ReplayTips_ASeeksResetFrame_LandsOnThePlaythroughsTip` (four seeks across a class change,
+  a random span and a hidden GUI over a due change; red with nothing replayed at 1400 and 2600, with the tips not fresh at
+  1400 and 3100, with the replay stepping where the GUI was hidden at 2850) and
+  `FramePresenterHudTests.ShowMoment_APovSeekWithTheHudHearing_WalksTheTipInputsFromTheFirstTickOnce` (red with no cache,
+  and with no replay; replaying on SourceTV reddens the item-walk wiring test). *Interpolated:* a change lands on the first
+  tick past its time, where a playthrough's lands on the first frame — the same tip sequence, its times up to a tick apart.
+  *Not measured:* the first walk's cost on a long POV demo, at the item walk's ~35 µs a tick about a second for 30 000 ticks.
+- **Gate phase 1** at `6695fcf77` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2493, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
+  2 not run here.
+
+**Review 11 fixes** (2026-12-01, `fix/b876-fix11` from `00ba21e57`; the lead's list `b876-fix-11.md`, both review 10 OPEN
+items built). Not verified by listening — synthetic demos through `FramePresenter` and the pass, no device.
+
+- **L4, an in-place adoption under another camera keeps the view's deals — done.** *Read, the exact rule*: a deck is one
+  sequence of deals and a pick depends on the flags it meets, so the seek's deck at a checkpoint tick `at` under a camera other
+  than the demo's — the camera-free deck at `at − 133`, then the window's deals of both halves one frame a tick — is not the
+  camera-free deck at `at` with the view's deals added after it, for a script both deal. The window's order, from the frame
+  code: across ticks the frame; within one, `InFrameOrder`'s stable sort by phase, tick, temp entity and place over the
+  scheduled sounds then the emitted ones in emission order; a pre-roll tick emits its fired events' sounds first (the world
+  pass's before the viewmodel's — `MomentScene.Pose` poses the world before `AddViewmodel`), then the landings, the HUD's,
+  the whizzes. So on a tie the camera-free deal comes first. **Built**: the view's deals are tagged where a played frame emits
+  them (`SoundPresenter.Emit(…, view: true)`: the HUD's `FramePresenter.HudSound`, the decals' landings, a viewmodel's
+  `AE_CL_PLAYSOUND` by `ViewmodelScene.ArmsEntityIndex`, the whiz) and logged as dealt, with their tick, for one pre-roll; a
+  deals-only deck (the pass's, a pre-roll's) logs every deal and, at each checkpoint, keeps the flags at the window's start and
+  the window's deals (`SavedDeals.WindowStart`, `Window`; the demo camera's deck keeps neither, `LightStep.SaveDecks`). The
+  adoption (`AdoptCheckpointDeck(…, demoCamera)`) under another camera replaces the flags, at the first sound past `at`, with
+  the window's start plus the stable merge of the two sequences, camera-free first on a tie (`WithTheViewsDeals`); under the
+  demo's camera its own deck as before. A seek's landing clears the view's log. Test
+  `CheckpointPassTests.Seek_ApproximateUnderAnotherCameraWithViewDealsBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (an
+  approximate seek to 450 under another camera, played 2.5 ticks a frame, three client bullets landing at 560, 600, 640 and a
+  HUD sound at 610 on the script the pass deals at 550, 570, … 650; every deck from 665 on equals a playthrough's one frame a
+  tick; control: the pass's camera-free deck at 665 is not the playthrough's). Sabotage, each restored: no merge (the old
+  behaviour), the view's deals appended after the camera-free ones, the window's start taken a tick late, the HUD's and the
+  landings' tags dropped — each reddens it. **The tie rule and the viewmodel's tag, tested in fix 12** (`fix/b876-fix12`):
+  `Seek_ACameraFreeAndAViewDealTiedInOneTickBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (a world prop and the arms fire
+  `AE_CL_PLAYSOUND` of one script at 600, a key `InFrameOrder` cannot split; the pass hears the world's; control: the
+  playthrough emitting the arms' first leaves another deck at 665) and
+  `Seek_AViewmodelsPlaySoundBeforeTheCheckpoint_AdoptsThePlaythroughsDeck` (the arms alone at 600 on the schedule's script;
+  control: the checkpoint's deck is not the playthrough's). Both drive the played frame's client sounds through
+  `SoundPresenter.StepClientSoundsOver` with hand-filled fired events (`FakePosedEntities`), the seam `StepClientSounds` calls:
+  no synthetic first-person viewmodel is posed in the device-free pipeline, so the pose's world-before-viewmodel order is the
+  fixture's, read from `MomentScene.Pose` (`_models.Instances`, then `AddViewmodel`), not measured. The rule read against the
+  frame code holds as built. Sabotage, each restored: the tie reversed (`< 0` for `<= 0` in `WithTheViewsDeals`) reddens the
+  tie test; the tag dropped (`view: false` in `SoundEvents`) reddens both. *Measured on the way*: on the schedule's own
+  script a tied pair's order is gone by 665 at every tick from 534 to 664 (a later impact's reset), which is why the existing
+  L4 test, whose HUD at 610 ties the impact at 610, stayed green with the tie reversed. Memory: one window of
+  deals per checkpoint, the deals that clear a wave only, *interpolated* at a few MB on z1800 — not measured.
+- **The tracer whiz through one decision — done.** `TracerWhizGate` owns the whiz (`Hears`, the 0.1 s wait on curtime, the
+  seek-back reset); each sound deck holds one (`SoundPresenter.Whizzes`), saved and restored with it (`SavedDeals.Whiz`), and
+  handed to the played frames by an exact seek's landing (`AdoptDeck`). **An in-place adoption does not take it**
+  (`AdoptCheckpointDeck` takes waves and feet; review 10, Fable L5 corrected this line), and need not: it comes at least a
+  pre-roll after the landing, so the played frames' gate has heard every tracer of the last 0.1 s under the watching camera,
+  as the playthrough's had (*reasoned*).
+  The played frames ask the window's (`BurstEffects.Whizzes`, wired by `FramePresenter`); a seek's window ticks ask the
+  pre-roll deck's under `CameraAt`, and its light ticks and the pass's the demo camera's deck under the demo camera's shot
+  (`LightStep.Whizzes`, beside `Landings`), all through the played frame's own tracer walk with no burst offered
+  (`BurstEffects.WhizzesAt`, `AddTracers(…, offer: false)`); the landing hands the pre-roll's wait to the played frames
+  (`AdoptDeck`). The camera-free deck hears none, so another camera's window starts with no wait (D270). **Found on the way,
+  fixed (seek only)**: a tracer's path, once fixed, was never met again, so after a rewind the tracers playing had met never
+  whizzed; a seek now forgets them (`BurstEffects.ForgetTracers`) and its pre-roll meets each on its own tick. The pass gets
+  bursts of its own (`ViewerPresenter`). Tests: `CheckpointPassTests.Seek_TracersWhizzingThroughItsWindow_HandsThePlaythroughsWaitToThePlayedFrames`
+  (tracers every four ticks, inside the wait, so every other one whizzes; a cold seek and a rewind to 450 hear what a
+  playthrough's played frames hear after it — red before: 452 whizzed) and `…Seek_FromACheckpointWithTheDemosCamera_HearsThePlaythroughsWhizzes`
+  (the chain from 380 across the checkpoint at 399 and the light ticks 400-470). Seam: `BurstEffects.Given`, tracers with no
+  map. Sabotage, each restored: no hand-over at the landing reddens both; a checkpoint keeping no wait, and light ticks
+  hearing none, redden the second; a window hearing none reddens the first; no forget at a seek reddens the rewind. **Limit**:
+  the played frames' whiz rides the particle frame (`FramePresenter.DrawOver` steps the bursts only when the map has a rocket
+  trail), which no synthetic pipeline has, so both tests read the played side through `BurstEffects.StepOver` — the played
+  frame's own step — not `DrawOver`.
+- **Gate phase 1** at `874c1e843` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5652, Audio 672,
+  Presentation 2496 (2493 + the three above), Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed;
+  solution build 0 warnings. No UI test was touched; phase 2 not run here.
+
+### Review 10 (2026-12-02): four seats — Fable, Gemini, GLM, Grok (Grok in the Sonnet seat, D263 memory)
+
+**Why ten rounds** (D269, the lead): the defects past round 7 were seek state outside the checkpointed scene — HUD and
+sound state running on time or a stream (chat ages, the item walk, the tip, the voice channels and speaker list, the
+streak banner, the whiz wait, the view's deals) — found only when the lead compared captures of a seek against a
+playthrough. Round 10's brief asked each seat for that family by name; the fixes below came from it.
+
+**Fixed by the lead** (each with a red-first or sabotaged test):
+- **Fable H1 (high)**: on SourceTV every free camera was the demo's — a shot names the spectator view's followed entity
+  in every mode. A free camera is compared as a camera (`WatchesWithTheDemosCamera`); `cc28a74df`,
+  `DemoCameraSeekTests.Seek_AnotherFreeCameraNamingTheDemosTarget_RebuildsWithItsOwnCamera`.
+- **Fable M1 / Grok**: first person compared the frame's eyes with a shot two seconds away; it asks whose eyes the view
+  looks through at the shot's own tick (`FollowedAt`, the spectator view's stateless choice); `876152709`.
+- **Gemini, Fable L1, Grok (three seats)**: `Update` forgot the view's deals before a pending adoption's merge read them;
+  forgetting stops at the pending window. The L4 test runs at 2.5 and 3 ticks a frame with a landing at 533 (its HUD
+  sound is asked by the frame reaching 610, which a 3-tick frame never showed exactly — a test fault found on the way).
+- **Fable M3**: the streak banner survived a seek; `TfStreakNotice.Forget` at the reset frame (`65624e562`).
+- **GLM F1**: a jump re-queued each voice spurt at its next packet (the engine's reload); it lands the playthrough's
+  channel — `VoicePlan.Build` closes a channel where it drains, so a spurt is one channel played out at normal speed
+  (`d025ef824`); and the HUD speaker list is replayed from where it was last empty, the window's thinks hearing the
+  playthrough's speakers (`7e0ce2302`). *Interpolated*: every replayed think counts as drawn.
+- **Fable L4** (`_hudLanding` forgotten by `DropRebuild`) and **L3** (a memory claim marked interpolated): `bf58d5885`;
+  the landing's forget is **not reached by a test yet**.
+
+**Judged false, with evidence**: Grok "an in-place adoption loses the seek window's deals" — the merge reads only ticks
+after the approximate landing, all logged by played frames; Grok "chat and kill feed replay only the pre-roll" — fix 10's
+`Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage` draws a 10.5 s old line at the playthrough's fade.
+**Recorded as D272's limit**: Grok's whiz wait before the window under another camera — another camera rebuilds only
+over the window, as D272 chose.
+
+**Fixed later by the lead**: Fable M2 (`177c3a407`): the item walk's span is found in a per-demo ledger (`HudStep`,
+`FramePresenter.ItemWalkSeed`) — back over the shown ticks to the last one watching another player than the next shown
+tick, or past a whole walk of the same player, else the demo's start; GUI-down ticks with nobody watched are not built.
+Gemini's first-show reload cannot arise under that seed (always a shown tick or before the demo). Fable L5 (`d56a9afe7`,
+wording), the L4 test (`de7fbd822`), the 8 s step's reuse (`b1a96fce5`).
+
+**GLM F2, decided by D270's oracle, no change** (the lead): the merge places each view deal in its own tick's frame, the
+order of a playthrough one frame a tick — D270's oracle, chosen because a playthrough's own order depends on its frame
+rate: a frame covering several ticks sorts `InFrameOrder` by phase across them (B505), at any speed, played or not. So the
+merged deck equals the oracle's; a played frame spanning ticks orders its own deals by phase, as playback always has. The
+L4 test runs at 2.5 and 3 ticks a frame against the one-a-tick playthrough and passes on both.
+
+**Round 14** (brief `F:\credits-queue\prompts\b876-fix-14.md`, `fix/b876-fix14` from `187fe95c3`):
+- **Grok, tracers re-aimed by `ForgetTracers`: fixed** (`2b25e682e`). A tracer fired on the restored checkpoint's tick was met
+  again at the pre-roll's first tick, a tick late, and its whiz judged from that tick's camera; `ForgetTracers(first)` now
+  keeps any tracer fired before the pre-roll from whizzing. Test
+  `CheckpointPassTests.Seek_ATracerFiredOnTheRestoredTick_IsNotWhizzedAgain`, red with the restored tick's tracer let through.
+- **The duck level-up stream: fixed** (`ad143d35a`): the reset frame starts `TfStreakNotice`'s stream again and draws once per
+  banner `AddStreakMsg` passed before the window (`VguiHud.DuckBannersBefore`), as the tip walk is replayed. Test
+  `VguiHudStreakTests.Frame_ASeeksResetFrame_DrawsThePlaythroughsDuckLevelUps`, red with no restart and one draw short.
+- **Grok's server-pause chat ageing: judged false** (`25c27e960`): a recording's demo ticks run on through a pause, only the
+  client's tick is held (`ClientClock.PausedTicksAt`), so the pause's wall time is demo time already. The chat fade test gained
+  a paused case; red only when `ReplayedRealTime` is made to drop the paused ticks. `HudClockAt`'s remark had said the reverse.
+- **Fable L3, the stale figures: measured again** at `25c27e960` (`measurements/2026-12-01-b876-demo-camera-pass-and-adoption.md`,
+  `measurements/2026-12-01-b876-item-walk-replay.md`, addenda): the pass 145.5 s, the adoption frame 20.34 ms (median 8.17 ms),
+  neither moved by fix 11; a watched player's (2, seven items) item walk 1,001 ticks in 184.1 ms (measurements/2026-12-01-b876-item-walk-replay.md).
+- **The HUD panels a seek resets, in part** (`b81f5304f`). *Found*: a reset frame is heard about two seconds of `realtime`
+  before the moment drawn last and on the window's own `curtime`, and the tick schedules and the animation controller were left
+  on the old clocks — no interval panel ticked until `realtime` came round again (the landing showed the moment before's flag
+  panel), and after a seek back every running animation waited for a `curtime` minutes away. **Fixed**: `HudViewport.ShiftClocks`
+  moves the schedules and the controller by the step; tests `VguiHudSeekClockTests` (red: 77, and alpha 255). The flag panel is
+  state-driven on its tick, so its window rebuilds it (the first test). **Shown false**: the static `Flicker` stream is drawn by
+  no stock animation (none of the manifest's three files has an uncommented `Flicker`). **OPEN, found, not fixed**: (a) Pass
+  Time's event text — the reset sets `_reset`, and the ball status's next tick (every frame, after the reset frame's replayed
+  events) clears the queue, so the window's notices are lost but the first; and the replayed notices are queued at once, not
+  at their own ticks' `curtime`; (b) the loops (`HudHealthDyingPulse`, `HudHealthBonusPulse`, `HudLowAmmoPulse`,
+  `HudMedicCharged`, `HudCartAlarmPulse`, `TrainingPressSpacebarBlink`) run on with the moment before's phase, where the
+  playthrough's runs from its own edge; (c) a window's HUD frames are unpainted, so no tick signal or animation steps in them
+  (`VguiLayout.SolveTraverse` runs only in `Paint`) — the landing steps everything once; (d) robot destruction's, training's,
+  the freeze panel's and the item effect meters' resets have no test of their own (training's goal is always empty in a demo,
+  tf_hud_trainingmessage.cpp:83/:101; the meters are rebuilt from the reset frame's player by `LocalPlayerLifecycle`).
+- **Fable L2, the ledger walk on the window thread: measured, OPEN.** z1800's first seek near its end: 697.4 ms (measurements/2026-12-01-b876-item-walk-replay.md),
+  56,867 ledger ticks at about 12 µs (arithmetic). Not moved off the thread: the
+  ledger is built from `HudStates.For` over the window's timeline, whose lazy caches are not safe off the window thread, so a
+  background build belongs to the checkpoint pass's own timeline; and two of its fields are not the pass's to know — `Updates`
+  reads the watcher's `cl_use_tournament_specgui`, and on SourceTV `ObserverTarget` is the viewer's camera's.
+- **Ponytail: done** (`d267e7c3c`, `ad143d35a`): one emitted list of (sound, view) pairs; two plain loops in
+  `MomentScene.LevelShutdownPreEntity`; the item walk's target and items returned from `ItemWalkBefore` and carried in
+  `VguiHud.LastItemWalk`. `ItemPanelStepSeconds`' reuse was the lead's (`b1a96fce5`).
+
+**Round 15** (brief `F:\credits-queue\prompts\b876-fix-15.md`, `fix/b876-fix15` from `9801e99af`):
+- **The ledger's camera: fixed** (`957e8f1ba`). On SourceTV the item walk read observer targets from a ledger cached per demo
+  and `cl_use_tournament_specgui`, but `HudStates.At` takes them from the viewer's camera, so after a spectate key,
+  `--spectate` or `spec_autodirector` the span was found under the old camera. SourceTV now builds no ledger: each tick the
+  scan reaches asks the camera (`HudWindow.Followed`, the spectator view's stateless `Followed`), and the GUI is up throughout
+  on SourceTV, so the scan stops within a walk of the frame. Test
+  `FramePresenterHudTests.Seek_OnSourceTvAfterTheCameraChangedWhomItFollows_FindsTheItemWalkUnderTheNewCamera`, red first
+  (a whole walk, 1,068 ticks, where the new camera's span is 101).
+- **The ledger's cost: fixed** (`957e8f1ba`). A step is read straight from the demo (`HudStates.Step`: the recorder, curtime,
+  rules, spectator GUI and ConVars — equal to `HudStep.Of( HudStates.At(…) )` at every tick of three synthetic demos,
+  `Step_AtEveryTickOfPovAndSourceTv_EqualsTheWholeStates`), and a point-of-view demo's whole ledger is built on a worker
+  begun by the demo's first HUD state; a seek waits only for what is left of it. **Fix 14's z1800 figure was SourceTV's, not
+  a point-of-view demo's**: z1800 is the gcor SourceTV specimen (D-record at `docs/DECISIONS.md` "The pick is `z1800.dem`").
+  *Measured* (Debug, under `run-exclusive.ps1`, `measurements/2026-12-01-b876-item-walk-replay.md` addendum 2): z1800
+  `--tick 57000` builds no ledger, item walk 30.4 ms; the POV granary ledger 48.3 ms off the window thread (measurements/2026-12-01-b876-item-walk-replay.md)
+  and the seek waited 0.0 ms (measurements/2026-12-01-b876-item-walk-replay.md). *Found on the way*: a frame past a demo's last tick (the transport runs on; a
+  `--tick 20000` of that 17,493-tick demo) threw from the array ledger; the ticks beyond are read as any tick
+  (`Seek_OnAPovDemoPastItsLastTick_ReplaysTheItemWalkFromTheWholeLedger`). **Still above a frame: the span's own states**
+  (`ItemWalkStateAt`, a whole HUD state a tick): z1800's and the granary's at 17000 (measurements/2026-12-01-b876-item-walk-replay.md),
+  whose span is 16,015 ticks — the recorder alive with an observer target, so `MovesTheItemWalk` keeps every GUI-down tick.
+  Not in this brief's item; filed here.
+- **The window's unpainted HUD frames: fixed** (`c58971359`). Decided by the engine: VGUI's `CVGui::RunFrame` dispatches
+  the tick signals and solves the tree — the think traversal, `CBaseViewport::OnThink`'s `UpdateAnimations` — every host
+  frame, apart from the paint, so the playthrough steps them every frame. An unpainted frame now runs
+  `VguiLayout.SolveTraverse`. Test `VguiHudSeekClockTests.Frame_ASeeksUnpaintedWindow_StepsALoopingChainAsThePlaythroughDoes`
+  (red first: a `RunEvent` chain ran one link at the landing, 255, where the playthrough's ran three, 0), from a two-event
+  animation script the test serves.
+- **Pass Time's notices: fixed** (`c58971359`). The reset frame guesses the ball status's state at once (`SeekReset`), the
+  event text idle, so the next tick's `Clear` no longer empties what the replayed events queued; each replayed event first
+  steps the event text a tick at a time to its own client `curtime` (`HudGameEvent.Client`), and the frame to its own.
+  *Interpolated*: the event text is idle at the start of the replayed span. *Found on the way, a playback fix*: Pass Time
+  looked its `#` tags up in a table keyed without the `#`, so its notices and the carrier's name localised to nothing; the
+  lookup skips the `#` as Valve's `Find` does (the SDK passes `"#Msg_PasstimeEvent…"`, tf_hud_passtime.cpp:761-780). Test
+  `VguiHudPasstimeSeekTests.Frame_ASeeksLanding_ShowsThePlaythroughsPasstimeNotice` (its control red with the `#` lookup;
+  sabotaged: the old reset gives "alpha", no catch-up "alpha" with two queued, against the playthrough's "bravo").
+- **The posted-message clock step: tested** (`c58971359`):
+  `VguiAnimationControllerConformanceTests.Shift_APostedRunEvent_FiresAfterItsDelayOnTheSteppedClock`.
+- **Item effect meters and training: shown equal by test** (`1d407b26a`, `822ed4d9d`):
+  `VguiHudItemEffectMeterTests.Frame_ASeeksLanding_ShowsThePlaythroughsMeters`,
+  `VguiHudTrainingSeekTests.Frame_ASeeksLanding_ShowsThePlaythroughsTrainingPrompt` — both state-driven, rebuilt by the
+  window now that it ticks.
+- **Found, not fixed this round — all three closed by D275 below**:
+  (a) **the loops** (`HudHealthDyingPulse`, `HudHealthBonusPulse`, `HudLowAmmoPulse`, `HudMedicCharged`,
+  `HudCartAlarmPulse`, `TrainingPressSpacebarBlink`): the window now steps them a frame at a time, but a loop whose edge
+  came before the window still runs on with the moment before's phase (or, where the reset hides its panel, restarts at the
+  reset frame), where the playthrough's chain runs from its own edge, each link posted from the frame that ran the last.
+  The fix this needs: per element, the loop its state runs (`LoopAt(state)`, the element's own condition, not a copy), the
+  edge found walking back over the run, and the sequence started at the edge's `curtime` and stepped a tick at a time to the
+  reset frame in the controller. Not built this round.
+  (b) **the freeze panel**: `FreezeEvents.Advance` forgets the freeze cam at a reset, so a seek into a freeze cam entered
+  before the window shows the panel at the reset frame (equal, killer and all) but fires `freezecam_started` a travel time
+  after the reset frame rather than after the entry, and the callouts and snapshot follow it (*read*, no test yet).
+  (c) **robot destruction**: its event-driven parts (`rd_team_points_changed`'s score animation on `ServerTime`,
+  `flagstatus_update`) heard before the feed's window are not replayed; no seek-vs-playthrough test yet.
+
+**D275, the HUD-only pre-roll** (brief `F:\credits-queue\prompts\b876-d275-hud-preroll.md`, `fix/b876-d275` from
+`bb584550a`; the owner's pick). A seek's HUD hears every tick from the HUD's reach before the target to the landing, one
+unpainted frame a tick, on the seek's HUD clock; the scene's 133-tick pre-roll is unchanged.
+
+- **The reach**: `WindowSettings.HudSeconds` / `WindowReach.HudTicks`, beside `WindowReach` and now its output reach too.
+  The inventory, each with its citation, is the property's remark; at TF2's defaults it is the chat's 12 s (800 ticks), the
+  local player's kill feed tying it, the freeze cam (5.65 s, pinned to `ObserverCamera` by `HudReachTests`), a Pass Time
+  notice (3.45 s), a streak banner (3 s) and robot destruction's blink (2 s) inside it. **Not the "about 60 s" D275 guessed**:
+  nothing inventoried lives longer than 12 s at the defaults. *Not measured*: the longest one-shot sequence in TF2's shipped
+  `hudanimations_*.txt`.
+- **The clock lands a whole reach after the clock the seek began on** (`FramePresenter.HudClockAt`), so whatever the moment
+  before left has aged at least the reach by the landing, the longest anything lives: chat lines, notices and banners from
+  before the seek go without a forget of their own.
+- **Spread**: the ticks before the window run ahead of the scene's batches, `HudTicksPerFrame` (64) a frame; a frame
+  between batches runs no HUD frame and shows the HUD drawn last (it had heard the transport's tick between the pre-roll's,
+  out of order). A reset no seek led to — the first overlay of a session, a step back — runs the same pre-roll first
+  (`HudPreRollBefore`). Tests `FramePresenterHudTests.ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach`,
+  `StepSkip_ASeekSpreadOverFrames_HearsEachTickOfTheHudsReachOnceInOrder`.
+- **The three open items above, closed**, each tested as the pre-roll's frame sequence against a playthrough, its control the
+  window-shaped reset before D275: (a) `VguiHudSeekClockTests.Frame_ASeekPastALoopsEdgeBeforeTheWindow_LandsOnThePlaythroughsPhase`
+  — a loop whose edge is inside the reach; **limit**: a loop whose edge came before the reach runs from the reset frame
+  (its phase is a function of the edge, so no reach bounds it); (b)
+  `VguiHudPreRollTests.Frame_ASeekIntoAFreezeCamEnteredBeforeTheWindow_FiresFreezecamStartedAtThePlaythroughsTime`; (c)
+  `…Frame_ASeekPastARobotDestructionScoreBeforeTheWindow_BlinksFromThePlaythroughsTime`. **Still open in (b)**: callouts due
+  inside the pre-roll are placed with no drawn view (B752), so a seek draws none where the playthrough drew them.
+  **Found in (c)**: `teamplay_round_start` sets the bars' approach speed — event state with no bound, lost past the reach.
+- **Deleted**, each with a test showing the pre-roll reaching its case: the feed's window replay (a reset hears what
+  `HudEventFeed.Forget` names), `VguiHud.ReplayedRealTime`, `VguiRichText.EndFades` (`Seek_BackBeforeAChatLine_DrawsTheLineNoMore`
+  is red with the clock not landing a reach on), Pass Time's catch-up (`VguiHudPasstimeSeekTests`, its control the old
+  shape). **Kept, with the reason in the code**: the item walk's span replay (a finished walk is absorbing), the tip's and
+  duck level-ups' streams, the voice speaker list's `Replay` (a spurt of speech has no bound), the streak banner's
+  `Forget` (`cl_hud_killstreak_display_time` is the watcher's, up to 100 s), Pass Time's `SeekReset` (a notice of the
+  moment before runs on another `curtime`'s timers). Each kept replay runs at the reset frame, now the pre-roll's first tick.
+- **Not dealt before the window**: the HUD's script sounds over the ticks before the window are silent, as before D275 (the
+  HUD's deals are the view's, which no checkpoint keeps, D272); the window's are dealt as before.
+- **Cost** (*measured*, Debug, `measurements/2026-12-02-b876-d275-hud-preroll.md`): about 69 µs a HUD tick on z1800 and 214
+  µs on the live granary POV, 667 ticks before the window in 84.9 and 508.3 ms (measurements/2026-12-02-b876-d275-hud-preroll.md); the
+  worst frame is the reset frame's, almost all the item walk's replay: **still above a frame, open** (the same measurement) —
+  39.1 ms on z1800 at 57000, 365.4 ms on the granary at 17000 (measurements/2026-12-02-b876-d275-hud-preroll.md; fix 15:
+  30.4 and 292.5 ms, measurements/2026-12-01-b876-item-walk-replay.md). **Found, open**: a seek past a demo's last tick (granary 20000) resets again at the overlay after its
+  landing — *read*, not traced: the transport's tick there is not the seek's target — running the overlay's pre-roll and the
+  item walk once more (245.0 ms, measurements/2026-12-02-b876-d275-hud-preroll.md). **Reverse play** steps back a tick a frame, and each step is a reset:
+  each now runs the 800-tick pre-roll (before D275, each ran the window replay and the item walk), *not measured*.
+- **Gate phase 1** at `81424606a` (gcor): Core 4119, Cli 75, Logging 37, Fonts 6, Animation 5455, Scene 5663, Audio 672,
+  Presentation 2527, Content 2204, Corpus 332, Rendering 1835, Viewer 231 executed, 0 failed. No UI test was touched; phase
+  2 not run here. Not verified by looking.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
@@ -49679,7 +52736,14 @@ install's archives. (1) A weapon whose wire names no model — `CWeaponMedigun`,
 (`ScenePropTrack.ItemDefinitionIndex`) — is drawn from its item, so the build never sees a model set and its pose history
 is never resized; the engine's client sets the item's model and runs `OnNewModel` (*the client-side SetModel path is
 inferred, not read*). (2) A map's own `.mdl` packed in its BSP pakfile is not in `Archives.Read`, and the map loads in
-parallel with the decode (B507), so its facts are null. Both get no resize, and keep whatever the track's previous
+parallel with the decode (B507), so its facts are null. (3) **A model the build reaches only through the view's
+`Describe`** (`ViewerPresenter`'s `ModelResolved` → `DemoTimeline.OnNewModel(entity, looping, staticProp, sequenceLoops)`,
+B876 review 1): the call carries the pose-parameter loops, the static-prop flag and the sequence loops, not the model's
+bone controllers or `IsSequenceLooping` as written, so its `m_iv_flEncodedController` keeps the constructor's width of
+four, no looping flag and no `SetBoneController( i, 0.0 )` zero, and its layers' guard sees no sequence loop (the
+controllers are B876's, `c_baseanimating.cpp:1140-1149`). The facts are not at hand there: the view's resolution hands no
+`ModelBoneController` list across. (Part 3 is kept here by B876 review 2; **B873's own branch edits this entry too**, so a
+merge of the two keeps both.) Both get no resize, and keep whatever the track's previous
 model said — its static-prop exemption and its sequence looping — or nothing for a first model, until the view restates
 the flags; after a static-prop model, every cycle reset the engine would run is skipped (B870 review 2, Fable). Fix shape: resolve the item's model in the
 build (the item schema is already in `GameContent`), and give the facts the map's pakfile once it is read — or read the
@@ -51296,6 +54360,8 @@ that left the variable alone sits in the history, a target between the variable'
 sample equal to the older and a third, earlier sample that differs, and the hermite bends off the held value. Scenario
 (Fable): X slides to 400 by tick 40 and settles at frame 48; a latch at 49 only turns; with no rise, ticks 50-57 draw X off
 400. B860 holds such a variable only in the frames after a delay rise. *Not measured* how large or how common the bend is.
+**B876 review 3 closes it for the cycle, pose parameters, controllers and layers** (a settled variable draws its live
+value after an unchanged latch, `ScenePropTrack.LiveDrawn`); origin and angles, sampled without the live draw, remain.
 Fix shape: apply B860's per-variable armed state (`LatestChange`, `SettleFrame`) in `At` generally — a variable not re-armed
 since it settled is sampled at its last change — with a conformance test predicting 400 at 50-57. *Not fixed*.
 

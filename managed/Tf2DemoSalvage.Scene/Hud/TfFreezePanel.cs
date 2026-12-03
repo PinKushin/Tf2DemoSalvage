@@ -190,6 +190,9 @@ public sealed class TfFreezePanel : VguiEditablePanel, IHudElement
     /// <summary>`Reset` (:123): hidden.</summary>
     public void Reset() => Hide();
 
+    /// <summary>When the snapshot prompt is due: `freezecam_started`'s `curtime` plus 1.25 s, for a seek's test (D275).</summary>
+    internal float ShowSnapshotAt => _showSnapshotAt;
+
     /// <summary>`FireGameEvent` (:223).</summary>
     /// <param name="fired">The event.</param>
     /// <param name="state">The game state.</param>

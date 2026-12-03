@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
@@ -48,12 +50,36 @@ public sealed class Footsteps
     /// <summary>`UpdateStepSound`'s `static int iSkipStep` — one counter shared by every player, as in the engine.</summary>
     private int _skipStep;
 
-    /// <summary>Forgets every foot, for a seek.</summary>
-    public void Reset()
+    /// <summary>
+    /// Every foot's side, step cache and the shared skip counter, copied (D270; review 7, GLM R1): they carry every step
+    /// since the level loaded, and the steps are animation events walked whether drawn or not, so a camera-free checkpoint
+    /// keeps them exactly.
+    /// </summary>
+    /// <returns>The copy, which <see cref="Restore"/> puts back.</returns>
+    public SavedFootsteps Save() => new(new Dictionary<int, int>(_side), new Dictionary<(int, int), (string, SceneSound)>(_cache), _skipStep);
+
+    /// <summary>The feet as <see cref="Save"/> copied them; null forgets every foot, as a level's start.</summary>
+    /// <param name="saved">The copy, or null.</param>
+    public void Restore(SavedFootsteps? saved)
     {
         _side.Clear();
         _cache.Clear();
-        _skipStep = 0;
+        _skipStep = saved?.SkipStep ?? 0;
+
+        if (saved is null)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<int, int> pair in saved.Sides)
+        {
+            _side[pair.Key] = pair.Value;
+        }
+
+        foreach (KeyValuePair<(int, int), (string, SceneSound)> pair in saved.Cache)
+        {
+            _cache[pair.Key] = pair.Value;
+        }
     }
 
     /// <summary>One animation event 7001 on a player: the footstep it makes, or null where the engine makes none.</summary>
@@ -215,4 +241,22 @@ public sealed class Footsteps
         // `ep.m_flVolume = fvol` outside Mann vs. Machine: the script's own volume is drawn and thrown away.
         return drawn with { Channel = BodyChannel, Volume = volume };
     }
+}
+
+/// <summary>Every foot at one tick (<see cref="Footsteps.Save"/>, D270).</summary>
+/// <param name="Sides">`m_nStepside` per player.</param>
+/// <param name="Cache">`m_StepSoundCache` per player and foot.</param>
+/// <param name="SkipStep">`UpdateStepSound`'s shared `iSkipStep`.</param>
+public sealed record SavedFootsteps(
+    IReadOnlyDictionary<int, int> Sides,
+    IReadOnlyDictionary<(int Entity, int Side), (string Name, SceneSound Parameters)> Cache,
+    int SkipStep)
+{
+    /// <summary>The feet as text, in key order, for a test comparing two.</summary>
+    /// <returns>The text.</returns>
+    public string Fingerprint() =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"steps skip {SkipStep} sides {string.Join(' ', Sides.OrderBy(static pair => pair.Key).Select(static pair => $"{pair.Key}={pair.Value}"))} " +
+            $"cache {string.Join(' ', Cache.OrderBy(static pair => pair.Key).Select(static pair => $"{pair.Key.Entity}/{pair.Key.Side}={pair.Value.Name}"))}");
 }

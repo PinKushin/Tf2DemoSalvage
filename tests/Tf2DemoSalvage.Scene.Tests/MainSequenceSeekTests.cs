@@ -213,23 +213,17 @@ public sealed class MainSequenceSeekTests
     }
 
     /// <summary>
-    /// A skip's frames (every 99 packets, never drawn, `SimulatesOnly`) scan nothing, and the frame it lands on
-    /// recovers every player as a fresh seek would — or a long skip would scan 99 ticks a player a frame.
+    /// **Frames that only simulate pick the main sequence as played frames do** (B876 review 7 A): a light step is a frame of
+    /// the playthrough, so frames far apart under <see cref="EntityModelSet.SimulatesOnly"/> recover the activity's start as a
+    /// played frame after a gap does, and the frame after them matches a fresh seek. Supersedes B504's skip-frame shortcut
+    /// (scan nothing, roll on the frame's own tick), which went with TF2's skip (D270).
     /// </summary>
     [Test]
-    public void UpdateClientSideAnimations_ASkipThenItsLanding_ScansOnlyOnTheLandingAndMatchesASeek()
+    public void UpdateClientSideAnimations_SimulatingFramesThenAPlayedOne_MatchesASeek()
     {
         EntityModelSet models = Loaded();
-        Func<double, int, SceneProp?> timeline = models.PlayerPropAt!;
-        int probes = 0;
-        models.PlayerPropAt = (tick, entity) =>
-        {
-            probes++;
-            return timeline(tick, entity);
-        };
 
         PlayThrough(models, 0d, 30d, 1.0);
-        probes = 0;
         models.SimulatesOnly = true;
 
         for (double through = 129d; through < 390d; through += 99d)
@@ -237,10 +231,8 @@ public sealed class MainSequenceSeekTests
             Show(models, through);
         }
 
-        probes.ShouldBe(0, "a skip's frames scan nothing");
         models.SimulatesOnly = false;
-        Show(models, 390d).ShouldBe(Show(Loaded(), 390d), "the landing matches a fresh seek");
-        probes.ShouldBeGreaterThan(0, "the control: the landing did recover");
+        Show(models, 390d).ShouldBe(Show(Loaded(), 390d), "the frame after matches a fresh seek");
     }
 
     /// <summary>

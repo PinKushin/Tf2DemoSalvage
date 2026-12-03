@@ -35,6 +35,48 @@ public sealed class PoseKeyframesTests
         second.PoseParameters.ShouldBe([0.5f, 0.75f]);
     }
 
+    /// <remarks>
+    /// **A +0 stated after a −0 reads back as the +0** (B876 review 3, second round): the record's equality calls them
+    /// equal, so the scalars and the layer records shared the −0. Each field kind: a float scalar (the cycle), a nullable
+    /// float (the speed), a double (the animation start) and a layer record's weight. The first keyframe keeps its −0, the
+    /// control that the store kept what it was given.
+    /// </remarks>
+    [TestCase("cycle")]
+    [TestCase("speed")]
+    [TestCase("start")]
+    [TestCase("layer")]
+    public void Keyframes_APositiveZeroAfterANegativeZero_ReadsBackThePositiveZero(string field)
+    {
+        ScenePropTrack track = new(1, "models/a.mdl");
+
+        ScenePose Stated(float zero) => field switch
+        {
+            "cycle" => new ScenePose { Cycle = zero },
+            "speed" => new ScenePose { Speed = zero },
+            "start" => new ScenePose { AnimationStartSeconds = zero },
+            _ => new ScenePose { LayerElements = [new SceneAnimationLayer(Order: 1, Sequence: 7, Cycle: 0.5f, Weight: zero)] },
+        };
+
+        long Read(int index)
+        {
+            ScenePose pose = track.Keyframes[index].Pose;
+
+            return field switch
+            {
+                "cycle" => BitConverter.SingleToInt32Bits(pose.Cycle),
+                "speed" => BitConverter.SingleToInt32Bits(pose.Speed!.Value),
+                "start" => BitConverter.DoubleToInt64Bits(pose.AnimationStartSeconds),
+                _ => BitConverter.SingleToInt32Bits(pose.LayerElements[0].Weight),
+            };
+        }
+
+        track.Add(10, Stated(-0f) with { X = 1f });
+        track.Add(11, Stated(0f) with { X = 2f });
+
+        bool wide = field == "start";
+        (Read(0), Read(1)).ShouldBe((wide ? BitConverter.DoubleToInt64Bits(-0d) : BitConverter.SingleToInt32Bits(-0f), 0L));
+    }
+
     /// <remarks>**No sharing across a change**: a rest that differs anywhere reads back as its own.</remarks>
     [Test]
     public void Keyframes_RestDiffersInOneListValue_ReadsBackItsOwnValues()
@@ -150,11 +192,17 @@ public sealed class PoseKeyframesTests
         // Keyframe 999 is index 998; the trim keeps one before it, so 997 of 1,000 go and 3 stay.
         track.Keyframes.Count.ShouldBe(3);
         created.Single(entry => entry.Key.Name == "Stored[]").Value.ShouldBe((1L, 3L));
-        // The ints, by arithmetic: three applied-at lists of 3 (one per kept keyframe) = 9, and three histories of five
-        // int lists, each keeping 2 + HistoryTail (8) = 10 entries = 150; 159 in 18 arrays, plus one empty array (an
-        // int list holding nothing, not traced to its field). Untrimmed, each would be its 1,024-slot capacity. Plus the
-        // no-interpolation flag's tick list (B880 review 5): one change ever, so a list's first capacity of 4 — 20 and 163. Plus the packet curtimes (B880 review 12b item 5): one
-        // difference ever, its tick list and its value list at capacity 4 — 22 and 171.
-        created[typeof(int[])].ShouldBe((22L, 171L));
+        // The ints, by arithmetic: three applied-at lists of 3 (one per kept keyframe) = 9, and four histories — origin,
+        // cycle, pose parameters, bone controllers (B876) — of five int lists, each keeping 2 + HistoryTail (8) = 10 entries
+        // = 200; 209 in 23 arrays, plus one empty array (an int list holding nothing, not traced to its field); and the
+        // arming lists of the cycle, the pose parameters and the controllers (B876 review 2), one entry each — the creation,
+        // since the latches change nothing after it: 212 in 27. And the interpolation-list arrivals (B876 review 3), every
+        // update a latch, kept from the last at or before the cut — 999 and 1000: 214 in 28; and the settle cursor each of the
+        // three armed variables carries across the trim (item 5), one dictionary entry whose buckets are a 3-slot int array:
+        // 223 in 31. Untrimmed, each would be its 1,024-slot capacity. Less each history's changetimes, a float list since
+        // B876 session 5g (four lists of 10): 183 in 27. Plus the no-interpolation flag's tick list (B880 review 5): one change
+        // ever, so a list's first capacity of 4 — 28 and 187. Plus the packet curtimes (B880 review 12b item 5): one
+        // difference ever, its tick list and its value list at capacity 4 — 30 and 195.
+        created[typeof(int[])].ShouldBe((30L, 195L));
     }
 }

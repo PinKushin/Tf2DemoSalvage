@@ -760,11 +760,23 @@ public sealed partial class EntityState
     /// **<c>m_nOrder</c> is the layer's position and its identity.** <c>AccumulateLayers</c> sorts
     /// by it and skips anything at or past <c>MAX_OVERLAYS</c>
     /// (<c>c_baseanimatingoverlay.cpp:307</c>), which is how the engine marks a slot unused — so an
-    /// order of fifteen is not layer fifteen, it is no layer at all.
+    /// order of fifteen is not layer fifteen, it is no layer at all. Two elements claiming one order: the lower wins
+    /// (<see cref="SceneAnimationLayers.Accumulated"/>, B876).
     /// </remarks>
-    public IReadOnlyList<SceneAnimationLayer> AnimationLayers()
+    public IReadOnlyList<SceneAnimationLayer> AnimationLayers() => SceneAnimationLayers.Accumulated(AnimationLayerElements());
+
+    /// <summary>The <c>m_AnimOverlay</c> vector element by element, unused ones included (B876).</summary>
+    /// <returns>One per element below the vector's length — or, with no length stated, up to the highest element sent.</returns>
+    /// <remarks>
+    /// **Element by element because the engine's interpolation is**: one `CInterpolatedVar` per element
+    /// (<c>c_baseanimatingoverlay.cpp:103-108</c>), kept whatever the element's order. A field never sent is the
+    /// constructor's zero (`C_AnimationLayer::Reset`, `client/animationlayer.h:64-76`) — except the order, which that
+    /// constructor leaves unset; read here as `MAX_OVERLAYS`, unused, the value the engine's own note says new layers'
+    /// histories should hold (<c>c_baseanimatingoverlay.cpp:109</c>).
+    /// </remarks>
+    public IReadOnlyList<SceneAnimationLayer> AnimationLayerElements()
     {
-        SortedDictionary<int, (int? Sequence, float? Cycle, float? Weight, int? Order)> slots = [];
+        SortedDictionary<int, (int? Sequence, float? Cycle, float? Weight, int? Order, float? PrevCycle)> slots = [];
 
         int? length = null;
 
@@ -800,10 +812,11 @@ public sealed partial class EntityState
 
             // Stryker restore all
 
-            (int? sequence, float? cycle, float? weight, int? order) =
-                slots.TryGetValue(element, out (int? Sequence, float? Cycle, float? Weight, int? Order) held)
+            (int? sequence, float? cycle, float? weight, int? order, float? prevCycle) =
+                slots.TryGetValue(
+                    element, out (int? Sequence, float? Cycle, float? Weight, int? Order, float? PrevCycle) held)
                     ? held
-                    : (null, null, null, null);
+                    : (null, null, null, null, null);
 
             ReadOnlySpan<char> field = rest[(dot + 1)..];
 
@@ -823,41 +836,160 @@ public sealed partial class EntityState
             {
                 order = (int)value.AsInt;
             }
+            else if (field.SequenceEqual("m_flPrevCycle"))
+            {
+                prevCycle = value.AsFloat;
+            }
 
-            slots[element] = (sequence, cycle, weight, order);
+            slots[element] = (sequence, cycle, weight, order, prevCycle);
         }
 
-        List<SceneAnimationLayer> layers = [];
+        // The lifted comparison, as in EconAttributes: with no length declared every element sent is kept, which is the
+        // defensive reading; past the length an element is a stale slot from before the vector shrank.
+        int count = length ?? (slots.Count > 0 ? slots.Keys.Max() + 1 : 0);
+        count = Math.Clamp(count, 0, SceneAnimationLayers.MaximumOverlays);
 
-        foreach ((int element, (int? sequence, float? cycle, float? weight, int? order)) in slots)
+        if (count == 0)
         {
-            // The lifted comparison, as in EconAttributes: with no length declared this is false
-            // and the element is kept, which is the defensive reading.
-            if (element >= length)
-            {
-                continue;
-            }
-
-            // `if (m_AnimOverlay[i].m_nOrder < MAX_OVERLAYS)` — anything else is an unused slot.
-            // Stryker disable once : a mutant that empties the guard body leaves 'position' and
-            // 'plays' unassigned (CS0165), and Safe Mode then drops every mutation in this
-            // method — B410.
-            if (order is not { } position || position >= MaximumOverlays || sequence is not { } plays)
-            {
-                continue;
-            }
-
-            layers.Add(new SceneAnimationLayer(
-                position, plays, cycle ?? 0f, weight ?? 0f));
+            return [];
         }
 
-        layers.Sort((first, second) => first.Order.CompareTo(second.Order));
+        SceneAnimationLayer[] elements = new SceneAnimationLayer[count];
 
-        return layers;
+        for (int element = 0; element < count; element++)
+        {
+            (int? sequence, float? cycle, float? weight, int? order, float? prevCycle) =
+                slots.GetValueOrDefault(element);
+
+            elements[element] = new SceneAnimationLayer(
+                order ?? SceneAnimationLayers.MaximumOverlays,
+                sequence ?? 0,
+                cycle ?? 0f,
+                weight ?? 0f,
+                element,
+                prevCycle ?? 0f);
+        }
+
+        return elements;
     }
 
-    /// <summary><c>MAX_OVERLAYS</c>, <c>c_baseanimatingoverlay.h:46</c>.</summary>
-    private const int MaximumOverlays = 15;
+    /// <summary>Which bone controllers and overlay-layer fields one update carried (B876 review 1, B885).</summary>
+    /// <param name="entity">The update as the decoder read it.</param>
+    /// <returns>Everything for an <c>Enter</c>, which decodes from a baseline; otherwise the properties the delta named.</returns>
+    /// <remarks>
+    /// **The decoder's own list, not a compare of two states** (B243): a delta names each property it carries, a re-sent
+    /// equal value included, and the unpack writes exactly those over `PreDataUpdate`'s restore
+    /// (`c_baseentity.cpp:2164-2167`). An `Enter` forgets and applies a baseline first (<see cref="EntityStateTable"/>), so
+    /// every field is written.
+    /// </remarks>
+    public static AnimationSent AnimationSentBy(DecodedEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        if (entity.UpdateType == EntityUpdateType.Enter)
+        {
+            return AnimationSent.Everything;
+        }
+
+        AnimationSent sent = default;
+        IReadOnlyList<DecodedProperty> properties = entity.Properties;
+
+        if (properties is DecodedProperties decoded)
+        {
+            for (int index = 0; index < decoded.Count; index++)
+            {
+                sent = NoteSent(decoded.KeyAt(index), sent);
+            }
+        }
+        else
+        {
+            foreach (DecodedProperty property in properties)
+            {
+                sent = NoteSent(PropertyKeys.Of(property.Definition), sent);
+            }
+        }
+
+        return sent;
+    }
+
+    /// <summary>`m_flAnimTime`'s key: carried means its receive proxy ran (B876 review 2).</summary>
+    internal const string AnimTimeKey = $"{AnimTimeTable}.{AnimTimeProperty}";
+
+    /// <summary>`m_flSimulationTime`'s key.</summary>
+    internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
+
+    /// <summary>`m_flCycle`'s key.</summary>
+    private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
+
+    /// <summary>Marks one carried key if it is an animation-latched field or the animation time.</summary>
+    private static AnimationSent NoteSent(string key, AnimationSent sent)
+    {
+        if (IndexOfController(key) is { } input)
+        {
+            return input < ScenePropTrack.MaxStudioBoneControllers ? sent with { Controllers = sent.Controllers | (1 << input) } : sent;
+        }
+
+        if (IndexOfPoseParameter(key) is { } parameter)
+        {
+            return parameter < ScenePropTrack.MaxStudioPoseParameters
+                ? sent with { PoseParameters = sent.PoseParameters | (1 << parameter) }
+                : sent;
+        }
+
+        if (key.Equals(CycleKey, StringComparison.Ordinal))
+        {
+            return sent with { Cycle = true };
+        }
+
+        if (key.Equals(AnimTimeKey, StringComparison.Ordinal))
+        {
+            return sent with { AnimationTime = true };
+        }
+
+        if (PathTail(key, "m_AnimOverlay") is not { } tail)
+        {
+            return sent;
+        }
+
+        ReadOnlySpan<char> rest = key.AsSpan(tail);
+        int dot = rest.IndexOf('.');
+
+        if (dot <= 0 ||
+            !int.TryParse(rest[..dot], NumberStyles.None, CultureInfo.InvariantCulture, out int element) ||
+            element >= SceneAnimationLayers.MaximumOverlays ||
+            LayerField(rest[(dot + 1)..]) is not { } field)
+        {
+            return sent;
+        }
+
+        return sent with { Layers = sent.Layers | (UInt128.One << ((element * AnimationSent.LayerFields) + field)) };
+    }
+
+    /// <summary>A layer field's position in <see cref="AnimationSent"/>: sequence, cycle, prev cycle, weight, order.</summary>
+    private static int? LayerField(ReadOnlySpan<char> field)
+    {
+        if (field.SequenceEqual("m_nSequence"))
+        {
+            return 0;
+        }
+
+        if (field.SequenceEqual("m_flCycle"))
+        {
+            return 1;
+        }
+
+        if (field.SequenceEqual("m_flPrevCycle"))
+        {
+            return 2;
+        }
+
+        if (field.SequenceEqual("m_flWeight"))
+        {
+            return 3;
+        }
+
+        return field.SequenceEqual("m_nOrder") ? 4 : null;
+    }
 
     /// <summary>The sub-table an animating entity's pose parameters arrive under.</summary>
     public const string PoseParameterTable = "m_flPoseParameter";
@@ -1084,7 +1216,8 @@ public sealed partial class EntityState
     /// The engine has no equivalent hazard because <c>RecvProxy_SimulationTime</c> runs during
     /// decode and stores a time; the raw offset never survives the packet.
     ///
-    /// **Only a time THIS update wrote is decoded** (B880 review 8, Fable, Sonnet). The proxy runs only for a property the
+    /// **Only a time THIS update wrote is decoded** (B880 review 8, Fable, Sonnet; B876 review 2 found the same rule, and
+    /// takes this one at the merge). The proxy runs only for a property the
     /// decoded buffer names (`RecvTable_Decode`, installed engine.dll x64 PE stamp `0x6AC41507`, `FUN_18018b740`, loops
     /// over the indices its buffer carries), so a delta that omits <c>m_flAnimTime</c>, or a re-entry whose baseline and
     /// wire both omit it, leaves the absolute time the entity already held. Re-decoding the retained raw offset against
@@ -1132,12 +1265,6 @@ public sealed partial class EntityState
 
     /// <summary>Whether the update just applied wrote <c>m_flAnimTime</c>.</summary>
     public bool AnimationTimeWritten { get; private set; }
-
-    /// <summary>The flat key the simulation time arrives under.</summary>
-    private const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
-
-    /// <summary>The flat key the animation time arrives under.</summary>
-    private const string AnimTimeKey = $"{AnimTimeTable}.{AnimTimeProperty}";
 
     /// <summary>Whether the update being applied wrote <see cref="SimulationTimeKey"/>, since the last decode.</summary>
     private bool _simulationTimeWritten;
@@ -1332,7 +1459,7 @@ public sealed partial class EntityState
     /// Resolved here rather than at each call site so there is one answer to "is this drawn",
     /// whatever kind of entity is asking. A class declares one of these tables, never both.
     /// </remarks>
-    private int Effects() =>
+    internal int Effects() =>
         Integer($"{BaseEntityTable}.{EffectsProperty}") ??
         Integer($"{ViewModelTable}.{EffectsProperty}") ??
         0;
@@ -2179,6 +2306,13 @@ public sealed partial class EntityState
     /// guard; `DemoTimeline` combines them (B69).
     /// </remarks>
     public bool IsBoneMergeFastCull => (Effects() & BoneMergeFastCull) != 0;
+
+    /// <summary>
+    /// <c>m_MoveType</c> as the wire states it — <c>movetype</c>, <c>SENDINFO_NAME</c>'d (<c>server/baseentity.cpp:290</c>),
+    /// received by <c>RecvProxy_MoveType</c> (<c>c_baseentity.cpp:397-400</c>) — or null while no update has stated one,
+    /// where the client holds <c>Clear()</c>'s <c>MOVETYPE_NONE</c> (<c>:1023</c>).
+    /// </summary>
+    public int? MoveType => Integer($"{BaseEntityTable}.movetype");
 
     public int? Attachment()
     {

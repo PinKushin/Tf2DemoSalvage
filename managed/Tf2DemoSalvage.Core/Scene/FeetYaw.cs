@@ -78,6 +78,8 @@ public record struct FeetYaw
         {
             // `if ( m_PoseParameterData.m_flLastAimTurnTime <= 0.0f )` — the feet start under the
             // eyes rather than at zero, so a player who has never moved is not drawn facing east.
+            // **At the first update moving or not, above Valve** (D268): the engine plants only in the standing branch
+            // (`multiplayer_animstate.cpp:1726-1731`), so a player first updated moving turns round from its zeroed feet.
             Goal = eyeYaw;
             Current = eyeYaw;
             _started = true;

@@ -76,7 +76,7 @@ public sealed class ClientClock
     internal void Note(int demoTick, int serverTick)
     {
         int offset = (demoTick == int.MinValue ? 0 : demoTick) - serverTick;
-        int maxDriftTicks = (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
+        int maxDriftTicks = MaxDriftTicks;
         int paused = PausedThrough(demoTick);
 
         FirstOffset ??= offset;
@@ -94,9 +94,16 @@ public sealed class ClientClock
 
         // A second slam in one frame replaces the first: the frame draws only what the last left. A packet stamped below
         // the newest change (B881, or a signon tick written out of order) is read after it, so it counts from there.
-        int at = demoTick;
+        Slam(demoTick, lag);
+    }
 
-        if (_ticks.Count > 0 && _ticks[^1] >= demoTick)
+    /// <summary>The drift limit in ticks: <c>(int)(cl_clockdrift_max_ms · 0.001 / interval + 0.5)</c>.</summary>
+    private int MaxDriftTicks => (int)((ClockDriftMaxMs * 0.001f / IntervalPerTick) + 0.5f);
+
+    /// <summary>A slam at a demo tick, as <see cref="Note"/> keeps one: a second in one frame replaces the first.</summary>
+    private void Slam(int at, int lag)
+    {
+        if (_ticks.Count > 0 && _ticks[^1] >= at)
         {
             at = _ticks[^1];
             _ticks.RemoveLast();

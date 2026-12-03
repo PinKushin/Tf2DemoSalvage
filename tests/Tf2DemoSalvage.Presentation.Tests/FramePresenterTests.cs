@@ -199,7 +199,7 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         FakeFrameDevice device = new();
 
-        frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick), null);
+        frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
         frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the control: the first move is a skip");
 
         frames.DrawOver(Frame(tick: 100), AlongX, device);
@@ -234,10 +234,10 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         DemoTimeline next = SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current);
 
-        frames.ShowMomentOver(Frame(tick: 500), 500d, null, static tick => Frame(tick: (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 500), 500d, null, static tick => Frame(tick: (int)tick), jumps: 1);
         int skips = frames.Skip.ShouldNotBeNull().Skips;
 
-        frames.ShowMomentOver(Frame(next, 500), 500d, null, tick => Frame(next, (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(next, 500), 500d, null, tick => Frame(next, (int)tick), jumps: 1);
 
         frames.Skip.ShouldNotBeNull().Skips.ShouldBe(skips + 1);
     }
@@ -263,10 +263,10 @@ public sealed class FramePresenterTests
         FramePresenter frames = Presenter();
         (int, int) sound = default;
 
-        frames.ShowMomentOver(Frame(tick: 400), 400d, null, static tick => Frame(tick: (int)tick), null, jumps: 1);
+        frames.ShowMomentOver(Frame(tick: 400), 400d, null, static tick => Frame(tick: (int)tick), jumps: 1);
         frames.Skip!.Take(ref sound);
-        frames.ShowMomentOver(Frame(tick: 20000), 20000d, null, static tick => Frame(tick: (int)tick), null, jumps: 2);
-        frames.ShowMomentOver(Frame(tick: 20053), 20053d, null, static tick => Frame(tick: (int)tick), null, jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20000), 20000d, null, static tick => Frame(tick: (int)tick), jumps: 2);
+        frames.ShowMomentOver(Frame(tick: 20053), 20053d, null, static tick => Frame(tick: (int)tick), jumps: 2);
 
         FrameSkip last = frames.Skip.ShouldNotBeNull();
 

@@ -241,6 +241,13 @@ public static class PlayerActivityState
     public static bool IsMoving(PlayerActivity activity) =>
         activity is PlayerActivity.Run or PlayerActivity.StandIdle or PlayerActivity.Deployed or PlayerActivity.DeployedIdle;
 
+    /// <summary>Whether `HandleDucking` answers, so `CalcMainActivity` never reaches `HandleSwimming` (`multiplayer_animstate.cpp:955-958`).</summary>
+    /// <param name="flags">The player's <c>m_fFlags</c>.</param>
+    /// <param name="speed">Horizontal speed in units a second.</param>
+    /// <param name="posture">What TF's `HandleDucking` asks beyond the flags.</param>
+    /// <returns>True when the duck answered.</returns>
+    public static bool Ducks(int flags, float speed, TfPosture posture) => Ducked(flags, speed, posture) is not null;
+
     /// <summary>`CTFPlayerAnimState::HandleDucking` (`tf_playeranimstate.cpp:1341-1392`), or null when it returns false.</summary>
     private static PlayerActivity? Ducked(int flags, float speed, TfPosture posture)
     {
