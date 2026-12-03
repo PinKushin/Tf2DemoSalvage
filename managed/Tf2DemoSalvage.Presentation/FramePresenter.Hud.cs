@@ -96,6 +96,7 @@ public sealed partial class FramePresenter
         (HudView view, float[] worldToScreen, ViewFrame frame) = window.At(hudTick);
 
         BeginLedgerAhead(view);
+        ReadHudFades(view);
 
         return HudStateAt(
             view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = HudClockAt(view.RealTime, hudTick, view.Timeline) },
@@ -381,6 +382,26 @@ public sealed partial class FramePresenter
         if (view.Timeline is { HasRecordedView: true } demo && !ReferenceEquals(demo, _ledgerOf))
         {
             _ = BeginLedger(demo, new HudConVars(null, view.ClientConVars).GetBool(TournamentGui));
+        }
+    }
+
+    /// <summary>
+    /// **The seek's HUD reach takes the watcher's own fade times** (D278): `hud_deathnotice_time` (tf/hud_basedeathnotice.cpp:31),
+    /// `hud_saytext_time` (hud_basechat.cpp:37) and `cl_hud_killstreak_display_time` (tf_hud_deathnotice.cpp:53), as the
+    /// panels themselves read them, so a longer fade in a user's config lengthens the pre-roll.
+    /// </summary>
+    private void ReadHudFades(in HudView view)
+    {
+        HudConVars watcher = new(null, view.ClientConVars);
+        double deathNotice = watcher.GetFloat("hud_deathnotice_time");
+        double sayText = watcher.GetFloat("hud_saytext_time");
+        double streak = watcher.GetFloat("cl_hud_killstreak_display_time");
+        WindowSettings now = _hudEvents.Settings;
+        WindowSettings read = now with { DeathNoticeSeconds = deathNotice, SayTextSeconds = sayText, KillStreakSeconds = streak };
+
+        if (read != now)
+        {
+            _hudEvents.Settings = read;
         }
     }
 

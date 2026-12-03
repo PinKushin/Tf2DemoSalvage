@@ -84,7 +84,7 @@ public sealed class FramePresenterHudTests
                     Asked.Add(tick);
                     InAsk?.Invoke(tick);
 
-                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)), [], Frame(tick));
+                    return (new HudView(_timeline, tick, null, null, null, null, (float)Wall, 90f, Mode, FollowedAt(tick)) with { ClientConVars = ClientConVars }, [], Frame(tick));
                 },
                 () =>
                 {
@@ -103,6 +103,9 @@ public sealed class FramePresenterHudTests
         }
 
         public GameContent? Game { get; }
+
+        /// <summary>The watcher's own ConVars the window hands the HUD: none set by default.</summary>
+        public Func<string, string?>? ClientConVars { get; set; }
 
         /// <summary>The camera the window draws through: free by default.</summary>
         public CameraMode Mode { get; set; } = CameraMode.Free;
@@ -582,6 +585,27 @@ public sealed class FramePresenterHudTests
         window.Asked.Clear();
         window.Overlay(target);
         window.Asked.ShouldBe([target]);
+    }
+
+    /// <summary>
+    /// **A seek's HUD reach is the watcher's own fade times, not the defaults** (D278; D275): `hud_saytext_time` 20 keeps a chat
+    /// line twenty seconds (hud_basechat.cpp:37), so the seek hears twenty seconds before its target. Until D278 the feed's
+    /// settings were never set in production and every seek heard the defaults' twelve. The control: the defaults' reach.
+    /// </summary>
+    [Test]
+    public void Seek_AWatcherWithALongerChatFade_HearsThatFadeBeforeTheTarget()
+    {
+        Window window = new() { ClientConVars = static name => name == "hud_saytext_time" ? "20" : null };
+        int target = Timeline.FirstTick + 1500;
+        int reach = WindowReach.HudTicks(new WindowSettings(SayTextSeconds: 20d), Timeline.IntervalPerTick);
+
+        reach.ShouldBeGreaterThan(WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick), "the control: longer than the defaults'");
+
+        window.Overlay(Timeline.FirstTick);
+        window.Asked.Clear();
+        window.Seek(target);
+
+        window.Asked.ShouldBe([.. Enumerable.Range(target - reach, reach + 1)]);
     }
 
     /// <summary>
