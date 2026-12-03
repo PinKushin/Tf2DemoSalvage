@@ -81,7 +81,8 @@ try {
 
         # The status is the heading's last " — " segment; a title can say "open" as a verb (B773: "does not open").
         $status = ($heading -split ' — ')[-1]
-        if ($status -match '(?i)\bopen\b' -and $status -notmatch '(?i)needs owner') {
+        # D278 (owner, 2026-12-03): a bug's finished, gated parts merge as they land; the heading says "gated parts merge (D278)".
+        if ($status -match '(?i)\bopen\b' -and $status -notmatch '(?i)needs owner|gated parts merge \(D278\)') {
             $refusals += "$($b.Branch): $heading"
         }
     }

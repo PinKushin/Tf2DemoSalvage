@@ -49422,7 +49422,7 @@ restored or overwritten value here where the engine has the networked one. Fix s
 `ScenePropTrack.Add` (the entity table knows it) and treat both as sending everything; call `OnNewModel` on every
 creation. *Not fixed*.
 
-## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN (review 4 parts open, below)
+## B876 — animation layers and bone controllers take the earlier keyframe, where the engine interpolates them (2026-11-26) — OPEN, gated parts merge (D278); D276's reverse-play HUD owed on the reset base
 
 Found in B871's review (Sonnet asked whether `m_iv_flEncodedController` is modelled), *read*. The engine registers both as
 interpolated, animation-latched variables: `m_iv_flEncodedController` (`AddVar( m_flEncodedController, …,
