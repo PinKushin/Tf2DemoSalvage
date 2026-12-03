@@ -147,8 +147,8 @@ public sealed class FramePresenterHudTests
         /// <summary>The moment presenter the frames show through.</summary>
         public MomentPresenter Moments { get; }
 
-        public VguiDrawList? Overlay(int tick) =>
-            Frames.BuildOverlay(new OverlayFrame(_timeline, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d), null);
+        public VguiDrawList? Overlay(int tick, bool reversing = false, IReverseHudPolicy? policy = null) =>
+            Frames.BuildOverlay(new OverlayFrame(_timeline, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, reversing, policy), null);
 
         /// <summary>A seek: the transport jumps, so the move is a skip (D221).</summary>
         /// <param name="tick">The target.</param>
@@ -1089,6 +1089,175 @@ public sealed class FramePresenterHudTests
         ]);
         window.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(first - seed, "the measurement's count is the span replayed");
         window.Frames.HudStepsBuilt.ShouldBe(0, "SourceTV keeps no ledger: its targets are the camera's (fix 15)");
+    }
+
+    /// <summary>
+    /// **A reverse-play frame runs no HUD pre-roll and builds no item walk** (D276, above Valve; B876 fix 17): under the default
+    /// policy each step back is the cheap reset — the window is asked about the frame's own tick only, no pre-roll begins, and
+    /// the item walk walks nothing. The control: the same step back with reverse play not running (paused, stepped) runs the
+    /// pre-roll over the HUD's reach and walks the span. Red with the reset's policy ignored: every frame pre-rolls.
+    /// </summary>
+    [Test]
+    public void Overlay_AReversePlayFrame_RunsNoHudPreRoll()
+    {
+        int target = Timeline.FirstTick + 2500;
+        int reach = WindowReach.HudTicks(new WindowSettings(), Timeline.IntervalPerTick);
+        Window reversing = new(hud: SchemeHud());
+        Window stepped = new(hud: SchemeHud());
+
+        foreach (Window window in new[] { reversing, stepped })
+        {
+            window.Overlay(Timeline.FirstTick);
+            window.Overlay(target);
+            window.Asked.Clear();
+        }
+
+        int preRolls = reversing.Frames.HudPreRolls;
+
+        reversing.Overlay(target - 1, reversing: true);
+        stepped.Overlay(target - 1);
+
+        reversing.Frames.HudPreRolls.ShouldBe(preRolls);
+        // Its own tick only; a reset frame asks its tick more than once on this base (the seek tests' `first, first, first`).
+        reversing.Asked.Distinct().ShouldBe([target - 1]);
+        reversing.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(0);
+        stepped.Frames.HudPreRolls.ShouldBe(preRolls + 1, "the control: a step back with reverse play not running pre-rolls once");
+        stepped.Asked.ShouldContain(target - 1 - reach, "the control: the pre-roll's first tick");
+        stepped.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBeGreaterThan(0, "the control: the span is walked");
+    }
+
+    /// <summary>
+    /// **A reverse frame that throws does not leave its cheap reset to the next frame** (D276 review): the frame after reverse
+    /// stops runs the pre-roll and walks the item span, though the reverse frame before it threw once the cheap reset was set.
+    /// The control: the same stop frame with no throw. Red with the cheap reset cleared only in the HUD frame's `finally`.
+    /// </summary>
+    [Test]
+    public void Overlay_AReverseFrameThatThrew_LeavesTheStopFramesItemWalk()
+    {
+        int target = Timeline.FirstTick + 2500;
+        Window threw = new(hud: SchemeHud());
+        Window control = new(hud: SchemeHud());
+
+        foreach (Window window in new[] { threw, control })
+        {
+            window.Overlay(Timeline.FirstTick);
+            window.Overlay(target);
+        }
+
+        threw.InAsk = _ => throw new InvalidOperationException("a reverse frame fails");
+        Should.Throw<InvalidOperationException>(() => threw.Overlay(target - 1, reversing: true));
+        threw.InAsk = null;
+        control.Overlay(target - 1, reversing: true);
+
+        threw.Overlay(target - 1);
+        control.Overlay(target - 1);
+
+        control.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBeGreaterThan(0, "the control: the stop frame walks the span");
+        threw.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBe(control.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks);
+    }
+
+    /// <summary>
+    /// **`demo_reverse_hud_exact 1` runs the pre-roll on every reverse-play frame** (D276's alternative, kept: the owner asked
+    /// for the choice to be swappable): `AlwaysExact` pre-rolls each of three steps back, against the default's none.
+    /// Red with the overlay reading the default whatever it is handed.
+    /// </summary>
+    [Test]
+    public void Overlay_ReversePlayUnderAlwaysExact_RunsAPreRollEveryFrame()
+    {
+        int target = Timeline.FirstTick + 2500;
+        Window exact = new(hud: SchemeHud());
+        Window cheap = new(hud: SchemeHud());
+
+        foreach (Window window in new[] { exact, cheap })
+        {
+            window.Overlay(Timeline.FirstTick);
+            window.Overlay(target);
+        }
+
+        int preRolls = exact.Frames.HudPreRolls;
+
+        for (int step = 1; step <= 3; step++)
+        {
+            exact.Overlay(target - step, reversing: true, AlwaysExact.Instance);
+            cheap.Overlay(target - step, reversing: true, ExactWhenStopped.Instance);
+        }
+
+        exact.Frames.HudPreRolls.ShouldBe(preRolls + 3);
+        cheap.Frames.HudPreRolls.ShouldBe(preRolls, "the control: the default runs none while reversing");
+    }
+
+    /// <summary>
+    /// **The first frame after reverse play stops is the playthrough's** (D276; D275's oracle): a chat line 700 ticks before
+    /// the target is drawn at 153 by a playthrough one played frame a tick (`Seek_AChatLineInsideTheWindow_IsDrawnAtThePlaythroughsFadeStage`).
+    /// Reversing from 20 ticks past the target down to it, the cheap reset leaves the line drawn at 20 ticks past fading on
+    /// the wall clock (the control: reverse frames are not exact); the first frame after reverse stops, paused at the target, runs the pre-roll once — reset or
+    /// not, the tick unchanged — and draws the playthrough's 153, walking the item walk's span as a seek does. Red with the
+    /// stop frame not owing the pre-roll: it keeps 255.
+    /// </summary>
+    [Test]
+    public void Overlay_TheFrameAfterReversePlayStops_DrawsThePlaythroughsChat()
+    {
+        int target = Timeline.FirstTick + 800;
+        DemoTimeline timeline = WithAChatLineAt(target - 700);
+        Window played = new(timeline, hud: SchemeHud()) { PlaysFrames = true };
+
+        for (int tick = timeline.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - timeline.FirstTick) * (double)timeline.IntervalPerTick;
+            played.Play(tick);
+            played.Overlay(tick);
+        }
+
+        List<(string Text, int Alpha)> playthrough = played.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
+        Window reversed = new(timeline, hud: SchemeHud()) { Wall = 0d };
+
+        reversed.Overlay(timeline.FirstTick);
+        reversed.Overlay(target + 20);
+
+        for (int tick = target + 19; tick >= target; tick--)
+        {
+            reversed.Wall += timeline.IntervalPerTick;
+            reversed.Overlay(tick, reversing: true);
+        }
+
+        // The history keeps a line once printed, at alpha 0 when gone (`Seek_BackBeforeAChatLine_DrawsTheLineNoMore`): what is drawn is the rest.
+        List<(string Text, int Alpha)> reversing = Drawn(reversed);
+        int preRolls = reversed.Frames.HudPreRolls;
+
+        reversed.Overlay(target);
+
+        playthrough.ShouldBe([("\nhi", 153)], "the control: the playthrough draws the line in its fade");
+        reversing.ShouldHaveSingleItem().Alpha.ShouldBeLessThan(153, "the control: reverse frames are not exact, the line fading on as drawn");
+        reversed.Frames.HudPreRolls.ShouldBe(preRolls + 1);
+        Drawn(reversed).ShouldBe(playthrough);
+        reversed.Frames.Hud.ShouldNotBeNull().LastItemWalk.Ticks.ShouldBeGreaterThan(0, "the stop frame walks the span");
+
+        reversed.Overlay(target);
+
+        reversed.Frames.HudPreRolls.ShouldBe(preRolls + 1, "once: the next frame reads on");
+
+        static List<(string Text, int Alpha)> Drawn(Window window) =>
+            [.. window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().Where(run => run.Alpha > 0)];
+    }
+
+    /// <summary>
+    /// **`demo_reverse_hud_exact` picks the policy** (D276): unset or 0 is `ExactWhenStopped`, 1 is `AlwaysExact`, and it is
+    /// ours — declared, the watcher's, default 0.
+    /// </summary>
+    /// <param name="value">The watcher's value, or null where unset.</param>
+    /// <param name="exact">Whether `AlwaysExact` is picked.</param>
+    [TestCase(null, false)]
+    [TestCase("0", false)]
+    [TestCase("1", true)]
+    public void For_DemoReverseHudExact_PicksThePolicy(string? value, bool exact)
+    {
+        EngineConVar declared = EngineConVars.ByName(ReverseHudPolicies.ConVarName);
+
+        declared.Default.ShouldBe("0");
+        declared.Replicated.ShouldBeFalse("a watcher's choice");
+        IReverseHudPolicy expected = exact ? AlwaysExact.Instance : ExactWhenStopped.Instance;
+
+        ReverseHudPolicies.For(name => name == ReverseHudPolicies.ConVarName ? value : null).ShouldBeSameAs(expected);
     }
 
     /// <summary>

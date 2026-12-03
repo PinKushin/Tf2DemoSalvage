@@ -449,6 +449,36 @@ public sealed class PlaybackPresenterTests
         view.LastShownTick.ShouldBe(0);
     }
 
+    /// <summary>
+    /// **Reverse play is running only while playing at a negative speed** (D276: what the overlay's cheap HUD reset keys on):
+    /// paused at -1 it is not, playing at -1 it is, playing at 1 it is not, and it ends at the start, where playback stops.
+    /// </summary>
+    [Test]
+    public void Reversing_PlayingAtANegativeSpeed_IsTrueUntilPausedForwardOrAtTheStart()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, FakeElapsedTime time) = Wired(lastTick: 100);
+
+        view.Scrub(2);
+        view.ChooseSpeed(-1f);
+        bool paused = presenter.Reversing;
+
+        view.PressPlayPause(true);
+        bool playing = presenter.Reversing;
+
+        view.ChooseSpeed(1f);
+        bool forwards = presenter.Reversing;
+
+        view.ChooseSpeed(-1f);
+        time.Seconds = PlaybackPresenter.MaximumFrameSeconds;
+        presenter.Advance();
+
+        paused.ShouldBeFalse();
+        playing.ShouldBeTrue();
+        forwards.ShouldBeFalse();
+        view.LastShownTick.ShouldBe(0, "the control: the frame reached the start");
+        presenter.Reversing.ShouldBeFalse();
+    }
+
     [Test]
     public void Scrub_SeeksTheClockAndReportsTheMomentWithoutPlaying()
     {

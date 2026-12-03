@@ -2147,6 +2147,79 @@ public sealed class ViewerSessionTests
     }
 
     /// <remarks>
+    /// **The session's reverse play reaches the HUD's policy, and `demo_reverse_hud_exact` picks it** (D276, B876 fix 17): playing
+    /// backwards through the real transport, three frames each a step back run no HUD pre-roll under the default and the
+    /// first frame playing forwards again runs one; with `demo_reverse_hud_exact 1` in the autoexec each of the three runs one
+    /// and the forward frame none (nothing is owed). Stopped by playing forwards, not by a pause: a pause frame runs a pre-roll
+    /// of its own under either policy (measured here, not traced), which would hide the owed one. The controls: the frames
+    /// stepped back, and the autoexec reached the watcher's store. Red with the overlay not told it is reversing, or the
+    /// ConVar not read.
+    /// </remarks>
+    /// <param name="autoexec">The watcher's autoexec.</param>
+    /// <param name="exact">Whether it sets `demo_reverse_hud_exact 1`.</param>
+    [TestCase("", false)]
+    [TestCase("demo_reverse_hud_exact 1\n", true)]
+    public async Task RenderFrame_ReversePlay_RunsTheHudPreRollAsDemoReverseHudExactSays(string autoexec, bool exact)
+    {
+        using Rig rig = BuildWithAutoexec(autoexec).WithDevice();
+        // Its header given the length, or the playback clock has none to move in.
+        string scout = await WriteScoutDemo("reversehud-scout", 1000).ConfigureAwait(false);
+        string demo = await WriteDemoBesideTheMap("reversehud", await File.ReadAllBytesAsync(scout).ConfigureAwait(false), 1000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+
+        // The opening state applies in these frames, before the scrub (as `RenderFrame_InEyePausedAfterPlayingAndPausedBySeek_DrawTheSameEye`).
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        rig.Transport.Scrub(500);
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Frame();
+        }
+
+        int forwards = rig.Session.Presenter.Effects.HudPreRolls;
+
+        rig.Session.ClientConVar(ReverseHudPolicies.ConVarName).ShouldBe(exact ? "1" : null, "the control: the autoexec reached the watcher's store");
+        rig.Transport.ChooseSpeed(-1f);
+        Frame();
+
+        int preRolls = rig.Session.Presenter.Effects.HudPreRolls;
+        int from = rig.Transport.LastShownTick;
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            Frame();
+        }
+
+        int reversed = rig.Session.Presenter.Effects.HudPreRolls - preRolls;
+
+        rig.Transport.ChooseSpeed(1f);
+        Frame();
+
+        forwards.ShouldBeGreaterThan(0, "the control: the session's overlays reach the HUD");
+        rig.Transport.LastShownTick.ShouldBeLessThan(from, "the control: the frames stepped back");
+        reversed.ShouldBe(exact ? 3 : 0);
+        (rig.Session.Presenter.Effects.HudPreRolls - preRolls).ShouldBe(exact ? 3 : 1);
+
+        // A frame as the view draws one: the session's frame, then its overlay. The real transport's `CurrentTick` is its scrub
+        // bar's value, which `ShowTick` moves; the fake's is a plain property, so it is moved here.
+        void Frame()
+        {
+            rig.Session.RenderFrame();
+            rig.Transport.CurrentTick = rig.Transport.LastShownTick;
+            _ = rig.Session.BuildOverlay();
+        }
+    }
+
+    /// <remarks>
     /// **The run made on a tick is first heard by the next one, exactly** (B839 review 1, Fable): a config's waited loop sets
     /// a ConVar in every run, so in a playing frame the tick the clock lands on reads it as it is now, and the tick before
     /// it, whose run came after its packets, reads the value before the last run. The control: the frame played two ticks.

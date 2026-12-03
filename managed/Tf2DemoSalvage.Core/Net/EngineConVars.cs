@@ -295,6 +295,10 @@ public static class EngineConVars
         // Absent from `cvarlist.log`, held by `CvarNameConformanceTests.Ours`.
         new("demo_retimeview", "1", Replicated: false, Cheat: false),
 
+        // **OURS too** (D276): whether every reverse-play frame's HUD runs the full seek pre-roll (1), or only the first frame
+        // after reverse ends (0, the default) — `ReverseHudPolicies` in Presentation. Declared for the same reason as above.
+        new("demo_reverse_hud_exact", "0", Replicated: false, Cheat: false),
+
         // **Tournament mode, so `IsInTournamentMode` can be modelled instead of taken as off.**
         // All three `FCVAR_REPLICATED`, none `FCVAR_CHEAT` — a server sets them, not a player.
         // src/game/shared/teamplayroundbased_gamerules.cpp:202 and :227,

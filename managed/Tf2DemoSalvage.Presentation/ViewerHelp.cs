@@ -154,6 +154,10 @@ public static class ViewerHelp
                                      arrival ticks, as TF2 does. Default 1 (ours, not TF2's): by
                                      the server's own tick, which removes the stutter a laggy
                                      connection records. The view angles are TF2's either way.
+          demo_reverse_hud_exact 1   Rebuild the HUD exactly on every frame of reverse play.
+                                     Default 0 (ours): while playing backwards the HUD is
+                                     approximate (no kill feed, item panel not replayed) and
+                                     exact again on the first frame after reverse stops.
 
         ENVIRONMENT (scripts, CI and debugging only; nothing a user needs)
           TF2_FOLDER                 A tf folder that beats both cl_game_folder and Steam.
