@@ -45,7 +45,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// table (`tf_playeranimstate.cpp:142-151`).
 /// </param>
 /// <param name="Conditions">
-/// The five <c>m_nPlayerCond</c> bitfields, read as <c>CTFPlayerShared::InCond</c> does.
+/// The five <c>m_nPlayerCond</c> bitfields and the condition list's word, read as <c>CTFPlayerShared::InCond</c> does (B902).
 /// </param>
 /// <param name="BurningFor">
 /// Seconds since this player caught fire, or null when they are not alight (B336). The engine reads
