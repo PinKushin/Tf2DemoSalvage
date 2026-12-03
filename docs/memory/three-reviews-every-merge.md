@@ -24,7 +24,8 @@ one of the three.
   Fable). Fable lead: Opus replaces Fable. Check the lead's model first.
 - **Grok holds the Sonnet seat while its quota lasts** (owner, 2026-12-01: *"we have grok now too, till it runs out,
   so change sonnet for grok, till it runs out i think"*). Run it headless per [[grok-reviews-and-docs]], diff and
-  quotes inline. When Grok reports its quota spent, Sonnet takes the seat back.
+  quotes inline. When Grok reports its quota spent, Sonnet takes the seat back. **Spent 2026-12-02** (B876 review 14:
+  `402 Payment Required: Grok Build usage balance exhausted`); Sonnet holds the seat again until the owner says otherwise.
 - Same brief to all three, no other reviewer's findings, all started together.
 - Then the lead: integration pass - merge the overlap (a finding reached by two or three alone is confirmed), settle
   conflicts, check each fix did exactly its finding and nothing more.
