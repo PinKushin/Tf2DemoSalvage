@@ -646,6 +646,9 @@ public sealed class MomentPresenter
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
             // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
             Clock = source.Clock,
+
+            // Replayed from the recording, so a seek's is a playthrough's (B903, D270); a players-only replay draws nothing.
+            LocalChargeGlow = PlayersOnly ? null : source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

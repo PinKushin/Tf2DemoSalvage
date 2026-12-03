@@ -488,6 +488,12 @@ public readonly record struct ScenePlayer(
     /// <summary>`m_Shared.m_flHypeMeter` (:570): `GetScoutHypeMeter()`, 0..100.</summary>
     public float? HypeMeter { get => D.HypeMeter; init => _detail = ScenePlayerDetail.Normal(D with { HypeMeter = value }); }
 
+    /// <summary>`m_Shared.m_flChargeMeter` (:573, `DT_TFPlayerShared`, every player): `GetDemomanChargeMeter()`, 0..100.</summary>
+    public float? ChargeMeter { get => D.ChargeMeter; init => _detail = ScenePlayerDetail.Normal(D with { ChargeMeter = value }); }
+
+    /// <summary>`m_Shared.m_iNextMeleeCrit` (:557, `DT_TFPlayerShared`): `GetNextMeleeCrit()`, `MELEE_NOCRIT` (0) when none.</summary>
+    public int? NextMeleeCrit { get => D.NextMeleeCrit; init => _detail = ScenePlayerDetail.Normal(D with { NextMeleeCrit = value }); }
+
     /// <summary>`m_Shared.m_iRevengeCrits` (:559): `GetRevengeCrits()`.</summary>
     public int? RevengeCrits { get => D.RevengeCrits; init => _detail = ScenePlayerDetail.Normal(D with { RevengeCrits = value }); }
 
@@ -5771,6 +5777,8 @@ public sealed class DemoTimeline
                     // Local data: only the recorder's arrives, so only his is looked for.
                     DominatingMe = player.EntityIndex == recorderSlot + 1 ? DominatingMe(player) : null,
                     HypeMeter = player.Number("DT_TFPlayerShared.m_flHypeMeter"),
+                    ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
+                    NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
                     RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
                     RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
                     KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),

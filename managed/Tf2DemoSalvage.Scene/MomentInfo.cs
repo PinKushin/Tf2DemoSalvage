@@ -167,6 +167,9 @@ public readonly record struct MomentInfo(
     /// </summary>
     public VisionFrame? Vision { get; init; }
 
+    /// <summary>The local player's charge-glow cool-down, `flGlow` of `ModelGlowColor`'s two fade branches (B903); null for none.</summary>
+    public float? LocalChargeGlow { get; init; }
+
     /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):

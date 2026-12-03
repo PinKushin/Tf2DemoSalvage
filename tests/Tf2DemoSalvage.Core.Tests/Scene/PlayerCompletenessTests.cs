@@ -217,6 +217,10 @@ public sealed class PlayerCompletenessTests
         // The item effect meters' inputs: each non-default, the draining flag set.
         RageMeter = 64f,
         RageDraining = true,
+
+        // A shield charge part spent and a melee crit owed (B903): null is the default for both.
+        ChargeMeter = 37f,
+        NextMeleeCrit = 2,
         ItemChargeMeter = [0f, 50f],
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.

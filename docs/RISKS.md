@@ -49077,8 +49077,23 @@ view model, in the team's colour. Unread until now because the condition itself 
    `tf_weaponbase.cpp:1195-1224`), `CNewParticleEffect::DrawModel` has no owner-drawn test (`particles_new.cpp:509-584`), and
    `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
    *Open in part 1*: a holstered weapon is not posed here, so a glow a switch leaves on it draws nothing where Valve's
-   keeps glowing; `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
-   `mult_crit_when_health_is_below_percent`, `:8075-8091`) are not read.
+   keeps glowing. *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
+   first build re-evaluated every tick. Its 14 client call sites (listed by a text search, because clangd parses the
+   shared files as the server and every `#ifdef CLIENT_DLL` call was invisible to it) are: a crit condition, 35 or 19
+   added or removed (`tf_player_shared.cpp:1614-1635`, `:1904-1925`, 11 through `tf_condition.cpp:351-368`); a cloak
+   added (`:6966`); a cloak removed or a disguise added or removed, each a `ForceRefresh` that remakes the effect on the
+   weapon held now (`:7073`, `:3388`, `:7256`); `CTFCondition_CritBoost::OnThink` while 11 holds and the effect is on
+   another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`), which on the client is the local
+   player's prediction only. `CritBoostEffects.Step` now updates on those alone, so a rage-buffed pyro's switch to his
+   shotgun keeps the glow on the flamethrower and a health crossing the low-health percent changes nothing until the
+   next event (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
+   `At_ALowHealthCritCrossingWithNoEvent_ChangesNothingUntilOne`, both red with every tick made an update). A seek walks
+   back to the last event that decided the effect, at most 30 seconds (`ponytail:` noted). *Interpolated*: a player with
+   no record the tick before is taken as newly created, and the condition think as running every tick.
+   `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
+   `mult_crit_when_health_is_below_percent` hooked on the active weapon against `HealthFraction`, `:8075-8091`) are now
+   read by `CritBoostEffects.WeaponCrits` (`m_iWeaponType` from the weapon script's `WeaponType`), shared by the glow and
+   the tint (`CritBoostEffectsConformanceTests.WeaponCrits_*`, both branches reddened by sabotage).
    *Compared with TF2 by looking* (2026-12-03, `demostf-koth_product_final-2026-08-07`, BLU's round-win crits from tick
    29461, TF2 chasing `mishgral`'s heavy at its tick 29521): TF2 draws branching blue lightning round the minigun AND a
    whole-model blue tint (mechanism 3). The first capture here drew neither. *Measured* why: the offered glow's weapon
@@ -49097,13 +49112,18 @@ view model, in the team's colour. Unread until now because the condition itself 
    gives one of five shared `GlowTint`s, `MomentScene` binds it on every prop with a `WeaponState` (the engine binds through
    `IHasOwner`: a TF weapon, a view model and their attachment models, `tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`,
    `econ_entity.h:229`; never a player or a wearable) to the owner, and the renderer publishes it into the VMT's
-   `resultVar` as `YellowLevel` does. *Read*, kept: the shield-charge and next-melee-crit glow is white for every player but
-   the local one, because the client runs `UpdateChargeMeter` for the local player alone (`tf_player_shared.cpp:3110-3119`)
-   and the ramp's `MAX( colour * 0, 1 )` is 1. *Compared with TF2 by looking*: the close-up at tick 29475 now draws the
-   minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*: the
-   local player's charge glow (needs `m_flChargeMeter` and the client's `m_flLastNoChargeTime`); the binding in
-   `MomentScene` is held by `GlowSceneWiringTests` (reddened by inverting its weapon guard), but no test reads the
-   renderer's publish — the look is its only check; the red team not looked at.
+   `resultVar` as `YellowLevel` does. The first-person view model binds to the followed player (`CBaseViewModel` is an
+   `IHasOwner`); a wearable never binds, `CTFWearableVM` included. *Read, and a first reading corrected by review*: the
+   shield-charge branch ramps for ANY player, since `m_flChargeMeter` is networked and the branch reads it directly
+   (`flGlow = (100 - meter) / 100`, decoded now as `ScenePlayer.ChargeMeter`); only the cool-down after the charge and the
+   owed-melee-crit glow depend on `m_flLastNoChargeTime`, which `UpdateChargeMeter` writes for the local player alone
+   (`tf_player_shared.cpp:6017-6064`), so those stay white for everyone else (`MAX( colour * 0, 1 )` from a last time of
+   0). The local player's cool-down is `LocalChargeGlow`, which replays the recorded ticks from a quiet run of 21 ticks
+   before the shown one, so a seek gives what playing gave (D270). *Interpolated* there: the client's frame steps as
+   ticks, and the proxy is assumed bound on every one. *Compared with TF2 by looking*: the close-up at tick 29475 now draws
+   the minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*:
+   no test reads the renderer's publish — the look is its only check; the red team and the local cool-down not looked
+   at.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

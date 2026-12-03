@@ -468,9 +468,12 @@ public sealed class BurstEffectsTests
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
         bursts.Bursts.ShouldBeEmpty("his own boxes are not the weapon's");
 
-        models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => false, 1001, systems);
-        bursts.Bursts.ShouldBeEmpty("no_crit_boost");
+        // A fresh one: `CanBeCritBoosted` is read only when an event updates the effect, so turning it off mid-run with no
+        // event would rightly keep the glow (`CritBoostEffects.Step`).
+        (BurstEffects unboostable, FakePosedEntities unboostableModels) = Drawn(1000);
+        unboostableModels.Hitboxes[PatientsGun] = Boxes;
+        unboostable.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => false, 1000, systems);
+        unboostable.Bursts.ShouldBeEmpty("no_crit_boost");
     }
 
     [Test]

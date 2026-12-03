@@ -1335,10 +1335,12 @@ public sealed class BurstEffects
     /// </remarks>
     private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
-        if (!ReferenceEquals(_readOf?.Weapons.Items, _critHooksOf))
+        if (!ReferenceEquals(_readOf?.Weapons.Items, _critHooksOf) || !ReferenceEquals(_readOf?.Weapons, _critWeaponsOf))
         {
             _critHooksOf = _readOf?.Weapons.Items;
+            _critWeaponsOf = _readOf?.Weapons;
             _critHooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
+            _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, _critHooks) : null;
         }
 
         AddCritBoosts(
@@ -1348,8 +1350,15 @@ public sealed class BurstEffects
             !_frame.Playing,
             player => CritBoostEffects.CanBeCritBoosted(_critHooks, player),
             tick,
-            systems);
+            systems,
+            _weaponCrits);
     }
+
+    /// <summary>The weapon scripts <see cref="_weaponCrits"/> was made over.</summary>
+    private WeaponModels? _critWeaponsOf;
+
+    /// <summary>`IsCritBoosted`'s active-weapon branches (B903), or null before the install is read.</summary>
+    private Func<ScenePlayer, bool>? _weaponCrits;
 
     /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
     /// <param name="recordedAt">The recorded players on a tick.</param>
@@ -1359,6 +1368,7 @@ public sealed class BurstEffects
     /// <param name="canBeCritBoosted">`CanBeCritBoosted` of a player's active weapon.</param>
     /// <param name="tick">The tick being shown.</param>
     /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
     internal void AddCritBoosts(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         int? recorder,
@@ -1366,9 +1376,10 @@ public sealed class BurstEffects
         bool paused,
         Func<ScenePlayer, bool> canBeCritBoosted,
         int tick,
-        IReadOnlyDictionary<string, ParticleSystem> systems)
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        Func<ScenePlayer, bool>? weaponCrits = null)
     {
-        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted))
+        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted, weaponCrits))
         {
             int entity = run.Entity;
             long key = CritBoostKeys + ((long)run.From << 7) + entity;

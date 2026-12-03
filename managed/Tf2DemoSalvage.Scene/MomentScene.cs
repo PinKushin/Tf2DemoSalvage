@@ -560,6 +560,24 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     public WeaponModels Weapons { get; set; } = WeaponModels.None(NullLogger.Instance);
 
+    /// <summary>`IsCritBoosted`'s active-weapon branches over <see cref="Weapons"/> (B903), made again only when they change.</summary>
+    public Func<ScenePlayer, bool> WeaponCrits
+    {
+        get
+        {
+            if (_weaponCrits is null || !ReferenceEquals(Weapons, _weaponCritsOf.Weapons) || !ReferenceEquals(Weapons.Items, _weaponCritsOf.Schema))
+            {
+                _weaponCritsOf = (Weapons, Weapons.Items);
+                _weaponCrits = CritBoostEffects.WeaponCrits(Weapons, Weapons.Items is { } schema ? new AttributeHooks(schema) : null);
+            }
+
+            return _weaponCrits;
+        }
+    }
+
+    private Func<ScenePlayer, bool>? _weaponCrits;
+    private (WeaponModels? Weapons, object? Schema) _weaponCritsOf;
+
     /// <summary>The weapon model the follower last held, so a change can be reported once.</summary>
     private string? _lastWeaponModel;
 
@@ -794,16 +812,24 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo, players);
 
         // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
-        // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`) — so a combat weapon
-        // here, and never a player or a wearable, which keep white.
+        // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`, `econ_entity.h:229`) —
+        // so a combat weapon or a first-person prop here, and never a player or a wearable (a `CTFWearableVM` too), which
+        // keep white. A first-person prop's owner is `pVM->GetOwner()`, whom the camera follows, as `CloakOf` finds it.
         int? localPlayer = info.Recorder;
+        int? viewmodelOwner = info.Followed;
+        float? localCooldown = info.LocalChargeGlow;
+        Func<ScenePlayer, bool> weaponCrits = WeaponCrits;
         _models.GlowColor = prop =>
         {
-            int? owner = prop.OwnedBy ?? prop.AttachedTo;
+            if (!prop.FirstPerson && prop.WeaponState is null)
+            {
+                return null;
+            }
 
-            return prop.WeaponState is null
-                ? null
-                : MaterialProxies.ModelGlowColor(PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer);
+            int? owner = prop.FirstPerson ? viewmodelOwner : prop.OwnedBy ?? prop.AttachedTo;
+
+            return MaterialProxies.ModelGlowColor(
+                PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer, localCooldown, weaponCrits);
         };
 
         // **The invisibility proxies, per entity** — `spy_invis` and `invis`, which write `$cloakfactor` on every player,
@@ -2040,19 +2066,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     }
 
     /// <summary>The player in an entity slot among this moment's players, or null.</summary>
-    private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players)
-    {
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; entity is not null && playerAt < players.Count; playerAt++)
-        {
-            if (players[playerAt].EntityIndex == entity)
-            {
-                return players[playerAt];
-            }
-        }
-
-        return null;
-    }
+    private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerLookup.Of(players, entity);
 
     private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerOf(entity, players)?.Team;
 

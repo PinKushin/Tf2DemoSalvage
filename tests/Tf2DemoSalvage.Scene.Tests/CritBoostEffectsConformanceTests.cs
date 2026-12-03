@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -189,4 +191,93 @@ public sealed class CritBoostEffectsConformanceTests
 
         met.ShouldBe(new CritBoostRun(3, 40, Blue, 1000 - CritBoostEffects.WindowTicks, null));
     }
+
+    /// <remarks>
+    /// `tf_player_shared.cpp:8075-8079`: TF_COND_CRITBOOSTED_RAGE_BUFF crits only a weapon whose script says
+    /// `"WeaponType" "primary"`. A missing script is no `CTFWeaponBase`, so neither branch runs.
+    /// </remarks>
+    [TestCase("primary", true)]
+    [TestCase("secondary", false)]
+    [TestCase(null, false)]
+    public void WeaponCrits_RageBuffAndAWeaponType_CritsOnlyAPrimary(string? weaponType, bool expected)
+    {
+        Func<ScenePlayer, bool> crits = CritBoostEffects.WeaponCrits(Scripts(weaponType), hooks: null);
+        ScenePlayer soldier = Player(3, With(PlayerConditions.CritBoostedRageBuff)) with { WeaponClass = "CTFRocketLauncher", PlayerClass = 3 };
+
+        crits(soldier).ShouldBe(expected);
+        CritBoostEffects.ShownTeam(soldier, localEntity: 9, Boostable, crits).ShouldBe(expected ? Blue : null);
+    }
+
+    /// <remarks>
+    /// `tf_player_shared.cpp:8084-8091`: `mult_crit_when_health_is_below_percent` hooked from one on the active weapon,
+    /// against `HealthFraction`. The item halves it, so under half health crits and above does not.
+    /// </remarks>
+    [TestCase(149, true)]
+    [TestCase(151, false)]
+    [TestCase(300, false)]
+    public void WeaponCrits_ALowHealthCritWeapon_CritsBelowItsPercent(int health, bool expected)
+    {
+        AttributeHooks hooks = new(ItemSchema.Read(Encoding.UTF8.GetBytes("""
+            "items_game"
+            {
+                "attributes" { "1" { "name" "crit below" "attribute_class" "mult_crit_when_health_is_below_percent" } }
+                "items" { "100" { "name" "gun" "static_attrs" { "crit below" "0.5" } } }
+            }
+            """)));
+        SceneItem gun = new(40, "CTFRocketLauncher", 100, new EconAttributeWire([], [], false), IsWeapon: true);
+        ScenePlayer soldier = Player(3, default) with
+        {
+            WeaponClass = "CTFRocketLauncher", PlayerClass = 3, Health = health, MaxHealth = 300, Items = [gun],
+        };
+
+        CritBoostEffects.WeaponCrits(Scripts("secondary"), hooks)(soldier).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// A rage-buffed pyro's flamethrower crits and his shotgun does not, but a switch by a player other than the local one
+    /// calls no update (`Weapon_Switch`'s, `tf_player_shared.cpp:11891`, is the local player's prediction), so the glow
+    /// stays on the flamethrower; a fresh evaluation every tick would drop it at the switch.
+    /// </remarks>
+    [Test]
+    public void At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => [Player(3, tick >= 100 ? With(PlayerConditions.CritBoostedRageBuff) : default, weapon: tick < 130 ? 40 : 41)];
+
+        effects.At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+        new CritBoostEffects().At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon
+            .ShouldBe(40, "a seek settles to what playing gave");
+    }
+
+    /// <remarks>
+    /// Low-health crits come from a hook, not a condition, so nothing calls the update when health crosses the percent:
+    /// the glow waits for the next event (a condition removed at 125) and outlives the crits until the one after (200).
+    /// </remarks>
+    [Test]
+    public void At_ALowHealthCritCrossingWithNoEvent_ChangesNothingUntilOne()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, tick is >= 120 and < 125 ? With(34) : default) with { Health = tick is >= 100 and < 200 ? 100 : 300 },
+        ];
+        static bool lowHealth(ScenePlayer player) => player.Health < 150;
+
+        CritBoostEffects effects = new();
+        effects.At(110, players, null, Boostable, lowHealth).ShouldBeEmpty("health crossed with no update");
+        effects.At(150, players, null, Boostable, lowHealth).ShouldHaveSingleItem().From.ShouldBe(120);
+        effects.At(205, players, null, Boostable, lowHealth).ShouldHaveSingleItem("healed with no update");
+        new CritBoostEffects().At(205, players, null, Boostable, lowHealth).ShouldHaveSingleItem("a seek settles the same");
+        new CritBoostEffects().At(110, players, null, Boostable, lowHealth).ShouldBeEmpty("a seek settles the same");
+    }
+
+    /// <summary>The rage buff's primary-only crits, with weapon 40 the primary.</summary>
+    private static bool PrimaryIs40(ScenePlayer player) =>
+        player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) && player.ActiveWeapon == 40;
+
+    private static WeaponModels Scripts(string? weaponType) => new(
+        path => weaponType is not null && path == "scripts/tf_weapon_rocketlauncher.txt"
+            ? Encoding.UTF8.GetBytes($"WeaponData {{ \"WeaponType\" \"{weaponType}\" }}")
+            : null,
+        NullLogger.Instance);
 }

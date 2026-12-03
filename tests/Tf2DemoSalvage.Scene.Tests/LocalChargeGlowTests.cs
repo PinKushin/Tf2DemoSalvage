@@ -1,0 +1,94 @@
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>The local player's charge-glow cool-down, replayed from recorded ticks (B903).</summary>
+/// <remarks>
+/// <code>
+/// // c_tf_player.cpp:2061-2109
+/// if ( InCond( TF_COND_SHIELD_CHARGE ) || GetNextMeleeCrit() != MELEE_NOCRIT ) {
+///   flGlow = InCond( TF_COND_SHIELD_CHARGE ) ? ( 100 - GetDemomanChargeMeter() ) / 100
+///                                            : 1 - MIN( ( curtime - m_flLastNoChargeTime - 1.5 ) / 0.3, 1 );
+///   m_bChargeGlowing = true; }
+/// else if ( m_bChargeGlowing ) {
+///   flGlow = 1 - MIN( ( curtime - m_flLastNoChargeTime ) / 0.3, 1 );
+///   if ( flGlow &lt;= 0 ) m_bChargeGlowing = false; }
+/// // tf_player_shared.cpp:6017-6064, UpdateChargeMeter, local demoman only:
+/// //   charging: m_flLastNoChargeTime = curtime;   recharging and !m_bChargeGlowing: m_flLastNoChargeTime = curtime;
+/// </code>
+/// A charge on ticks 100 to 200 at 0.015 s a tick; `m_flLastNoChargeTime` freezes at tick 200's curtime once the glow holds.
+/// </remarks>
+public sealed class LocalChargeGlowTests
+{
+    private const float Interval = 0.015f;
+    private const int Demoman = 4;
+
+    private static PlayerConditions With(params int[] conditions)
+    {
+        int bits = 0;
+
+        foreach (int condition in conditions)
+        {
+            bits |= 1 << condition;
+        }
+
+        return new PlayerConditions(bits, 0, 0, 0, 0);
+    }
+
+    /// <summary>A demoman who charged on ticks 100-200, owed a melee crit from 201 to <paramref name="meleeCritUntil"/>, and crit-boosted on <paramref name="critAt"/>.</summary>
+    private static ScenePlayer? Recorded(int tick, int meleeCritUntil = 0, int critAt = -1, int playerClass = Demoman)
+    {
+        bool charging = tick is >= 100 and <= 200;
+        int[] conditions = (charging, tick == critAt) switch
+        {
+            (true, _) => [PlayerConditions.ShieldCharge],
+            (false, true) => [11],
+            _ => [],
+        };
+
+        return new ScenePlayer(1, 0f, 0f, 0f, 2, 175, playerClass, Conditions: With(conditions))
+        {
+            ChargeMeter = tick < 100 ? 100f : 50f,
+            NextMeleeCrit = tick > 200 && tick <= meleeCritUntil ? 2 : 0,
+        };
+    }
+
+    private static float? At(double tick, int meleeCritUntil = 0, int critAt = -1, int playerClass = Demoman) =>
+        LocalChargeGlow.At(tick, at => Recorded(at, meleeCritUntil, critAt, playerClass), at => (float)(at * Interval));
+
+    [Test]
+    public void At_WhileCharging_IsNoCoolDown() => At(150).ShouldBeNull();
+
+    /// <remarks>1.65 s after the charge: `1 - (1.65 - 1.5) / 0.3`.</remarks>
+    [Test]
+    public void At_AMeleeCritOwed1Point65SecondsAfterTheCharge_IsAHalf() =>
+        At(310, meleeCritUntil: 400)!.Value.ShouldBe(0.5f, 1e-4f);
+
+    /// <remarks>`MIN` caps only from above, so the glow is above one for the first 1.5 s: 0.15 s after, `1 + 1.35 / 0.3`.</remarks>
+    [Test]
+    public void At_AMeleeCritOwedJustAfterTheCharge_IsAboveOne() =>
+        At(210, meleeCritUntil: 400)!.Value.ShouldBe(5.5f, 1e-3f);
+
+    /// <remarks>No melee crit: the `m_bChargeGlowing` fade, 0.15 s of 0.3.</remarks>
+    [Test]
+    public void At_TheFadeHalfWayAfterTheCharge_IsAHalf() => At(210)!.Value.ShouldBe(0.5f, 1e-4f);
+
+    [Test]
+    public void At_TheFadeRunOut_IsZeroAndThenNone()
+    {
+        At(221)!.Value.ShouldBe(0f, 1e-4f);
+        At(260).ShouldBeNull();
+    }
+
+    /// <remarks>A crit on tick 205 takes the crit branch, which clears `m_bChargeGlowing`; the fade never resumes.</remarks>
+    [Test]
+    public void At_ACritBoostDuringTheFade_EndsIt() => At(210, critAt: 205).ShouldBeNull();
+
+    [Test]
+    public void At_NotADemoman_IsNone() => At(310, meleeCritUntil: 400, playerClass: 3).ShouldBeNull();
+
+    /// <remarks>A melee crit owed for 9 s: the replay walks back to the quiet run before the charge, and the glow has run out.</remarks>
+    [Test]
+    public void At_AMeleeCritOwedLongAfterTheCharge_IsZero() =>
+        At(800, meleeCritUntil: 900)!.Value.ShouldBe(0f, 1e-4f);
+}

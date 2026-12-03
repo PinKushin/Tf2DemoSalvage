@@ -15,11 +15,12 @@ namespace Tf2DemoSalvage.Scene.Tests;
 ///     vResult = RED ? (226,150,62) : (29,202,135);
 ///   else /* shield charge or next melee crit: MAX( colour * flGlow, 1 ) */ }
 /// </code>
-/// **The charge glow is white for everyone but the local player.** Its ramp reads `m_flChargeMeter` and
-/// `m_flLastNoChargeTime`, and the client runs `UpdateChargeMeter` for the local player alone
-/// (`tf_player_shared.cpp:3110-3119`): for anyone else `m_flLastNoChargeTime` stays at its start, every `flGlow` is 0 once
-/// curtime passes 1.8 s, and `MAX( 5 * 0, 1 )` is 1 in every lane. A disguised non-local spy's crit tint is white too:
-/// the guard skips the assignment and leaves the default.
+/// **The shield-charge ramp is everyone's; the two cool-downs are the local player's alone.** The ramp reads
+/// `m_flChargeMeter`, which every client receives (`DT_TFPlayerShared`, `tf_player_shared.cpp:573`):
+/// `flGlow = (100 - meter) / 100`. The cool-downs read `m_flLastNoChargeTime`, which the client's `UpdateChargeMeter` writes
+/// for the local player alone (:3110-3119); for anyone else it stays at its constructor's 0 (:876), every `flGlow` is 0
+/// once curtime passes 1.8 s, and `MAX( 5 * 0, 1 )` is 1 in every lane (`LocalChargeGlowTests` holds the local replay). A
+/// disguised non-local spy's crit tint is white too: the guard skips the assignment and leaves the default.
 ///
 /// The result is a MULTIPLIER: the weapon VMTs copy `$glowcolor` into `$selfillumtint` and `$color2` with `Equals`
 /// (`c_minigun.vmt`), so (5,20,80) is a twentyfold-to-eightyfold brightening, not a 0-255 colour.
@@ -64,7 +65,10 @@ public sealed class ModelGlowColorConformanceTests
         Glow(Player(Blue, condition), isLocal: false).ShouldBe((5f, 20f, 80f));
     }
 
-    /// <remarks>Not `IsCritBoosted`: the energy buff is in the buff branch, the sniper's rage crits in none.</remarks>
+    /// <remarks>
+    /// Not `IsCritBoosted`'s all-weapon list: the sniper's rage crits (46) are in no branch, and nor is the pyro's rage buff
+    /// (44) with no active primary weapon; 12 is in none.
+    /// </remarks>
     [TestCase(46)]
     [TestCase(44)]
     [TestCase(12)]
@@ -110,10 +114,33 @@ public sealed class ModelGlowColorConformanceTests
         Glow(Player(Red, 11, 16, PlayerConditions.Disguised), isLocal: false).ShouldBe((1f, 1f, 1f));
     }
 
-    [Test]
-    public void ModelGlowColor_ShieldChargingNonLocalPlayer_IsWhite()
+    /// <remarks>`(100 - meter) / 100`, each lane floored at one: a full meter is white, an empty one the crit tint.</remarks>
+    [TestCase(100f, Red, 1f, 1f, 1f)]
+    [TestCase(50f, Red, 40f, 4f, 2.5f)]
+    [TestCase(0f, Red, 80f, 8f, 5f)]
+    [TestCase(75f, Blue, 1.25f, 5f, 20f)]
+    public void ModelGlowColor_ShieldChargingAtAMeter_RampsForAnyPlayer(float meter, int team, float red, float green, float blue)
     {
-        Glow(Player(Red, 17), isLocal: false).ShouldBe((1f, 1f, 1f));
+        ScenePlayer charging = Player(team, PlayerConditions.ShieldCharge) with { ChargeMeter = meter };
+
+        Glow(charging, isLocal: false).ShouldBe((red, green, blue));
+    }
+
+    /// <remarks>The ramp sits below the buffs: a buffed demoman mid-charge takes the buff tint.</remarks>
+    [Test]
+    public void ModelGlowColor_ShieldChargingAndBuffed_IsTheBuffTint()
+    {
+        ScenePlayer charging = Player(Red, PlayerConditions.ShieldCharge, PlayerConditions.OffenseBuff) with { ChargeMeter = 0f };
+
+        Glow(charging, isLocal: false).ShouldBe((226f, 150f, 62f));
+    }
+
+    /// <remarks>A cool-down reaches only the local player; anyone else's `m_flLastNoChargeTime` never moves from 0.</remarks>
+    [Test]
+    public void ModelGlowColor_ACoolDownForANonLocalPlayer_IsWhite()
+    {
+        MaterialProxies.ModelGlowColor(Player(Red), isLocal: false, localCooldown: 0.5f).ShouldBeNull();
+        MaterialProxies.ModelGlowColor(Player(Red), isLocal: true, localCooldown: 0.5f)!.Multiplier.ShouldBe((40f, 4f, 2.5f));
     }
 
     [Test]
