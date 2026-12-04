@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -525,7 +526,7 @@ public sealed class CritBoostEffectsConformanceTests
     /// <param name="effects">The effects shown.</param>
     [TestCase(null, 0)]
     [TestCase(1, 1)]
-    public void At_ABlinkingPlayerNotOnTheLocalTeam_ArrivesWithNoEffect(int? localEntity, int effects)
+    public void At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam(int? localEntity, int effects)
     {
         IReadOnlyList<ScenePlayer> frame =
             [Player(1, default), Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink))];
@@ -536,13 +537,14 @@ public sealed class CritBoostEffectsConformanceTests
     /// <remarks>
     /// `InvisibilityThink`'s safety net (`tf_player_shared.cpp:7979-7988`): the client removes TF_COND_STEALTHED from a player
     /// not a spy, after the data as well as in the think (:1497), and `OnRemoveStealthed` forces a refresh (:7073) that
-    /// makes the effect the stealth hid. A spy keeps his cloak and shows none.
+    /// makes the effect the stealth hid. A spy keeps his cloak and shows none, and so does one whose class is not yet known.
     /// </remarks>
-    /// <param name="playerClass">The player's class.</param>
+    /// <param name="playerClass">The player's class, or null when not yet known.</param>
     /// <param name="effects">The effects shown.</param>
     [TestCase(5, 1)]
     [TestCase(8, 0)]
-    public void At_AStealthedPlayerNotASpy_IsUncloakedByTheClient(int playerClass, int effects)
+    [TestCase(null, 0)]
+    public void At_AStealthedPlayerNotASpy_IsUncloakedByTheClient(int? playerClass, int effects)
     {
         IReadOnlyList<ScenePlayer> frame =
             [Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.Stealthed)) with { PlayerClass = playerClass }];
@@ -565,19 +567,121 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
-    /// A weapon deleted while its player lives stops its particles (`particle_property.cpp:69-74`), but the effect is still
-    /// set, so the next update only restarts emission on it (`tf_player_shared.cpp:7595-7598`): nothing draws from the
-    /// deletion on, though he is still kritzed and the packets still name the index.
+    /// A weapon deleted while its player lives releases its particles (`particle_property.cpp:69-74`, :259-279): the run
+    /// stops at the deletion and is reported stopped while it fades, a second, and the effect still set is only restarted
+    /// by the next update (`tf_player_shared.cpp:7595-7598`), though he is still kritzed and a packet arrives every tick.
     /// </remarks>
     [Test]
-    public void At_AWeaponDeletedUnderItsGlow_DrawsNoMore()
+    public void At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen()
     {
-        IReadOnlyList<ScenePlayer> frame = [Player(3, Kritzed)];
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick < 100 ? [] : [Player(3, Kritzed)];
         Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
         CritBoostEffects effects = new();
 
-        effects.At(129, tick => tick < 100 ? [] : frame, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control");
-        effects.At(140, tick => tick < 100 ? [] : frame, null, Boostable, deletedAfter: deletedAfter).ShouldBeEmpty();
+        effects.At(129, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control").Stop.ShouldBeNull();
+        CritBoostRun released = effects.At(140, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem();
+        released.Stop.ShouldBe(130);
+        released.From.ShouldBe(100);
+        effects.At(196, players, null, Boostable, deletedAfter: deletedAfter).ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// The first condition word as decoded carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
+    /// writes into `m_nPlayerCond` (`tf_condition.cpp:1135-1139`): the list gaining it at 110 is not a new `m_nPlayerCond`,
+    /// so the cloak the client cleared at 100 stays cleared and the effect made then is kept, not destroyed and remade.
+    /// </remarks>
+    [Test]
+    public void At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst()
+    {
+        PlayerConditions cloaked = With(33, PlayerConditions.Stealthed);
+        PlayerConditions listed = With(33, 11, PlayerConditions.Stealthed);
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick < 100)
+            {
+                return [];
+            }
+
+            return [Player(3, tick < 110 ? cloaked : listed)];
+        };
+
+        new CritBoostEffects().At(120, players, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(100);
+    }
+
+    /// <remarks>
+    /// A refresh destroys a gone effect and makes a new one on the weapon held (`tf_player_shared.cpp:7524-7539`,
+    /// :7572-7584): the cloak the client clears from a player not a spy at 140 (:7979-7988, :7073) brings the glow back on
+    /// weapon 41, where the effect left on deleted weapon 40 drew nothing.
+    /// </remarks>
+    [Test]
+    public void At_AGoneEffectThenARefresh_IsMadeAgainOnTheWeaponHeld()
+    {
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
+        PlayerConditions cloaked = With(11, PlayerConditions.Stealthed);
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick < 100)
+            {
+                return [];
+            }
+
+            return [Player(3, tick == 140 ? cloaked : Kritzed, weapon: tick < 130 ? 40 : 41)];
+        };
+        CritBoostEffects effects = new();
+
+        effects.At(135, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control: released").Stop.ShouldBe(130);
+        CritBoostRun run = effects.At(140, players, null, Boostable, deletedAfter: deletedAfter).Where(each => each.Stop is null).ShouldHaveSingleItem();
+        run.Weapon.ShouldBe(41);
+        run.From.ShouldBe(140);
+    }
+
+    /// <remarks>
+    /// `OnThink` updates a gone effect once a weapon is held, its owner reading null (`tf_condition.cpp:384-389`), and an
+    /// update with nothing to display destroys it (`tf_player_shared.cpp:7524-7539`): weapon 41 cannot be boosted, so the
+    /// effect is gone for good at 131, and the rage buff added at 145 makes a new one on weapon 42, where a gone effect
+    /// kept would only restart emission (:7595-7598).
+    /// </remarks>
+    [Test]
+    public void At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent()
+    {
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
+        PlayerConditions buffed = With(11, PlayerConditions.CritBoostedRageBuff);
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick < 100)
+            {
+                return [];
+            }
+
+            return [Player(3, tick < 145 ? Kritzed : buffed, weapon: tick switch { < 130 => 40, < 140 => 41, _ => 42 })];
+        };
+        static bool NotWeapon41(ScenePlayer player) => player.ActiveWeapon != 41;
+
+        new CritBoostEffects().At(150, players, null, NotWeapon41, deletedAfter: deletedAfter)
+            .Where(run => run.Stop is null).ShouldHaveSingleItem().Weapon.ShouldBe(42);
+    }
+
+    /// <remarks>
+    /// A delayed switch to a weapon not among those he carries reads no class for it, rather than the class the packet
+    /// names for the weapon he holds (`basecombatcharacter_shared.cpp:62`): the packet's flamethrower at 115 is not the
+    /// weapon switched to at 120, so the rage buff crits nothing.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, tick < 105 ? default : With(PlayerConditions.CritBoostedRageBuff), weapon: 41) with
+            {
+                WeaponClass = tick < 115 ? "CTFShotgun_Pyro" : "CTFFlameThrower",
+                HolsterAnimTime = tick >= 110 ? 1.2f : 0f,
+                SwitchTo = 40,
+            },
+        ];
+        static bool FlamethrowerCrits(ScenePlayer player) =>
+            player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) && player.WeaponClass == "CTFFlameThrower";
+
+        new CritBoostEffects().At(120, players, null, Boostable, FlamethrowerCrits, curtimeAt: then => then / 100f).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -623,12 +727,15 @@ public sealed class CritBoostEffectsConformanceTests
             frames[packet] = [Player(3, Kritzed, weapon: packet < 103 ? 40 : 41)];
         }
 
-        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick < 100 ? [] : frames[tick - ((tick - 100) % 3)];
+        Func<int, int?> packetAt = tick => tick < 100 ? null : tick - ((tick - 100) % 3);
+
+        // A new list on every read of the same packet, as `PlayersAt` answers a frame it fills: the packet is its tick.
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick < 100 ? [] : [.. frames[packetAt(tick)!.Value]];
         static bool NotWeapon41(ScenePlayer player) => player.ActiveWeapon != 41;
         CritBoostEffects effects = new();
 
-        effects.At(105, players, null, NotWeapon41).ShouldHaveSingleItem();
-        effects.At(106, players, null, NotWeapon41).ShouldBeEmpty();
+        effects.At(105, players, null, NotWeapon41, packetAt: packetAt).ShouldHaveSingleItem();
+        effects.At(106, players, null, NotWeapon41, packetAt: packetAt).ShouldBeEmpty();
     }
 
     /// <remarks>

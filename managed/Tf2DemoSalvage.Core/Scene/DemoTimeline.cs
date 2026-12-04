@@ -252,7 +252,10 @@ public readonly record struct ScenePlayer(
     /// <summary>`m_iAmmo` by ammo type, or null when never sent.</summary>
     public IReadOnlyList<int>? Ammo { get => D.Ammo; init => _detail = ScenePlayerDetail.Normal(D with { Ammo = value }); }
 
-    /// <summary>What the player carries and wears, with each item's attributes — the recorder's alone; null otherwise.</summary>
+    /// <summary>
+    /// What the player carries and wears, with each item's attributes, for every player: `m_hMyWeapons` is sent to all
+    /// (`basecombatcharacter.cpp:204`); null when none arrived.
+    /// </summary>
     public IReadOnlyList<SceneItem>? Items { get => D.Items; init => _detail = ScenePlayerDetail.Normal(D with { Items = value }); }
 
     /// <summary>The player's own `m_AttributeList` — what `CAttributeContainerPlayer` applies first; null when empty.</summary>
@@ -1722,7 +1725,7 @@ public sealed class DemoTimeline
     }
 
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
-    /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is local-only, so only the recorder's arrive.</remarks>
+    /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is sent to every player (`basecombatcharacter.cpp:204`).</remarks>
     private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities)
     {
         IReadOnlyList<int> weapons = player.MyWeapons();
@@ -10652,6 +10655,15 @@ public sealed class DemoTimeline
     /// through — which is how a client-emitted sound such as an explosion's decides whether to ask an item.
     /// </remarks>
     public int? RecorderTeamAt(int tick) => FrameAt(tick)?.RecorderTeam;
+
+    /// <summary>The tick of the packet <see cref="PlayersAt(int)"/> answers from, or null before the first.</summary>
+    /// <param name="tick">The tick being shown.</param>
+    /// <returns>The packet's tick: the same for every tick until the next packet.</returns>
+    /// <remarks>
+    /// The packet's identity: <see cref="PlayersAt(int)"/> may answer a new list for the same packet, since a frame with an
+    /// unstated team or class is filled on every read (<see cref="FirstStatedRoster.Fill"/>).
+    /// </remarks>
+    public int? PacketTickAt(int tick) => FrameIndexAt(tick) is int found && found >= 0 ? _frames.TickAt(found) : null;
 
     /// <summary>The most recent frame at or before a tick.</summary>
     /// <remarks>

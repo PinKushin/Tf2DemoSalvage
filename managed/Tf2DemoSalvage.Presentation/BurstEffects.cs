@@ -1342,18 +1342,20 @@ public sealed class BurstEffects
             _critCanBeBoosted = player => CritBoostEffects.CanBeCritBoosted(hooks, player);
         }
 
-        if (!ReferenceEquals(timeline, _critTimelineOf))
+        if (!ReferenceEquals(timeline, _critTimelineOf) || _critPlayersAt is null || _critPlayedAt is null)
         {
             _critTimelineOf = timeline;
+            _critPlayersAt = timeline.PlayersAt;
+            _critPacketAt = timeline.PacketTickAt;
             _critCurtimeAt = then => timeline.ServerTimeAt(then);
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
             _critPlayedAt = then => PlayedAt(timeline, then);
         }
 
         AddCritBoosts(
-            timeline.PlayersAt,
+            _critPlayersAt,
             timeline.RecorderEntityIndex,
-            _critPlayedAt!,
+            _critPlayedAt,
             !_frame.Playing,
             _critCanBeBoosted ?? (static player => CritBoostEffects.CanBeCritBoosted(null, player)),
             tick,
@@ -1361,8 +1363,15 @@ public sealed class BurstEffects
             _weaponCrits,
             timeline.FirstTick,
             _critCurtimeAt,
-            _critDeletedAfter);
+            _critDeletedAfter,
+            _critPacketAt);
     }
+
+    /// <summary>The timeline's recorded players and their packet's tick, made once per timeline rather than each frame.</summary>
+    private Func<int, IReadOnlyList<ScenePlayer>>? _critPlayersAt;
+
+    /// <inheritdoc cref="_critPlayersAt"/>
+    private Func<int, int?>? _critPacketAt;
 
     /// <summary>The timeline <see cref="_critCurtimeAt"/> and <see cref="_critDeletedAfter"/> were made over.</summary>
     private DemoTimeline? _critTimelineOf;
@@ -1397,6 +1406,13 @@ public sealed class BurstEffects
     /// <param name="firstTick">The recording's first tick.</param>
     /// <param name="curtimeAt">The server's curtime at a tick, or null.</param>
     /// <param name="deletedAfter">An entity index's next deletion after a tick, or null.</param>
+    /// <param name="packetAt">The tick of the packet <paramref name="recordedAt"/> answers from, or null for every tick.</param>
+    /// <remarks>
+    /// Every run is offered, undrawn when its player or weapon is not posed this frame, since one unoffered is removed: the
+    /// engine's every end of the glow is `StopEmissionAndDestroyImmediately` (`tf_player_shared.cpp:7530`). The exception is
+    /// a weapon deleted under it, whose property releases it (`particle_property.cpp:69-74`, :259-279): offered stopped
+    /// and released, it fades on its last points, or goes at once when asleep.
+    /// </remarks>
     internal void AddCritBoosts(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         int? recorder,
@@ -1408,10 +1424,11 @@ public sealed class BurstEffects
         Func<ScenePlayer, bool>? weaponCrits = null,
         int firstTick = 0,
         Func<int, float>? curtimeAt = null,
-        Func<int, int, int?>? deletedAfter = null)
+        Func<int, int, int?>? deletedAfter = null,
+        Func<int, int?>? packetAt = null)
     {
         foreach (CritBoostRun run in _critBoosts.At(
-                     tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter))
+                     tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter, packetAt))
         {
             int entity = run.Entity;
             long key = CritBoostKeys + ((long)run.From << 7) + entity;
@@ -1433,11 +1450,13 @@ public sealed class BurstEffects
                         $"player at {drawn}"));
             }
 
-            if (!loaded || !shown || posed is not { } weaponBoxes)
+            if (!loaded)
             {
                 continue;
             }
 
+            // Not posed: offered undrawn, keeping its last points (ParticleEffects), never left out.
+            bool undrawn = !shown || posed is null;
             ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
                 (playedAt(then).TryGetValue(entity, out ScenePlayer was)
@@ -1455,7 +1474,10 @@ public sealed class BurstEffects
                     run.Stop,
                     history)
                 {
-                    Model = () => weaponBoxes,
+                    Model = posed is { } weaponBoxes ? () => weaponBoxes : null,
+                    Undrawn = undrawn,
+                    RemovedWhenUnoffered = run.Stop is null,
+                    Released = run.Stop is not null,
                 });
         }
     }

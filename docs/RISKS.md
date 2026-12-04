@@ -49110,12 +49110,32 @@ view model, in the team's colour. Unread until now because the condition itself 
    as already received. `InvisibilityThink`'s safety net is: a player not a spy who is stealthed has it removed by the
    client, in the think and again after the data (`:3096`, `:1497`, `:7979-7988`), each removal a refresh (`:7073`);
    the client's condition words take the server's only where the server changed them, so a cleared bit stays cleared
-   (`At_AStealthedPlayerNotASpy_IsUncloakedByTheClient`). The early return that keeps a cloaked, blinking or disguised
-   player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`, `cdll_util.cpp:167-175`),
-   not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it holds for every player
-   (`At_ABlinkingPlayerNotOnTheLocalTeam_ArrivesWithNoEffect`). A weapon deleted while its player lives stops its
-   particles (`particle_property.cpp:69-74`) and keeps the effect, which an update then only restarts, so nothing
-   draws until a refresh or a display ending (`At_AWeaponDeletedUnderItsGlow_DrawsNoMore`). Disguise completion in the
+   (`At_AStealthedPlayerNotASpy_IsUncloakedByTheClient`). The first word as decoded also carries the condition list's
+   TF_COND_CRITBOOSTED (B902), which `AddCond` never writes into `m_nPlayerCond` (`tf_condition.cpp:1135-1139`), so
+   that bit is always the server's and a change to it alone leaves a cleared cloak cleared
+   (`At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst`). The early return that keeps a cloaked,
+   blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`,
+   `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it
+   holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). A weapon deleted while its
+   player lives releases its particles (`particle_property.cpp:69-74`; an awake effect is stopped, not removed,
+   :259-279): the run stops there and is offered stopped and released, so it fades undrawn on its last points or goes
+   at once when asleep (`At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen`,
+   `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased`). The effect stays set, its owner handle
+   reading null (`particles_new.h:152`): `OnThink` updates it once a new weapon is held, and an update that displays only
+   restarts it (`:7595-7598`), until a refresh or a display ending destroys it
+   (`At_AGoneEffectThenARefresh_IsMadeAgainOnTheWeaponHeld`,
+   `At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent`). *Not built:* that
+   restart. `StartEmission` re-arms the emitters (the dormancy wake, `ParticleBurst.DormantAt`, read in particles.obj),
+   so TF2 emits again on the deleted weapon's last points, which nothing moves; here the released effect only fades.
+   What the hitbox initializers do with a deleted entity is not read. **Every other end of a glow is removed at once,
+   not faded**: `StopEmissionAndDestroyImmediately` (`:7530`), where the crit bursts were left to the unoffered fade
+   until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
+   (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). A delayed switch to a
+   weapon not among those carried reads no class for it (`At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass`). The
+   think and the data run once per packet, keyed on the packet's tick (`DemoTimeline.PacketTickAt`): `PlayersAt` answers a
+   new list for one packet whose frame it fills (`FirstStatedRoster.Fill`). *Interpolated:* a condition word is taken as
+   written only when it differs from the last packet's, where a POV server deltas from the acknowledged frame and may
+   repeat a change over several packets; a player whose class is not yet known is not uncloaked. Disguise completion in the
    think (`CheckDisguiseTimer`, `:3307`) never runs for another player: `m_flDisguiseCompleteTime` is not networked
    (`:474` is a prediction field only), so it stays 0. `CritBoostEffects` updates on those alone, so a
    rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon

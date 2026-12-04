@@ -10,7 +10,9 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Weapon">The weapon entity it was created on: his active weapon when it began, kept through a switch.</param>
 /// <param name="Team">His team, which picks the colour.</param>
 /// <param name="From">The tick the effect is stepped from: its first, or one second before a seek met it.</param>
-/// <param name="Stop">Always null: the engine destroys the effect the moment it stops.</param>
+/// <param name="Stop">
+/// The tick its weapon's deletion released it, from which it only fades, or null: every other end destroys it at once.
+/// </param>
 public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop);
 
 /// <summary>Which players' weapons glow crit-boosted, since when and on which weapon — <c>UpdateCritBoostEffect</c> (B903).</summary>
@@ -24,9 +26,9 @@ public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int
 /// - **It runs on events, not every frame** — a condition added or removed, a refresh (see `Step`), and the think a
 ///   packet runs before its data lands (see `ReplayTo`). Between them the effect keeps what it was, however long, so every player's effect is replayed
 ///   from the recording's first tick and a seek reads what the playthrough reached (D270).
-/// - **It never fades.** A display that ends calls `StopEmissionAndDestroyImmediately`, so a run is dropped the tick it
-///   stops; a seek steps the particles of a run met already going from one second back, the `_glow` child's longest
-///   life.
+/// - **It does not fade, but for one case.** A display that ends calls `StopEmissionAndDestroyImmediately`, so a run is
+///   dropped the tick it stops; only a weapon deleted under it releases it to fade (`Glow.Gone`). A seek steps the
+///   particles of a run met already going from one second back, the `_glow` child's longest life.
 ///
 /// *Not built:* the local player's glow, which goes on view model 0 in `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`; and the
 /// `Weapon_General.CritPower` loop.
@@ -42,8 +44,11 @@ public sealed class CritBoostEffects
     /// <summary>The attribute class `CanBeCritBoosted` hooks.</summary>
     private const string NoCritBoost = "no_crit_boost";
 
-    /// <summary>Each player's glow by team: a run per stretch the effect exists.</summary>
-    private TickRuns<(int Entity, Glow Effect)> _runsOf = new(WindowTicks, 0);
+    /// <summary>
+    /// Each player's glow by team: a run per stretch the effect exists, an ended one reported a second on so a released one
+    /// can fade.
+    /// </summary>
+    private TickRuns<(int Entity, Glow Effect)> _runsOf = new(WindowTicks, WindowTicks);
 
     /// <summary>What <see cref="At"/> hands back, reused.</summary>
     private readonly List<CritBoostRun> _runs = [];
@@ -63,8 +68,8 @@ public sealed class CritBoostEffects
         _deletes.Clear();
         _weaponDeletes.Clear();
         _replayedTo = null;
-        _lastFrame = null;
-        _runsOf = new(WindowTicks, 0);
+        _lastPacket = null;
+        _runsOf = new(WindowTicks, WindowTicks);
     }
 
     /// <summary>The system for a team: red for `TF_TEAM_RED`, blue for any other.</summary>
@@ -169,14 +174,18 @@ public sealed class CritBoostEffects
     /// The first tick after a given one that an entity index was deleted (`EntityDormancy.DeletedAfter`), or null where
     /// nothing is known, which deletes nothing.
     /// </param>
+    /// <param name="packetAt">
+    /// The tick of the packet <paramref name="playersAt"/> answers from at a tick, the same until the next packet; null
+    /// takes every tick as a packet.
+    /// </param>
     /// <returns>The effects, valid until the next call.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// Another <paramref name="playersAt"/>, <paramref name="localEntity"/>, <paramref name="firstTick"/> or
     /// <paramref name="weaponCrits"/> forgets everything replayed: the last is made anew when the weapon scripts or the item
     /// schema arrive, and an effect decided before then was decided without them. <paramref name="curtimeAt"/>,
-    /// <paramref name="deletedAfter"/> and <paramref name="canBeCritBoosted"/> belong to the timeline and the schema those
-    /// name, and are not compared.
+    /// <paramref name="deletedAfter"/>, <paramref name="packetAt"/> and <paramref name="canBeCritBoosted"/> belong to the
+    /// timeline and the schema those name, and are not compared.
     /// </remarks>
     public IReadOnlyList<CritBoostRun> At(
         int tick,
@@ -186,7 +195,8 @@ public sealed class CritBoostEffects
         Func<ScenePlayer, bool>? weaponCrits = null,
         int firstTick = 0,
         Func<int, float>? curtimeAt = null,
-        Func<int, int, int?>? deletedAfter = null)
+        Func<int, int, int?>? deletedAfter = null,
+        Func<int, int?>? packetAt = null)
     {
         ArgumentNullException.ThrowIfNull(playersAt);
         ArgumentNullException.ThrowIfNull(canBeCritBoosted);
@@ -203,11 +213,21 @@ public sealed class CritBoostEffects
             _weaponCrits = weaponCrits;
         }
 
-        ReplayTo(tick, playersAt, canBeCritBoosted, weaponCrits, curtimeAt, deletedAfter);
+        ReplayTo(tick, playersAt, canBeCritBoosted, weaponCrits, curtimeAt, deletedAfter, packetAt);
 
         foreach (TickRun<(int Entity, Glow Effect)> run in _runsOf.At(tick, _gather))
         {
-            _runs.Add(new CritBoostRun(run.Key.Entity, run.Key.Effect.Weapon, run.Key.Effect.Team, run.From, null));
+            (int entity, Glow glow) = run.Key;
+
+            // A run that ended was destroyed at once (`StopEmissionAndDestroyImmediately`, :7530), unless its weapon's
+            // deletion released it: that one stops emitting and fades on its last points (`particle_property.cpp:69-74`,
+            // :259-279).
+            if (run.Stop is { } stop && (EffectAt(entity, stop) is not { Gone: true } gone || gone.Made != glow.Made))
+            {
+                continue;
+            }
+
+            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop));
         }
 
         return _runs;
@@ -217,7 +237,7 @@ public sealed class CritBoostEffects
     /// <remarks>
     /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, only not drawn
     /// (`particle_property.cpp:465-475`), so his run and its age carry on and the draw skips him while he is absent. A
-    /// deleted player's ended in the log at his deletion; one whose weapon was deleted draws nothing.
+    /// deleted player's ended in the log at his deletion; one whose weapon was deleted ends there, released to fade.
     /// </remarks>
     private void Gather(int walked, ISet<(int Entity, Glow Effect)> showing)
     {
@@ -236,7 +256,10 @@ public sealed class CritBoostEffects
     /// slot is a new effect whose particles start afresh, even on the same weapon in the same colour. <c>Gone</c> is an
     /// effect whose weapon was deleted while its player lives: the weapon's particles stop with it
     /// (`particle_property.cpp:69-74`), but `m_pCritBoostEffect` is still set, so an update only restarts emission on it
-    /// (:7595-7598) and nothing remakes it until a refresh or a display ending destroys it (:7524-7539).
+    /// (:7595-7598) and nothing remakes it until a refresh or a display ending destroys it (:7524-7539). Its owner handle
+    /// reads null after the deletion (`particles_new.h:152`), so `OnThink` updates it once a new weapon is held. *Not
+    /// built:* that update's `StartEmission` re-arms the emitters (as a dormancy wake does, `ParticleBurst.DormantAt`), so
+    /// TF2 emits again on the deleted weapon's last points; here the released effect only fades.
     /// </remarks>
     private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false);
 
@@ -272,6 +295,9 @@ public sealed class CritBoostEffects
     /// <summary>`TF_CLASS_SPY`.</summary>
     private const int Spy = 8;
 
+    /// <summary>The condition list's bit in the first condition word as decoded (B902).</summary>
+    private const int ListBit = 1 << PlayerConditions.CritBoosted;
+
     /// <summary>Deletes reached on a walked tick, gathered before they are applied.</summary>
     private readonly List<int> _deleted = [];
 
@@ -287,8 +313,8 @@ public sealed class CritBoostEffects
     /// <summary>The recording's first tick the log was replayed from.</summary>
     private int _firstTick;
 
-    /// <summary>The frame the last walked packet handed over.</summary>
-    private IReadOnlyList<ScenePlayer>? _lastFrame;
+    /// <summary>The tick of the last walked packet, or null before any.</summary>
+    private int? _lastPacket;
 
     /// <summary>The weapon branches the log was replayed with.</summary>
     private Func<ScenePlayer, bool>? _weaponCrits;
@@ -299,7 +325,8 @@ public sealed class CritBoostEffects
     /// </remarks>
     private void ReplayTo(
         int tick, Func<int, IReadOnlyList<ScenePlayer>> playersAt, Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits, Func<int, float>? curtimeAt, Func<int, int, int?>? deletedAfter)
+        Func<ScenePlayer, bool>? weaponCrits, Func<int, float>? curtimeAt, Func<int, int, int?>? deletedAfter,
+        Func<int, int?>? packetAt)
     {
         // From the recording's first tick, where every player arrives with no effect to keep.
         int replayedTo = _replayedTo ?? _firstTick - 1;
@@ -311,8 +338,6 @@ public sealed class CritBoostEffects
 
         for (int walked = replayedTo + 1; walked <= tick; walked++)
         {
-            float? curtime = curtimeAt?.Invoke(walked);
-
             // `UpdateOnRemove` removes every condition (`c_tf_player.cpp:4212`, `tf_player_shared.cpp:1545-1564`), each
             // removal updating the effect (`tf_condition.cpp:363-368`): a deletion ends it, where dormancy keeps it.
             // *Interpolated:* an effect held by a weapon branch alone dies with the weapon, taken as the same tick.
@@ -357,15 +382,17 @@ public sealed class CritBoostEffects
             }
 
             // Everything below runs on a packet: `PlayersAt` answers the last frame at or before a tick, so a tick with
-            // no packet hands back the same frame and nothing thinks or lands (`tf_player_shared.cpp:1425-1430`).
-            IReadOnlyList<ScenePlayer> frame = playersAt(walked);
+            // no packet answers the same one and nothing thinks or lands (`tf_player_shared.cpp:1425-1430`).
+            int packet = packetAt is null ? walked : packetAt(walked) ?? int.MinValue;
 
-            if (ReferenceEquals(frame, _lastFrame))
+            if (packet == _lastPacket)
             {
                 continue;
             }
 
-            _lastFrame = frame;
+            _lastPacket = packet;
+            IReadOnlyList<ScenePlayer> frame = playersAt(walked);
+            float? curtime = curtimeAt?.Invoke(walked);
             int localTeam = LocalTeam(frame);
 
             foreach (ScenePlayer player in frame)
@@ -423,15 +450,18 @@ public sealed class CritBoostEffects
         if (earlier is { } before)
         {
             // `ConditionThink` (:3170): `CTFCondition_CritBoost::OnThink` updates while TF_COND_CRITBOOSTED holds and the
-            // effect's owner is not the active weapon (`tf_condition.cpp:370-393`), both as held; a gone effect has none.
-            if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) &&
-                (effect.Gone ? before.ActiveWeapon is not null : before.ActiveWeapon != effect.Weapon))
+            // effect's owner is not the active weapon (`tf_condition.cpp:370-393`), both as held. A gone effect's owner is
+            // null (`particles_new.h:152`): a new weapon held updates it, as indices differ; one still naming the deleted
+            // index reads null and does not, as indices match. Holding none, TF2 does not update where indices differ, but
+            // an update then keeps the effect: TF_COND_CRITBOOSTED with no weapon displays (:7503-7511), and a cloak or a
+            // disguise was its own event first.
+            if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) && before.ActiveWeapon != effect.Weapon)
             {
                 held = Update(held, before, false, localTeam, canBeCritBoosted, weaponCrits, walked);
             }
 
-            // `InvisibilityThink` (:3096, :7979-7988).
-            (held, conditions) = Uncloak(held, before, localTeam, canBeCritBoosted, weaponCrits, walked);
+            // `InvisibilityThink` (:3096, :7979-7988) finds nothing here: the same check after the last packet's data
+            // (:1497, below) cleared the bit, on the same class, and nothing between changes either.
 
             // A delayed switch due by curtime completes on the client's own copy of the time: `Weapon_Switch` clears it,
             // switches to `m_hSwitchTo` and updates the effect (:11819-11836, :11891). A ghost cannot switch: it returns
@@ -486,7 +516,8 @@ public sealed class CritBoostEffects
     {
         PlayerConditions conditions = player.Conditions;
 
-        if (player.PlayerClass == Spy || !conditions.Has(PlayerConditions.Stealthed))
+        // A class not yet known (the resource's, `DemoTimeline`) is not taken for anything but a spy.
+        if (player.PlayerClass is null or Spy || !conditions.Has(PlayerConditions.Stealthed))
         {
             return (held, conditions);
         }
@@ -502,12 +533,14 @@ public sealed class CritBoostEffects
     /// server's value where the server changed it since the last one received, and keeps the client's own otherwise.
     /// </summary>
     /// <remarks>
-    /// *Interpolated:* a PVS re-entry, which writes a word that differs from the baseline whether or not it changed, is
-    /// taken as an ordinary packet.
+    /// The first word as decoded also carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
+    /// sets in `m_nPlayerCond` (`tf_condition.cpp:1135-1139`): that bit is the list's, always the server's, and a change
+    /// to it alone is not a new `m_nPlayerCond`. *Interpolated:* a PVS re-entry, which writes a word that differs from the
+    /// baseline whether or not it changed, is taken as an ordinary packet.
     /// </remarks>
     private static PlayerConditions Received(PlayerConditions client, PlayerConditions sent, PlayerConditions last) =>
         new(
-            sent.Cond != last.Cond ? sent.Cond : client.Cond,
+            ((((sent.Cond ^ last.Cond) & ~ListBit) != 0 ? sent.Cond : client.Cond) & ~ListBit) | (sent.Cond & ListBit),
             sent.Ex != last.Ex ? sent.Ex : client.Ex,
             sent.Ex2 != last.Ex2 ? sent.Ex2 : client.Ex2,
             sent.Ex3 != last.Ex3 ? sent.Ex3 : client.Ex3,

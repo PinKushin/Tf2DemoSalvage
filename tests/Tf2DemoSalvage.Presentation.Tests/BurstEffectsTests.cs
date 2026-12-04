@@ -456,17 +456,44 @@ public sealed class BurstEffectsTests
         glow.Tick.ShouldBe(990);
         glow.StopTick.ShouldBeNull();
         glow.Model.ShouldNotBeNull()().ShouldBe(Boxes, "the weapon's boxes, not his");
+        glow.Undrawn.ShouldBeFalse();
+        glow.RemovedWhenUnoffered.ShouldBeTrue("every end is StopEmissionAndDestroyImmediately (tf_player_shared.cpp:7530)");
+        glow.Released.ShouldBeFalse();
+    }
+
+    /// <remarks>
+    /// A weapon deleted under the glow releases it (`particle_property.cpp:69-74`, :259-279): offered stopped at the deletion
+    /// and released, undrawn since the weapon is no longer posed, it fades on its last points rather than being removed.
+    /// </remarks>
+    [Test]
+    public void AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased()
+    {
+        (BurstEffects bursts, _) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        bursts.AddCritBoosts(
+            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null);
+
+        ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
+        glow.Key.ShouldBe(CritBoostKeys + (990L << 7) + Patient, "the same effect, not a new one");
+        glow.StopTick.ShouldBe(995);
+        glow.Released.ShouldBeTrue();
+        glow.RemovedWhenUnoffered.ShouldBeFalse();
+        glow.Undrawn.ShouldBeTrue();
     }
 
     [Test]
-    public void AddCritBoosts_AWeaponNoPassHasPosedOrThatCannotBeBoosted_IsNotOffered()
+    public void AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll()
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[Patient] = Boxes;
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        bursts.Bursts.ShouldBeEmpty("his own boxes are not the weapon's");
+        ParticleBurst unposed = bursts.Bursts.ShouldHaveSingleItem("unoffered, it would be removed and later replayed afresh");
+        unposed.Undrawn.ShouldBeTrue("his own boxes are not the weapon's");
+        unposed.Model.ShouldBeNull();
 
         // A fresh one: `CanBeCritBoosted` is read only when an event updates the effect, so turning it off mid-run with no
         // event would rightly keep the glow (`CritBoostEffects.Step`).
