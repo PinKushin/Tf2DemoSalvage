@@ -49118,7 +49118,22 @@ view model, in the team's colour. Unread until now because the condition itself 
    holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). A weapon deleted while its
    player lives releases its particles (`particle_property.cpp:69-74`; an awake effect is stopped, not removed,
    :259-279): the run stops there and is offered stopped and released, so it fades undrawn on its last points or goes
-   at once when asleep (`At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen`,
+   at once when asleep (**part 4, OPEN — read 2026-12-04, not built:** `m_pCritBoostEffect` is an `HPARTICLEFFECT`, a
+   `CUtlReference` (`c_tf_player.h:750`, `particles_new.h:334`), so it nulls when the effect is deleted, and a stopped
+   effect is deleted once `IsFinished()` (`particlemgr.cpp:1582-1585`, `:2013-2023`, `particles_new.cpp:137-143`). Every
+   path an effect whose weapon was deleted can take, which this entry's model must cover before the next commit:
+   (a) an update that displays, before it finishes: `StartEmission` (`:7595-7598`) — it emits again on the deleted
+   weapon's last points, which nothing moves; for TF_COND_CRITBOOSTED the owner (null) is never the active weapon, so
+   `OnThink` does this on every packet and the effect never finishes, a glow frozen where the weapon was until (b);
+   (b) a refresh or the display ending: `GetOwner()` is null, so the destroy is `StopEmission()` alone (`:7533-7536`) —
+   it fades on its points rather than vanishing, and the reference is cleared, so a refresh makes a new effect on the
+   weapon held now; (c) no update until it finishes: deleted, the reference nulls, and the next update that displays
+   makes a NEW effect on the active weapon (`:7574`) — for a non-11 crit condition with no think that is the next
+   condition event; the local player's is on the view model and is never deleted this way. Today the model keeps the
+   released effect `Gone` until (b) and never restarts it, so (a) and (c) diverge visibly. *Interpolated, to be stated
+   when built:* when a released effect finishes depends on its live particles, which the decision layer does not
+   simulate; one second, the `_glow` child's longest life, bounds it. Tests already in:
+   `At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen`,
    `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased`). The effect stays set, its owner handle
    reading null (`particles_new.h:152`): `OnThink` updates it once a new weapon is held, and an update that displays only
    restarts it (`:7595-7598`), until a refresh or a display ending destroys it
