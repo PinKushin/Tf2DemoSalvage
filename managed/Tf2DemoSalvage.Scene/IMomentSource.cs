@@ -612,9 +612,15 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         _localChargeGlow.At(
             tick,
             _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
-            _packetTimeAt ??= at => timeline.PacketTimeAt((int)at),
-            _frameTimeAt ??= at => (float)(timeline.CurTickAt(at) * timeline.IntervalPerTick),
+            _packetTimeAt ??= ChargePacketTimeAt,
+            _frameTimeAt ??= ChargeFrameTimeAt,
             weaponCrits);
+
+    /// <summary>The packet curtime <see cref="LocalChargeGlowAt"/> steps `UpdateChargeMeter` on; public so a probe prints the value used.</summary>
+    public float ChargePacketTimeAt(double tick) => timeline.PacketTimeAt((int)tick);
+
+    /// <summary>The frame curtime <see cref="LocalChargeGlowAt"/> binds the proxy at; public so a probe prints the value used.</summary>
+    public float ChargeFrameTimeAt(double tick) => (float)(timeline.CurTickAt(tick) * timeline.IntervalPerTick);
 
     /// <summary>The local player's cool-down, kept from frame to frame.</summary>
     private readonly LocalChargeGlow _localChargeGlow = new();

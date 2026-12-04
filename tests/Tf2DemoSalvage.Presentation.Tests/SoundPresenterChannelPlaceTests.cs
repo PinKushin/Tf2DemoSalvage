@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -222,6 +223,39 @@ public sealed class SoundPresenterChannelPlaceTests
         log.Count($"sound started no voice ({refusal})").ShouldBe(1);
     }
 
+    /// <remarks>
+    /// The stop line is the instrument B903's CritPower loop was lined up with TF2's `snd_showstart` by, so what it says it
+    /// stopped is the branch the stop took: the sink's voice first, then a start still waiting for its data (finding 90).
+    /// </remarks>
+    [TestCase(9, false, "stopped a voice")]
+    [TestCase(0, true, "stopped a waiting start")]
+    [TestCase(0, false, "stopped nothing")]
+    public void Update_AStop_LogsWhatItStopped(int silences, bool loading, string expected)
+    {
+        Sink sink = new() { Silences = silences };
+        RecordingLogger log = new();
+        SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
+        SoundPresenter presenter = new(
+            new SoundscapeSystem(new ActiveLoops(), _ => null, NullLogger.Instance),
+            new ActiveLoops(),
+            name => loading ? null : tone with { Key = name },
+            log)
+        {
+            Schedule = new SoundSchedule(
+            [
+                new SceneSound(50, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f),
+                new SceneSound(55, "ui/a.wav", 1, Other, 1, 1f, 75, 100, 0f, 0f, 0f, 0f) { IsStop = true },
+            ]),
+            Loading = _ => loading,
+        };
+
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4);
+        presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6);
+
+        log.Lines.Where(line => line.Message.StartsWith("sound stop tick 55 ui/a.wav", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().Message.ShouldEndWith($" : {expected}");
+    }
+
     private static SoundPresenter Presenter(Func<int, (float X, float Y, float Z, float Radius)?>? origins, params SceneSound[] sounds)
     {
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
@@ -252,6 +286,9 @@ public sealed class SoundPresenterChannelPlaceTests
         public StartRefusal Refuses { get; init; }
 
         public StartRefusal Refusal => Refuses;
+
+        /// <summary>The voice every stop by name answers it silenced; 0, nothing.</summary>
+        public int Silences { get; init; }
 
         public float DelayFor(ServerSoundTime time)
         {
@@ -298,6 +335,6 @@ public sealed class SoundPresenterChannelPlaceTests
             // Nothing is held.
         }
 
-        public int Silence(int entity, int channel, SoundSample sample) => 0;
+        public int Silence(int entity, int channel, SoundSample sample) => Silences;
     }
 }

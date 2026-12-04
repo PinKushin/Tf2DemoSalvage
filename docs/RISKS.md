@@ -49103,6 +49103,16 @@ was outside the test host, most likely the indexer or antivirus scanning a new f
 and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
 so a held handle fails nothing the test asserts.
 
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
+
+Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
+'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
+use. TF2's first start is 652 ticks before its second, as the stamps are, where the viewer's audible gap is 650, so TF2's
+first plays as on time as its second (*arithmetic*).
+`Weapon_General.CritPower` is created by the client (`UpdateCritBoostEffect`, `tf_player_shared.cpp:7604-7609`) and has
+no `PrecacheScriptSound` in the SDK. Not yet read: where TF2 makes the wave resident before first use, which is the same
+question finding 90 asks of other sounds.
+
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
@@ -49430,18 +49440,20 @@ tf2 tool, `b903_local.dem` (demoman POV with a shield: a crit boost from tick 17
 829) and `b903_fade.dem` (a charge from 104 to 113, meter 91 to 0). *Measured*, the local cool-down: TF2's frames at
 `host_timescale` 0.01-0.02, with `demoui` showing the tick, against `--shot` at the same tick. Each is scored by mean
 red-minus-green over the same crop of the view model. Fade, TF2 against the viewer: 132 is 49.3 and 49.4, 133 is 28.1 and
-28.2, 134 is 0.5 and 0.5. The ramp control, 106-112: 16.0/16.0, 28.1/28.2, 37.6/37.7, 45.6/45.8. A first comparison put
+28.2, 134 is 0.5 and 0.5. The ramp control, at 106, 108, 110 and 112: 16.0/16.0, 28.1/28.2, 37.6/37.7, 45.6/45.8. A first comparison put
 the cool-down three ticks late. That was TF2's own `demo_gototick`: after a seek its clock lags the demo, and with no
 binds drawn during the skip it shows no cool-down at all. Our seek draws the playthrough (D270), so the comparison is made
 on a straight playthrough. *Measured*, the CritPower loop, by the sound log and not by ear: `snd_showstart 1` (a cheat, so
 on a demo recorded with `sv_cheats 1`) against the viewer's `sound start`/`sound stop` debug lines, the stop line added
-here for it. Starts: two, src 1, channel 6, 74 dB, gain 1, at 177 and 829 in both; TF2's start times differ by 9.780 s,
-which is 652 ticks. Stops: the viewer stops at 557 and 885. TF2's second stop shares a log line time with
-`weapon_crit_charged_off` at 0.840 s after the 829 start, which is 885. Its first lands in the same second of
-`con_timestamp` as 557 does (six seconds after the start, 380 ticks), which is all that log resolves. Found on the way,
-filed as B906: TF2 also plays `DemoCharge.ChargeCritOn`/`Off` on the charge crit, which the viewer does not. Open, not
-B903's: the first start plays at 179, two ticks late, because the sample loads on first use (`late start` in the log);
-whether TF2 holds it ready is a precache question, as finding 90 is.
+here for it. The viewer's ticks are the events' stamps, not the ticks they were acted on. TF2's are times, at
+`host_timescale` 1 on a straight playthrough, so a time difference is a tick difference. Starts: two in both, src 1,
+channel 6, 74 dB, gain 1. The viewer's are stamped 177 and 829; TF2's are 9.780 s apart, which is the same 652 ticks.
+Stops: the viewer's are stamped 557 and 885. TF2's `Stopped.` line carries no time of its own. *Inferred* for its second:
+the stop and `weapon_crit_charged_off` come together, and the `off` start's time is 0.840 s after the 829 start, which is
+885. Its first lands in the same second of `con_timestamp` as 557 does (six seconds after the start, 380 ticks), which is
+all that log resolves. Found on the way, filed as B906 (TF2 also plays `DemoCharge.ChargeCritOn`/`Off` on the charge
+crit, which the viewer does not) and B909 (the first start plays two ticks after its stamp, at 179, because the sample
+loads on first use).
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

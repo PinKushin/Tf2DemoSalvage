@@ -941,6 +941,22 @@ public sealed partial class SoundPresenter(
         return sound with { DelaySeconds = delay, ServerTimed = false };
     }
 
+    /// <summary>
+    /// The other half of `snd_showstart`'s start line: TF2 prints `&lt;sound&gt; Stopped.` for a start carrying SND_STOP, so a
+    /// loop's end can be lined up with the game's as its start is (B903). The tick is the stop's stamp.
+    /// </summary>
+    private void LogStop(SceneSound sound, string what)
+    {
+        if (audio.IsEnabled(LogLevel.Debug))
+        {
+            audio.LogDebug(
+                "{Message}",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"sound stop tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : {what}"));
+        }
+    }
+
     /// <summary>Plays, or silences, one sound the schedule produced.</summary>
     private void Start(
         IAudioSink output,
@@ -996,6 +1012,8 @@ public sealed partial class SoundPresenter(
 
             if (sound.Name.Length == 0)
             {
+                LogStop(sound, "names no sound");
+
                 return;
             }
 
@@ -1035,27 +1053,24 @@ public sealed partial class SoundPresenter(
                     $"stopped while loading '{sound.Name}' (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
             }
 
-            // The other half of `snd_showstart` (below): TF2 prints `<sound> Stopped.` for a start carrying SND_STOP, so a
-            // loop's end can be lined up with the game's as its start is (B903). What it stopped is the value used here.
-            if (audio.IsEnabled(LogLevel.Debug))
+            // What it stopped is the value used here. A sink without handles silences by name and cannot say whether it
+            // matched, so that case says so rather than "nothing".
+            string what = "stopped nothing";
+
+            if (hit)
             {
-                string what = "stopped nothing";
-
-                if (hit)
-                {
-                    what = "stopped a voice";
-                }
-                else if (waiting >= 0)
-                {
-                    what = "stopped a waiting start";
-                }
-
-                audio.LogDebug(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"sound stop tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : {what}"));
+                what = "stopped a voice";
             }
+            else if (waiting >= 0)
+            {
+                what = "stopped a waiting start";
+            }
+            else if (!output.HandsOutVoices)
+            {
+                what = "silenced by name, the sink cannot say what";
+            }
+
+            LogStop(sound, what);
 
             return;
         }
