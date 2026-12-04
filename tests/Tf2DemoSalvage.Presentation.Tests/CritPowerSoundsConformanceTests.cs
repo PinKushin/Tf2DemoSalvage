@@ -133,6 +133,32 @@ public sealed class CritPowerSoundsConformanceTests
         sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
     }
 
+    /// <remarks>
+    /// A snap lands on the tick already heard with nothing reloaded, so a loop playing plays on: the frame after starts
+    /// nothing (`!m_pCritBoostSoundLoop`, `tf_player_shared.cpp:7604`), and a reload only on a tick before what was heard.
+    /// </remarks>
+    [Test]
+    public void Step_ARebuildLandingOnTheTickHeard_KeepsTheLoopPlaying()
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
+
+        sounds.Land();
+        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
+        sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
+    }
+
+    /// <remarks>A new recording forgets the loops but not a landing its opening rebuild made first.</remarks>
+    [Test]
+    public void Forget_AfterALanding_KeepsItHeld()
+    {
+        CritPowerSounds sounds = new();
+        sounds.Land();
+        sounds.Forget();
+
+        sounds.Landing.ShouldBeTrue();
+    }
+
     [Test]
     public void Step_TheFrameAfterASeekAheadPastALoopsEnd_StopsIt()
     {

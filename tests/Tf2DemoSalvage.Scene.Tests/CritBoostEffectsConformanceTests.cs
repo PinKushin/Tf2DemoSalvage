@@ -658,7 +658,7 @@ public sealed class CritBoostEffectsConformanceTests
 
     /// <remarks>
     /// The early return is for a player not on the local player's team (`GetTeamNumber() != GetLocalPlayerTeam()`,
-    /// `tf_player_shared.cpp:7563`, `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player
+    /// `tf_player_shared.cpp:7562`, `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player
     /// is a spectator, so a kritzed player blinking out of cloak arrives with no effect; to a teammate recording he has one.
     /// </remarks>
     /// <param name="localEntity">The local player, a teammate on BLU, or null for SourceTV.</param>
@@ -689,6 +689,26 @@ public sealed class CritBoostEffectsConformanceTests
         ];
 
         new CritBoostEffects().At(100, _ => frame, 1, Boostable).Count.ShouldBe(effects);
+    }
+
+    /// <remarks>
+    /// A recorder missing from a frame is still the client's local player, on the team he last had — or `m_iTeamNum`'s
+    /// default, 0, before any (`GetLocalPlayerTeam`, `cdll_util.cpp:167-175`) — never the SourceTV spectator. A blinking
+    /// player with no team sent is on team 0, so with no recorder seen he keeps his effect; beside a BLU recorder seen
+    /// before, he is not on the local team and arrives with none.
+    /// </remarks>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void At_ABlinkingPlayerWhileTheRecorderIsMissing_IsJudgedByHisLastTeam(bool recorderSeenBlu, int effects)
+    {
+        ScenePlayer blinker = Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink)) with { Team = null };
+
+        new CritBoostEffects().At(
+                100,
+                tick => tick < 100 && recorderSeenBlu ? [Player(1, default)] : [blinker],
+                1,
+                Boostable)
+            .Count.ShouldBe(effects);
     }
 
     /// <remarks>

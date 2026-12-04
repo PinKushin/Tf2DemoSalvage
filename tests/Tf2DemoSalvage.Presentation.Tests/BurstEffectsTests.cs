@@ -556,6 +556,24 @@ public sealed class BurstEffectsTests
             .ShouldBe((x, 0f, 0f));
     }
 
+    /// <remarks>
+    /// The recorder's glow unposed, drawn but not recorded on the tick, has no class to read: `TF_CLASS_UNDEFINED`'s
+    /// standing eye, 72 (`tf_gamerules.cpp:1328`), above where he is drawn — never his feet. Recorded, his class's, 75.
+    /// </remarks>
+    [TestCase(true, 75f)]
+    [TestCase(false, 72f)]
+    public void AddCritBoosts_TheRecordersUnposedGlow_IsAtHisEye(bool recorded, float eye)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Func<int, IReadOnlyList<ScenePlayer>> recordedAt = tick => recorded || tick != 1000 ? Kritzed(tick) : [];
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(recordedAt, Patient, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, eye), 90f));
+    }
+
     /// <summary>Where the patient's loop starts at 1000, kritzed from 990, with these drawn and dormant.</summary>
     private static (float X, float Y, float Z) StartedAt(
         IReadOnlyList<ScenePlayer> drawn,

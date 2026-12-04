@@ -1395,6 +1395,9 @@ public sealed class BurstEffects
     /// <summary>A rebuild lands on the next frame: the loops hold their changes until the frame after (<see cref="CritPowerSounds.Land"/>).</summary>
     internal void LandCritPower() => _critPower.Land();
 
+    /// <inheritdoc cref="CritPowerSounds.Landing"/>
+    internal bool CritPowerLanding => _critPower.Landing;
+
     /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
     private Func<int, (float X, float Y, float Z)>? _critPowerAt;
 

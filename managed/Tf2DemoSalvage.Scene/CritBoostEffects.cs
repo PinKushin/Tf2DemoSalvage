@@ -86,6 +86,7 @@ public sealed class CritBoostEffects
         _changes.Clear();
         _now.Clear();
         _seen.Clear();
+        _localTeam = null;
         _deletes.Clear();
         _weaponDeletes.Clear();
         _replayedTo = null;
@@ -481,18 +482,33 @@ public sealed class CritBoostEffects
     /// `GetLocalPlayerTeam()` (`cdll_util.cpp:167-175`): the local player's team, which on a SourceTV recording is the
     /// SourceTV client's own spectator. A local player whose team was never sent is on `m_iTeamNum`'s default, 0.
     /// </summary>
+    /// <remarks>
+    /// The engine's `TEAM_UNASSIGNED` (0) is for no local player at all, which playback never has: a recorder missing from
+    /// a frame is still held by the client with the team he last had, or `m_iTeamNum`'s default, 0, before any. A SourceTV
+    /// recording names no local entity here, and its local player is the spectator, team 1.
+    /// </remarks>
     private int LocalTeam(IReadOnlyList<ScenePlayer> frame)
     {
-        foreach (ScenePlayer player in frame)
+        if (_localEntity is null)
         {
-            if (player.EntityIndex == _localEntity)
+            return SpectatorTeam;
+        }
+
+        for (int index = 0; index < frame.Count; index++)
+        {
+            if (frame[index].EntityIndex == _localEntity)
             {
-                return player.Team ?? 0;
+                _localTeam = frame[index].Team ?? 0;
+
+                break;
             }
         }
 
-        return SpectatorTeam;
+        return _localTeam ?? 0;
     }
+
+    /// <summary>The team the local player last had in a frame, or null before one.</summary>
+    private int? _localTeam;
 
     /// <summary>One packet for one player other than the local one: the think before its data, then the data.</summary>
     private void Land(

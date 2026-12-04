@@ -50,12 +50,17 @@ public sealed class CritPowerSounds
     /// </summary>
     public void Land() => _seeking = true;
 
-    /// <summary>Forgets every loop without stopping it: a new recording, whose sounds start from silence.</summary>
+    /// <summary>Whether a landing is held for the next heard frame.</summary>
+    public bool Landing => _seeking;
+
+    /// <summary>
+    /// Forgets every loop without stopping it: a new recording, whose sounds start from silence. A landing held stays held:
+    /// the new recording's opening rebuild lands before its first frame forgets (B903 review 15, Fable).
+    /// </summary>
     public void Forget()
     {
         _playing.Clear();
         _heardTo = null;
-        _seeking = false;
     }
 
     /// <summary>One frame: the loops that ended stopped, then the loops that began started.</summary>

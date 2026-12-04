@@ -49134,7 +49134,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    TF_COND_CRITBOOSTED (B902), which `AddCond` never writes into `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`), so
    that bit is always the server's and a change to it alone leaves a cleared cloak cleared
    (`At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst`). The early return that keeps a cloaked,
-   blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`,
+   blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7562`,
    `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it
    holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). **Part 4 — a weapon deleted under
    the glow (BUILT 2026-12-04):** its property releases the effect (`particle_property.cpp:69-74`; an awake effect is
