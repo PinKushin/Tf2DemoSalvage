@@ -49076,8 +49076,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    while disguised. Nothing in TF's weapon code stops a holstered weapon's particles (`CTFWeaponBase::Holster`,
    `tf_weaponbase.cpp:1195-1224`), `CNewParticleEffect::DrawModel` has no owner-drawn test (`particles_new.cpp:509-584`), and
    `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
-   A holstered weapon is not posed here; a glow a switch leaves on it carries the weapon's last posed boxes with the
-   player (round 7, below). *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
+   So a holstered weapon is posed here too, in the hidden pass, never drawn (round 8, below). *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
    first build re-evaluated every tick. Its 14 client call sites (listed by a text search, because clangd parses the
    shared files as the server and every `#ifdef CLIENT_DLL` call was invisible to it) are: a crit condition, 35 or 19
    added or removed (`tf_player_shared.cpp:1614-1635`, `:1904-1925`, 11 through `tf_condition.cpp:351-368`); a cloak
@@ -49133,11 +49132,16 @@ view model, in the team's colour. Unread until now because the condition itself 
    not faded**: `StopEmissionAndDestroyImmediately` (`:7530`), where the crit bursts were left to the unoffered fade
    until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
    (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). The weapon holds it, so
-   the weapon's dormancy stops its emission from its first wake after the make (`particle_property.cpp:465-475`,
-   `AddCritBoosts_AWeaponGoneDormant_StopsItsGlowOnlyAfterAWake`). A holstered weapon, which keeps the glow after a
-   switch and which TF2 still sets up bone-merged, is not posed here, so its glow carries the boxes it last had with the
-   player (`AddCritBoosts_AWeaponPosedOnceAndNoLonger_CarriesItsLastBoxesWithThePlayer`); *interpolated:* rigidly, with
-   no turn and no animation since. *Not carried:* by the fade convention a seek drops a released glow still fading,
+   the weapon's dormancy stops its emission from its first wake after the make — the make, not the window a seek steps
+   from (round 8, D270) — and a released glow, out of its weapon's property list (`:273-278`), takes no later dormancy of
+   the index (`particle_property.cpp:465-475`, `AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant`,
+   `AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant`). A holstered weapon, which keeps the glow after a
+   switch and whose bones TF2 still sets up bone-merged, is posed in the hidden pass and never drawn
+   (`MomentScene.HolsteredGlowWeapons`, `Pose_ACritBoostedPlayersHolsteredWeapon_IsPosedOnDemandAndNotDrawn`): every
+   holstered weapon of a player `CritBoostEffects.MayGlow` names, a superset of those that glow (`:7503-7506`), costing
+   bones only when a hitbox query asks. Round 7 carried the last posed boxes rigidly instead, which a seek onto a holstered
+   weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden weapon's prop is its last stated
+   pose (`DemoTimeline.HiddenPropAt`); a bone-merged weapon's bones are its wearer's. *Not carried:* by the fade convention a seek drops a released glow still fading,
    which playing through shows. A delayed switch to a
    weapon not among those carried reads no class for it (`At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass`). The
    think and the data run once per packet, keyed on the packet's tick (`DemoTimeline.PacketTickAt`): `PlayersAt` answers a

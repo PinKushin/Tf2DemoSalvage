@@ -1139,6 +1139,41 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
+    /// **A crit glow left on a holstered weapon reads its hitboxes, drawn or not** (B903): `GetControllingObjectHitBoxInfo`
+    /// sets up the weapon's bones (`particlesystemquery.cpp:392-417`), so a crit-boosted soldier's holstered launcher is in
+    /// the hidden pass, its bones there on demand and drawn in no view. Not boosted, he can carry no glow, and it is in no pass.
+    /// </remarks>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Pose_ACritBoostedPlayersHolsteredWeapon_IsPosedOnDemandAndNotDrawn(bool boosted, bool posed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            Conditions = boosted ? new(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0) : default,
+            ActiveWeapon = 42,
+            Items = [new SceneItem(41, "CTFRocketLauncher", 18, none, true), new SceneItem(42, "CTFShotgun_Soldier", 10, none, true)],
+        };
+        SceneProp launcher = Prop("models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", entity: 41) with
+        {
+            AttachedTo = 3,
+            OwnedBy = 3,
+            BoneMerged = true,
+            Pose = new ScenePose { Hidden = true },
+        };
+        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 41 ? launcher : null };
+
+        scene.Build([soldier], [], info);
+        scene.Pose(info);
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldNotContain(41);
+        (models.SkinningOf(41) is not null).ShouldBe(posed);
+        models.SkinningOf(3).ShouldNotBeNull("the control: the drawn soldier answers");
+    }
+
+    /// <remarks>
     /// **A recorder hidden from himself by his custom model wears his cosmetics on a body posed and not drawn** (B765):
     /// the hat is drawn bone-merged to him, and his bones are built for it. The zoomed recorder is the control: his hat goes
     /// with him (`tf_item_wearable.cpp:338-340`).

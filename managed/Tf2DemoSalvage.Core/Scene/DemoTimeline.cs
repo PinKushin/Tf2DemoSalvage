@@ -10074,6 +10074,23 @@ public sealed class DemoTimeline
     /// <summary>Whether a stated pose is a dormant entity's: out of the PVS (B5; carried apart from `Hidden` since review 6, R7).</summary>
     private static bool Dormant(in ScenePose pose) => pose.OutOfPvs;
 
+    /// <summary>
+    /// A no-draw entity's prop at a moment — a holstered weapon, which <c>EF_NODRAW</c> keeps out of the props — for a caller
+    /// that sets up its bones anyway: a crit glow left on it after a switch reads its hitboxes every frame
+    /// (`particlesystemquery.cpp:392-417`), drawn or not (B903).
+    /// </summary>
+    /// <param name="entityIndex">The entity's slot.</param>
+    /// <param name="tick">The moment.</param>
+    /// <returns>Its prop at its last stated pose, hidden; null when no occupant of the slot covers the tick.</returns>
+    /// <remarks>
+    /// *Interpolated:* the last stated pose, not an interpolated sample. A bone-merged weapon's bones are its wearer's, so
+    /// its own origin is not read (`EntityModelSet.PosedHitboxes`).
+    /// </remarks>
+    public SceneProp? HiddenPropAt(int entityIndex, double tick) =>
+        TrackFor(entityIndex, tick) is { } track && track.Held(tick) is { } stated
+            ? BuildProp(track, tick, stated, FrameAt((int)Math.Floor(tick))?.RecorderTeam)
+            : null;
+
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
     /// **A wearable's weapon handle is dereferenced here, against every entity, not against what is drawn** (B770):

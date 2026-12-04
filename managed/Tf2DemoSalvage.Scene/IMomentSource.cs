@@ -170,6 +170,12 @@ public interface IMomentSource
     /// <returns>The cool-down's `flGlow`, or null.</returns>
     public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) => null;
 
+    /// <summary>A no-draw entity's prop at a moment, such as a holstered weapon, which the props leave out; none for a source with no recording.</summary>
+    /// <param name="entity">The entity's slot.</param>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>
+    public SceneProp? HiddenPropAt(int entity, double tick) => null;
+
     /// <summary>
     /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
     /// nothing for a source that does not interpolate.
@@ -617,6 +623,9 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
 
     /// <inheritdoc/>
     public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
+
+    /// <inheritdoc/>
+    public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
 
     /// <inheritdoc />
     public void OnNewModel(

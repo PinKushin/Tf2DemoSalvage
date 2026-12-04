@@ -705,6 +705,14 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
 
+        // **A crit glow left on a holstered weapon reads its hitboxes every frame** (B903): `GetControllingObjectHitBoxInfo`
+        // sets up the weapon's bones, bone-merged on its owner, whether or not it draws (`particlesystemquery.cpp:392-417`),
+        // and the glow stays on it after a switch (`tf_condition.cpp:370-393`). So a player who may carry one has his
+        // holstered weapons in the hidden pass, posed on a hitbox query's demand, never drawn. Who may is
+        // `CritBoostEffects.MayGlow`, a superset of who does, which costs only bones nobody asks for.
+        HolsteredGlowWeapons(players, info);
+        _weaponModels.Resolve(_glowHolstered, players, Weapons.For, Weapons.WorldDisplayModel);
+
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
         // update or not. After the item's model, which is the `m_nModelIndex` it falls back to.
@@ -943,6 +951,8 @@ public sealed class MomentScene : IGameSystemPerFrame
             MoveHidden(_undrawn, local, skipHolstered: false);
         }
 
+        _hidden.AddRange(_glowHolstered);
+
         long firstPersonAt = Stopwatch.GetTimestamp();
 
         // **Every camera, not just first person.** `C_BaseCombatWeapon::ShouldDraw` hides a player's
@@ -1096,6 +1106,36 @@ public sealed class MomentScene : IGameSystemPerFrame
                 Place: placedAt - playersAt,
                 Filters: rolesAt - placedAt,
                 FirstPerson: firstPersonAt - placedAt));
+    }
+
+    /// <summary>The holstered weapons of the players who may carry a crit glow, this build's; see <see cref="HolsteredGlowWeapons"/>.</summary>
+    private readonly List<SceneProp> _glowHolstered = [];
+
+    /// <summary>Fills <see cref="_glowHolstered"/>: each holstered weapon of a player <see cref="CritBoostEffects.MayGlow"/> names.</summary>
+    private void HolsteredGlowWeapons(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
+    {
+        _glowHolstered.Clear();
+
+        if (info.HiddenPropAt is not { } hiddenAt)
+        {
+            return;
+        }
+
+        foreach (ScenePlayer player in players)
+        {
+            if (!CritBoostEffects.MayGlow(player, WeaponCrits))
+            {
+                continue;
+            }
+
+            foreach (SceneItem item in player.Items ?? [])
+            {
+                if (item.IsWeapon && item.EntityIndex != player.ActiveWeapon && hiddenAt(item.EntityIndex) is { } holstered)
+                {
+                    _glowHolstered.Add(holstered);
+                }
+            }
+        }
     }
 
     /// <summary>Moves the hidden recorder's props out of a list into <see cref="_hidden"/>, in place.</summary>
@@ -1718,7 +1758,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
         // "did MY Add add something" left that geometry in the set and off the device.
-        bool grew = _models.Add(_drawn) || _models.Grown;
+        // The hidden pass's too: a holstered weapon a seek meets has never been drawn, so its model was never read (B903).
+        bool grewHidden = _models.Add(_hidden);
+        bool grew = _models.Add(_drawn) || grewHidden || _models.Grown;
 
         double addSeconds = (Stopwatch.GetTimestamp() - addedAt) / (double)Stopwatch.Frequency;
 

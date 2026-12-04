@@ -572,27 +572,6 @@ public sealed class BurstEffectsTests
         glow.DormantAt.ShouldNotBeNull()(1000).ShouldBeTrue();
     }
 
-    /// <remarks>
-    /// After a switch the glow stays on the weapon it was made on (`tf_condition.cpp:370-393` only restarts it), which TF2
-    /// still sets up bone-merged while holstered: the boxes it last had are offered again, drawn, for ParticleEffects to
-    /// carry with its player by their posed origin.
-    /// </remarks>
-    [Test]
-    public void AddCritBoosts_AWeaponPosedOnceAndNoLonger_KeepsOfferingItsLastBoxesDrawn()
-    {
-        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
-        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
-
-        models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-        models.Hitboxes.Remove(PatientsGun);
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
-
-        ParticleBurst holstered = bursts.Bursts[^1];
-        holstered.Undrawn.ShouldBeFalse();
-        holstered.Model.ShouldNotBeNull()().ShouldBe(Boxes);
-    }
-
     [Test]
     public void AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll()
     {

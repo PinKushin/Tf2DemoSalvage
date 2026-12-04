@@ -637,6 +637,7 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+            HiddenPropAt = _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
             // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
@@ -719,6 +720,9 @@ public sealed class MomentPresenter
 
     /// <summary>Any entity's dormant spell's start at <see cref="_dormantOf"/>, made once, as <see cref="_entityDormant"/>.</summary>
     private Func<int, int?>? _dormantSince;
+
+    /// <summary>A no-draw entity's prop at <see cref="_dormantOf"/>, made once, as <see cref="_dormantSince"/> (B903).</summary>
+    private Func<int, SceneProp?>? _hiddenPropAt;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

@@ -155,6 +155,12 @@ public readonly record struct MomentInfo(
     public Func<int, int?>? DormantSince { get; init; }
 
     /// <summary>
+    /// A no-draw entity's prop this moment — a holstered weapon (<see cref="IMomentSource.HiddenPropAt"/>) — or null for a
+    /// caller that keeps none: a crit-boosted player's holstered weapons are posed, never drawn (B903).
+    /// </summary>
+    public Func<int, SceneProp?>? HiddenPropAt { get; init; }
+
+    /// <summary>
     /// The tick this frame's reading began at (`MomentPresenter`'s frame start): negative infinity for a jump — a seek's
     /// first frame, or a demo opened part-way — else the position it read on from, a forward skip's batches included (B876
     /// session 5m, item 3); null for a caller that does not say.

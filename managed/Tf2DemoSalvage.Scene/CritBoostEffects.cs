@@ -705,14 +705,24 @@ public sealed class CritBoostEffects
         return held ?? (now.ActiveWeapon is { } weapon && now.Team is { } team ? new Glow(team, weapon, tick) : null);
     }
 
+    /// <summary>
+    /// `bShouldDisplayCritBoostEffect`'s conditions alone (`tf_player_shared.cpp:7503-7506`), without the weapon, cloak and
+    /// disguise tests: a player for whom this is false can have no glow, since the update that ended the display destroyed it.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
+    /// <returns>Whether he is crit-boosted, energy-buffed or sniper-rage-buffed.</returns>
+    public static bool MayGlow(ScenePlayer player, Func<ScenePlayer, bool>? weaponCrits) =>
+        IsCritBoosted(player, weaponCrits) ||
+        player.Conditions.Has(PlayerConditions.EnergyBuff) ||
+        player.Conditions.Has(PlayerConditions.SniperChargeRageBuff);
+
     /// <summary>`bShouldDisplayCritBoostEffect` for a player other than the local one, `tf_player_shared.cpp:7503-7520`.</summary>
     private static bool Displays(ScenePlayer player, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits)
     {
         PlayerConditions conditions = player.Conditions;
 
-        return (IsCritBoosted(player, weaponCrits) ||
-                conditions.Has(PlayerConditions.EnergyBuff) ||
-                conditions.Has(PlayerConditions.SniperChargeRageBuff)) &&
+        return MayGlow(player, weaponCrits) &&
                (player.ActiveWeapon is null || canBeCritBoosted(player)) &&
                !conditions.IsStealthed &&
                !conditions.Has(PlayerConditions.Disguised);

@@ -1327,9 +1327,8 @@ public sealed class BurstEffects
     /// <summary>Draws the glow on every crit-boosted player's weapon — `CTFPlayerShared::UpdateCritBoostEffect` (B903).</summary>
     /// <remarks>
     /// `critgun_weaponmodel_red` or `_blu` on the weapon the run began with (`PATTACH_ABSORIGIN_FOLLOW`: a bone-merged
-    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes. Offered undrawn until the weapon is
-    /// posed here. A holstered weapon is not posed here, where the engine still sets up its bones, so a glow left on it by a switch
-    /// carries the boxes it last had (*interpolated*, see the overload).
+    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes, a holstered one's included, which the
+    /// moment poses in its hidden pass (`MomentScene.HolsteredGlowWeapons`). Offered undrawn while the weapon is not posed.
     /// </remarks>
     private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
@@ -1345,7 +1344,6 @@ public sealed class BurstEffects
         if (!ReferenceEquals(timeline, _critTimelineOf) || _critPlayersAt is null || _critPlayedAt is null)
         {
             _critTimelineOf = timeline;
-            _critPosed.Clear();
             _critPlayersAt = timeline.PlayersAt;
             _critPacketAt = timeline.PacketTickAt;
             _critDormantAt = timeline.Dormancy.IsDormant;
@@ -1372,10 +1370,6 @@ public sealed class BurstEffects
 
     /// <summary>The timeline's dormancy of an entity at a tick, made once per timeline rather than each frame.</summary>
     private Func<int, int, bool>? _critDormantAt;
-
-    /// <summary>Each glowing weapon's hitboxes as last posed, carried while it is not (a holstered weapon); by entity index.</summary>
-    /// <remarks>ponytail: never pruned; bounded by the entity indices, at most 2048.</remarks>
-    private readonly Dictionary<int, (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)> _critPosed = [];
 
     /// <summary>The timeline's recorded players and their packet's tick, made once per timeline rather than each frame.</summary>
     private Func<int, IReadOnlyList<ScenePlayer>>? _critPlayersAt;
@@ -1467,20 +1461,8 @@ public sealed class BurstEffects
                 continue;
             }
 
-            // A weapon not posed this frame — holstered, which TF2 still sets up bone-merged and the glow stays on after a
-            // switch (`tf_condition.cpp:370-393` only restarts it) — carries the boxes it last had with its player.
-            // *Interpolated:* rigidly, from the last frame it was posed. Never posed, released (its weapon deleted, so its
-            // owner reads null and nothing moves its points), or the player not drawn: offered undrawn on its last points
-            // (ParticleEffects), never left out.
-            if (posed is { } fresh)
-            {
-                _critPosed[run.Weapon] = fresh;
-            }
-            else if (_critPosed.TryGetValue(run.Weapon, out (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt) last))
-            {
-                posed = last;
-            }
-
+            // Not posed, released (its weapon deleted, so its owner reads null and nothing moves its points), or the player not
+            // drawn: offered undrawn on its last points (ParticleEffects), never left out.
             bool undrawn = !shown || posed is null || run.Stop is not null;
             ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
