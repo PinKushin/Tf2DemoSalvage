@@ -49095,10 +49095,16 @@ view model, in the team's colour. Unread until now because the condition itself 
    still sent after completing completes no more (`At_ADelayedSwitchsTimeStillSentAfterItCompleted_CompletesNoMore`),
    a time the server clears first (a death) never completes, a time reached on the packet it is cleared on still
    completes (`At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt`), and a time that fell due while he
-   was dormant completes on his first packet back (`At_ADelayedSwitchDueWhileDormant_CompletesOnHisReturn`).
-   *Interpolated*: the weapon switched to is `m_hSwitchTo` (`:441`, decoded as `ScenePlayer.SwitchTo`); the update is
-   taken against the packet's active weapon with the conditions held before it, since the completed switch and the
-   packet that reports it are the same change seen from two sides. `CritBoostEffects.Step` updates on those alone, so a
+   was dormant completes on his first packet back (`At_ADelayedSwitchDueWhileDormant_CompletesOnHisReturn`). A tick
+   with no packet runs no think: `PlayersAt` hands back the same frame, and nothing thinks or lands
+   (`At_ASwitchBetweenSparsePackets_IsSeenByTheNextPacketsThink`). *Interpolated*: a player present in a packet is
+   taken as having data in it. The switch goes to `m_hSwitchTo` as held (`:441`, decoded as `ScenePlayer.SwitchTo`;
+   `:3101`, `:11836`), and the update reads the weapon switched to, a null one leaving the active weapon
+   (`basecombatcharacter_shared.cpp:40-41`; `At_ADelayedSwitchCompleting_UpdatesOnTheWeaponSwitchedTo`). A ghost
+   cannot switch (`:11792-11796`): the time is kept and the switch completes on the first think after the ghost mode
+   ends (`At_ADelayedSwitchDueWhileAGhost_CompletesWhenHeIsNoLonger`). *Interpolated*: `Weapon_CanSwitchTo` refusing
+   the switch is not modelled, and nor is a PVS re-entry re-sending the same time, which the engine writes if it
+   differs from the baseline and this keeps as already received. `CritBoostEffects` updates on those alone, so a
    rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
    that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
    (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
@@ -49116,9 +49122,13 @@ view model, in the team's colour. Unread until now because the condition itself 
    (`At_ARunDecidedBeforeTheScripts_StartsAsASeekWithThemWould`). `m_iWeaponType` is parsed
    case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`), for the glow and the activity role alike
    (`WeaponRolesTests.ParseWeaponType_AScriptsText_IsQStrcmpsMatchOrPrimary`).
-   A player deleted rather than made dormant loses his effect, as `C_TFPlayer::UpdateOnRemove` destroys it
-   (`c_tf_player.cpp:4209-4212`), at the tick `EntityDormancy.DeletedAfter` names
-   (`At_APlayerDeletedRatherThanDormant_EndsHisEffect`). A player's run also carries through his dormancy, so the glow's particles keep their age on return, as the engine
+   A player deleted rather than made dormant loses his effect at the tick `EntityDormancy.DeletedAfter` names:
+   `C_TFPlayer::UpdateOnRemove` removes every condition (`c_tf_player.cpp:4212`, `tf_player_shared.cpp:1545-1564`),
+   and each removal updates the effect (`tf_condition.cpp:363-368`). The deletion applies before that tick's players,
+   so a new player in the slot keeps what he arrives with (`At_APlayerDeletedRatherThanDormant_EndsHisEffect`,
+   `At_ASlotRefilledOnTheTickOfADeletion_KeepsTheNewPlayersEffect`). *Interpolated*: an effect held by a weapon
+   branch alone dies with the weapon entity, taken as the same tick. A player's run also carries through his
+   dormancy, so the glow's particles keep their age on return, as the engine
    keeps the effect and only sets it dormant (`particle_property.cpp:465-475`, `c_baseentity.cpp:4023`); the draw skips
    him while absent (found by Sonnet's second re-review; `At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`
    asserts the run's start).

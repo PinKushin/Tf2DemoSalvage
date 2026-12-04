@@ -321,7 +321,7 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
-    /// A deleted player's effect ends at his deletion (`UpdateOnRemove` stops his particles, `c_tf_player.cpp:4209-4212`),
+    /// A deleted player's effect ends at his deletion (`UpdateOnRemove` removes his conditions, `c_tf_player.cpp:4212`),
     /// where a dormant one's carries on; nothing is shown for either while he is absent, so only the run says which.
     /// </remarks>
     /// <param name="deletedAt">The tick his entity is deleted, or null for dormant.</param>
@@ -334,6 +334,24 @@ public sealed class CritBoostEffectsConformanceTests
         Func<int, int, int?> deletedAfter = (entity, after) => entity == 3 && deletedAt > after ? deletedAt : null;
 
         new CritBoostEffects().At(170, players, null, Boostable, deletedAfter: deletedAfter).Count.ShouldBe(runs);
+    }
+
+    /// <remarks>
+    /// The deletion is applied before the tick's players, so a new player filling the slot on the tick of the deletion
+    /// keeps the effect he arrives with.
+    /// </remarks>
+    [Test]
+    public void At_ASlotRefilledOnTheTickOfADeletion_KeepsTheNewPlayersEffect()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick switch
+        {
+            < 100 => [],
+            <= 150 => [Player(3, Kritzed)],
+            _ => [Player(3, Kritzed) with { SerialNumber = 6 }],
+        };
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 3 && after < 151 ? 151 : null;
+
+        new CritBoostEffects().At(170, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem().From.ShouldBe(151);
     }
 
     /// <remarks>
@@ -403,6 +421,7 @@ public sealed class CritBoostEffectsConformanceTests
             Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 120 ? 41 : 40) with
             {
                 HolsterAnimTime = tick >= 110 && tick < clearedAt ? 1.2f : 0f,
+                SwitchTo = 40,
             },
         ];
         CritBoostEffects effects = new();
@@ -416,26 +435,99 @@ public sealed class CritBoostEffectsConformanceTests
 
     /// <remarks>
     /// One time completes once (`Weapon_Switch` clears the client's copy, `tf_player_shared.cpp:11819-11825`): the glow made
-    /// at 120 on the primary survives an instant switch at 123 to a weapon that cannot be boosted while the same time is
-    /// still sent, where a second completion would update and destroy it.
+    /// at 120 on the primary survives his health falling below what can be boosted at 122, which no event reports, while
+    /// the same time is still sent, where a second completion would update and destroy it.
     /// </remarks>
     [Test]
     public void At_ADelayedSwitchsTimeStillSentAfterItCompleted_CompletesNoMore()
     {
         Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
         [
-            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick switch { < 120 => 41, < 123 => 40, _ => 42 }) with
+            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 120 ? 41 : 40) with
             {
                 HolsterAnimTime = tick is >= 110 and < 130 ? 1.2f : 0f,
+                SwitchTo = 40,
+                Health = tick < 122 ? 300 : 100,
             },
         ];
         CritBoostEffects effects = new();
 
         for (int tick = 100; tick <= 125; tick++)
         {
-            effects.At(tick, players, null, static player => player.ActiveWeapon != 42, PrimaryIs40, curtimeAt: then => then / 100f)
+            effects.At(tick, players, null, static player => player.Health > 150, PrimaryIs40, curtimeAt: then => then / 100f)
                 .Count.ShouldBe(tick >= 120 ? 1 : 0, $"tick {tick}");
         }
+    }
+
+    /// <remarks>
+    /// The delayed switch completes to `m_hSwitchTo` as the client holds it (`tf_player_shared.cpp:3101`, `:11836`), with
+    /// the update on the weapon it switched to (`:11891`), whatever weapon the packet then reports.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchCompleting_UpdatesOnTheWeaponSwitchedTo()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 120 ? 41 : 42) with
+            {
+                HolsterAnimTime = tick >= 110 ? 1.2f : 0f,
+                SwitchTo = 40,
+            },
+        ];
+
+        new CritBoostEffects().At(120, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
+            .ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// A ghost cannot switch: `Weapon_Switch` returns before clearing the time or updating (`tf_player_shared.cpp:11792-11796`),
+    /// so the think retries and the switch completes on the first packet after the ghost mode ends at 125.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchDueWhileAGhost_CompletesWhenHeIsNoLonger()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(
+                3,
+                tick < 125
+                    ? With(PlayerConditions.CritBoostedRageBuff, PlayerConditions.HalloweenGhostMode)
+                    : With(PlayerConditions.CritBoostedRageBuff),
+                weapon: 41) with
+            {
+                HolsterAnimTime = tick >= 110 ? 1.2f : 0f,
+                SwitchTo = 40,
+            },
+        ];
+        CritBoostEffects effects = new();
+
+        for (int tick = 100; tick <= 130; tick++)
+        {
+            effects.At(tick, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
+                .Count.ShouldBe(tick >= 126 ? 1 : 0, $"tick {tick}");
+        }
+    }
+
+    /// <remarks>
+    /// The think runs on a packet (`OnPreDataChanged`, `tf_player_shared.cpp:1425-1430`), not on a tick: with packets every
+    /// third tick, a switch on 103's packet to a weapon that cannot be boosted is seen by the think on 106's.
+    /// </remarks>
+    [Test]
+    public void At_ASwitchBetweenSparsePackets_IsSeenByTheNextPacketsThink()
+    {
+        Dictionary<int, IReadOnlyList<ScenePlayer>> frames = [];
+
+        for (int packet = 100; packet <= 112; packet += 3)
+        {
+            frames[packet] = [Player(3, Kritzed, weapon: packet < 103 ? 40 : 41)];
+        }
+
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick < 100 ? [] : frames[tick - ((tick - 100) % 3)];
+        static bool NotWeapon41(ScenePlayer player) => player.ActiveWeapon != 41;
+        CritBoostEffects effects = new();
+
+        effects.At(105, players, null, NotWeapon41).ShouldHaveSingleItem();
+        effects.At(106, players, null, NotWeapon41).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -458,6 +550,7 @@ public sealed class CritBoostEffectsConformanceTests
                 Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 115 ? 41 : 40) with
                 {
                     HolsterAnimTime = tick is >= 110 and < 115 ? 1.2f : 0f,
+                    SwitchTo = 40,
                 },
             ];
         };

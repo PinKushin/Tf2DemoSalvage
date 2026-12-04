@@ -21,8 +21,8 @@ public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int
 ///   update with `kCritBoost_Ignore`, which only restarts emission on the effect that exists — so the glow stays on the
 ///   weapon that was active when it began. Only a fresh start (the boost beginning, or an uncloak's `ForceRefresh`) picks
 ///   the weapon held then.
-/// - **It runs on events, not every frame** — a condition added or removed, a refresh, the condition think after a
-///   switch (see `Step`). Between them the effect keeps what it was, however long, so every player's effect is replayed
+/// - **It runs on events, not every frame** — a condition added or removed, a refresh (see `Step`), and the think a
+///   packet runs before its data lands (see `ReplayTo`). Between them the effect keeps what it was, however long, so every player's effect is replayed
 ///   from the recording's first tick and a seek reads what the playthrough reached (D270).
 /// - **It never fades.** A display that ends calls `StopEmissionAndDestroyImmediately`, so a run is dropped the tick it
 ///   stops; a seek steps the particles of a run met already going from one second back, the `_glow` child's longest
@@ -56,6 +56,7 @@ public sealed class CritBoostEffects
         _seen.Clear();
         _deletes.Clear();
         _replayedTo = null;
+        _lastFrame = null;
         _runsOf = new(WindowTicks, 0);
     }
 
@@ -258,6 +259,9 @@ public sealed class CritBoostEffects
     /// <summary>The recording's first tick the log was replayed from.</summary>
     private int _firstTick;
 
+    /// <summary>The frame the last walked packet handed over.</summary>
+    private IReadOnlyList<ScenePlayer>? _lastFrame;
+
     /// <summary>The weapon branches the log was replayed with.</summary>
     private Func<ScenePlayer, bool>? _weaponCrits;
 
@@ -281,8 +285,10 @@ public sealed class CritBoostEffects
         {
             float? curtime = curtimeAt?.Invoke(walked);
 
-            // `UpdateOnRemove` stops every particle the player owns (`c_tf_player.cpp:4209-4212`): a deletion ends the
-            // effect, where dormancy keeps it. Before the players, so a new one in the slot on the same tick arrives fresh.
+            // `UpdateOnRemove` removes every condition (`c_tf_player.cpp:4212`, `tf_player_shared.cpp:1545-1564`), each
+            // removal updating the effect (`tf_condition.cpp:363-368`): a deletion ends it, where dormancy keeps it.
+            // *Interpolated:* an effect held by a weapon branch alone dies with the weapon, taken as the same tick.
+            // Before the players, so a new one in the slot on the same tick arrives fresh.
             _deleted.Clear();
 
             foreach ((int entity, int at) in _deletes)
@@ -300,7 +306,18 @@ public sealed class CritBoostEffects
                 Record(entity, walked, null);
             }
 
-            foreach (ScenePlayer player in playersAt(walked))
+            // Everything below runs on a packet: `PlayersAt` answers the last frame at or before a tick, so a tick with
+            // no packet hands back the same frame and nothing thinks or lands (`tf_player_shared.cpp:1425-1430`).
+            IReadOnlyList<ScenePlayer> frame = playersAt(walked);
+
+            if (ReferenceEquals(frame, _lastFrame))
+            {
+                continue;
+            }
+
+            _lastFrame = frame;
+
+            foreach (ScenePlayer player in frame)
             {
                 int entity = player.EntityIndex;
 
@@ -311,10 +328,9 @@ public sealed class CritBoostEffects
 
                 // The same C_TFPlayer seen last, across any dormancy: the effect is kept through it, and the conditions
                 // are diffed against those it last had (`SyncConditions`, `tf_player_shared.cpp:1417-1421`).
-                (ScenePlayer? earlier, float holster) =
-                    _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster) seen) && seen.Player.SerialNumber == player.SerialNumber
-                        ? (seen.Player, seen.Holster)
-                        : ((ScenePlayer?)null, 0f);
+                bool same = _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster) seen) &&
+                    seen.Player.SerialNumber == player.SerialNumber;
+                (ScenePlayer? earlier, float holster) = same ? (seen.Player, seen.Holster) : ((ScenePlayer?)null, 0f);
 
                 // A player with no earlier record, or a new one in his slot, arrives with no effect.
                 Glow? held = earlier is null ? null : _now.GetValueOrDefault(entity);
@@ -333,12 +349,15 @@ public sealed class CritBoostEffects
                         held = Update(held, before, false, canBeCritBoosted, weaponCrits, walked);
                     }
 
-                    // *Interpolated:* the switch is to `m_hSwitchTo`, taken as the weapon this packet holds, with the
-                    // conditions held before it.
-                    if (holster > 0f && curtime >= holster)
+                    // A ghost cannot switch: `Weapon_Switch` returns before clearing the time or updating (:11792-11796),
+                    // and the think retries. The switch is to `m_hSwitchTo` as held; a null one leaves the active weapon
+                    // (`basecombatcharacter_shared.cpp:40-41`). *Interpolated:* `Weapon_CanSwitchTo` refusing is not
+                    // modelled.
+                    if (holster > 0f && curtime >= holster && !before.Conditions.Has(PlayerConditions.HalloweenGhostMode))
                     {
                         holster = 0f;
-                        held = Update(held, player with { Conditions = before.Conditions }, false, canBeCritBoosted, weaponCrits, walked);
+                        ScenePlayer switched = before with { ActiveWeapon = before.SwitchTo ?? before.ActiveWeapon };
+                        held = Update(held, switched, false, canBeCritBoosted, weaponCrits, walked);
                     }
                 }
 
@@ -355,7 +374,7 @@ public sealed class CritBoostEffects
                 Glow? next = Step(held, player, earlier, canBeCritBoosted, weaponCrits, walked);
                 Record(entity, walked, next);
 
-                if (next is not null && deletedAfter?.Invoke(entity, walked) is { } deleted)
+                if (next is not null && !_deletes.ContainsKey(entity) && deletedAfter?.Invoke(entity, walked) is { } deleted)
                 {
                     _deletes[entity] = deleted;
                 }
