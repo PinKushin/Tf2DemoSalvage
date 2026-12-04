@@ -462,6 +462,40 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
+    /// **The recorder's glow is on his view model** (`tf_player_shared.cpp:7555-7557`), at its origin and on its boxes, in
+    /// the view-model pass (`RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`, :7587-7593). The view model is posed only in first person
+    /// on him, where he himself is not drawn; in third person he is drawn and it is not, and the glow is offered undrawn, as
+    /// TF2's view-model pass does not run — the control.
+    /// </remarks>
+    [TestCase(true, TestName = "AddCritBoosts_TheRecordersGlowInFirstPerson_IsDrawnOnHisViewModelInItsPass")]
+    [TestCase(false, TestName = "AddCritBoosts_TheRecordersGlowInThirdPerson_IsUndrawnInTheViewModelPass")]
+    public void AddCritBoosts_TheRecordersGlow_IsOnHisViewModelInItsPass(bool firstPerson)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        ParticleControlPoint arms = ParticleControlPoint.Facing(new Vector3(7f, 8f, 9f), 30f);
+
+        models.Hitboxes[PatientsGun] = Boxes;
+
+        if (firstPerson)
+        {
+            bursts.DrawnPlayers([MedicDrawn], 1000);
+            models.Hitboxes[ViewmodelScene.ArmsEntityIndex] = Boxes;
+            models.Origins[ViewmodelScene.ArmsEntityIndex] = arms;
+        }
+
+        bursts.AddCritBoosts(Kritzed, Patient, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+
+        ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
+        (glow.ViewModel, glow.Undrawn).ShouldBe((true, !firstPerson));
+
+        if (firstPerson)
+        {
+            glow.At.ShouldBe(arms, "PATTACH_ABSORIGIN_FOLLOW on view model 0");
+        }
+    }
+
+    /// <remarks>
     /// A weapon deleted under the glow releases it (`particle_property.cpp:69-74`, :259-279): offered stopped at the deletion
     /// and released, undrawn whatever is posed under the index since nothing moves its points any more, it fades on its last
     /// points rather than being removed.

@@ -1442,6 +1442,11 @@ public sealed class BurstEffects
             bool shown = _playersNow.TryGetValue(entity, out Vector3 drawn);
             (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = _models.PosedHitboxes(run.Weapon);
 
+            // The local player's is on his view model (`tf_player_shared.cpp:7555-7557`), posed only while it is drawn —
+            // first person on him — and he is not: it stands at the view model's origin (`PATTACH_ABSORIGIN_FOLLOW`).
+            ParticleControlPoint? viewModelAt = run.OnViewModel && posed is not null ? _models.AbsOrigin(run.Weapon) : null;
+            shown = run.OnViewModel ? viewModelAt is not null : shown;
+
             // Once per run, at Information: the viewer logs no Debug, and whether a glow was offered is the first question.
             if (_renderLog.IsEnabled(LogLevel.Information) && _loggedCritBoosts.Add(key))
             {
@@ -1464,12 +1469,16 @@ public sealed class BurstEffects
             // Not posed, released (its weapon deleted, so its owner reads null and nothing moves its points), or the player not
             // drawn: offered undrawn on its last points (ParticleEffects), never left out.
             bool undrawn = !shown || posed is null || run.Stop is not null;
-            ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
-            Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
-                (playedAt(then).TryGetValue(entity, out ScenePlayer was)
-                    ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
-                    : now,
-                 null);
+            ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
+
+            // *Interpolated:* the view model keeps no history here, so a replay takes its point as it is now.
+            Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = run.OnViewModel
+                ? _ => (now, null)
+                : then =>
+                    (playedAt(then).TryGetValue(entity, out ScenePlayer was)
+                        ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                        : now,
+                     null);
 
             _burstsNow.Add(
                 new ParticleBurst(
@@ -1486,12 +1495,16 @@ public sealed class BurstEffects
                     RemovedWhenUnoffered = run.Stop is null,
                     Released = run.Stop is not null,
 
+                    // The local player's: `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (:7587-7593), drawn in the view-model pass.
+                    ViewModel = run.OnViewModel,
+
                     // The weapon's property holds it, so the weapon's dormancy stops its emission (`OwnerSetDormantTo`,
                     // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect —
                     // the make, not the window a seek steps from (D270). A released glow's property was destroyed with its
                     // weapon (`~CParticleProperty`, particle_property.cpp:69-74), so a later dormancy of the index never
                     // reaches it: held as it was.
-                    DormantAt = dormantAt is null ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Stop),
+                    // The view model is the scene's own, never dormant.
+                    DormantAt = dormantAt is null || run.OnViewModel ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Stop),
                 });
         }
     }

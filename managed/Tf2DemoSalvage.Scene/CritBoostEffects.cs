@@ -14,7 +14,11 @@ namespace Tf2DemoSalvage.Scene;
 /// The tick its weapon's deletion released it, from which it only fades, or null: every other end destroys it at once.
 /// </param>
 /// <param name="Made">The tick the effect was made, before <paramref name="From"/> when a seek met it already running.</param>
-public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop, int Made);
+/// <param name="OnViewModel">
+/// The local player's: on view model 0 (<paramref name="Weapon"/> is <see cref="ViewmodelScene.ArmsEntityIndex"/>), in
+/// `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`tf_player_shared.cpp:7555-7557`, `:7587-7593`).
+/// </param>
+public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop, int Made, bool OnViewModel = false);
 
 /// <summary>Which players' weapons glow crit-boosted, since when and on which weapon — <c>UpdateCritBoostEffect</c> (B903).</summary>
 /// <remarks>
@@ -31,7 +35,7 @@ public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int
 ///   dropped the tick it stops; only a weapon deleted under it releases it to fade (`Glow.Gone`). A seek steps the
 ///   particles of a run met already going from one second back, the `_glow` child's longest life.
 ///
-/// *Not built:* the local player's glow, which goes on view model 0 in `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT`; and the
+/// The local player's glow goes on view model 0 (<see cref="CritBoostRun.OnViewModel"/>). *Not built:* the
 /// `Weapon_General.CritPower` loop.
 /// </remarks>
 public sealed class CritBoostEffects
@@ -228,7 +232,7 @@ public sealed class CritBoostEffects
                 continue;
             }
 
-            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop, glow.Made));
+            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop, glow.Made, glow.OnViewModel));
         }
 
         return _runs;
@@ -262,7 +266,7 @@ public sealed class CritBoostEffects
     /// built:* that update's `StartEmission` re-arms the emitters (as a dormancy wake does, `ParticleBurst.DormantAt`), so
     /// TF2 emits again on the deleted weapon's last points; here the released effect only fades.
     /// </remarks>
-    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false);
+    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false, bool OnViewModel = false);
 
     /// <summary>Each player's effect, every change in tick order, from <see cref="_firstTick"/> to <see cref="_replayedTo"/>.</summary>
     /// <remarks>
@@ -398,10 +402,7 @@ public sealed class CritBoostEffects
 
             foreach (ScenePlayer player in frame)
             {
-                if (player.EntityIndex != _localEntity)
-                {
-                    Land(player, walked, curtime, localTeam, canBeCritBoosted, weaponCrits, deletedAfter);
-                }
+                Land(player, walked, curtime, localTeam, canBeCritBoosted, weaponCrits, deletedAfter);
             }
         }
 
@@ -431,6 +432,7 @@ public sealed class CritBoostEffects
         Func<ScenePlayer, bool>? weaponCrits, Func<int, int, int?>? deletedAfter)
     {
         int entity = player.EntityIndex;
+        bool local = entity == _localEntity;
 
         // The same C_TFPlayer seen last, across any dormancy: the effect is kept through it, and the conditions are diffed
         // against those it last had (`SyncConditions`, `tf_player_shared.cpp:1417-1421`).
@@ -455,10 +457,11 @@ public sealed class CritBoostEffects
             // null (`particles_new.h:152`): a new weapon held updates it, as indices differ; one still naming the deleted
             // index reads null and does not, as indices match. Holding none, TF2 does not update where indices differ, but
             // an update then keeps the effect: TF_COND_CRITBOOSTED with no weapon displays (:7503-7511), and a cloak or a
-            // disguise was its own event first.
+            // disguise was its own event first. The local player's effect is on the view model, never the active weapon, so
+            // his think updates on every packet while the condition holds.
             if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) && before.ActiveWeapon != effect.Weapon)
             {
-                held = Update(held, before, false, localTeam, canBeCritBoosted, weaponCrits, walked);
+                held = Update(held, before, false, localTeam, canBeCritBoosted, weaponCrits, walked, local);
             }
 
             // `InvisibilityThink` (:3096, :7979-7988) finds nothing here: the same check after the last packet's data
@@ -473,7 +476,7 @@ public sealed class CritBoostEffects
             {
                 holster = 0f;
                 ScenePlayer switched = SwitchedTo(before with { Conditions = conditions });
-                held = Update(held, switched, false, localTeam, canBeCritBoosted, weaponCrits, walked);
+                held = Update(held, switched, false, localTeam, canBeCritBoosted, weaponCrits, walked, local);
             }
         }
 
@@ -488,10 +491,10 @@ public sealed class CritBoostEffects
 
         conditions = same ? Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
         ScenePlayer now = player with { Conditions = conditions };
-        Glow? next = Step(held, now, earlier, localTeam, canBeCritBoosted, weaponCrits, walked);
+        Glow? next = Step(held, now, earlier, localTeam, canBeCritBoosted, weaponCrits, walked, local);
 
         // `InvisibilityThink` again after the data (:1497).
-        (next, conditions) = Uncloak(next, now, localTeam, canBeCritBoosted, weaponCrits, walked);
+        (next, conditions) = Uncloak(next, now, localTeam, canBeCritBoosted, weaponCrits, walked, local);
         _seen[entity] = (player, holster, conditions);
         Record(entity, walked, next);
 
@@ -500,7 +503,8 @@ public sealed class CritBoostEffects
             _deletes[entity] = deletedAfter?.Invoke(entity, walked) ?? int.MaxValue;
         }
 
-        if (next is { Gone: false } glow &&
+        // The view model is not deleted under the local player's glow.
+        if (next is { Gone: false, OnViewModel: false } glow &&
             (!_weaponDeletes.TryGetValue(entity, out (int Weapon, int Tick) weapon) || weapon.Weapon != glow.Weapon))
         {
             _weaponDeletes[entity] = (glow.Weapon, deletedAfter?.Invoke(glow.Weapon, walked) ?? int.MaxValue);
@@ -513,7 +517,7 @@ public sealed class CritBoostEffects
     /// </summary>
     private static (Glow? Held, PlayerConditions Conditions) Uncloak(
         Glow? held, ScenePlayer player, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits, int tick)
+        Func<ScenePlayer, bool>? weaponCrits, int tick, bool local)
     {
         PlayerConditions conditions = player.Conditions;
 
@@ -526,7 +530,7 @@ public sealed class CritBoostEffects
         // TF_COND_STEALTHED is bit 4 of `m_nPlayerCond`.
         conditions = conditions with { Cond = conditions.Cond & ~(1 << PlayerConditions.Stealthed) };
 
-        return (Update(held, player with { Conditions = conditions }, true, localTeam, canBeCritBoosted, weaponCrits, tick), conditions);
+        return (Update(held, player with { Conditions = conditions }, true, localTeam, canBeCritBoosted, weaponCrits, tick, local), conditions);
     }
 
     /// <summary>
@@ -669,19 +673,19 @@ public sealed class CritBoostEffects
     /// </remarks>
     private static Glow? Step(
         Glow? held, ScenePlayer now, ScenePlayer? earlier, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits, int tick)
+        Func<ScenePlayer, bool>? weaponCrits, int tick, bool local)
     {
         (bool update, bool refresh) = Events(now, earlier ?? now with { Conditions = default });
 
-        return update ? Update(held, now, refresh, localTeam, canBeCritBoosted, weaponCrits, tick) : held;
+        return update ? Update(held, now, refresh, localTeam, canBeCritBoosted, weaponCrits, tick, local) : held;
     }
 
-    /// <summary>`UpdateCritBoostEffect` (`tf_player_shared.cpp:7501-7613`) for a player other than the local one.</summary>
+    /// <summary>`UpdateCritBoostEffect` (`tf_player_shared.cpp:7501-7613`).</summary>
     private static Glow? Update(
         Glow? held, ScenePlayer now, bool refresh, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
-        Func<ScenePlayer, bool>? weaponCrits, int tick)
+        Func<ScenePlayer, bool>? weaponCrits, int tick, bool local)
     {
-        bool display = Displays(now, canBeCritBoosted, weaponCrits);
+        bool display = Displays(now, canBeCritBoosted, weaponCrits, local);
 
         // :7524-7539 — a refresh, or nothing to display, destroys it.
         if (refresh || !display)
@@ -695,10 +699,17 @@ public sealed class CritBoostEffects
         // so every player on a SourceTV recording) cloaked, blinking or disguised returns before making one, keeping any
         // that exists.
         if (!display ||
-            (now.Team != localTeam &&
+            (!local && now.Team != localTeam &&
              (conditions.IsStealthed || conditions.Has(PlayerConditions.StealthedBlink) || conditions.Has(PlayerConditions.Disguised))))
         {
             return held;
+        }
+
+        // :7555-7557 — the local player's is on view model 0, his own team's colour (the disguise-team branch, :7576, is for
+        // another player). *Interpolated:* his view model is taken to exist, as it does from his spawn.
+        if (local)
+        {
+            return held ?? (now.Team is { } own ? new Glow(own, ViewmodelScene.ArmsEntityIndex, tick, OnViewModel: true) : null);
         }
 
         // :7572-7598 — one that exists only restarts emission; none is made without a weapon.
@@ -717,15 +728,16 @@ public sealed class CritBoostEffects
         player.Conditions.Has(PlayerConditions.EnergyBuff) ||
         player.Conditions.Has(PlayerConditions.SniperChargeRageBuff);
 
-    /// <summary>`bShouldDisplayCritBoostEffect` for a player other than the local one, `tf_player_shared.cpp:7503-7520`.</summary>
-    private static bool Displays(ScenePlayer player, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits)
+    /// <summary>`bShouldDisplayCritBoostEffect`, `tf_player_shared.cpp:7503-7520`: a disguise hides only another player's.</summary>
+    private static bool Displays(
+        ScenePlayer player, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits, bool local)
     {
         PlayerConditions conditions = player.Conditions;
 
         return MayGlow(player, weaponCrits) &&
                (player.ActiveWeapon is null || canBeCritBoosted(player)) &&
                !conditions.IsStealthed &&
-               !conditions.Has(PlayerConditions.Disguised);
+               (local || !conditions.Has(PlayerConditions.Disguised));
     }
 
     /// <summary>Which `UpdateCritBoostEffect` calls a tick's condition changes make: a plain update, and a forced refresh.</summary>

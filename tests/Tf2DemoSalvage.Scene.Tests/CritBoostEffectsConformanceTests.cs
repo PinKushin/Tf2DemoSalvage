@@ -124,9 +124,54 @@ public sealed class CritBoostEffectsConformanceTests
         ShownTeam(Player(3, With(11, 9)), 9, Boostable).ShouldBe(Blue);
     }
 
+    /// <remarks>
+    /// **The local player's glow is on view model 0** (`tf_player_shared.cpp:7555-7557`), made in his own team's colour: the
+    /// disguise-team branch is for a player not the local one (:7576), and the enemy early return is skipped (:7559).
+    /// </remarks>
     [Test]
-    public void At_TheLocalPlayer_ShowsNoneOnHisWorldWeapon() =>
-        ShownTeam(Player(3, Kritzed), localEntity: 3, Boostable).ShouldBeNull("his is on the view model");
+    public void At_TheLocalPlayer_ShowsHisTeamOnTheViewModel()
+    {
+        CritBoostRun run = new CritBoostEffects().At(1, _ => [Player(3, Kritzed)], 3, Boostable).ShouldHaveSingleItem();
+
+        // `GetViewModel(0)` is the view model itself — the arms — not the weapon attached to them.
+        (run.Team, run.OnViewModel, run.Weapon).ShouldBe((Blue, true, ViewmodelScene.ArmsEntityIndex));
+    }
+
+    /// <remarks>
+    /// **A disguise hides only another player's glow** (:7516-7520): the local player's shows, in his own team's colour
+    /// (:7576-7584), so his crits show on his view model. A cloak hides his too (:7514).
+    /// </remarks>
+    [TestCase(PlayerConditions.Disguised, true)]
+    [TestCase(PlayerConditions.Stealthed, false)]
+    public void At_TheLocalPlayerDisguisedOrCloaked_ShowsOnlyWhenDisguised(int condition, bool shows)
+    {
+        ScenePlayer spy = Player(3, With(11, condition), team: Red) with { PlayerClass = SpyClass };
+
+        IReadOnlyList<CritBoostRun> runs = new CritBoostEffects().At(1, _ => [spy], 3, Boostable);
+
+        runs.Select(run => run.Team).ShouldBe(shows ? [Red] : []);
+    }
+
+    /// <remarks>
+    /// **The local player's think updates on every packet while kritzed**: `CTFCondition_CritBoost::OnThink` updates when
+    /// the effect's owner is not the active weapon (`tf_condition.cpp:370-393`), and his effect's owner is the view model,
+    /// never a weapon. So a weapon that stops being boostable while he holds it, with no condition changing, destroys it on
+    /// the next think (`tf_player_shared.cpp:7508-7511`, `:7524-7539`). Another player's think finds the effect on the
+    /// active weapon and does not update, so his holds until an event — the control.
+    /// </remarks>
+    [TestCase(3, 0)]
+    [TestCase(9, 1)]
+    public void At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_LosesTheGlowOnlyIfLocal(int localEntity, int runs)
+    {
+        // Kritzed on weapon 40 from 100; from 110 the weapon cannot be boosted (standing for an attribute the
+        // schema changed), signalled here by his health, which no update event reads.
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => [Player(3, tick >= 100 ? Kritzed : default) with { Health = tick < 110 ? 300 : 299 }, Player(9, default)];
+        static bool FullHealth(ScenePlayer player) => player.Health == 300;
+
+        new CritBoostEffects().At(105, players, localEntity, FullHealth).Count(run => run.Entity == 3).ShouldBe(1);
+        new CritBoostEffects().At(120, players, localEntity, FullHealth).Count(run => run.Entity == 3).ShouldBe(runs);
+    }
 
     [Test]
     public void At_APlayerWhoBecomesBoosted_RunsFromThatTickOnTheWeaponHeldThenAndKeepsBoth()
