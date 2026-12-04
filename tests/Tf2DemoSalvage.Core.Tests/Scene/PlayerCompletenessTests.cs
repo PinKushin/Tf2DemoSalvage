@@ -222,6 +222,7 @@ public sealed class PlayerCompletenessTests
         ChargeMeter = 37f,
         NextMeleeCrit = 2,
         HolsterAnimTime = 12.5f,
+        SwitchTo = 77,
         ItemChargeMeter = [0f, 50f],
 
         // The freeze panel's nemesis input (B748): player 5 dominates this one.

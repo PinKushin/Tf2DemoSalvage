@@ -49085,11 +49085,20 @@ view model, in the team's colour. Unread until now because the condition itself 
    weapon held now (`:7073`, `:3388`, `:7256`); `CTFCondition_CritBoost::OnThink` while 11 holds and the effect is on
    another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`). *A first reading corrected by
    re-review (Fable)*: `Weapon_Switch` is not the local player's prediction only — `SharedThink` completes a delayed
-   holster switch for ANY player (`:3099-3101`, run through `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6151`), so
-   the client's curtime reaching `m_flHolsterAnimTime` (networked, `:440`, decoded now as `ScenePlayer.HolsterAnimTime`)
-   is an update, once per time sent, and a time the server clears first (a death) never completes
-   (`At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt`; round 2's reading, the networked time clearing,
-   was corrected by Fable's second re-review from `:11819-11825`). `CritBoostEffects.Step` updates on those alone, so a
+   holster switch for ANY player (`:3099-3101`). For a player not the local one, `SharedThink` runs from
+   `CTFPlayerShared::OnPreDataChanged` (`:1413-1430`), once per packet he is in and BEFORE that packet's data lands —
+   not from `C_TFPlayer::UpdateTimers`, which is the local player's PreThink (`c_tf_player.cpp:6151`), as round 3 first
+   read it (corrected by Fable's third re-review). So the think runs on the player as the previous packet left him:
+   `CTFCondition_CritBoost::OnThink` (`:3170`), then the holster completion, which tests the client's own copy of
+   `m_flHolsterAnimTime` (networked, `:440`, decoded as `ScenePlayer.HolsterAnimTime`). `Weapon_Switch` zeroes that
+   copy on completion, and it takes the server's value again only when the server sends a different one, so a time
+   still sent after completing completes no more (`At_ADelayedSwitchsTimeStillSentAfterItCompleted_CompletesNoMore`),
+   a time the server clears first (a death) never completes, a time reached on the packet it is cleared on still
+   completes (`At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt`), and a time that fell due while he
+   was dormant completes on his first packet back (`At_ADelayedSwitchDueWhileDormant_CompletesOnHisReturn`).
+   *Interpolated*: the weapon switched to is `m_hSwitchTo` (`:441`, decoded as `ScenePlayer.SwitchTo`); the update is
+   taken against the packet's active weapon with the conditions held before it, since the completed switch and the
+   packet that reports it are the same change seen from two sides. `CritBoostEffects.Step` updates on those alone, so a
    rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
    that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
    (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
@@ -49107,8 +49116,9 @@ view model, in the team's colour. Unread until now because the condition itself 
    (`At_ARunDecidedBeforeTheScripts_StartsAsASeekWithThemWould`). `m_iWeaponType` is parsed
    case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`), for the glow and the activity role alike
    (`WeaponRolesTests.ParseWeaponType_AScriptsText_IsQStrcmpsMatchOrPrimary`).
-   *Interpolated*: the condition think and the holster completion are taken as running once a tick, not a frame.
-   A player's run also carries through his dormancy, so the glow's particles keep their age on return, as the engine
+   A player deleted rather than made dormant loses his effect, as `C_TFPlayer::UpdateOnRemove` destroys it
+   (`c_tf_player.cpp:4209-4212`), at the tick `EntityDormancy.DeletedAfter` names
+   (`At_APlayerDeletedRatherThanDormant_EndsHisEffect`). A player's run also carries through his dormancy, so the glow's particles keep their age on return, as the engine
    keeps the effect and only sets it dormant (`particle_property.cpp:465-475`, `c_baseentity.cpp:4023`); the draw skips
    him while absent (found by Sonnet's second re-review; `At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`
    asserts the run's start).

@@ -1343,6 +1343,13 @@ public sealed class BurstEffects
             _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, _critHooks) : null;
         }
 
+        if (!ReferenceEquals(timeline, _critTimelineOf))
+        {
+            _critTimelineOf = timeline;
+            _critCurtimeAt = then => timeline.ServerTimeAt(then);
+            _critDeletedAfter = timeline.Dormancy.DeletedAfter;
+        }
+
         AddCritBoosts(
             timeline.PlayersAt,
             timeline.RecorderEntityIndex,
@@ -1353,8 +1360,18 @@ public sealed class BurstEffects
             systems,
             _weaponCrits,
             timeline.FirstTick,
-            then => timeline.ServerTimeAt(then));
+            _critCurtimeAt,
+            _critDeletedAfter);
     }
+
+    /// <summary>The timeline <see cref="_critCurtimeAt"/> and <see cref="_critDeletedAfter"/> were made over.</summary>
+    private DemoTimeline? _critTimelineOf;
+
+    /// <summary>The timeline's curtime at a tick, made once rather than each frame.</summary>
+    private Func<int, float>? _critCurtimeAt;
+
+    /// <summary>The timeline's next deletion of an entity index after a tick, made once rather than each frame.</summary>
+    private Func<int, int, int?>? _critDeletedAfter;
 
     /// <summary>The weapon scripts <see cref="_weaponCrits"/> was made over.</summary>
     private WeaponModels? _critWeaponsOf;
@@ -1373,6 +1390,7 @@ public sealed class BurstEffects
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
     /// <param name="firstTick">The recording's first tick.</param>
     /// <param name="curtimeAt">The server's curtime at a tick, or null.</param>
+    /// <param name="deletedAfter">An entity index's next deletion after a tick, or null.</param>
     internal void AddCritBoosts(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         int? recorder,
@@ -1383,9 +1401,11 @@ public sealed class BurstEffects
         IReadOnlyDictionary<string, ParticleSystem> systems,
         Func<ScenePlayer, bool>? weaponCrits = null,
         int firstTick = 0,
-        Func<int, float>? curtimeAt = null)
+        Func<int, float>? curtimeAt = null,
+        Func<int, int, int?>? deletedAfter = null)
     {
-        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt))
+        foreach (CritBoostRun run in _critBoosts.At(
+                     tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter))
         {
             int entity = run.Entity;
             long key = CritBoostKeys + ((long)run.From << 7) + entity;

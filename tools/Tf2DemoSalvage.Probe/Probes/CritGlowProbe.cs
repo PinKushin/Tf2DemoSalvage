@@ -50,7 +50,7 @@ public sealed class CritGlowProbe : IProbe
         {
             foreach (CritBoostRun run in effects.At(
                     frame.Tick, timeline.PlayersAt, timeline.RecorderEntityIndex, static _ => true, null, timeline.FirstTick,
-                    then => timeline.ServerTimeAt(then))
+                    then => timeline.ServerTimeAt(then), timeline.Dormancy.DeletedAfter)
                 .Where(run => seen.Add((run.Entity, run.From))))
             {
                 runs++;

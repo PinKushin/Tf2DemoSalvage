@@ -500,6 +500,12 @@ public readonly record struct ScenePlayer(
     /// </summary>
     public float? HolsterAnimTime { get => D.HolsterAnimTime; init => _detail = ScenePlayerDetail.Normal(D with { HolsterAnimTime = value }); }
 
+    /// <summary>
+    /// `m_Shared.m_hSwitchTo` (`tf_player_shared.cpp:441`, `DT_TFPlayerShared`): the weapon a delayed switch goes to, resolved
+    /// as <see cref="ActiveWeapon"/> is, or null.
+    /// </summary>
+    public int? SwitchTo { get => D.SwitchTo; init => _detail = ScenePlayerDetail.Normal(D with { SwitchTo = value }); }
+
     /// <summary>`m_Shared.m_iRevengeCrits` (:559): `GetRevengeCrits()`.</summary>
     public int? RevengeCrits { get => D.RevengeCrits; init => _detail = ScenePlayerDetail.Normal(D with { RevengeCrits = value }); }
 
@@ -5786,6 +5792,7 @@ public sealed class DemoTimeline
                     ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
                     NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
                     HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
+                    SwitchTo = entities.Resolve(player.Integer("DT_TFPlayerShared.m_hSwitchTo")),
                     RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
                     RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
                     KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),

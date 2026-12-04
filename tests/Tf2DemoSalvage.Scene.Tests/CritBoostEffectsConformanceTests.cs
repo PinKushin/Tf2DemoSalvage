@@ -321,6 +321,22 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
+    /// A deleted player's effect ends at his deletion (`UpdateOnRemove` stops his particles, `c_tf_player.cpp:4209-4212`),
+    /// where a dormant one's carries on; nothing is shown for either while he is absent, so only the run says which.
+    /// </remarks>
+    /// <param name="deletedAt">The tick his entity is deleted, or null for dormant.</param>
+    /// <param name="runs">The runs at tick 170.</param>
+    [TestCase(151, 0)]
+    [TestCase(null, 1)]
+    public void At_APlayerDeletedRatherThanDormant_EndsHisEffect(int? deletedAt, int runs)
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick is >= 100 and <= 150 ? [Player(3, Kritzed)] : [];
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 3 && deletedAt > after ? deletedAt : null;
+
+        new CritBoostEffects().At(170, players, null, Boostable, deletedAfter: deletedAfter).Count.ShouldBe(runs);
+    }
+
+    /// <remarks>
     /// A different recording forgets on its own: what one instance answers after another's players is what a fresh one
     /// answers, with the runs' starts included.
     /// </remarks>
@@ -353,7 +369,9 @@ public sealed class CritBoostEffectsConformanceTests
     /// <remarks>
     /// `CTFCondition_CritBoost::OnThink` (`tf_condition.cpp:370-393`) updates while TF_COND_CRITBOOSTED holds and the
     /// effect sits on another weapon than the active one; a switch to one that cannot be crit-boosted finds nothing to
-    /// display and destroys it (`tf_player_shared.cpp:7508-7511`, `:7524-7539`).
+    /// display and destroys it (`tf_player_shared.cpp:7508-7511`, `:7524-7539`). For a player not the local one the
+    /// think runs in `OnPreDataChanged` (`:1413-1430`), before a packet's data lands, so the switch on 130's packet is
+    /// seen by the think on 131's.
     /// </remarks>
     [Test]
     public void At_AKritzedPlayerSwitchingToAWeaponThatCannotBeBoosted_LosesTheGlow()
@@ -362,8 +380,8 @@ public sealed class CritBoostEffectsConformanceTests
             tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 130 ? 40 : 41)];
         static bool NotWeapon41(ScenePlayer player) => player.ActiveWeapon != 41;
 
-        new CritBoostEffects().At(129, players, null, NotWeapon41).ShouldHaveSingleItem();
-        new CritBoostEffects().At(130, players, null, NotWeapon41).ShouldBeEmpty();
+        new CritBoostEffects().At(130, players, null, NotWeapon41).ShouldHaveSingleItem();
+        new CritBoostEffects().At(131, players, null, NotWeapon41).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -375,6 +393,7 @@ public sealed class CritBoostEffectsConformanceTests
     /// </remarks>
     /// <param name="clearedAt">The tick the server's time clears.</param>
     /// <param name="glowsAt">The tick the glow is first shown, or null for never.</param>
+    [TestCase(120, 120)]
     [TestCase(125, 120)]
     [TestCase(115, null)]
     public void At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt(int clearedAt, int? glowsAt)
@@ -393,6 +412,58 @@ public sealed class CritBoostEffectsConformanceTests
             effects.At(tick, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
                 .Count.ShouldBe(tick >= glowsAt ? 1 : 0, $"tick {tick}");
         }
+    }
+
+    /// <remarks>
+    /// One time completes once (`Weapon_Switch` clears the client's copy, `tf_player_shared.cpp:11819-11825`): the glow made
+    /// at 120 on the primary survives an instant switch at 123 to a weapon that cannot be boosted while the same time is
+    /// still sent, where a second completion would update and destroy it.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchsTimeStillSentAfterItCompleted_CompletesNoMore()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick switch { < 120 => 41, < 123 => 40, _ => 42 }) with
+            {
+                HolsterAnimTime = tick is >= 110 and < 130 ? 1.2f : 0f,
+            },
+        ];
+        CritBoostEffects effects = new();
+
+        for (int tick = 100; tick <= 125; tick++)
+        {
+            effects.At(tick, players, null, static player => player.ActiveWeapon != 42, PrimaryIs40, curtimeAt: then => then / 100f)
+                .Count.ShouldBe(tick >= 120 ? 1 : 0, $"tick {tick}");
+        }
+    }
+
+    /// <remarks>
+    /// A dormant player receives no data and does not think (`SharedThink` from `OnPreDataChanged`,
+    /// `tf_player_shared.cpp:1425-1430`), so a switch that came due while he was away completes on his return — on the
+    /// client's own copy of the time, since the server completed it meanwhile and sends zero on that first packet back.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchDueWhileDormant_CompletesOnHisReturn()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick is >= 115 and <= 125)
+            {
+                return [];
+            }
+
+            return
+            [
+                Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 115 ? 41 : 40) with
+                {
+                    HolsterAnimTime = tick is >= 110 and < 115 ? 1.2f : 0f,
+                },
+            ];
+        };
+
+        new CritBoostEffects().At(126, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
+            .ShouldHaveSingleItem().Weapon.ShouldBe(40);
     }
 
     /// <remarks>
