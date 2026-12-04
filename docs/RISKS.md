@@ -49068,7 +49068,17 @@ then the helper's upload). *Measured on the shipped files* (`vmt-proxy Equals`):
 (the invulnerability look), `$playerdistance -> $envmaptint[1]` on 5, `$color2 -> $phongtint` on 3. Not yet read: which
 proxy writes each `$invuln*` source, and each target's constant in the skin shader. Not drawn, not compared with TF2.
 
-## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — OPEN
+## B905 — particle systems TF2 precaches but no demo message names may draw as nothing (2026-12-04) — OPEN
+
+Found in B903 part 5. *Read*: a map load uploads textures only for the systems `LoadedMap.ParticleSystemsUsed` lists,
+which are those the demo's messages, tracers and a few known families reach. An effect the client makes on its own, with
+no message naming it, has its definition but not its materials, and draws nothing unless another listed effect shares
+them; B903's crit glow was one (*measured*: zero view-model batches until it was listed). TF2 precaches many such systems
+for every player (`CTFPlayer::Precache`, `tf_player.cpp:2990-3060` region: `healthgained_*`, `overhealedplayer_*_pluses`,
+`highfive_*`, `god_rays`, taunt effects…). Not yet done: list every client-made system the viewer offers and check each
+against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
+
+## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — needs owner (hear the CritPower loop; a demoman POV with a shield for the local cool-down)
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
 censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
@@ -49273,7 +49283,9 @@ view model, in the team's colour. Unread until now because the condition itself 
    playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn`).
    `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes nothing: the table
    `CTFGameRules` builds (`tf_gamerules.cpp:17124-17410`) names no `Weapon_General.CritPower`. *Not verified by
-   listening or looking:* no POV capture of the view-model glow and no recording of the loop yet.
+   listening or looking:* no POV capture of the view-model glow and no recording of the loop yet (the view-model glow
+   since captured and compared, part 5; the loop still unheard — the viewer logs no derived sound, so it needs the owner's
+   ear).
 3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):
    (80,8,5) red / (5,20,80) blue while the owner `IsCritBoosted()` and is not a disguised non-local spy; else the hype,
    buff and shield-charge glows. **BUILT (part 3)**: `MaterialProxies.ModelGlowColor` (`ModelGlowColorConformanceTests`)
@@ -49293,7 +49305,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    ticks, and the proxy is assumed bound on every one. *Compared with TF2 by looking*: the close-up at tick 29475 now draws
    the minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*:
    no test reads the renderer's publish — the look is its only check; the red team and the local cool-down not looked
-   at. **Part 3 continued (2026-12-04): the publish is tested, and it was half wired.** `ModelGlowColorRenderTests` draws
+   at (the red team since looked at, part 5). **Part 3 continued (2026-12-04): the publish is tested, and it was half wired.** `ModelGlowColorRenderTests` draws
    a white material running `ModelGlowColor` then `Equals` from `$glowcolor` on a device: into `$color2` the red multiplier
    modulates the albedo (sabotage of the modulation write reddened it), and into `$selfillumtint` it drew WHITE — `Publish`
    pushed only `$color2` to the constants, so every self-illuminated weapon's self-illumination ignored crits and jarate,
