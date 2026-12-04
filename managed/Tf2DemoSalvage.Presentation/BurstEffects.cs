@@ -526,9 +526,13 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
-            // No glow lives without them, so neither does a loop; the frame is still heard, so a landing held is not left
-            // for a later recording's first frame (B903 review 16, Gemini).
-            CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
+            // A landing is still heard here, so it is not left for a later recording's first frame (B903 review 16, Gemini);
+            // a landing reads no loops, so none stops. Otherwise nothing changes: a missing effect never destroys the loop,
+            // which only the display ending or a refresh does (`tf_player_shared.cpp:7541-7547`; review 17, Sonnet).
+            if (_critPower.Landing || frame.Seeked)
+            {
+                CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
+            }
 
             return _whizzes;
         }

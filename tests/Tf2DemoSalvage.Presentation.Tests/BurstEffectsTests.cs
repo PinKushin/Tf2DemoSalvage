@@ -502,11 +502,6 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
-    /// **The glow's player loops `Weapon_General.CritPower` from where the frame drew him** (`tf_player_shared.cpp:7603-7611`):
-    /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
-    /// nothing starts — the control.
-    /// </remarks>
-    /// <remarks>
     /// A landing held while there is no install is heard by the frame without scripts, not left for a later recording's first
     /// frame (B903 review 16); without the landing nothing is held — the control.
     /// </remarks>
@@ -527,6 +522,37 @@ public sealed class BurstEffectsTests
         (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
     }
 
+    /// <remarks>
+    /// A frame that cannot draw the glow — no demo, no game, no particle systems — leaves a loop playing: only the display
+    /// ending or a refresh destroys it (`tf_player_shared.cpp:7541-7547`; B903 review 17).
+    /// </remarks>
+    [Test]
+    public void StepOver_AFrameWithNoSystems_LeavesAPlayingLoop()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
+        };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+        bursts.CritPowerSounds.Count.ShouldBe(1);
+
+        bursts.StepOver(
+            new BurstFrame(null, null, null, 1001, new FreeCamera(), [], null, 1001d, true, false, null, true, false, null, false),
+            new BurstWorld(null, null, null, null, null, null, scripts));
+
+        bursts.CritPowerSounds.ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// **The glow's player loops `Weapon_General.CritPower` from where the frame drew him** (`tf_player_shared.cpp:7603-7611`):
+    /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
+    /// nothing starts — the control.
+    /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
     public void StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn(bool scripted, int started)
