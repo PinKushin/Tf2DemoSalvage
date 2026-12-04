@@ -49388,8 +49388,18 @@ view model, in the team's colour. Unread until now because the condition itself 
    checkpoint pass deals them; the drop made the two decks differ. The stale emits it meant to catch need frames with no
    listener while CritPower steps, which do not happen: it steps in `PlaceCamera`, and the listener is the camera
    (`Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload`). (9) `PacketTimeAt_AfterASlam_IsTheFramesCurtime`: past a slam
-   the packet's curtime and the frame's agree. *Open, unmeasured*: `LocalChargeGlow` walks back about a fade's length of
-   ticks every frame, a pause's length through one.
+   the packet's curtime and the frame's agree.
+   **Fourth review (2026-12-04, own and Fable): the replay became a stepper.** A fourth round on the same replay meant the
+   method, not another edge (D269): rebuilding the cool-down every frame walked a server pause's length every frame of it.
+   `LocalChargeGlow` now keeps its state from frame to frame as the engine keeps its own, steps up to a second of ticks
+   on, and finds it again by the walk back only after a jump (`At_SteppedTickByTick_AnswersWhatAReplayAnswers`, 0..450
+   through a charge, a melee crit, a lag and a pause; `At_SteppedThroughAServerPause_LooksUpAFewTicksAFrame`, 200 lookups
+   for 100 frames; turning the step off reddened it). The walk's quiet run must end on a tick the player is recorded, the
+   only kind that binds (`At_TheFirstBindAfterARunNotRecorded_IsTheFadeAtNothing`: 0, not none; dropping the rule reddened
+   it), and stops on the bind's own expression, so it agrees with a full replay to the float. Checked and not a defect: a
+   CritPower double start on the open — the open's first frame is a skip (`FramePresenter.Seek.cs:271`), so its CritPower
+   step is a landing and emits nothing. Not B903's, left open: `SoundPresenter.Update` returns before `ClearEmitted` while
+   it has no schedule, so emits made then would all play on the first frame with one.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

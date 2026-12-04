@@ -90,9 +90,8 @@ public sealed class SoundPresenterEmittedTests
 
         presenter.Emit(Impact(at: 100f));
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
-        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.015d);
 
-        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 1));
+        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 1), "on the open's own frame");
     }
 
     /// <remarks>

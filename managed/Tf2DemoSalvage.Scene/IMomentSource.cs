@@ -607,14 +607,17 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
 
     /// <inheritdoc />
-    /// <remarks>Replayed from the recorded ticks on every path, so a seek's is a playthrough's (D270).</remarks>
+    /// <remarks>Stepped from the recorded ticks on every path, so a seek's is a playthrough's (D270).</remarks>
     public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) =>
-        LocalChargeGlow.At(
+        _localChargeGlow.At(
             tick,
             _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
             _packetTimeAt ??= at => timeline.PacketTimeAt((int)at),
             _frameTimeAt ??= at => (float)(timeline.CurTickAt(at) * timeline.IntervalPerTick),
             weaponCrits);
+
+    /// <summary>The local player's cool-down, kept from frame to frame.</summary>
+    private readonly LocalChargeGlow _localChargeGlow = new();
 
     /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
     private Func<int, ScenePlayer?>? _localAt;
