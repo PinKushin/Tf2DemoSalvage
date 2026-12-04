@@ -712,6 +712,24 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
+    /// The recorder's team is the recording's: a second recording whose recorder is not yet in a frame is on team 0, not on
+    /// the first one's BLU, so his team-0 blinker keeps his effect (`cdll_util.cpp:167-175`, `tf_player_shared.cpp:7562`).
+    /// The control replays the first recording again, which keeps his BLU.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void At_ANewRecordingWhoseRecorderIsMissing_ForgetsTheLastOnesTeam(bool newRecording, int effects)
+    {
+        ScenePlayer blinker = Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink)) with { Team = null };
+        Func<int, IReadOnlyList<ScenePlayer>> first = tick => tick < 100 ? [Player(1, default)] : [blinker];
+        Func<int, IReadOnlyList<ScenePlayer>> second = _ => [blinker];
+        CritBoostEffects effects0 = new();
+        effects0.At(100, first, 1, Boostable);
+
+        effects0.At(100, newRecording ? second : first, 1, Boostable).Count.ShouldBe(effects);
+    }
+
+    /// <remarks>
     /// `InvisibilityThink`'s safety net (`tf_player_shared.cpp:7979-7988`): the client removes TF_COND_STEALTHED from a player
     /// not a spy, after the data as well as in the think (:1497), and `OnRemoveStealthed` forces a refresh (:7073) that
     /// makes the effect the stealth hid. A spy keeps his cloak and shows none, and so does one whose class is not yet known.

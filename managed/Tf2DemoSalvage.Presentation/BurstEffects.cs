@@ -526,6 +526,10 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
+            // No glow lives without them, so neither does a loop; the frame is still heard, so a landing held is not left
+            // for a later recording's first frame (B903 review 16, Gemini).
+            CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
+
             return _whizzes;
         }
 
@@ -1387,10 +1391,15 @@ public sealed class BurstEffects
     /// <param name="scripts">The sound scripts, or null without an install, which starts nothing.</param>
     /// <param name="silent">Whether the frame is a seek's replay.</param>
     /// <param name="seeked">Whether the frame landed by a seek.</param>
+    /// <remarks>
+    /// Stepped without scripts too, against none, so a landing held there is heard and never left for a later recording's
+    /// first frame (B903 review 16, Sonnet); none starts nothing.
+    /// </remarks>
     internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked) =>
-        CritPowerSounds = scripts is not null
-            ? _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts, silent, seeked)
-            : [];
+        CritPowerSounds = _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked);
+
+    /// <summary>The scripts of no install.</summary>
+    private static readonly Dictionary<string, SoundScriptEntry> NoScripts = [];
 
     /// <summary>A rebuild lands on the next frame: the loops hold their changes until the frame after (<see cref="CritPowerSounds.Land"/>).</summary>
     internal void LandCritPower() => _critPower.Land();

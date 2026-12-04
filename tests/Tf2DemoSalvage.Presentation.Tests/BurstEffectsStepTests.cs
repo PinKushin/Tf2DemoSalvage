@@ -152,6 +152,27 @@ public sealed class BurstEffectsStepTests
         particles.Clock.ShouldBeSameAs(fromSource ? seek : timeline.Clock);
     }
 
+    /// <remarks>
+    /// A frame with no particle systems draws no glow, but it is heard: a landing held is taken there, not left for a later
+    /// recording's first frame (B903 review 16, Gemini). Without the landing nothing is held — the control.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepOver_ALandingOnAFrameWithNoSystems_IsHeard(bool landed)
+    {
+        (BurstEffects bursts, _, _) = Presenter();
+
+        if (landed)
+        {
+            bursts.LandCritPower();
+        }
+
+        bursts.CritPowerLanding.ShouldBe(landed);
+        bursts.StepOver(Frame(Timeline(Explosion(100)), 100), World() with { Systems = null });
+
+        (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
+    }
+
     [Test]
     public void StepOver_AnExplosionOnAFloor_IsTheDefaultEffectAtItsOriginFacingAlongTheNormal()
     {

@@ -506,6 +506,27 @@ public sealed class BurstEffectsTests
     /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
     /// nothing starts — the control.
     /// </remarks>
+    /// <remarks>
+    /// A landing held while there is no install is heard by the frame without scripts, not left for a later recording's first
+    /// frame (B903 review 16); without the landing nothing is held — the control.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepCritPower_ALandingWithNoInstall_IsHeard(bool landed)
+    {
+        (BurstEffects bursts, FakePosedEntities _) = Drawn(1000);
+
+        if (landed)
+        {
+            bursts.LandCritPower();
+        }
+
+        bursts.CritPowerLanding.ShouldBe(landed);
+        bursts.StepCritPower(1000, null, silent: false, seeked: false);
+
+        (bursts.CritPowerLanding, bursts.CritPowerSounds.Count).ShouldBe((false, 0));
+    }
+
     [TestCase(true, 1)]
     [TestCase(false, 0)]
     public void StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn(bool scripted, int started)

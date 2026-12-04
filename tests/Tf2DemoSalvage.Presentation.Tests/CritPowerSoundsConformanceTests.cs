@@ -135,7 +135,8 @@ public sealed class CritPowerSoundsConformanceTests
 
     /// <remarks>
     /// A snap lands on the tick already heard with nothing reloaded, so a loop playing plays on: the frame after starts
-    /// nothing (`!m_pCritBoostSoundLoop`, `tf_player_shared.cpp:7604`), and a reload only on a tick before what was heard.
+    /// nothing (`!m_pCritBoostSoundLoop`, `tf_player_shared.cpp:7604`), and a reload only on a tick before what was heard. A
+    /// loop born at the landing is held to the frame after, which shows the landing was taken.
     /// </remarks>
     [Test]
     public void Step_ARebuildLandingOnTheTickHeard_KeepsTheLoopPlaying()
@@ -144,19 +145,30 @@ public sealed class CritPowerSoundsConformanceTests
         sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
 
         sounds.Land();
-        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
-        sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
+        sounds.Step(100, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), silent: false, seeked: false).ShouldBeEmpty();
+        sounds.Step(101, [new CritPowerLoop(3, 50), new CritPowerLoop(5, 100)], At, Scripts(), silent: false, seeked: false)
+            .Select(static sound => (sound.EntityIndex, sound.IsStop)).ShouldBe([(5, false)]);
     }
 
-    /// <remarks>A new recording forgets the loops but not a landing its opening rebuild made first.</remarks>
-    [Test]
-    public void Forget_AfterALanding_KeepsItHeld()
+    /// <remarks>
+    /// A new recording forgets the loops but not a landing its opening rebuild made first: its landing frame starts nothing
+    /// and the frame after starts the loop. Without the landing the first frame starts it — the control.
+    /// </remarks>
+    [TestCase(true, 0, 1)]
+    [TestCase(false, 1, 0)]
+    public void Forget_AfterALanding_KeepsItHeld(bool landed, int atFirst, int after)
     {
         CritPowerSounds sounds = new();
-        sounds.Land();
+
+        if (landed)
+        {
+            sounds.Land();
+        }
+
         sounds.Forget();
 
-        sounds.Landing.ShouldBeTrue();
+        sounds.Step(10, [new CritPowerLoop(3, 5)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(atFirst);
+        sounds.Step(11, [new CritPowerLoop(3, 5)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
     }
 
     [Test]
