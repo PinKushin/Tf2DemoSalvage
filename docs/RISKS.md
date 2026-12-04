@@ -49115,35 +49115,43 @@ view model, in the team's colour. Unread until now because the condition itself 
    (`At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst`). The early return that keeps a cloaked,
    blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`,
    `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it
-   holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). A weapon deleted while its
-   player lives releases its particles (`particle_property.cpp:69-74`; an awake effect is stopped, not removed,
-   :259-279): the run stops there and is offered stopped and released, so it fades undrawn on its last points or goes
-   at once when asleep (**part 4, OPEN — read 2026-12-04, not built:** `m_pCritBoostEffect` is an `HPARTICLEFFECT`, a
-   `CUtlReference` (`c_tf_player.h:750`, `particles_new.h:334`), so it nulls when the effect is deleted, and a stopped
-   effect is deleted once `IsFinished()` (`particlemgr.cpp:1582-1585`, `:2013-2023`, `particles_new.cpp:137-143`). Every
-   path an effect whose weapon was deleted can take, which this entry's model must cover before the next commit:
-   (a) an update that displays, before it finishes: `StartEmission` (`:7595-7598`) — it emits again on the deleted
-   weapon's last points, which nothing moves; for TF_COND_CRITBOOSTED the owner (null) is never the active weapon, so
-   `OnThink` does this on every packet and the effect never finishes, a glow frozen where the weapon was until (b);
-   (b) a refresh or the display ending: `GetOwner()` is null, so the destroy is `StopEmission()` alone (`:7533-7536`) —
-   it fades on its points rather than vanishing, and the reference is cleared, so a refresh makes a new effect on the
-   weapon held now; (c) no update until it finishes: deleted, the reference nulls, and the next update that displays
-   makes a NEW effect on the active weapon (`:7574`) — for a non-11 crit condition with no think that is the next
-   condition event; the local player's is on the view model and is never deleted this way. Today the model keeps the
-   released effect `Gone` until (b) and never restarts it, so (a) and (c) diverge visibly. *Interpolated, to be stated
-   when built:* when a released effect finishes depends on its live particles, which the decision layer does not
-   simulate; one second, the `_glow` child's longest life, bounds it. Tests already in:
-   `At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen`,
-   `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased`). The effect stays set, its owner handle
-   reading null (`particles_new.h:152`): `OnThink` updates it once a new weapon is held, and an update that displays only
-   restarts it (`:7595-7598`), until a refresh or a display ending destroys it
-   (`At_AGoneEffectEndedByACloak_IsMadeAgainByTheUncloakOnTheWeaponHeld`,
-   `At_AWeaponDeletedOnTheTickTheBoostEnds_StillReleasesItToFade`, *interpolated:* a new weapon reusing the deleted
-   index is taken as the gone owner, so `OnThink` does not update it where the null handle would,
-   `At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent`). *Not built:* that
-   restart. `StartEmission` re-arms the emitters (the dormancy wake, `ParticleBurst.DormantAt`, read in particles.obj),
-   so TF2 emits again on the deleted weapon's last points, which nothing moves; here the released effect only fades.
-   What the hitbox initializers do with a deleted entity is not read. **Every other end of a glow is removed at once,
+   holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). **Part 4 — a weapon deleted under
+   the glow (BUILT 2026-12-04):** its property releases the effect (`particle_property.cpp:69-74`; an awake effect is
+   stopped, not removed, :259-279), but `m_pCritBoostEffect` still names it, so it is the same run, released
+   (`CritBoostRun.Released`): emission stops at the deletion and its points stay where the weapon was the tick before,
+   since no owner moves them and its control point's entity reads null, giving no boxes. It is **drawn**, not hidden —
+   `CNewParticleEffect::DrawModel` asks nothing of an owner (`particles_new.cpp:509-601`); until part 4 it was offered
+   undrawn, which hid its fade. `m_pCritBoostEffect` is an `HPARTICLEFFECT`, a `CUtlReference` (`c_tf_player.h:750`,
+   `particles_new.h:334`), which nulls when a stopped effect finishes and is deleted (`particlemgr.cpp:1582-1585`,
+   `:2013-2023`, `particles_new.cpp:137-143`). Every path from there, each tested: (a) an update that displays, holding a
+   weapon, before it finishes: `StartEmission` (`:7595-7598`, `CritBoostRun.Rearmed`) — it emits again on those frozen
+   points, offered stopped only between the deletion and the restart (as a dormant owner's is, `SetDormant`); under
+   TF_COND_CRITBOOSTED, `OnThink` finds the owner (null) is not the new active weapon and does this on the first packet
+   that thinks with it held, so the effect never finishes
+   (`At_AKritzedPlayerHoldingANewWeapon_RestartsTheReleasedEffectOnTheNextThink`,
+   `AddCritBoosts_AReleasedGlowRestarted_EmitsAgainOnItsLastPointUntilItIsStopped`); (b) a refresh or the display ending:
+   `GetOwner()` is null, so the destroy is `StopEmission()` alone (`:7533-7536`) — it fades from there, and a refresh makes
+   a new effect on the weapon held now (`At_ARestartedEffectWhoseBoostEnds_FadesFromThatTick`,
+   `At_AGoneEffectEndedByACloak_IsMadeAgainByTheUncloakOnTheWeaponHeld`,
+   `At_AWeaponDeletedOnTheTickTheBoostEnds_StillReleasesItToFade`,
+   `At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent`); (c) left alone it finishes,
+   the reference nulls, the loop plays on, and the next update that displays makes a NEW effect on the active weapon
+   (`:7574`) keeping the loop (`:7603`) — for a crit condition with no think, the next condition event
+   (`At_AWeaponDeletedUnderItsGlow_KeepsTheEffectStoppedUntilItFinishes`,
+   `At_AReleasedEffectLeftAlone_IsRestartedBeforeItFinishesAndMadeAgainAfter`,
+   `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsDrawnStoppedAndReleasedOnItsLastPoint`). The local player's is on the
+   view model and is never released. *Interpolated:* when a released effect finishes is its live particles' question,
+   which the decision layer does not simulate — one second after the stop, the `_glow` child's longest life, bounds it;
+   the decision layer takes the effect as awake at the deletion, where one asleep (undrawn past its no-draw time) is
+   removed at once (`particle_property.cpp:272-278`) and its next update would make a new effect rather than restart —
+   whether it slept depends on what the client drew, which a seek cannot know (D270), and the particles still remove an
+   asleep one; a new weapon reusing the deleted index is taken as the released owner, so `OnThink` does not update it
+   where the null handle would; a seek whose window starts inside a restarted glow's stop steps that one tick emitting
+   (`BurstEffects.StoppedBetween`); and a seek's replay before the deletion steps without the weapon's boxes. **Found
+   while reading for part 4, fixed with it:** `OnThink` compares the owner with `pWeapon`, which for the local player is
+   `GetViewModel(0)` (`tf_condition.cpp:377-390`) — his effect's own owner — so his think never updates it; part 2a had
+   it updating every packet (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_KeepsTheGlowUntilAnEvent`,
+   `Loops_TheLocalPlayerKritzedHoldingNothing_LoopsFromTheNextEventAfterHeHoldsAWeapon`). **Every other end of a glow is removed at once,
    not faded**: `StopEmissionAndDestroyImmediately` (`:7530`), where the crit bursts were left to the unoffered fade
    until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
    (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). The weapon holds it, so
@@ -49236,18 +49244,19 @@ view model, in the team's colour. Unread until now because the condition itself 
    with three differences the code states: a disguise does not hide his effect (`:7516-7520`), the enemy early return
    skips him (`:7561-7567`), and the effect goes on `GetViewModel(0)` — the arms, `ViewmodelScene.ArmsEntityIndex`, not
    the weapon model attached to them — in his own team's colour (`At_TheLocalPlayer_ShowsHisTeamOnTheViewModel`,
-   `At_TheLocalPlayerDisguisedOrCloaked_ShowsOnlyWhenDisguised`). Since its owner is never the active weapon,
-   `CTFCondition_CritBoost::OnThink` updates his effect on every packet while TF_COND_CRITBOOSTED holds
-   (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_LosesTheGlowOnlyIfLocal`). It is offered as a view-model burst at the
+   `At_TheLocalPlayerDisguisedOrCloaked_ShowsOnlyWhenDisguised`). `CTFCondition_CritBoost::OnThink` compares the owner
+   with `pWeapon`, the view model for him (`tf_condition.cpp:377-390`), so his think never updates it
+   (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_KeepsTheGlowUntilAnEvent`; part 2a read it as updating every
+   packet, corrected in part 4). It is offered as a view-model burst at the
    view model's origin, drawn only in the view-model pass — first person on him — and undrawn otherwise
    (`AddCritBoosts_TheRecordersGlowInFirstPerson_IsDrawnOnHisViewModelInItsPass` and its third-person control).
    *Interpolated:* his view model is taken to exist whenever he is kritzed, and the view model keeps no position history,
    so a paused replay takes its point as it is now. The loop is made by the same update, for every player: destroyed with
-   the effect (`:7541-7547`), made where none exists while he holds a TF weapon (`:7604`), so it lives exactly as long as
-   the effect — a released one included, since a weapon's deletion stops only the particles — and never where the enemy
-   early return made no effect (`CritBoostEffects.Loops`, `Loops_*` in `CritBoostEffectsConformanceTests`). The local
-   player's effect needs no weapon but his loop does, so a kritzed recorder holding nothing glows silently until the
-   first think after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
+   the effect by a refresh or the display ending (`:7541-7547`), made where none exists while he holds a TF weapon
+   (`:7604`) — a weapon's deletion and a released effect's finish touch only the particles, so it outlives those — and
+   never where the enemy early return made no effect (`CritBoostEffects.Loops`, `Loops_*` in
+   `CritBoostEffectsConformanceTests`). The local player's effect needs no weapon but his loop does, so a kritzed recorder
+   holding nothing glows silently until the next event after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
    `Play( loop, 1.0, 100 )`, a patch at pitch 100 and the script's kept volume (`EntitySounds.PlayedPatch`, shared with the
    medigun's loops), from the player's entity where the frame drew him; a refresh stops then starts; a seek's replay hears
    nothing and its landing starts every loop alive there, drawn from the loop's own start so the wave is the

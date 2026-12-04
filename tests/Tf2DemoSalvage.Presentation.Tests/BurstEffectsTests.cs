@@ -524,28 +524,67 @@ public sealed class BurstEffectsTests
         }
     }
 
+    /// <summary>Where a playing frame drew the patient at a tick: one unit along x a tick.</summary>
+    private static Dictionary<int, ScenePlayer> PatientWalking(int then) => new() { [Patient] = PatientDrawn with { X = then } };
+
+    /// <summary>The control point a playing frame put the patient's glow on at a tick (<see cref="PatientWalking"/>).</summary>
+    private static ParticleControlPoint WalkedTo(int then) => ParticleControlPoint.Facing(new Vector3(then, 0f, 0f), PatientDrawn.Yaw);
+
     /// <remarks>
-    /// A weapon deleted under the glow releases it (`particle_property.cpp:69-74`, :259-279): offered stopped at the deletion
-    /// and released, undrawn whatever is posed under the index since nothing moves its points any more, it fades on its last
-    /// points rather than being removed.
+    /// A weapon deleted under the glow releases it (`particle_property.cpp:69-74`, :259-279): the same effect, stopped at the
+    /// deletion and released, with no owner to move its points or give it boxes, so it stays where the weapon was on the tick
+    /// before. It is still drawn — `CNewParticleEffect::DrawModel` asks nothing of an owner (particles_new.cpp:509-601) —
+    /// whatever is posed under the index now, and it fades rather than being removed.
     /// </remarks>
     [Test]
-    public void AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased()
+    public void AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsDrawnStoppedAndReleasedOnItsLastPoint()
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
 
         models.Hitboxes[PatientsGun] = Boxes;
         bursts.AddCritBoosts(
-            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            Kritzed, null, PatientWalking, paused: false, static _ => true, 1000, systems,
             deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null);
 
         ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
         glow.Key.ShouldBe(CritBoostKeys + (990L << 7) + Patient, "the same effect, not a new one");
-        glow.StopTick.ShouldBe(995);
-        glow.Released.ShouldBeTrue();
-        glow.RemovedWhenUnoffered.ShouldBeFalse();
-        glow.Undrawn.ShouldBeTrue();
+        (glow.StopTick, glow.Released, glow.RemovedWhenUnoffered, glow.Undrawn).ShouldBe(((int?)995, true, false, false));
+        glow.Model.ShouldBeNull("its control point's entity is gone");
+        glow.At.ShouldBe(WalkedTo(994));
+        Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = glow.History.ShouldNotBeNull();
+        (history(993).At, history(998).At).ShouldBe((WalkedTo(993), WalkedTo(994)));
+    }
+
+    /// <summary>The patient kritzed from 990 on his gun, and on a new one from the gun's deletion at 995 until 998.</summary>
+    private static IReadOnlyList<ScenePlayer> KritzedOnANewGun(int tick) =>
+        tick >= 995 ? [PatientDrawn with { Conditions = new PlayerConditions(KritzWord(tick), 0, 0, 0, 0), ActiveWeapon = PatientsGun + 1 }] : Kritzed(tick);
+
+    /// <summary>`m_nPlayerCond` with TF_COND_CRITBOOSTED until 998.</summary>
+    private static int KritzWord(int tick) => tick < 998 ? 1 << 11 : 0;
+
+    /// <remarks>
+    /// **(a) Restarted, it emits again on its last point** (`tf_player_shared.cpp:7595-7598`): holding a new gun, the think
+    /// at 996 updates it, and `StartEmission` re-arms it — stopped 995 only, as a dormant owner's is. **(b) The boost ending
+    /// at 998 only stops it** (:7533-7536): it fades from there. Before then it emits on with no stop — the control.
+    /// </remarks>
+    [TestCase(997, null)]
+    [TestCase(1000, 998)]
+    public void AddCritBoosts_AReleasedGlowRestarted_EmitsAgainOnItsLastPointUntilItIsStopped(int tick, int? stop)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(tick);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(
+            KritzedOnANewGun, null, PatientWalking, paused: false, static _ => true, tick, systems,
+            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null);
+
+        ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
+        (glow.Key, glow.StopTick, glow.Released, glow.Undrawn).ShouldBe((CritBoostKeys + (990L << 7) + Patient, stop, false, false));
+        glow.At.ShouldBe(WalkedTo(994));
+        Func<int, bool> stopped = glow.DormantAt.ShouldNotBeNull();
+        (stopped(994), stopped(995), stopped(996)).ShouldBe((false, true, false));
     }
 
     /// <remarks>

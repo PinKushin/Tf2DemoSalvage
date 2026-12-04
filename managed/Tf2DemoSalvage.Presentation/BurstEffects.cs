@@ -1445,8 +1445,9 @@ public sealed class BurstEffects
     /// <remarks>
     /// Every run is offered, undrawn when its player or weapon is not posed this frame, since one unoffered is removed: the
     /// engine's every end of the glow is `StopEmissionAndDestroyImmediately` (`tf_player_shared.cpp:7530`). The exception is
-    /// a weapon deleted under it, whose property releases it (`particle_property.cpp:69-74`, :259-279): offered stopped
-    /// and released, it fades on its last points, or goes at once when asleep.
+    /// a weapon deleted under it, whose property releases it (`particle_property.cpp:69-74`, :259-279): drawn on the weapon's
+    /// last points, stopped and released, it goes at once when asleep; restarted, it emits there again; stopped by a refresh
+    /// or the display ending, it fades.
     /// </remarks>
     internal void AddCritBoosts(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
@@ -1496,9 +1497,6 @@ public sealed class BurstEffects
                 continue;
             }
 
-            // Not posed, released (its weapon deleted, so its owner reads null and nothing moves its points), or the player not
-            // drawn: offered undrawn on its last points (ParticleEffects), never left out.
-            bool undrawn = !shown || posed is null || run.Stop is not null;
             ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
 
             // *Interpolated:* the view model keeps no history here, so a replay takes its point as it is now.
@@ -1510,20 +1508,48 @@ public sealed class BurstEffects
                         : now,
                      null);
 
+            // Released, its weapon deleted: its property is gone, so nothing moves its points from the weapon's last tick
+            // and its control point's entity reads null, which gives it no boxes. It is drawn all the same —
+            // `CNewParticleEffect::DrawModel` asks nothing of an owner (particles_new.cpp:509-601).
+            ParticleControlPoint here = now;
+
+            if (run.Released is { } released)
+            {
+                (ParticleControlPoint At, ParticleControlPoint? End) last = history(released - 1);
+                Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> owned = history;
+
+                history = then => then < released ? owned(then) : last;
+                here = last.At;
+                posed = null;
+            }
+
+            // Not posed or the player not drawn: offered undrawn on its last points (ParticleEffects), never left out.
+            bool undrawn = run.Released is null && (!shown || posed is null);
+            Func<int, bool>? weaponDormant = dormantAt is null || run.OnViewModel
+                ? null
+                : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Released);
+
             _burstsNow.Add(
                 new ParticleBurst(
                     key,
                     definition!,
-                    paused ? history(tick).At : now,
+                    paused ? history(tick).At : here,
                     run.From,
                     null,
-                    run.Stop,
+
+                    // A released glow stops at the deletion, or, restarted, where a refresh or the display ending stops it.
+                    run.Rearmed is null ? run.Released : run.Stop,
                     history)
                 {
                     Model = posed is { } weaponBoxes ? () => weaponBoxes : null,
                     Undrawn = undrawn,
-                    RemovedWhenUnoffered = run.Stop is null,
-                    Released = run.Stop is not null,
+
+                    // Every end of an owned glow is `StopEmissionAndDestroyImmediately` (:7530); a released one's only
+                    // stops it (:7533-7536), and it fades.
+                    RemovedWhenUnoffered = run.Released is null,
+
+                    // Its property's release: removed at once if asleep, which only a glow still stopped since can be.
+                    Released = run.Released is not null && run.Rearmed is null,
 
                     // The local player's: `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (:7587-7593), drawn in the view-model pass.
                     ViewModel = run.OnViewModel,
@@ -1532,12 +1558,24 @@ public sealed class BurstEffects
                     // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect —
                     // the make, not the window a seek steps from (D270). A released glow's property was destroyed with its
                     // weapon (`~CParticleProperty`, particle_property.cpp:69-74), so a later dormancy of the index never
-                    // reaches it: held as it was.
-                    // The view model is the scene's own, never dormant.
-                    DormantAt = dormantAt is null || run.OnViewModel ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Stop),
+                    // reaches it: held as it was. Restarted, it was stopped from the deletion to the restart, which
+                    // `SetDormant` is too (`StopEmission`/`StartEmission`). The view model is the scene's own, never dormant.
+                    DormantAt = run is { Released: { } stop, Rearmed: { } restart }
+                        ? StoppedBetween(weaponDormant, stop, restart, run.From)
+                        : weaponDormant,
                 });
         }
     }
+
+    /// <summary>
+    /// A restarted glow's emission: stopped from its release to its restart, and by its weapon's dormancy before.
+    /// </summary>
+    /// <remarks>
+    /// *Interpolated:* a seek whose window starts inside the stop steps that first tick emitting, since a stopped first
+    /// tick reads as an owner that makes nothing (ParticleEffects): one tick of births, in a replay that is ours (D221).
+    /// </remarks>
+    private static Func<int, bool> StoppedBetween(Func<int, bool>? weaponDormant, int stop, int restart, int from) =>
+        then => (then > from && then >= stop && then < restart) || (weaponDormant?.Invoke(then) ?? false);
 
     /// <summary>An owner's dormancy from a tick on, awake before it, and held from the tick before a release on.</summary>
     private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake, int? released = null) =>

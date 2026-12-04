@@ -153,15 +153,14 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
-    /// **The local player's think updates on every packet while kritzed**: `CTFCondition_CritBoost::OnThink` updates when
-    /// the effect's owner is not the active weapon (`tf_condition.cpp:370-393`), and his effect's owner is the view model,
-    /// never a weapon. So a weapon that stops being boostable while he holds it, with no condition changing, destroys it on
-    /// the next think (`tf_player_shared.cpp:7508-7511`, `:7524-7539`). Another player's think finds the effect on the
-    /// active weapon and does not update, so his holds until an event — the control.
+    /// **Neither think updates while kritzed**: `CTFCondition_CritBoost::OnThink` updates when the effect's owner is not
+    /// `pWeapon`, which for the local player is `GetViewModel(0)` itself (`tf_condition.cpp:377-390`) — his effect's owner —
+    /// and for another player the active weapon his effect is on. So a weapon that stops being boostable while he holds it,
+    /// with no condition changing, keeps the glow until an event (`tf_player_shared.cpp:7508-7511`).
     /// </remarks>
-    [TestCase(3, 0)]
+    [TestCase(3, 1)]
     [TestCase(9, 1)]
-    public void At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_LosesTheGlowOnlyIfLocal(int localEntity, int runs)
+    public void At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_KeepsTheGlowUntilAnEvent(int localEntity, int runs)
     {
         // Kritzed on weapon 40 from 100; from 110 the weapon cannot be boosted (standing for an attribute the
         // schema changed), signalled here by his health, which no update event reads.
@@ -239,23 +238,24 @@ public sealed class CritBoostEffectsConformanceTests
 
     /// <remarks>
     /// **The local player's effect needs no weapon but his loop does** (`:7604`, `GetActiveTFWeapon()`): kritzed holding
-    /// nothing, he has the glow and no loop; his think updates every packet (the effect's owner is the view model), so the
-    /// first think after he holds one makes the loop — the think runs before its packet's data, so the packet after. The
+    /// nothing, he has the glow and no loop. His think does not update (the effect's owner is the view model, `pWeapon` for
+    /// him, `tf_condition.cpp:377-390`), so holding one makes no loop until the next event — the energy drink at 120. The
     /// glow is not remade by it.
     /// </remarks>
     [Test]
-    public void Loops_TheLocalPlayerKritzedHoldingNothing_LoopsFromTheThinkAfterHeHoldsAWeapon()
+    public void Loops_TheLocalPlayerKritzedHoldingNothing_LoopsFromTheNextEventAfterHeHoldsAWeapon()
     {
         CritBoostEffects effects = new();
-        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 110 ? null : 40)];
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+            [Player(3, tick switch { < 100 => default, < 120 => Kritzed, _ => With(11, PlayerConditions.EnergyBuff) }, weapon: tick < 110 ? null : 40)];
 
         effects.At(105, players, 3, Boostable).ShouldHaveSingleItem();
         effects.Loops(105).ShouldBeEmpty();
-        effects.At(110, players, 3, Boostable);
-        effects.Loops(110).ShouldBeEmpty("the think at 110 saw the packet before, holding nothing");
+        effects.At(119, players, 3, Boostable);
+        effects.Loops(119).ShouldBeEmpty("no think updates his effect");
 
-        effects.At(111, players, 3, Boostable).ShouldHaveSingleItem().From.ShouldBe(100);
-        effects.Loops(111).ShouldBe([new CritPowerLoop(3, 111)]);
+        effects.At(120, players, 3, Boostable).ShouldHaveSingleItem().From.ShouldBe(100);
+        effects.Loops(120).ShouldBe([new CritPowerLoop(3, 120)]);
     }
 
     [Test]
@@ -697,23 +697,87 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
-    /// A weapon deleted while its player lives releases its particles (`particle_property.cpp:69-74`, :259-279): the run
-    /// stops at the deletion and is reported stopped while it fades, a second, and the effect still set is only restarted
-    /// by the next update (`tf_player_shared.cpp:7595-7598`), though he is still kritzed and a packet arrives every tick.
+    /// A weapon deleted while its player lives releases its particles (`particle_property.cpp:69-74`, :259-279): emission
+    /// stops at the deletion, but `m_pCritBoostEffect` still names the effect, so it is the same run, released. He still
+    /// holds the deleted index, whose handle reads null as the owner does, so `OnThink` does not update it
+    /// (`tf_condition.cpp:387`) and nothing restarts it. Stopped, it finishes and is deleted, which nulls the reference
+    /// (`particlemgr.cpp:1582-1585`, `particles_new.h:334`). *Interpolated:* it finishes one second after the stop, the
+    /// `_glow` child's longest life. The loop is not the effect's and plays on.
     /// </remarks>
     [Test]
-    public void At_AWeaponDeletedUnderItsGlow_ReleasesItToFadeFromThen()
+    public void At_AWeaponDeletedUnderItsGlow_KeepsTheEffectStoppedUntilItFinishes()
     {
         Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick < 100 ? [] : [Player(3, Kritzed)];
         Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
         CritBoostEffects effects = new();
 
-        effects.At(129, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control").Stop.ShouldBeNull();
-        CritBoostRun released = effects.At(140, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem();
-        released.Stop.ShouldBe(130);
-        released.From.ShouldBe(100);
+        effects.At(129, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control").Released.ShouldBeNull();
+        CritBoostRun released = effects.At(195, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem();
+        (released.From, released.Stop, released.Released, released.Rearmed).ShouldBe((100, (int?)null, (int?)130, (int?)null));
         effects.At(196, players, null, Boostable, deletedAfter: deletedAfter).ShouldBeEmpty();
+        effects.Loops(196).ShouldBe([new CritPowerLoop(3, 100)]);
     }
+
+    /// <remarks>
+    /// **(a) An update that displays restarts it** (`tf_player_shared.cpp:7595-7598`): holding a new weapon, `OnThink` finds
+    /// the owner (null) is not the active weapon and updates on the first packet that thinks with it held, 131 — the think
+    /// runs before the data of 130 lands — and `StartEmission` emits again on the deleted weapon's last points. Under
+    /// TF_COND_CRITBOOSTED the think does so every packet, so the effect never finishes.
+    /// </remarks>
+    [Test]
+    public void At_AKritzedPlayerHoldingANewWeapon_RestartsTheReleasedEffectOnTheNextThink()
+    {
+        CritBoostRun run = new CritBoostEffects().At(400, tick => Replaced(tick, Kritzed), null, Boostable, deletedAfter: ReplacedAt130)
+            .ShouldHaveSingleItem();
+
+        (run.Weapon, run.From, run.Stop, run.Released, run.Rearmed).ShouldBe((40, 334, (int?)null, (int?)130, (int?)131));
+        run.Made.ShouldBe(100);
+    }
+
+    /// <remarks>
+    /// **(c) Left alone, it finishes, and the next update makes a new effect on the weapon held** (`:7572-7584`): crit
+    /// condition 33 has no think, so only an event updates. The energy drink added at 180, before the interpolated finish at
+    /// 196, restarts the released effect on 40's points; added at 250, after it, makes one on 41. The loop is the first one
+    /// in both: it exists, so none is made (`:7603`).
+    /// </remarks>
+    [TestCase(180, 40, 100)]
+    [TestCase(250, 41, 250)]
+    public void At_AReleasedEffectLeftAlone_IsRestartedBeforeItFinishesAndMadeAgainAfter(int drink, int weapon, int made)
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => Replaced(tick, tick < drink ? With(33) : With(33, PlayerConditions.EnergyBuff));
+        CritBoostEffects effects = new();
+
+        CritBoostRun run = effects.At(260, players, null, Boostable, deletedAfter: ReplacedAt130).ShouldHaveSingleItem();
+
+        (run.Weapon, run.Made).ShouldBe((weapon, made));
+        effects.Loops(260).ShouldBe([new CritPowerLoop(3, 100)]);
+    }
+
+    /// <remarks>
+    /// **(b) A display ending on a restarted effect only stops it** (`tf_player_shared.cpp:7533-7536`): its owner is null, so
+    /// it fades from the boost's end on its points rather than vanishing, and the reference and the loop are cleared.
+    /// </remarks>
+    [Test]
+    public void At_ARestartedEffectWhoseBoostEnds_FadesFromThatTick()
+    {
+        CritBoostEffects effects = new();
+
+        CritBoostRun run = effects.At(160, tick => Replaced(tick, tick < 150 ? Kritzed : default), null, Boostable, deletedAfter: ReplacedAt130)
+            .ShouldHaveSingleItem();
+
+        (run.Stop, run.Released, run.Rearmed).ShouldBe(((int?)150, (int?)130, (int?)131));
+        effects.Loops(160).ShouldBeEmpty();
+    }
+
+    /// <summary>Player 3 from tick 100, on weapon 40 until it is deleted at 130 and on 41 from then.</summary>
+    private static IReadOnlyList<ScenePlayer> Replaced(int tick, PlayerConditions conditions) =>
+        tick < 100 ? [] : [Player(3, conditions, weapon: WeaponHeld(tick))];
+
+    private static int WeaponHeld(int tick) => tick < 130 ? 40 : 41;
+
+    /// <summary>Weapon 40 deleted at 130.</summary>
+    private static int? ReplacedAt130(int entity, int after) => entity == 40 && after < 130 ? 130 : null;
 
     /// <remarks>
     /// A deletion and a destroy on the same tick — the weapon replaced and the boost gone in one packet — still release the
@@ -780,7 +844,7 @@ public sealed class CritBoostEffectsConformanceTests
         };
         CritBoostEffects effects = new();
 
-        effects.At(135, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control: released").Stop.ShouldBe(130);
+        effects.At(135, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control: released").Released.ShouldBe(130);
         CritBoostRun run = effects.At(140, players, null, Boostable, deletedAfter: deletedAfter).Where(each => each.Stop is null).ShouldHaveSingleItem();
         run.Weapon.ShouldBe(41);
         run.From.ShouldBe(140);

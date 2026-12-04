@@ -11,14 +11,23 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Team">His team, which picks the colour.</param>
 /// <param name="From">The tick the effect is stepped from: its first, or one second before a seek met it.</param>
 /// <param name="Stop">
-/// The tick its weapon's deletion released it, from which it only fades, or null: every other end destroys it at once.
+/// The tick a released effect ended — a refresh or the display ending, from which it only fades (`StopEmission()`,
+/// `tf_player_shared.cpp:7533-7536`), or its finish — or null while it lasts: an owned effect's every end destroys it at once.
 /// </param>
 /// <param name="Made">The tick the effect was made, before <paramref name="From"/> when a seek met it already running.</param>
 /// <param name="OnViewModel">
 /// The local player's: on view model 0 (<paramref name="Weapon"/> is <see cref="ViewmodelScene.ArmsEntityIndex"/>), in
 /// `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`tf_player_shared.cpp:7555-7557`, `:7587-7593`).
 /// </param>
-public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop, int Made, bool OnViewModel = false);
+/// <param name="Released">
+/// The tick its weapon was deleted, or null: its property released it (`particle_property.cpp:69-74`), so emission stops
+/// there and its points, which nothing moves any more, stay where the weapon last was.
+/// </param>
+/// <param name="Rearmed">
+/// The tick an update restarted a released effect's emission (`StartEmission`, `tf_player_shared.cpp:7595-7598`), or null.
+/// </param>
+public readonly record struct CritBoostRun(
+    int Entity, int Weapon, int Team, int From, int? Stop, int Made, bool OnViewModel = false, int? Released = null, int? Rearmed = null);
 
 /// <summary>A player's `Weapon_General.CritPower` loop, `m_pCritBoostSoundLoop` (`tf_player_shared.cpp:7603-7611`).</summary>
 /// <param name="Entity">The player, whose entity it plays from.</param>
@@ -37,8 +46,10 @@ public readonly record struct CritPowerLoop(int Entity, int Made);
 ///   packet runs before its data lands (see `ReplayTo`). Between them the effect keeps what it was, however long, so every player's effect is replayed
 ///   from the recording's first tick and a seek reads what the playthrough reached (D270).
 /// - **It does not fade, but for one case.** A display that ends calls `StopEmissionAndDestroyImmediately`, so a run is
-///   dropped the tick it stops; only a weapon deleted under it releases it to fade (`Glow.Gone`). A seek steps the
-///   particles of a run met already going from one second back, the `_glow` child's longest life.
+///   dropped the tick it stops; only a weapon deleted under it releases it (`Glow.Released`): stopped, it is restarted by
+///   the next update that displays, fades when a refresh or the display ending stops it, and if left alone finishes and is
+///   made again by the next update. A seek steps the particles of a run met already going from one second back, the
+///   `_glow` child's longest life.
 ///
 /// The local player's glow goes on view model 0 (<see cref="CritBoostRun.OnViewModel"/>), and every player's
 /// `Weapon_General.CritPower` loop lives with his effect (<see cref="Loops"/>).
@@ -229,15 +240,18 @@ public sealed class CritBoostEffects
         {
             (int entity, Glow glow) = run.Key;
 
-            // A run that ended was destroyed at once (`StopEmissionAndDestroyImmediately`, :7530), unless its weapon's
-            // deletion released it: that one stops emitting and fades on its last points (`particle_property.cpp:69-74`,
-            // :259-279).
-            if (run.Stop is { } stop && !ReleasedAt(entity, stop, glow.Made))
+            // Its state then: now, or on its last tick. A run that ended was destroyed at once
+            // (`StopEmissionAndDestroyImmediately`, :7530), unless its weapon's deletion had released it: with no owner
+            // the destroy only stops it (:7533-7536), and it fades on its last points. One that finished is deleted.
+            Glow? last = run.Stop is { } stop ? LastOf(entity, glow.Made, stop) : EffectAt(entity, tick);
+
+            if (last is not { Released: not null, Deleted: false } && run.Stop is not null)
             {
                 continue;
             }
 
-            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop, glow.Made, glow.OnViewModel));
+            _runs.Add(new CritBoostRun(
+                entity, glow.Weapon, glow.Team, run.From, run.Stop, glow.Made, glow.OnViewModel, last?.Released, last?.Rearmed));
         }
 
         return _runs;
@@ -247,8 +261,8 @@ public sealed class CritBoostEffects
     /// <param name="tick">The tick, at or before the last one <see cref="At"/> was asked for.</param>
     /// <returns>The loops, valid until the next call.</returns>
     /// <remarks>
-    /// A loop lasts as long as its effect, a released one's included: a weapon's deletion stops the particles, and nothing
-    /// destroys the loop until the effect itself is destroyed (`tf_player_shared.cpp:7524-7548`).
+    /// A loop lasts until a refresh or the display ending destroys it (`tf_player_shared.cpp:7524-7548`): a weapon's deletion
+    /// stops the particles, and a released effect that finishes is deleted, but neither touches the loop.
     /// </remarks>
     public IReadOnlyList<CritPowerLoop> Loops(int tick)
     {
@@ -272,16 +286,18 @@ public sealed class CritBoostEffects
     /// <remarks>
     /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, emission stopped
     /// (`particle_property.cpp:465-475`), so his run and its age carry on and the draw offers it undrawn and dormant. A
-    /// deleted player's ended in the log at his deletion; one whose weapon was deleted ends there, released to fade.
+    /// deleted player's ended in the log at his deletion. One whose weapon was deleted is the same effect, released, until a
+    /// refresh or the display ending stops it or it finishes.
     /// </remarks>
     private void Gather(int walked, ISet<(int Entity, Glow Effect)> showing)
     {
         foreach (int entity in _changes.Keys)
         {
-            // Without its loop: a loop made later, the local player's, does not make the effect a new run.
-            if (EffectAt(entity, walked) is { Gone: false } glow)
+            // Without its loop or its release: a loop made later, the local player's, and a weapon deleted under it do not
+            // make the effect a new run.
+            if (EffectAt(entity, walked) is { Deleted: false } glow)
             {
-                showing.Add((entity, glow with { Loop = null }));
+                showing.Add((entity, glow with { Loop = null, Released = null, Rearmed = null }));
             }
         }
     }
@@ -289,18 +305,17 @@ public sealed class CritBoostEffects
     /// <summary>A player's effect: the team colour it was created in and the weapon it was created on.</summary>
     /// <remarks>
     /// And the tick it was made, which is what makes it this effect: one remade by a refresh or for a new player in the
-    /// slot is a new effect whose particles start afresh, even on the same weapon in the same colour. <c>Gone</c> is an
-    /// effect whose weapon was deleted while its player lives: the weapon's particles stop with it
-    /// (`particle_property.cpp:69-74`), but `m_pCritBoostEffect` is still set, so an update only restarts emission on it
-    /// (:7595-7598) and nothing remakes it until a refresh or a display ending destroys it (:7524-7539). Its owner handle
-    /// reads null after the deletion (`particles_new.h:152`), so `OnThink` updates it once a new weapon is held. *Not
-    /// built:* that update's `StartEmission` re-arms the emitters (as a dormancy wake does, `ParticleBurst.DormantAt`), so
-    /// TF2 emits again on the deleted weapon's last points; here the released effect only fades.
-    /// </remarks>
-    /// <remarks>
+    /// slot is a new effect whose particles start afresh, even on the same weapon in the same colour.
     /// <c>Loop</c> is the tick its player's `Weapon_General.CritPower` loop was made, or null for none (<see cref="Loops"/>).
+    /// <c>Released</c> is the tick its weapon was deleted while its player lives: the weapon's property stops it
+    /// (`particle_property.cpp:69-74`, :259-279), but `m_pCritBoostEffect` still names it, so an update that displays
+    /// restarts its emission (:7595-7598, <c>Rearmed</c>) and a refresh or a display ending only stops it (:7533-7536),
+    /// its owner reading null (`particles_new.h:152`). <c>Deleted</c> is a released effect that finished while stopped:
+    /// the manager deleted it and the `CUtlReference` nulled (`particlemgr.cpp:1582-1585`, `particles_new.h:334`), so only
+    /// the loop is left and the next update that displays makes a new effect (:7572-7584).
     /// </remarks>
-    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false, bool OnViewModel = false, int? Loop = null);
+    private readonly record struct Glow(
+        int Team, int Weapon, int Made, bool OnViewModel = false, int? Loop = null, int? Released = null, int? Rearmed = null, bool Deleted = false);
 
     /// <summary>Each player's effect, every change in tick order, from <see cref="_firstTick"/> to <see cref="_replayedTo"/>.</summary>
     /// <remarks>
@@ -399,7 +414,7 @@ public sealed class CritBoostEffects
                 Record(entity, walked, null);
             }
 
-            // A weapon deleted while its player lives stops its particles and keeps the effect (`Glow.Gone`).
+            // A weapon deleted while its player lives stops its particles and keeps the effect (`Glow.Released`).
             _deleted.Clear();
 
             foreach ((int entity, (int _, int at)) in _weaponDeletes)
@@ -414,10 +429,29 @@ public sealed class CritBoostEffects
             {
                 if (_now.GetValueOrDefault(entity) is { } glow && glow.Weapon == _weaponDeletes[entity].Weapon)
                 {
-                    Record(entity, walked, glow with { Gone = true });
+                    Record(entity, walked, glow with { Released = walked });
                 }
 
                 _weaponDeletes.Remove(entity);
+            }
+
+            // A released effect still stopped finishes and is deleted, its reference nulling; the loop is not its own.
+            // *Interpolated:* when its last particle dies is the particles' question, which nothing here simulates — one
+            // second after the stop, the `_glow` child's longest life, bounds it.
+            _deleted.Clear();
+
+            foreach ((int entity, Glow? effect) in _now)
+            {
+                if (effect is { Released: { } stopped, Rearmed: null, Deleted: false } && stopped + WindowTicks <= walked)
+                {
+                    _deleted.Add(entity);
+                }
+            }
+
+            foreach (int entity in _deleted)
+            {
+                Glow finished = _now[entity]!.Value;
+                Record(entity, walked, finished.Loop is null ? null : finished with { Deleted = true });
             }
 
             // Everything below runs on a packet: `PlayersAt` answers the last frame at or before a tick, so a tick with
@@ -486,14 +520,16 @@ public sealed class CritBoostEffects
         // on his return. The old conditions the data is diffed against are taken first (:1417-1421).
         if (earlier is { } before)
         {
-            // `ConditionThink` (:3170): `CTFCondition_CritBoost::OnThink` updates while TF_COND_CRITBOOSTED holds and the
-            // effect's owner is not the active weapon (`tf_condition.cpp:370-393`), both as held. A gone effect's owner is
-            // null (`particles_new.h:152`): a new weapon held updates it, as indices differ; one still naming the deleted
-            // index reads null and does not, as indices match. Holding none, TF2 does not update where indices differ, but
-            // an update then keeps the effect: TF_COND_CRITBOOSTED with no weapon displays (:7503-7511), and a cloak or a
-            // disguise was its own event first. The local player's effect is on the view model, never the active weapon, so
-            // his think updates on every packet while the condition holds.
-            if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) && before.ActiveWeapon != effect.Weapon)
+            // `ConditionThink` (:3170): `CTFCondition_CritBoost::OnThink` updates while TF_COND_CRITBOOSTED holds, an effect
+            // is set, and its owner is not `pWeapon` (`tf_condition.cpp:370-393`), all as held. `pWeapon` is the view model
+            // for the local player — his effect's owner, so his think never updates — and the active weapon for another. A
+            // released effect's owner is null (`particles_new.h:152`): a new weapon held updates it, as indices differ; one
+            // still naming the deleted index reads null and does not, as indices match. Holding none, TF2 does not update
+            // where indices differ, but an update then keeps the effect and restarts nothing: TF_COND_CRITBOOSTED with no
+            // weapon displays (:7503-7511), `pWeapon` is null (:7572), and a cloak or a disguise was its own event first.
+            int? owner = local ? ViewmodelScene.ArmsEntityIndex : before.ActiveWeapon;
+
+            if (held is { Deleted: false } effect && before.Conditions.Has(PlayerConditions.CritBoosted) && owner != effect.Weapon)
             {
                 held = Update(held, before, false, localTeam, canBeCritBoosted, weaponCrits, walked, local);
             }
@@ -538,7 +574,7 @@ public sealed class CritBoostEffects
         }
 
         // The view model is not deleted under the local player's glow.
-        if (next is { Gone: false, OnViewModel: false } glow &&
+        if (next is { Released: null, OnViewModel: false } glow &&
             (!_weaponDeletes.TryGetValue(entity, out (int Weapon, int Tick) weapon) || weapon.Weapon != glow.Weapon))
         {
             _weaponDeletes[entity] = (glow.Weapon, deletedAfter?.Invoke(glow.Weapon, walked) ?? int.MaxValue);
@@ -626,28 +662,32 @@ public sealed class CritBoostEffects
         changes.Add((tick, effect));
     }
 
-    /// <summary>Whether the effect made at <paramref name="made"/> was released by its weapon's deletion on a tick.</summary>
+    /// <summary>The last state of the effect made at <paramref name="made"/> at or before a tick its run stopped on.</summary>
     /// <remarks>
     /// Any change on that tick, not only its last: a deletion followed on the same tick by a destroy (a resupply's
-    /// conditions in the same packet) still fades, since an update on an ownerless effect only stops its emission
+    /// conditions in the same packet) is released, since an update on an ownerless effect only stops its emission
     /// (`tf_player_shared.cpp:7533-7536`).
     /// </remarks>
-    private bool ReleasedAt(int entity, int tick, int made)
+    private Glow? LastOf(int entity, int made, int stop)
     {
-        if (!_changes.TryGetValue(entity, out List<(int Tick, Glow? Effect)>? changes))
-        {
-            return false;
-        }
+        List<(int Tick, Glow? Effect)> changes = _changes[entity];
 
-        for (int at = changes.Count - 1; at >= 0 && changes[at].Tick >= tick; at--)
+        for (int at = changes.Count - 1; at >= 0; at--)
         {
-            if (changes[at] is { Effect: { Gone: true } gone } change && change.Tick == tick && gone.Made == made)
+            (int tick, Glow? effect) = changes[at];
+
+            if (tick <= stop && effect is { } glow && glow.Made == made)
             {
-                return true;
+                return glow;
+            }
+
+            if (tick < stop)
+            {
+                return null;
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>A player's effect at a replayed tick.</summary>
@@ -721,7 +761,7 @@ public sealed class CritBoostEffects
     {
         bool display = Displays(now, canBeCritBoosted, weaponCrits, local);
 
-        // :7524-7539 — a refresh, or nothing to display, destroys it.
+        // :7524-7548 — a refresh, or nothing to display, destroys it, or only stops it when released, and the loop.
         if (refresh || !display)
         {
             held = null;
@@ -741,13 +781,37 @@ public sealed class CritBoostEffects
 
         // :7555-7557 — the local player's is on view model 0, his own team's colour (the disguise-team branch, :7576, is for
         // another player). *Interpolated:* his view model is taken to exist, as it does from his spawn.
-        // :7572-7598 — one that exists only restarts emission; none is made without a weapon.
-        Glow? glow = held ?? Create(now, tick, local);
+        // :7572-7598 — one that exists only restarts emission, a released one's on its last points; one deleted is made
+        // again, keeping the loop; neither without a weapon.
+        Glow? glow = Restart(held, now, tick, local);
 
         // :7603-7611 — the CritPower loop, made where there is none and he holds a TF weapon, whether or not an effect was.
         // Never without an effect: both are made under one display and destroyed together (:7524-7548), and another
         // player's effect is made on that same weapon. *Interpolated:* `GetActiveTFWeapon` is taken as `m_hActiveWeapon`.
         return glow is { Loop: null } loopless && now.ActiveWeapon is not null ? loopless with { Loop = tick } : glow;
+    }
+
+    /// <summary>`if ( pWeapon )` (:7572-7598): the effect `StartEmission`'d where one exists, else made.</summary>
+    private static Glow? Restart(Glow? held, ScenePlayer now, int tick, bool local)
+    {
+        if (!local && now.ActiveWeapon is null)
+        {
+            return held;
+        }
+
+        if (held is not { } effect)
+        {
+            return Create(now, tick, local);
+        }
+
+        if (effect.Deleted)
+        {
+            Glow? made = Create(now, tick, local);
+
+            return made is { } fresh ? fresh with { Loop = effect.Loop } : held;
+        }
+
+        return effect is { Released: not null, Rearmed: null } ? effect with { Rearmed = tick } : held;
     }
 
     /// <summary>The effect `Create` makes where none exists: on view model 0 for the local player, else the active weapon.</summary>
