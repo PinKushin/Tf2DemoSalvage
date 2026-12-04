@@ -649,7 +649,8 @@ public sealed class MomentPresenter
             // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
             Clock = source.Clock,
 
-            // Replayed from the recording, so a seek's is a playthrough's (B903, D270); a players-only replay draws nothing.
+            // Stepped from the recording and replayed after a jump, so a seek's is a playthrough's (B903, D270); the only
+            // caller, since a second at other ticks would replay every frame. A players-only replay draws nothing.
             LocalChargeGlow = PlayersOnly ? null : source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
         };
 

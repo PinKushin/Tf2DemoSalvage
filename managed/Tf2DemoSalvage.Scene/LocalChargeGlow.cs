@@ -6,7 +6,7 @@ namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
 /// The local player's charge-glow cool-down: the two branches of <c>CProxyModelGlowColor::OnBind</c> that read
-/// <c>m_flLastNoChargeTime</c> (B903), replayed from the recording.
+/// <c>m_flLastNoChargeTime</c> (B903), stepped from the recording.
 /// </summary>
 /// <remarks>
 /// `c_tf_player.cpp:2061-2109`, with the state it reads and writes:
@@ -37,8 +37,8 @@ public sealed class LocalChargeGlow
     private const float FadeSeconds = 0.3f;
 
     /// <summary>
-    /// The furthest ahead a frame steps on from the last; past it the state is found again by the walk back. A second of
-    /// ticks: ponytail, a forward jump costs at most this or a walk, whichever it takes.
+    /// The furthest ahead, in ticks, a frame steps on from the last; past it the state is found again by the walk back. A
+    /// second at TF2's 66 ticks: ponytail, a forward jump costs at most this or a walk, whichever it takes.
     /// </summary>
     private const int MostStepped = 66;
 
@@ -74,6 +74,9 @@ public sealed class LocalChargeGlow
     /// The state through the tick before is kept from the last call, as the engine keeps its own: a frame a tick or a
     /// second on steps the ticks between, and only a jump back, or further ahead, finds it again by <see cref="StartOf"/>
     /// and replays from there. Stepped or replayed, it is the same walk over the same recorded ticks (D270).
+    ///
+    /// **One instance serves one recording**: the kept state is keyed on the tick and the active-weapon rule, so
+    /// <paramref name="localAt"/> and both clocks must answer the same for a tick on every call.
     /// </remarks>
     public float? At(
         double tick,
@@ -130,7 +133,8 @@ public sealed class LocalChargeGlow
     /// nothing from that, it cleared it. The run must end on a bind, a tick the local player is recorded. Clocks, not a tick
     /// count: the frame clock trails the packet's by up to the drift limit and holds through a server pause, which holds the
     /// fade with it. ponytail: a linear walk, the fade's length in play, a pause's length or an unused melee crit's through
-    /// one — on a jump only.
+    /// one — on a jump only, which every frame of a rewind is; a checkpoint to step back from if rewinding through a pause
+    /// measures slow.
     /// </remarks>
     private static int StartOf(int now, Func<int, ScenePlayer?> localAt, Func<double, float> curtimeAt, Func<double, float> frameTimeAt)
     {

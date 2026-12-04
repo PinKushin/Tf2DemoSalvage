@@ -78,14 +78,21 @@ public sealed class LocalChargeGlowTests
 
     /// <remarks>
     /// The fade outlasts 21 demo ticks when the frame clock trails (B903 re-review): five ticks behind, the bind at 222 reads
-    /// `1 - (217 - 201) · 0.015 / 0.3` = 0.2, where a 21-tick quiet count called it out. With no lag it is out — the control:
-    /// 0 on the bind that clears it or none after, which of the two resting on whether 221's 0.3 s rounds below it.
+    /// `1 - (217 - 201) · 0.015 / 0.3` = 0.2, where a 21-tick quiet count called it out.
     /// </remarks>
-    [TestCase(5, 0.2f)]
-    [TestCase(0, 0f)]
-    public void At_TwentyOneTicksQuietBehindALaggingFrameClock_IsStillTheFade(int lag, float expected) =>
-        (new LocalChargeGlow().At(222, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval)) ?? 0f)
-            .ShouldBe(expected, 1e-4f);
+    [Test]
+    public void At_TwentyOneTicksQuietBehindALaggingFrameClock_IsStillTheFade() =>
+        AtTwentyOneQuiet(lag: 5)!.Value.ShouldBe(0.2f, 1e-4f);
+
+    /// <remarks>
+    /// The control: with no lag 221's bind reads 0.3 s, which in floats falls just short and leaves a sliver of fade, so 222
+    /// is the bind that reads nothing and clears it — 0, not none.
+    /// </remarks>
+    [Test]
+    public void At_TwentyOneTicksQuietOnOneClock_IsTheClearingBind() => AtTwentyOneQuiet(lag: 0).ShouldBe(0f);
+
+    private static float? AtTwentyOneQuiet(int lag) =>
+        new LocalChargeGlow().At(222, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval));
 
     /// <remarks>
     /// A server pause from tick 205 holds both clocks (`CL_ReadPackets`; B880 review 13), and the fade with them: at 400,
@@ -222,6 +229,45 @@ public sealed class LocalChargeGlowTests
     }
 
     /// <remarks>
+    /// **Every way into the kept state** (B903 fifth review): strides of seven, a jump back, a jump past a second, a step back
+    /// of one, and an active-weapon rule swapped and swapped back on one instance answer what a fresh one answers at each.
+    /// A rule kept across the swap leaves 204's crit clearing the glow that 205 still shows.
+    /// </remarks>
+    [Test]
+    public void At_JumpsStridesAndARuleSwapOnOneInstance_AnswerWhatAReplayAnswers()
+    {
+        Func<ScenePlayer, bool> none = _ => false;
+        Func<ScenePlayer, bool> all = _ => true;
+        List<(int Tick, Func<ScenePlayer, bool> Crits)> frames = [];
+
+        for (int tick = 0; tick <= 210; tick += 7)
+        {
+            frames.Add((tick, none));
+        }
+
+        frames.AddRange([(150, none), (205, none), (206, none), (300, none), (203, none), (204, all), (205, none), (206, none)]);
+
+        LocalChargeGlow kept = new();
+        List<int> differ = [];
+
+        foreach ((int tick, Func<ScenePlayer, bool> crits) in frames)
+        {
+            float? answer = kept.At(tick, Moving, Packet, Frame, crits);
+
+            if (!answer.Equals(new LocalChargeGlow().At(tick, Moving, Packet, Frame, crits)))
+            {
+                differ.Add(tick);
+            }
+        }
+
+        differ.ShouldBeEmpty();
+
+        static ScenePlayer? Moving(int at) => Recorded(at, meleeCritUntil: 260);
+        static float Packet(double at) => (float)(at * Interval);
+        static float Frame(double at) => (float)((at - 2) * Interval);
+    }
+
+    /// <remarks>
     /// **A pause costs a frame no walk** (B903 fourth review): shown tick by tick through a pause from 205, each frame looks up
     /// the player a bounded number of times — replaying from the charge every frame looked him up the pause's length.
     /// </remarks>
@@ -239,7 +285,8 @@ public sealed class LocalChargeGlowTests
             stepped.At(tick, Counted, Held, Held);
         }
 
-        lookups.ShouldBeLessThanOrEqualTo(200);
+        // Each frame: the shown tick and the one tick stepped past.
+        lookups.ShouldBe(200);
 
         ScenePlayer? Counted(int at)
         {
