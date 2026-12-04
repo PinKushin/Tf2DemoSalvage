@@ -10656,6 +10656,16 @@ public sealed class DemoTimeline
         return (float)(((ServerTickAt(whole) ?? whole) + (tick - whole)) * IntervalPerTick);
     }
 
+    /// <summary>
+    /// `gpGlobals->curtime` while the packet at a tick is read — its server tick (`CClientState::ProcessTick`) — on the
+    /// demo's base, the one <see cref="CurTickAt"/> counts on: carried by <see cref="ClientClock.FirstOffset"/>, as every
+    /// stamp is. A client value written there and read by a frame compares on one clock.
+    /// </summary>
+    /// <param name="tick">The demo tick.</param>
+    /// <returns>The seconds; the demo tick stands in before any `net_Tick`.</returns>
+    public float PacketTimeAt(int tick) =>
+        (ServerTickAt(tick) is { } server ? server + (Clock.FirstOffset ?? 0) : tick) * IntervalPerTick;
+
     /// <summary>Every `team_round_timer` at a tick.</summary>
     /// <param name="tick">The demo tick.</param>
     public IReadOnlyList<SceneRoundTimer> RoundTimersAt(int tick) => FrameAt(tick)?.RoundTimers ?? [];

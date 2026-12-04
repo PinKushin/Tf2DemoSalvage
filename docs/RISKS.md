@@ -49366,8 +49366,21 @@ view model, in the team's colour. Unread until now because the condition itself 
    binds at the frame's curtime, the client clock behind a slam by its lag. `LocalChargeGlow` used the server time for
    both; it now binds on `CurTickAt` (`At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime`: 0.75 with a five-tick
    lag, 0.5 without; binding on the server time reddened it). The delayed weapon switch was checked the same way and is
-   right: it runs in the same packet-time think. *Open, unmeasured*: `LocalChargeGlow` at rest still walks 21 recorded
-   ticks every frame before its early return.
+   right: it runs in the same packet-time think.
+   **Re-review (2026-12-04, own and Fable) of that fix: three more.** (3) *Read*: the two clocks were on different bases —
+   `ServerTimeAt` counts the server's ticks, `CurTickAt` the demo's (`ClientClock.FirstOffset` = demo − server) — so on
+   any real recording `curtime − m_flLastNoChargeTime` was off by the offset, about a million ticks, and the glow never
+   cleared. The write now reads `DemoTimeline.PacketTimeAt`, the packet's server tick carried by the first offset as every
+   stamp is (`PacketTimeAt_ADriftInsideTheLimit_IsTheServerTickOnTheFrameClocksBase`; dropping the offset reddened it).
+   (4) *Read*: on the client `SharedThink` runs only from `OnPreDataChanged` — `PreThink`'s `UpdateTimers`
+   (`c_tf_player.cpp:5939`) runs in prediction alone — so `UpdateChargeMeter` sees the player as the previous packet left
+   him, once a packet, at this packet's time: `m_flLastNoChargeTime` is the first packet WITHOUT the charge. The replay now
+   writes once a packet on the state before it (`At_PacketsOnEvenTicksOnly_WritesOnThePacketWithThePreviousPacketsState`:
+   0.5, where the state after the data gives 0.4; reading it reddened seven). (5) *Read*: a sound the client emitted before
+   a reload played after it — `S_StopAllSounds` at `StartPlayback` silences it, and the CritPower loops would start it
+   again the frame they hear the reload. A reload now drops the frame's emitted sounds, an open's as a seek's
+   (`Update_AnEmitBeforeTheOpen_IsDroppedByItsReload`, red before the fix). *Open, unmeasured*: `LocalChargeGlow` at rest
+   still walks 21 recorded ticks every frame before its early return.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

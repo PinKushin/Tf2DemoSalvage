@@ -612,15 +612,19 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
         LocalChargeGlow.At(
             tick,
             _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
-            _serverTimeAt ??= ServerTimeAt,
+            _packetAt ??= timeline.PacketTickAt,
+            _packetTimeAt ??= at => timeline.PacketTimeAt((int)at),
             _frameTimeAt ??= at => (float)(timeline.CurTickAt(at) * timeline.IntervalPerTick),
             weaponCrits);
 
     /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
     private Func<int, ScenePlayer?>? _localAt;
 
-    /// <summary>The server's curtime at a moment, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
-    private Func<double, float>? _serverTimeAt;
+    /// <summary>The packet a tick answers from, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<int, int?>? _packetAt;
+
+    /// <summary>A packet's curtime on the frame clock's base, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<double, float>? _packetTimeAt;
 
     /// <summary>The frame's curtime at a moment — the client clock the HUD reads too — which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
     private Func<double, float>? _frameTimeAt;

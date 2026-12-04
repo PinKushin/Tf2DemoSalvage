@@ -39,9 +39,12 @@ public static class LocalChargeGlow
     /// <summary>`flGlow` of whichever cool-down branch binds at a tick, or null where neither does.</summary>
     /// <param name="tick">The tick being shown, fractional while playing.</param>
     /// <param name="localAt">The local player as recorded at a whole tick, or null where he is not.</param>
+    /// <param name="packetAt">The tick of the packet a tick answers from, or null before the first.</param>
     /// <param name="curtimeAt">
-    /// `gpGlobals->curtime` while a packet at a tick is read — its server tick (`CClientState::ProcessTick`), where
-    /// `UpdateChargeMeter` writes: `OnPreDataChanged` runs `SharedThink` outside prediction (`tf_player_shared.cpp:1426-1430`).
+    /// `gpGlobals->curtime` while the packet at a tick is read — its server tick (`CClientState::ProcessTick`), on the frame
+    /// clock's base — where `UpdateChargeMeter` writes. On the client `SharedThink` runs only from `OnPreDataChanged`, outside
+    /// prediction (`tf_player_shared.cpp:1426-1430`; `PreThink`'s `UpdateTimers`, `c_tf_player.cpp:5939`, runs only in
+    /// prediction), so it reads the player as the PREVIOUS packet left him, at this packet's time.
     /// </param>
     /// <param name="frameTimeAt">`gpGlobals->curtime` of the frame drawing a tick, where the proxy binds: the client clock.</param>
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
@@ -50,11 +53,13 @@ public static class LocalChargeGlow
     public static float? At(
         double tick,
         Func<int, ScenePlayer?> localAt,
+        Func<int, int?> packetAt,
         Func<double, float> curtimeAt,
         Func<double, float> frameTimeAt,
         Func<ScenePlayer, bool>? weaponCrits = null)
     {
         ArgumentNullException.ThrowIfNull(localAt);
+        ArgumentNullException.ThrowIfNull(packetAt);
         ArgumentNullException.ThrowIfNull(curtimeAt);
         ArgumentNullException.ThrowIfNull(frameTimeAt);
 
@@ -90,19 +95,26 @@ public static class LocalChargeGlow
         float last = 0f;
         bool glowing = false;
         float? glow = null;
+        int? lastPacket = packetAt(start - 1);
 
         for (int at = start; at <= now; at++)
         {
+            // `OnPreDataChanged` → `SharedThink` → `ConditionThink` → `UpdateChargeMeter`, once a packet, on the player
+            // before its data lands.
+            if (packetAt(at) is { } packet && packet != lastPacket)
+            {
+                lastPacket = packet;
+
+                if (localAt(at - 1) is { PlayerClass: Demoman } before &&
+                    (before.Conditions.Has(PlayerConditions.ShieldCharge) || ((before.ChargeMeter ?? 100f) < 100f && !glowing)))
+                {
+                    last = curtimeAt(at);
+                }
+            }
+
             if (localAt(at) is not { } player)
             {
                 continue;
-            }
-
-            // `ConditionThink` → `UpdateChargeMeter`, on the packet, before the frame draws.
-            if (player.PlayerClass == Demoman &&
-                (player.Conditions.Has(PlayerConditions.ShieldCharge) || ((player.ChargeMeter ?? 100f) < 100f && !glowing)))
-            {
-                last = curtimeAt(at);
             }
 
             (glowing, glow) = Bind(player, frameTimeAt(at == now ? tick : at), last, glowing, weaponCrits);

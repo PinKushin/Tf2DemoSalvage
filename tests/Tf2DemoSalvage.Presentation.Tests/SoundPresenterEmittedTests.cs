@@ -75,6 +75,25 @@ public sealed class SoundPresenterEmittedTests
         sink.Played.ShouldHaveSingleItem().Sample.ShouldBe(hit);
     }
 
+    /// <summary>
+    /// **A reload drops what was emitted before it** (B903 merge review, Fable): `StartPlayback` opens with
+    /// `S_StopAllSounds( true )`, so a sound the client decided before the open is not playing after it. A CritPower loop
+    /// emitted before the open would otherwise start, and start again the frame its loops hear the reload. The control is
+    /// <see cref="Update_AfterEmit_PlaysTheSoundOnce"/>.
+    /// </summary>
+    [Test]
+    public void Update_AnEmitBeforeTheOpen_IsDroppedByItsReload()
+    {
+        SoundPresenter presenter = Presenter(new SoundSample(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }));
+        Recording sink = new();
+
+        presenter.Emit(Impact(at: 100f));
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
+        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.015d);
+
+        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 0));
+    }
+
     /// <remarks>
     /// **A sound whose sample is still loading plays late, once, when it arrives** (finding 90). The engine keeps the
     /// channel S_StartSound made and leaves it out of each pass's mix until the mixer reports ready (engine.dll

@@ -585,7 +585,8 @@ public sealed partial class SoundPresenter(
         // **Scheduled and emitted sounds are dealt in ONE order, the frame's**, because a script's waves are one deck whoever
         // emits them (B503) — and before the camera gate, since `GetParametersForSoundEx` deals in `EmitSoundByHandle`
         // before the engine decides anything about audibility. The scheduled go first on a tie.
-        List<(SceneSound Sound, bool View)> emitted = schedule.Jumped ? [] : _emitted;
+        // A reload's `S_StopAllSounds` silences what the client decided before it, an open's as a seek's (B903 merge review).
+        List<(SceneSound Sound, bool View)> emitted = schedule.Jumped || reloads ? [] : _emitted;
 
         // The view's deals older than an adoption's window are no longer asked for (L4); the log is in deal order, so one left
         // behind a later tick's is excluded by the window instead. **Never past a pending adoption's window** (B876 review 10,

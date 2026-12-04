@@ -16,7 +16,9 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// // tf_player_shared.cpp:6017-6064, UpdateChargeMeter, local demoman only:
 /// //   charging: m_flLastNoChargeTime = curtime;   recharging and !m_bChargeGlowing: m_flLastNoChargeTime = curtime;
 /// </code>
-/// A charge on ticks 100 to 200 at 0.015 s a tick; `m_flLastNoChargeTime` freezes at tick 200's curtime once the glow holds.
+/// A charge on ticks 100 to 200 at 0.015 s a tick, a packet every tick. `UpdateChargeMeter` runs in `OnPreDataChanged`, on
+/// the player as the previous packet left him at this packet's curtime (`tf_player_shared.cpp:1426-1430`), so
+/// `m_flLastNoChargeTime` freezes at tick 201's curtime — the first packet without the charge — once the glow holds.
 /// </remarks>
 public sealed class LocalChargeGlowTests
 {
@@ -55,34 +57,58 @@ public sealed class LocalChargeGlowTests
 
     private static float? At(double tick, int meleeCritUntil = 0, int critAt = -1, int playerClass = Demoman) =>
         LocalChargeGlow.At(
-            tick, at => Recorded(at, meleeCritUntil, critAt, playerClass), at => (float)(at * Interval), at => (float)(at * Interval));
+            tick,
+            at => Recorded(at, meleeCritUntil, critAt, playerClass),
+            EveryTick,
+            at => (float)(at * Interval),
+            at => (float)(at * Interval));
+
+    /// <summary>A packet on every tick.</summary>
+    private static int? EveryTick(int tick) => tick;
 
     /// <remarks>
-    /// `UpdateChargeMeter` writes on the packet, at its server curtime (`OnPreDataChanged` → `SharedThink`,
-    /// `tf_player_shared.cpp:1426-1430`); the proxy binds at the frame's, which trails a slam by its lag. A frame clock five
-    /// ticks behind: the fade at 210 is `1 - (205 - 200) · 0.015 / 0.3`, not the one-clock 0.5 — the control.
+    /// `UpdateChargeMeter` writes on the packet, at its server curtime; the proxy binds at the frame's, which trails a slam by
+    /// its lag. A frame clock five ticks behind: the fade at 211 is `1 - (206 - 201) · 0.015 / 0.3`, not the one-clock 0.5 —
+    /// the control.
     /// </remarks>
     [TestCase(5, 0.75f)]
     [TestCase(0, 0.5f)]
     public void At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime(int lag, float expected) =>
-        LocalChargeGlow.At(210, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval))!
+        LocalChargeGlow.At(211, at => Recorded(at), EveryTick, at => (float)(at * Interval), at => (float)((at - lag) * Interval))!
             .Value.ShouldBe(expected, 1e-4f);
+
+    /// <remarks>
+    /// Packets on even ticks only: the charge's last tick, 200, is a packet, and the first packet read without it is 202,
+    /// whose think still sees 200's charge — `m_flLastNoChargeTime` is 202's curtime, and the fade at 212 is a half. On the
+    /// state after the packet's data it would be 200's, 0.4.
+    /// </remarks>
+    [Test]
+    public void At_PacketsOnEvenTicksOnly_WritesOnThePacketWithThePreviousPacketsState() =>
+        LocalChargeGlow.At(
+                212,
+                at => Recorded(at - (at % 2)),
+                at => at - (at % 2),
+                at => ((int)at - ((int)at % 2)) * Interval,
+                at => (float)(at * Interval))!
+            .Value.ShouldBe(0.5f, 1e-4f);
 
     [Test]
     public void At_WhileCharging_IsNoCoolDown() => At(150).ShouldBeNull();
 
     /// <remarks>
-    /// A charge on the recording's first tick, quiet on the next: fewer quiet ticks than the run needs, so the replay runs
-    /// from tick 0 and the fade is `1 - 0.015 / 0.3`, not the rest answer.
+    /// A charge on the recording's first tick, quiet after: fewer quiet ticks than the run needs, so the replay runs from tick
+    /// 0. Tick 1's packet still sees the charge and writes its curtime, so tick 2's fade is `1 - 0.015 / 0.3`, not the rest
+    /// answer.
     /// </remarks>
     [Test]
-    public void At_TheTickAfterAChargeOnTickZero_IsTheFade() =>
+    public void At_TwoTicksAfterAChargeOnTickZero_IsTheFade() =>
         LocalChargeGlow.At(
-                1,
+                2,
                 at => new ScenePlayer(1, 0f, 0f, 0f, 2, 175, Demoman, Conditions: at == 0 ? With(PlayerConditions.ShieldCharge) : default)
                 {
                     ChargeMeter = 50f,
                 },
+                EveryTick,
                 at => (float)(at * Interval),
                 at => (float)(at * Interval))!
             .Value.ShouldBe(0.95f, 1e-4f);
@@ -90,16 +116,16 @@ public sealed class LocalChargeGlowTests
     /// <remarks>1.65 s after the charge: `1 - (1.65 - 1.5) / 0.3`.</remarks>
     [Test]
     public void At_AMeleeCritOwed1Point65SecondsAfterTheCharge_IsAHalf() =>
-        At(310, meleeCritUntil: 400)!.Value.ShouldBe(0.5f, 1e-4f);
+        At(311, meleeCritUntil: 400)!.Value.ShouldBe(0.5f, 1e-4f);
 
     /// <remarks>`MIN` caps only from above, so the glow is above one for the first 1.5 s: 0.15 s after, `1 + 1.35 / 0.3`.</remarks>
     [Test]
     public void At_AMeleeCritOwedJustAfterTheCharge_IsAboveOne() =>
-        At(210, meleeCritUntil: 400)!.Value.ShouldBe(5.5f, 1e-3f);
+        At(211, meleeCritUntil: 400)!.Value.ShouldBe(5.5f, 1e-3f);
 
     /// <remarks>No melee crit: the `m_bChargeGlowing` fade, 0.15 s of 0.3.</remarks>
     [Test]
-    public void At_TheFadeHalfWayAfterTheCharge_IsAHalf() => At(210)!.Value.ShouldBe(0.5f, 1e-4f);
+    public void At_TheFadeHalfWayAfterTheCharge_IsAHalf() => At(211)!.Value.ShouldBe(0.5f, 1e-4f);
 
     [Test]
     public void At_TheFadeRunOut_IsZeroAndThenNone()
