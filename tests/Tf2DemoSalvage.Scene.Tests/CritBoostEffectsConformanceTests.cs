@@ -136,9 +136,9 @@ public sealed class CritBoostEffectsConformanceTests
             tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 130 ? 40 : 41)];
 
         effects.At(99, players, null, Boostable).ShouldBeEmpty();
-        effects.At(100, players, null, Boostable).ShouldHaveSingleItem().ShouldBe(new CritBoostRun(3, 40, Blue, 100, null));
+        effects.At(100, players, null, Boostable).ShouldHaveSingleItem().ShouldBe(new CritBoostRun(3, 40, Blue, 100, null, 100));
         effects.At(150, players, null, Boostable).ShouldHaveSingleItem()
-            .ShouldBe(new CritBoostRun(3, 40, Blue, 100, null), "a switch to 41 does not move it");
+            .ShouldBe(new CritBoostRun(3, 40, Blue, 100, null, 100), "a switch to 41 does not move it");
     }
 
     [Test]
@@ -163,7 +163,7 @@ public sealed class CritBoostEffectsConformanceTests
 
         effects.At(100, players, null, Boostable);
 
-        effects.At(120, players, null, Boostable).ShouldHaveSingleItem().ShouldBe(new CritBoostRun(3, 41, Blue, 120, null));
+        effects.At(120, players, null, Boostable).ShouldHaveSingleItem().ShouldBe(new CritBoostRun(3, 41, Blue, 120, null, 120));
     }
 
     /// <summary>Item 300 carries `no_crit_boost` 1 (as the Ambassador-style weapons do); item 100 carries nothing.</summary>
@@ -207,7 +207,7 @@ public sealed class CritBoostEffectsConformanceTests
 
         CritBoostRun met = effects.At(1000, players, null, Boostable).ShouldHaveSingleItem();
 
-        met.ShouldBe(new CritBoostRun(3, 40, Blue, 1000 - CritBoostEffects.WindowTicks, null));
+        met.ShouldBe(new CritBoostRun(3, 40, Blue, 1000 - CritBoostEffects.WindowTicks, null, 100), "made at 100, stepped from the window");
     }
 
     /// <remarks>

@@ -486,6 +486,26 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
+    /// The deletion at 995 takes the released glow out of its weapon's property list (`particle_property.cpp:273-278`), so the
+    /// index going dormant at 997 — a new entity in the slot — never reaches it: its dormancy stays what it was at 994.
+    /// </remarks>
+    [Test]
+    public void AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(
+            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null,
+            dormantAt: static (entity, then) => entity == PatientsGun && then >= 997);
+
+        Func<int, bool> dormant = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
+        dormant(1000).ShouldBeFalse();
+    }
+
+    /// <remarks>
     /// The weapon's property holds the glow, so the weapon going dormant stops its emission (`OwnerSetDormantTo`,
     /// particle_property.cpp:465-475); it runs on a change only, so a glow made on a weapon already dormant emits until the
     /// weapon's next sleep after a wake.
@@ -510,11 +530,55 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
-    /// After a switch the glow stays on the weapon it was made on (`tf_condition.cpp:370-393` only restarts it), which TF2
-    /// still sets up bone-merged while holstered: the boxes it last had are carried with its player, not frozen in the air.
+    /// Made at 990 on a weapon asleep 985-992, the glow emits through that spell; the wake at 993 and the sleep at 996 are
+    /// changes, and the second stops its emission (`OwnerSetDormantTo`, particle_property.cpp:465-475).
     /// </remarks>
     [Test]
-    public void AddCritBoosts_AWeaponPosedOnceAndNoLonger_CarriesItsLastBoxesWithThePlayer()
+    public void AddCritBoosts_AWeaponMadeAsleepThatWakesAndSleepsAgain_StopsItsGlowAtTheSecondSleep()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(
+            Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            dormantAt: static (entity, then) => entity == PatientsGun && (then is >= 985 and <= 992 || then >= 996));
+
+        Func<int, bool> dormant = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
+        dormant(991).ShouldBeFalse("the spell it was made in");
+        dormant(994).ShouldBeFalse();
+        dormant(1000).ShouldBeTrue();
+    }
+
+    /// <remarks>
+    /// A seek to 1000 steps a glow made at 100 from the window's start, 934; the weapon, awake at the make, went dormant at 900,
+    /// a change that stopped the emission, so it is dormant at 1000 as playing through it was (D270) — the wake is counted
+    /// from the make, not from the window, where the weapon is already asleep.
+    /// </remarks>
+    [Test]
+    public void AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant()
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Func<int, IReadOnlyList<ScenePlayer>> kritzedSince100 = static tick => Kritzed(tick >= 100 ? 990 : 0);
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(
+            kritzedSince100, null, NobodyPlayed, paused: false, static _ => true, 1000, systems,
+            dormantAt: static (entity, then) => entity == PatientsGun && then >= 900);
+
+        ParticleBurst glow = bursts.Bursts.ShouldHaveSingleItem();
+        glow.Tick.ShouldBe(1000 - CritBoostEffects.WindowTicks, "control: the seek steps it from the window");
+        glow.DormantAt.ShouldNotBeNull()(1000).ShouldBeTrue();
+    }
+
+    /// <remarks>
+    /// After a switch the glow stays on the weapon it was made on (`tf_condition.cpp:370-393` only restarts it), which TF2
+    /// still sets up bone-merged while holstered: the boxes it last had are offered again, drawn, for ParticleEffects to
+    /// carry with its player by their posed origin.
+    /// </remarks>
+    [Test]
+    public void AddCritBoosts_AWeaponPosedOnceAndNoLonger_KeepsOfferingItsLastBoxesDrawn()
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };

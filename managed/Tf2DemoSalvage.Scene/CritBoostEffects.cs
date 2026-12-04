@@ -13,7 +13,8 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Stop">
 /// The tick its weapon's deletion released it, from which it only fades, or null: every other end destroys it at once.
 /// </param>
-public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop);
+/// <param name="Made">The tick the effect was made, before <paramref name="From"/> when a seek met it already running.</param>
+public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop, int Made);
 
 /// <summary>Which players' weapons glow crit-boosted, since when and on which weapon — <c>UpdateCritBoostEffect</c> (B903).</summary>
 /// <remarks>
@@ -227,7 +228,7 @@ public sealed class CritBoostEffects
                 continue;
             }
 
-            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop));
+            _runs.Add(new CritBoostRun(entity, glow.Weapon, glow.Team, run.From, run.Stop, glow.Made));
         }
 
         return _runs;

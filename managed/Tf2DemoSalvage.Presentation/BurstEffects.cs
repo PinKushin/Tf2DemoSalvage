@@ -1505,15 +1505,22 @@ public sealed class BurstEffects
                     Released = run.Stop is not null,
 
                     // The weapon's property holds it, so the weapon's dormancy stops its emission (`OwnerSetDormantTo`,
-                    // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect.
-                    DormantAt = dormantAt is null ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.From, tick)),
+                    // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect —
+                    // the make, not the window a seek steps from (D270). A released glow left the property's list with its
+                    // weapon (particle_property.cpp:273-278), so a later dormancy of the index never reaches it: held as it was.
+                    DormantAt = dormantAt is null ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.Made, tick), run.Stop),
                 });
         }
     }
 
-    /// <summary>An owner's dormancy from a tick on, awake before it.</summary>
-    private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake) =>
-        then => then >= awake && dormantAt(owner, then);
+    /// <summary>An owner's dormancy from a tick on, awake before it, and held from the tick before a release on.</summary>
+    private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake, int? released = null) =>
+        then =>
+        {
+            int asked = released is { } stop ? Math.Min(then, stop - 1) : then;
+
+            return asked >= awake && dormantAt(owner, asked);
+        };
 
     /// <summary>
     /// Draws the icons over players' heads — `C_TFPlayer::AddOverheadEffect` and `UpdateOverheadEffects` (B765): each at his
