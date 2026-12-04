@@ -14,9 +14,9 @@ tf2demoview.exe tools/corpus/local/demostf-cp_process_f12-2026-08-08-2207.dem --
 
 - before: `068171ec2` (the branch's base), a separate worktree, built clean.
 - round 10: `6aa6f9d94`, built clean.
-- round 12: `bcca7d4ca` plus round 12's uncommitted fixes (out-of-PVS weapons posed again, the monitor's list packed,
-  the indexed collection loop), built clean (0 errors, 0 warnings). This is the code merged.
-- Same machine, runs back to back; machine load not recorded.
+- round 12: `bcca7d4ca` (round 11, which packs the monitor's list) plus round 12's fixes before their commit,
+  `8d41afae7` (out-of-PVS weapons posed again, the indexed collection loop), built clean (0 errors, 0 warnings).
+- Same machine. Before and round 10 ran back to back; round 12 ran later in the same day. Machine load not recorded.
 
 **Raw, moment cost and pose per 100-rebuild report (ms).** In every run the summary line counts one more rebuild report
 than prints a `moment cost` line; every printed line is listed, the missing one was not investigated.
@@ -37,8 +37,9 @@ round 12  moment  7.5 7.1 6.0 4.7 4.6 5.3 4.7 4.9 6.3 5.3 4.3 4.9 4.3 5.0 5.0 6.
 ```
 
 **Reading** (*measured*; means are *arithmetic* over the printed lines): moment cost 6.44 ms before, 6.23 at round 10,
-5.43 at round 12; pose 1.49, 1.42, 1.38. The moment differences are smaller than the spread inside any one run (4.3-11.3
-ms), and the round-12 run is the fastest of the three, so the order of the runs, not the change, is the likelier cause.
+5.43 at round 12; pose 1.49, 1.42, 1.38. The moment differences (at most 1.01 ms) are smaller than the spread inside
+every run (4.5-11.3, 4.5-9.4 and 4.3-7.5 ms). The round-12 run is the fastest of the three, and it ran in a later
+session; that difference is not attributed.
 Allocation is 1.61, 1.64 and 1.53 MB a frame; the run-to-run spread of that figure was not measured, so the +0.03 MB at
 round 10 and the -0.08 MB at round 12 are reported, not attributed. The first report of each run carries the first
 model reads, which is why it is the largest.

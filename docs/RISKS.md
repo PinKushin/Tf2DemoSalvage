@@ -49155,7 +49155,9 @@ view model, in the team's colour. Unread until now because the condition itself 
    simulating on its hitboxes (`CParticleCollection::Simulate` never reads the dormant flag, finding 79;
    `HiddenPropAt_AnEntityDrawnOrNot_AnswersWhenNoDrawOrOutOfThePvs`). **Wrong turn, kept:** round 11 left an out-of-PVS
    weapon out, reading `OwnerSetDormantTo` (`particle_property.cpp:465-475`) as putting the particles to sleep; Fable's
-   round 12 showed from finding 79 that it only stops emission, and the rule was reverted. `HiddenPropAt`
+   round 12 showed from finding 79 that it only stops emission, and the rule was reverted. This reaches a weapon out of
+   the PVS whose owner is still listed; when the owner is dormant too, its weapons are not collected and the glow is
+   offered undrawn on the points it last had, finding 79's interpolated "Points while undrawn" (Fable, check 13). `HiddenPropAt`
    caches under the timeline's sampling lock, keyed on the recorder's team as well, which `BuildProp` reads (Sonnet,
    round 10). Round 11 also packs the monitor's list's models, which a followed player's weapon may be alone in
    (`Pose_AFollowedPlayersHeldWeaponInNoOtherList_IsPacked`, Gemini), and gives a players-only replay no hidden props
