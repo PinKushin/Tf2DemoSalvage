@@ -12059,3 +12059,16 @@ and 313 commits on one branch without its gated world-side parts reaching main.
 3. **A bug branch merges to main when a part of it is finished and gated**, not when the whole bug is. No branch runs for
    days holding gated work. This narrows D258 and D261 for a bug as large as B876; it is the owner's correction above.
 
+## D279 — a paused frame is frozen, every effect included, above Valve (2026-12-03)
+
+**The owner** (2026-12-03), during B903's crit glow: *"ill be legit, in tf2 some of the effects wont actually pause, im not
+sure if this is one of them, but i kinda want our everything to pause, go above valve on that, make video making easier"*;
+asked whether that was a decision or a brainstorm, *"its a decision, too, its an above valve rule"*. The reason given: video
+making is easier when a pause holds still.
+
+**How to apply.** While playback is paused, nothing drawn moves: particles, animations, materials, sounds' visual effects,
+anything. Where TF2 keeps an effect running through a demo pause, this viewer freezes it anyway, and that is an addition
+above the engine, listed in `docs/ABOVE-VALVE.md` with a test once one exists. A parity fix may never unfreeze one (D246).
+The audit that finds what still moves while paused, and the test that holds the rule (a paused frame rendered twice, some
+time apart, is identical), are owed as their own branch after B903; any effect found moving is filed as a bug.
+
