@@ -524,10 +524,14 @@ public sealed class BurstEffectsTests
 
     /// <remarks>
     /// A frame that cannot draw the glow — no demo, no game, no particle systems — leaves a loop playing: only the display
-    /// ending or a refresh destroys it (`tf_player_shared.cpp:7541-7547`; B903 review 17).
+    /// ending or a refresh destroys it (`tf_player_shared.cpp:7541-7547`; B903 review 17): the frame stops nothing, and
+    /// a frame that draws it after does not start it again. The frame is still heard, so a seek to before it is a seek
+    /// back, which reloaded and starts the loop again the frame after its landing (review 18); a seek after it is ahead,
+    /// and the loop plays on — the control.
     /// </remarks>
-    [Test]
-    public void StepOver_AFrameWithNoSystems_LeavesAPlayingLoop()
+    [TestCase(1500, 1)]
+    [TestCase(2500, 0)]
+    public void StepOver_AFrameThatCannotDrawTheGlow_LeavesAPlayingLoop(int seekTo, int startedAfterTheSeek)
     {
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
@@ -542,10 +546,53 @@ public sealed class BurstEffectsTests
         bursts.CritPowerSounds.Count.ShouldBe(1);
 
         bursts.StepOver(
-            new BurstFrame(null, null, null, 1001, new FreeCamera(), [], null, 1001d, true, false, null, true, false, null, false),
+            new BurstFrame(null, null, null, 2000, new FreeCamera(), [], null, 2000d, true, false, null, true, false, null, false),
             new BurstWorld(null, null, null, null, null, null, scripts));
 
         bursts.CritPowerSounds.ShouldBeEmpty();
+
+        GlowFrame(seekTo, seeked: true);
+        GlowFrame(seekTo + 1, seeked: false).Count.ShouldBe(startedAfterTheSeek);
+
+        IReadOnlyList<SceneSound> GlowFrame(int tick, bool seeked)
+        {
+            bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, tick, systems);
+            bursts.StepCritPower(tick, scripts, silent: false, seeked);
+
+            return bursts.CritPowerSounds;
+        }
+    }
+
+    /// <remarks>
+    /// A seek back landing on a frame that cannot draw the glow still reloaded, which silenced the loop: the next frame that
+    /// draws it starts it again. The same frame reached without a seek leaves it playing — the control (B903 review 18, Fable).
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void StepOver_ASeekBackLandingWhereTheGlowCannotBeDrawn_StartsTheLoopAgain(bool seeked, int started)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
+        };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+        bursts.CritPowerSounds.Count.ShouldBe(1);
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1200, systems);
+        bursts.StepCritPower(1200, scripts, silent: false, seeked: false);
+        bursts.CritPowerSounds.ShouldBeEmpty();
+
+        bursts.StepOver(
+            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, false, seeked),
+            new BurstWorld(null, null, null, null, null, null, scripts));
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1101, systems);
+        bursts.StepCritPower(1101, scripts, silent: false, seeked: false);
+
+        bursts.CritPowerSounds.Count.ShouldBe(started);
     }
 
     /// <remarks>

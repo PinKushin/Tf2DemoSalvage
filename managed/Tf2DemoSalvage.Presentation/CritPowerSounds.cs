@@ -54,6 +54,13 @@ public sealed class CritPowerSounds
     public bool Landing => _seeking;
 
     /// <summary>
+    /// A frame heard without stepping the loops, which change nothing there: it is still the tick a later seek's landing is
+    /// compared with, so a seek back after it reloads (B903 review 18, Sonnet).
+    /// </summary>
+    /// <param name="tick">The frame's tick.</param>
+    public void Hear(int tick) => _heardTo = tick;
+
+    /// <summary>
     /// Forgets every loop without stopping it: a new recording, whose sounds start from silence. A landing held stays held:
     /// the new recording's opening rebuild lands before its first frame forgets (B903 review 15, Fable).
     /// </summary>

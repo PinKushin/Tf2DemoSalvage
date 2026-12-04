@@ -171,6 +171,27 @@ public sealed class CritPowerSoundsConformanceTests
         sounds.Step(11, [new CritPowerLoop(3, 5)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
     }
 
+    /// <remarks>
+    /// A frame heard without a step still dates what was heard: a seek to before it is a seek back, which reloaded, so the
+    /// loop starts again the frame after its landing. Without the hearing the seek reads as ahead and the loop is believed
+    /// still playing — the control.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Hear_ATickLaterThanASeeksLanding_MakesItASeekBack(bool heard, int restarted)
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(1000, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
+
+        if (heard)
+        {
+            sounds.Hear(2000);
+        }
+
+        sounds.Step(1500, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: true).ShouldBeEmpty();
+        sounds.Step(1501, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(restarted);
+    }
+
     [Test]
     public void Step_TheFrameAfterASeekAheadPastALoopsEnd_StopsIt()
     {

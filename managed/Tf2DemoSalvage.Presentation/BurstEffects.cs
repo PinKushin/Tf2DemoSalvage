@@ -533,6 +533,10 @@ public sealed class BurstEffects
             {
                 CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
             }
+            else if (!frame.Silent)
+            {
+                _critPower.Hear(frame.Tick);
+            }
 
             return _whizzes;
         }
