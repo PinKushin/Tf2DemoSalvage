@@ -314,10 +314,19 @@ public sealed class GameArchives
     /// </remarks>
     public IEnumerable<string> Paths() => Entries(false).Select(entry => entry.Path);
 
+    /// <summary>A loose folder's walk: every subfolder, and any the user cannot read skipped rather than ending it.</summary>
+    private static readonly EnumerationOptions LooseWalk = new() { RecurseSubdirectories = true, IgnoreInaccessible = true };
+
     /// <summary>Every path with the source that declares it, in search order, so the FIRST entry for a path is the one <see cref="Read"/> returns.</summary>
     /// <param name="includeLoose">True to also walk the loose folders (`custom/`, `tf/`); false is <see cref="Paths"/>' VPK-only census.</param>
-    /// <returns>Forward-slash paths, as the VPK or disk spells them; the source is the VPK or folder path.</returns>
-    /// <remarks>For the `game-file` probe's list and grep, which answer "which shipped file mentions X" without extracting.</remarks>
+    /// <returns>
+    /// Forward-slash paths: a VPK's as its directory keys them, upper case (`VpkArchive.Normalise`), a folder's as the disk
+    /// spells them. The source is the VPK or folder path.
+    /// </returns>
+    /// <remarks>
+    /// For the `game-file` probe's list and grep, which answer "which shipped file mentions X" without extracting. A folder
+    /// that cannot be read is passed over, as <see cref="Read"/> passes over a source that fails.
+    /// </remarks>
     public IEnumerable<(string Path, string Source)> Entries(bool includeLoose)
     {
         foreach ((string source, VpkArchive? archive) in _sources)
@@ -331,7 +340,7 @@ public sealed class GameArchives
             }
             else if (includeLoose && Directory.Exists(source))
             {
-                foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                foreach (string file in Directory.EnumerateFiles(source, "*", LooseWalk))
                 {
                     yield return (Path.GetRelativePath(source, file).Replace('\\', '/'), source);
                 }

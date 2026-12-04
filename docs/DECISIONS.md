@@ -12072,9 +12072,18 @@ the FUSE tool's equivalent is a probe mode, not a mount.
 
 **Decisions.**
 1. `game-file list <glob-or-prefix>` and `game-file grep <regex> [path-glob]` extend the existing probe rather than adding
-   one. Both go through `GameArchives`, the production search path, so they answer what the viewer would read.
+   one. Both go through `GameArchives` as `gameinfo.txt` declares it: the install's search path, `tf/custom/*` and the
+   loose `tf/` folder included, so a hit can be the user's own content, and each line names its source. The viewer's
+   own HUD choice, its own custom folder and a map's pakfile are not in it.
 2. `GameArchives.Entries(includeLoose)` is the one new enumeration, in search order, with each path's source. `Paths()` is
-   now built on it and stays VPK-only, so a census of what Valve ships still excludes what a user added.
-3. `grep` prints the first 50 matches as `path:line: text` and counts the rest, and skips files with a NUL in the first
-   512 bytes.
+   now built on it and stays VPK-only, so a census of what Valve ships still excludes what a user added. VPK paths come
+   out upper case, as the archive's directory keys them.
+3. `grep` prints the first 50 matches as `path:line: text  [source]` and then counts files searched, files skipped and
+   matches, so an empty answer is told from a broken glob. It skips binaries by extension before reading, decodes by
+   byte-order mark (TF2's localization files are UTF-16), treats any other file with a NUL as binary, and cuts a long
+   line to 200 characters around the match. The text rules are `TextSearch`, held by `TextSearchTests`.
+
+**Review (2026-12-04, Fable, Sonnet and Codex; Grok's quota was spent).** The first version claimed it answered "what the
+viewer would read", read every file whole to sniff 512 bytes, skipped UTF-16 files as binary, missed `$` on CRLF lines
+and `^` after a BOM, and let one unreadable subfolder end the walk. All fixed as above.
 
