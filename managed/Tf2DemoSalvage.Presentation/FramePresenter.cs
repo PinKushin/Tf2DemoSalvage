@@ -704,7 +704,8 @@ public sealed partial class FramePresenter
                          _frame.HealTargetMarker,
                          _sound.Scripts,
                          Replaying,
-                         seeked)))
+                         seeked,
+                         _sound.Reloads)))
             {
                 _sound.Emit(whiz, view: true);
             }
@@ -718,16 +719,6 @@ public sealed partial class FramePresenter
             _seekPending = false;
 
             partAt = Part("camera particles/bursts", partAt);
-        }
-        else
-        {
-            // No effects run, but the CritPower loops still take a seek's landing and hear the frame (B903 reviews 19, 20):
-            // the seek stays pending for the effects, which may never run on this map.
-            _bursts.PassCritPower(tick, Replaying, seeked);
-        }
-
-        if (trails)
-        {
 
             EffectEntityFrame strips = new(
                 _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags);
@@ -744,6 +735,12 @@ public sealed partial class FramePresenter
             _frameParticles.JoinWater(_effectEntities.WaterBuilt);
 
             partAt = Part("camera particles/build", partAt);
+        }
+        else
+        {
+            // No effects run, but the CritPower loops still take a landing held (B903 reviews 19, 20): the seek stays pending
+            // for the effects, which may never run on this map.
+            _bursts.PassCritPower(tick, Replaying, seeked, _sound.Reloads);
         }
 
         batches = _impacts.With(batches, impacts);

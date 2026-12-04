@@ -547,9 +547,8 @@ public sealed partial class FramePresenter
     /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
     internal bool CritPowerLanding => _bursts.CritPowerLanding;
 
-    /// <summary>The last tick the CritPower loops heard (<see cref="BurstEffects.CritPowerHeardTo"/>).</summary>
-    internal int? CritPowerHeardTo => _bursts.CritPowerHeardTo;
-
+    /// <inheritdoc cref="BurstEffects.CritPowerReloadsHeard"/>
+    internal int CritPowerReloadsHeard => _bursts.CritPowerReloadsHeard;
     /// <summary>The demo <see cref="_checkpoints"/> belong to.</summary>
     private DemoTimeline? _checkpointsOf;
 

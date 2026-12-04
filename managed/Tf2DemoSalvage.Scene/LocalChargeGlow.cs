@@ -39,15 +39,24 @@ public static class LocalChargeGlow
     /// <summary>`flGlow` of whichever cool-down branch binds at a tick, or null where neither does.</summary>
     /// <param name="tick">The tick being shown, fractional while playing.</param>
     /// <param name="localAt">The local player as recorded at a whole tick, or null where he is not.</param>
-    /// <param name="curtimeAt">`gpGlobals->curtime` at a tick.</param>
+    /// <param name="curtimeAt">
+    /// `gpGlobals->curtime` while a packet at a tick is read — its server tick (`CClientState::ProcessTick`), where
+    /// `UpdateChargeMeter` writes: `OnPreDataChanged` runs `SharedThink` outside prediction (`tf_player_shared.cpp:1426-1430`).
+    /// </param>
+    /// <param name="frameTimeAt">`gpGlobals->curtime` of the frame drawing a tick, where the proxy binds: the client clock.</param>
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
     /// <returns>The cool-down's `flGlow`; null under a charge (its ramp is <see cref="MaterialProxies.ModelGlowColor"/>'s), or none.</returns>
     /// <exception cref="ArgumentNullException">A required delegate is null.</exception>
     public static float? At(
-        double tick, Func<int, ScenePlayer?> localAt, Func<double, float> curtimeAt, Func<ScenePlayer, bool>? weaponCrits = null)
+        double tick,
+        Func<int, ScenePlayer?> localAt,
+        Func<double, float> curtimeAt,
+        Func<double, float> frameTimeAt,
+        Func<ScenePlayer, bool>? weaponCrits = null)
     {
         ArgumentNullException.ThrowIfNull(localAt);
         ArgumentNullException.ThrowIfNull(curtimeAt);
+        ArgumentNullException.ThrowIfNull(frameTimeAt);
 
         int now = (int)Math.Floor(tick);
 
@@ -89,16 +98,14 @@ public static class LocalChargeGlow
                 continue;
             }
 
-            float curtime = curtimeAt(at == now ? tick : at);
-
-            // `ConditionThink` → `UpdateChargeMeter`, before the frame draws.
+            // `ConditionThink` → `UpdateChargeMeter`, on the packet, before the frame draws.
             if (player.PlayerClass == Demoman &&
                 (player.Conditions.Has(PlayerConditions.ShieldCharge) || ((player.ChargeMeter ?? 100f) < 100f && !glowing)))
             {
-                last = curtime;
+                last = curtimeAt(at);
             }
 
-            (glowing, glow) = Bind(player, curtime, last, glowing, weaponCrits);
+            (glowing, glow) = Bind(player, frameTimeAt(at == now ? tick : at), last, glowing, weaponCrits);
         }
 
         return glow;

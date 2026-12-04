@@ -243,6 +243,13 @@ public sealed partial class SoundPresenter(
     /// <summary>Whether the last <see cref="Update"/> landed a reload: every channel was stopped (B550).</summary>
     public bool Reloaded { get; private set; }
 
+    /// <summary>
+    /// How many reloads have stopped every channel: a sound kept by another presenter across frames that may not see the
+    /// one <see cref="Reloaded"/> names — a crit-boosted player's CritPower loop (B903) — compares this, the decision itself,
+    /// rather than working out a second time whether a seek went back.
+    /// </summary>
+    public int Reloads { get; private set; }
+
     /// <summary>`S_StopAllSounds( true )`, as `StartPlayback` begins (B550): every channel and those followed, the soundscape, the late.</summary>
     private void StopForReload(IAudioSink output)
     {
@@ -506,6 +513,7 @@ public sealed partial class SoundPresenter(
         // %s"); nothing on the way ahead stops anything, so what was playing keeps playing.
         if (reloads)
         {
+            Reloads++;
             StopForReload(output);
         }
 

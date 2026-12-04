@@ -67,6 +67,22 @@ public sealed class SoundPresenterSkipConformanceTests
         sink.Played.ShouldBe([Shot, Hum, Hum], "the reload's skip starts the hum again and drops the shot");
     }
 
+    /// <remarks>The reloads are counted where they are decided, for what plays across them (B903): the open and the skip back.</remarks>
+    [Test]
+    public void Update_ASkipAheadThenOneBack_CountsTwoReloads()
+    {
+        (SoundPresenter presenter, Recording sink) = Presenter([Sound(50, Shot, 22, Weapon)]);
+
+        foreach (int tick in (int[])[40, 60, 1000])
+        {
+            Update(presenter, sink, tick);
+        }
+
+        presenter.Reloads.ShouldBe(1, "the control: the open, and a skip ahead reloads nothing");
+        Update(presenter, sink, 500);
+        presenter.Reloads.ShouldBe(2);
+    }
+
     [Test]
     public void Update_OpeningAtATick_StartsOnlyTheStaticSoundsBeforeIt()
     {

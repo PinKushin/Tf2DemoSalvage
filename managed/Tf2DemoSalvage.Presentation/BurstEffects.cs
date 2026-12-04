@@ -30,6 +30,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Scripts">The soundscripts the game loaded, or null.</param>
 /// <param name="Silent">Whether this pass is a seek's replay, which nobody hears.</param>
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision, a transport jump (`FrameSkip`) — what rebuilds a burst (D221).</param>
+/// <param name="Reloads">The sound side's reload count (`SoundPresenter.Reloads`), which the CritPower loops read (B903).</param>
 public readonly record struct BurstFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -46,7 +47,8 @@ public readonly record struct BurstFrame(
     bool HealTargetMarker,
     SoundScriptCatalog? Scripts,
     bool Silent,
-    bool Seeked = false);
+    bool Seeked = false,
+    int Reloads = 0);
 
 /// <summary>What a frame's map and game hold that the bursts read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Systems">The map's particle systems by name.</param>
@@ -526,7 +528,7 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
-            PassCritPower(frame.Tick, frame.Silent, frame.Seeked);
+            PassCritPower(frame.Tick, frame.Silent, frame.Seeked, frame.Reloads);
 
             return _whizzes;
         }
@@ -1354,6 +1356,9 @@ public sealed class BurstEffects
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
             _critPlayedAt = then => PlayedAt(timeline, then);
             _critPower.Forget();
+
+            // A new recording's glows are logged again, even one with the same start and player (B903 merge review).
+            _loggedCritBoosts.Clear();
         }
 
         AddCritBoosts(
@@ -1372,7 +1377,7 @@ public sealed class BurstEffects
             _critDormantAt,
             timeline.DormantPlayersAt);
 
-        StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked);
+        StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked, _frame.Reloads);
     }
 
     /// <summary>The players' `Weapon_General.CritPower` loops started and stopped this frame (<see cref="CritPowerSounds"/>).</summary>
@@ -1389,12 +1394,13 @@ public sealed class BurstEffects
     /// <param name="scripts">The sound scripts, or null without an install, which starts nothing.</param>
     /// <param name="silent">Whether the frame is a seek's replay.</param>
     /// <param name="seeked">Whether the frame landed by a seek.</param>
+    /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
     /// <remarks>
     /// Stepped without scripts too, against none, so a landing held there is heard and never left for a later recording's
     /// first frame (B903 review 16, Sonnet); none starts nothing.
     /// </remarks>
-    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked) =>
-        CritPowerSounds = _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked);
+    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked, int reloads = 0) =>
+        CritPowerSounds = _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked, reloads);
 
     /// <summary>The scripts of no install.</summary>
     private static readonly Dictionary<string, SoundScriptEntry> NoScripts = [];
@@ -1405,28 +1411,24 @@ public sealed class BurstEffects
     /// <inheritdoc cref="CritPowerSounds.Landing"/>
     internal bool CritPowerLanding => _critPower.Landing;
 
-    /// <inheritdoc cref="CritPowerSounds.HeardTo"/>
-    internal int? CritPowerHeardTo => _critPower.HeardTo;
+    /// <inheritdoc cref="CritPowerSounds.ReloadsHeard"/>
+    internal int CritPowerReloadsHeard => _critPower.ReloadsHeard;
 
     /// <summary>
     /// A frame whose effects do not run — no demo, no game, no particle systems or no trail definition — and so steps no
-    /// loop: a landing held or a seek is still taken there, reading no loops, so none stops (B903 reviews 16, 17, 20); any
-    /// other frame heard is still the tick a later seek's landing is compared with (<see cref="CritPowerSounds.Hear"/>,
-    /// reviews 18, 19). Nothing else changes: a missing effect never destroys the loop, which only the display ending or a
-    /// refresh does (`tf_player_shared.cpp:7541-7547`).
+    /// loop: a landing held or a seek is still taken there, reading no loops, so none stops and none is left for a later
+    /// recording's first frame (B903 reviews 16, 17, 20). Nothing else changes: a missing effect never destroys the loop,
+    /// which only the display ending or a refresh does (`tf_player_shared.cpp:7541-7547`).
     /// </summary>
     /// <param name="tick">The frame's tick.</param>
     /// <param name="silent">Whether the frame is a seek's replay.</param>
     /// <param name="seeked">Whether the frame landed by a seek.</param>
-    internal void PassCritPower(int tick, bool silent, bool seeked)
+    /// <param name="reloads">The sound side's reload count (<see cref="SoundPresenter.Reloads"/>).</param>
+    internal void PassCritPower(int tick, bool silent, bool seeked, int reloads)
     {
         if (_critPower.Landing || seeked)
         {
-            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked);
-        }
-        else if (!silent)
-        {
-            _critPower.Hear(tick);
+            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked, reloads);
         }
     }
 

@@ -92,14 +92,15 @@ public sealed class CritPowerSoundsConformanceTests
 
     /// <remarks>
     /// **A seek back reloads the demo, which silences everything** (`S_StopAllSounds`, `SoundPresenter.StopForReload`), so
-    /// the frame after its landing starts every loop alive there again. **A seek ahead stops nothing**, so a loop still alive
-    /// plays on and is not started twice, one that ended in the skipped ticks is stopped, and one made there is started:
-    /// the playthrough's state either way (D270).
+    /// the frame after its landing starts every loop alive there again — the sound side's reload, counted where it decides
+    /// it. **A seek ahead stops nothing**, so a loop still alive plays on and is not started twice, one that ended in the
+    /// skipped ticks is stopped, and one made there is started: the playthrough's state either way (D270).
     /// </remarks>
     [TestCase(50, new[] { 3 }, new[] { false })]
     [TestCase(500, new[] { 5 }, new[] { false })]
     public void Step_TheFrameAfterASeeksLanding_LeavesThePlaythroughsLoops(int landing, int[] changedEntities, bool[] stops)
     {
+        int reloads = landing < 100 ? 1 : 0;
         CritPowerSounds sounds = new();
         sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), silent: false, seeked: false);
         sounds.Step(landing - 5, [new CritPowerLoop(5, 300)], At, Scripts(), silent: true, seeked: true).ShouldBeEmpty();
@@ -107,7 +108,7 @@ public sealed class CritPowerSoundsConformanceTests
             .ShouldBeEmpty();
 
         IReadOnlyList<CritPowerLoop> alive = landing < 100 ? [new CritPowerLoop(3, 10)] : [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)];
-        IReadOnlyList<SceneSound> changed = sounds.Step(landing + 1, alive, At, Scripts(), silent: false, seeked: false);
+        IReadOnlyList<SceneSound> changed = sounds.Step(landing + 1, alive, At, Scripts(), silent: false, seeked: false, reloads);
 
         changed.Select(static sound => sound.EntityIndex).ShouldBe(changedEntities);
         changed.Select(static sound => sound.IsStop).ShouldBe(stops);
@@ -134,12 +135,12 @@ public sealed class CritPowerSoundsConformanceTests
     }
 
     /// <remarks>
-    /// A snap lands on the tick already heard with nothing reloaded, so a loop playing plays on: the frame after starts
-    /// nothing (`!m_pCritBoostSoundLoop`, `tf_player_shared.cpp:7604`), and a reload only on a tick before what was heard. A
-    /// loop born at the landing is held to the frame after, which shows the landing was taken.
+    /// A snap lands with nothing reloaded, so a loop playing plays on: the frame after starts nothing
+    /// (`!m_pCritBoostSoundLoop`, `tf_player_shared.cpp:7604`). A loop born at the landing is held to the frame after, which
+    /// shows the landing was taken.
     /// </remarks>
     [Test]
-    public void Step_ARebuildLandingOnTheTickHeard_KeepsTheLoopPlaying()
+    public void Step_ARebuildLandingWithoutAReload_KeepsTheLoopPlaying()
     {
         CritPowerSounds sounds = new();
         sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
@@ -172,24 +173,20 @@ public sealed class CritPowerSoundsConformanceTests
     }
 
     /// <remarks>
-    /// A frame heard without a step still dates what was heard: a seek to before it is a seek back, which reloaded, so the
-    /// loop starts again the frame after its landing. Without the hearing the seek reads as ahead and the loop is believed
-    /// still playing — the control.
+    /// The sound side's reload is what silenced the loop, whatever ticks this saw: a reload counted since the last frame
+    /// starts it again the frame after the landing, even for a seek to a tick after every one heard. Without a reload the
+    /// loop plays on — the control.
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
-    public void Hear_ATickLaterThanASeeksLanding_MakesItASeekBack(bool heard, int restarted)
+    public void Step_AReloadSinceTheLastFrame_StartsTheLoopAgain(bool reloaded, int restarted)
     {
+        int reloads = reloaded ? 1 : 0;
         CritPowerSounds sounds = new();
         sounds.Step(1000, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(1);
 
-        if (heard)
-        {
-            sounds.Hear(2000);
-        }
-
-        sounds.Step(1500, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: true).ShouldBeEmpty();
-        sounds.Step(1501, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(restarted);
+        sounds.Step(1500, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: true, reloads).ShouldBeEmpty();
+        sounds.Step(1501, [new CritPowerLoop(3, 900)], At, Scripts(), silent: false, seeked: false, reloads).Count.ShouldBe(restarted);
     }
 
     [Test]

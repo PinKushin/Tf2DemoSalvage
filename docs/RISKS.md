@@ -49354,6 +49354,20 @@ view model, in the team's colour. Unread until now because the condition itself 
    round the arms and shotgun, as TF2; at 2780 plain, as TF2; at 2040 none visible on the launcher, as TF2 — though the
    view-model pass draws the glow's 2 batches there (48 and 90 corners). *Interpolated*: that they are hidden behind or
    beside the launcher rather than missing a rule; not traced.
+   **Merge review (2026-12-04, own `/code-review high` and Fable).** Two fixes. (1) *Read*: the CritPower loops decided
+   for themselves whether a seek reloaded (`tick < heard`), a second route to the decision `SoundPresenter.Update` makes
+   (`schedule.Repositioned && tick < _playedTo`); a rebuild landing that did not reposition but fell below the heard tick
+   cleared the loops without the sink being silenced, so the next frame started every loop a second time. Now the sound
+   side counts its reloads (`SoundPresenter.Reloads`) and the count is carried to `CritPowerSounds.Step`, which forgets
+   its loops only when the count changed (`Update_ASkipAheadThenOneBack_CountsTwoReloads`,
+   `DrawOver_ASeeksLandingWithNoTrailDefinition_HearsTheSoundSidesReloads`; sabotage of each wiring reddened its test).
+   (2) *Read*: `UpdateChargeMeter` writes `m_flLastNoChargeTime` while a packet is read — `OnPreDataChanged` runs
+   `SharedThink` outside prediction (`tf_player_shared.cpp:1426-1430`), so at the packet's server curtime — but the proxy
+   binds at the frame's curtime, the client clock behind a slam by its lag. `LocalChargeGlow` used the server time for
+   both; it now binds on `CurTickAt` (`At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime`: 0.75 with a five-tick
+   lag, 0.5 without; binding on the server time reddened it). The delayed weapon switch was checked the same way and is
+   right: it runs in the same packet-time think. *Open, unmeasured*: `LocalChargeGlow` at rest still walks 21 recorded
+   ticks every frame before its early return.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

@@ -18,7 +18,10 @@ namespace Tf2DemoSalvage.Presentation;
 /// (`tf_player_shared.cpp`). Which loops live at a tick is <see cref="CritBoostEffects.Loops"/>'s; this turns their changes
 /// into starts and stops. **A loop is state, not an event**, so after a seek the playthrough's loops play (D270): a seek
 /// back reloads, which silences everything (`SoundPresenter.StopForReload`), and every loop alive is started again; a seek
-/// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Not on the landing frame
+/// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Which it was is the sound
+/// side's decision, carried here as its reload count** (`SoundPresenter.Reloads`), never worked out a second time from the
+/// ticks this class happened to see — the second route kept going stale on frames it did not step (B903 reviews 16-21,
+/// merge review). **Not on the landing frame
 /// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`DealRebuiltLanding`) or
 /// drops after a jump, but on the frame after — on every landing alike, though one with neither would have started them. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
 /// own start either way. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
@@ -38,8 +41,8 @@ public sealed class CritPowerSounds
     /// <summary>Players whose loop ended this frame; reused.</summary>
     private readonly List<int> _ended = [];
 
-    /// <summary>The last tick a heard frame stepped, which a seek's landing is compared with, or null before one.</summary>
-    private int? _heardTo;
+    /// <summary>The sound side's reload count the loops playing were started under (<see cref="SoundPresenter.Reloads"/>).</summary>
+    private int _reloadsHeard;
 
     /// <summary>Whether a seek has been taken and its landing not yet heard.</summary>
     private bool _seeking;
@@ -53,25 +56,14 @@ public sealed class CritPowerSounds
     /// <summary>Whether a landing is held for the next heard frame.</summary>
     public bool Landing => _seeking;
 
-    /// <summary>
-    /// A frame heard without stepping the loops, which change nothing there: it is still the tick a later seek's landing is
-    /// compared with, so a seek back after it reloads (B903 review 18, Sonnet).
-    /// </summary>
-    /// <param name="tick">The frame's tick.</param>
-    public void Hear(int tick) => _heardTo = tick;
-
-    /// <summary>The last tick a heard frame reached, or null before one.</summary>
-    public int? HeardTo => _heardTo;
+    /// <summary>The sound side's reload count last heard.</summary>
+    public int ReloadsHeard => _reloadsHeard;
 
     /// <summary>
     /// Forgets every loop without stopping it: a new recording, whose sounds start from silence. A landing held stays held:
     /// the new recording's opening rebuild lands before its first frame forgets (B903 review 15, Fable).
     /// </summary>
-    public void Forget()
-    {
-        _playing.Clear();
-        _heardTo = null;
-    }
+    public void Forget() => _playing.Clear();
 
     /// <summary>One frame: the loops that ended stopped, then the loops that began started.</summary>
     /// <param name="tick">The frame's tick.</param>
@@ -79,7 +71,11 @@ public sealed class CritPowerSounds
     /// <param name="at">Where a player is drawn.</param>
     /// <param name="scripts">The sound scripts.</param>
     /// <param name="silent">Whether this is a seek's replay, which nobody hears and which changes nothing.</param>
-    /// <param name="seeked">Whether the frame landed by a seek, which silenced every loop playing.</param>
+    /// <param name="seeked">Whether the frame landed by a seek, whose emitted sounds are not started.</param>
+    /// <param name="reloads">
+    /// The sound side's reload count (<see cref="SoundPresenter.Reloads"/>): a change since the last heard frame silenced
+    /// every loop playing — carried from where the reload was decided, never worked out again here (B903 merge review).
+    /// </param>
     /// <returns>The stops and starts, valid until the next call.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public IReadOnlyList<SceneSound> Step(
@@ -88,7 +84,8 @@ public sealed class CritPowerSounds
         Func<int, (float X, float Y, float Z)> at,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
         bool silent,
-        bool seeked)
+        bool seeked,
+        int reloads = 0)
     {
         ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(at);
@@ -102,21 +99,20 @@ public sealed class CritPowerSounds
             return _changed;
         }
 
-        // The landing: a seek back has reloaded and silenced every loop; one ahead left them playing. Nothing goes out.
+        // A reload since the last heard frame stopped every loop (`S_StopAllSounds`); a seek ahead left them playing.
+        if (reloads != _reloadsHeard)
+        {
+            _playing.Clear();
+            _reloadsHeard = reloads;
+        }
+
+        // The landing: nothing goes out, because its emitted sounds are dealt or dropped, not started.
         if (_seeking)
         {
-            if (_heardTo is not { } heard || tick < heard)
-            {
-                _playing.Clear();
-            }
-
             _seeking = false;
-            _heardTo = tick;
 
             return _changed;
         }
-
-        _heardTo = tick;
 
         // `SoundDestroy` before `SoundCreate`, as a refresh runs them.
         _ended.Clear();

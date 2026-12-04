@@ -54,7 +54,19 @@ public sealed class LocalChargeGlowTests
     }
 
     private static float? At(double tick, int meleeCritUntil = 0, int critAt = -1, int playerClass = Demoman) =>
-        LocalChargeGlow.At(tick, at => Recorded(at, meleeCritUntil, critAt, playerClass), at => (float)(at * Interval));
+        LocalChargeGlow.At(
+            tick, at => Recorded(at, meleeCritUntil, critAt, playerClass), at => (float)(at * Interval), at => (float)(at * Interval));
+
+    /// <remarks>
+    /// `UpdateChargeMeter` writes on the packet, at its server curtime (`OnPreDataChanged` → `SharedThink`,
+    /// `tf_player_shared.cpp:1426-1430`); the proxy binds at the frame's, which trails a slam by its lag. A frame clock five
+    /// ticks behind: the fade at 210 is `1 - (205 - 200) · 0.015 / 0.3`, not the one-clock 0.5 — the control.
+    /// </remarks>
+    [TestCase(5, 0.75f)]
+    [TestCase(0, 0.5f)]
+    public void At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime(int lag, float expected) =>
+        LocalChargeGlow.At(210, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval))!
+            .Value.ShouldBe(expected, 1e-4f);
 
     [Test]
     public void At_WhileCharging_IsNoCoolDown() => At(150).ShouldBeNull();
@@ -71,6 +83,7 @@ public sealed class LocalChargeGlowTests
                 {
                     ChargeMeter = 50f,
                 },
+                at => (float)(at * Interval),
                 at => (float)(at * Interval))!
             .Value.ShouldBe(0.95f, 1e-4f);
 

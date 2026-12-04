@@ -209,31 +209,37 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
-    /// **A frame that runs no effects is still heard by the CritPower loops** (B903 reviews 19, 20): its tick is what a later
-    /// seek's landing is compared with, so a seek back to before it reloads — after a skip too, whose seek stays pending
-    /// for effects that never run here. Without a drawn frame nothing is heard — the control.
+    /// **The CritPower loops read the sound side's own reload decision** (B903 merge review): a seek's landing on a frame
+    /// that runs no effects hears the reload count the sound presenter kept, here two — the open and a skip back. Without
+    /// the seek no landing is taken and nothing is heard — the control.
     /// </remarks>
-    [TestCase(false, false, null)]
-    [TestCase(false, true, 200)]
-    [TestCase(true, true, 200)]
-    public void DrawOver_AFrameWithNoTrailDefinition_IsHeardByTheCritPowerLoops(bool skipFirst, bool draw, int? heard)
+    [TestCase(true, 2)]
+    [TestCase(false, 0)]
+    public void DrawOver_ASeeksLandingWithNoTrailDefinition_HearsTheSoundSidesReloads(bool seek, int heard)
     {
-        FramePresenter frames = Presenter();
-        FakeFrameDevice device = new();
+        EntityModelSet models = new();
+        MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        SoundPresenter sound = new(
+            new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
+            new ActiveLoops(),
+            static _ => null,
+            NullLogger.Instance) { Schedule = new SoundSchedule([]) };
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        ScriptWaveDeckConformanceTests.Silent sink = new();
 
-        if (skipFirst)
+        sound.Update(sink, 100, (0f, 0f, 0f), (0f, -1f, 0f), 1.5d);
+        sound.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), 0.75d);
+        sound.Reloads.ShouldBe(2, "the condition: the open and the skip back each reloaded");
+
+        if (seek)
         {
-            frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
-            frames.DrawOver(Frame(tick: 100), AlongX, device);
-            frames.SeekPending.ShouldBeTrue("the condition: the skip's seek waits for effects that never run");
+            frames.ShowMomentOver(Frame(tick: 50), 50d, null, static tick => Frame(tick: (int)tick));
         }
 
-        if (draw)
-        {
-            frames.DrawOver(Frame(tick: 200), AlongX, device);
-        }
+        frames.DrawOver(Frame(tick: 50), AlongX, new FakeFrameDevice());
 
-        frames.CritPowerHeardTo.ShouldBe(heard);
+        frames.CritPowerReloadsHeard.ShouldBe(heard);
     }
 
     /// <remarks>

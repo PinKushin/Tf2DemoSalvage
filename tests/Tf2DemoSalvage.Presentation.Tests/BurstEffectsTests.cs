@@ -525,14 +525,14 @@ public sealed class BurstEffectsTests
     /// <remarks>
     /// A frame that cannot draw the glow — no demo, no game, no particle systems — leaves a loop playing: only the display
     /// ending or a refresh destroys it (`tf_player_shared.cpp:7541-7547`; B903 review 17): the frame stops nothing, and
-    /// a frame that draws it after does not start it again. The frame is still heard, so a seek to before it is a seek
-    /// back, which reloaded and starts the loop again the frame after its landing (review 18); a seek after it is ahead,
-    /// and the loop plays on — the control.
+    /// a frame that draws it after does not start it again. A seek after it that the sound side reloaded for starts the
+    /// loop again the frame after its landing; one it did not reload for leaves the loop playing — the control.
     /// </remarks>
-    [TestCase(1500, 1)]
-    [TestCase(2500, 0)]
-    public void StepOver_AFrameThatCannotDrawTheGlow_LeavesAPlayingLoop(int seekTo, int startedAfterTheSeek)
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void StepOver_AFrameThatCannotDrawTheGlow_LeavesAPlayingLoop(bool reloaded, int startedAfterTheSeek)
     {
+        int reloads = reloaded ? 1 : 0;
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
@@ -551,26 +551,29 @@ public sealed class BurstEffectsTests
 
         bursts.CritPowerSounds.ShouldBeEmpty();
 
-        GlowFrame(seekTo, seeked: true);
-        GlowFrame(seekTo + 1, seeked: false).Count.ShouldBe(startedAfterTheSeek);
+        GlowFrame(2001, seeked: false).ShouldBeEmpty();
+        GlowFrame(2500, seeked: true);
+        GlowFrame(2501, seeked: false).Count.ShouldBe(startedAfterTheSeek);
 
         IReadOnlyList<SceneSound> GlowFrame(int tick, bool seeked)
         {
             bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, tick, systems);
-            bursts.StepCritPower(tick, scripts, silent: false, seeked);
+            bursts.StepCritPower(tick, scripts, silent: false, seeked, tick > 2001 ? reloads : 0);
 
             return bursts.CritPowerSounds;
         }
     }
 
     /// <remarks>
-    /// A seek back landing on a frame that cannot draw the glow still reloaded, which silenced the loop: the next frame that
-    /// draws it starts it again. The same frame reached without a seek leaves it playing — the control (B903 review 18, Fable).
+    /// A seek's landing on a frame that cannot draw the glow is taken there, hearing the sound side's reload count it is
+    /// handed: a reload silenced the loop, and the next frame that draws it starts it again. Without a reload it plays on —
+    /// the control (B903 review 18, Fable; merge review).
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
-    public void StepOver_ASeekBackLandingWhereTheGlowCannotBeDrawn_StartsTheLoopAgain(bool seeked, int started)
+    public void StepOver_ASeekBackLandingWhereTheGlowCannotBeDrawn_StartsTheLoopAgain(bool reloaded, int started)
     {
+        int reloads = reloaded ? 1 : 0;
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
@@ -587,10 +590,11 @@ public sealed class BurstEffectsTests
         bursts.CritPowerSounds.ShouldBeEmpty();
 
         bursts.StepOver(
-            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, false, seeked),
+            new BurstFrame(null, null, null, 1100, new FreeCamera(), [], null, 1100d, true, false, null, true, false, null, false, true, reloads),
             new BurstWorld(null, null, null, null, null, null, scripts));
+        bursts.CritPowerReloadsHeard.ShouldBe(reloads);
         bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1101, systems);
-        bursts.StepCritPower(1101, scripts, silent: false, seeked: false);
+        bursts.StepCritPower(1101, scripts, silent: false, seeked: false, reloads);
 
         bursts.CritPowerSounds.Count.ShouldBe(started);
     }
