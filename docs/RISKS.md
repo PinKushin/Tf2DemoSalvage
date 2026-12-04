@@ -49058,6 +49058,16 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
+## B904 — proxy outputs the renderer drops: `$phongboost`, `$selfillumfresnelminmaxexp`, `$envmaptint`, `$phongtint` (2026-12-04) — OPEN
+
+Found in B903 part 3. *Read*: `WorldRenderer.Publish` writes a proxy's result into the variable table and pushes only
+`$color2` and (since B903) `$selfillumtint` into the material constants, so any other shader parameter a proxy writes is
+computed and never drawn. The engine sets the variable and the shader reads it at its next bind (`IMaterialVar::SetVecValue`,
+then the helper's upload). *Measured on the shipped files* (`vmt-proxy Equals`): `$invulnphong -> $phongboost`,
+`$invulnfmax -> $selfillumfresnelminmaxexp[1]`, `$invulnexponent -> $selfillumfresnelminmaxexp[2]` on 64 materials each
+(the invulnerability look), `$playerdistance -> $envmaptint[1]` on 5, `$color2 -> $phongtint` on 3. Not yet read: which
+proxy writes each `$invuln*` source, and each target's constant in the skin shader. Not drawn, not compared with TF2.
+
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — OPEN
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
@@ -49283,7 +49293,18 @@ view model, in the team's colour. Unread until now because the condition itself 
    ticks, and the proxy is assumed bound on every one. *Compared with TF2 by looking*: the close-up at tick 29475 now draws
    the minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*:
    no test reads the renderer's publish — the look is its only check; the red team and the local cool-down not looked
-   at.
+   at. **Part 3 continued (2026-12-04): the publish is tested, and it was half wired.** `ModelGlowColorRenderTests` draws
+   a white material running `ModelGlowColor` then `Equals` from `$glowcolor` on a device: into `$color2` the red multiplier
+   modulates the albedo (sabotage of the modulation write reddened it), and into `$selfillumtint` it drew WHITE — `Publish`
+   pushed only `$color2` to the constants, so every self-illuminated weapon's self-illumination ignored crits and jarate,
+   while the engine uploads `$selfillumtint` raw as pixel constant 4 (`vertexlitgeneric_dx9_helper.cpp:1214`). Fixed:
+   `Publish` writes it raw into `selfIllumTint`; the test drew white before and (255, 0, 0) after. *Measured on the
+   shipped files* (`vmt-proxy Equals`, which now pairs each block's `srcVar1` with its `resultVar`; control: the pairs
+   from `$glowcolor` sum to its 1,670 `srcVar1` declarations): `$glowcolor -> $color2` 865, `$glowcolor ->
+   $selfillumtint` 805, nothing else; `$yellow -> $color2` 2,989, `$yellow -> $selfillumtint` 3. The other outputs the
+   renderer still drops — `$phongboost`, `$selfillumfresnelminmaxexp[1]`/`[2]` (64 each, from `$invuln*`),
+   `$envmaptint[1]` (5), `$phongtint` (3, from `$color2`; the first is `dec21_mooshanka_1.vmt`, a wearable's, which binds
+   no glow) — are B904.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

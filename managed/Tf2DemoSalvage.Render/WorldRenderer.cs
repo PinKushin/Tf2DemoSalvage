@@ -5942,6 +5942,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// array whose layout is declared somewhere else entirely — the <c>cbuffer Material</c> in the
     /// shader — and a silent disagreement between the two is a material borrowing another's scroll.
     /// </remarks>
+    private const int SelfIllumTintRed = 12;
     private const int BaseTransformRow0 = 16;
     private const int BaseTransformRow1 = 20;
     private const int SecondTransformRow0 = 24;
@@ -6322,10 +6323,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="value">What it computed.</param>
     /// <param name="materialIndex">Which material, for the colour factor.</param>
     /// <remarks>
-    /// **Only <c>$color2</c> reaches a shader constant, and that is not a simplification** — it is
-    /// the one material variable in this chain the renderer already draws with. Everything else a
-    /// proxy writes is an intermediate that another proxy reads, which is exactly why the table
-    /// exists.
+    /// **<c>$color2</c> and <c>$selfillumtint</c> reach shader constants here**; the other outputs this method
+    /// sees are intermediates that another proxy reads, which is why the table exists.
     ///
     /// **The material's own <c>$color</c> multiplies it**, because `Modulation` is the resting
     /// product of the two and a proxy replaces only the second.
@@ -6353,6 +6352,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         variables[result] = value;
+
+        // **Uploaded raw, with no colour factor** (B903 part 3): `SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, … )`
+        // (`vertexlitgeneric_dx9_helper.cpp:1214`). 808 shipped materials copy a crit glow or jarate into it with `Equals`.
+        if (result.Equals("$selfillumtint", StringComparison.OrdinalIgnoreCase))
+        {
+            contents[SelfIllumTintRed] = value.Red;
+            contents[SelfIllumTintRed + 1] = value.Green;
+            contents[SelfIllumTintRed + 2] = value.Blue;
+            return;
+        }
 
         if (!result.Equals("$color2", StringComparison.OrdinalIgnoreCase))
         {
