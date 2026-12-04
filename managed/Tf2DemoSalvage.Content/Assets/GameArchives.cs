@@ -312,18 +312,29 @@ public sealed class GameArchives
     /// of unknown size, and a census of what VALVE ships must not silently include what the user
     /// added. <see cref="Read"/> still searches both, as it must.
     /// </remarks>
-    public IEnumerable<string> Paths()
-    {
-        foreach ((_, VpkArchive? archive) in _sources)
-        {
-            if (archive is null)
-            {
-                continue;
-            }
+    public IEnumerable<string> Paths() => Entries(false).Select(entry => entry.Path);
 
-            foreach (string path in archive.Paths)
+    /// <summary>Every path with the source that declares it, in search order, so the FIRST entry for a path is the one <see cref="Read"/> returns.</summary>
+    /// <param name="includeLoose">True to also walk the loose folders (`custom/`, `tf/`); false is <see cref="Paths"/>' VPK-only census.</param>
+    /// <returns>Forward-slash paths, as the VPK or disk spells them; the source is the VPK or folder path.</returns>
+    /// <remarks>For the `game-file` probe's list and grep, which answer "which shipped file mentions X" without extracting.</remarks>
+    public IEnumerable<(string Path, string Source)> Entries(bool includeLoose)
+    {
+        foreach ((string source, VpkArchive? archive) in _sources)
+        {
+            if (archive is not null)
             {
-                yield return path;
+                foreach (string path in archive.Paths)
+                {
+                    yield return (path, source);
+                }
+            }
+            else if (includeLoose && Directory.Exists(source))
+            {
+                foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    yield return (Path.GetRelativePath(source, file).Replace('\\', '/'), source);
+                }
             }
         }
     }

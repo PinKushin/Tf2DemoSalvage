@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Presentation;
@@ -24,7 +25,11 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <code>
 ///   game-file particles/particles_manifest.txt      — print it as text
 ///   game-file &lt;path&gt; hex [bytes]                    — print it as hex, for a binary
+///   game-file list &lt;glob-or-prefix&gt;                 — every path the search would resolve, with its winning source (D280)
+///   game-file grep &lt;regex&gt; [path-glob]              — `path:line: text` in text files (first 50, then a count); binaries skipped
 /// </code>
+///
+/// **list and grep walk loose folders too** (`GameArchives.Entries`), unlike the VPK-only `Paths()` census.
 /// </remarks>
 public sealed class GameFileProbe : IProbe
 {
@@ -33,10 +38,19 @@ public sealed class GameFileProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "one file out of the game's content, by the engine's own path: game-file <path> [hex [bytes]]";
+        "one file out of the game's content, or list/grep the shipped data without extracting: game-file <path> [hex [bytes]] | list <glob-or-prefix> | grep <regex> [path-glob]";
 
     /// <summary>How much of a binary to dump when no length is given.</summary>
     private const int DefaultHexBytes = 256;
+
+    /// <summary>Grep prints this many matches, then counts the rest.</summary>
+    private const int MaxMatches = 50;
+
+    /// <summary>A NUL in this many leading bytes marks a file binary, so grep skips it.</summary>
+    private const int BinarySniff = 512;
+
+    /// <summary>Bound on one regex match, so a pathological pattern fails instead of hanging.</summary>
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>Bytes per hex row.</summary>
     private const int Row = 16;
@@ -49,7 +63,7 @@ public sealed class GameFileProbe : IProbe
 
         if (arguments.Count == 0)
         {
-            output.WriteLine("Usage: game-file <path> [hex [bytes]]");
+            output.WriteLine("Usage: game-file <path> [hex [bytes]] | list <glob-or-prefix> | grep <regex> [path-glob]");
             return;
         }
 
@@ -60,6 +74,24 @@ public sealed class GameFileProbe : IProbe
         }
 
         GameArchives archives = GameArchives.Open(game);
+
+        if (arguments[0].Equals("list", StringComparison.OrdinalIgnoreCase) && arguments.Count > 1)
+        {
+            foreach ((string path, string source) in Winners(archives, arguments[1]))
+            {
+                output.WriteLine($"{path}  [{Path.GetFileName(source)}]");
+            }
+
+            return;
+        }
+
+        if (arguments[0].Equals("grep", StringComparison.OrdinalIgnoreCase) && arguments.Count > 1)
+        {
+            Grep(output, archives, new Regex(arguments[1], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout),
+                arguments.Count > 2 ? arguments[2] : "*");
+
+            return;
+        }
 
         if (archives.Read(arguments[0]) is not { Length: > 0 } content)
         {
@@ -89,6 +121,70 @@ public sealed class GameFileProbe : IProbe
         }
 
         output.WriteLine(Encoding.UTF8.GetString(content).TrimEnd('\0'));
+    }
+
+    /// <summary>Paths matching a glob (`*`, `?`) or, with no wildcard, a prefix; first source in search order wins a path.</summary>
+    private static IEnumerable<(string Path, string Source)> Winners(GameArchives archives, string pattern)
+    {
+        string normal = pattern.Replace('\\', '/');
+
+        Regex match = new(
+            normal.IndexOfAny(['*', '?']) < 0
+                ? "^" + Regex.Escape(normal)
+                : "^" + Regex.Escape(normal).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\?", ".", StringComparison.Ordinal) + "$",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+            MatchTimeout);
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach ((string path, string source) in archives.Entries(true))
+        {
+            if (match.IsMatch(path) && seen.Add(path))
+            {
+                yield return (path, source);
+            }
+        }
+    }
+
+    /// <summary>First <see cref="MaxMatches"/> matching lines as `path:line: text`, then how many more.</summary>
+    private static void Grep(TextWriter output, GameArchives archives, Regex text, string glob)
+    {
+        int shown = 0;
+        int more = 0;
+
+        foreach ((string path, _) in Winners(archives, glob))
+        {
+            if (archives.Read(path) is not { } content || Array.IndexOf(content, (byte)0, 0, Math.Min(content.Length, BinarySniff)) >= 0)
+            {
+                continue;
+            }
+
+            string[] lines = Encoding.UTF8.GetString(content).Split('\n');
+
+            for (int line = 0; line < lines.Length; line++)
+            {
+                if (!text.IsMatch(lines[line]))
+                {
+                    continue;
+                }
+
+                if (shown < MaxMatches)
+                {
+                    shown++;
+                    output.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture, $"{path}:{line + 1}: {lines[line].Trim()}"));
+                }
+                else
+                {
+                    more++;
+                }
+            }
+        }
+
+        if (more > 0)
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"... and {more} more matches"));
+        }
     }
 
     /// <summary>The first bytes, as hex and printable text.</summary>

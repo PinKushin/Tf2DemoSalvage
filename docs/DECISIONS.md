@@ -12059,3 +12059,22 @@ and 313 commits on one branch without its gated world-side parts reaching main.
 3. **A bug branch merges to main when a part of it is finished and gated**, not when the whole bug is. No branch runs for
    days holding gated work. This narrows D258 and D261 for a bug as large as B876; it is the owner's correction above.
 
+## D280 — `game-file list` and `game-file grep` search the game's shipped data without extracting (2026-12-03)
+
+The owner was forwarded a Linux FUSE tool that mounts VPKs so they can be grepped. **Owner:** *"thats a very good idea i
+think"*, and on whether to build it: *"this is a decision i want it if we dont have anyuthging like it and it will increase
+our speed or make things easier or more token effiecent"*.
+
+**Why it followed.** The condition was "if we don't have anything like it". Checked 2026-12-03: `GameArchives.Paths()`
+enumerated VPK paths for censuses, and `game-file <path>` read one named file, but no probe listed paths by pattern or
+searched file contents, so "which shipped file mentions X" meant extracting archives. We already read VPKs in-process, so
+the FUSE tool's equivalent is a probe mode, not a mount.
+
+**Decisions.**
+1. `game-file list <glob-or-prefix>` and `game-file grep <regex> [path-glob]` extend the existing probe rather than adding
+   one. Both go through `GameArchives`, the production search path, so they answer what the viewer would read.
+2. `GameArchives.Entries(includeLoose)` is the one new enumeration, in search order, with each path's source. `Paths()` is
+   now built on it and stays VPK-only, so a census of what Valve ships still excludes what a user added.
+3. `grep` prints the first 50 matches as `path:line: text` and counts the rest, and skips files with a NUL in the first
+   512 bytes.
+
