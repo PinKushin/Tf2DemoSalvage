@@ -49079,7 +49079,31 @@ for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgaine
 :3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
 against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
 
-## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — needs owner (hear the CritPower loop; a demoman POV with a shield for the local cool-down)
+## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — OPEN
+
+Found verifying B903 (*measured*, `snd_showstart` on `b903_local.dem`): TF2 plays `)weapons\weapon_crit_charged_on.wav`
+when the charge crit starts and `weapon_crit_charged_off.wav` 0.840 s later as it ends, both src 1, channel 6, gain 0.25,
+and stops the `on` each time. The viewer plays neither. *Read*: `CTFPlayerShared::OnAddDemoCharge` stops then emits
+`DemoCharge.ChargeCritOn`, and `OnRemoveDemoCharge` stops it and emits `DemoCharge.ChargeCritOff`, on the client for any
+player, not only the local one (`tf_player_shared.cpp:3397-3403`, `:6922-6928`). Not yet read: which condition calls those
+two hooks, and why TF2 logs each start twice.
+
+## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
+
+Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `ClearEmitted` while it has no schedule, so
+the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
+known that emits in that window.
+
+## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
+
+*Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
+threw `IOException`, "being used by another process", for the empty `b828-folder-<guid>` it created under `bin`. The
+production code under test only asks `Directory.Exists` of it (`LaunchOptions.cs:450`) and holds no handle, so the holder
+was outside the test host, most likely the indexer or antivirus scanning a new folder. The folder was still there afterwards,
+and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
+so a held handle fails nothing the test asserts.
+
+## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
 censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
@@ -49398,8 +49422,26 @@ view model, in the team's colour. Unread until now because the condition itself 
    only kind that binds (`At_TheFirstBindAfterARunNotRecorded_IsTheFadeAtNothing`: 0, not none; dropping the rule reddened
    it), and stops on the bind's own expression, so it agrees with a full replay to the float. Checked and not a defect: a
    CritPower double start on the open — the open's first frame is a skip (`FramePresenter.Seek.cs:271`), so its CritPower
-   step is a landing and emits nothing. Not B903's, left open: `SoundPresenter.Update` returns before `ClearEmitted` while
-   it has no schedule, so emits made then would all play on the first frame with one.
+   step is a landing and emits nothing. Not B903's, filed as B907: `SoundPresenter.Update` returns before `ClearEmitted`
+   while it has no schedule, so emits made then would all play on the first frame with one.
+
+**Verified against TF2 (2026-12-04), the two checks once left to the owner.** Both on specimens recorded for it with the
+tf2 tool, `b903_local.dem` (demoman POV with a shield: a crit boost from tick 177, a charge from about 810 with its crit at
+829) and `b903_fade.dem` (a charge from 104 to 113, meter 91 to 0). *Measured*, the local cool-down: TF2's frames at
+`host_timescale` 0.01-0.02, with `demoui` showing the tick, against `--shot` at the same tick. Each is scored by mean
+red-minus-green over the same crop of the view model. Fade, TF2 against the viewer: 132 is 49.3 and 49.4, 133 is 28.1 and
+28.2, 134 is 0.5 and 0.5. The ramp control, 106-112: 16.0/16.0, 28.1/28.2, 37.6/37.7, 45.6/45.8. A first comparison put
+the cool-down three ticks late. That was TF2's own `demo_gototick`: after a seek its clock lags the demo, and with no
+binds drawn during the skip it shows no cool-down at all. Our seek draws the playthrough (D270), so the comparison is made
+on a straight playthrough. *Measured*, the CritPower loop, by the sound log and not by ear: `snd_showstart 1` (a cheat, so
+on a demo recorded with `sv_cheats 1`) against the viewer's `sound start`/`sound stop` debug lines, the stop line added
+here for it. Starts: two, src 1, channel 6, 74 dB, gain 1, at 177 and 829 in both; TF2's start times differ by 9.780 s,
+which is 652 ticks. Stops: the viewer stops at 557 and 885. TF2's second stop shares a log line time with
+`weapon_crit_charged_off` at 0.840 s after the 829 start, which is 885. Its first lands in the same second of
+`con_timestamp` as 557 does (six seconds after the start, 380 ticks), which is all that log resolves. Found on the way,
+filed as B906: TF2 also plays `DemoCharge.ChargeCritOn`/`Off` on the charge crit, which the viewer does not. Open, not
+B903's: the first start plays at 179, two ticks late, because the sample loads on first use (`late start` in the log);
+whether TF2 holds it ready is a precache question, as finding 90 is.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

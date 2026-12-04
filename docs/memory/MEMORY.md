@@ -79,6 +79,6 @@
 - [[a-measure-needs-focus]]; [[a-reference-count-can-depend-on-fps]]; [[per-pass-gpu-needs-a-fixed-window-condition]].
 - [[count-the-changes-before-caching-on-unchanged]] (D236); [[the-bone-clock-advances-once-a-frame]]; [[a-split-carries-its-first-use-builds]]; [[a-call-count-is-half-an-instrument]].
 - [[a-track-walk-is-a-walk-of-the-whole-recording]] (B259); [[a-win-above-0-01-ms-counts-the-target-is-1000-fps]]; [[a-post-landing-trace-overstates-playback]] — divide per-20 s rates by ~2.5.
-- [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
+- [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[an-owner-check-tf2-can-answer-is-mine]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
 - [[preparemethod-skips-a-virtual-without-its-entry-point]] (B876 fix 22) — `DOTNET_TC_CallCountingDelayMs=0`.
 - [[a-float-tick-time-misses-a-double-read]] (B876)

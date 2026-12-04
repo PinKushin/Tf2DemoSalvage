@@ -1035,6 +1035,28 @@ public sealed partial class SoundPresenter(
                     $"stopped while loading '{sound.Name}' (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
             }
 
+            // The other half of `snd_showstart` (below): TF2 prints `<sound> Stopped.` for a start carrying SND_STOP, so a
+            // loop's end can be lined up with the game's as its start is (B903). What it stopped is the value used here.
+            if (audio.IsEnabled(LogLevel.Debug))
+            {
+                string what = "stopped nothing";
+
+                if (hit)
+                {
+                    what = "stopped a voice";
+                }
+                else if (waiting >= 0)
+                {
+                    what = "stopped a waiting start";
+                }
+
+                audio.LogDebug(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"sound stop tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : {what}"));
+            }
+
             return;
         }
 
