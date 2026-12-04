@@ -1140,38 +1140,90 @@ public sealed class MomentSceneTests
 
     /// <remarks>
     /// **A crit glow left on a holstered weapon reads its hitboxes, drawn or not** (B903): `GetControllingObjectHitBoxInfo`
-    /// sets up the weapon's bones (`particlesystemquery.cpp:392-417`), so a crit-boosted soldier's holstered launcher is in
-    /// the hidden pass, its bones there on demand and drawn in no view. Not boosted, he can carry no glow, and it is in no pass.
+    /// sets up the weapon's bones (`particlesystemquery.cpp:392-462`), and an instant switch leaves the glow on it with no
+    /// event to say so, so every holstered weapon is posed on demand in the hidden pass and drawn in no view: the no-draw
+    /// launcher the props leave out (41) and the shotgun the props hold, carried (42). The held melee (43) is drawn, unless
+    /// a control stun hides it (`tf_weaponbase.cpp:3219-3220`), and posed on demand either way (review 9).
     /// </remarks>
-    [TestCase(true, true)]
-    [TestCase(false, false)]
-    public void Pose_ACritBoostedPlayersHolsteredWeapon_IsPosedOnDemandAndNotDrawn(bool boosted, bool posed)
+    [TestCase(false, TestName = "Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn")]
+    [TestCase(true, TestName = "Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    public void Pose_APlayersWeapons_ArePosedOnDemandAndDrawnOnlyWhenHeld(bool stunned)
     {
         EntityModelSet models = new();
         MomentScene scene = SkinnedScene(models);
         EconAttributeWire none = new([], [], false);
         ScenePlayer soldier = Soldier(entity: 3) with
         {
-            Conditions = boosted ? new(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0) : default,
-            ActiveWeapon = 42,
-            Items = [new SceneItem(41, "CTFRocketLauncher", 18, none, true), new SceneItem(42, "CTFShotgun_Soldier", 10, none, true)],
+            // `TF_STUN_CONTROLS` is 1 << 1 (tf_shareddefs.h:1334), with an active stun and `TF_COND_STUNNED`.
+            Conditions = stunned ? new(1 << PlayerConditions.Stunned, 0, 0, 0, 0) : default,
+            StunIndex = stunned ? 0 : null,
+            StunFlags = stunned ? 1 << 1 : null,
+            ActiveWeapon = 43,
+            Items =
+            [
+                new SceneItem(41, "CTFRocketLauncher", 18, none, true),
+                new SceneItem(42, "CTFShotgun_Soldier", 10, none, true),
+                new SceneItem(43, "CTFShovel", 6, none, true),
+            ],
         };
-        SceneProp launcher = Prop("models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", entity: 41) with
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with { Pose = new ScenePose { Hidden = true } };
+        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 41 ? launcher : null };
+
+        scene.Build([soldier], [Weapon(42, EntityState.WeaponCarried), Weapon(43, EntityState.WeaponActive)], info);
+        scene.Pose(info);
+
+        int[] drawn = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
+        (drawn.Contains(41), drawn.Contains(42), drawn.Contains(43)).ShouldBe((false, false, !stunned));
+        models.SkinningOf(41).ShouldNotBeNull("the no-draw holstered launcher");
+        models.SkinningOf(42).ShouldNotBeNull("the holstered shotgun the props hold");
+        models.SkinningOf(43).ShouldNotBeNull("the active shovel, drawn or stunned");
+    }
+
+    /// <remarks>
+    /// **A no-draw holstered weapon's model is validated like a drawn one's** (B903 review 9): `ValidateModelIndex` runs on
+    /// every update, drawn or not (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes. Its Pyrovision
+    /// override is unprecached, the NULL model (`SetModelByIndex`), so under Pyro it has no bones to read; the control is the
+    /// same weapon under no vision, posed.
+    /// </remarks>
+    [TestCase(VisionModels.PyroFlag, false)]
+    [TestCase(0, true)]
+    public void Pose_ANoDrawHolsteredWeaponWithAVisionOverride_IsPosedAsItsValidatedModel(int vision, bool posed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(41, "CTFRocketLauncher", 18, none, true), new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with
+        {
+            Pose = new ScenePose { Hidden = true },
+            Vision = new VisionModels(null, string.Empty, null, null, null, null),
+        };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity == 41 ? launcher : null,
+            Vision = new VisionFrame(vision, vision, new ConVarPlayback()),
+        };
+
+        scene.Build([soldier], [Weapon(43, EntityState.WeaponActive)], info);
+        scene.Pose(info);
+
+        (models.SkinningOf(41) is not null).ShouldBe(posed);
+        models.SkinningOf(43).ShouldNotBeNull("the control: the held shovel is posed under either vision");
+    }
+
+    /// <summary>A soldier's weapon, bone-merged on him (entity 3), in a weapon state.</summary>
+    private static SceneProp Weapon(int entity, int state) =>
+        Prop("models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", entity) with
         {
             AttachedTo = 3,
             OwnedBy = 3,
             BoneMerged = true,
-            Pose = new ScenePose { Hidden = true },
+            WeaponState = state,
         };
-        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 41 ? launcher : null };
-
-        scene.Build([soldier], [], info);
-        scene.Pose(info);
-
-        scene.Drawn.Select(prop => prop.EntityIndex).ShouldNotContain(41);
-        (models.SkinningOf(41) is not null).ShouldBe(posed);
-        models.SkinningOf(3).ShouldNotBeNull("the control: the drawn soldier answers");
-    }
 
     /// <remarks>
     /// **A recorder hidden from himself by his custom model wears his cosmetics on a body posed and not drawn** (B765):

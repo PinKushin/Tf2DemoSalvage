@@ -49133,15 +49133,22 @@ view model, in the team's colour. Unread until now because the condition itself 
    until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
    (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). The weapon holds it, so
    the weapon's dormancy stops its emission from its first wake after the make — the make, not the window a seek steps
-   from (round 8, D270) — and a released glow, out of its weapon's property list (`:273-278`), takes no later dormancy of
+   from (round 8, D270) — and a released glow, whose property was destroyed with its weapon (`~CParticleProperty`, `:69-74`), takes no later dormancy of
    the index (`particle_property.cpp:465-475`, `AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant`,
    `AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant`). A holstered weapon, which keeps the glow after a
    switch and whose bones TF2 still sets up bone-merged, is posed in the hidden pass and never drawn
-   (`MomentScene.HolsteredGlowWeapons`, `Pose_ACritBoostedPlayersHolsteredWeapon_IsPosedOnDemandAndNotDrawn`): every
-   holstered weapon of a player `CritBoostEffects.MayGlow` names, a superset of those that glow (`:7503-7506`), costing
-   bones only when a hitbox query asks. Round 7 carried the last posed boxes rigidly instead, which a seek onto a holstered
-   weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden weapon's prop is its last stated
-   pose (`DemoTimeline.HiddenPropAt`); a bone-merged weapon's bones are its wearer's. *Not carried:* by the fade convention a seek drops a released glow still fading,
+   (`MomentScene.NoDrawHolstered` and `Holstered`, `Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn`): every
+   player's every holstered weapon, the no-draw ones the props leave out and the carried ones they hold, costing bones only
+   when a hitbox query asks. Round 9 gated this on a player who could glow (Sonnet): an instant switch keeps the glow with
+   no event, so no condition names every weapon that may carry one. A weapon a later rule takes out of the draw — a
+   control-stunned or ghost player's active one (`tf_weaponbase.cpp:3219-3226`) — is posed there too
+   (`MomentScene.UndrawnHeldWeapons`, `Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`), and a
+   no-draw holstered weapon's model is validated against the frame's vision like a drawn one (`c_baseentity.cpp:2609`,
+   Fable and Gemini, round 9). Round 7 carried the last posed boxes rigidly instead,
+   which a seek onto a holstered weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden
+   weapon's prop is its last stated pose (`DemoTimeline.HiddenPropAt`, built once while pose and facts hold,
+   `HiddenPropAt_AskedAgainAtAnUnchangedPose_ReturnsTheSameProp`); a bone-merged weapon's bones are its wearer's. A
+   hidden weapon fires no animation events, as `DoAnimationEvents` skips one not visible (`c_baseanimating.cpp:3569-3585`). *Not carried:* by the fade convention a seek drops a released glow still fading,
    which playing through shows. A delayed switch to a
    weapon not among those carried reads no class for it (`At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass`). The
    think and the data run once per packet, keyed on the packet's tick (`DemoTimeline.PacketTickAt`): `PlayersAt` answers a

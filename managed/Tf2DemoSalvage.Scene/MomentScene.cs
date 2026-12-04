@@ -705,13 +705,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
 
-        // **A crit glow left on a holstered weapon reads its hitboxes every frame** (B903): `GetControllingObjectHitBoxInfo`
-        // sets up the weapon's bones, bone-merged on its owner, whether or not it draws (`particlesystemquery.cpp:392-417`),
-        // and the glow stays on it after a switch (`tf_condition.cpp:370-393`). So a player who may carry one has his
-        // holstered weapons in the hidden pass, posed on a hitbox query's demand, never drawn. Who may is
-        // `CritBoostEffects.MayGlow`, a superset of who does, which costs only bones nobody asks for.
-        HolsteredGlowWeapons(players, info);
-        _weaponModels.Resolve(_glowHolstered, players, Weapons.For, Weapons.WorldDisplayModel);
+        // The no-draw holstered weapons, which the props leave out, with their item's model (B903, `_holstered`).
+        NoDrawHolstered(players, info);
+        _weaponModels.Resolve(_holstered, players, Weapons.For, Weapons.WorldDisplayModel);
 
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
@@ -719,6 +715,10 @@ public sealed class MomentScene : IGameSystemPerFrame
         if (info.Vision is { } frame)
         {
             ValidateModels(_drawn, players, frame, _validated);
+
+            // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
+            // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
+            ValidateModels(_holstered, players, frame);
         }
         else
         {
@@ -930,6 +930,7 @@ public sealed class MomentScene : IGameSystemPerFrame
                 }
             }
 
+            Holstered(_undrawn);
             DrawList.KeepOnly(_undrawn, WeaponVisibility.Visible(_undrawn));
             DrawList.KeepOnly(_drawn, seen);
         }
@@ -946,20 +947,21 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         if (hiddenLocal is { } local)
         {
-            // Holstered weapons are hidden from everyone anyway (WeaponVisibility); they need no bones.
-            MoveHidden(_drawn, local, skipHolstered: true);
-            MoveHidden(_undrawn, local, skipHolstered: false);
+            MoveHidden(_drawn, local);
+            MoveHidden(_undrawn, local);
         }
-
-        _hidden.AddRange(_glowHolstered);
 
         long firstPersonAt = Stopwatch.GetTimestamp();
 
         // **Every camera, not just first person.** `C_BaseCombatWeapon::ShouldDraw` hides a player's
         // holstered weapons from everybody — it is a property of the weapon rather than of who is
         // looking — so this sits outside the first-person block above. A player carries three and
-        // holds one; without it all three bone-merge into the same hand.
+        // holds one; without it all three bone-merge into the same hand. **Hidden, not dropped** (B903): see
+        // <see cref="_holstered"/>.
+        Holstered(_drawn);
         DrawList.KeepOnly(_drawn, WeaponVisibility.Visible(_drawn));
+        _hidden.AddRange(_holstered);
+        HeldWeapons(_drawn);
 
         // **A disguise's gear is shown to the ENEMY and to nobody else**, and a spy's own cosmetics
         // are hidden from everyone while he is disguised — `CTFWearable::ShouldDraw`
@@ -1015,6 +1017,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // handle.
         DrawList.KeepOnly(_drawn, WeaponWearableVisibility.Visible(_drawn, props, players));
         DrawList.KeepOnly(_undrawn, WeaponWearableVisibility.Visible(_undrawn, props, players));
+        UndrawnHeldWeapons(_drawn);
 
         // **A viewmodel wearable is in no world list and on its viewmodel instead** (B771, `econ_wearable.cpp:375-393`):
         // every player a world list draws is drawn, so `bUseViewModel` is false for all of them. Moved out LAST, so the ones
@@ -1108,13 +1111,23 @@ public sealed class MomentScene : IGameSystemPerFrame
                 FirstPerson: firstPersonAt - placedAt));
     }
 
-    /// <summary>The holstered weapons of the players who may carry a crit glow, this build's; see <see cref="HolsteredGlowWeapons"/>.</summary>
-    private readonly List<SceneProp> _glowHolstered = [];
+    /// <summary>
+    /// This build's holstered weapons, which join the hidden pass: posed on a hitbox query's demand, never drawn (B903).
+    /// </summary>
+    /// <remarks>
+    /// **The engine simulates every weapon and sets up its bones only when asked**, whatever `ShouldDraw` says: a crit glow
+    /// left on a holstered weapon reads its hitboxes every frame (`GetControllingObjectHitBoxInfo`,
+    /// `particlesystemquery.cpp:392-462`), and the glow stays on it after a switch (`tf_condition.cpp:370-393`), an instant
+    /// one included, which no event marks. So every holstered weapon is kept, not only those a glow is known to be on: the
+    /// ones in the props, which `WeaponVisibility` takes out of the draw, and the no-draw ones the props leave out
+    /// (<see cref="MomentInfo.HiddenPropAt"/>).
+    /// </remarks>
+    private readonly List<SceneProp> _holstered = [];
 
-    /// <summary>Fills <see cref="_glowHolstered"/>: each holstered weapon of a player <see cref="CritBoostEffects.MayGlow"/> names.</summary>
-    private void HolsteredGlowWeapons(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
+    /// <summary>Starts <see cref="_holstered"/> with each holstered, no-draw weapon of a present player, which no prop list holds.</summary>
+    private void NoDrawHolstered(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
     {
-        _glowHolstered.Clear();
+        _holstered.Clear();
 
         if (info.HiddenPropAt is not { } hiddenAt)
         {
@@ -1123,24 +1136,73 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         foreach (ScenePlayer player in players)
         {
-            if (!CritBoostEffects.MayGlow(player, WeaponCrits))
+            if (player.Items is not { } items)
             {
                 continue;
             }
 
-            foreach (SceneItem item in player.Items ?? [])
+            for (int at = 0; at < items.Count; at++)
             {
-                if (item.IsWeapon && item.EntityIndex != player.ActiveWeapon && hiddenAt(item.EntityIndex) is { } holstered)
+                if (items[at] is { IsWeapon: true } item &&
+                    hiddenAt(item.EntityIndex) is { } weapon &&
+                    WeaponVisibility.IsHolstered(weapon))
                 {
-                    _glowHolstered.Add(holstered);
+                    _holstered.Add(weapon);
                 }
+            }
+        }
+    }
+
+    /// <summary>Adds a list's holstered weapons to <see cref="_holstered"/>, before the draw drops them.</summary>
+    private void Holstered(List<SceneProp> list)
+    {
+        foreach (SceneProp prop in list)
+        {
+            if (WeaponVisibility.IsHolstered(prop))
+            {
+                _holstered.Add(prop);
+            }
+        }
+    }
+
+    /// <summary>The weapons a list draws before the rules about whose gear it is (B903 review 9).</summary>
+    /// <remarks>
+    /// **A weapon those rules take out of the draw is still posed on demand**: a control-stunned or ghost player's active
+    /// weapon is not drawn (`CTFWeaponBase::ShouldDraw`, `tf_weaponbase.cpp:3219-3226`), yet a glow on it reads its bones
+    /// all the same (`particlesystemquery.cpp:412-417`). <see cref="UndrawnHeldWeapons"/> moves those into the hidden pass.
+    /// </remarks>
+    private readonly List<SceneProp> _heldWeapons = [];
+
+    /// <summary>Starts <see cref="_heldWeapons"/> with a list's weapons.</summary>
+    private void HeldWeapons(List<SceneProp> list)
+    {
+        _heldWeapons.Clear();
+
+        foreach (SceneProp prop in list)
+        {
+            if (prop.WeaponState is not null)
+            {
+                _heldWeapons.Add(prop);
+            }
+        }
+    }
+
+    /// <summary>Adds each of <see cref="_heldWeapons"/> a later rule took out of a list to <see cref="_hidden"/>.</summary>
+    /// <remarks>ponytail: a scan of the list per weapon, a handful each; a set if a frame ever holds many.</remarks>
+    private void UndrawnHeldWeapons(List<SceneProp> list)
+    {
+        foreach (SceneProp weapon in _heldWeapons)
+        {
+            if (!list.Contains(weapon))
+            {
+                _hidden.Add(weapon);
             }
         }
     }
 
     /// <summary>Moves the hidden recorder's props out of a list into <see cref="_hidden"/>, in place.</summary>
     /// <remarks>His cosmetics stay where they are when his own test does not reach them (B765).</remarks>
-    private void MoveHidden(List<SceneProp> list, (int Entity, bool KeepsCosmetics) local, bool skipHolstered)
+    private void MoveHidden(List<SceneProp> list, (int Entity, bool KeepsCosmetics) local)
     {
         int kept = 0;
 
@@ -1160,7 +1222,7 @@ public sealed class MomentScene : IGameSystemPerFrame
             }
 
             // Hidden ones keep their bones for `AddDecal`, which no viewmodel wearable is given: dropped, not kept.
-            else if (!viewModelWearable && (!skipHolstered || !WeaponVisibility.IsHolstered(prop)))
+            else if (!viewModelWearable)
             {
                 _hidden.Add(prop);
             }

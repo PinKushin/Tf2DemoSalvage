@@ -707,12 +707,12 @@ public sealed class CritBoostEffects
 
     /// <summary>
     /// `bShouldDisplayCritBoostEffect`'s conditions alone (`tf_player_shared.cpp:7503-7506`), without the weapon, cloak and
-    /// disguise tests: a player for whom this is false can have no glow, since the update that ended the display destroyed it.
+    /// disguise tests.
     /// </summary>
     /// <param name="player">The player.</param>
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
     /// <returns>Whether he is crit-boosted, energy-buffed or sniper-rage-buffed.</returns>
-    public static bool MayGlow(ScenePlayer player, Func<ScenePlayer, bool>? weaponCrits) =>
+    private static bool MayGlow(ScenePlayer player, Func<ScenePlayer, bool>? weaponCrits) =>
         IsCritBoosted(player, weaponCrits) ||
         player.Conditions.Has(PlayerConditions.EnergyBuff) ||
         player.Conditions.Has(PlayerConditions.SniperChargeRageBuff);

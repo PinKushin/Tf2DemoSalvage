@@ -10081,15 +10081,40 @@ public sealed class DemoTimeline
     /// </summary>
     /// <param name="entityIndex">The entity's slot.</param>
     /// <param name="tick">The moment.</param>
-    /// <returns>Its prop at its last stated pose, hidden; null when no occupant of the slot covers the tick.</returns>
+    /// <returns>
+    /// Its prop at its last stated pose; null when its stated pose is not hidden — the props hold it — or no occupant of the
+    /// slot covers the tick.
+    /// </returns>
     /// <remarks>
     /// *Interpolated:* the last stated pose, not an interpolated sample. A bone-merged weapon's bones are its wearer's, so
-    /// its own origin is not read (`EntityModelSet.PosedHitboxes`).
+    /// its own origin is not read (`EntityModelSet.PosedHitboxes`). **The same object while pose and facts hold**, as the
+    /// props are, so a frame that changed nothing reads as no update.
     /// </remarks>
-    public SceneProp? HiddenPropAt(int entityIndex, double tick) =>
-        TrackFor(entityIndex, tick) is { } track && track.Held(tick) is { } stated
-            ? BuildProp(track, tick, stated, FrameAt((int)Math.Floor(tick))?.RecorderTeam)
-            : null;
+    public SceneProp? HiddenPropAt(int entityIndex, double tick)
+    {
+        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true } stated)
+        {
+            return null;
+        }
+
+        ScenePropFacts facts = track.FactsAt(tick);
+
+        if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, SceneProp Prop) built) &&
+            built.Pose == stated && built.Facts == facts)
+        {
+            return built.Prop;
+        }
+
+        SceneProp prop = BuildProp(track, tick, stated, FrameAt((int)Math.Floor(tick))?.RecorderTeam);
+
+        _hiddenProps[track] = (stated, facts, prop);
+
+        return prop;
+    }
+
+    /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose and facts it was built from.</summary>
+    /// <remarks>ponytail: never pruned; one entry per track ever asked, a few per player.</remarks>
+    private readonly Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, SceneProp Prop)> _hiddenProps = [];
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
