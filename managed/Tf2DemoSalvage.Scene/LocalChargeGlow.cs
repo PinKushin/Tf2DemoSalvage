@@ -19,10 +19,10 @@ namespace Tf2DemoSalvage.Scene;
 ///   cleared by the crit, hype and buff branches and by the fade reaching zero.
 ///
 /// **A seek is a playthrough** (D270), so the state is replayed from the recorded ticks rather than kept across frames:
-/// from the first of <see cref="QuietTicks"/> ticks with neither a charge nor a next melee crit, where the fade has run
-/// out and `m_bChargeGlowing` is clear whatever came before.
+/// from the charge or melee crit that began the glow, or from where its fade is surely out on the two clocks and
+/// `m_bChargeGlowing` is clear whatever came before.
 ///
-/// *Interpolated:* the engine thinks and binds once a FRAME and this steps once a tick, evaluated at the frame's clock;
+/// *Interpolated:* the engine binds once a FRAME and this binds once a tick, evaluated at the frame's clock;
 /// and the proxy binds only while a material with it is drawn, taken here as every tick the local player is recorded.
 /// </remarks>
 public static class LocalChargeGlow
@@ -33,13 +33,12 @@ public static class LocalChargeGlow
     /// <summary>`MELEE_NOCRIT` (`tf_player_shared.h:49`).</summary>
     private const int MeleeNoCrit = 0;
 
-    /// <summary>Quiet ticks after which the fade has run out: its 0.3 s at 66.7 ticks a second, and one more.</summary>
-    public const int QuietTicks = 21;
+    /// <summary>The fade's length, `/ 0.3f` in both cool-down branches (`c_tf_player.cpp:2074`, `:2089`).</summary>
+    private const float FadeSeconds = 0.3f;
 
     /// <summary>`flGlow` of whichever cool-down branch binds at a tick, or null where neither does.</summary>
     /// <param name="tick">The tick being shown, fractional while playing.</param>
     /// <param name="localAt">The local player as recorded at a whole tick, or null where he is not.</param>
-    /// <param name="packetAt">The tick of the packet a tick answers from, or null before the first.</param>
     /// <param name="curtimeAt">
     /// `gpGlobals->curtime` while the packet at a tick is read — its server tick (`CClientState::ProcessTick`), on the frame
     /// clock's base — where `UpdateChargeMeter` writes. On the client `SharedThink` runs only from `OnPreDataChanged`, outside
@@ -53,41 +52,44 @@ public static class LocalChargeGlow
     public static float? At(
         double tick,
         Func<int, ScenePlayer?> localAt,
-        Func<int, int?> packetAt,
         Func<double, float> curtimeAt,
         Func<double, float> frameTimeAt,
         Func<ScenePlayer, bool>? weaponCrits = null)
     {
         ArgumentNullException.ThrowIfNull(localAt);
-        ArgumentNullException.ThrowIfNull(packetAt);
         ArgumentNullException.ThrowIfNull(curtimeAt);
         ArgumentNullException.ThrowIfNull(frameTimeAt);
 
         int now = (int)Math.Floor(tick);
 
-        if (localAt(now) is not { PlayerClass: Demoman } local)
+        if (localAt(now) is not { PlayerClass: Demoman })
         {
             return null;
         }
 
-        // Back past a run of quiet ticks; the run's LAST tick is where the fade has surely run out, so the replay starts
-        // there. ponytail: linear walks, bounded by a charge and its melee crit going unused; seconds at most in play.
-        int earliest = now;
-        int quiet = 0;
+        // Back to a quiet run whose fade is surely out at its last tick; the replay starts after it. A quiet tick answers a
+        // quiet packet, so the fade's write — the first packet without the charge — is no later than the run's first tick's
+        // curtime, and writes stop while it glows: once the run's last frame is a fade past that, the bind there cleared
+        // it. Clocks, not a tick count: the frame clock trails the packet's by up to the drift limit and holds through a
+        // server pause, which holds the fade with it. ponytail: a linear walk, the fade's length in play, a pause's length
+        // or an unused melee crit's through one.
+        int start = 0;
+        int quietTo = now - 1;
 
-        while (earliest > 0 && quiet < QuietTicks)
+        for (int earliest = now - 1; earliest >= 0; earliest--)
         {
-            earliest--;
-            quiet = localAt(earliest) is { } earlier && Charging(earlier) ? 0 : quiet + 1;
-        }
+            // A charge or a melee crit owed glows on: the quiet run, if any, begins after it.
+            if (localAt(earliest) is { } earlier && Charging(earlier))
+            {
+                quietTo = earliest - 1;
+                continue;
+            }
 
-        int start = quiet < QuietTicks ? earliest : earliest + QuietTicks - 1;
-
-        // At rest: quiet from the run through now, so every replayed bind finds the glow clear and nothing owed, and binds
-        // none — the frame's common case, answered without the look-back.
-        if (quiet >= QuietTicks && start == now - 1 && !Charging(local))
-        {
-            return null;
+            if (curtimeAt(earliest) <= frameTimeAt(quietTo) - FadeSeconds)
+            {
+                start = quietTo + 1;
+                break;
+            }
         }
 
         // `m_flLastNoChargeTime` going in needs no reading: a bind reads it only owing a melee crit or glowing, and either
@@ -95,21 +97,16 @@ public static class LocalChargeGlow
         float last = 0f;
         bool glowing = false;
         float? glow = null;
-        int? lastPacket = packetAt(start - 1);
 
         for (int at = start; at <= now; at++)
         {
-            // `OnPreDataChanged` → `SharedThink` → `ConditionThink` → `UpdateChargeMeter`, once a packet, on the player
-            // before its data lands.
-            if (packetAt(at) is { } packet && packet != lastPacket)
+            // `OnPreDataChanged` → `SharedThink` → `ConditionThink` → `UpdateChargeMeter`, on the player before the
+            // packet's data lands. A tick with no packet answers the same packet, state and curtime, so writing there too
+            // changes nothing.
+            if (localAt(at - 1) is { PlayerClass: Demoman } before &&
+                (before.Conditions.Has(PlayerConditions.ShieldCharge) || ((before.ChargeMeter ?? 100f) < 100f && !glowing)))
             {
-                lastPacket = packet;
-
-                if (localAt(at - 1) is { PlayerClass: Demoman } before &&
-                    (before.Conditions.Has(PlayerConditions.ShieldCharge) || ((before.ChargeMeter ?? 100f) < 100f && !glowing)))
-                {
-                    last = curtimeAt(at);
-                }
+                last = curtimeAt(at);
             }
 
             if (localAt(at) is not { } player)

@@ -55,6 +55,18 @@ public sealed class ClientClockTimelineTests
     }
 
     /// <summary>
+    /// Past a slam the packet's curtime and the frame's are one again (B903 re-review): the clock is set back 15 at demo 145
+    /// (server 5030 against the first offset −4900), so at 150 the packet reads 5035 − 4900 = 135 and the frame 150 − 15.
+    /// </summary>
+    [Test]
+    public void PacketTimeAt_AfterASlam_IsTheFramesCurtime()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(StoppedServer());
+
+        (timeline.PacketTimeAt(150), timeline.CurTickAt(150)).ShouldBe((135 * timeline.IntervalPerTick, 135d));
+    }
+
+    /// <summary>
     /// **A drift inside the limit moves nothing: stamps stay at the first offset and the target at tick − lag − delay**
     /// (B880 review 12d, item 3; written, D38, where `KeptSimulationTimeCorpusTests` asserted entity 534 at 13,596 on an lcor
     /// demo). `CClockDriftMgr::SetServerTick` sets the client clock only when it is more than the drift limit (10 ticks)

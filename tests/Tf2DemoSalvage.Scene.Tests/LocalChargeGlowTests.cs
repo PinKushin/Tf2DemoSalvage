@@ -1,3 +1,5 @@
+using System;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -59,12 +61,8 @@ public sealed class LocalChargeGlowTests
         LocalChargeGlow.At(
             tick,
             at => Recorded(at, meleeCritUntil, critAt, playerClass),
-            EveryTick,
             at => (float)(at * Interval),
             at => (float)(at * Interval));
-
-    /// <summary>A packet on every tick.</summary>
-    private static int? EveryTick(int tick) => tick;
 
     /// <remarks>
     /// `UpdateChargeMeter` writes on the packet, at its server curtime; the proxy binds at the frame's, which trails a slam by
@@ -74,8 +72,41 @@ public sealed class LocalChargeGlowTests
     [TestCase(5, 0.75f)]
     [TestCase(0, 0.5f)]
     public void At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime(int lag, float expected) =>
-        LocalChargeGlow.At(211, at => Recorded(at), EveryTick, at => (float)(at * Interval), at => (float)((at - lag) * Interval))!
+        LocalChargeGlow.At(211, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval))!
             .Value.ShouldBe(expected, 1e-4f);
+
+    /// <remarks>
+    /// The fade outlasts 21 demo ticks when the frame clock trails (B903 re-review): five ticks behind, the bind at 222 reads
+    /// `1 - (217 - 201) · 0.015 / 0.3` = 0.2, where a 21-tick quiet count called it out. With no lag it is out — the control.
+    /// </remarks>
+    [TestCase(5, 0.2f)]
+    [TestCase(0, null)]
+    public void At_TwentyOneTicksQuietBehindALaggingFrameClock_IsStillTheFade(int lag, float? expected)
+    {
+        float? glow = LocalChargeGlow.At(222, at => Recorded(at), at => (float)(at * Interval), at => (float)((at - lag) * Interval));
+
+        if (expected is { } fade)
+        {
+            glow!.Value.ShouldBe(fade, 1e-4f);
+        }
+        else
+        {
+            glow.ShouldBeNull();
+        }
+    }
+
+    /// <remarks>
+    /// A server pause from tick 205 holds both clocks (`CL_ReadPackets`; B880 review 13), and the fade with them: at 400,
+    /// deep in the pause, it is still `1 - (205 - 201) · 0.015 / 0.3` = 0.8. A count of demo ticks called it out.
+    /// </remarks>
+    [Test]
+    public void At_DeepInAServerPauseJustAfterTheCharge_HoldsTheFade() =>
+        LocalChargeGlow.At(
+                400,
+                at => Recorded(at),
+                at => (float)(Math.Min(at, 205) * Interval),
+                at => (float)(Math.Min(at, 205) * Interval))!
+            .Value.ShouldBe(0.8f, 1e-4f);
 
     /// <remarks>
     /// Packets on even ticks only: the charge's last tick, 200, is a packet, and the first packet read without it is 202,
@@ -87,7 +118,6 @@ public sealed class LocalChargeGlowTests
         LocalChargeGlow.At(
                 212,
                 at => Recorded(at - (at % 2)),
-                at => at - (at % 2),
                 at => ((int)at - ((int)at % 2)) * Interval,
                 at => (float)(at * Interval))!
             .Value.ShouldBe(0.5f, 1e-4f);
@@ -96,8 +126,7 @@ public sealed class LocalChargeGlowTests
     public void At_WhileCharging_IsNoCoolDown() => At(150).ShouldBeNull();
 
     /// <remarks>
-    /// A charge on the recording's first tick, quiet after: fewer quiet ticks than the run needs, so the replay runs from tick
-    /// 0. Tick 1's packet still sees the charge and writes its curtime, so tick 2's fade is `1 - 0.015 / 0.3`, not the rest
+    /// A charge on the recording's first tick, quiet after: the walk back meets it, so the replay runs from tick 0. Tick 1's packet still sees the charge and writes its curtime, so tick 2's fade is `1 - 0.015 / 0.3`, not the rest
     /// answer.
     /// </remarks>
     [Test]
@@ -108,7 +137,6 @@ public sealed class LocalChargeGlowTests
                 {
                     ChargeMeter = 50f,
                 },
-                EveryTick,
                 at => (float)(at * Interval),
                 at => (float)(at * Interval))!
             .Value.ShouldBe(0.95f, 1e-4f);

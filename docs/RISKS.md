@@ -49376,11 +49376,20 @@ view model, in the team's colour. Unread until now because the condition itself 
    (`c_tf_player.cpp:5939`) runs in prediction alone — so `UpdateChargeMeter` sees the player as the previous packet left
    him, once a packet, at this packet's time: `m_flLastNoChargeTime` is the first packet WITHOUT the charge. The replay now
    writes once a packet on the state before it (`At_PacketsOnEvenTicksOnly_WritesOnThePacketWithThePreviousPacketsState`:
-   0.5, where the state after the data gives 0.4; reading it reddened seven). (5) *Read*: a sound the client emitted before
-   a reload played after it — `S_StopAllSounds` at `StartPlayback` silences it, and the CritPower loops would start it
-   again the frame they hear the reload. A reload now drops the frame's emitted sounds, an open's as a seek's
-   (`Update_AnEmitBeforeTheOpen_IsDroppedByItsReload`, red before the fix). *Open, unmeasured*: `LocalChargeGlow` at rest
-   still walks 21 recorded ticks every frame before its early return.
+   0.5, where the state after the data gives 0.4; reading it reddened seven).
+   **Third review (2026-12-04, own and Fable).** (6) *Read*: the replay's 21-tick quiet count assumed the fade runs out 21
+   demo ticks after its write; the frame clock trails the packet's by up to the drift limit, and a server pause holds both
+   clocks and the fade with them. The walk back now stops at a quiet run whose last frame is a fade past the run's first
+   packet time (`At_TwentyOneTicksQuietBehindALaggingFrameClock_IsStillTheFade`: 0.2 with a five-tick lag, out without;
+   `At_DeepInAServerPauseJustAfterTheCharge_HoldsTheFade`: 0.8 at 400; the 21-tick count reddened both). (7) The per-packet
+   gate on the write was removed: a tick with no packet answers the same packet's state and curtime, so writing there
+   changes nothing, and no test could redden it. (8) *Reverted*: (5) of the second review dropped the open frame's emitted
+   sounds. `StartPlayback`'s `S_StopAllSounds` runs BEFORE the first frame, so that frame's client sounds play, and the
+   checkpoint pass deals them; the drop made the two decks differ. The stale emits it meant to catch need frames with no
+   listener while CritPower steps, which do not happen: it steps in `PlaceCamera`, and the listener is the camera
+   (`Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload`). (9) `PacketTimeAt_AfterASlam_IsTheFramesCurtime`: past a slam
+   the packet's curtime and the frame's agree. *Open, unmeasured*: `LocalChargeGlow` walks back about a fade's length of
+   ticks every frame, a pause's length through one.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

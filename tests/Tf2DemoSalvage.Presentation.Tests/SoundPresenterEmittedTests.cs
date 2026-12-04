@@ -76,13 +76,14 @@ public sealed class SoundPresenterEmittedTests
     }
 
     /// <summary>
-    /// **A reload drops what was emitted before it** (B903 merge review, Fable): `StartPlayback` opens with
-    /// `S_StopAllSounds( true )`, so a sound the client decided before the open is not playing after it. A CritPower loop
-    /// emitted before the open would otherwise start, and start again the frame its loops hear the reload. The control is
-    /// <see cref="Update_AfterEmit_PlaysTheSoundOnce"/>.
+    /// **The open's own frame plays what the client emitted in it** (B903 re-review, Fable): `StartPlayback` runs
+    /// `S_StopAllSounds( true )` BEFORE the first frame, so that frame's client sounds — a HUD sound, an impact, a whiz —
+    /// start after it. Here the frame's emitters run before the sound pass that takes the open's reload, and it keeps them;
+    /// dropping them, as a seek back's are (`Jumped`), silenced them and dealt the deck one way while the checkpoint pass dealt
+    /// it the other.
     /// </summary>
     [Test]
-    public void Update_AnEmitBeforeTheOpen_IsDroppedByItsReload()
+    public void Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload()
     {
         SoundPresenter presenter = Presenter(new SoundSample(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }));
         Recording sink = new();
@@ -91,7 +92,7 @@ public sealed class SoundPresenterEmittedTests
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
         presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.015d);
 
-        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 0));
+        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 1));
     }
 
     /// <remarks>
