@@ -1328,7 +1328,7 @@ public sealed class BurstEffects
     /// <remarks>
     /// `critgun_weaponmodel_red` or `_blu` on the weapon the run began with (`PATTACH_ABSORIGIN_FOLLOW`: a bone-merged
     /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes, a holstered one's included, which the
-    /// moment poses in its hidden pass (`MomentScene.HolsteredGlowWeapons`). Offered undrawn while the weapon is not posed.
+    /// moment poses in its hidden pass (`MomentScene.NoDrawWeapons`, `Holstered`, `UndrawnHeldWeapons`). Offered undrawn while the weapon is not posed.
     /// </remarks>
     private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {

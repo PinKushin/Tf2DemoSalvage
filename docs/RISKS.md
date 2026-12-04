@@ -49137,7 +49137,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    the index (`particle_property.cpp:465-475`, `AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant`,
    `AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant`). A holstered weapon, which keeps the glow after a
    switch and whose bones TF2 still sets up bone-merged, is posed in the hidden pass and never drawn
-   (`MomentScene.NoDrawHolstered` and `Holstered`, `Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn`): every
+   (`MomentScene.NoDrawWeapons` and `Holstered`, `Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn`): every
    player's every holstered weapon, the no-draw ones the props leave out and the carried ones they hold, costing bones only
    when a hitbox query asks. Round 9 gated this on a player who could glow (Sonnet): an instant switch keeps the glow with
    no event, so no condition names every weapon that may carry one. A weapon a later rule takes out of the draw — a

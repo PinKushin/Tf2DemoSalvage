@@ -10082,17 +10082,20 @@ public sealed class DemoTimeline
     /// <param name="entityIndex">The entity's slot.</param>
     /// <param name="tick">The moment.</param>
     /// <returns>
-    /// Its prop at its last stated pose; null when its stated pose is not hidden — the props hold it — or no occupant of the
-    /// slot covers the tick.
+    /// Its prop at its last stated pose; null when its stated pose is not hidden — the props hold it — or out of the PVS
+    /// (dormant, its particles dormant too), or no occupant of the slot covers the tick.
     /// </returns>
     /// <remarks>
     /// *Interpolated:* the last stated pose, not an interpolated sample. A bone-merged weapon's bones are its wearer's, so
     /// its own origin is not read (`EntityModelSet.PosedHitboxes`). **The same object while pose and facts hold**, as the
-    /// props are, so a frame that changed nothing reads as no update.
+    /// props are, so a frame that changed nothing reads as no update. The cache key omits what `BuildProp` resolves through
+    /// handles (a move parent, an owner): a weapon's are its owner's, fixed for its life in the slot (review 11).
     /// </remarks>
     public SceneProp? HiddenPropAt(int entityIndex, double tick)
     {
-        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true } stated)
+        // Dormant is not no-draw: `OwnerSetDormantTo` makes the entity's particles dormant (`particle_property.cpp:465-475`),
+        // so no glow reads an out-of-PVS weapon's hitboxes (review 11).
+        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true, OutOfPvs: false } stated)
         {
             return null;
         }

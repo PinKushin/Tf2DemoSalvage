@@ -637,7 +637,8 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
-            HiddenPropAt = _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
+            // None in a players-only replay, which builds no prop (B903 review 11).
+            HiddenPropAt = PlayersOnly ? null : _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
             // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's

@@ -1178,14 +1178,34 @@ public sealed class MomentPresenterTests
     [Test]
     public void Show_ASourceWithAHiddenProp_HandsItToTheMoment()
     {
+        AssertHiddenProp(playersOnly: false);
+    }
+
+    /// <summary>A players-only replay builds no prop, so it asks for no hidden one either (B903 review 11).</summary>
+    [Test]
+    public void Show_APlayersOnlyReplay_HandsTheMomentNoHiddenProp()
+    {
+        AssertHiddenProp(playersOnly: true);
+    }
+
+    private static void AssertHiddenProp(bool playersOnly)
+    {
         const string model = "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl";
         SceneProp hidden = new(40, model, ScenePropTrack.Classify(model), new ScenePose { Hidden = true });
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
-        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden } };
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden }, PlayersOnly = playersOnly };
 
         presenter.Show(12d, View());
 
-        System.Func<int, SceneProp?> hiddenAt = presenter.BuiltFor.ShouldNotBeNull().HiddenPropAt.ShouldNotBeNull();
+        System.Func<int, SceneProp?>? hiddenAt = presenter.BuiltFor.ShouldNotBeNull().HiddenPropAt;
+
+        if (playersOnly)
+        {
+            hiddenAt.ShouldBeNull();
+            return;
+        }
+
+        hiddenAt.ShouldNotBeNull();
         (hiddenAt(40), hiddenAt(41)).ShouldBe((hidden, null));
     }
 

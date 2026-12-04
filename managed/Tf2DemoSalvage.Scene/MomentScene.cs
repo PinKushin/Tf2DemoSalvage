@@ -1845,9 +1845,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         // **`Grown` as well as this call's own answer** (B363). The set can grow outside any call
         // this class makes — a map packs its detail models at the level boundary — and asking only
         // "did MY Add add something" left that geometry in the set and off the device.
-        // The hidden pass's too: a holstered weapon a seek meets has never been drawn, so its model was never read (B903).
+        // The hidden pass's and the monitor's too: a holstered weapon a seek meets has never been drawn, and a followed
+        // player's weapon in first person is in the monitor's list only, so neither model was ever read (B903).
         bool grewHidden = _models.Add(_hidden);
-        bool grew = _models.Add(_drawn) || grewHidden || _models.Grown;
+        bool grewUndrawn = _models.Add(_undrawn);
+        bool grew = _models.Add(_drawn) || grewHidden || grewUndrawn || _models.Grown;
 
         double addSeconds = (Stopwatch.GetTimestamp() - addedAt) / (double)Stopwatch.Frequency;
 

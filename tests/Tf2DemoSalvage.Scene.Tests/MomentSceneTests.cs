@@ -1194,6 +1194,35 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
+    /// **The monitor's list is packed too** (B903 review 11): a followed player's held weapon in first person is only in
+    /// the monitor's list, and his crit glow reads its hitboxes (`tf_player_shared.cpp:7559-7569`), so a model no other
+    /// pass holds must still be read. The shovel's model is in no other list here.
+    /// </remarks>
+    [Test]
+    public void Pose_AFollowedPlayersHeldWeaponInNoOtherList_IsPacked()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive) with
+        {
+            ModelPath = "models/weapons/c_models/c_shovel/c_shovel.mdl",
+        };
+        MomentInfo info = Info() with { Recorder = 4, FirstPerson = true, Followed = 3, EyeCamera = Eye() };
+
+        scene.Build([soldier, Soldier(entity: 4)], [shovel], info);
+        scene.Pose(info, monitor: true);
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldNotContain(43);
+        models.SkinningOf(43).ShouldNotBeNull("his shovel, in the monitor's list only");
+    }
+
+    /// <remarks>
     /// **A no-draw holstered weapon's model is validated like a drawn one's** (B903 review 9): `ValidateModelIndex` runs on
     /// every update, drawn or not (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes. Its Pyrovision
     /// override is unprecached, the NULL model (`SetModelByIndex`), so under Pyro it has no bones to read; the control is the

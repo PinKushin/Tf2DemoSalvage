@@ -14,11 +14,16 @@ public sealed class HiddenPropAtTests
 {
     private const int Weapon = 30;
 
-    [TestCase(true, true)]
-    [TestCase(false, false)]
-    public void HiddenPropAt_AnEntityDrawnOrNot_AnswersOnlyWhenHidden(bool hidden, bool answers)
+    /// <remarks>
+    /// **Dormant is not no-draw** (review 11): an entity out of the PVS is dormant, and `OwnerSetDormantTo` makes its particle
+    /// effects dormant (`particle_property.cpp:465-475`), so no glow reads its hitboxes and there is nothing to pose for.
+    /// </remarks>
+    [TestCase(true, false, true)]
+    [TestCase(false, false, false)]
+    [TestCase(true, true, false)]
+    public void HiddenPropAt_AnEntityDrawnOrNot_AnswersOnlyWhenNoDrawInThePvs(bool hidden, bool outOfPvs, bool answers)
     {
-        DemoTimeline timeline = DemoTimeline.ForTracks([Track(hidden)]);
+        DemoTimeline timeline = DemoTimeline.ForTracks([Track(hidden, outOfPvs)]);
 
         SceneProp? prop = timeline.HiddenPropAt(Weapon, 10);
 
@@ -57,16 +62,18 @@ public sealed class HiddenPropAtTests
 
         prop.ShouldNotBeNull();
         (prop.WeaponState, prop.OwnedBy).ShouldBe(((int?)EntityState.WeaponCarried, (int?)3));
+        timeline.HiddenPropAt(SyntheticWeapon.WeaponEntityIndex, 160).ShouldBeSameAs(prop, "nothing changed from 150 to 160");
     }
 
     /// <remarks>
     /// **The props and the hidden pass never both hold the weapon, nor both miss it**, across a holster and a draw: the
     /// props ask the interpolated sample's `Hidden` and this asks the last stated pose, and a tick where the two routes
     /// disagreed would pose the weapon twice or not at all (review 10). Drawn 100-199, holstered no-draw 200-299, drawn from
-    /// 300; every tick from 100 to 400 asked through both.
+    /// 300; every quarter tick from 100 to 400 asked through both, interpolating and not (review 11).
     /// </remarks>
-    [Test]
-    public void HiddenPropAt_AcrossAHolsterAndADraw_AnswersExactlyWhenThePropsLeaveTheWeaponOut()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HiddenPropAt_AcrossAHolsterAndADraw_AnswersExactlyWhenThePropsLeaveTheWeaponOut(bool interpolating)
     {
         DemoTimeline timeline = DemoTimeline.Build(
             SyntheticWeapon.DemoOfStates(
@@ -75,13 +82,13 @@ public sealed class HiddenPropAtTests
                 (200, EntityState.WeaponCarried, BoneMergeNoDraw),
                 (300, EntityState.WeaponActive, BoneMerge)));
         List<SceneProp> props = [];
-        List<int> both = [];
-        List<int> neither = [];
+        List<double> both = [];
+        List<double> neither = [];
         int hiddenTicks = 0;
 
-        for (int tick = 100; tick <= 400; tick++)
+        for (double tick = 100; tick <= 400; tick += 0.25)
         {
-            timeline.PropsAt(tick, props);
+            timeline.PropsAt(tick, props, interpolating: interpolating);
             bool inProps = props.Exists(prop => prop.EntityIndex == SyntheticWeapon.WeaponEntityIndex);
             bool hidden = timeline.HiddenPropAt(SyntheticWeapon.WeaponEntityIndex, tick) is not null;
             hiddenTicks += hidden ? 1 : 0;
@@ -105,10 +112,10 @@ public sealed class HiddenPropAtTests
 
     private const int BoneMergeNoDraw = BoneMerge | 0x020; // and EF_NODRAW
 
-    private static ScenePropTrack Track(bool hidden)
+    private static ScenePropTrack Track(bool hidden, bool outOfPvs = false)
     {
         ScenePropTrack weapon = new(Weapon, "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", 5);
-        weapon.Add(0, new ScenePose { Hidden = hidden });
+        weapon.Add(0, new ScenePose { Hidden = hidden, OutOfPvs = outOfPvs });
         return weapon;
     }
 }
