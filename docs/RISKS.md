@@ -49305,6 +49305,15 @@ view model, in the team's colour. Unread until now because the condition itself 
    renderer still drops — `$phongboost`, `$selfillumfresnelminmaxexp[1]`/`[2]` (64 each, from `$invuln*`),
    `$envmaptint[1]` (5), `$phongtint` (3, from `$color2`; the first is `dec21_mooshanka_1.vmt`, a wearable's, which binds
    no glow) — are B904.
+   **Part 5 (OPEN, 2026-12-04): the local player's view-model glow is offered but not drawn.** *Compared with TF2 by
+   looking*, on a specimen recorded for it (`b903_crit.dem`, lcor: RED soldier, `addcond 11`, a switch to the shotgun,
+   `removecond 11`), against TF2's own frames captured live while recording — TF2's playback of the demo draws no view
+   model, before or after a `demo_gototick`. Tint: the kritzed launcher draws orange-white in both, the shotgun red in both,
+   plain after the boost in both. Lightning: neither draws any on the launcher; after the switch TF2 draws orange lightning
+   round the arms and the shotgun and the viewer draws none (tick 2400). *Measured* (the viewer's own log): both runs are
+   offered, from 1434 and from 2334 (the switch's remake), loaded, the player drawn, 47 boxes posed. So the decision
+   matches TF2 and the draw does not. Not yet known: whether the view-model pass draws the burst at all, or draws it
+   somewhere off screen.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 
