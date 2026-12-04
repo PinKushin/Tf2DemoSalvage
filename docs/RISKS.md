@@ -49277,17 +49277,20 @@ view model, in the team's colour. Unread until now because the condition itself 
    the effect by a refresh or the display ending (`:7541-7547`), made where none exists while he holds a TF weapon
    (`:7604`) — a weapon's deletion and a released effect's finish touch only the particles, so it outlives those — and
    never where the enemy early return made no effect. *Interpolated:* the engine makes it whether or not an effect was
-   made (`:7603`); here it rides on the effect, which differs only where his view model is missing, taken never to be — a
+   made (`:7604`); here it rides on the effect, which differs only where his view model is missing, taken never to be — a
    player with no team sent makes team 0's BLU effect as the engine does (`At_APlayerWithNoTeamSent_ShowsTeamZerosGlow`)
    (`CritBoostEffects.Loops`, `Loops_*` in
    `CritBoostEffectsConformanceTests`). The local player's effect needs no weapon but his loop does, so a kritzed recorder
    holding nothing glows silently until the next event after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
    `Play( loop, 1.0, 100 )`, a patch at pitch 100 and the script's kept volume (`EntitySounds.PlayedPatch`, shared with the
-   medigun's loops), from the player's entity where the frame drew him, else where the recording has him; a refresh stops
+   medigun's loops), from the player's entity where the frame drew him, else where the recording has him, else, dormant, where he was last
+   received (*interpolated:* one in none plays from the world's origin); a refresh stops
    then starts; a seek's replay hears nothing, and the frame after its landing leaves the playthrough's loops playing
    (B550's rule): after a seek back, whose reload silenced everything, every loop alive starts again; after one ahead,
    which stops nothing, only the skipped ticks' changes are made. Not on the landing itself, whose emitted sounds the
-   sound presenter deals without starting (review 13, Fable: a start there was lost while the loop was believed playing).
+   sound presenter deals without starting (review 13, Fable: a start there was lost while the loop was believed playing),
+   nor on a paused snap's landing, which takes no skip but lands a rebuild the same way (review 14, Fable;
+   `CritPowerSounds.Land`).
    *Interpolated:* one frame late, in a seek that is ours; the wave is drawn from the loop's own start, so it is the
    playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_*` in `BurstEffectsTests`).
    `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes nothing: the table

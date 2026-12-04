@@ -19,8 +19,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// into starts and stops. **A loop is state, not an event**, so after a seek the playthrough's loops play (D270): a seek
 /// back reloads, which silences everything (`SoundPresenter.StopForReload`), and every loop alive is started again; a seek
 /// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Not on the landing frame
-/// itself**, whose emitted sounds the sound presenter deals and does not start (`DealRebuiltLanding`, a jump's drop), but
-/// on the frame after. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
+/// itself**, whose emitted sounds the sound presenter deals and does not start after a pre-roll (`DealRebuiltLanding`) or
+/// drops after a jump, but on the frame after — on every landing alike, though one with neither would have started them. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
 /// own start either way. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
 /// nothing: `CTFGameRules`'s table names no `Weapon_General.CritPower` (`tf_gamerules.cpp:17124-17410`).
 /// </remarks>
@@ -43,6 +43,12 @@ public sealed class CritPowerSounds
 
     /// <summary>Whether a seek has been taken and its landing not yet heard.</summary>
     private bool _seeking;
+
+    /// <summary>
+    /// A rebuild lands on the next frame, whose emitted sounds the sound presenter deals without starting
+    /// (`DealRebuiltLanding`): a paused snap, which takes no skip (B903 review 14, Fable), lands as a seek does.
+    /// </summary>
+    public void Land() => _seeking = true;
 
     /// <summary>Forgets every loop without stopping it: a new recording, whose sounds start from silence.</summary>
     public void Forget()

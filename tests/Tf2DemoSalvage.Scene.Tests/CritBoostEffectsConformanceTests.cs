@@ -110,7 +110,7 @@ public sealed class CritBoostEffectsConformanceTests
 
     /// <remarks>
     /// A player whose team the recording never sent is on `m_iTeamNum`'s default, 0, which is not `TF_TEAM_RED`, so the
-    /// engine makes the BLU glow (`tf_player_shared.cpp:7581-7582`) — never none. A team sent is the control.
+    /// engine makes the BLU glow (`tf_player_shared.cpp:7583`) — never none. A team sent is the control.
     /// </remarks>
     [TestCase(null, 0)]
     [TestCase(Red, Red)]
@@ -671,6 +671,24 @@ public sealed class CritBoostEffectsConformanceTests
             [Player(1, default), Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink))];
 
         new CritBoostEffects().At(100, _ => frame, localEntity, Boostable).Count.ShouldBe(effects);
+    }
+
+    /// <remarks>
+    /// A local player whose team the recording never sent is on `m_iTeamNum`'s default, 0 (`GetLocalPlayerTeam`,
+    /// `cdll_util.cpp:167-175`), so a blinking player with no team sent either is on his team and keeps his effect. A
+    /// blinking BLU player is the control: not on team 0, he arrives with none.
+    /// </remarks>
+    [TestCase(null, 1)]
+    [TestCase(Blue, 0)]
+    public void At_ABlinkingPlayerBesideALocalPlayerWithNoTeamSent_IsOnTeamZero(int? blinkerTeam, int effects)
+    {
+        IReadOnlyList<ScenePlayer> frame =
+        [
+            Player(1, default) with { Team = null },
+            Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink)) with { Team = blinkerTeam },
+        ];
+
+        new CritBoostEffects().At(100, _ => frame, 1, Boostable).Count.ShouldBe(effects);
     }
 
     /// <remarks>

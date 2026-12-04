@@ -539,6 +539,29 @@ public sealed class BurstEffectsTests
     [TestCase(true, 50f)]
     public void StepCritPower_APlayerTheFrameDidNotDraw_StartsHisLoopWhereTheRecordingHasHim(bool drawn, float x)
     {
+        StartedAt(drawn ? [MedicDrawn, PatientDrawn with { X = 50f }] : [MedicDrawn], Kritzed, null).ShouldBe((x, 0f, 0f));
+    }
+
+    /// <remarks>
+    /// **A dormant player loops from the origin last received** (`SceneDormantPlayer`), as the client still holds him; one in
+    /// no list plays from the world's origin, the control.
+    /// </remarks>
+    [TestCase(true, 30f)]
+    [TestCase(false, 0f)]
+    public void StepCritPower_ADormantPlayer_StartsHisLoopWhereHeWasLastReceived(bool dormant, float x)
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> kritzedOnce = static tick => tick == 1000 ? [] : Kritzed(tick);
+
+        StartedAt([MedicDrawn], kritzedOnce, dormant ? _ => [new SceneDormantPlayer(Patient, 30f, 0f, 0f, true)] : null)
+            .ShouldBe((x, 0f, 0f));
+    }
+
+    /// <summary>Where the patient's loop starts at 1000, kritzed from 990, with these drawn and dormant.</summary>
+    private static (float X, float Y, float Z) StartedAt(
+        IReadOnlyList<ScenePlayer> drawn,
+        Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
+        Func<int, IReadOnlyList<SceneDormantPlayer>>? dormantPlayersAt)
+    {
         (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
         Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
         Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
@@ -546,13 +569,15 @@ public sealed class BurstEffectsTests
             [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
         };
 
-        bursts.DrawnPlayers(drawn ? [MedicDrawn, PatientDrawn with { X = 50f }] : [MedicDrawn], 1000);
+        bursts.DrawnPlayers(drawn, 1000);
         models.Hitboxes[PatientsGun] = Boxes;
-        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.AddCritBoosts(
+            recordedAt, null, NobodyPlayed, paused: false, static _ => true, 1000, systems, dormantPlayersAt: dormantPlayersAt);
         bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
 
         SceneSound loop = bursts.CritPowerSounds.ShouldHaveSingleItem();
-        (loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe((x, 0f, 0f));
+
+        return (loop.OriginX, loop.OriginY, loop.OriginZ);
     }
 
     /// <summary>Where a playing frame drew the patient at a tick: one unit along x a tick.</summary>

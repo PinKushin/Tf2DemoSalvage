@@ -960,6 +960,9 @@ public sealed partial class FramePresenter
         {
             _sound.AdoptDeck(deals, rebuild.End - 1);
 
+            // Its frame's emitted sounds are dealt, not started: a loop's start there would be lost (B903 review 14).
+            _bursts.LandCritPower();
+
             // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
             _audioLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"wave deck: a seek to {rebuild.Target} lands with its pre-roll's deck, dealt from {rebuild.First}"));
         }

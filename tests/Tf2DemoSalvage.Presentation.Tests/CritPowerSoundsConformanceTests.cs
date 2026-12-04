@@ -113,6 +113,26 @@ public sealed class CritPowerSoundsConformanceTests
         changed.Select(static sound => sound.IsStop).ShouldBe(stops);
     }
 
+    /// <remarks>
+    /// A paused snap takes no skip but lands a rebuild, whose frame the sound presenter deals without starting: held as a
+    /// seek's landing is, the loop starts the frame after. Without the landing it starts at once — the control.
+    /// </remarks>
+    [TestCase(true, 0, 1)]
+    [TestCase(false, 1, 0)]
+    public void Step_ARebuildsLanding_HoldsItsChangesUntilTheFrameAfter(bool landed, int atLanding, int after)
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false);
+
+        if (landed)
+        {
+            sounds.Land();
+        }
+
+        sounds.Step(100, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(atLanding);
+        sounds.Step(101, [new CritPowerLoop(3, 50)], At, Scripts(), silent: false, seeked: false).Count.ShouldBe(after);
+    }
+
     [Test]
     public void Step_TheFrameAfterASeekAheadPastALoopsEnd_StopsIt()
     {

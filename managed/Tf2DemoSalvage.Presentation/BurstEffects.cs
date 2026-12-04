@@ -1367,7 +1367,8 @@ public sealed class BurstEffects
             _critCurtimeAt,
             _critDeletedAfter,
             _critPacketAt,
-            _critDormantAt);
+            _critDormantAt,
+            timeline.DormantPlayersAt);
 
         StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked);
     }
@@ -1391,6 +1392,9 @@ public sealed class BurstEffects
             ? _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts, silent, seeked)
             : [];
 
+    /// <summary>A rebuild lands on the next frame: the loops hold their changes until the frame after (<see cref="CritPowerSounds.Land"/>).</summary>
+    internal void LandCritPower() => _critPower.Land();
+
     /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
     private Func<int, (float X, float Y, float Z)>? _critPowerAt;
 
@@ -1406,25 +1410,45 @@ public sealed class BurstEffects
             return (drawn.X, drawn.Y, drawn.Z);
         }
 
-        if (_critRecorded is { } recorded)
+        // By index: a list's enumerator through the interface is an allocation per frame.
+        IReadOnlyList<ScenePlayer> recorded = _critRecorded ?? [];
+
+        for (int index = 0; index < recorded.Count; index++)
         {
-            foreach (ScenePlayer player in recorded)
+            if (recorded[index].EntityIndex == entity)
             {
-                if (player.EntityIndex == entity)
-                {
-                    return (player.X, player.Y, player.Z);
-                }
+                return (recorded[index].X, recorded[index].Y, recorded[index].Z);
+            }
+        }
+
+        IReadOnlyList<SceneDormantPlayer> dormant = _critDormantPlayers ?? [];
+
+        for (int index = 0; index < dormant.Count; index++)
+        {
+            if (dormant[index].EntityIndex == entity)
+            {
+                return (dormant[index].X, dormant[index].Y, dormant[index].Z);
             }
         }
 
         return default;
     }
 
-    /// <summary>A recorded player's eye height, ducked (`FL_DUCKING`) or standing (`g_TFClassViewVectors`), or 0 for none.</summary>
+    /// <summary>The dormant players on the tick the crit glows last showed, with the origin last received.</summary>
+    private IReadOnlyList<SceneDormantPlayer>? _critDormantPlayers;
+
+    /// <summary>
+    /// A recorded player's eye height, ducked (`FL_DUCKING`) or standing (`g_TFClassViewVectors`). *Interpolated:* one not
+    /// recorded on the tick takes `TF_CLASS_UNDEFINED`'s standing height, never his feet.
+    /// </summary>
     private float EyeHeight(int entity)
     {
-        foreach (ScenePlayer player in _critRecorded ?? [])
+        IReadOnlyList<ScenePlayer> recorded = _critRecorded ?? [];
+
+        for (int index = 0; index < recorded.Count; index++)
         {
+            ScenePlayer player = recorded[index];
+
             if (player.EntityIndex == entity)
             {
                 int playerClass = player.PlayerClass ?? 0;
@@ -1433,7 +1457,7 @@ public sealed class BurstEffects
             }
         }
 
-        return 0f;
+        return PlayerEye.Standing(0);
     }
 
     /// <summary>The recorded players on the tick the crit glows last showed.</summary>
@@ -1483,6 +1507,7 @@ public sealed class BurstEffects
     /// <param name="deletedAfter">An entity index's next deletion after a tick, or null.</param>
     /// <param name="packetAt">The tick of the packet <paramref name="recordedAt"/> answers from, or null for every tick.</param>
     /// <param name="dormantAt">Whether an entity was dormant at a tick, or null for never.</param>
+    /// <param name="dormantPlayersAt">The players out of the PVS on a tick, as the client holds them, or null for none.</param>
     /// <remarks>
     /// Every run is offered, undrawn when its player or weapon is not posed this frame, since one unoffered is removed: the
     /// engine's every end of the glow is `StopEmissionAndDestroyImmediately` (`tf_player_shared.cpp:7530`). The exception is
@@ -1503,9 +1528,11 @@ public sealed class BurstEffects
         Func<int, float>? curtimeAt = null,
         Func<int, int, int?>? deletedAfter = null,
         Func<int, int?>? packetAt = null,
-        Func<int, int, bool>? dormantAt = null)
+        Func<int, int, bool>? dormantAt = null,
+        Func<int, IReadOnlyList<SceneDormantPlayer>>? dormantPlayersAt = null)
     {
         _critRecorded = recordedAt(tick);
+        _critDormantPlayers = dormantPlayersAt?.Invoke(tick);
 
         foreach (CritBoostRun run in _critBoosts.At(
                      tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter, packetAt))
@@ -1541,7 +1568,8 @@ public sealed class BurstEffects
             }
 
             // Unposed, the view model is still where each frame puts it, the view's eye (`CViewRender::SetUpViews`,
-            // view.cpp:690-693, :764-767), which playing his recording is his. *Interpolated:* facing his yaw, not his pitch.
+            // view.cpp:690-693, :764-767), which playing his recording is his. *Interpolated:* facing his yaw, not his pitch;
+            // without `CalcViewModelView`'s bob and offset (:767); and no eye height mid-duck, only standing or ducked.
             ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(
                 run.OnViewModel ? drawn + new Vector3(0f, 0f, EyeHeight(entity)) : drawn, _yawsNow.GetValueOrDefault(entity));
 

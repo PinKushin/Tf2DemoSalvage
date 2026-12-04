@@ -479,7 +479,7 @@ public sealed class CritBoostEffects
 
     /// <summary>
     /// `GetLocalPlayerTeam()` (`cdll_util.cpp:167-175`): the local player's team, which on a SourceTV recording is the
-    /// SourceTV client's own spectator.
+    /// SourceTV client's own spectator. A local player whose team was never sent is on `m_iTeamNum`'s default, 0.
     /// </summary>
     private int LocalTeam(IReadOnlyList<ScenePlayer> frame)
     {
@@ -487,7 +487,7 @@ public sealed class CritBoostEffects
         {
             if (player.EntityIndex == _localEntity)
             {
-                return player.Team ?? SpectatorTeam;
+                return player.Team ?? 0;
             }
         }
 
@@ -773,7 +773,7 @@ public sealed class CritBoostEffects
         // so every player on a SourceTV recording) cloaked, blinking or disguised returns before making one, keeping any
         // that exists.
         if (!display ||
-            (!local && now.Team != localTeam &&
+            (!local && (now.Team ?? 0) != localTeam &&
              (conditions.IsStealthed || conditions.Has(PlayerConditions.StealthedBlink) || conditions.Has(PlayerConditions.Disguised))))
         {
             return held;
@@ -817,7 +817,7 @@ public sealed class CritBoostEffects
     /// <summary>The effect `Create` makes where none exists: on view model 0 for the local player, else the active weapon.</summary>
     private static Glow? Create(ScenePlayer now, int tick, bool local)
     {
-        // A team never sent is `m_iTeamNum`'s default, 0: not `TF_TEAM_RED`, so the BLU glow (:7581-7582).
+        // A team never sent is `m_iTeamNum`'s default, 0: not `TF_TEAM_RED`, so the BLU glow (:7583).
         int team = now.Team ?? 0;
 
         if (local)
