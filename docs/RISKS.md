@@ -49305,7 +49305,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    renderer still drops — `$phongboost`, `$selfillumfresnelminmaxexp[1]`/`[2]` (64 each, from `$invuln*`),
    `$envmaptint[1]` (5), `$phongtint` (3, from `$color2`; the first is `dec21_mooshanka_1.vmt`, a wearable's, which binds
    no glow) — are B904.
-   **Part 5 (OPEN, 2026-12-04): the local player's view-model glow is offered but not drawn.** *Compared with TF2 by
+   **Part 5 (FIXED, 2026-12-04): the local player's view-model glow is offered but not drawn.** *Compared with TF2 by
    looking*, on a specimen recorded for it (`b903_crit.dem`, lcor: RED soldier, `addcond 11`, a switch to the shotgun,
    `removecond 11`), against TF2's own frames captured live while recording — TF2's playback of the demo draws no view
    model, before or after a `demo_gototick`. Tint: the kritzed launcher draws orange-white in both, the shotgun red in both,
@@ -49314,6 +49314,21 @@ view model, in the team's colour. Unread until now because the condition itself 
    offered, from 1434 and from 2334 (the switch's remake), loaded, the player drawn, 47 boxes posed. So the decision
    matches TF2 and the draw does not. Not yet known: whether the view-model pass draws the burst at all, or draws it
    somewhere off screen.
+   **Cause and fix (2026-12-04): the glow's materials were never loaded.** *Measured* (a temporary log in
+   `GatherRenderable`, the values the code used, removed after): at tick 2345 the glow is stepped and alive — 11 particles,
+   24 in its child, its box round the arms at <570..622, 4472..4536, 232..270> — and gathers no draw at all, because
+   `GatherOwn` finds neither collection's material and draws nothing; the view-model pass got 0 batches every frame.
+   *Control*: the same log on `demostf-koth_product_final` at 29500 shows three non-local glows each gathering
+   `effects/electric1` and `effects/sc_softglow` — loaded there only because another effect in that demo shares them.
+   *Read*: `MapAssets.LoadRocketTrail` resolves materials only for the systems the demo reaches, and that list
+   (`LoadedMap.ParticleSystemsUsed`) never named the glow, which no message carries — the client makes it
+   (`tf_player_shared.cpp:7578-7584`) — while `CTFPlayer::Precache` precaches both teams' for every player
+   (`tf_player.cpp:3034-3035`). So nothing was ever wrong with the view-model pass, and any demo whose other effects do
+   not share these two materials drew every crit glow as nothing, local or not. Fixed: both are in the list
+   (`LoadedMapTests.ParticleSystemsUsed_AnyDemo_HasBothTeamsCritGlows`). *Compared by looking*: at 2345 orange lightning
+   round the arms and shotgun, as TF2; at 2780 plain, as TF2; at 2040 none visible on the launcher, as TF2 — though the
+   view-model pass draws the glow's 2 batches there (48 and 90 corners). *Interpolated*: that they are hidden behind or
+   beside the launcher rather than missing a rule; not traced.
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 
