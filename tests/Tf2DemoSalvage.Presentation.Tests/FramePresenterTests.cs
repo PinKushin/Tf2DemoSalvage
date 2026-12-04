@@ -209,6 +209,29 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
+    /// **A frame that runs no effects is still heard by the CritPower loops** (B903 review 19): its tick is what a later
+    /// seek's landing is compared with, so a seek back to before it reloads. A frame holding a seek for the effects is not
+    /// heard, so the landing it holds is compared with what was heard before — the control.
+    /// </remarks>
+    [TestCase(false, 100)]
+    [TestCase(true, null)]
+    public void DrawOver_AFrameWithNoTrailDefinition_IsHeardByTheCritPowerLoops(bool seek, int? heard)
+    {
+        FramePresenter frames = Presenter();
+        FakeFrameDevice device = new();
+
+        if (seek)
+        {
+            frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
+            frames.DrawOver(Frame(tick: 100), AlongX, device);
+        }
+
+        frames.DrawOver(Frame(tick: 100), AlongX, device);
+
+        frames.CritPowerHeardTo.ShouldBe(heard);
+    }
+
+    /// <remarks>
     /// **The glow gate fades on `gpGlobals->frametime`** (`GetFractionVisible`, `c_pixel_visibility.cpp:362, 390`), which
     /// `GetFrameTime` answers 0 while paused (B880 review 13d): a paused frame of 0.05 real seconds fades nothing; a playing
     /// one at half speed fades its 0.025 demo seconds, not the real 0.05.

@@ -718,6 +718,15 @@ public sealed partial class FramePresenter
             _seekPending = false;
 
             partAt = Part("camera particles/bursts", partAt);
+        }
+        else if (!seeked)
+        {
+            // No effects run, but the frame is heard: the tick a later seek's landing is compared with (B903 review 19).
+            _bursts.HearCritPower(tick, Replaying);
+        }
+
+        if (trails)
+        {
 
             EffectEntityFrame strips = new(
                 _frame.Timeline, _frame.Loaded, tick, viewing, _moment.Drawn, _frame.ViewportWidth, _moment.ViewerVisionFlags);

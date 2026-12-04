@@ -60,6 +60,9 @@ public sealed class CritPowerSounds
     /// <param name="tick">The frame's tick.</param>
     public void Hear(int tick) => _heardTo = tick;
 
+    /// <summary>The last tick a heard frame reached, or null before one.</summary>
+    public int? HeardTo => _heardTo;
+
     /// <summary>
     /// Forgets every loop without stopping it: a new recording, whose sounds start from silence. A landing held stays held:
     /// the new recording's opening rebuild lands before its first frame forgets (B903 review 15, Fable).

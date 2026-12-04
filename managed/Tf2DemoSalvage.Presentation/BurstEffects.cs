@@ -533,9 +533,9 @@ public sealed class BurstEffects
             {
                 CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
             }
-            else if (!frame.Silent)
+            else
             {
-                _critPower.Hear(frame.Tick);
+                HearCritPower(frame.Tick, frame.Silent);
             }
 
             return _whizzes;
@@ -1414,6 +1414,23 @@ public sealed class BurstEffects
 
     /// <inheritdoc cref="CritPowerSounds.Landing"/>
     internal bool CritPowerLanding => _critPower.Landing;
+
+    /// <inheritdoc cref="CritPowerSounds.HeardTo"/>
+    internal int? CritPowerHeardTo => _critPower.HeardTo;
+
+    /// <summary>
+    /// A frame whose loops are not stepped, which changes none of them, is still heard (<see cref="CritPowerSounds.Hear"/>)
+    /// unless a seek's silent replay or a landing held for the next stepped frame (B903 reviews 18, 19).
+    /// </summary>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="silent">Whether the frame is a seek's replay.</param>
+    internal void HearCritPower(int tick, bool silent)
+    {
+        if (!silent && !_critPower.Landing)
+        {
+            _critPower.Hear(tick);
+        }
+    }
 
     /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
     private Func<int, (float X, float Y, float Z)>? _critPowerAt;
