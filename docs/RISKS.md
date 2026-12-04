@@ -49074,8 +49074,9 @@ Found in B903 part 5. *Read*: a map load uploads textures only for the systems `
 which are those the demo's messages, tracers and a few known families reach. An effect the client makes on its own, with
 no message naming it, has its definition but not its materials, and draws nothing unless another listed effect shares
 them; B903's crit glow was one (*measured*: zero view-model batches until it was listed). TF2 precaches many such systems
-for every player (`CTFPlayer::Precache`, `tf_player.cpp:2990-3060` region: `healthgained_*`, `overhealedplayer_*_pluses`,
-`highfive_*`, `god_rays`, taunt effects…). Not yet done: list every client-made system the viewer offers and check each
+for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgained_*` :3028-3033, `critgun_weaponmodel_*`
+:3034-3035, `overhealedplayer_*_pluses` :3036-3037, `highfive_*` :3038-3039, `god_rays` :3040, `taunt_flip_land_*`
+:3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
 against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — needs owner (hear the CritPower loop; a demoman POV with a shield for the local cool-down)
@@ -49139,7 +49140,8 @@ view model, in the team's colour. Unread until now because the condition itself 
    the glow (BUILT 2026-12-04):** its property releases the effect (`particle_property.cpp:69-74`; an awake effect is
    stopped, not removed, :259-279), but `m_pCritBoostEffect` still names it, so it is the same run, released
    (`CritBoostRun.Released`): emission stops at the deletion and its points stay where the weapon was the tick before,
-   since no owner moves them and its control point's entity reads null, giving no boxes. It is **drawn**, not hidden —
+   since no owner moves them, and (*interpolated*: the hitbox initializers over a deleted entity are not read) its control
+   point's entity reads null, giving no boxes. It is **drawn**, not hidden —
    `CNewParticleEffect::DrawModel` asks nothing of an owner (`particles_new.cpp:509-601`); until part 4 it was offered
    undrawn, which hid its fade. `m_pCritBoostEffect` is an `HPARTICLEFFECT`, a `CUtlReference` (`c_tf_player.h:750`,
    `particles_new.h:334`), which nulls when a stopped effect finishes and is deleted (`particlemgr.cpp:1582-1585`,
@@ -49274,13 +49276,20 @@ view model, in the team's colour. Unread until now because the condition itself 
    so a paused replay takes its point as it is now. The loop is made by the same update, for every player: destroyed with
    the effect by a refresh or the display ending (`:7541-7547`), made where none exists while he holds a TF weapon
    (`:7604`) — a weapon's deletion and a released effect's finish touch only the particles, so it outlives those — and
-   never where the enemy early return made no effect (`CritBoostEffects.Loops`, `Loops_*` in
+   never where the enemy early return made no effect. *Interpolated:* the engine makes it whether or not an effect was
+   made (`:7603`); here it rides on the effect, which differs only where his view model is missing, taken never to be — a
+   player with no team sent makes team 0's BLU effect as the engine does (`At_APlayerWithNoTeamSent_ShowsTeamZerosGlow`)
+   (`CritBoostEffects.Loops`, `Loops_*` in
    `CritBoostEffectsConformanceTests`). The local player's effect needs no weapon but his loop does, so a kritzed recorder
    holding nothing glows silently until the next event after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
    `Play( loop, 1.0, 100 )`, a patch at pitch 100 and the script's kept volume (`EntitySounds.PlayedPatch`, shared with the
-   medigun's loops), from the player's entity where the frame drew him; a refresh stops then starts; a seek's replay hears
-   nothing and its landing starts every loop alive there, drawn from the loop's own start so the wave is the
-   playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn`).
+   medigun's loops), from the player's entity where the frame drew him, else where the recording has him; a refresh stops
+   then starts; a seek's replay hears nothing, and the frame after its landing leaves the playthrough's loops playing
+   (B550's rule): after a seek back, whose reload silenced everything, every loop alive starts again; after one ahead,
+   which stops nothing, only the skipped ticks' changes are made. Not on the landing itself, whose emitted sounds the
+   sound presenter deals without starting (review 13, Fable: a start there was lost while the loop was believed playing).
+   *Interpolated:* one frame late, in a seek that is ours; the wave is drawn from the loop's own start, so it is the
+   playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_*` in `BurstEffectsTests`).
    `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes nothing: the table
    `CTFGameRules` builds (`tf_gamerules.cpp:17124-17410`) names no `Weapon_General.CritPower`. *Not verified by
    listening or looking:* no POV capture of the view-model glow and no recording of the loop yet (the view-model glow
@@ -49323,7 +49332,8 @@ view model, in the team's colour. Unread until now because the condition itself 
    model, before or after a `demo_gototick`. Tint: the kritzed launcher draws orange-white in both, the shotgun red in both,
    plain after the boost in both. Lightning: neither draws any on the launcher; after the switch TF2 draws orange lightning
    round the arms and the shotgun and the viewer draws none (tick 2400). *Measured* (the viewer's own log): both runs are
-   offered, from 1434 and from 2334 (the switch's remake), loaded, the player drawn, 47 boxes posed. So the decision
+   offered, from 1434 and from 2334 (a remake at the switch, by an event the log did not name: not his think, which
+   never updates his glow, nor a delayed switch, which is no refresh — not explained), loaded, the player drawn, 47 boxes posed. So the decision
    matches TF2 and the draw does not. Not yet known: whether the view-model pass draws the burst at all, or draws it
    somewhere off screen.
    **Cause and fix (2026-12-04): the glow's materials were never loaded.** *Measured* (a temporary log in

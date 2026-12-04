@@ -1394,9 +1394,50 @@ public sealed class BurstEffects
     /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
     private Func<int, (float X, float Y, float Z)>? _critPowerAt;
 
-    /// <summary>Where the frame drew a player, or the origin for one it did not.</summary>
-    private (float X, float Y, float Z) CritPowerAt(int entity) =>
-        _playersNow.TryGetValue(entity, out Vector3 drawn) ? (drawn.X, drawn.Y, drawn.Z) : default;
+    /// <summary>
+    /// Where the frame drew a player, else where the recording has him: the loop names his entity
+    /// (`tf_player_shared.cpp:7608`), and a dormant entity keeps its last origin. *Interpolated:* one in neither plays from
+    /// the world's origin.
+    /// </summary>
+    private (float X, float Y, float Z) CritPowerAt(int entity)
+    {
+        if (_playersNow.TryGetValue(entity, out Vector3 drawn))
+        {
+            return (drawn.X, drawn.Y, drawn.Z);
+        }
+
+        if (_critRecorded is { } recorded)
+        {
+            foreach (ScenePlayer player in recorded)
+            {
+                if (player.EntityIndex == entity)
+                {
+                    return (player.X, player.Y, player.Z);
+                }
+            }
+        }
+
+        return default;
+    }
+
+    /// <summary>A recorded player's eye height, ducked (`FL_DUCKING`) or standing (`g_TFClassViewVectors`), or 0 for none.</summary>
+    private float EyeHeight(int entity)
+    {
+        foreach (ScenePlayer player in _critRecorded ?? [])
+        {
+            if (player.EntityIndex == entity)
+            {
+                int playerClass = player.PlayerClass ?? 0;
+
+                return player.IsCrouched ? PlayerEye.Ducking(playerClass) : PlayerEye.Standing(playerClass);
+            }
+        }
+
+        return 0f;
+    }
+
+    /// <summary>The recorded players on the tick the crit glows last showed.</summary>
+    private IReadOnlyList<ScenePlayer>? _critRecorded;
 
     /// <summary>The timeline's dormancy of an entity at a tick, made once per timeline rather than each frame.</summary>
     private Func<int, int, bool>? _critDormantAt;
@@ -1464,6 +1505,8 @@ public sealed class BurstEffects
         Func<int, int?>? packetAt = null,
         Func<int, int, bool>? dormantAt = null)
     {
+        _critRecorded = recordedAt(tick);
+
         foreach (CritBoostRun run in _critBoosts.At(
                      tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter, packetAt))
         {
@@ -1497,7 +1540,10 @@ public sealed class BurstEffects
                 continue;
             }
 
-            ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
+            // Unposed, the view model is still where each frame puts it, the view's eye (`CViewRender::SetUpViews`,
+            // view.cpp:690-693, :764-767), which playing his recording is his. *Interpolated:* facing his yaw, not his pitch.
+            ParticleControlPoint now = viewModelAt ?? ParticleControlPoint.Facing(
+                run.OnViewModel ? drawn + new Vector3(0f, 0f, EyeHeight(entity)) : drawn, _yawsNow.GetValueOrDefault(entity));
 
             // *Interpolated:* the view model keeps no history here, so a replay takes its point as it is now.
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = run.OnViewModel
@@ -1508,9 +1554,10 @@ public sealed class BurstEffects
                         : now,
                      null);
 
-            // Released, its weapon deleted: its property is gone, so nothing moves its points from the weapon's last tick
-            // and its control point's entity reads null, which gives it no boxes. It is drawn all the same —
-            // `CNewParticleEffect::DrawModel` asks nothing of an owner (particles_new.cpp:509-601).
+            // Released, its weapon deleted: its property is gone, so nothing moves its points from the weapon's last tick.
+            // It is drawn all the same — `CNewParticleEffect::DrawModel` asks nothing of an owner (particles_new.cpp:509-601).
+            // *Interpolated:* its control point's entity is taken to read null, giving no boxes (the hitbox initializers
+            // over a deleted entity are not read), and a tick no playing frame drew him takes where he is now.
             ParticleControlPoint here = now;
 
             if (run.Released is { } released)
@@ -1571,11 +1618,14 @@ public sealed class BurstEffects
     /// A restarted glow's emission: stopped from its release to its restart, and by its weapon's dormancy before.
     /// </summary>
     /// <remarks>
+    /// The weapon's dormancy stops nothing from the release on: its property is gone (`~CParticleProperty`,
+    /// particle_property.cpp:69-74), and `StartEmission` (`tf_player_shared.cpp:7595-7598`) re-arms a glow it had stopped.
+    ///
     /// *Interpolated:* a seek whose window starts inside the stop steps that first tick emitting, since a stopped first
     /// tick reads as an owner that makes nothing (ParticleEffects): one tick of births, in a replay that is ours (D221).
     /// </remarks>
     private static Func<int, bool> StoppedBetween(Func<int, bool>? weaponDormant, int stop, int restart, int from) =>
-        then => (then > from && then >= stop && then < restart) || (weaponDormant?.Invoke(then) ?? false);
+        then => then < stop ? weaponDormant?.Invoke(then) ?? false : then > from && then < restart;
 
     /// <summary>An owner's dormancy from a tick on, awake before it, and held from the tick before a release on.</summary>
     private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake, int? released = null) =>

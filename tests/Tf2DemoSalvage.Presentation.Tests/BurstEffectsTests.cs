@@ -493,6 +493,12 @@ public sealed class BurstEffectsTests
         {
             glow.At.ShouldBe(arms, "PATTACH_ABSORIGIN_FOLLOW on view model 0");
         }
+        else
+        {
+            // Each frame puts the view model at the view's eye whether or not it is drawn (`CViewRender::SetUpViews`,
+            // view.cpp:690-693, :764-767), which playing his recording is his eye: his origin plus the heavy's standing height.
+            glow.At.ShouldBe(ParticleControlPoint.Facing(new Vector3(200f, 0f, 75f), 90f));
+        }
     }
 
     /// <remarks>
@@ -522,6 +528,31 @@ public sealed class BurstEffectsTests
             SceneSound loop = bursts.CritPowerSounds[0];
             (loop.Name, loop.EntityIndex, loop.Tick, loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe(("crit_power.wav", Patient, 1000, 200f, 0f, 0f));
         }
+    }
+
+    /// <remarks>
+    /// **A player the frame did not draw loops from where the recording has him**, not the world's origin: the loop names his
+    /// entity (`SoundCreate( filter, entindex(), … )`, `tf_player_shared.cpp:7608`), and a dormant entity keeps its last
+    /// origin. Drawn elsewhere is the control: the frame's position wins.
+    /// </remarks>
+    [TestCase(false, 200f)]
+    [TestCase(true, 50f)]
+    public void StepCritPower_APlayerTheFrameDidNotDraw_StartsHisLoopWhereTheRecordingHasHim(bool drawn, float x)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
+        };
+
+        bursts.DrawnPlayers(drawn ? [MedicDrawn, PatientDrawn with { X = 50f }] : [MedicDrawn], 1000);
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.StepCritPower(1000, scripts, silent: false, seeked: false);
+
+        SceneSound loop = bursts.CritPowerSounds.ShouldHaveSingleItem();
+        (loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe((x, 0f, 0f));
     }
 
     /// <summary>Where a playing frame drew the patient at a tick: one unit along x a tick.</summary>
@@ -585,6 +616,28 @@ public sealed class BurstEffectsTests
         glow.At.ShouldBe(WalkedTo(994));
         Func<int, bool> stopped = glow.DormantAt.ShouldNotBeNull();
         (stopped(994), stopped(995), stopped(996)).ShouldBe((false, true, false));
+    }
+
+    /// <remarks>
+    /// **A restart re-arms a glow whose weapon slept when it was deleted**: `StartEmission` (`tf_player_shared.cpp:7595-7598`)
+    /// asks nothing of the dead weapon's dormancy, which stopped it from 993 and no longer reaches it (`~CParticleProperty`,
+    /// particle_property.cpp:69-74). A weapon awake throughout is the control.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AddCritBoosts_AReleasedGlowWhoseWeaponSleptRestarted_EmitsAgain(bool slept)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(997);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(
+            KritzedOnANewGun, null, PatientWalking, paused: false, static _ => true, 997, systems,
+            deletedAfter: static (entity, after) => entity == PatientsGun && after < 995 ? 995 : null,
+            dormantAt: (entity, then) => slept && entity == PatientsGun && then >= 993);
+
+        Func<int, bool> stopped = bursts.Bursts.ShouldHaveSingleItem().DormantAt.ShouldNotBeNull();
+        (stopped(994), stopped(995), stopped(996), stopped(997)).ShouldBe((slept, true, false, false));
     }
 
     /// <remarks>

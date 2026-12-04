@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Scene;
@@ -74,20 +75,53 @@ public sealed class CritPowerSoundsConformanceTests
     }
 
     /// <remarks>
-    /// A seek's replay is heard by nobody and changes nothing; the seek silences what was playing, so its landing starts
-    /// every loop alive there again — the control is the same step without the seek, which starts nothing.
+    /// **The frame a seek lands on changes nothing**: the sound presenter deals that frame's emitted sounds and starts none
+    /// (`SoundPresenter.DealRebuiltLanding`, and a jump drops them), so a start there would be lost while this believed it
+    /// playing. The changes go out on the frame after — the control is the same step without the seek, which starts.
     /// </remarks>
-    [TestCase(true, 1)]
-    [TestCase(false, 0)]
-    public void Step_TheFrameASeekLandsOn_StartsEveryLiveLoopAgainOnlyAfterASeek(bool seeked, int started)
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Step_TheFrameASeekLandsOn_ChangesNothing(bool seeked, int started)
     {
         CritPowerSounds sounds = new();
         sounds.Step(100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false);
-        sounds.Step(400, [new CritPowerLoop(3, 100), new CritPowerLoop(5, 300)], At, Scripts(), silent: true, seeked: false).ShouldBeEmpty();
 
-        IReadOnlyList<SceneSound> landed = sounds.Step(500, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: seeked);
+        sounds.Step(101, [new CritPowerLoop(3, 100), new CritPowerLoop(5, 101)], At, Scripts(), silent: false, seeked: seeked)
+            .Count.ShouldBe(started);
+    }
 
-        landed.Count.ShouldBe(started);
+    /// <remarks>
+    /// **A seek back reloads the demo, which silences everything** (`S_StopAllSounds`, `SoundPresenter.StopForReload`), so
+    /// the frame after its landing starts every loop alive there again. **A seek ahead stops nothing**, so a loop still alive
+    /// plays on and is not started twice, one that ended in the skipped ticks is stopped, and one made there is started:
+    /// the playthrough's state either way (D270).
+    /// </remarks>
+    [TestCase(50, new[] { 3 }, new[] { false })]
+    [TestCase(500, new[] { 5 }, new[] { false })]
+    public void Step_TheFrameAfterASeeksLanding_LeavesThePlaythroughsLoops(int landing, int[] changedEntities, bool[] stops)
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(landing - 5, [new CritPowerLoop(5, 300)], At, Scripts(), silent: true, seeked: true).ShouldBeEmpty();
+        sounds.Step(landing, [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)], At, Scripts(), silent: false, seeked: false)
+            .ShouldBeEmpty();
+
+        IReadOnlyList<CritPowerLoop> alive = landing < 100 ? [new CritPowerLoop(3, 10)] : [new CritPowerLoop(3, 10), new CritPowerLoop(5, 300)];
+        IReadOnlyList<SceneSound> changed = sounds.Step(landing + 1, alive, At, Scripts(), silent: false, seeked: false);
+
+        changed.Select(static sound => sound.EntityIndex).ShouldBe(changedEntities);
+        changed.Select(static sound => sound.IsStop).ShouldBe(stops);
+    }
+
+    [Test]
+    public void Step_TheFrameAfterASeekAheadPastALoopsEnd_StopsIt()
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(100, [new CritPowerLoop(3, 10)], At, Scripts(), silent: false, seeked: false);
+        sounds.Step(500, [], At, Scripts(), silent: false, seeked: true).ShouldBeEmpty();
+
+        SceneSound stopped = sounds.Step(501, [], At, Scripts(), silent: false, seeked: false).ShouldHaveSingleItem();
+        (stopped.EntityIndex, stopped.IsStop, stopped.Tick).ShouldBe((3, true, 501));
     }
 
     /// <remarks>
@@ -101,9 +135,11 @@ public sealed class CritPowerSoundsConformanceTests
         scripts["Weapon_General.CritPower"] = scripts["Weapon_General.CritPower"] with { Waves = ["a.wav", "b.wav", "c.wav", "d.wav"] };
 
         SceneSound played = new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: false)[0];
-        SceneSound landed = new CritPowerSounds().Step(900, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: true)[0];
+        CritPowerSounds seeking = new();
+        seeking.Step(900, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: true).ShouldBeEmpty();
+        SceneSound landed = seeking.Step(901, [new CritPowerLoop(3, 100)], At, scripts, silent: false, seeked: false)[0];
 
-        landed.ShouldBe(played with { Tick = 900 });
+        landed.ShouldBe(played with { Tick = 901 });
     }
 
     [Test]

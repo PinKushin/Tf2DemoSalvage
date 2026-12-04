@@ -16,8 +16,12 @@ namespace Tf2DemoSalvage.Presentation;
 ///                            Play( loop, 1.0, 100 )                                                    (:7603-7611)
 /// </code>
 /// (`tf_player_shared.cpp`). Which loops live at a tick is <see cref="CritBoostEffects.Loops"/>'s; this turns their changes
-/// into starts and stops. **A loop is state, not an event**: a seek silences every sound in flight, so the frame it lands
-/// on starts every loop alive there. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
+/// into starts and stops. **A loop is state, not an event**, so after a seek the playthrough's loops play (D270): a seek
+/// back reloads, which silences everything (`SoundPresenter.StopForReload`), and every loop alive is started again; a seek
+/// ahead stops nothing, so what plays on is kept and only the skipped ticks' changes are made. **Not on the landing frame
+/// itself**, whose emitted sounds the sound presenter deals and does not start (`DealRebuiltLanding`, a jump's drop), but
+/// on the frame after. *Interpolated:* one frame late, in a seek that is ours (D221); the wave is drawn from the loop's
+/// own start either way. `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes
 /// nothing: `CTFGameRules`'s table names no `Weapon_General.CritPower` (`tf_gamerules.cpp:17124-17410`).
 /// </remarks>
 public sealed class CritPowerSounds
@@ -34,8 +38,19 @@ public sealed class CritPowerSounds
     /// <summary>Players whose loop ended this frame; reused.</summary>
     private readonly List<int> _ended = [];
 
+    /// <summary>The last tick a heard frame stepped, which a seek's landing is compared with, or null before one.</summary>
+    private int? _heardTo;
+
+    /// <summary>Whether a seek has been taken and its landing not yet heard.</summary>
+    private bool _seeking;
+
     /// <summary>Forgets every loop without stopping it: a new recording, whose sounds start from silence.</summary>
-    public void Forget() => _playing.Clear();
+    public void Forget()
+    {
+        _playing.Clear();
+        _heardTo = null;
+        _seeking = false;
+    }
 
     /// <summary>One frame: the loops that ended stopped, then the loops that began started.</summary>
     /// <param name="tick">The frame's tick.</param>
@@ -59,16 +74,28 @@ public sealed class CritPowerSounds
         ArgumentNullException.ThrowIfNull(scripts);
 
         _changed.Clear();
-
-        if (seeked)
-        {
-            _playing.Clear();
-        }
+        _seeking |= seeked;
 
         if (silent)
         {
             return _changed;
         }
+
+        // The landing: a seek back has reloaded and silenced every loop; one ahead left them playing. Nothing goes out.
+        if (_seeking)
+        {
+            if (_heardTo is not { } heard || tick < heard)
+            {
+                _playing.Clear();
+            }
+
+            _seeking = false;
+            _heardTo = tick;
+
+            return _changed;
+        }
+
+        _heardTo = tick;
 
         // `SoundDestroy` before `SoundCreate`, as a refresh runs them.
         _ended.Clear();

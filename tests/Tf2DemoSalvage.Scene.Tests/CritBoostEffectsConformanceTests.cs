@@ -108,6 +108,15 @@ public sealed class CritBoostEffectsConformanceTests
     public void At_NoActiveWeapon_ShowsNone() =>
         ShownTeam(Player(3, Kritzed, weapon: null), localEntity: 9, Boostable).ShouldBeNull();
 
+    /// <remarks>
+    /// A player whose team the recording never sent is on `m_iTeamNum`'s default, 0, which is not `TF_TEAM_RED`, so the
+    /// engine makes the BLU glow (`tf_player_shared.cpp:7581-7582`) — never none. A team sent is the control.
+    /// </remarks>
+    [TestCase(null, 0)]
+    [TestCase(Red, Red)]
+    public void At_APlayerWithNoTeamSent_ShowsTeamZerosGlow(int? team, int shown) =>
+        ShownTeam(Player(3, Kritzed) with { Team = team }, localEntity: 9, Boostable).ShouldBe(shown);
+
     [Test]
     public void At_AStealthedOrDisguisedPlayer_ShowsNoneToFriendOrEnemy()
     {

@@ -451,7 +451,7 @@ public sealed class CritBoostEffects
             foreach (int entity in _deleted)
             {
                 Glow finished = _now[entity]!.Value;
-                Record(entity, walked, finished.Loop is null ? null : finished with { Deleted = true });
+                Record(entity, walked, finished with { Deleted = true });
             }
 
             // Everything below runs on a packet: `PlayersAt` answers the last frame at or before a tick, so a tick with
@@ -817,10 +817,8 @@ public sealed class CritBoostEffects
     /// <summary>The effect `Create` makes where none exists: on view model 0 for the local player, else the active weapon.</summary>
     private static Glow? Create(ScenePlayer now, int tick, bool local)
     {
-        if (now.Team is not { } team)
-        {
-            return null;
-        }
+        // A team never sent is `m_iTeamNum`'s default, 0: not `TF_TEAM_RED`, so the BLU glow (:7581-7582).
+        int team = now.Team ?? 0;
 
         if (local)
         {
