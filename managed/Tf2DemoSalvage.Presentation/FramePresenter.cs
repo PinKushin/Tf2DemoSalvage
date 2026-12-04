@@ -719,10 +719,11 @@ public sealed partial class FramePresenter
 
             partAt = Part("camera particles/bursts", partAt);
         }
-        else if (!seeked)
+        else
         {
-            // No effects run, but the frame is heard: the tick a later seek's landing is compared with (B903 review 19).
-            _bursts.HearCritPower(tick, Replaying);
+            // No effects run, but the CritPower loops still take a seek's landing and hear the frame (B903 reviews 19, 20):
+            // the seek stays pending for the effects, which may never run on this map.
+            _bursts.PassCritPower(tick, Replaying, seeked);
         }
 
         if (trails)

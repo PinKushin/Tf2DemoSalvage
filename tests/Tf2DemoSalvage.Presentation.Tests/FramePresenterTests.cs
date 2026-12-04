@@ -209,24 +209,29 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
-    /// **A frame that runs no effects is still heard by the CritPower loops** (B903 review 19): its tick is what a later
-    /// seek's landing is compared with, so a seek back to before it reloads. A frame holding a seek for the effects is not
-    /// heard, so the landing it holds is compared with what was heard before — the control.
+    /// **A frame that runs no effects is still heard by the CritPower loops** (B903 reviews 19, 20): its tick is what a later
+    /// seek's landing is compared with, so a seek back to before it reloads — after a skip too, whose seek stays pending
+    /// for effects that never run here. Without a drawn frame nothing is heard — the control.
     /// </remarks>
-    [TestCase(false, 100)]
-    [TestCase(true, null)]
-    public void DrawOver_AFrameWithNoTrailDefinition_IsHeardByTheCritPowerLoops(bool seek, int? heard)
+    [TestCase(false, false, null)]
+    [TestCase(false, true, 200)]
+    [TestCase(true, true, 200)]
+    public void DrawOver_AFrameWithNoTrailDefinition_IsHeardByTheCritPowerLoops(bool skipFirst, bool draw, int? heard)
     {
         FramePresenter frames = Presenter();
         FakeFrameDevice device = new();
 
-        if (seek)
+        if (skipFirst)
         {
             frames.ShowMomentOver(Frame(tick: 100), 100d, null, static tick => Frame(tick: (int)tick));
             frames.DrawOver(Frame(tick: 100), AlongX, device);
+            frames.SeekPending.ShouldBeTrue("the condition: the skip's seek waits for effects that never run");
         }
 
-        frames.DrawOver(Frame(tick: 100), AlongX, device);
+        if (draw)
+        {
+            frames.DrawOver(Frame(tick: 200), AlongX, device);
+        }
 
         frames.CritPowerHeardTo.ShouldBe(heard);
     }

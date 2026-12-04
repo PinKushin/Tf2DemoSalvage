@@ -526,17 +526,7 @@ public sealed class BurstEffects
 
         if (timeline is null || read is null || systems is null || systems.Count <= 0)
         {
-            // A landing is still heard here, so it is not left for a later recording's first frame (B903 review 16, Gemini);
-            // a landing reads no loops, so none stops. Otherwise nothing changes: a missing effect never destroys the loop,
-            // which only the display ending or a refresh does (`tf_player_shared.cpp:7541-7547`; review 17, Sonnet).
-            if (_critPower.Landing || frame.Seeked)
-            {
-                CritPowerSounds = _critPower.Step(frame.Tick, [], _critPowerAt ??= CritPowerAt, NoScripts, frame.Silent, frame.Seeked);
-            }
-            else
-            {
-                HearCritPower(frame.Tick, frame.Silent);
-            }
+            PassCritPower(frame.Tick, frame.Silent, frame.Seeked);
 
             return _whizzes;
         }
@@ -1419,14 +1409,22 @@ public sealed class BurstEffects
     internal int? CritPowerHeardTo => _critPower.HeardTo;
 
     /// <summary>
-    /// A frame whose loops are not stepped, which changes none of them, is still heard (<see cref="CritPowerSounds.Hear"/>)
-    /// unless a seek's silent replay or a landing held for the next stepped frame (B903 reviews 18, 19).
+    /// A frame whose effects do not run — no demo, no game, no particle systems or no trail definition — and so steps no
+    /// loop: a landing held or a seek is still taken there, reading no loops, so none stops (B903 reviews 16, 17, 20); any
+    /// other frame heard is still the tick a later seek's landing is compared with (<see cref="CritPowerSounds.Hear"/>,
+    /// reviews 18, 19). Nothing else changes: a missing effect never destroys the loop, which only the display ending or a
+    /// refresh does (`tf_player_shared.cpp:7541-7547`).
     /// </summary>
     /// <param name="tick">The frame's tick.</param>
     /// <param name="silent">Whether the frame is a seek's replay.</param>
-    internal void HearCritPower(int tick, bool silent)
+    /// <param name="seeked">Whether the frame landed by a seek.</param>
+    internal void PassCritPower(int tick, bool silent, bool seeked)
     {
-        if (!silent && !_critPower.Landing)
+        if (_critPower.Landing || seeked)
+        {
+            CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked);
+        }
+        else if (!silent)
         {
             _critPower.Hear(tick);
         }
