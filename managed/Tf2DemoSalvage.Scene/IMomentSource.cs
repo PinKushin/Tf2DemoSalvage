@@ -616,13 +616,7 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     private Func<double, float>? _serverTimeAt;
 
     /// <inheritdoc/>
-    /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>
-    public float ServerTimeAt(double tick)
-    {
-        int whole = (int)Math.Floor(tick);
-
-        return (float)(((timeline.ServerTickAt(whole) ?? whole) + (tick - whole)) * timeline.IntervalPerTick);
-    }
+    public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
 
     /// <inheritdoc />
     public void OnNewModel(

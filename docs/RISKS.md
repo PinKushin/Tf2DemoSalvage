@@ -49086,8 +49086,10 @@ view model, in the team's colour. Unread until now because the condition itself 
    another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`). *A first reading corrected by
    re-review (Fable)*: `Weapon_Switch` is not the local player's prediction only — `SharedThink` completes a delayed
    holster switch for ANY player (`:3099-3101`, run through `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6151`), so
-   `m_flHolsterAnimTime` (networked, `:440`, decoded now as `ScenePlayer.HolsterAnimTime`) falling back to zero is an
-   update (`At_ADelayedSwitchCompleting_UpdatesTheEffect`). `CritBoostEffects.Step` updates on those alone, so a
+   the client's curtime reaching `m_flHolsterAnimTime` (networked, `:440`, decoded now as `ScenePlayer.HolsterAnimTime`)
+   is an update, once per time sent, and a time the server clears first (a death) never completes
+   (`At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt`; round 2's reading, the networked time clearing,
+   was corrected by Fable's second re-review from `:11819-11825`). `CritBoostEffects.Step` updates on those alone, so a
    rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
    that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
    (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
@@ -49098,10 +49100,18 @@ view model, in the team's colour. Unread until now because the condition itself 
    (`At_ASeekLongAfterTheEffectWasMade_IsThePlaythroughsWeapon`). This replaced a first build's 30-second look-back,
    whose ceiling GLM's re-review named. A player returning from dormancy keeps his effect, as the engine's
    `SyncConditions` diffs against the conditions he left with (`:1417-1421`); a new serial in his slot arrives fresh
-   (`At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`). The weapon scripts or item schema arriving
-   mid-playback forgets the log (`CritBoostEffects.Forget`), since it was decided without the weapon branches.
-   `m_iWeaponType` is parsed case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`).
+   (`At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`). A player arriving is diffed against no
+   conditions, as a created player's `SyncConditions` is, so a weapon branch alone makes nothing until an event
+   (`At_APlayerArrivingWithOnlyAWeaponBranch_MakesNoEffectUntilAnEvent`). The weapon scripts or item schema arriving
+   mid-playback hand `At` new weapon branches, which forget the log and the runs, since both were decided without them
+   (`At_ARunDecidedBeforeTheScripts_StartsAsASeekWithThemWould`). `m_iWeaponType` is parsed
+   case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`), for the glow and the activity role alike
+   (`WeaponRolesTests.ParseWeaponType_AScriptsText_IsQStrcmpsMatchOrPrimary`).
    *Interpolated*: the condition think and the holster completion are taken as running once a tick, not a frame.
+   A player's run also carries through his dormancy, so the glow's particles keep their age on return, as the engine
+   keeps the effect and only sets it dormant (`particle_property.cpp:465-475`, `c_baseentity.cpp:4023`); the draw skips
+   him while absent (found by Sonnet's second re-review; `At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`
+   asserts the run's start).
    `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
    `mult_crit_when_health_is_below_percent` hooked on the active weapon against `HealthFraction`, `:8075-8091`) are now
    read by `CritBoostEffects.WeaponCrits` (`m_iWeaponType` from the weapon script's `WeaponType`), shared by the glow and

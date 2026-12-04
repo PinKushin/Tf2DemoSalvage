@@ -288,15 +288,66 @@ public sealed class CritBoostEffectsConformanceTests
     /// next tick must settle as a seek would, not carry the old answer forward for want of an event.
     /// </remarks>
     [Test]
-    public void Forget_AfterTheScriptsArrive_SettlesAsASeekWould()
+    public void At_AfterTheScriptsArrive_SettlesAsASeekWould()
     {
         CritBoostEffects effects = new();
         Func<int, IReadOnlyList<ScenePlayer>> players =
             tick => [Player(3, tick >= 100 ? With(PlayerConditions.CritBoostedRageBuff) : default)];
 
         effects.At(150, players, null, Boostable).ShouldBeEmpty("no scripts, no weapon branch");
-        effects.Forget();
         effects.At(151, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// The runs are part of what a forget drops: rage on a primary from 50 and 11 from 100 glow from 100 without the
+    /// scripts and from 50 with them, so once they arrive the run is met as a seek meets it, already going, and stepped
+    /// from one window back (84), never from the start decided without them (100).
+    /// </remarks>
+    [Test]
+    public void At_ARunDecidedBeforeTheScripts_StartsAsASeekWithThemWould()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(3, tick switch
+        {
+            >= 100 => With(PlayerConditions.CritBoostedRageBuff, PlayerConditions.CritBoosted),
+            >= 50 => With(PlayerConditions.CritBoostedRageBuff),
+            _ => default,
+        })];
+
+        effects.At(150, players, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(100, "control: no weapon branch");
+        effects.At(150, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().From
+            .ShouldBe(new CritBoostEffects().At(150, players, null, Boostable, PrimaryIs40)[0].From);
+        effects.At(151, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().From.ShouldBe(150 - CritBoostEffects.WindowTicks);
+    }
+
+    /// <remarks>
+    /// A different recording forgets on its own: what one instance answers after another's players is what a fresh one
+    /// answers, with the runs' starts included.
+    /// </remarks>
+    [Test]
+    public void At_AnotherRecordingsPlayers_AnswersAsAFreshInstance()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> first = tick => [Player(3, tick >= 100 ? With(PlayerConditions.CritBoosted) : default)];
+        Func<int, IReadOnlyList<ScenePlayer>> second = tick => [Player(3, tick >= 120 ? With(PlayerConditions.CritBoosted) : default)];
+        CritBoostEffects effects = new();
+
+        effects.At(150, first, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(100, "control");
+        effects.At(150, second, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(120);
+    }
+
+    /// <remarks>
+    /// A player arriving is diffed against no conditions (`SyncConditions`, `tf_player_shared.cpp:1417-1421`): one with
+    /// none that updates makes no `UpdateCritBoostEffect` call, so a weapon branch alone shows nothing until an event,
+    /// where one arriving crit-boosted makes the effect at once.
+    /// </remarks>
+    [Test]
+    public void At_APlayerArrivingWithOnlyAWeaponBranch_MakesNoEffectUntilAnEvent()
+    {
+        Func<ScenePlayer, bool> always = static _ => true;
+
+        new CritBoostEffects().At(100, static _ => [Player(3, default)], null, Boostable, always).ShouldBeEmpty();
+        new CritBoostEffects().At(100, static _ => [Player(3, With(PlayerConditions.CritBoosted))], null, Boostable)
+            .ShouldHaveSingleItem("control: arriving boosted");
     }
 
     /// <remarks>
@@ -318,21 +369,30 @@ public sealed class CritBoostEffectsConformanceTests
     /// <remarks>
     /// A delayed switch (`holster_anim_time`) completes in `SharedThink` for every player (`tf_player_shared.cpp:3099-3101`)
     /// and reaches `Weapon_Switch`'s update (:11891): a rage-buffed pyro whose delayed switch to his primary completes gets
-    /// the glow, where an instant switch, no update for anyone but the local player, would not.
+    /// the glow, where an instant switch, no update for anyone but the local player, would not. It completes when the
+    /// client's curtime reaches the pending time (:11819-11825), not when the server's clear arrives; one the server
+    /// clears first (a death, `ForceRespawn`) never completes on the client.
     /// </remarks>
-    [Test]
-    public void At_ADelayedSwitchCompleting_UpdatesTheEffect()
+    /// <param name="clearedAt">The tick the server's time clears.</param>
+    /// <param name="glowsAt">The tick the glow is first shown, or null for never.</param>
+    [TestCase(125, 120)]
+    [TestCase(115, null)]
+    public void At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt(int clearedAt, int? glowsAt)
     {
         Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
         [
             Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: tick < 120 ? 41 : 40) with
             {
-                HolsterAnimTime = tick is >= 110 and < 125 ? 5f : 0f,
+                HolsterAnimTime = tick >= 110 && tick < clearedAt ? 1.2f : 0f,
             },
         ];
+        CritBoostEffects effects = new();
 
-        new CritBoostEffects().At(124, players, null, Boostable, PrimaryIs40).ShouldBeEmpty("switched, but no update yet");
-        new CritBoostEffects().At(125, players, null, Boostable, PrimaryIs40).ShouldHaveSingleItem().Weapon.ShouldBe(40);
+        for (int tick = 100; tick <= 140; tick++)
+        {
+            effects.At(tick, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
+                .Count.ShouldBe(tick >= glowsAt ? 1 : 0, $"tick {tick}");
+        }
     }
 
     /// <remarks>
@@ -358,21 +418,33 @@ public sealed class CritBoostEffectsConformanceTests
     /// <remarks>
     /// A kritzed player who leaves the recording and returns with the same conditions is the same `C_TFPlayer`, dormant
     /// between: his effect survives and `SyncConditions` finds nothing changed (`tf_player_shared.cpp:1417-1421`), so it
-    /// stays on the first weapon. A new player in the slot (another serial number) starts with none.
+    /// stays on the first weapon, and its particles keep their age, dormant rather than destroyed
+    /// (`particle_property.cpp:465-475`). A new player in the slot (another serial number) starts with none, and his
+    /// effect is a new one even on a weapon entity of the same number.
     /// </remarks>
-    [TestCase(0, 40)]
-    [TestCase(1, 41)]
-    public void At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne(int serialAfter, int weapon)
+    [TestCase(0, 41, 40, 100)]
+    [TestCase(1, 41, 41, 161)]
+    [TestCase(1, 40, 40, 161)]
+    public void At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne(int serialAfter, int weaponAfter, int weapon, int from)
     {
         Func<int, IReadOnlyList<ScenePlayer>> players = tick => tick switch
         {
             < 100 => [],
             <= 150 => [Player(3, Kritzed, weapon: 40)],
             <= 160 => [],
-            _ => [Player(3, Kritzed, weapon: 41) with { SerialNumber = serialAfter }],
+            _ => [Player(3, Kritzed, weapon: weaponAfter) with { SerialNumber = serialAfter }],
         };
 
         new CritBoostEffects().At(170, players, null, Boostable).ShouldHaveSingleItem().Weapon.ShouldBe(weapon);
+
+        CritBoostEffects played = new();
+
+        for (int tick = 100; tick < 170; tick++)
+        {
+            played.At(tick, players, null, Boostable);
+        }
+
+        played.At(170, players, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(from);
     }
 
     /// <summary>The rage buff's primary-only crits, with weapon 40 the primary.</summary>

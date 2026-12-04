@@ -38,9 +38,9 @@ public sealed class WeaponRoles
     /// Exactly the eight <c>tf_weapon_parse.cpp:134-167</c> compares against. A script naming anything
     /// else — the passtime gun's <c>utility</c> — keeps <c>m_iWeaponType</c>'s
     /// <c>TF_WPN_TYPE_PRIMARY</c> from the constructor (<c>:51</c>), which is what storing nothing and
-    /// answering <c>PRIMARY</c> below reproduces.
+    /// answering <c>PRIMARY</c> below reproduces. Ordinal, as <c>Q_strcmp</c> is: <c>"Secondary"</c> is none of the eight.
     /// </remarks>
-    private static readonly Dictionary<string, int> WeaponTypes = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, int> WeaponTypes = new(StringComparer.Ordinal)
     {
         ["primary"] = 0,
         ["secondary"] = 1,
@@ -57,8 +57,7 @@ public sealed class WeaponRoles
     /// <returns>A <c>TF_WPN_TYPE_*</c>: the constructor's <c>TF_WPN_TYPE_PRIMARY</c> (<c>:51</c>) for anything not one of the eight.</returns>
     /// <remarks>Case-sensitive, as <c>Q_strcmp</c> is: <c>"Secondary"</c> stays primary.</remarks>
     public static int ParseWeaponType(string? weaponType) =>
-        weaponType is not null && WeaponTypes.TryGetValue(weaponType, out int parsed) &&
-        !weaponType.AsSpan().ContainsAnyInRange('A', 'Z') ? parsed : 0;
+        weaponType is not null && WeaponTypes.TryGetValue(weaponType, out int parsed) ? parsed : 0;
 
     /// <summary><c>TF_WPN_TYPE_ITEM1</c>, <c>tf_item_constants.h:25</c>.</summary>
     private const int ItemOne = 6;

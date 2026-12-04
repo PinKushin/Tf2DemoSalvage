@@ -51,7 +51,7 @@ public static class LocalChargeGlow
 
         int now = (int)Math.Floor(tick);
 
-        if (localAt(now) is not { PlayerClass: Demoman })
+        if (localAt(now) is not { PlayerClass: Demoman } local)
         {
             return null;
         }
@@ -71,7 +71,7 @@ public static class LocalChargeGlow
 
         // At rest: quiet from the run through now, so every replayed bind finds the glow clear and nothing owed, and binds
         // none — the frame's common case, answered without the look-back.
-        if (start == now - 1 && !Charging(localAt(now)!.Value))
+        if (quiet >= QuietTicks && start == now - 1 && !Charging(local))
         {
             return null;
         }

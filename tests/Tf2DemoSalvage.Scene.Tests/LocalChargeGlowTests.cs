@@ -59,6 +59,21 @@ public sealed class LocalChargeGlowTests
     [Test]
     public void At_WhileCharging_IsNoCoolDown() => At(150).ShouldBeNull();
 
+    /// <remarks>
+    /// A charge on the recording's first tick, quiet on the next: fewer quiet ticks than the run needs, so the replay runs
+    /// from tick 0 and the fade is `1 - 0.015 / 0.3`, not the rest answer.
+    /// </remarks>
+    [Test]
+    public void At_TheTickAfterAChargeOnTickZero_IsTheFade() =>
+        LocalChargeGlow.At(
+                1,
+                at => new ScenePlayer(1, 0f, 0f, 0f, 2, 175, Demoman, Conditions: at == 0 ? With(PlayerConditions.ShieldCharge) : default)
+                {
+                    ChargeMeter = 50f,
+                },
+                at => (float)(at * Interval))!
+            .Value.ShouldBe(0.95f, 1e-4f);
+
     /// <remarks>1.65 s after the charge: `1 - (1.65 - 1.5) / 0.3`.</remarks>
     [Test]
     public void At_AMeleeCritOwed1Point65SecondsAfterTheCharge_IsAHalf() =>

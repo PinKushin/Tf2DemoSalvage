@@ -44,10 +44,13 @@ public sealed class CritGlowProbe : IProbe
         int runs = 0;
 
         output.WriteLine($"recorder {timeline.RecorderEntityIndex?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
+        output.WriteLine("no install read: IsCritBoosted's weapon branches and CanBeCritBoosted's no_crit_boost are off");
 
         foreach (TimelineFrame frame in timeline.Frames)
         {
-            foreach (CritBoostRun run in effects.At(frame.Tick, timeline.PlayersAt, timeline.RecorderEntityIndex, static _ => true)
+            foreach (CritBoostRun run in effects.At(
+                    frame.Tick, timeline.PlayersAt, timeline.RecorderEntityIndex, static _ => true, null, timeline.FirstTick,
+                    then => timeline.ServerTimeAt(then))
                 .Where(run => seen.Add((run.Entity, run.From))))
             {
                 runs++;

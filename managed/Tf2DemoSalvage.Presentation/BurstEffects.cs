@@ -1341,7 +1341,6 @@ public sealed class BurstEffects
             _critWeaponsOf = _readOf?.Weapons;
             _critHooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
             _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, _critHooks) : null;
-            _critBoosts.Forget();
         }
 
         AddCritBoosts(
@@ -1353,7 +1352,8 @@ public sealed class BurstEffects
             tick,
             systems,
             _weaponCrits,
-            timeline.FirstTick);
+            timeline.FirstTick,
+            then => timeline.ServerTimeAt(then));
     }
 
     /// <summary>The weapon scripts <see cref="_weaponCrits"/> was made over.</summary>
@@ -1372,6 +1372,7 @@ public sealed class BurstEffects
     /// <param name="systems">The loaded particle systems by name.</param>
     /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
     /// <param name="firstTick">The recording's first tick.</param>
+    /// <param name="curtimeAt">The server's curtime at a tick, or null.</param>
     internal void AddCritBoosts(
         Func<int, IReadOnlyList<ScenePlayer>> recordedAt,
         int? recorder,
@@ -1381,9 +1382,10 @@ public sealed class BurstEffects
         int tick,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         Func<ScenePlayer, bool>? weaponCrits = null,
-        int firstTick = 0)
+        int firstTick = 0,
+        Func<int, float>? curtimeAt = null)
     {
-        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick))
+        foreach (CritBoostRun run in _critBoosts.At(tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt))
         {
             int entity = run.Entity;
             long key = CritBoostKeys + ((long)run.From << 7) + entity;

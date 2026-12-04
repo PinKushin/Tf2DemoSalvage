@@ -10585,6 +10585,16 @@ public sealed class DemoTimeline
     /// <param name="tick">The demo tick.</param>
     public int? ServerTickAt(int tick) => FrameAt(tick)?.ServerTick;
 
+    /// <summary>The server's curtime at a moment: the last `net_Tick`'s server tick, as the HUD reads it, plus the fraction shown.</summary>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>The curtime in seconds; the demo tick stands in before any `net_Tick`.</returns>
+    public float ServerTimeAt(double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+
+        return (float)(((ServerTickAt(whole) ?? whole) + (tick - whole)) * IntervalPerTick);
+    }
+
     /// <summary>Every `team_round_timer` at a tick.</summary>
     /// <param name="tick">The demo tick.</param>
     public IReadOnlyList<SceneRoundTimer> RoundTimersAt(int tick) => FrameAt(tick)?.RoundTimers ?? [];
