@@ -49099,12 +49099,25 @@ view model, in the team's colour. Unread until now because the condition itself 
    with no packet runs no think: `PlayersAt` hands back the same frame, and nothing thinks or lands
    (`At_ASwitchBetweenSparsePackets_IsSeenByTheNextPacketsThink`). *Interpolated*: a player present in a packet is
    taken as having data in it. The switch goes to `m_hSwitchTo` as held (`:441`, decoded as `ScenePlayer.SwitchTo`;
-   `:3101`, `:11836`), and the update reads the weapon switched to, a null one leaving the active weapon
-   (`basecombatcharacter_shared.cpp:40-41`; `At_ADelayedSwitchCompleting_UpdatesOnTheWeaponSwitchedTo`). A ghost
-   cannot switch (`:11792-11796`): the time is kept and the switch completes on the first think after the ghost mode
-   ends (`At_ADelayedSwitchDueWhileAGhost_CompletesWhenHeIsNoLonger`). *Interpolated*: `Weapon_CanSwitchTo` refusing
-   the switch is not modelled, and nor is a PVS re-entry re-sending the same time, which the engine writes if it
-   differs from the baseline and this keeps as already received. `CritBoostEffects` updates on those alone, so a
+   `:3101`, `:11836`), and the update reads the weapon switched to — its entity, and its class and definition from the
+   weapons he carries, since `m_hActiveWeapon` is set before the update (`basecombatcharacter_shared.cpp:62`) — a null
+   one leaving the active weapon (`:40-41`; `At_ADelayedSwitchCompleting_UpdatesOnTheWeaponSwitchedTo`,
+   `At_ADelayedSwitchCompleting_ReadsTheClassOfTheWeaponSwitchedTo`). A ghost cannot switch (`:11792-11796`): the time
+   is kept and the switch completes on the first think after the ghost mode ends
+   (`At_ADelayedSwitchDueWhileAGhost_CompletesWhenHeIsNoLonger`). *Interpolated*: `Weapon_CanSwitchTo` and `Holster`
+   refusing the switch (`basecombatcharacter_shared.cpp:51-60`) are not modelled, and nor is a PVS re-entry
+   re-sending the same time or condition word, which the engine writes if it differs from the baseline and this keeps
+   as already received. `InvisibilityThink`'s safety net is: a player not a spy who is stealthed has it removed by the
+   client, in the think and again after the data (`:3096`, `:1497`, `:7979-7988`), each removal a refresh (`:7073`);
+   the client's condition words take the server's only where the server changed them, so a cleared bit stays cleared
+   (`At_AStealthedPlayerNotASpy_IsUncloakedByTheClient`). The early return that keeps a cloaked, blinking or disguised
+   player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`, `cdll_util.cpp:167-175`),
+   not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it holds for every player
+   (`At_ABlinkingPlayerNotOnTheLocalTeam_ArrivesWithNoEffect`). A weapon deleted while its player lives stops its
+   particles (`particle_property.cpp:69-74`) and keeps the effect, which an update then only restarts, so nothing
+   draws until a refresh or a display ending (`At_AWeaponDeletedUnderItsGlow_DrawsNoMore`). Disguise completion in the
+   think (`CheckDisguiseTimer`, `:3307`) never runs for another player: `m_flDisguiseCompleteTime` is not networked
+   (`:474` is a prediction field only), so it stays 0. `CritBoostEffects` updates on those alone, so a
    rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
    that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
    (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,

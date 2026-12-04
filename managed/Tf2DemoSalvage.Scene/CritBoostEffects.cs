@@ -48,6 +48,12 @@ public sealed class CritBoostEffects
     /// <summary>What <see cref="At"/> hands back, reused.</summary>
     private readonly List<CritBoostRun> _runs = [];
 
+    /// <summary><see cref="Gather"/>, made once rather than each frame.</summary>
+    private readonly Action<int, ISet<(int Entity, Glow Effect)>> _gather;
+
+    /// <summary>Makes an empty set of effects.</summary>
+    public CritBoostEffects() => _gather = Gather;
+
     /// <summary>Drops every player's remembered effect and run, so the next tick replays afresh.</summary>
     private void Forget()
     {
@@ -55,6 +61,7 @@ public sealed class CritBoostEffects
         _now.Clear();
         _seen.Clear();
         _deletes.Clear();
+        _weaponDeletes.Clear();
         _replayedTo = null;
         _lastFrame = null;
         _runsOf = new(WindowTicks, 0);
@@ -198,19 +205,7 @@ public sealed class CritBoostEffects
 
         ReplayTo(tick, playersAt, canBeCritBoosted, weaponCrits, curtimeAt, deletedAfter);
 
-        // Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, only not drawn
-        // (`particle_property.cpp:465-475`), so his run and its age carry on and the draw skips him while he is absent. A
-        // deleted player's ended in the log at his deletion.
-        foreach (TickRun<(int Entity, Glow Effect)> run in _runsOf.At(tick, (walked, showing) =>
-        {
-            foreach (int entity in _changes.Keys)
-            {
-                if (EffectAt(entity, walked) is { } glow)
-                {
-                    showing.Add((entity, glow));
-                }
-            }
-        }))
+        foreach (TickRun<(int Entity, Glow Effect)> run in _runsOf.At(tick, _gather))
         {
             _runs.Add(new CritBoostRun(run.Key.Entity, run.Key.Effect.Weapon, run.Key.Effect.Team, run.From, null));
         }
@@ -218,12 +213,32 @@ public sealed class CritBoostEffects
         return _runs;
     }
 
+    /// <summary>The effects that draw at a replayed tick.</summary>
+    /// <remarks>
+    /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, only not drawn
+    /// (`particle_property.cpp:465-475`), so his run and its age carry on and the draw skips him while he is absent. A
+    /// deleted player's ended in the log at his deletion; one whose weapon was deleted draws nothing.
+    /// </remarks>
+    private void Gather(int walked, ISet<(int Entity, Glow Effect)> showing)
+    {
+        foreach (int entity in _changes.Keys)
+        {
+            if (EffectAt(entity, walked) is { Gone: false } glow)
+            {
+                showing.Add((entity, glow));
+            }
+        }
+    }
+
     /// <summary>A player's effect: the team colour it was created in and the weapon it was created on.</summary>
     /// <remarks>
     /// And the tick it was made, which is what makes it this effect: one remade by a refresh or for a new player in the
-    /// slot is a new effect whose particles start afresh, even on the same weapon in the same colour.
+    /// slot is a new effect whose particles start afresh, even on the same weapon in the same colour. <c>Gone</c> is an
+    /// effect whose weapon was deleted while its player lives: the weapon's particles stop with it
+    /// (`particle_property.cpp:69-74`), but `m_pCritBoostEffect` is still set, so an update only restarts emission on it
+    /// (:7595-7598) and nothing remakes it until a refresh or a display ending destroys it (:7524-7539).
     /// </remarks>
-    private readonly record struct Glow(int Team, int Weapon, int Made);
+    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false);
 
     /// <summary>Each player's effect, every change in tick order, from <see cref="_firstTick"/> to <see cref="_replayedTo"/>.</summary>
     /// <remarks>
@@ -237,12 +252,25 @@ public sealed class CritBoostEffects
     private readonly Dictionary<int, Glow?> _now = [];
 
     /// <summary>
-    /// Each player as last recorded, up to <see cref="_replayedTo"/>, and the client's own `m_flHolsterAnimTime` after it.
+    /// Each player as last recorded, up to <see cref="_replayedTo"/>, and the client's own `m_flHolsterAnimTime` and
+    /// condition bits after it.
     /// </summary>
-    private readonly Dictionary<int, (ScenePlayer Player, float Holster)> _seen = [];
+    private readonly Dictionary<int, (ScenePlayer Player, float Holster, PlayerConditions Conditions)> _seen = [];
 
-    /// <summary>The tick each player seen with an effect is next deleted, where one is known.</summary>
+    /// <summary>The tick each player seen with an effect is next deleted, or <see cref="int.MaxValue"/> for never.</summary>
     private readonly Dictionary<int, int> _deletes = [];
+
+    /// <summary>
+    /// For each player whose effect draws, the weapon it is on and the tick that weapon is next deleted, or
+    /// <see cref="int.MaxValue"/> for never.
+    /// </summary>
+    private readonly Dictionary<int, (int Weapon, int Tick)> _weaponDeletes = [];
+
+    /// <summary>`TF_TEAM_SPECTATOR`: a SourceTV recording's local player's team (`GetLocalPlayerTeam`).</summary>
+    private const int SpectatorTeam = 1;
+
+    /// <summary>`TF_CLASS_SPY`.</summary>
+    private const int Spy = 8;
 
     /// <summary>Deletes reached on a walked tick, gathered before they are applied.</summary>
     private readonly List<int> _deleted = [];
@@ -302,8 +330,30 @@ public sealed class CritBoostEffects
             foreach (int entity in _deleted)
             {
                 _deletes.Remove(entity);
+                _weaponDeletes.Remove(entity);
                 _seen.Remove(entity);
                 Record(entity, walked, null);
+            }
+
+            // A weapon deleted while its player lives stops its particles and keeps the effect (`Glow.Gone`).
+            _deleted.Clear();
+
+            foreach ((int entity, (int _, int at)) in _weaponDeletes)
+            {
+                if (at <= walked)
+                {
+                    _deleted.Add(entity);
+                }
+            }
+
+            foreach (int entity in _deleted)
+            {
+                if (_now.GetValueOrDefault(entity) is { } glow && glow.Weapon == _weaponDeletes[entity].Weapon)
+                {
+                    Record(entity, walked, glow with { Gone = true });
+                }
+
+                _weaponDeletes.Remove(entity);
             }
 
             // Everything below runs on a packet: `PlayersAt` answers the last frame at or before a tick, so a tick with
@@ -316,72 +366,173 @@ public sealed class CritBoostEffects
             }
 
             _lastFrame = frame;
+            int localTeam = LocalTeam(frame);
 
             foreach (ScenePlayer player in frame)
             {
-                int entity = player.EntityIndex;
-
-                if (entity == _localEntity)
+                if (player.EntityIndex != _localEntity)
                 {
-                    continue;
-                }
-
-                // The same C_TFPlayer seen last, across any dormancy: the effect is kept through it, and the conditions
-                // are diffed against those it last had (`SyncConditions`, `tf_player_shared.cpp:1417-1421`).
-                bool same = _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster) seen) &&
-                    seen.Player.SerialNumber == player.SerialNumber;
-                (ScenePlayer? earlier, float holster) = same ? (seen.Player, seen.Holster) : ((ScenePlayer?)null, 0f);
-
-                // A player with no earlier record, or a new one in his slot, arrives with no effect.
-                Glow? held = earlier is null ? null : _now.GetValueOrDefault(entity);
-
-                // `OnPreDataChanged` → `SharedThink`, before this packet's data lands (`tf_player_shared.cpp:1413-1430`),
-                // and only on a packet: a dormant player receives none and does not think, so a switch that came due while
-                // he was away completes on his return. A delayed switch due by curtime completes on the client's own copy of
-                // the time: `Weapon_Switch` clears it, switches to `m_hSwitchTo` and updates the effect (:11819-11825,
-                // :11891).
-                if (earlier is { } before)
-                {
-                    // `ConditionThink` first (:3170): `CTFCondition_CritBoost::OnThink` updates while TF_COND_CRITBOOSTED
-                    // holds and the effect is not on the active weapon (`tf_condition.cpp:370-393`), both as held.
-                    if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) && before.ActiveWeapon != effect.Weapon)
-                    {
-                        held = Update(held, before, false, canBeCritBoosted, weaponCrits, walked);
-                    }
-
-                    // A ghost cannot switch: `Weapon_Switch` returns before clearing the time or updating (:11792-11796),
-                    // and the think retries. The switch is to `m_hSwitchTo` as held; a null one leaves the active weapon
-                    // (`basecombatcharacter_shared.cpp:40-41`). *Interpolated:* `Weapon_CanSwitchTo` refusing is not
-                    // modelled.
-                    if (holster > 0f && curtime >= holster && !before.Conditions.Has(PlayerConditions.HalloweenGhostMode))
-                    {
-                        holster = 0f;
-                        ScenePlayer switched = before with { ActiveWeapon = before.SwitchTo ?? before.ActiveWeapon };
-                        held = Update(held, switched, false, canBeCritBoosted, weaponCrits, walked);
-                    }
-                }
-
-                // The data lands: the client's copy takes the server's time only when the server sent a new one, so one time
-                // completes once. The same time is the same bits, as sent.
-                if (earlier is not { HolsterAnimTime: { } sent } ||
-                    BitConverter.SingleToInt32Bits(sent) != BitConverter.SingleToInt32Bits(player.HolsterAnimTime ?? 0f))
-                {
-                    holster = player.HolsterAnimTime ?? 0f;
-                }
-
-                _seen[entity] = (player, holster);
-
-                Glow? next = Step(held, player, earlier, canBeCritBoosted, weaponCrits, walked);
-                Record(entity, walked, next);
-
-                if (next is not null && !_deletes.ContainsKey(entity) && deletedAfter?.Invoke(entity, walked) is { } deleted)
-                {
-                    _deletes[entity] = deleted;
+                    Land(player, walked, curtime, localTeam, canBeCritBoosted, weaponCrits, deletedAfter);
                 }
             }
         }
 
         _replayedTo = tick;
+    }
+
+    /// <summary>
+    /// `GetLocalPlayerTeam()` (`cdll_util.cpp:167-175`): the local player's team, which on a SourceTV recording is the
+    /// SourceTV client's own spectator.
+    /// </summary>
+    private int LocalTeam(IReadOnlyList<ScenePlayer> frame)
+    {
+        foreach (ScenePlayer player in frame)
+        {
+            if (player.EntityIndex == _localEntity)
+            {
+                return player.Team ?? SpectatorTeam;
+            }
+        }
+
+        return SpectatorTeam;
+    }
+
+    /// <summary>One packet for one player other than the local one: the think before its data, then the data.</summary>
+    private void Land(
+        ScenePlayer player, int walked, float? curtime, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
+        Func<ScenePlayer, bool>? weaponCrits, Func<int, int, int?>? deletedAfter)
+    {
+        int entity = player.EntityIndex;
+
+        // The same C_TFPlayer seen last, across any dormancy: the effect is kept through it, and the conditions are diffed
+        // against those it last had (`SyncConditions`, `tf_player_shared.cpp:1417-1421`).
+        bool same = _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster, PlayerConditions Conditions) seen) &&
+            seen.Player.SerialNumber == player.SerialNumber;
+        ScenePlayer? earlier = same ? seen.Player with { Conditions = seen.Conditions } : null;
+        float holster = same ? seen.Holster : 0f;
+
+        // A player with no earlier record, or a new one in his slot, arrives with no effect.
+        Glow? held = earlier is null ? null : _now.GetValueOrDefault(entity);
+
+        // The client's condition bits: the server's, except where the think removed one the server has not changed since.
+        PlayerConditions conditions = earlier?.Conditions ?? default;
+
+        // `OnPreDataChanged` → `SharedThink`, before this packet's data lands (`tf_player_shared.cpp:1413-1430`), and only on
+        // a packet: a dormant player receives none and does not think, so a switch that came due while he was away completes
+        // on his return. The old conditions the data is diffed against are taken first (:1417-1421).
+        if (earlier is { } before)
+        {
+            // `ConditionThink` (:3170): `CTFCondition_CritBoost::OnThink` updates while TF_COND_CRITBOOSTED holds and the
+            // effect's owner is not the active weapon (`tf_condition.cpp:370-393`), both as held; a gone effect has none.
+            if (held is { } effect && before.Conditions.Has(PlayerConditions.CritBoosted) &&
+                (effect.Gone ? before.ActiveWeapon is not null : before.ActiveWeapon != effect.Weapon))
+            {
+                held = Update(held, before, false, localTeam, canBeCritBoosted, weaponCrits, walked);
+            }
+
+            // `InvisibilityThink` (:3096, :7979-7988).
+            (held, conditions) = Uncloak(held, before, localTeam, canBeCritBoosted, weaponCrits, walked);
+
+            // A delayed switch due by curtime completes on the client's own copy of the time: `Weapon_Switch` clears it,
+            // switches to `m_hSwitchTo` and updates the effect (:11819-11836, :11891). A ghost cannot switch: it returns
+            // before clearing the time or updating (:11792-11796), and the think retries. A null target leaves the active
+            // weapon (`basecombatcharacter_shared.cpp:40-41`). *Interpolated:* `Weapon_CanSwitchTo` and `Holster`
+            // refusing (:51-60) are not modelled.
+            if (holster > 0f && curtime >= holster && !conditions.Has(PlayerConditions.HalloweenGhostMode))
+            {
+                holster = 0f;
+                ScenePlayer switched = SwitchedTo(before with { Conditions = conditions });
+                held = Update(held, switched, false, localTeam, canBeCritBoosted, weaponCrits, walked);
+            }
+        }
+
+        // The data lands. The client's copy of a value takes the server's only when the server sent a new one, so one time
+        // completes once, and a condition word the think cleared stays cleared until the server changes it. The same time
+        // is the same bits, as sent.
+        if (earlier is not { HolsterAnimTime: { } sent } ||
+            BitConverter.SingleToInt32Bits(sent) != BitConverter.SingleToInt32Bits(player.HolsterAnimTime ?? 0f))
+        {
+            holster = player.HolsterAnimTime ?? 0f;
+        }
+
+        conditions = same ? Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
+        ScenePlayer now = player with { Conditions = conditions };
+        Glow? next = Step(held, now, earlier, localTeam, canBeCritBoosted, weaponCrits, walked);
+
+        // `InvisibilityThink` again after the data (:1497).
+        (next, conditions) = Uncloak(next, now, localTeam, canBeCritBoosted, weaponCrits, walked);
+        _seen[entity] = (player, holster, conditions);
+        Record(entity, walked, next);
+
+        if (next is not null && !_deletes.ContainsKey(entity))
+        {
+            _deletes[entity] = deletedAfter?.Invoke(entity, walked) ?? int.MaxValue;
+        }
+
+        if (next is { Gone: false } glow &&
+            (!_weaponDeletes.TryGetValue(entity, out (int Weapon, int Tick) weapon) || weapon.Weapon != glow.Weapon))
+        {
+            _weaponDeletes[entity] = (glow.Weapon, deletedAfter?.Invoke(glow.Weapon, walked) ?? int.MaxValue);
+        }
+    }
+
+    /// <summary>
+    /// `InvisibilityThink`'s safety net (`tf_player_shared.cpp:7979-7988`): a player not a spy who is stealthed has it
+    /// removed by the client, and `OnRemoveStealthed` forces a refresh (:1950-1952, :7073).
+    /// </summary>
+    private static (Glow? Held, PlayerConditions Conditions) Uncloak(
+        Glow? held, ScenePlayer player, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
+        Func<ScenePlayer, bool>? weaponCrits, int tick)
+    {
+        PlayerConditions conditions = player.Conditions;
+
+        if (player.PlayerClass == Spy || !conditions.Has(PlayerConditions.Stealthed))
+        {
+            return (held, conditions);
+        }
+
+        // TF_COND_STEALTHED is bit 4 of `m_nPlayerCond`.
+        conditions = conditions with { Cond = conditions.Cond & ~(1 << PlayerConditions.Stealthed) };
+
+        return (Update(held, player with { Conditions = conditions }, true, localTeam, canBeCritBoosted, weaponCrits, tick), conditions);
+    }
+
+    /// <summary>
+    /// The client's condition bits after a packet: each networked word (`m_nPlayerCond`, `…Ex` to `…Ex4`) takes the
+    /// server's value where the server changed it since the last one received, and keeps the client's own otherwise.
+    /// </summary>
+    /// <remarks>
+    /// *Interpolated:* a PVS re-entry, which writes a word that differs from the baseline whether or not it changed, is
+    /// taken as an ordinary packet.
+    /// </remarks>
+    private static PlayerConditions Received(PlayerConditions client, PlayerConditions sent, PlayerConditions last) =>
+        new(
+            sent.Cond != last.Cond ? sent.Cond : client.Cond,
+            sent.Ex != last.Ex ? sent.Ex : client.Ex,
+            sent.Ex2 != last.Ex2 ? sent.Ex2 : client.Ex2,
+            sent.Ex3 != last.Ex3 ? sent.Ex3 : client.Ex3,
+            sent.Ex4 != last.Ex4 ? sent.Ex4 : client.Ex4);
+
+    /// <summary>
+    /// A player after `BaseClass::Weapon_Switch( m_hSwitchTo )` set `m_hActiveWeapon` (`basecombatcharacter_shared.cpp:62`):
+    /// the weapon, its class and its definition from among those he carries.
+    /// </summary>
+    private static ScenePlayer SwitchedTo(ScenePlayer player)
+    {
+        if (player.SwitchTo is not { } target)
+        {
+            return player;
+        }
+
+        foreach (SceneItem item in player.Items ?? [])
+        {
+            if (item.IsWeapon && item.EntityIndex == target)
+            {
+                return player with { ActiveWeapon = target, WeaponClass = item.ClassName, WeaponItem = item.DefinitionIndex };
+            }
+        }
+
+        return player with { ActiveWeapon = target, WeaponClass = null, WeaponItem = null };
     }
 
     /// <summary>Notes a player's effect at a walked tick, logging it where it changed.</summary>
@@ -459,18 +610,18 @@ public sealed class CritBoostEffects
     /// even where his weapon would crit.
     /// </remarks>
     private static Glow? Step(
-        Glow? held, ScenePlayer now, ScenePlayer? earlier, Func<ScenePlayer, bool> canBeCritBoosted,
+        Glow? held, ScenePlayer now, ScenePlayer? earlier, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
         Func<ScenePlayer, bool>? weaponCrits, int tick)
     {
         (bool update, bool refresh) = Events(now, earlier ?? now with { Conditions = default });
 
-        return update ? Update(held, now, refresh, canBeCritBoosted, weaponCrits, tick) : held;
+        return update ? Update(held, now, refresh, localTeam, canBeCritBoosted, weaponCrits, tick) : held;
     }
 
     /// <summary>`UpdateCritBoostEffect` (`tf_player_shared.cpp:7501-7613`) for a player other than the local one.</summary>
     private static Glow? Update(
-        Glow? held, ScenePlayer now, bool refresh, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits,
-        int tick)
+        Glow? held, ScenePlayer now, bool refresh, int localTeam, Func<ScenePlayer, bool> canBeCritBoosted,
+        Func<ScenePlayer, bool>? weaponCrits, int tick)
     {
         bool display = Displays(now, canBeCritBoosted, weaponCrits);
 
@@ -482,9 +633,12 @@ public sealed class CritBoostEffects
 
         PlayerConditions conditions = now.Conditions;
 
-        // :7562-7566 — an enemy cloaked, blinking or disguised returns before making one, keeping any that exists.
+        // :7562-7566 — one not on the local player's team (`GetTeamNumber() != GetLocalPlayerTeam()`, not `IsEnemyPlayer`,
+        // so every player on a SourceTV recording) cloaked, blinking or disguised returns before making one, keeping any
+        // that exists.
         if (!display ||
-            (now.IsEnemy && (conditions.IsStealthed || conditions.Has(PlayerConditions.StealthedBlink) || conditions.Has(PlayerConditions.Disguised))))
+            (now.Team != localTeam &&
+             (conditions.IsStealthed || conditions.Has(PlayerConditions.StealthedBlink) || conditions.Has(PlayerConditions.Disguised))))
         {
             return held;
         }

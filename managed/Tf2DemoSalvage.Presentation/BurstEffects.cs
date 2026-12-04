@@ -283,10 +283,8 @@ public sealed class BurstEffects
     /// <summary>Which weapons glow crit-boosted (B903).</summary>
     private readonly CritBoostEffects _critBoosts = new();
 
-    /// <summary>The schema <see cref="_critHooks"/> was made over, and the hooks for `no_crit_boost`.</summary>
+    /// <summary>The schema the crit glow's attribute hooks were made over.</summary>
     private ItemSchema? _critHooksOf;
-
-    private AttributeHooks? _critHooks;
 
     /// <summary>The crit glows already logged, by burst key.</summary>
     private readonly HashSet<long> _loggedCritBoosts = [];
@@ -1339,8 +1337,9 @@ public sealed class BurstEffects
         {
             _critHooksOf = _readOf?.Weapons.Items;
             _critWeaponsOf = _readOf?.Weapons;
-            _critHooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
-            _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, _critHooks) : null;
+            AttributeHooks? hooks = _critHooksOf is { } schema ? new AttributeHooks(schema) : null;
+            _weaponCrits = _critWeaponsOf is { } weapons ? CritBoostEffects.WeaponCrits(weapons, hooks) : null;
+            _critCanBeBoosted = player => CritBoostEffects.CanBeCritBoosted(hooks, player);
         }
 
         if (!ReferenceEquals(timeline, _critTimelineOf))
@@ -1348,14 +1347,15 @@ public sealed class BurstEffects
             _critTimelineOf = timeline;
             _critCurtimeAt = then => timeline.ServerTimeAt(then);
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
+            _critPlayedAt = then => PlayedAt(timeline, then);
         }
 
         AddCritBoosts(
             timeline.PlayersAt,
             timeline.RecorderEntityIndex,
-            then => PlayedAt(timeline, then),
+            _critPlayedAt!,
             !_frame.Playing,
-            player => CritBoostEffects.CanBeCritBoosted(_critHooks, player),
+            _critCanBeBoosted ?? (static player => CritBoostEffects.CanBeCritBoosted(null, player)),
             tick,
             systems,
             _weaponCrits,
@@ -1372,6 +1372,12 @@ public sealed class BurstEffects
 
     /// <summary>The timeline's next deletion of an entity index after a tick, made once rather than each frame.</summary>
     private Func<int, int, int?>? _critDeletedAfter;
+
+    /// <summary>Every player as a playing frame at a tick draws him, made once per timeline rather than each frame.</summary>
+    private Func<int, Dictionary<int, ScenePlayer>>? _critPlayedAt;
+
+    /// <summary>`CanBeCritBoosted` over the schema's hooks, made once per schema rather than each frame.</summary>
+    private Func<ScenePlayer, bool>? _critCanBeBoosted;
 
     /// <summary>The weapon scripts <see cref="_weaponCrits"/> was made over.</summary>
     private WeaponModels? _critWeaponsOf;

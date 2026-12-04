@@ -53,10 +53,21 @@ public sealed class CritBoostEffectsConformanceTests
 
     private static bool Boostable(ScenePlayer player) => true;
 
-    /// <summary>The team of the glow a player arriving with this state shows, through <see cref="CritBoostEffects.At"/>.</summary>
+    /// <summary>`TF_CLASS_SPY`, the one class the client leaves stealthed (`tf_player_shared.cpp:7979`).</summary>
+    private const int SpyClass = 8;
+
+    /// <summary>
+    /// The team of the glow a player arriving with this state shows, through <see cref="CritBoostEffects.At"/>, to a local
+    /// player on BLU at <paramref name="localEntity"/>.
+    /// </summary>
     private static int? ShownTeam(
         ScenePlayer player, int? localEntity, Func<ScenePlayer, bool> canBeCritBoosted, Func<ScenePlayer, bool>? weaponCrits = null) =>
-        new CritBoostEffects().At(1, tick => tick == 1 ? [player] : [], localEntity, canBeCritBoosted, weaponCrits) is [{ } run]
+        new CritBoostEffects().At(
+                1,
+                tick => tick == 1 ? [player, Player(localEntity ?? 0, default)] : [],
+                localEntity,
+                canBeCritBoosted,
+                weaponCrits) is [{ } run]
             ? run.Team
             : null;
 
@@ -99,17 +110,16 @@ public sealed class CritBoostEffectsConformanceTests
     [Test]
     public void At_AStealthedOrDisguisedPlayer_ShowsNoneToFriendOrEnemy()
     {
-        ShownTeam(Player(3, With(11, PlayerConditions.Stealthed)), 9, Boostable).ShouldBeNull();
+        ShownTeam(Player(3, With(11, PlayerConditions.Stealthed)) with { PlayerClass = SpyClass }, 9, Boostable).ShouldBeNull();
         ShownTeam(Player(3, With(11, PlayerConditions.Disguised)), 9, Boostable).ShouldBeNull();
-        ShownTeam(Player(3, With(11, PlayerConditions.Disguised)) with { IsEnemy = true }, 9, Boostable)
-            .ShouldBeNull();
+        ShownTeam(Player(3, With(11, PlayerConditions.Disguised), team: Red), 9, Boostable).ShouldBeNull();
     }
 
     [Test]
     public void At_ABlinkingEnemy_ShowsNoneAndABlinkingFriendShowsHisTeam()
     {
         // TF_COND_STEALTHED_BLINK, 9, is not IsStealthed: only the enemy test at :7565 asks for it.
-        ShownTeam(Player(3, With(11, 9)) with { IsEnemy = true }, 9, Boostable).ShouldBeNull();
+        ShownTeam(Player(3, With(11, 9), team: Red), 9, Boostable).ShouldBeNull();
         ShownTeam(Player(3, With(11, 9)), 9, Boostable).ShouldBe(Blue);
     }
 
@@ -148,7 +158,7 @@ public sealed class CritBoostEffectsConformanceTests
         Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(
             3,
             tick is >= 110 and < 120 ? With(11, PlayerConditions.Stealthed) : Kritzed,
-            weapon: tick < 115 ? 40 : 41)];
+            weapon: tick < 115 ? 40 : 41) with { PlayerClass = SpyClass }];
 
         effects.At(100, players, null, Boostable);
 
@@ -477,6 +487,97 @@ public sealed class CritBoostEffectsConformanceTests
 
         new CritBoostEffects().At(120, players, null, Boostable, PrimaryIs40, curtimeAt: then => then / 100f)
             .ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// `BaseClass::Weapon_Switch` sets `m_hActiveWeapon` before the update (`basecombatcharacter_shared.cpp:62`,
+    /// `tf_player_shared.cpp:11891`), so `IsCritBoosted` reads the type of the weapon switched to (:8075-8079): a
+    /// rage-buffed pyro whose delayed switch back to his flamethrower completes gets the glow, though the packet still
+    /// reports the shotgun.
+    /// </remarks>
+    [Test]
+    public void At_ADelayedSwitchCompleting_ReadsTheClassOfTheWeaponSwitchedTo()
+    {
+        EconAttributeWire none = new([], [], false);
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        [
+            Player(3, With(PlayerConditions.CritBoostedRageBuff), weapon: 41) with
+            {
+                WeaponClass = "CTFShotgun_Pyro",
+                Items = [new SceneItem(40, "CTFFlameThrower", 21, none, IsWeapon: true), new SceneItem(41, "CTFShotgun_Pyro", 12, none, IsWeapon: true)],
+                HolsterAnimTime = tick >= 110 ? 1.2f : 0f,
+                SwitchTo = 40,
+            },
+        ];
+        static bool FlamethrowerCrits(ScenePlayer player) =>
+            player.Conditions.Has(PlayerConditions.CritBoostedRageBuff) && player.WeaponClass == "CTFFlameThrower";
+
+        new CritBoostEffects().At(120, players, null, Boostable, FlamethrowerCrits, curtimeAt: then => then / 100f)
+            .ShouldHaveSingleItem().Weapon.ShouldBe(40);
+    }
+
+    /// <remarks>
+    /// The early return is for a player not on the local player's team (`GetTeamNumber() != GetLocalPlayerTeam()`,
+    /// `tf_player_shared.cpp:7563`, `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player
+    /// is a spectator, so a kritzed player blinking out of cloak arrives with no effect; to a teammate recording he has one.
+    /// </remarks>
+    /// <param name="localEntity">The local player, a teammate on BLU, or null for SourceTV.</param>
+    /// <param name="effects">The effects shown.</param>
+    [TestCase(null, 0)]
+    [TestCase(1, 1)]
+    public void At_ABlinkingPlayerNotOnTheLocalTeam_ArrivesWithNoEffect(int? localEntity, int effects)
+    {
+        IReadOnlyList<ScenePlayer> frame =
+            [Player(1, default), Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.StealthedBlink))];
+
+        new CritBoostEffects().At(100, _ => frame, localEntity, Boostable).Count.ShouldBe(effects);
+    }
+
+    /// <remarks>
+    /// `InvisibilityThink`'s safety net (`tf_player_shared.cpp:7979-7988`): the client removes TF_COND_STEALTHED from a player
+    /// not a spy, after the data as well as in the think (:1497), and `OnRemoveStealthed` forces a refresh (:7073) that
+    /// makes the effect the stealth hid. A spy keeps his cloak and shows none.
+    /// </remarks>
+    /// <param name="playerClass">The player's class.</param>
+    /// <param name="effects">The effects shown.</param>
+    [TestCase(5, 1)]
+    [TestCase(8, 0)]
+    public void At_AStealthedPlayerNotASpy_IsUncloakedByTheClient(int playerClass, int effects)
+    {
+        IReadOnlyList<ScenePlayer> frame =
+            [Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.Stealthed)) with { PlayerClass = playerClass }];
+
+        new CritBoostEffects().At(100, _ => frame, null, Boostable).Count.ShouldBe(effects);
+    }
+
+    /// <remarks>
+    /// The client's `m_nPlayerCond` takes the server's only when the server changes it, so the bit the safety net cleared
+    /// stays cleared while the server keeps sending the same word: no packet after the first diffs a cloak back on, and
+    /// the effect made at 100 is the one still drawn at 110.
+    /// </remarks>
+    [Test]
+    public void At_AStealthedPlayerNotASpyOverUnchangedPackets_KeepsTheEffectFromTheFirst()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players =
+            tick => tick < 100 ? [] : [Player(3, With(PlayerConditions.CritBoosted, PlayerConditions.Stealthed))];
+
+        new CritBoostEffects().At(110, players, null, Boostable).ShouldHaveSingleItem().From.ShouldBe(100);
+    }
+
+    /// <remarks>
+    /// A weapon deleted while its player lives stops its particles (`particle_property.cpp:69-74`), but the effect is still
+    /// set, so the next update only restarts emission on it (`tf_player_shared.cpp:7595-7598`): nothing draws from the
+    /// deletion on, though he is still kritzed and the packets still name the index.
+    /// </remarks>
+    [Test]
+    public void At_AWeaponDeletedUnderItsGlow_DrawsNoMore()
+    {
+        IReadOnlyList<ScenePlayer> frame = [Player(3, Kritzed)];
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
+        CritBoostEffects effects = new();
+
+        effects.At(129, tick => tick < 100 ? [] : frame, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem("control");
+        effects.At(140, tick => tick < 100 ? [] : frame, null, Boostable, deletedAfter: deletedAfter).ShouldBeEmpty();
     }
 
     /// <remarks>
