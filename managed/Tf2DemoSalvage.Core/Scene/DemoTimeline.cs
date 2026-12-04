@@ -10082,8 +10082,8 @@ public sealed class DemoTimeline
     /// <param name="entityIndex">The entity's slot.</param>
     /// <param name="tick">The moment.</param>
     /// <returns>
-    /// Its prop at its last stated pose; null when its stated pose is not hidden — the props hold it — or out of the PVS
-    /// (dormant, its particles dormant too), or no occupant of the slot covers the tick.
+    /// Its prop at its last stated pose, no-draw or out of the PVS; null when its stated pose is not hidden — the props hold
+    /// it — or no occupant of the slot covers the tick.
     /// </returns>
     /// <remarks>
     /// *Interpolated:* the last stated pose, not an interpolated sample. A bone-merged weapon's bones are its wearer's, so
@@ -10093,9 +10093,10 @@ public sealed class DemoTimeline
     /// </remarks>
     public SceneProp? HiddenPropAt(int entityIndex, double tick)
     {
-        // Dormant is not no-draw: `OwnerSetDormantTo` makes the entity's particles dormant (`particle_property.cpp:465-475`),
-        // so no glow reads an out-of-PVS weapon's hitboxes (review 11).
-        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true, OutOfPvs: false } stated)
+        // Out of the PVS too (review 12, Fable): dormancy only stops emission, and a dormant effect's live particles keep
+        // simulating and reading the weapon's hitboxes (`CParticleCollection::Simulate` never reads the dormant flag,
+        // docs/findings/79; `particlesystemquery.cpp:412-417`), so the fade is drawn on its bones.
+        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true } stated)
         {
             return null;
         }

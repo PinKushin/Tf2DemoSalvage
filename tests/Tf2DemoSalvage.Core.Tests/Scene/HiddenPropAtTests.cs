@@ -15,13 +15,14 @@ public sealed class HiddenPropAtTests
     private const int Weapon = 30;
 
     /// <remarks>
-    /// **Dormant is not no-draw** (review 11): an entity out of the PVS is dormant, and `OwnerSetDormantTo` makes its particle
-    /// effects dormant (`particle_property.cpp:465-475`), so no glow reads its hitboxes and there is nothing to pose for.
+    /// **Out of the PVS answers too** (review 12, Fable): dormancy only stops a glow's emission, and its live particles keep
+    /// simulating and reading the weapon's hitboxes (`CParticleCollection::Simulate` never reads the dormant flag,
+    /// docs/findings/79), so the fade is drawn on the weapon's bones.
     /// </remarks>
     [TestCase(true, false, true)]
     [TestCase(false, false, false)]
-    [TestCase(true, true, false)]
-    public void HiddenPropAt_AnEntityDrawnOrNot_AnswersOnlyWhenNoDrawInThePvs(bool hidden, bool outOfPvs, bool answers)
+    [TestCase(true, true, true)]
+    public void HiddenPropAt_AnEntityDrawnOrNot_AnswersWhenNoDrawOrOutOfThePvs(bool hidden, bool outOfPvs, bool answers)
     {
         DemoTimeline timeline = DemoTimeline.ForTracks([Track(hidden, outOfPvs)]);
 
@@ -69,7 +70,8 @@ public sealed class HiddenPropAtTests
     /// **The props and the hidden pass never both hold the weapon, nor both miss it**, across a holster and a draw: the
     /// props ask the interpolated sample's `Hidden` and this asks the last stated pose, and a tick where the two routes
     /// disagreed would pose the weapon twice or not at all (review 10). Drawn 100-199, holstered no-draw 200-299, drawn from
-    /// 300; every quarter tick from 100 to 400 asked through both, interpolating and not (review 11).
+    /// 300; every quarter tick from 100 to 400 asked through both, interpolating and not (review 11); stated
+    /// hidden at exactly the 400 quarter ticks from 200 to 299.75 (review 12).
     /// </remarks>
     [TestCase(true)]
     [TestCase(false)]
@@ -105,7 +107,7 @@ public sealed class HiddenPropAtTests
 
         both.ShouldBeEmpty("ticks the weapon would be posed twice");
         neither.ShouldBeEmpty("ticks the weapon would be posed nowhere");
-        hiddenTicks.ShouldBeGreaterThan(50, "the control: the weapon is holstered for a stretch, so the hidden route answers");
+        hiddenTicks.ShouldBe(400, "the control: holstered 200-299.75, the hidden route answers at each quarter tick");
     }
 
     private const int BoneMerge = 0x001; // EF_BONEMERGE, const.h

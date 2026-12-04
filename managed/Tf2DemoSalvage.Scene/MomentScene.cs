@@ -1141,9 +1141,10 @@ public sealed class MomentScene : IGameSystemPerFrame
             return;
         }
 
-        foreach (ScenePlayer player in players)
+        // Indexed: a `foreach` over the interface boxes an enumerator every frame.
+        for (int p = 0; p < players.Count; p++)
         {
-            if (player.Items is not { } items)
+            if (players[p].Items is not { } items)
             {
                 continue;
             }
@@ -1862,7 +1863,8 @@ public sealed class MomentScene : IGameSystemPerFrame
                 "{Message}",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"STALL reading models took {addSeconds * 1000d:0} ms for {_drawn.Count} props " +
+                    $"STALL reading models took {addSeconds * 1000d:0} ms for {_drawn.Count} props, " +
+                    $"{_hidden.Count} hidden and {_undrawn.Count} undrawn " +
                     $"({_models.Count} packed); this frame is a freeze"));
 
             // Stryker restore all
