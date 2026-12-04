@@ -49094,6 +49094,16 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
+## B910 — a disposed `ViewerPresenter`'s background demo read outlives `Dispose` (2026-12-04) — OPEN
+
+*Measured* once, gate phase 1 on the B903 branch (Presentation 2599 of 2600):
+`ReadLaunch_AHudFlagAndARememberedHud_TheFlagReachesTheInstall` loads `launch.dem`, disposes the presenter, and writes
+`launch.dem` again for a second presenter; the write threw `IOException`, a sharing violation. *Read*: the load starts a
+background pass whose `Open` reads the whole demo (`ViewerPresenter.cs:751`, `File.ReadAllBytes`) under a cancellation
+token; `Dispose` cancels it and does not wait, so the read can still hold the file and the decode can still build a
+timeline after the presenter is gone. The test now gives each presenter its own file, which is a fix to the test only.
+Not yet decided: whether `Dispose` should wait for the pass, which in the viewer is a demo switch while a decode runs.
+
 ## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
 
 *Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
