@@ -173,6 +173,91 @@ public sealed class CritBoostEffectsConformanceTests
         new CritBoostEffects().At(120, players, localEntity, FullHealth).Count(run => run.Entity == 3).ShouldBe(runs);
     }
 
+    /// <remarks>
+    /// **The `Weapon_General.CritPower` loop lives with the effect** (`tf_player_shared.cpp:7541-7547`, `:7603-7611`): the
+    /// branch that destroys one destroys the other, and the loop is made beside the effect while he holds a TF weapon.
+    /// </remarks>
+    [Test]
+    public void Loops_AKritzedPlayer_LoopsFromThatTickUntilTheBoostEnds()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(3, tick is >= 100 and < 120 ? Kritzed : default)];
+
+        effects.At(99, players, null, Boostable);
+        effects.Loops(99).ShouldBeEmpty();
+        effects.At(119, players, null, Boostable);
+        effects.Loops(119).ShouldBe([new CritPowerLoop(3, 100)]);
+        effects.At(120, players, null, Boostable);
+        effects.Loops(120).ShouldBeEmpty("SoundDestroy beside StopEmissionAndDestroyImmediately");
+    }
+
+    /// <remarks>
+    /// **The enemy early return comes before the loop** (`tf_player_shared.cpp:7562-7566`): a blinking enemy makes neither,
+    /// a blinking friend both — the control.
+    /// </remarks>
+    [TestCase(Red, 0)]
+    [TestCase(Blue, 1)]
+    public void Loops_ABlinkingPlayer_LoopsOnlyOnTheLocalTeam(int team, int loops)
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = _ => [Player(3, With(11, 9), team), Player(9, default)];
+
+        effects.At(1, players, 9, Boostable);
+
+        effects.Loops(1).Count.ShouldBe(loops);
+    }
+
+    /// <remarks>
+    /// **A weapon deleted under the effect does not stop the loop**: the deletion releases the particles
+    /// (`particle_property.cpp:69-74`) but nothing calls `SoundDestroy`, which only a refresh or the display ending does.
+    /// </remarks>
+    [Test]
+    public void Loops_TheWeaponDeletedUnderTheGlow_KeepsLooping()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 110 ? 40 : null)];
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 110 ? 110 : null;
+
+        effects.At(200, players, null, Boostable, deletedAfter: deletedAfter).ShouldBeEmpty("the glow was released and has faded");
+
+        effects.Loops(200).ShouldBe([new CritPowerLoop(3, 100)]);
+    }
+
+    /// <remarks>A refresh destroys the loop and makes it again (`:7524-7548`, `:7603-7611`): a new loop, a new start.</remarks>
+    [Test]
+    public void Loops_AnUncloak_MakesANewLoop()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(
+            3, tick is >= 110 and < 120 ? With(11, PlayerConditions.Stealthed) : Kritzed) with { PlayerClass = SpyClass }];
+
+        effects.At(115, players, null, Boostable);
+        effects.Loops(115).ShouldBeEmpty();
+        effects.At(120, players, null, Boostable);
+        effects.Loops(120).ShouldBe([new CritPowerLoop(3, 120)]);
+    }
+
+    /// <remarks>
+    /// **The local player's effect needs no weapon but his loop does** (`:7604`, `GetActiveTFWeapon()`): kritzed holding
+    /// nothing, he has the glow and no loop; his think updates every packet (the effect's owner is the view model), so the
+    /// first think after he holds one makes the loop — the think runs before its packet's data, so the packet after. The
+    /// glow is not remade by it.
+    /// </remarks>
+    [Test]
+    public void Loops_TheLocalPlayerKritzedHoldingNothing_LoopsFromTheThinkAfterHeHoldsAWeapon()
+    {
+        CritBoostEffects effects = new();
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick => [Player(3, tick >= 100 ? Kritzed : default, weapon: tick < 110 ? null : 40)];
+
+        effects.At(105, players, 3, Boostable).ShouldHaveSingleItem();
+        effects.Loops(105).ShouldBeEmpty();
+        effects.At(110, players, 3, Boostable);
+        effects.Loops(110).ShouldBeEmpty("the think at 110 saw the packet before, holding nothing");
+
+        effects.At(111, players, 3, Boostable).ShouldHaveSingleItem().From.ShouldBe(100);
+        effects.Loops(111).ShouldBe([new CritPowerLoop(3, 111)]);
+    }
+
     [Test]
     public void At_APlayerWhoBecomesBoosted_RunsFromThatTickOnTheWeaponHeldThenAndKeepsBoth()
     {

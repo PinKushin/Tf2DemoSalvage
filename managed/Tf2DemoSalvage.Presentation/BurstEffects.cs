@@ -518,6 +518,7 @@ public sealed class BurstEffects
         _frame = frame;
         _world = world;
         _whizzes.Clear();
+        CritPowerSounds = [];
 
         DemoTimeline? timeline = frame.Timeline;
         Func<string, byte[]?>? read = world.Read;
@@ -1350,6 +1351,7 @@ public sealed class BurstEffects
             _critCurtimeAt = then => timeline.ServerTimeAt(then);
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
             _critPlayedAt = then => PlayedAt(timeline, then);
+            _critPower.Forget();
         }
 
         AddCritBoosts(
@@ -1366,7 +1368,35 @@ public sealed class BurstEffects
             _critDeletedAfter,
             _critPacketAt,
             _critDormantAt);
+
+        StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked);
     }
+
+    /// <summary>The players' `Weapon_General.CritPower` loops started and stopped this frame (<see cref="CritPowerSounds"/>).</summary>
+    internal IReadOnlyList<SceneSound> CritPowerSounds { get; private set; } = [];
+
+    /// <summary>The CritPower loops playing.</summary>
+    private readonly CritPowerSounds _critPower = new();
+
+    /// <summary>
+    /// The loops alive at the tick the glows were just replayed to, from where each player is drawn — the loop plays from
+    /// his entity (`entindex()`).
+    /// </summary>
+    /// <param name="tick">The tick <see cref="AddCritBoosts(DemoTimeline, int, IReadOnlyDictionary{string, ParticleSystem})"/> replayed to.</param>
+    /// <param name="scripts">The sound scripts, or null without an install, which starts nothing.</param>
+    /// <param name="silent">Whether the frame is a seek's replay.</param>
+    /// <param name="seeked">Whether the frame landed by a seek.</param>
+    internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked) =>
+        CritPowerSounds = scripts is not null
+            ? _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts, silent, seeked)
+            : [];
+
+    /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>
+    private Func<int, (float X, float Y, float Z)>? _critPowerAt;
+
+    /// <summary>Where the frame drew a player, or the origin for one it did not.</summary>
+    private (float X, float Y, float Z) CritPowerAt(int entity) =>
+        _playersNow.TryGetValue(entity, out Vector3 drawn) ? (drawn.X, drawn.Y, drawn.Z) : default;
 
     /// <summary>The timeline's dormancy of an entity at a tick, made once per timeline rather than each frame.</summary>
     private Func<int, int, bool>? _critDormantAt;

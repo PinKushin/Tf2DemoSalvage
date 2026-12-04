@@ -709,6 +709,12 @@ public sealed partial class FramePresenter
                 _sound.Emit(whiz, view: true);
             }
 
+            // The crit-boosted players' loops, which are the demo's, not the camera's.
+            foreach (SceneSound loop in _bursts.CritPowerSounds)
+            {
+                _sound.Emit(loop);
+            }
+
             _seekPending = false;
 
             partAt = Part("camera particles/bursts", partAt);

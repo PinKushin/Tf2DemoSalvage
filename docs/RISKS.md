@@ -49217,7 +49217,29 @@ view model, in the team's colour. Unread until now because the condition itself 
    The lightning is the root system's own `effects\electric1` sprites (the `particles burst` probe printed only children
    until now, and was fixed to print the root too).
 2. **The local player's glow** on view model 0, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`:7555-7557`, `:7587-7593`), and the
-   `Weapon_General.CritPower` loop (`:7603-7610`). OPEN.
+   `Weapon_General.CritPower` loop (`:7603-7610`). **BUILT (part 2)**. The local player is now replayed like any other,
+   with three differences the code states: a disguise does not hide his effect (`:7516-7520`), the enemy early return
+   skips him (`:7561-7567`), and the effect goes on `GetViewModel(0)` — the arms, `ViewmodelScene.ArmsEntityIndex`, not
+   the weapon model attached to them — in his own team's colour (`At_TheLocalPlayer_ShowsHisTeamOnTheViewModel`,
+   `At_TheLocalPlayerDisguisedOrCloaked_ShowsOnlyWhenDisguised`). Since its owner is never the active weapon,
+   `CTFCondition_CritBoost::OnThink` updates his effect on every packet while TF_COND_CRITBOOSTED holds
+   (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_LosesTheGlowOnlyIfLocal`). It is offered as a view-model burst at the
+   view model's origin, drawn only in the view-model pass — first person on him — and undrawn otherwise
+   (`AddCritBoosts_TheRecordersGlowInFirstPerson_IsDrawnOnHisViewModelInItsPass` and its third-person control).
+   *Interpolated:* his view model is taken to exist whenever he is kritzed, and the view model keeps no position history,
+   so a paused replay takes its point as it is now. The loop is made by the same update, for every player: destroyed with
+   the effect (`:7541-7547`), made where none exists while he holds a TF weapon (`:7604`), so it lives exactly as long as
+   the effect — a released one included, since a weapon's deletion stops only the particles — and never where the enemy
+   early return made no effect (`CritBoostEffects.Loops`, `Loops_*` in `CritBoostEffectsConformanceTests`). The local
+   player's effect needs no weapon but his loop does, so a kritzed recorder holding nothing glows silently until the
+   first think after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
+   `Play( loop, 1.0, 100 )`, a patch at pitch 100 and the script's kept volume (`EntitySounds.PlayedPatch`, shared with the
+   medigun's loops), from the player's entity where the frame drew him; a refresh stops then starts; a seek's replay hears
+   nothing and its landing starts every loop alive there, drawn from the loop's own start so the wave is the
+   playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn`).
+   `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes nothing: the table
+   `CTFGameRules` builds (`tf_gamerules.cpp:17124-17410`) names no `Weapon_General.CritPower`. *Not verified by
+   listening or looking:* no POV capture of the view-model glow and no recording of the loop yet.
 3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):
    (80,8,5) red / (5,20,80) blue while the owner `IsCritBoosted()` and is not a disguised non-local spy; else the hype,
    buff and shield-charge glows. **BUILT (part 3)**: `MaterialProxies.ModelGlowColor` (`ModelGlowColorConformanceTests`)

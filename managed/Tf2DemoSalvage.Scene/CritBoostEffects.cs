@@ -20,6 +20,11 @@ namespace Tf2DemoSalvage.Scene;
 /// </param>
 public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int From, int? Stop, int Made, bool OnViewModel = false);
 
+/// <summary>A player's `Weapon_General.CritPower` loop, `m_pCritBoostSoundLoop` (`tf_player_shared.cpp:7603-7611`).</summary>
+/// <param name="Entity">The player, whose entity it plays from.</param>
+/// <param name="Made">The tick it was made: one remade by a refresh is a new loop, started again.</param>
+public readonly record struct CritPowerLoop(int Entity, int Made);
+
 /// <summary>Which players' weapons glow crit-boosted, since when and on which weapon — <c>UpdateCritBoostEffect</c> (B903).</summary>
 /// <remarks>
 /// The engine's function is quoted in `CritBoostEffectsConformanceTests`. Two things about it decide the shape here:
@@ -35,8 +40,8 @@ public readonly record struct CritBoostRun(int Entity, int Weapon, int Team, int
 ///   dropped the tick it stops; only a weapon deleted under it releases it to fade (`Glow.Gone`). A seek steps the
 ///   particles of a run met already going from one second back, the `_glow` child's longest life.
 ///
-/// The local player's glow goes on view model 0 (<see cref="CritBoostRun.OnViewModel"/>). *Not built:* the
-/// `Weapon_General.CritPower` loop.
+/// The local player's glow goes on view model 0 (<see cref="CritBoostRun.OnViewModel"/>), and every player's
+/// `Weapon_General.CritPower` loop lives with his effect (<see cref="Loops"/>).
 /// </remarks>
 public sealed class CritBoostEffects
 {
@@ -238,6 +243,31 @@ public sealed class CritBoostEffects
         return _runs;
     }
 
+    /// <summary>Every player's `Weapon_General.CritPower` loop at a tick <see cref="At"/> has replayed to.</summary>
+    /// <param name="tick">The tick, at or before the last one <see cref="At"/> was asked for.</param>
+    /// <returns>The loops, valid until the next call.</returns>
+    /// <remarks>
+    /// A loop lasts as long as its effect, a released one's included: a weapon's deletion stops the particles, and nothing
+    /// destroys the loop until the effect itself is destroyed (`tf_player_shared.cpp:7524-7548`).
+    /// </remarks>
+    public IReadOnlyList<CritPowerLoop> Loops(int tick)
+    {
+        _loops.Clear();
+
+        foreach (int entity in _changes.Keys)
+        {
+            if (EffectAt(entity, tick) is { Loop: { } made })
+            {
+                _loops.Add(new CritPowerLoop(entity, made));
+            }
+        }
+
+        return _loops;
+    }
+
+    /// <summary>What <see cref="Loops"/> hands back, reused.</summary>
+    private readonly List<CritPowerLoop> _loops = [];
+
     /// <summary>The effects that draw at a replayed tick.</summary>
     /// <remarks>
     /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, emission stopped
@@ -248,9 +278,10 @@ public sealed class CritBoostEffects
     {
         foreach (int entity in _changes.Keys)
         {
+            // Without its loop: a loop made later, the local player's, does not make the effect a new run.
             if (EffectAt(entity, walked) is { Gone: false } glow)
             {
-                showing.Add((entity, glow));
+                showing.Add((entity, glow with { Loop = null }));
             }
         }
     }
@@ -266,7 +297,10 @@ public sealed class CritBoostEffects
     /// built:* that update's `StartEmission` re-arms the emitters (as a dormancy wake does, `ParticleBurst.DormantAt`), so
     /// TF2 emits again on the deleted weapon's last points; here the released effect only fades.
     /// </remarks>
-    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false, bool OnViewModel = false);
+    /// <remarks>
+    /// <c>Loop</c> is the tick its player's `Weapon_General.CritPower` loop was made, or null for none (<see cref="Loops"/>).
+    /// </remarks>
+    private readonly record struct Glow(int Team, int Weapon, int Made, bool Gone = false, bool OnViewModel = false, int? Loop = null);
 
     /// <summary>Each player's effect, every change in tick order, from <see cref="_firstTick"/> to <see cref="_replayedTo"/>.</summary>
     /// <remarks>
@@ -707,13 +741,29 @@ public sealed class CritBoostEffects
 
         // :7555-7557 — the local player's is on view model 0, his own team's colour (the disguise-team branch, :7576, is for
         // another player). *Interpolated:* his view model is taken to exist, as it does from his spawn.
-        if (local)
+        // :7572-7598 — one that exists only restarts emission; none is made without a weapon.
+        Glow? glow = held ?? Create(now, tick, local);
+
+        // :7603-7611 — the CritPower loop, made where there is none and he holds a TF weapon, whether or not an effect was.
+        // Never without an effect: both are made under one display and destroyed together (:7524-7548), and another
+        // player's effect is made on that same weapon. *Interpolated:* `GetActiveTFWeapon` is taken as `m_hActiveWeapon`.
+        return glow is { Loop: null } loopless && now.ActiveWeapon is not null ? loopless with { Loop = tick } : glow;
+    }
+
+    /// <summary>The effect `Create` makes where none exists: on view model 0 for the local player, else the active weapon.</summary>
+    private static Glow? Create(ScenePlayer now, int tick, bool local)
+    {
+        if (now.Team is not { } team)
         {
-            return held ?? (now.Team is { } own ? new Glow(own, ViewmodelScene.ArmsEntityIndex, tick, OnViewModel: true) : null);
+            return null;
         }
 
-        // :7572-7598 — one that exists only restarts emission; none is made without a weapon.
-        return held ?? (now.ActiveWeapon is { } weapon && now.Team is { } team ? new Glow(team, weapon, tick) : null);
+        if (local)
+        {
+            return new Glow(team, ViewmodelScene.ArmsEntityIndex, tick, OnViewModel: true);
+        }
+
+        return now.ActiveWeapon is { } weapon ? new Glow(team, weapon, tick) : null;
     }
 
     /// <summary>

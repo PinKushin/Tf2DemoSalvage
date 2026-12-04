@@ -115,21 +115,6 @@ public static class MedigunSounds
         return [.. sounds.OrderBy(static sound => sound.Tick)];
     }
 
-    /// <summary>
-    /// `SoundCreate` then `controller.Play( patch, 1.f, 100.f )` (`tf_weapon_medigun.cpp:2061`, `:2327`): `CSoundPatch::Init`
-    /// (`soundenvelope.cpp:353-381`) keeps the script's wave, volume, soundlevel and channel, and the patch plays at its
-    /// own pitch and at volume 1 times the script volume it kept — a SCALED draw, whose script volume the deal supplies.
-    /// </summary>
-    /// <param name="drawn">The patch's `Init` draw, or null when no script declares the name.</param>
-    /// <param name="kept">Whether a later stop names it (the heal loop), so its deal is kept (<see cref="ScriptWaveDraw.Kept"/>).</param>
-    private static SceneSound? Patch(SceneSound? drawn, bool kept) =>
-        drawn is { } sound
-            ? sound with { Pitch = PatchPitch, Volume = PatchVolume, WaveDraw = sound.WaveDraw! with { Scaled = true, Kept = kept } }
-            : null;
-
-    /// <summary>The volume both medigun patches are played at.</summary>
-    private const float PatchVolume = 1f;
-
-    /// <summary>The pitch both medigun patches are played at.</summary>
-    private const int PatchPitch = 100;
+    /// <summary>Both are `SoundCreate` then `controller.Play( patch, 1.f, 100.f )` (`tf_weapon_medigun.cpp:2061`, `:2327`).</summary>
+    private static SceneSound? Patch(SceneSound? drawn, bool kept) => EntitySounds.PlayedPatch(drawn, kept);
 }

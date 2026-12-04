@@ -496,6 +496,35 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
+    /// **The glow's player loops `Weapon_General.CritPower` from where the frame drew him** (`tf_player_shared.cpp:7603-7611`):
+    /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
+    /// nothing starts — the control.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void StepCritPower_ACritBoostedPlayer_StartsHisLoopFromWhereHeIsDrawn(bool scripted, int started)
+    {
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CritPowerSounds.ScriptName] = new(CritPowerSounds.ScriptName, 1, new Audio.SoundRange(1f, 1f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(75f, 75f), ["crit_power.wav"]),
+        };
+
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(Kritzed, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+        bursts.StepCritPower(1000, scripted ? scripts : null, silent: false, seeked: false);
+
+        bursts.CritPowerSounds.Count.ShouldBe(started);
+
+        if (scripted)
+        {
+            SceneSound loop = bursts.CritPowerSounds[0];
+            (loop.Name, loop.EntityIndex, loop.Tick, loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe(("crit_power.wav", Patient, 1000, 200f, 0f, 0f));
+        }
+    }
+
+    /// <remarks>
     /// A weapon deleted under the glow releases it (`particle_property.cpp:69-74`, :259-279): offered stopped at the deletion
     /// and released, undrawn whatever is posed under the index since nothing moves its points any more, it fades on its last
     /// points rather than being removed.
