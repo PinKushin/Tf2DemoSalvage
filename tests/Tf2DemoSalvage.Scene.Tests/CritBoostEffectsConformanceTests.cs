@@ -586,8 +586,29 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
+    /// A deletion and a destroy on the same tick — the weapon replaced and the boost gone in one packet — still release the
+    /// effect to fade: the update finds its owner null and only stops its emission (`tf_player_shared.cpp:7533-7536`).
+    /// </remarks>
+    [Test]
+    public void At_AWeaponDeletedOnTheTickTheBoostEnds_StillReleasesItToFade()
+    {
+        Func<int, IReadOnlyList<ScenePlayer>> players = tick =>
+        {
+            if (tick < 100)
+            {
+                return [];
+            }
+
+            return [Player(3, tick < 130 ? Kritzed : default)];
+        };
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
+
+        new CritBoostEffects().At(135, players, null, Boostable, deletedAfter: deletedAfter).ShouldHaveSingleItem().Stop.ShouldBe(130);
+    }
+
+    /// <remarks>
     /// The first condition word as decoded carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
-    /// writes into `m_nPlayerCond` (`tf_condition.cpp:1135-1139`): the list gaining it at 110 is not a new `m_nPlayerCond`,
+    /// writes into `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`): the list gaining it at 110 is not a new `m_nPlayerCond`,
     /// so the cloak the client cleared at 100 stays cleared and the effect made then is kept, not destroyed and remade.
     /// </remarks>
     [Test]
@@ -609,12 +630,12 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
-    /// A refresh destroys a gone effect and makes a new one on the weapon held (`tf_player_shared.cpp:7524-7539`,
-    /// :7572-7584): the cloak the client clears from a player not a spy at 140 (:7979-7988, :7073) brings the glow back on
-    /// weapon 41, where the effect left on deleted weapon 40 drew nothing.
+    /// The cloak at 140 ends the gone effect, an update with nothing to display (`tf_player_shared.cpp:7524-7539`), and the
+    /// client's uncloak of a player not a spy (:7979-7988, :7073) makes a new one on the weapon held, 41 (:7572-7584), where
+    /// the effect left on deleted weapon 40 only faded.
     /// </remarks>
     [Test]
-    public void At_AGoneEffectThenARefresh_IsMadeAgainOnTheWeaponHeld()
+    public void At_AGoneEffectEndedByACloak_IsMadeAgainByTheUncloakOnTheWeaponHeld()
     {
         Func<int, int, int?> deletedAfter = (entity, after) => entity == 40 && after < 130 ? 130 : null;
         PlayerConditions cloaked = With(11, PlayerConditions.Stealthed);

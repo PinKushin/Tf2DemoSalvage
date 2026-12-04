@@ -1327,9 +1327,9 @@ public sealed class BurstEffects
     /// <summary>Draws the glow on every crit-boosted player's weapon — `CTFPlayerShared::UpdateCritBoostEffect` (B903).</summary>
     /// <remarks>
     /// `critgun_weaponmodel_red` or `_blu` on the weapon the run began with (`PATTACH_ABSORIGIN_FOLLOW`: a bone-merged
-    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes. Not offered until the weapon is posed
-    /// here. *Not built:* a holstered weapon is not posed here, where the engine still sets up its bones, so a glow left on
-    /// it by a switch draws nothing.
+    /// weapon's origin is its owner's), born on and locked to that weapon's hitboxes. Offered undrawn until the weapon is
+    /// posed here. A holstered weapon is not posed here, where the engine still sets up its bones, so a glow left on it by a switch
+    /// carries the boxes it last had (*interpolated*, see the overload).
     /// </remarks>
     private void AddCritBoosts(DemoTimeline timeline, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
@@ -1345,8 +1345,10 @@ public sealed class BurstEffects
         if (!ReferenceEquals(timeline, _critTimelineOf) || _critPlayersAt is null || _critPlayedAt is null)
         {
             _critTimelineOf = timeline;
+            _critPosed.Clear();
             _critPlayersAt = timeline.PlayersAt;
             _critPacketAt = timeline.PacketTickAt;
+            _critDormantAt = timeline.Dormancy.IsDormant;
             _critCurtimeAt = then => timeline.ServerTimeAt(then);
             _critDeletedAfter = timeline.Dormancy.DeletedAfter;
             _critPlayedAt = then => PlayedAt(timeline, then);
@@ -1364,8 +1366,16 @@ public sealed class BurstEffects
             timeline.FirstTick,
             _critCurtimeAt,
             _critDeletedAfter,
-            _critPacketAt);
+            _critPacketAt,
+            _critDormantAt);
     }
+
+    /// <summary>The timeline's dormancy of an entity at a tick, made once per timeline rather than each frame.</summary>
+    private Func<int, int, bool>? _critDormantAt;
+
+    /// <summary>Each glowing weapon's hitboxes as last posed, carried while it is not (a holstered weapon); by entity index.</summary>
+    /// <remarks>ponytail: never pruned; bounded by the entity indices, at most 2048.</remarks>
+    private readonly Dictionary<int, (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)> _critPosed = [];
 
     /// <summary>The timeline's recorded players and their packet's tick, made once per timeline rather than each frame.</summary>
     private Func<int, IReadOnlyList<ScenePlayer>>? _critPlayersAt;
@@ -1407,6 +1417,7 @@ public sealed class BurstEffects
     /// <param name="curtimeAt">The server's curtime at a tick, or null.</param>
     /// <param name="deletedAfter">An entity index's next deletion after a tick, or null.</param>
     /// <param name="packetAt">The tick of the packet <paramref name="recordedAt"/> answers from, or null for every tick.</param>
+    /// <param name="dormantAt">Whether an entity was dormant at a tick, or null for never.</param>
     /// <remarks>
     /// Every run is offered, undrawn when its player or weapon is not posed this frame, since one unoffered is removed: the
     /// engine's every end of the glow is `StopEmissionAndDestroyImmediately` (`tf_player_shared.cpp:7530`). The exception is
@@ -1425,7 +1436,8 @@ public sealed class BurstEffects
         int firstTick = 0,
         Func<int, float>? curtimeAt = null,
         Func<int, int, int?>? deletedAfter = null,
-        Func<int, int?>? packetAt = null)
+        Func<int, int?>? packetAt = null,
+        Func<int, int, bool>? dormantAt = null)
     {
         foreach (CritBoostRun run in _critBoosts.At(
                      tick, recordedAt, recorder, canBeCritBoosted, weaponCrits, firstTick, curtimeAt, deletedAfter, packetAt))
@@ -1455,8 +1467,21 @@ public sealed class BurstEffects
                 continue;
             }
 
-            // Not posed: offered undrawn, keeping its last points (ParticleEffects), never left out.
-            bool undrawn = !shown || posed is null;
+            // A weapon not posed this frame — holstered, which TF2 still sets up bone-merged and the glow stays on after a
+            // switch (`tf_condition.cpp:370-393` only restarts it) — carries the boxes it last had with its player.
+            // *Interpolated:* rigidly, from the last frame it was posed. Never posed, released (its weapon deleted, so its
+            // owner reads null and nothing moves its points), or the player not drawn: offered undrawn on its last points
+            // (ParticleEffects), never left out.
+            if (posed is { } fresh)
+            {
+                _critPosed[run.Weapon] = fresh;
+            }
+            else if (_critPosed.TryGetValue(run.Weapon, out (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt) last))
+            {
+                posed = last;
+            }
+
+            bool undrawn = !shown || posed is null || run.Stop is not null;
             ParticleControlPoint now = ParticleControlPoint.Facing(drawn, _yawsNow.GetValueOrDefault(entity));
             Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> history = then =>
                 (playedAt(then).TryGetValue(entity, out ScenePlayer was)
@@ -1478,9 +1503,17 @@ public sealed class BurstEffects
                     Undrawn = undrawn,
                     RemovedWhenUnoffered = run.Stop is null,
                     Released = run.Stop is not null,
+
+                    // The weapon's property holds it, so the weapon's dormancy stops its emission (`OwnerSetDormantTo`,
+                    // particle_property.cpp:465-475), from the weapon's first wake after the make, as for an econ effect.
+                    DormantAt = dormantAt is null ? null : DormantFrom(dormantAt, run.Weapon, AwakeFrom(dormantAt, run.Weapon, run.From, tick)),
                 });
         }
     }
+
+    /// <summary>An owner's dormancy from a tick on, awake before it.</summary>
+    private static Func<int, bool> DormantFrom(Func<int, int, bool> dormantAt, int owner, int awake) =>
+        then => then >= awake && dormantAt(owner, then);
 
     /// <summary>
     /// Draws the icons over players' heads — `C_TFPlayer::AddOverheadEffect` and `UpdateOverheadEffects` (B765): each at his

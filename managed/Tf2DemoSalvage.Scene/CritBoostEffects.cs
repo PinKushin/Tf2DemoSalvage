@@ -222,7 +222,7 @@ public sealed class CritBoostEffects
             // A run that ended was destroyed at once (`StopEmissionAndDestroyImmediately`, :7530), unless its weapon's
             // deletion released it: that one stops emitting and fades on its last points (`particle_property.cpp:69-74`,
             // :259-279).
-            if (run.Stop is { } stop && (EffectAt(entity, stop) is not { Gone: true } gone || gone.Made != glow.Made))
+            if (run.Stop is { } stop && !ReleasedAt(entity, stop, glow.Made))
             {
                 continue;
             }
@@ -235,8 +235,8 @@ public sealed class CritBoostEffects
 
     /// <summary>The effects that draw at a replayed tick.</summary>
     /// <remarks>
-    /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, only not drawn
-    /// (`particle_property.cpp:465-475`), so his run and its age carry on and the draw skips him while he is absent. A
+    /// Every effect the log holds, a dormant player's included: the engine keeps it through dormancy, emission stopped
+    /// (`particle_property.cpp:465-475`), so his run and its age carry on and the draw offers it undrawn and dormant. A
     /// deleted player's ended in the log at his deletion; one whose weapon was deleted ends there, released to fade.
     /// </remarks>
     private void Gather(int walked, ISet<(int Entity, Glow Effect)> showing)
@@ -534,7 +534,7 @@ public sealed class CritBoostEffects
     /// </summary>
     /// <remarks>
     /// The first word as decoded also carries the condition list's TF_COND_CRITBOOSTED (B902), which `AddCond` never
-    /// sets in `m_nPlayerCond` (`tf_condition.cpp:1135-1139`): that bit is the list's, always the server's, and a change
+    /// sets in `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`): that bit is the list's, always the server's, and a change
     /// to it alone is not a new `m_nPlayerCond`. *Interpolated:* a PVS re-entry, which writes a word that differs from the
     /// baseline whether or not it changed, is taken as an ordinary packet.
     /// </remarks>
@@ -585,6 +585,30 @@ public sealed class CritBoostEffects
         }
 
         changes.Add((tick, effect));
+    }
+
+    /// <summary>Whether the effect made at <paramref name="made"/> was released by its weapon's deletion on a tick.</summary>
+    /// <remarks>
+    /// Any change on that tick, not only its last: a deletion followed on the same tick by a destroy (a resupply's
+    /// conditions in the same packet) still fades, since an update on an ownerless effect only stops its emission
+    /// (`tf_player_shared.cpp:7533-7536`).
+    /// </remarks>
+    private bool ReleasedAt(int entity, int tick, int made)
+    {
+        if (!_changes.TryGetValue(entity, out List<(int Tick, Glow? Effect)>? changes))
+        {
+            return false;
+        }
+
+        for (int at = changes.Count - 1; at >= 0 && changes[at].Tick >= tick; at--)
+        {
+            if (changes[at] is { Effect: { Gone: true } gone } change && change.Tick == tick && gone.Made == made)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>A player's effect at a replayed tick.</summary>

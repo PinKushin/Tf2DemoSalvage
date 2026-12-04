@@ -49076,8 +49076,8 @@ view model, in the team's colour. Unread until now because the condition itself 
    while disguised. Nothing in TF's weapon code stops a holstered weapon's particles (`CTFWeaponBase::Holster`,
    `tf_weaponbase.cpp:1195-1224`), `CNewParticleEffect::DrawModel` has no owner-drawn test (`particles_new.cpp:509-584`), and
    `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
-   *Open in part 1*: a holstered weapon is not posed here, so a glow a switch leaves on it draws nothing where Valve's
-   keeps glowing. *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
+   A holstered weapon is not posed here; a glow a switch leaves on it carries the weapon's last posed boxes with the
+   player (round 7, below). *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
    first build re-evaluated every tick. Its 14 client call sites (listed by a text search, because clangd parses the
    shared files as the server and every `#ifdef CLIENT_DLL` call was invisible to it) are: a crit condition, 35 or 19
    added or removed (`tf_player_shared.cpp:1614-1635`, `:1904-1925`, 11 through `tf_condition.cpp:351-368`); a cloak
@@ -49111,7 +49111,7 @@ view model, in the team's colour. Unread until now because the condition itself 
    client, in the think and again after the data (`:3096`, `:1497`, `:7979-7988`), each removal a refresh (`:7073`);
    the client's condition words take the server's only where the server changed them, so a cleared bit stays cleared
    (`At_AStealthedPlayerNotASpy_IsUncloakedByTheClient`). The first word as decoded also carries the condition list's
-   TF_COND_CRITBOOSTED (B902), which `AddCond` never writes into `m_nPlayerCond` (`tf_condition.cpp:1135-1139`), so
+   TF_COND_CRITBOOSTED (B902), which `AddCond` never writes into `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`), so
    that bit is always the server's and a change to it alone leaves a cleared cloak cleared
    (`At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst`). The early return that keeps a cloaked,
    blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7563`,
@@ -49123,14 +49123,22 @@ view model, in the team's colour. Unread until now because the condition itself 
    `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsOfferedStoppedAndReleased`). The effect stays set, its owner handle
    reading null (`particles_new.h:152`): `OnThink` updates it once a new weapon is held, and an update that displays only
    restarts it (`:7595-7598`), until a refresh or a display ending destroys it
-   (`At_AGoneEffectThenARefresh_IsMadeAgainOnTheWeaponHeld`,
+   (`At_AGoneEffectEndedByACloak_IsMadeAgainByTheUncloakOnTheWeaponHeld`,
+   `At_AWeaponDeletedOnTheTickTheBoostEnds_StillReleasesItToFade`, *interpolated:* a new weapon reusing the deleted
+   index is taken as the gone owner, so `OnThink` does not update it where the null handle would,
    `At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent`). *Not built:* that
    restart. `StartEmission` re-arms the emitters (the dormancy wake, `ParticleBurst.DormantAt`, read in particles.obj),
    so TF2 emits again on the deleted weapon's last points, which nothing moves; here the released effect only fades.
    What the hitbox initializers do with a deleted entity is not read. **Every other end of a glow is removed at once,
    not faded**: `StopEmissionAndDestroyImmediately` (`:7530`), where the crit bursts were left to the unoffered fade
    until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
-   (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). A delayed switch to a
+   (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). The weapon holds it, so
+   the weapon's dormancy stops its emission from its first wake after the make (`particle_property.cpp:465-475`,
+   `AddCritBoosts_AWeaponGoneDormant_StopsItsGlowOnlyAfterAWake`). A holstered weapon, which keeps the glow after a
+   switch and which TF2 still sets up bone-merged, is not posed here, so its glow carries the boxes it last had with the
+   player (`AddCritBoosts_AWeaponPosedOnceAndNoLonger_CarriesItsLastBoxesWithThePlayer`); *interpolated:* rigidly, with
+   no turn and no animation since. *Not carried:* by the fade convention a seek drops a released glow still fading,
+   which playing through shows. A delayed switch to a
    weapon not among those carried reads no class for it (`At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass`). The
    think and the data run once per packet, keyed on the packet's tick (`DemoTimeline.PacketTickAt`): `PlayersAt` answers a
    new list for one packet whose frame it fills (`FirstStatedRoster.Fill`). *Interpolated:* a condition word is taken as
