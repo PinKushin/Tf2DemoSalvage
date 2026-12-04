@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -39,6 +41,69 @@ public sealed class HiddenPropAtTests
         first.ShouldNotBeNull();
         timeline.HiddenPropAt(Weapon, 15).ShouldBeSameAs(first);
     }
+
+    /// <remarks>
+    /// **Decoded from a recording, the hidden prop is a holstered weapon of its owner**, which is what the moment asks it to
+    /// be before posing it (`WeaponVisibility.IsHolstered`: a weapon state other than active, and an owner). A bone-merged,
+    /// `EF_NODRAW`, carried weapon owned by entity 3; the control is the same weapon active and drawn, which is in the props.
+    /// </remarks>
+    [Test]
+    public void HiddenPropAt_ADecodedNoDrawCarriedWeapon_IsItsOwnersHolsteredWeapon()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticWeapon.DemoOfStates(3, (100, EntityState.WeaponCarried, BoneMergeNoDraw), (200, EntityState.WeaponCarried, BoneMergeNoDraw)));
+
+        SceneProp? prop = timeline.HiddenPropAt(SyntheticWeapon.WeaponEntityIndex, 150);
+
+        prop.ShouldNotBeNull();
+        (prop.WeaponState, prop.OwnedBy).ShouldBe(((int?)EntityState.WeaponCarried, (int?)3));
+    }
+
+    /// <remarks>
+    /// **The props and the hidden pass never both hold the weapon, nor both miss it**, across a holster and a draw: the
+    /// props ask the interpolated sample's `Hidden` and this asks the last stated pose, and a tick where the two routes
+    /// disagreed would pose the weapon twice or not at all (review 10). Drawn 100-199, holstered no-draw 200-299, drawn from
+    /// 300; every tick from 100 to 400 asked through both.
+    /// </remarks>
+    [Test]
+    public void HiddenPropAt_AcrossAHolsterAndADraw_AnswersExactlyWhenThePropsLeaveTheWeaponOut()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(
+            SyntheticWeapon.DemoOfStates(
+                3,
+                (100, EntityState.WeaponActive, BoneMerge),
+                (200, EntityState.WeaponCarried, BoneMergeNoDraw),
+                (300, EntityState.WeaponActive, BoneMerge)));
+        List<SceneProp> props = [];
+        List<int> both = [];
+        List<int> neither = [];
+        int hiddenTicks = 0;
+
+        for (int tick = 100; tick <= 400; tick++)
+        {
+            timeline.PropsAt(tick, props);
+            bool inProps = props.Exists(prop => prop.EntityIndex == SyntheticWeapon.WeaponEntityIndex);
+            bool hidden = timeline.HiddenPropAt(SyntheticWeapon.WeaponEntityIndex, tick) is not null;
+            hiddenTicks += hidden ? 1 : 0;
+
+            if (inProps && hidden)
+            {
+                both.Add(tick);
+            }
+            else if (!inProps && !hidden)
+            {
+                neither.Add(tick);
+            }
+        }
+
+        both.ShouldBeEmpty("ticks the weapon would be posed twice");
+        neither.ShouldBeEmpty("ticks the weapon would be posed nowhere");
+        hiddenTicks.ShouldBeGreaterThan(50, "the control: the weapon is holstered for a stretch, so the hidden route answers");
+    }
+
+    private const int BoneMerge = 0x001; // EF_BONEMERGE, const.h
+
+    private const int BoneMergeNoDraw = BoneMerge | 0x020; // and EF_NODRAW
 
     private static ScenePropTrack Track(bool hidden)
     {

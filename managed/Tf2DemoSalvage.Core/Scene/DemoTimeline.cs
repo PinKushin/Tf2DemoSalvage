@@ -10098,23 +10098,28 @@ public sealed class DemoTimeline
         }
 
         ScenePropFacts facts = track.FactsAt(tick);
+        int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
 
-        if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, SceneProp Prop) built) &&
-            built.Pose == stated && built.Facts == facts)
+        // Under the sampling lock, as the props are: a built timeline is shared by every view (B438).
+        lock (_sampling)
         {
-            return built.Prop;
+            if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
+                built.Pose == stated && built.Facts == facts && built.RecorderTeam == recorderTeam)
+            {
+                return built.Prop;
+            }
+
+            SceneProp prop = BuildProp(track, tick, stated, recorderTeam);
+
+            _hiddenProps[track] = (stated, facts, recorderTeam, prop);
+
+            return prop;
         }
-
-        SceneProp prop = BuildProp(track, tick, stated, FrameAt((int)Math.Floor(tick))?.RecorderTeam);
-
-        _hiddenProps[track] = (stated, facts, prop);
-
-        return prop;
     }
 
-    /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose and facts it was built from.</summary>
+    /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose, facts and recorder's team it was built from.</summary>
     /// <remarks>ponytail: never pruned; one entry per track ever asked, a few per player.</remarks>
-    private readonly Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, SceneProp Prop)> _hiddenProps = [];
+    private readonly Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop)> _hiddenProps = [];
 
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>

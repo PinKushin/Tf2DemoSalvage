@@ -1143,11 +1143,15 @@ public sealed class MomentSceneTests
     /// sets up the weapon's bones (`particlesystemquery.cpp:392-462`), and an instant switch leaves the glow on it with no
     /// event to say so, so every holstered weapon is posed on demand in the hidden pass and drawn in no view: the no-draw
     /// launcher the props leave out (41) and the shotgun the props hold, carried (42). The held melee (43) is drawn, unless
-    /// a control stun hides it (`tf_weaponbase.cpp:3219-3220`), and posed on demand either way (review 9).
+    /// a control stun hides it (`tf_weaponbase.cpp:3219-3220`), and posed on demand either way (review 9): in the props, as
+    /// the client's own `ShouldDraw` hides it; no-draw, as `OnControlStunned` makes it on the wire (`:4696-4702`, review
+    /// 10); and followed in first person, where it is in the monitor's list before the stun takes it out (review 10).
     /// </remarks>
-    [TestCase(false, TestName = "Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn")]
-    [TestCase(true, TestName = "Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
-    public void Pose_APlayersWeapons_ArePosedOnDemandAndDrawnOnlyWhenHeld(bool stunned)
+    [TestCase(false, false, false, TestName = "Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, false, TestName = "Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, true, false, TestName = "Pose_AControlStunnedPlayersNoDrawActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, true, TestName = "Pose_AFollowedControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    public void Pose_APlayersWeapons_ArePosedOnDemandAndDrawnOnlyWhenHeld(bool stunned, bool shovelNoDraw, bool followed)
     {
         EntityModelSet models = new();
         MomentScene scene = SkinnedScene(models);
@@ -1167,10 +1171,20 @@ public sealed class MomentSceneTests
             ],
         };
         SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with { Pose = new ScenePose { Hidden = true } };
-        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 41 ? launcher : null };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive);
+        SceneProp hiddenShovel = shovel with { Pose = new ScenePose { Hidden = true } };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity switch { 41 => launcher, 43 when shovelNoDraw => hiddenShovel, _ => null },
+            Recorder = 4,
+            FirstPerson = followed,
+            Followed = followed ? 3 : null,
+            EyeCamera = followed ? Eye() : null,
+        };
+        List<SceneProp> props = shovelNoDraw ? [Weapon(42, EntityState.WeaponCarried)] : [Weapon(42, EntityState.WeaponCarried), shovel];
 
-        scene.Build([soldier], [Weapon(42, EntityState.WeaponCarried), Weapon(43, EntityState.WeaponActive)], info);
-        scene.Pose(info);
+        scene.Build([soldier, Soldier(entity: 4)], props, info);
+        scene.Pose(info, monitor: followed);
 
         int[] drawn = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
         (drawn.Contains(41), drawn.Contains(42), drawn.Contains(43)).ShouldBe((false, false, !stunned));

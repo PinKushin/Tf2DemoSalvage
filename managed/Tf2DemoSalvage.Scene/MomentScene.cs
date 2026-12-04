@@ -406,7 +406,10 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <remarks>Never the zoomed recorder, whom a monitor does not bring back (B598); a followed other player, yes.</remarks>
     public IReadOnlyList<ModelInstance> UndrawnInstances => _undrawnBy[Built].Count > 0 ? _undrawnByHalf[_drawnHalf] : [];
 
-    /// <summary>The zoomed recorder and what goes with him: in no view, a monitor's included, but kept for a decal (B598).</summary>
+    /// <summary>
+    /// What no view draws, a monitor's included, but whose bones a query may ask for: the zoomed recorder and what goes with
+    /// him, for a decal (B598), and every carried weapon not drawn, for a crit glow (B903).
+    /// </summary>
     private List<SceneProp> _hidden;
 
     /// <summary>Where the hidden pass writes, which it never does: it is posed for no view.</summary>
@@ -705,8 +708,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
         _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
 
-        // The no-draw holstered weapons, which the props leave out, with their item's model (B903, `_holstered`).
-        NoDrawHolstered(players, info);
+        // The no-draw weapons, which the props leave out, with their item's model (B903, `_holstered`).
+        NoDrawWeapons(players, info);
         _weaponModels.Resolve(_holstered, players, Weapons.For, Weapons.WorldDisplayModel);
 
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
@@ -718,12 +721,13 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             // And the no-draw holstered ones: `ValidateModelIndex` runs on every update, drawn or not
             // (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes (B903 review 9).
-            ValidateModels(_holstered, players, frame);
+            ValidateModels(_holstered, players, frame, _validatedHidden);
         }
         else
         {
             // A frame with no flags still ends, so last frame's copies are released (B873 review 8, item 9).
             _validated.EndFrame();
+            _validatedHidden.EndFrame();
         }
 
         // **An item's `attached_models`, asked per prop because the answer needs the owner's TEAM**
@@ -961,7 +965,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         Holstered(_drawn);
         DrawList.KeepOnly(_drawn, WeaponVisibility.Visible(_drawn));
         _hidden.AddRange(_holstered);
+        _heldWeapons.Clear();
         HeldWeapons(_drawn);
+        HeldWeapons(_undrawn);
 
         // **A disguise's gear is shown to the ENEMY and to nobody else**, and a spy's own cosmetics
         // are hidden from everyone while he is disguised — `CTFWearable::ShouldDraw`
@@ -1017,7 +1023,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // handle.
         DrawList.KeepOnly(_drawn, WeaponWearableVisibility.Visible(_drawn, props, players));
         DrawList.KeepOnly(_undrawn, WeaponWearableVisibility.Visible(_undrawn, props, players));
-        UndrawnHeldWeapons(_drawn);
+        UndrawnHeldWeapons();
 
         // **A viewmodel wearable is in no world list and on its viewmodel instead** (B771, `econ_wearable.cpp:375-393`):
         // every player a world list draws is drawn, so `bUseViewModel` is false for all of them. Moved out LAST, so the ones
@@ -1120,12 +1126,13 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `particlesystemquery.cpp:392-462`), and the glow stays on it after a switch (`tf_condition.cpp:370-393`), an instant
     /// one included, which no event marks. So every holstered weapon is kept, not only those a glow is known to be on: the
     /// ones in the props, which `WeaponVisibility` takes out of the draw, and the no-draw ones the props leave out
-    /// (<see cref="MomentInfo.HiddenPropAt"/>).
+    /// (<see cref="MomentInfo.HiddenPropAt"/>) — among them a control-stunned player's ACTIVE weapon, which
+    /// `OnControlStunned` makes no-draw (`tf_weaponbase.cpp:4696-4702`, `:2735-2744`; review 10).
     /// </remarks>
     private readonly List<SceneProp> _holstered = [];
 
-    /// <summary>Starts <see cref="_holstered"/> with each holstered, no-draw weapon of a present player, which no prop list holds.</summary>
-    private void NoDrawHolstered(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
+    /// <summary>Starts <see cref="_holstered"/> with each no-draw weapon of a present player, which no prop list holds.</summary>
+    private void NoDrawWeapons(IReadOnlyList<ScenePlayer> players, in MomentInfo info)
     {
         _holstered.Clear();
 
@@ -1143,9 +1150,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
             for (int at = 0; at < items.Count; at++)
             {
-                if (items[at] is { IsWeapon: true } item &&
-                    hiddenAt(item.EntityIndex) is { } weapon &&
-                    WeaponVisibility.IsHolstered(weapon))
+                if (items[at] is { IsWeapon: true } item && hiddenAt(item.EntityIndex) is { } weapon)
                 {
                     _holstered.Add(weapon);
                 }
@@ -1173,11 +1178,9 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     private readonly List<SceneProp> _heldWeapons = [];
 
-    /// <summary>Starts <see cref="_heldWeapons"/> with a list's weapons.</summary>
+    /// <summary>Adds a list's weapons to <see cref="_heldWeapons"/>.</summary>
     private void HeldWeapons(List<SceneProp> list)
     {
-        _heldWeapons.Clear();
-
         foreach (SceneProp prop in list)
         {
             if (prop.WeaponState is not null)
@@ -1187,17 +1190,38 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>Adds each of <see cref="_heldWeapons"/> a later rule took out of a list to <see cref="_hidden"/>.</summary>
-    /// <remarks>ponytail: a scan of the list per weapon, a handful each; a set if a frame ever holds many.</remarks>
-    private void UndrawnHeldWeapons(List<SceneProp> list)
+    /// <summary>
+    /// Adds each of <see cref="_heldWeapons"/> a later rule took out of both the world's and the monitor's lists to
+    /// <see cref="_hidden"/>.
+    /// </summary>
+    /// <remarks>
+    /// Both lists: a followed player's own weapon is in the monitor's, and his glow is on that world weapon
+    /// (`tf_player_shared.cpp:7559-7569`, review 10). By reference, never a record's structural `Equals` (B578).
+    /// ponytail: a scan of both lists per held weapon, one per player; a reference set if that ever shows in the frame.
+    /// </remarks>
+    private void UndrawnHeldWeapons()
     {
         foreach (SceneProp weapon in _heldWeapons)
         {
-            if (!list.Contains(weapon))
+            if (!Holds(_drawn, weapon) && !Holds(_undrawn, weapon))
             {
                 _hidden.Add(weapon);
             }
         }
+    }
+
+    /// <summary>Whether a list holds this very prop.</summary>
+    private static bool Holds(List<SceneProp> list, SceneProp prop)
+    {
+        for (int at = 0; at < list.Count; at++)
+        {
+            if (ReferenceEquals(list[at], prop))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Moves the hidden recorder's props out of a list into <see cref="_hidden"/>, in place.</summary>
@@ -1454,7 +1478,8 @@ public sealed class MomentScene : IGameSystemPerFrame
                 pass: EntityModelSet.UndrawnPass);
         }
 
-        // The zoomed recorder, whom no view draws (B598): simulated and in the scene, his bones built on a decal's demand.
+        // The zoomed recorder, whom no view draws (B598), and the undrawn weapons (B903): simulated and in the scene, their
+        // bones built on a decal's or a glow's demand.
         if (_hidden.Count > 0)
         {
             _models.Instances(
@@ -2145,6 +2170,9 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>The validated copies of the frames before, reused while their sample and model stand (B873 review 7, S5).</summary>
     private readonly ValidatedProps _validated = new();
+
+    /// <summary>The same for the no-draw weapons of <see cref="_holstered"/> (B903 review 10), which end their own frame.</summary>
+    private readonly ValidatedProps _validatedHidden = new();
 
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>

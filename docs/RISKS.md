@@ -49142,9 +49142,17 @@ view model, in the team's colour. Unread until now because the condition itself 
    when a hitbox query asks. Round 9 gated this on a player who could glow (Sonnet): an instant switch keeps the glow with
    no event, so no condition names every weapon that may carry one. A weapon a later rule takes out of the draw — a
    control-stunned or ghost player's active one (`tf_weaponbase.cpp:3219-3226`) — is posed there too
-   (`MomentScene.UndrawnHeldWeapons`, `Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`), and a
-   no-draw holstered weapon's model is validated against the frame's vision like a drawn one (`c_baseentity.cpp:2609`,
-   Fable and Gemini, round 9). Round 7 carried the last posed boxes rigidly instead,
+   (`MomentScene.UndrawnHeldWeapons`, `Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`), from the
+   monitor's list as well as the world's, since a followed player's glow is on his world weapon
+   (`tf_player_shared.cpp:7559-7569`, `Pose_AFollowedControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`); and
+   a no-draw holstered weapon's model is validated against the frame's vision like a drawn one (`c_baseentity.cpp:2609`,
+   Fable and Gemini, round 9). Every no-draw weapon a player carries is in the pass, active ones included: a control stun
+   makes the active weapon no-draw on the wire (`OnControlStunned`, `tf_weaponbase.cpp:4696-4702`, `:2735-2744`;
+   `Pose_AControlStunnedPlayersNoDrawActiveWeapon_IsPosedOnDemandAndNotDrawn`, Fable, round 10). The props ask the
+   sampled pose's no-draw and `HiddenPropAt` the stated one; across a holster and a draw the weapon is in exactly one of
+   them every tick (`HiddenPropAt_AcrossAHolsterAndADraw_AnswersExactlyWhenThePropsLeaveTheWeaponOut`). `HiddenPropAt`
+   caches under the timeline's sampling lock, keyed on the recorder's team as well, which `BuildProp` reads (Sonnet,
+   round 10). Round 7 carried the last posed boxes rigidly instead,
    which a seek onto a holstered weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden
    weapon's prop is its last stated pose (`DemoTimeline.HiddenPropAt`, built once while pose and facts hold,
    `HiddenPropAt_AskedAgainAtAnUnchangedPose_ReturnsTheSameProp`); a bone-merged weapon's bones are its wearer's. A
