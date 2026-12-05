@@ -49094,6 +49094,36 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
+## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
+
+**Found** reading UI-suite load times: every z1800 viewer log that day (7 of 7) ended its corpse record with
+`corpse record: 2205 bodies to tick 21102 in 17.0 s; failed, death cams aim at no corpse past it` on
+`A core the impact moved has no snapshot: its state 8, its unit's 1, immovable False, skips gravity False, objects 1`
+at `IvpImpactIsland.Grow`. Unlike B418 the core still had its unit, so nothing had been removed.
+
+**Cause, read from vphysics.dll.** `FUN_180090e50`, which files a contact and then merges the two cores' simulation units
+(`FUN_180074e40(a, b)`, `a` survives), takes a fourth argument naming the unit to keep (`CMP RBX, [RSP+0xa8]` at
+`18009118f`): S's unit equal to it, M's is merged into S's; else S's into M's. The port dropped it and always kept M's. Its
+two callers: `FUN_180086500`, rebuilding a revived core's resting contacts, passes the revived core's own unit
+(`MOV R9, [RSI+0x1f8]` at `1800865f9`); `FUN_18008ef60`, the collision, passes record 1's core's unit when record 0's object's
+signed state byte is below 8, else record 0's (`18008ef7d`, `18008efa7`/`18008efb0`). On z1800 a collision woke a sleeping
+ragdoll; its first revived limb rested on an awake body, the merge moved the whole ragdoll into the awake body's unit, the
+wake's walk over the now-empty unit ended early, and the limbs it had not reached stayed at state 8 in a unit at state 1. The
+next impact on one had no snapshot. *Measured* with a temporary invariant check after every event (removed): 15 cores at
+state 8 in the unit being woken.
+
+**Fixed with it, found by review (Fable, verified in the disassembly):** the collision's relative-velocity negation tested the
+contact's second core; the engine tests record 1's (`TEST byte [R13], 2` at `18008f081`, R13 = arg 3's core from
+`18008ef8e`). They differ when synapse A is record 1. And the keep test reads the signed low byte as the engine does.
+
+**Tested by:** `IvpSimulationWatchTests.Wake_ASleepingUnitWhoseLastCoreRestsOnAnAwakeOne_KeepsTheWokenUnitAndRevivesEveryCore`
+(the B911 state, with a control that the awake core is synapse A), `IvpFrictionLinkingConformanceTests.LinkContactByCore_TheUnitToKeep_IsTheOneMergedInto`,
+`IvpMindistCollideConformanceTests.Collide_TwoMovableBodies_MergesIntoTheUnitTheFirstObjectsStateNames` (four cases, the
+signed byte among them) and `Collide_SynapseAOnRecordOneWithTheWorldThere_PutsTheVelocityBackNegated`; each reddened with its
+fix undone. **Measured** with the new `corpse-record` probe, the production path: before, 2205 bodies to 21102 and the same
+exception; after, 2205 bodies to 54305, the last corpse tick, in 39.4 s. **Not verified by looking:** no death cam past
+21102 has been watched.
+
 ## B910 — a disposed `ViewerPresenter`'s background demo read outlives `Dispose` (2026-12-04) — FIXED
 
 *Measured* once, gate phase 1 on the B903 branch (Presentation 2599 of 2600):
