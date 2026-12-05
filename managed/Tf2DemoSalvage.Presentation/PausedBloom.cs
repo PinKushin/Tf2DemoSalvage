@@ -14,6 +14,7 @@ internal sealed class PausedBloom
     private DemoTimeline? _timeline;
     private int? _tick;
     private bool _wasPaused;
+    private int _jumps;
     private int _landings;
     private float _amount;
 
@@ -21,17 +22,22 @@ internal sealed class PausedBloom
     /// <param name="viewerPaused">Whether the viewer is paused.</param>
     /// <param name="tick">The tick drawn.</param>
     /// <param name="timeline">The demo, or null.</param>
+    /// <param name="jumps">The transport's count of jumps (<c>PlaybackPresenter.Jumps</c>): a seek, a scrub or a load.</param>
     /// <returns>The hold.</returns>
     /// <remarks>
-    /// **A landing is a paused tick the viewer did not play to**: a new demo paused, or a tick that moved while the frame
-    /// before was paused too (a paused seek). A pause that stops on a new tick the frame before played to — one set inside
+    /// **A landing is a paused tick the viewer did not play to**: a new demo paused, a jump since the last frame (one with
+    /// `demo_gototick`'s pause, or a pause and a scrub before a frame: review 2, Sonnet and Fable), or a tick that moved
+    /// while the frame before was paused too. A pause that stops on a new tick the frame before played to — one set inside
     /// the advance, or the demo's end — holds the amount playing left (review, Fable): the walk would replace it.
     /// </remarks>
-    public BloomHold Next(bool viewerPaused, int tick, DemoTimeline? timeline)
+    public BloomHold Next(bool viewerPaused, int tick, DemoTimeline? timeline, int jumps)
     {
         bool newDemo = !ReferenceEquals(timeline, _timeline);
+        bool jumped = jumps != _jumps;
 
-        if (viewerPaused && timeline is { } demo && (newDemo || (_wasPaused && _tick != tick)))
+        _jumps = jumps;
+
+        if (viewerPaused && timeline is { } demo && (newDemo || jumped || (_wasPaused && _tick != tick)))
         {
             _landings++;
             _amount = BloomAmount.Walked(demo.Tonemap.At, demo.FirstTick, tick);

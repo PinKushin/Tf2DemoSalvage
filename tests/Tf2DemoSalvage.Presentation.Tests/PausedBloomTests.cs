@@ -29,9 +29,9 @@ public sealed class PausedBloomTests
         PausedBloom bloom = new();
         int at = Timeline.FirstTick + 10;
 
-        bloom.Next(viewerPaused: false, at, Timeline).ShouldBe(new BloomHold(false, 0, 0f), "the control: playing holds nothing");
-        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 0, 0f));
-        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 0, 0f));
+        bloom.Next(viewerPaused: false, at, Timeline, jumps: 0).ShouldBe(new BloomHold(false, 0, 0f), "the control: playing holds nothing");
+        bloom.Next(viewerPaused: true, at, Timeline, jumps: 0).ShouldBe(new BloomHold(true, 0, 0f));
+        bloom.Next(viewerPaused: true, at, Timeline, jumps: 0).ShouldBe(new BloomHold(true, 0, 0f));
     }
 
     [Test]
@@ -40,9 +40,9 @@ public sealed class PausedBloomTests
         PausedBloom bloom = new();
         int at = Timeline.FirstTick + 10;
 
-        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 1, 1f), "a load lands");
-        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 1, 1f), "the same landing");
-        bloom.Next(viewerPaused: true, at + 50, Timeline).ShouldBe(new BloomHold(true, 2, 1f), "a paused seek lands again");
+        bloom.Next(viewerPaused: true, at, Timeline, jumps: 0).ShouldBe(new BloomHold(true, 1, 1f), "a load lands");
+        bloom.Next(viewerPaused: true, at, Timeline, jumps: 0).ShouldBe(new BloomHold(true, 1, 1f), "the same landing");
+        bloom.Next(viewerPaused: true, at + 50, Timeline, jumps: 0).ShouldBe(new BloomHold(true, 2, 1f), "a paused seek lands again");
     }
 
     /// <remarks>
@@ -56,8 +56,25 @@ public sealed class PausedBloomTests
         PausedBloom bloom = new();
         int at = Timeline.FirstTick + 10;
 
-        bloom.Next(viewerPaused: false, at, Timeline);
-        bloom.Next(viewerPaused: true, at + 1, Timeline).Landing.ShouldBe(0, "played to: no landing");
-        bloom.Next(viewerPaused: true, at + 40, Timeline).Landing.ShouldBe(1, "the control: a paused seek lands");
+        bloom.Next(viewerPaused: false, at, Timeline, jumps: 0);
+        bloom.Next(viewerPaused: true, at + 1, Timeline, jumps: 0).Landing.ShouldBe(0, "played to: no landing");
+        bloom.Next(viewerPaused: true, at + 40, Timeline, jumps: 0).Landing.ShouldBe(1, "the control: a paused seek lands");
+    }
+
+    /// <remarks>
+    /// **A jump and a pause in one frame lands** (review 2, Sonnet and Fable): `demo_gototick` with its pause argument, or a
+    /// pause and a scrub before the next frame, moves the tick while the frame before played, which the played-to rule alone
+    /// took for a pause set inside the advance and held the amount of the tick left behind. The control is the played-to
+    /// pause above, whose jumps are unchanged.
+    /// </remarks>
+    [Test]
+    public void Next_PausedByAJumpFromAPlayedFrame_Lands()
+    {
+        PausedBloom bloom = new();
+        int at = Timeline.FirstTick + 10;
+
+        bloom.Next(viewerPaused: false, at, Timeline, jumps: 3);
+        bloom.Next(viewerPaused: true, at + 400, Timeline, jumps: 4).Landing.ShouldBe(1, "jumped and paused: a landing");
+        bloom.Next(viewerPaused: true, at + 400, Timeline, jumps: 4).Landing.ShouldBe(1, "the same landing held");
     }
 }

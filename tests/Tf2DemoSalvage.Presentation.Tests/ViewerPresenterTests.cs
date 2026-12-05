@@ -1313,7 +1313,7 @@ public sealed class ViewerPresenterTests
         public int Clock { get; private set; }
 
         /// <summary>Whether the window reports the viewer paused (D279).</summary>
-        public bool Paused { get; init; }
+        public bool Paused { get; set; }
 
         public ViewerWindow Window(ViewerPresenter presenter) =>
             new(
@@ -1703,6 +1703,35 @@ public sealed class ViewerPresenterTests
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
 
             loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the re-posed moment");
+        }
+    }
+
+    /// <remarks>
+    /// **The transport's jumps reach the bloom** (review 2, Sonnet and Fable): a scrub and a pause before the next frame land
+    /// the bloom on the playthrough's amount, though the frame before played and the window's tick did not move. The control
+    /// is the played frame before it, which holds nothing.
+    /// </remarks>
+    [Test]
+    public void UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, FakePlaybackView transport) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("jumped")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");
+
+            asked.Paused = true;
+            transport.Scrub(14);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = True, Landing = 1", StringComparison.Ordinal));
         }
     }
 

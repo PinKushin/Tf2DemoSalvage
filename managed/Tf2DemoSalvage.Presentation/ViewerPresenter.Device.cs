@@ -153,7 +153,7 @@ public sealed partial class ViewerPresenter
 
         // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
         WindowFrame frame = Window.Frame();
-        device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline);
+        device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
         device.ExposureSeconds = exposureSeconds;

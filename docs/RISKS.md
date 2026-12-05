@@ -49134,6 +49134,20 @@ floats each. *Tested*: `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`, `Build_
 held build was the stale case). The window-to-moment hop: `UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused`,
 red with `false` passed in `ViewerPresenter.Draw.cs` for the window's pause.
 
+**Review 2 (Fable, Sonnet; 2026-12-05), and what changed again.** The premise above was false: the goal also moves on the
+pause's FIRST build, which samples a moving player un-interpolated or a tick on from the last played frame, so every
+moving player's jiggle bones snapped to rest the moment the viewer paused (Fable). And the stale re-seed changed a paused
+picture whenever the frame loop stalled past half a second — a window drag, a hitch — because `gpGlobals->realtime` runs
+through a pause (Sonnet, Fable). Now the pause's first build carries the last swing, relative to the goal it was built on,
+onto its goal (`HeldOnGoal`, one `Matrix4x4.Invert` a pause); only a goal moved between two held builds — a paused seek's
+landing — re-seeds; and a stale bone keeps its clock, writing what it wrote, so the first played build is the engine's own
+restart. The goal comparison takes a relative tolerance too, as 1e-3 is under one float step at 10,000 units (Sonnet).
+*Tested*: `Build_PausedWhileItsGoalMoves_CarriesTheSwingOnTheNewGoal`,
+`Build_HeldAcrossAStallPastRestartAfter_WritesTheLastResultThenRestartsWhenPlayed`,
+`Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove`; `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal` now pauses
+before it moves the goal and asserts every element against a bone new on the moved goal (its base-only assertion could
+not fail, Fable). Each reddened when its own change was undone.
+
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
@@ -49207,6 +49221,12 @@ amount still walks through it, as TF2's does (no parity change in playback). *Te
 with the walk. A landing is now a new demo paused, or a tick that moved while the frame before was paused too.
 *Tested*: `Next_PausedOnTheTickAfterTheLastPlayedFrame_HoldsWithNoLanding`. Kept: `PausedBloomTests`' demo has no
 tonemap controller, so the walk is 1 at every tick there; `Walked`'s own conformance tests hold its arithmetic.
+
+**Review 2 (Sonnet, Fable; 2026-12-05)**: a jump and a pause in one frame — `demo_gototick` with its pause argument, or a
+pause and a scrub before the next frame — moved the tick while the frame before played, so the rule above held the amount
+of the tick left behind. A jump since the last frame (`PlaybackPresenter.Jumps`) is now a landing too. *Tested*:
+`Next_PausedByAJumpFromAPlayedFrame_Lands`, and the hop `UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom`, red
+with 0 passed for the jumps in `ViewerPresenter.Device.cs`.
 
 *Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
 paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three
