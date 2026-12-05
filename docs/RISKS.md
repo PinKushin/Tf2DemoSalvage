@@ -49187,9 +49187,31 @@ control `player/invulnerable_on.wav` [501] and `player/crit_hit.wav` [506] are l
 "was not precached" message is `_DEBUG` and server only (`SoundEmitterSystem.cpp:501-506`). So TF2's client meets the wave
 for the first time at the start, as ours does. Its first start was still on time by the arithmetic above, so TF2's
 first-use load either finishes inside the start's own frame or blocks the frame until it has. Our load is deferred off
-the frame (finding 90) and arrives two ticks later. Next: read whether `S_StartSound` loads a never-precached memory
-wave synchronously (engine.dll, from `S_LoadSound` FUN_18002c350, with `snd_async_fullyasync` at its default). If it
-does, parity is to wait on the load for a never-precached wave rather than to start late.
+the frame (finding 90) and arrives two ticks later.
+
+**Read 2026-12-05 (engine.dll, current x64 build, disassembly read by hand; addresses belong to this build).** The
+address noted above was wrong: FUN_18002c350 is inside `S_Init`. The path is `S_StartDynamicSound` (FUN_18002e6e0,
+it names itself) to `S_LoadSound` (FUN_18002c9a0, telemetry-named, `snd_dma.cpp:0x448`). When the sfx has no source,
+`S_LoadSound` makes one on the spot (FUN_180051580, then FUN_180052690, which makes a memory wave, vtable
+`0x1803638a0`), then the channel's mixer. Making the source does not load the samples. Whether they load in the frame is
+decided at mix time by the wave data's ready check (FUN_18004cf70, in the vtable at `0x180362ed8`):
+`if (!source->IsAsyncLoad() && !snd_async_fullyasync) return true;`. Otherwise it asks the wave data cache whether the data is
+resident. If it is not, it queues an async load and returns false. `snd_async_fullyasync` defaults to `"0"` (FUN_1800029a0;
+its help text: "sound doesn't play until data arrives"). The memory wave's `IsAsyncLoad` (vtable +0xc0, FUN_180053e10) is
+`dataSize > snd_async_minsize || cachedDataSize <= 0`, with `snd_async_minsize` defaulting to `"262144"` (FUN_180002af0).
+`cachedDataSize` comes from the audio source cache entry (+0x20). **So TF2 loads a wave's first use asynchronously too,
+unless the audio source cache holds prefix data for it.** In that case the wave plays when its data arrives, not
+synchronously in the start's frame. The parity question is now narrower:
+
+1. Does the shipped `tf/sound/sound.cache` hold cached data for `weapons/crit_power.wav`? A byte search found no
+   `crit_power`, but it also found no `crit_hit` or `invulnerable_on`, which are precached. That control failed, so the
+   absence means nothing: the file does not store names as plain text.
+2. While a channel is not ready, does the mixer hold its position (a whole late start) or advance it (the start's head
+   is clipped)? `snd_mix` has not been read.
+3. TF2's latency for an async load from a VPK compared with ours (two ticks).
+
+The cleanest oracle is live TF2 itself: play `b903_local.dem` with `snd_async_spew 1` and see whether `crit_power.wav`
+is queued at its first start. The finding stays OPEN. *Not verified by looking or listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
