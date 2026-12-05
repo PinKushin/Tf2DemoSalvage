@@ -200,6 +200,69 @@ public sealed class CritBoostEffectsConformanceTests
     }
 
     /// <remarks>
+    /// **A demo charge's crit is an add and a remove on the client** (B906): `OnConditionAdded` and `OnConditionRemoved` call
+    /// `OnAddDemoCharge` and `OnRemoveDemoCharge` for TF_COND_CRITBOOSTED_DEMO_CHARGE, 35 (`tf_player_shared.cpp:1618`,
+    /// `:1908`), on the packet whose data adds or removes it. The control is TF_COND_CRITBOOSTED, 11, which glows but is no
+    /// charge.
+    /// </remarks>
+    [Test]
+    public void ChargeCrits_ADemoChargeAddedThenRemoved_IsAnAddThenARemoveAtThoseTicks()
+    {
+        CritBoostEffects effects = new();
+        PlayerConditions charging = With(PlayerConditions.CritBoostedDemoCharge);
+
+        effects.At(130, tick => [Player(3, tick is >= 100 and < 120 ? charging : default), Player(4, tick >= 100 ? Kritzed : default)], null, Boostable);
+
+        effects.ChargeCrits.ShouldBe([new ChargeCritEdge(100, 3, Added: true), new ChargeCritEdge(120, 3, Added: false)]);
+    }
+
+    /// <remarks>
+    /// **A deletion removes every condition** (`C_TFPlayer::UpdateOnRemove` → `RemoveAllCond`, `c_tf_player.cpp:4212`,
+    /// `tf_player_shared.cpp:1545-1564`), so a player deleted while charging removes the charge on that tick; one gone
+    /// dormant keeps it, the control.
+    /// </remarks>
+    /// <param name="deletedAt">The tick his entity is deleted, or null for dormant.</param>
+    /// <param name="expected">The edges by tick 170.</param>
+    [TestCase(151, 2)]
+    [TestCase(null, 1)]
+    public void ChargeCrits_APlayerDeletedWhileCharging_RemovesTheChargeOnThatTick(int? deletedAt, int expected)
+    {
+        CritBoostEffects effects = new();
+        PlayerConditions charging = With(PlayerConditions.CritBoostedDemoCharge);
+        Func<int, int, int?> deletedAfter = (entity, after) => entity == 3 && deletedAt > after ? deletedAt : null;
+
+        effects.At(170, tick => tick is >= 100 and <= 150 ? [Player(3, charging, weapon: null) with { X = 5f, Y = 6f, Z = 7f }] : [], null, Boostable, deletedAfter: deletedAfter);
+
+        effects.ChargeCrits.Count.ShouldBe(expected);
+        effects.ChargeCrits[^1].ShouldBe(deletedAt is { } at
+            ? new ChargeCritEdge(at, 3, Added: false, (5f, 6f, 7f))
+            : new ChargeCritEdge(100, 3, Added: true, (5f, 6f, 7f)));
+    }
+
+    /// <remarks>
+    /// **A new player in a charging player's slot, his deletion never reached, removes the old one's charge first** (review):
+    /// the old entity's `UpdateOnRemove` ran before the new one arrived. Each edge is placed where its own player was.
+    /// </remarks>
+    [Test]
+    public void ChargeCrits_ASlotRefilledWithNoDeletionKnown_RemovesTheOldChargeThenAddsTheNew()
+    {
+        CritBoostEffects effects = new();
+        PlayerConditions charging = With(PlayerConditions.CritBoostedDemoCharge);
+
+        effects.At(160, tick => tick switch
+        {
+            < 100 => [],
+            <= 150 => [Player(3, charging) with { X = 1f }],
+            _ => [Player(3, charging) with { SerialNumber = 6, X = 2f }],
+        }, null, Boostable);
+
+        effects.ChargeCrits.ShouldBe([
+            new ChargeCritEdge(100, 3, Added: true, (1f, 0f, 0f)),
+            new ChargeCritEdge(151, 3, Added: false, (1f, 0f, 0f)),
+            new ChargeCritEdge(151, 3, Added: true, (2f, 0f, 0f))]);
+    }
+
+    /// <remarks>
     /// **The enemy early return comes before the loop** (`tf_player_shared.cpp:7562-7566`): a blinking enemy makes neither,
     /// a blinking friend both — the control.
     /// </remarks>

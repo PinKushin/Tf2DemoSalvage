@@ -86,6 +86,7 @@ public sealed class CritBoostEffects
         _changes.Clear();
         _now.Clear();
         _seen.Clear();
+        _chargeCrits.Clear();
         _localTeam = null;
         _deletes.Clear();
         _weaponDeletes.Clear();
@@ -280,6 +281,15 @@ public sealed class CritBoostEffects
         return _loops;
     }
 
+    /// <summary>Every demo charge's crit added or removed, in tick order, up to the last tick <see cref="At"/> replayed to.</summary>
+    public IReadOnlyList<ChargeCritEdge> ChargeCrits => _chargeCrits;
+
+    /// <inheritdoc cref="ChargeCrits"/>
+    private readonly List<ChargeCritEdge> _chargeCrits = [];
+
+    /// <summary>Where a player's record has him.</summary>
+    private static (float X, float Y, float Z) Where(ScenePlayer player) => (player.X, player.Y, player.Z);
+
     /// <summary>What <see cref="Loops"/> hands back, reused.</summary>
     private readonly List<CritPowerLoop> _loops = [];
 
@@ -409,6 +419,13 @@ public sealed class CritBoostEffects
 
             foreach (int entity in _deleted)
             {
+                // `RemoveAllCond` removes the charge with the rest (B906).
+                if (_seen.TryGetValue(entity, out (ScenePlayer Player, float Holster, PlayerConditions Conditions) gone) &&
+                    gone.Conditions.Has(PlayerConditions.CritBoostedDemoCharge))
+                {
+                    _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false, Where(gone.Player)));
+                }
+
                 _deletes.Remove(entity);
                 _weaponDeletes.Remove(entity);
                 _seen.Remove(entity);
@@ -575,8 +592,23 @@ public sealed class CritBoostEffects
             holster = player.HolsterAnimTime ?? 0f;
         }
 
+        bool charged = conditions.Has(PlayerConditions.CritBoostedDemoCharge);
+
+        // A new player in a slot whose last one's deletion was never reached: that one's `RemoveAllCond` came first.
+        if (!same && _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster, PlayerConditions Conditions) replaced) &&
+            replaced.Conditions.Has(PlayerConditions.CritBoostedDemoCharge))
+        {
+            _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false, Where(replaced.Player)));
+        }
+
         conditions = same ? Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
         ScenePlayer now = player with { Conditions = conditions };
+
+        // `OnConditionAdded`/`OnConditionRemoved` for 35 (:1618, :1908), as the data lands (B906).
+        if (conditions.Has(PlayerConditions.CritBoostedDemoCharge) != charged)
+        {
+            _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: !charged, Where(player)));
+        }
         Glow? next = Step(held, now, earlier, localTeam, canBeCritBoosted, weaponCrits, walked, local);
 
         // `InvisibilityThink` again after the data (:1497).
@@ -584,7 +616,8 @@ public sealed class CritBoostEffects
         _seen[entity] = (player, holster, conditions);
         Record(entity, walked, next);
 
-        if (next is not null && !_deletes.ContainsKey(entity))
+        // A charging player's deletion removes the charge (B906), whether or not he holds an effect.
+        if ((next is not null || conditions.Has(PlayerConditions.CritBoostedDemoCharge)) && !_deletes.ContainsKey(entity))
         {
             _deletes[entity] = deletedAfter?.Invoke(entity, walked) ?? int.MaxValue;
         }

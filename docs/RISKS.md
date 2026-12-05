@@ -49079,14 +49079,35 @@ for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgaine
 :3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
 against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
 
-## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — OPEN
+## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — FIXED
 
 Found verifying B903 (*measured*, `snd_showstart` on `b903_local.dem`): TF2 plays `)weapons\weapon_crit_charged_on.wav`
 when the charge crit starts and `weapon_crit_charged_off.wav` 0.840 s later as it ends, both src 1, channel 6, gain 0.25,
 and stops the `on` each time. The viewer plays neither. *Read*: `CTFPlayerShared::OnAddDemoCharge` stops then emits
 `DemoCharge.ChargeCritOn`, and `OnRemoveDemoCharge` stops it and emits `DemoCharge.ChargeCritOff`, on the client for any
-player, not only the local one (`tf_player_shared.cpp:3397-3403`, `:6922-6928`). Not yet read: which condition calls those
-two hooks, and why TF2 logs each start twice.
+player, not only the local one (`tf_player_shared.cpp:3397-3403`, `:6922-6928`).
+
+**Read, 2026-12-05.** `OnConditionAdded` and `OnConditionRemoved` call them for TF_COND_CRITBOOSTED_DEMO_CHARGE, 35
+(`tf_player_shared.cpp:1618`, `:1908`), on the packet whose data adds or removes it, before the
+`UpdateCritBoostEffect` each then runs. A deletion removes it too: `C_TFPlayer::UpdateOnRemove` runs `RemoveAllCond`
+(`c_tf_player.cpp:4212`, `tf_player_shared.cpp:1545-1564`). `StopSound` by script name stops every wave the script lists, on
+its channel (`StopSoundByHandle`, `SoundEmitterSystem.cpp:865-879`). The shipped scripts (`game_sounds_weapons.txt`) are
+CHAN_STATIC, SNDLVL_74dB, volume 0.25, one wave each.
+
+**Fixed.** `CritBoostEffects` records each add and remove of 35 where it already diffs a player's client conditions as a
+packet lands, and a removal at a charging player's deletion (`ChargeCrits`). `CritPowerSounds.Step` emits each one the
+frame reaches, before the loop changes: a stop of every `…On` wave, then `…On` or `…Off` from the player, by script name.
+A change a seek's replay or its landing passes goes out on no frame.
+
+**Tested by:** `CritBoostEffectsConformanceTests.ChargeCrits_ADemoChargeAddedThenRemoved_IsAnAddThenARemoveAtThoseTicks`
+(control: condition 11, which glows and is no charge) and `ChargeCrits_APlayerDeletedWhileCharging_RemovesTheChargeOnThatTick`
+(control: dormant keeps it); `CritPowerSoundsConformanceTests.Step_AChargeCritAddedOrRemoved_StopsTheOnThenEmitsFromThePlayer`
+and `Step_ChargeCritsAlreadyHeardOrPassedByASeek_AreNotEmittedAgain`. Each reddened with its piece undone (the deletion
+registration, the charges handed to the emit, the landing's cursor). **Measured** in the viewer on `b903_local.dem`, the
+production path: stop then start of `)weapons/weapon_crit_charged_on.wav` at tick 829, src 1, channel 6, gain 0.25; at 885
+the `on` voice stopped and `weapon_crit_charged_off.wav` started — 56 ticks, 0.840 s, TF2's own gap. The `on` started 27
+ticks late while its sample loaded off the frame, the B909 question. **Not verified by ear.** Still unread: why TF2 logs
+each start twice.
 
 ## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
 
