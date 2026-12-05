@@ -402,7 +402,8 @@ public sealed class LevelSystemsTests
             textureQuality: 0,
             "synthetic");
 
-        loggers.Count("[assets] warmed the crit glow's path (0 glows, 0 sounds dealt)").ShouldBe(lines);
+        loggers.Count("[assets] warmed the crit glow's path (0 glows, 0 built, 0 sounds dealt)").ShouldBe(lines);
+        loggers.Count("[assets] warming the crit glow's path failed").ShouldBe(0, "a throw is not a warm-up");
     }
 
     /// <summary>A fresh appearance holder, which these tests never read.</summary>

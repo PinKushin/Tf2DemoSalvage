@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// TF2's particle code is native, so a system precached at level load (`PrecacheParticleSystem`,
 /// cdll_client_int.cpp:806-810) is ready to run when the first one is born. Ours is compiled on first call: the crit glow's
 /// first two frames on `b903_local.dem` spent 28.2 and 18.4 ms of main-thread JIT. These tests say the warm-up births,
-/// steps and gathers each precached system; the JIT it saves is measured in the viewer (RISKS B909).
+/// steps and gathers each precached system, and forks one step list; the JIT it saves is measured in the viewer (RISKS B909).
 /// </remarks>
 public sealed class ParticleWarmUpTests
 {
@@ -26,30 +26,49 @@ public sealed class ParticleWarmUpTests
     [Test]
     public void WarmUp_APrecachedSystem_IsSteppedEveryWarmUpTick()
     {
-        IReadOnlyList<ParticleEffects> warmed = ParticleEffects.WarmUp([Emitting.Name], Systems, NoMaterials, NullLogger.Instance);
+        (int warmed, List<ParticleEffects> scenes) = Warm([Emitting.Name], Systems, NoMaterials, NullLogger.Instance);
 
-        warmed.ShouldHaveSingleItem().BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
+        warmed.ShouldBe(1);
+        scenes[0].BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
     }
 
     [Test]
     public void WarmUp_ANameWithNoLoadedSystem_IsSkipped()
     {
-        IReadOnlyList<ParticleEffects> warmed = ParticleEffects.WarmUp(
-            ["not_loaded", Emitting.Name], Systems, NoMaterials, NullLogger.Instance);
+        (int warmed, List<ParticleEffects> scenes) = Warm(["not_loaded", Emitting.Name], Systems, NoMaterials, NullLogger.Instance);
 
-        warmed.ShouldHaveSingleItem().BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
+        warmed.ShouldBe(1);
+        scenes[0].BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
+    }
+
+    /// <remarks>
+    /// **A null name is skipped, not thrown on** (B909 review 2): the names are walked outside each system's own catch, so a
+    /// null there failed the whole map load. The control: the system after it is warmed.
+    /// </remarks>
+    [Test]
+    public void WarmUp_ANullName_IsSkippedAndTheNextIsWarmed()
+    {
+        string?[] names = [null, Emitting.Name];
+
+        (int warmed, _) = Warm(names!, Systems, NoMaterials, NullLogger.Instance);
+
+        warmed.ShouldBe(1);
     }
 
     [Test]
     public void WarmUp_ANameTwiceInEitherCase_IsWarmedOnce()
     {
-        IReadOnlyList<ParticleEffects> warmed = ParticleEffects.WarmUp(
-            [Emitting.Name, Emitting.Name.ToUpperInvariant()], Systems, NoMaterials, NullLogger.Instance);
+        (int warmed, _) = Warm([Emitting.Name, Emitting.Name.ToUpperInvariant()], Systems, NoMaterials, NullLogger.Instance);
 
-        warmed.Count.ShouldBe(1);
+        warmed.ShouldBe(1);
     }
 
-    /// <remarks>The control: the same system with no material is gathered too, so the material is what the draw reads.</remarks>
+    /// <remarks>
+    /// The warm-up hands its effect to the main view's gather. <see cref="ParticleEffects.Gathered"/> counts effects handed
+    /// to the draw, whether or not their material resolves — a control without the material was tried and is gathered too
+    /// (B909 review 2) — so this says the gather ran, not what it drew. The material is supplied so the renderer's own build
+    /// runs as a drawn system's does.
+    /// </remarks>
     [Test]
     public void WarmUp_ASystemWithARendererAndItsMaterial_IsGathered()
     {
@@ -59,9 +78,25 @@ public sealed class ParticleWarmUpTests
             [ParticleEffects.MaterialOf(Drawn)] = new ParticleMaterial(null, [], SpriteBlend.Translucent),
         };
 
-        ParticleEffects warmed = ParticleEffects.WarmUp([Drawn.Name], systems, materials, NullLogger.Instance).ShouldHaveSingleItem();
+        (_, List<ParticleEffects> scenes) = Warm([Drawn.Name], systems, materials, NullLogger.Instance);
 
-        warmed.Gathered.ShouldBeGreaterThan(0);
+        scenes[0].Gathered.ShouldBeGreaterThan(0);
+    }
+
+    /// <remarks>
+    /// **The forked step is warmed too** (B909 review 2): playback's lane forks a list longer than
+    /// <see cref="ParticleEffects.DefaultWorkerThreshold"/> onto the pool, and every per-system scene is one burst on a serial
+    /// lane, which never forks. The control: the per-system scene did not fork.
+    /// </remarks>
+    [Test]
+    public void WarmUp_AWarmedSystem_IsAlsoSteppedOnAForkedLane()
+    {
+        (_, List<ParticleEffects> scenes) = Warm([Emitting.Name], Systems, NoMaterials, NullLogger.Instance);
+
+        scenes.Count.ShouldBe(2);
+        scenes[0].Workers.Forks.ShouldBe(0L);
+        scenes[1].BurstCount.ShouldBe(ParticleEffects.DefaultWorkerThreshold + 1);
+        scenes[1].Workers.Forks.ShouldBeGreaterThan(0L);
     }
 
     /// <remarks>
@@ -80,35 +115,53 @@ public sealed class ParticleWarmUpTests
         });
         RecordingLogger log = new();
 
-        IReadOnlyList<ParticleEffects> warmed = ParticleEffects.WarmUp([throwing.Name, Emitting.Name], systems, NoMaterials, log);
+        (int warmed, List<ParticleEffects> scenes) = Warm([throwing.Name, Emitting.Name], systems, NoMaterials, log);
 
-        warmed.ShouldHaveSingleItem().BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
+        warmed.ShouldBe(1);
+        scenes[0].BurstSteps(0).ShouldBe(ParticleEffects.WarmUpTicks);
         log.Lines.ShouldContain(line => line.Level == LogLevel.Warning && line.Message.Contains("'test_warm_throws'", StringComparison.Ordinal));
     }
 
     /// <remarks>
     /// **A warm-up birth is not playback's** (B909 review): `--measure`'s "particle systems +N" reads
-    /// <see cref="ParticleEffect.BirthsBySystem"/>, the instrument that found B909, and a warmed system counted there reads +0
-    /// at its real first birth. Each name is this test's own, since the tally is process-wide. The control: the same system
-    /// stepped outside the warm-up is counted.
+    /// <see cref="ParticleEffect.SystemsBorn"/> and <see cref="ParticleEffect.BirthsBySystem"/>, the instrument that found
+    /// B909, and a warmed system counted there reads +0 at its real first birth. Each name is this test's own, and it runs
+    /// alone, since the tally is process-wide. The control: the same system stepped outside the warm-up is counted.
     /// </remarks>
     [Test]
+    [NonParallelizable]
     public void WarmUp_ABirth_IsNotCountedInBirthsBySystem()
     {
         ParticleSystem warmedOnly = Emitting with { Name = "test_warm_uncounted" };
         ParticleSystem played = Emitting with { Name = "test_warm_counted" };
         Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase) { [warmedOnly.Name] = warmedOnly };
+        int bornBefore = ParticleEffect.SystemsBorn;
 
-        ParticleEffects warmed = ParticleEffects.WarmUp([warmedOnly.Name], systems, NoMaterials, NullLogger.Instance).ShouldHaveSingleItem();
+        (_, List<ParticleEffects> scenes) = Warm([warmedOnly.Name], systems, NoMaterials, NullLogger.Instance);
 
+        int bornAfterWarmUp = ParticleEffect.SystemsBorn;
         ParticleEffects playing = new();
         ParticleBurst burst = new(1, played, new ParticleControlPoint(default, System.Numerics.Vector3.UnitX, System.Numerics.Vector3.UnitY, System.Numerics.Vector3.UnitZ), 100);
         playing.Bursts([burst], 1f / 66f, null, 100);
         playing.Bursts([burst], 1f / 66f, null, 101);
 
-        warmed.BurstEffect(0)!.Particles.Count.ShouldBeGreaterThan(0, "the warm-up did give birth");
+        scenes[0].BurstEffect(0)!.Particles.Count.ShouldBeGreaterThan(0, "the warm-up did give birth");
+        bornAfterWarmUp.ShouldBe(bornBefore);
         ParticleEffect.BirthsBySystem.ContainsKey(warmedOnly.Name).ShouldBeFalse();
         ParticleEffect.BirthsBySystem.ContainsKey(played.Name).ShouldBeTrue();
+    }
+
+    /// <summary>The warm-up, with every scene it ran kept in order: each system's, then the forked one.</summary>
+    private static (int Warmed, List<ParticleEffects> Scenes) Warm(
+        IReadOnlyList<string> names,
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, ParticleMaterial> materials,
+        ILogger log)
+    {
+        List<ParticleEffects> scenes = [];
+        int warmed = ParticleEffects.WarmUp(names, systems, materials, log, scenes.Add);
+
+        return (warmed, scenes);
     }
 
     /// <summary>Emits for ever, a particle a tick, so it is never finished inside the warm-up.</summary>

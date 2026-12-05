@@ -14,7 +14,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 public sealed class LoadedMapWarmUpTests
 {
     [Test]
-    public void Read_AMapWithContent_WarmsThePrecachedParticleSystems()
+    public void Read_ASyntheticMapWithNoInstall_RunsTheWarmUpOverNoSystems()
     {
         RecordingLoggers loggers = new();
 

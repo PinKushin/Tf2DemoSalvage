@@ -49617,10 +49617,11 @@ pass after the load**, which is the shape of TF2's mixer (item 2: the first pain
 `waiting` to `late start` is 25 ms, about 1.7 ticks, spanning one slow frame after the wait. That frame belongs to the
 crit glow's first frames: the frame before it spent 27.3 ms in the camera.
 
-**What keeps B909 open (the review, 2026-12-05).** The late start is the viewer's slow frames at the crit glow's start.
-That is a frame-cost defect, and it is part of this bug's own cause, so it is finished here and not split off (D261).
-TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames, 970.19 fps" in the first
-live run). Its frames around the crit start were not measured on their own. Two things are left:
+**What kept B909 open after the readings above (the review, 2026-12-05).** The late start was the viewer's slow frames at
+the crit glow's start. That is a frame-cost defect, and it was part of this bug's own cause, so it was finished here and
+not split off (D261). TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames,
+970.19 fps" in the first live run). Its frames around the crit start were not measured on their own. Two things were
+left, both now done:
 
 1. **Done 2026-12-05:** find and remove the first-use cost in the camera when the crit glow begins (27.3 ms in one frame,
    measured above). **The cost was the JIT (*measured*, measurements/2026-12-05-b909-crit-glow-first-use-jit.md).** The
@@ -49641,7 +49642,7 @@ live run). Its frames around the crit start were not measured on their own. Two 
    **The fix:** we do the same work at the same point. `ParticleEffects.WarmUp` runs every precached system for
    `WarmUpTicks` (3) ticks, at level load right after the assets are read (`LoadedMap.Read`). Each system is born on one
    hitbox, stepped with `Bursts` and drawn with `Build`, on a scratch scene that is then thrown away. It is seeded by key,
-   as every burst is, and its births fall before `--measure` takes its baseline. The log shows the cost:
+   as every burst is. The log shows the cost:
    `warming the particle systems took 0.04s`.
    **After (*measured*, same command, two runs, warm; measurements/2026-12-05-b909-crit-glow-first-use-jit.md):** no
    `SLOW FRAME` near tick 177 in either run, and with the 15 ms detail threshold the glow's second frame was no longer listed.
@@ -49668,10 +49669,19 @@ live run). Its frames around the crit start were not measured on their own. Two 
    **The second step, 2026-12-05:** `BurstEffects.WarmUpCritBoosts` runs that path at level load too, from
    `LevelSystems.Load` when a demo is open: one crit-boosted player for three ticks through `AddCritBoosts`,
    `StepCritPower` with the level's scripts, `ParticleEffects.Bursts` and a scratch `ScriptWaveDeck`'s `Deal`, all on new
-   instances (an empty `EntityModelSet`, so the glow is offered undrawn). It shares nothing with playback: no deck, seed or
-   counter of the viewer's, and the particle warm-ups' births are kept out of `ParticleEffect.BirthsBySystem`
-   (`ParticleEffect.Uncounted`), so `--measure`'s "particle systems +N" still counts playback's first birth. Each system's
-   warm-up and the crit warm-up catch and log their own failure, so a bad `.pcf` system no longer fails the map load.
+   instances. It shares nothing with playback: no deck, seed or counter of the viewer's, and the particle warm-ups' births
+   are kept out of `ParticleEffect.BirthsBySystem` and `SystemsBorn` (`ParticleEffect.Uncounted`), so `--measure`'s
+   "particle systems +N" still counts playback's first birth. Each system's warm-up and the crit warm-up catch and log
+   their own failure, so a bad `.pcf` system no longer fails the map load, and a failed crit warm-up logs no "warmed" line.
+   **Review 2, 2026-12-05 (code read, not re-measured):** the first version's glow was offered undrawn, over an empty
+   `EntityModelSet`, and an undrawn offer is never built (`ParticleEffects.Bursts`), so its `Uncounted` scope covered
+   nothing and the drawn glow's offer, history and build were not warmed. The weapon is now posed with one box by a
+   stand-in for the model set (`BurstEffects.OneWeaponPosed`), so the scratch scene builds and steps the glow as playback's
+   first does; the model set's own `PosedHitboxes`/`AbsOrigin` are still called on an empty set. `EntitySounds.Emit` was
+   already on the path, inside `StepCritPower`'s loop start. The particle warm-up also runs one scene of
+   `DefaultWorkerThreshold` + 1 bursts on a threaded lane, so the forked step (`WorkerLane.For` over `GameWorkers`) is
+   compiled at load too; it keeps one scratch scene at a time rather than all of them; and a null name is skipped.
+   These change what runs at load, not the measured start; the two runs below are of the first version.
    **After (*measured*, two runs, measurements/2026-12-05-b909-crit-glow-first-use-jit.md):**
 
    ```
@@ -49683,9 +49693,11 @@ live run). Its frames around the crit start were not measured on their own. Two 
    14:03:33.870      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
    ```
 
-   The load is taken in the start's own frame, as TF2's mixer takes a channel on the first paint after its data arrives.
-   Two other runs of the same build crashed before tick 177 in `WeaponModels.WeaponSkinFor` (a dictionary written
-   concurrently), a crash already in three logs from before this change (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   The load is taken in the start's own frame (*measured*, the log above), as TF2's mixer takes a channel on the first
+   paint after its data arrives (*interpolated*: item 2 below reads the paint's order, not TF2's frame at this start).
+   Two other runs of the same build crashed before tick 177 in `WeaponModels.WeaponSkinFor`: B919, its paint-kit caches
+   written from two threads, a crash already in three logs from before this change. Filed and fixed on its own branch,
+   `fix/b919-weapon-skins-race` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
 2. **Read 2026-12-05 (engine.dll, current build): TF2's sound update follows its render, once a host frame, on the main
    thread, as ours does.** The build read: `bin/x64/engine.dll`, PE TimeDateStamp `0x6B0495B3` (2026-11-23 19:36:19 UTC),
    5,227,160 bytes; the addresses below belong to it. `_Host_RunFrame` (FUN_1801a5eb0, named by its own telemetry string) calls
@@ -49698,7 +49710,9 @@ live run). Its frames around the crit start were not measured on their own. Two 
 **FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
 holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
 *interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
-`crit_power` start now lands at tick 177, its stamp, in both measured runs. (A first draft closed this with one tick left
+`crit_power` start now lands at tick 177, its stamp, in every run that reached it — n = 2 of 4 launches; the other 2
+crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed and fixed on its own
+branch `fix/b919-weapon-skins-race`, merging to main). (A first draft closed this with one tick left
 and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
 *Not verified by listening.*
 

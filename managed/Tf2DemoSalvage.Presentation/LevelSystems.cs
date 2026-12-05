@@ -338,13 +338,16 @@ public sealed class LevelSystems
         {
             ILogger assetLog = _loggers.CreateLogger("assets");
             long warmingAt = System.Diagnostics.Stopwatch.GetTimestamp();
-            (int glows, int sounds) = BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog);
 
-            assetLog.LogInformation(
-                "{Message}",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"warmed the crit glow's path ({glows} glows, {sounds} sounds dealt) in {System.Diagnostics.Stopwatch.GetElapsedTime(warmingAt).TotalMilliseconds:0.0} ms"));
+            // A throw was logged as a warning there, and nothing was warmed, so no "warmed" line.
+            if (BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog) is (int glows, int built, int sounds))
+            {
+                assetLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"warmed the crit glow's path ({glows} glows, {built} built, {sounds} sounds dealt) in {System.Diagnostics.Stopwatch.GetElapsedTime(warmingAt).TotalMilliseconds:0.0} ms"));
+            }
         }
 
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).

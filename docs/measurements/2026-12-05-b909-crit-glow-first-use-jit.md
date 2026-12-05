@@ -132,7 +132,9 @@ is the comparison.
 `viewer-20261205-140251-32668.log`) with `InvalidOperationException: Operations that change non-concurrent collections must
 have exclusive access`. The same crash is in three logs from before this branch (`viewer-20261205-124647-35124.log`,
 `-125016-11516.log`, `-125406-31924.log`), whose stack is `WeaponModels.WeaponSkinFor`'s dictionary write
-(`WeaponModels.PaintKits.cs:114`) under `FramePresenter.FinishSkip`. Not this change's; not filed yet.
+(`WeaponModels.PaintKits.cs:114`) under `FramePresenter.FinishSkip`. Not this change's: filed as B919 (the paint-kit
+caches written from two threads) and fixed on its own branch, `fix/b919-weapon-skins-race`, merging to main.
 
-**Verdict.** With the crit path warmed at load, the first `crit_power` start lands on its own tick, 177, in both runs: the
-off-frame load is taken in 1.2 to 1.9 ms, inside the start's frame.
+**Verdict.** With the crit path warmed at load, the first `crit_power` start lands on its own tick, 177, in both runs that
+reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): the off-frame load is taken in 1.2 to
+1.9 ms, inside the start's frame.

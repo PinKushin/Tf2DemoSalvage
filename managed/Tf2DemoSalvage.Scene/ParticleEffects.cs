@@ -203,7 +203,11 @@ public sealed class ParticleEffects
     /// <param name="systems">Every loaded system, by name; a name with none is skipped.</param>
     /// <param name="materials">Every particle material, for the gather.</param>
     /// <param name="log">Where a system that throws is named.</param>
-    /// <returns>One scratch scene per system warmed, thrown away by the load; a test reads what each stepped.</returns>
+    /// <param name="stepped">
+    /// Handed each scratch scene once it has run, for a test to read; null for the load, which keeps none, so the load holds
+    /// one scene at a time.
+    /// </param>
+    /// <returns>How many systems were warmed.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Parity of readiness, not of mechanism.** The engine's particle code is native, so a system precached at level load
@@ -213,57 +217,91 @@ public sealed class ParticleEffects
     ///
     /// **What is warmed:** each system is offered as a burst on one hitbox, so its model initializers and operators run; met
     /// on a played frame after it fired, so the creation frame's zero step is taken; then <see cref="WarmUpTicks"/> played
-    /// steps, each followed by the main view's gather with no <see cref="CollationView"/>. **Not warmed:** sheets
-    /// (<see cref="Sheets"/> is null here), a collated view's sleep and water passes, replays and the model panels' build.
+    /// steps, each followed by the main view's gather with no <see cref="CollationView"/>. Then one more scene offers the
+    /// first warmed system <see cref="DefaultWorkerThreshold"/> + 1 times on a threaded lane, so the forked step
+    /// (<see cref="WorkerLane.For"/> over <see cref="GameWorkers"/>, as playback's lane is) runs too; every other scene's
+    /// lane is serial. **Not warmed:** sheets (<see cref="Sheets"/> is null here), a collated view's sleep and water passes,
+    /// replays and the model panels' build.
     ///
     /// Each system runs in its own scene, so one that throws — a bad or custom `.pcf` system, which before failed only at its
     /// first birth — is logged and passed over without failing the map load. Its births are left out of
     /// <see cref="ParticleEffect.BirthsBySystem"/> (<see cref="ParticleEffect.Uncounted"/>), so `--measure` still counts
     /// playback's first. Seeded by its key, as every burst is, so nothing shared with playback changes.
     /// </remarks>
-    public static IReadOnlyList<ParticleEffects> WarmUp(
+    public static int WarmUp(
         IReadOnlyList<string> names,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
-        ILogger log)
+        ILogger log,
+        Action<ParticleEffects>? stepped = null)
     {
         ArgumentNullException.ThrowIfNull(names);
         ArgumentNullException.ThrowIfNull(systems);
         ArgumentNullException.ThrowIfNull(materials);
         ArgumentNullException.ThrowIfNull(log);
 
-        ParticleControlPoint origin = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
-        ModelHitbox[] boxes = [ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        List<ParticleEffects> warmed = [];
+        ParticleSystem? first = null;
+        int warmed = 0;
 
         using IDisposable uncounted = ParticleEffect.Uncounted();
 
-        foreach (string name in names)
+        foreach (string? name in names)
         {
-            if (!seen.Add(name) || !systems.TryGetValue(name, out ParticleSystem? system))
+            // A null name is skipped here, where a throw would fail the map load, not inside one system's scene.
+            if (name is null || !seen.Add(name) || !systems.TryGetValue(name, out ParticleSystem? system))
             {
                 continue;
             }
 
-            // Fired at tick 1 and met first at tick 0, so tick 1 is its creation frame and ticks 2 on are played steps.
-            ParticleBurst[] offered = [new ParticleBurst(0, system, origin, 1) { Model = () => (boxes, Vector3.Zero) }];
-
-            if (WarmedOrLogged(offered, systems, materials, log) is { } effects)
+            if (WarmedOrLogged(new ParticleEffects(), Offers(system, 1), systems, materials, log) is { } effects)
             {
-                warmed.Add(effects);
+                warmed++;
+                first ??= system;
+                stepped?.Invoke(effects);
+            }
+        }
+
+        // Playback's lane forks a list longer than its threshold (`FramePresenter`'s `WorkerLane` over `GameWorkers`).
+        if (first is not null)
+        {
+            ParticleEffects forking = new()
+            {
+                Workers = new WorkerLane(new GameWorkers { Degree = 2 }) { Threshold = DefaultWorkerThreshold },
+            };
+
+            if (WarmedOrLogged(forking, Offers(first, DefaultWorkerThreshold + 1), systems, materials, log) is { } forked)
+            {
+                stepped?.Invoke(forked);
             }
         }
 
         log.LogInformation(
-            "{Message}", string.Create(CultureInfo.InvariantCulture, $"warmed {warmed.Count} of {seen.Count} precached particle systems"));
+            "{Message}", string.Create(CultureInfo.InvariantCulture, $"warmed {warmed} of {seen.Count} precached particle systems"));
 
         return warmed;
     }
 
-    /// <summary>One system's warm-up scene, or null when it threw, named in the log.</summary>
+    /// <summary>A system offered as this many bursts, each on one hitbox.</summary>
+    /// <remarks>Fired at tick 1 and met first at tick 0, so tick 1 is its creation frame and ticks 2 on are played steps.</remarks>
+    private static ParticleBurst[] Offers(ParticleSystem system, int count)
+    {
+        ParticleControlPoint origin = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        (IReadOnlyList<ModelHitbox>, Vector3) posed = ([ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)], Vector3.Zero);
+        ParticleBurst[] offered = new ParticleBurst[count];
+
+        for (int key = 0; key < count; key++)
+        {
+            offered[key] = new ParticleBurst(key, system, origin, 1) { Model = () => posed };
+        }
+
+        return offered;
+    }
+
+    /// <summary>One warm-up scene run, or null when it threw, named in the log.</summary>
 #pragma warning disable CA1031 // A system's failure is any exception its own functions throw; it must not fail the map load (above).
     private static ParticleEffects? WarmedOrLogged(
+        ParticleEffects effects,
         ParticleBurst[] offered,
         IReadOnlyDictionary<string, ParticleSystem> systems,
         IReadOnlyDictionary<string, ParticleMaterial> materials,
@@ -271,8 +309,6 @@ public sealed class ParticleEffects
     {
         try
         {
-            ParticleEffects effects = new();
-
             for (int tick = 0; tick <= WarmUpTicks + 1; tick++)
             {
                 effects.Bursts(offered, PlaybackClock.DefaultIntervalPerTick, systems, tick);
