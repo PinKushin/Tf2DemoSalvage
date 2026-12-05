@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -56,7 +57,7 @@ public sealed partial class WeaponModels
 
             material ??= schema.MaterialOverride(item, team ?? Unassigned);
             cached = material is null ? null : material + ".vmt";
-            _materials[key] = cached;
+            _materials.TryAdd(key, cached);
         }
 
         return cached;
@@ -78,8 +79,10 @@ public sealed partial class WeaponModels
     }
 
     // ponytail: never evicted; one entry per item wire seen, cleared with the resolver. Evict per demo if it ever shows in memory.
-    private readonly Dictionary<PaintKey, string?> _materials = new(PaintKeyComparer.Instance);
-    private readonly Dictionary<PaintKey, WeaponSkin?> _skins = new(PaintKeyComparer.Instance);
+    // Concurrent because the frame and the background checkpoint pass pose through one resolver (B919). A lost race
+    // resolves a key twice to the same answer, which depends only on the key and the schema.
+    private readonly ConcurrentDictionary<PaintKey, string?> _materials = new(PaintKeyComparer.Instance);
+    private readonly ConcurrentDictionary<PaintKey, WeaponSkin?> _skins = new(PaintKeyComparer.Instance);
 
     /// <summary>
     /// The composite a `WeaponSkin` proxy on this item's material binds, or null for an item with no paint kit or no
@@ -111,7 +114,7 @@ public sealed partial class WeaponModels
             skin = Schema() is { } schema && PaintKits is { } kits && Painting(schema, AttributesFor(prop)) is { } painting
                 ? Skin(schema, kits, item, painting, key.Team, fullSize)
                 : null;
-            _skins[key] = skin;
+            _skins.TryAdd(key, skin);
         }
 
         return skin;

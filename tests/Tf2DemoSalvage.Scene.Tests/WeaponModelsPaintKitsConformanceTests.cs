@@ -72,6 +72,31 @@ public sealed class WeaponModelsPaintKitsConformanceTests
     }
 
     [Test]
+    public void WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropWithoutThrowing()
+    {
+        // B919: the frame and the background checkpoint pass pose the same resolver at once. Each prop has its own wire, so
+        // every call inserts a new key and the caches grow and resize under both threads.
+        WeaponModels weapons = Weapons();
+        const int PerThread = 4000;
+        int[] answered = new int[8];
+
+        System.Threading.Tasks.Parallel.For(0, answered.Length, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = answered.Length }, thread =>
+        {
+            for (int i = 0; i < PerThread; i++)
+            {
+                SceneProp prop = Painted(team: 3);
+
+                if (weapons.WeaponSkinFor(prop, false) is not null && weapons.MaterialOverrideFor(prop, 3) == KitMaterial + ".vmt")
+                {
+                    answered[thread]++;
+                }
+            }
+        });
+
+        answered.ShouldAllBe(count => count == PerThread);
+    }
+
+    [Test]
     public void WeaponSkinFor_AnItemTheKitDoesNotList_IsNull()
     {
         // `GetItemPaintKitDefinitionKV` answers nothing for an item the kit has no entry for, and the proxy returns (:3629-3633).

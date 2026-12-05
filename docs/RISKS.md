@@ -49134,6 +49134,22 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
+
+Seen while measuring B909: in 3 of about 20 viewer runs on the f12 demo the viewer stopped with "Operations that change
+non-concurrent collections must have exclusive access" (*observed*, from the crash log). The stack ran
+`FrameSequence.Simulate` → `FinishSkip` → `MomentScene.Pose` → `WeaponModels.WeaponSkinFor`. The other writer is
+*inferred*, not caught on a stack: the background checkpoint pass poses through the same `WeaponModels`.
+`MaterialOverrideFor` and `WeaponSkinFor` each cache their answer per item wire in a plain `Dictionary`, checked and
+written with no lock, while `_recipes` beside them was already under `lock`.
+
+Not parity: the engine resolves these on its one client thread, so it has no such race.
+
+**Fix:** both caches are `ConcurrentDictionary`, read with `TryGetValue` and written with `TryAdd`. A lost race
+resolves one key twice, and both threads get the same answer, because the answer depends only on the key and the
+schema. *Tested*: `WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropWithoutThrowing`, red on
+plain `Dictionary`.
+
 ## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
 
 Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling
