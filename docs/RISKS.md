@@ -49622,7 +49622,46 @@ That is a frame-cost defect, and it is part of this bug's own cause, so it is fi
 TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames, 970.19 fps" in the first
 live run). Its frames around the crit start were not measured on their own. Two things are left:
 
-1. Find and remove the first-use cost in the camera when the crit glow begins (27.3 ms in one frame, measured above).
+1. **Done 2026-12-05:** find and remove the first-use cost in the camera when the crit glow begins (27.3 ms in one frame,
+   measured above). **The cost was the JIT (*measured*, measurements/2026-12-05-b909-crit-glow-first-use-jit.md).** The
+   `--measure` stall detail (`FrameCounters`, with `PauseLedger.SlowMilliseconds` lowered to 15 for the run only, then
+   restored) put it in `camera particles`, and almost all of it was main-thread JIT.
+   Glow frame 1: `33 ms ... camera 27.7 ... main jit 354 methods 28.2 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   Frame 2: `27 ms ... camera 17.7 ... main jit 214 methods 18.4 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   No material, texture, archive read or sound decode was counted in either frame. The two materials (`Effects/electric1`, `sc_softglow`) had
+   already loaded with the map, and `critgun_weaponmodel_red`/`_blu` were already among the precached definitions (B903
+   part 5). The glow's second start at tick 829 logs no slow frame, so the cost comes only with first use. Listing what
+   compiled (`DOTNET_JitDisasmSummary`) showed the particle runtime itself compiling at tier 0: `ParticleEffects`,
+   `ParticleEffect`, `ParticleStore`, `RunningBurst`, `ParticleBurst` and `ParticleMaterial`. The crit glow is the first
+   particle system alive in this demo, so its frames paid for compiling all of the particle code.
+   **The engine (*read*):** `PrecacheParticleSystem` (cdll_client_int.cpp:806-810) adds the name and calls
+   `CParticleSystemMgr::PrecacheParticleSystem`, which caches the system's materials (particles.h:405-406). Its
+   operators are native code, so nothing is left to prepare when the first one is born.
+   **The fix:** we do the same work at the same point. `ParticleEffects.WarmUp` runs every precached system for
+   `WarmUpTicks` (3) ticks, at level load right after the assets are read (`LoadedMap.Read`). Each system is born on one
+   hitbox, stepped with `Bursts` and drawn with `Build`, on a scratch scene that is then thrown away. It is seeded by key,
+   as every burst is, and its births fall before `--measure` takes its baseline. The log shows the cost:
+   `warming the particle systems took 0.04s`.
+   **After (*measured*, same command, two runs, warm; measurements/2026-12-05-b909-crit-glow-first-use-jit.md):** no
+   `SLOW FRAME` near tick 177 in either run, and with the 15 ms detail threshold the glow's second frame was no longer listed.
+   Glow frame 1 after: `21 ms ... camera 16.0 ... main jit 229 methods 17.0 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   Whole run main-thread JIT: 527 methods, 44.1 ms, was 825 and 71.9 ms (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   The glow now draws from tick 178 (`particle batch effects/electric1 at 178`, was 179), and:
+
+   ```
+   12:56:06.497      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   12:56:06.503      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.6 ms, read 0.7 ms, decode 0.3 ms, taken in 5.4 ms after; 363864 frames)
+   12:56:06.508      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 178
+   ```
+
+   So the start is taken on the first frame after the load, at tick 178, not 179.
+   **What is left in the glow's first frame (*measured*, the JIT listing):** tier-0 compiling of crit-specific code that
+   runs only once a glow exists, 17 ms of it (measurements/2026-12-05-b909-crit-glow-first-use-jit.md). That is `CritBoostEffects.Update`/`Create`/`EffectAt`, the
+   generic collections over `CritBoostEffects.Glow`, `CritBoostRun`, `EntityModelSet.PosedHitboxes`/`AbsOrigin`,
+   `BurstEffects.CritPowerAt`, and the sound side's `ScriptWaveDeck.Deal`/`EntitySounds.Emit`. The frame now stays under
+   the slow-frame line (`StallReport.StallSeconds`). No warm-up is built for these. Most of them are generic instantiations
+   over value types, which `RuntimeHelpers.PrepareMethod` cannot compile ahead (B876 fix 22's measurement, dropped with
+   that branch's reset); only running the crit path would.
 2. Read where TF2's host frame orders its sound update against its render. A closure as "not a sound divergence" rests
    on that, and it has not been read.
 

@@ -192,6 +192,55 @@ public sealed class ParticleEffects
     /// </remarks>
     public static int NextCreatedSeed() => SeedFor(global::System.Threading.Interlocked.Increment(ref _created));
 
+    /// <summary>The ticks <see cref="WarmUp"/> steps and draws each system.</summary>
+    public const int WarmUpTicks = 3;
+
+    /// <summary>Runs every precached system off the frame, so the first one born compiles nothing in it (B909).</summary>
+    /// <param name="names">The systems precached at load (<c>LoadedMap.ParticleSystemsUsed</c>).</param>
+    /// <param name="systems">Every loaded system, by name; a name with none is skipped.</param>
+    /// <param name="materials">Every particle material, for the draw.</param>
+    /// <returns>The scratch scene, thrown away by the load; a test reads what it stepped.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// **Parity of readiness, not of mechanism.** The engine's particle code is native, so a system precached at level load
+    /// (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810; `CParticleSystemMgr::PrecacheParticleSystem` caches its
+    /// materials, particles.h:405-406) has nothing left to prepare when the first one is born. Ours is compiled on first
+    /// call, which put 28.2 and 18.4 ms of main-thread JIT in the crit glow's first two frames on `b903_local.dem` (B909).
+    /// Each system is born here on one hitbox, so the model initializers and operators run too, then stepped and drawn as a
+    /// frame does. Seeded by its key, as every burst is, so nothing shared with playback changes.
+    /// </remarks>
+    public static ParticleEffects WarmUp(
+        IReadOnlyList<string> names,
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, ParticleMaterial> materials)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(materials);
+
+        ParticleControlPoint origin = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        ModelHitbox[] boxes = [ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)];
+        List<ParticleBurst> offered = [];
+
+        for (int index = 0; index < names.Count; index++)
+        {
+            if (systems.TryGetValue(names[index], out ParticleSystem? system))
+            {
+                offered.Add(new ParticleBurst(index, system, origin, 0) { Model = () => (boxes, Vector3.Zero) });
+            }
+        }
+
+        ParticleEffects effects = new();
+
+        for (int tick = 0; tick <= WarmUpTicks; tick++)
+        {
+            effects.Bursts(offered, 1f / 66f, systems, tick);
+            _ = effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, materials);
+        }
+
+        return effects;
+    }
+
     /// <summary>Steps every effect, starting one for each projectile that has none.</summary>
     /// <param name="projectiles">
     /// The live projectiles this tick: where each is, where it STARTED, and how many ticks ago

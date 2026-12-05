@@ -381,6 +381,7 @@ public sealed class LoadedMap
         try
         {
             MapAssets assets;
+            List<string> precached = ParticleSystemsUsed(game, timeline, tracers);
 
             using (assetLog.Time("reading textures"))
             {
@@ -401,7 +402,7 @@ public sealed class LoadedMap
                     // argument for one build.
                     spriteMaterials: DemoModels.Sprites(timeline),
 
-                    particleSystemsUsed: ParticleSystemsUsed(game, timeline, tracers),
+                    particleSystemsUsed: precached,
 
                     // **A factory rather than finished geometry, because the atlas is packed inside
                     // Load.** A door's faces carry baked lightmap samples in the same atlas as the
@@ -444,6 +445,14 @@ public sealed class LoadedMap
             }
 
             Report(level, assets, textureQuality, assetLog);
+
+            // The precached systems run once here, so the first one born in playback compiles none of the particle code in
+            // its frame (B909: the crit glow's first two frames held 28 and 18 ms of JIT). TF2's is native and ready at
+            // precache (`PrecacheParticleSystem`, cdll_client_int.cpp:806-810).
+            using (assetLog.Time("warming the particle systems"))
+            {
+                _ = ParticleEffects.WarmUp(precached, assets.ParticleSystemsByName, assets.ParticleMaterials);
+            }
 
             // What a static prop's decal keeps alive (B421): each placed model's own corners, once per model.
             HashSet<PropShape> kept = new(ReferenceEqualityComparer.Instance);
