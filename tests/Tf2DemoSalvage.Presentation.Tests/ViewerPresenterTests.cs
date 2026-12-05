@@ -1042,8 +1042,7 @@ public sealed class ViewerPresenterTests
             using (loader)
             {
                 loader.ReadLaunch(arguments);
-                // A file per presenter (B910): a disposed one's background read can still hold the last one open.
-                loader.LoadDemo(WriteDemo("launch-" + expected.Replace('/', '-'))).Loaded.ShouldBeTrue();
+                loader.LoadDemo(WriteDemo("launch")).Loaded.ShouldBeTrue();
 
                 loader.Game.ShouldNotBeNull().ChosenHud.ShouldBe(expected, string.Join(' ', arguments));
             }

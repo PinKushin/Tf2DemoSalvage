@@ -49094,15 +49094,21 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
-## B910 — a disposed `ViewerPresenter`'s background demo read outlives `Dispose` (2026-12-04) — OPEN
+## B910 — a disposed `ViewerPresenter`'s background demo read outlives `Dispose` (2026-12-04) — FIXED
 
 *Measured* once, gate phase 1 on the B903 branch (Presentation 2599 of 2600):
 `ReadLaunch_AHudFlagAndARememberedHud_TheFlagReachesTheInstall` loads `launch.dem`, disposes the presenter, and writes
 `launch.dem` again for a second presenter; the write threw `IOException`, a sharing violation. *Read*: the load starts a
 background pass whose `Open` reads the whole demo (`ViewerPresenter.cs:751`, `File.ReadAllBytes`) under a cancellation
 token; `Dispose` cancels it and does not wait, so the read can still hold the file and the decode can still build a
-timeline after the presenter is gone. The test now gives each presenter its own file, which is a fix to the test only.
-Not yet decided: whether `Dispose` should wait for the pass, which in the viewer is a demo switch while a decode runs.
+timeline after the presenter is gone.
+
+**Fixed**: `ViewerPresenter.Dispose` cancels the pass and waits for it, up to 10 s, logging a warning if it has not ended;
+a demo switch (`StopCheckpointPass`) still never waits, as the UI thread cannot hold for a decode.
+`Dispose_WhileThePassRuns_WaitsForItToEnd` loads a 4000-tick demo and disposes at once; the control is the pass still
+running beforehand. Dispose with the wait removed reddened it on "the pass ended before Dispose returned". The HUD launch
+test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
+close that waits for the pass's next tick.
 
 ## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
 

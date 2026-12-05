@@ -4002,6 +4002,27 @@ public sealed class ViewerSessionTests
     }
 
     /// <summary>
+    /// **Closing the presenter waits for its checkpoint pass to end** (B910): a pass left running after `Dispose` kept the
+    /// demo's file open and went on building a timeline, and a test that wrote the same file again for a second presenter
+    /// hit a sharing violation. The control: the pass was still running when the presenter closed.
+    /// </summary>
+    [Test]
+    public async Task Dispose_WhileThePassRuns_WaitsForItToEnd()
+    {
+        using Rig rig = Build();
+        string demo = await WriteScoutDemo("closing", 4000).ConfigureAwait(false);
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        CheckpointPass pass = rig.Session.Presenter.CheckpointPass.ShouldNotBeNull("the session runs its own pass");
+        pass.Join(TimeSpan.Zero).ShouldBeFalse("the control: the pass is still running");
+
+        rig.Session.Presenter.Dispose();
+
+        pass.Join(TimeSpan.Zero).ShouldBeTrue("the pass ended before Dispose returned");
+    }
+
+    /// <summary>
     /// **A new viewport restarts the checkpoint pass** (B876 review 9, Fable L2, GLM 4): the pass's demo camera culls with the
     /// window's aspect as it was when the pass began, and whether a seek is watched with that camera compares it, so a resize
     /// left every later seek rebuilding what the pass kept. The next show after a resize starts a new pass, over the new
