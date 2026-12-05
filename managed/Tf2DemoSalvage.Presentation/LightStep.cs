@@ -90,16 +90,19 @@ internal sealed class LightStep(MomentPresenter moments, MomentScene moment, Ent
         models.Paused = false;
         moments.PreRolls = true;
 
+        // The jump count the models were last given (D279 review 7): an unheld build records it, and 0 would read as a jump.
+        MomentView view = View(tick) with { Jumps = models.JiggleJumps };
+
         try
         {
             if (shot is { } demo)
             {
-                moments.Show(tick, View(tick) with { FirstPerson = demo.FirstPerson, Followed = demo.Followed, Eye = demo.FirstPerson ? demo.Camera : null });
+                moments.Show(tick, view with { FirstPerson = demo.FirstPerson, Followed = demo.Followed, Eye = demo.FirstPerson ? demo.Camera : null });
                 moments.PoseNow(demo.Camera.Frustum(), Leaves?.From(demo.Camera) ?? default, eye: demo.Camera.Origin);
             }
             else
             {
-                moments.Show(tick, View(tick));
+                moments.Show(tick, view);
                 moments.PoseNow(ViewFrustum.Nothing);
             }
 

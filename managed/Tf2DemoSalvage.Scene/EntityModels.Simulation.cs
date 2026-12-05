@@ -387,6 +387,9 @@ public sealed partial class EntityModelSet
             // `gpGlobals->realtime`, which the springs step on (B615, `c_baseanimating.cpp:1586`): set before the skip below,
             // so a bone built on demand before the next full frame reads this frame's clock.
             posed.RealTime = RealTime;
+            posed.HoldsJiggle = HoldsJiggle;
+            posed.JiggleJumps = JiggleJumps;
+            posed.JigglePause = JigglePauses;
             _stateFor[prop.EntityIndex] = (_boneFrames.Frame, secondsBits, sequence, phase);
 
             // **`m_flCycle` as `SetCycle` stores it, every simulated entity, drawn or culled** (B723): what its

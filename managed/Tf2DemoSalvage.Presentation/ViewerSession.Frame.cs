@@ -78,7 +78,11 @@ public sealed partial class ViewerSession
             _window.Viewport.Width,
             _window.Viewport.Height,
             (float)_clock.LastFrameSeconds,
-            _client.DemoSeconds);
+            _client.DemoSeconds,
+
+            // The viewer's own pause, never a pause recorded in the demo (D279); a paused seek's frames are paused ones too, so
+            // each lands where a playthrough would be (D270).
+            !_transport.Playing);
 
     /// <summary>What this window knows that a camera needs: the transport's tick, the tick last shown, its shape.</summary>
     private CameraWindow CameraWindowNow =>

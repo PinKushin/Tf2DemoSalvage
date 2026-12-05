@@ -42,39 +42,7 @@ public sealed class ViewportPictureUiTests
     [Test]
     public void Screenshot_ThroughTheMenu_WritesAPictureOfWhatTheViewerDrew()
     {
-        string[] before = Shots();
-
-        // Invoked through the menu item rather than by faking F12. Synthesized keys go to whichever
-        // window holds the foreground, so the press lands wherever the tester happens to be looking
-        // — measured, twice, as keystrokes arriving in a browser. UIA needs no focus at all.
-        //
-        // The menu item did not exist until this test needed it, and that is the finding rather
-        // than an inconvenience: the screenshot had no route except a function key, so anyone
-        // driving the viewer by keyboard navigation or a screen reader had no way to reach it.
-        _viewer.InvokeMenuItem(MainForm.ViewMenuName, MainForm.ScreenshotItemName);
-
-        // The capture happens on the next presented frame, so it arrives when the viewer next
-        // draws rather than when the key is released.
-        //
-        // **Waited for by NAME, not by count, and the difference is a real failure.** The viewer
-        // prunes its captures to the twenty most recent AFTER writing each one, so once the folder
-        // is full a new picture replaces an old one and the count is identical before and after.
-        // This waited on `Shots().Length > before.Length` and therefore timed out with "F12
-        // produced no picture" against a picture sitting on disk — intermittent, because it only
-        // starts happening once the folder reaches the cap, which a second capture test made
-        // happen sooner.
-        //
-        // Same class as everything else caught here: the measurement was not faithful to the
-        // variable. "A file that was not there before appeared" is the question; a count is not it.
-        Retry.WhileFalse(
-            () => Shots().Except(before).Any(),
-            TimeSpan.FromSeconds(20),
-            throwOnTimeout: true,
-            timeoutMessage: "The screenshot menu item produced no picture.");
-
-        // First rather than Single: the prune can remove an old capture between the two listings,
-        // and more than one new file is not a reason to fail a test about the newest one.
-        string shot = Shots().Except(before).OrderBy(name => name, StringComparer.Ordinal).Last();
+        string shot = TakeShot();
 
         TestContext.Out.WriteLine($"PICTURE {shot}");
 
@@ -129,6 +97,44 @@ public sealed class ViewportPictureUiTests
 
         colours.ShouldBeGreaterThan(
             20, "the capture is nearly one colour, so the viewer is not showing the map");
+    }
+
+    /// <summary>Takes a screenshot of the shared viewer through its menu and returns the new picture's path.</summary>
+    internal static string TakeShot()
+    {
+        string[] before = Shots();
+
+        // Invoked through the menu item rather than by faking F12. Synthesized keys go to whichever
+        // window holds the foreground, so the press lands wherever the tester happens to be looking
+        // — measured, twice, as keystrokes arriving in a browser. UIA needs no focus at all.
+        //
+        // The menu item did not exist until this test needed it, and that is the finding rather
+        // than an inconvenience: the screenshot had no route except a function key, so anyone
+        // driving the viewer by keyboard navigation or a screen reader had no way to reach it.
+        _viewer.InvokeMenuItem(MainForm.ViewMenuName, MainForm.ScreenshotItemName);
+
+        // The capture happens on the next presented frame, so it arrives when the viewer next
+        // draws rather than when the key is released.
+        //
+        // **Waited for by NAME, not by count, and the difference is a real failure.** The viewer
+        // prunes its captures to the twenty most recent AFTER writing each one, so once the folder
+        // is full a new picture replaces an old one and the count is identical before and after.
+        // This waited on `Shots().Length > before.Length` and therefore timed out with "F12
+        // produced no picture" against a picture sitting on disk — intermittent, because it only
+        // starts happening once the folder reaches the cap, which a second capture test made
+        // happen sooner.
+        //
+        // Same class as everything else caught here: the measurement was not faithful to the
+        // variable. "A file that was not there before appeared" is the question; a count is not it.
+        Retry.WhileFalse(
+            () => Shots().Except(before).Any(),
+            TimeSpan.FromSeconds(20),
+            throwOnTimeout: true,
+            timeoutMessage: "The screenshot menu item produced no picture.");
+
+        // First rather than Single: the prune can remove an old capture between the two listings,
+        // and more than one new file is not a reason to fail a test about the newest one.
+        return Shots().Except(before).OrderBy(name => name, StringComparer.Ordinal).Last();
     }
 
     private static string[] Shots() =>

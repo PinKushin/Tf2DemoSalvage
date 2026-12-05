@@ -75,6 +75,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>Decides what should be audible at a tick.</summary>
     private readonly SoundPresenter _sound;
 
+    /// <summary>The sound presenter, for a test of what a frame leaves it (B918).</summary>
+    internal SoundPresenter Sound => _sound;
+
     /// <summary>The `snd_musicvolume` each sound system reads every pass, one-shots and loops then soundscapes (B545).</summary>
     internal (float Sounds, float Soundscapes) MusicVolumes => (_sound.MusicVolume(), _soundscape.MusicVolume());
 

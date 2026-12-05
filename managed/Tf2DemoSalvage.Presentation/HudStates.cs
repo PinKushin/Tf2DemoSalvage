@@ -274,6 +274,9 @@ public static class HudStates
         {
             ConVars = hudState.ConVars with { Client = view.ClientConVars, ClientAt = view.ClientConVarsAt },
             RealTime = view.RealTime,
+            TickTime = view.TickTime,
+            AnimationHeld = view.AnimationHeld,
+            AnimationPauses = view.AnimationPauses,
             Fov = view.Fov,
             View = view.Viewing,
             Speaking = view.Speaking,
@@ -310,6 +313,9 @@ public static class HudStates
 /// <param name="Bindings">The viewer's key bindings, or null.</param>
 /// <param name="ClientConVars">The client's convars by name, or null.</param>
 /// <param name="RealTime">`gpGlobals->realtime`: the window's own clock.</param>
+/// <param name="TickTime">The tick signals' clock where it is not <paramref name="RealTime"/> (D279, B913); null is the same.</param>
+/// <param name="AnimationHeld">Whether the viewer's pause holds <paramref name="RealTime"/> this frame (D279, B917).</param>
+/// <param name="AnimationPauses">How many such holds have begun (B917).</param>
 /// <param name="Fov">The local player's `GetFOV()`.</param>
 /// <param name="Mode">The camera the view is drawn through.</param>
 /// <param name="Followed">The player that camera follows, or null.</param>
@@ -329,4 +335,7 @@ public readonly record struct HudView(
     int? Followed,
     FreeCamera? Viewing = null,
     IReadOnlySet<int>? Speaking = null,
-    Func<int, Func<string, string?>?>? ClientConVarsAt = null);
+    Func<int, Func<string, string?>?>? ClientConVarsAt = null,
+    float? TickTime = null,
+    bool AnimationHeld = false,
+    int AnimationPauses = 0);

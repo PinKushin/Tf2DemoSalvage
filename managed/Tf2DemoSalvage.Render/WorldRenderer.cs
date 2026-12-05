@@ -2954,13 +2954,23 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The proxies each material runs, empty for the great majority.</summary>
     private IReadOnlyList<IReadOnlyList<MaterialProxy>> _proxies = [];
 
-    /// <summary>Playback time, standing in for the engine's <c>gpGlobals-&gt;curtime</c>.</summary>
+    /// <summary>The engine's <c>gpGlobals-&gt;curtime</c> for the frame drawn, in seconds.</summary>
     /// <remarks>
-    /// **The one input every time-driven proxy takes.** Demo playback time rather than wall clock,
-    /// so a paused demo holds its beams still and a seek moves them to where they were — which is
-    /// what makes a capture point look the same on two viewings of the same tick.
+    /// **The one input every time-driven proxy takes** (B914). The client's clock, `CurTickAt` times the
+    /// tick interval: not demo time, since a slam steps it and a server pause holds it, and never wall
+    /// clock, so a paused viewer holds its beams still and a seek moves them to where they were. The
+    /// live device sets it from `ProxySeconds` each frame; an offscreen target from its own `Seconds`.
     /// </remarks>
     public double Seconds { get; set; }
+
+    /// <summary>The shader API's <c>CurrentTime()</c> for the frame drawn, in seconds: wall time, not curtime (B916).</summary>
+    /// <remarks>
+    /// `CShaderAPIDx8::CurrentTime` is `jmp [Plat_FloatTime]` (disassembly, `shaderapidx9.dll` `180018be0`), and
+    /// `Water_DX90` scrolls `$scroll1`/`$scroll2` by it in both its paths (`water.cpp:317-326`, `:499-509`), so the scroll
+    /// runs at one speed at any `demo_timescale` and through a recorded pause. Held while the viewer is paused (D279, above
+    /// Valve). The live device sets it from `ShaderSeconds` each frame; an offscreen target from its own clock.
+    /// </remarks>
+    public double ShaderSeconds { get; set; }
 
     /// <summary>Scale, blend factor, mode and tint per material, in the shader's own layout.</summary>
     /// <remarks>

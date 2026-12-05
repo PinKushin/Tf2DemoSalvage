@@ -172,6 +172,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|field|_frames|Private readonly|System.Collec
 Tf2DemoSalvage.Scene.EntityModelSet|field|_geometry|Private|System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_gestureClocks|Private readonly|System.Collections.Generic.Dictionary`2[System.ValueTuple`2[System.Int32,Tf2DemoSalvage.Core.Scene.GestureSlot],System.ValueTuple`4[System.Int64,System.Double,System.Double,System.Int64]]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_handleOf|Private readonly|System.Collections.Generic.Dictionary`2[System.ValueTuple`3[System.Int32,System.String,System.Int32],System.Int32]
+Tf2DemoSalvage.Scene.EntityModelSet|field|_holdsJiggle|Private|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|field|_inView|Private readonly|System.Collections.Generic.HashSet`1[System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_lastFace|Private readonly|System.Collections.Generic.Dictionary`2[System.Int32,System.ValueTuple`5[System.Single[],System.Single[],System.Single[],System.Single[],Tf2DemoSalvage.Scene.FlexedCorners]][]
 Tf2DemoSalvage.Scene.EntityModelSet|field|_latchFrame|Private|System.ValueTuple`3[System.Int64,System.Boolean,System.Boolean]
@@ -506,6 +507,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|get_AppliedIkLocks|Public|()|System.I
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Counters|Public|()|Tf2DemoSalvage.Scene.EntityModelSet+PoseCounters
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Count|Public|()|System.Int32
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Geometry|Public|()|System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]
+Tf2DemoSalvage.Scene.EntityModelSet|method|get_HoldsJiggle|Public|()|System.Boolean
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_IkLockEffect|Public|()|System.ValueTuple`2[System.Int32,System.Single]
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_IkWork|Public|()|System.ValueTuple`3[System.Int32,System.Int32,System.Int32]
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_InView|Public|()|System.Collections.Generic.IReadOnlySet`1[System.Int32]
@@ -525,6 +527,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|method|get_VertexBytes|Public|()|System.Int6
 Tf2DemoSalvage.Scene.EntityModelSet|method|get_Vertices|Public|()|System.Collections.Generic.IReadOnlyList`1[Tf2DemoSalvage.Scene.WorldVertex]
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_Decals|Public|(Tf2DemoSalvage.Scene.ModelDecals)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_Geometry|Public|(System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames])|System.Void
+Tf2DemoSalvage.Scene.EntityModelSet|method|set_HoldsJiggle|Public|(System.Boolean)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_LightingTicks|Public|(System.Int64)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_MaterialSwitches|Public|(Tf2DemoSalvage.Scene.MaterialSwitches)|System.Void
 Tf2DemoSalvage.Scene.EntityModelSet|method|set_StaticPropColours|Public|(System.Collections.Generic.IReadOnlyDictionary`2[System.Int32,System.Single[]])|System.Void
@@ -588,11 +591,14 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|GlowColor|()|System.Func`2[Tf2DemoS
 Tf2DemoSalvage.Scene.EntityModelSet|property|Grown|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HiddenWearer|()|System.Nullable`1[System.Int32]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HoldsCorpses|()|System.Boolean|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|HoldsJiggle|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|IkLockEffect|()|System.ValueTuple`2[System.Int32,System.Single]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|IkWork|()|System.ValueTuple`3[System.Int32,System.Int32,System.Int32]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|InView|()|System.Collections.Generic.IReadOnlySet`1[System.Int32]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|IntervalPerTick|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ItemMaterial|()|System.Func`2[Tf2DemoSalvage.Core.Scene.SceneProp,System.String]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|JiggleJumps|()|System.Int32|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|JigglePauses|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|JigglingBones|()|System.Int32|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|LateDecalLights|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LevelScreenFade|()|Tf2DemoSalvage.Core.Scene.ScreenFadeRange|get=True|set=True

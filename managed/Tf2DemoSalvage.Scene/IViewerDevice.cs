@@ -59,6 +59,12 @@ public interface IViewerDevice
     /// <summary>The local player's `GetFOVDistanceAdjustFactor()`, dividing the detail fade (`detailobjectsystem.cpp:2813-2825`).</summary>
     public float DetailFovFactor { get; set; }
 
+    /// <summary>`gpGlobals->curtime` at the moment drawn, in seconds: the clock every time-driven material proxy reads (B914).</summary>
+    public double ProxySeconds { get; set; }
+
+    /// <summary>The shader API's `CurrentTime()`, wall time held while the viewer is paused: water's `$scroll1`/`$scroll2` (B916).</summary>
+    public double ShaderSeconds { get; set; }
+
     /// <summary>Whether a map's world is on the device.</summary>
     public bool HasWorld { get; }
 
@@ -73,6 +79,9 @@ public interface IViewerDevice
 
     /// <summary>The tonemap controller's state this frame.</summary>
     public SceneTonemap Tonemap { get; set; }
+
+    /// <summary>Whether the bloom amount holds this frame, the viewer being paused, and the landing it is paused on (D279, B915).</summary>
+    public BloomHold BloomHold { get; set; }
 
     /// <summary>Game time the exposure walks by this frame (B514).</summary>
     public float ExposureSeconds { get; set; }

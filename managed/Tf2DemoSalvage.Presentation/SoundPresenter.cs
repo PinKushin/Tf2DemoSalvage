@@ -328,6 +328,22 @@ public sealed partial class SoundPresenter(
         }
     }
 
+    /// <summary>
+    /// A played frame that starts nothing — no audio device, or no ears (B918): its moves are seen, and what the client emitted
+    /// is forgotten, so it neither piles up for the session nor starts on a later frame.
+    /// </summary>
+    /// <param name="move">The frame's skip decision, or null.</param>
+    /// <remarks>
+    /// **Not dealt** (B918 review, Sonnet): such a frame does not advance the schedule either, so dealing the emits alone would
+    /// put them ahead of the scheduled sounds the next pass deals for the same ticks, past a pending checkpoint deck, and into a
+    /// deal log nothing trims. The deck's divergence on these frames, scheduled and emitted alike, is the one before this fix.
+    /// </remarks>
+    public void SitOut(FrameSkip? move)
+    {
+        Pass(move);
+        ClearEmitted();
+    }
+
     /// <summary>The soundscripts the game loaded, or null until an install is opened.</summary>
     /// <remarks>
     /// **The emitter's own table** — `soundemitterbase` in the engine. `svc_Sounds` arrive already resolved to a
@@ -374,6 +390,9 @@ public sealed partial class SoundPresenter(
     {
         _emitted.Add((sound, view));
     }
+
+    /// <summary>How many emits wait for the next pass (B918).</summary>
+    internal int EmittedHeld => _emitted.Count;
 
     /// <summary>Forgets what was emitted, dealt or dropped.</summary>
     private void ClearEmitted() => _emitted.Clear();
@@ -463,7 +482,13 @@ public sealed partial class SoundPresenter(
 
         if (Schedule is not { } schedule)
         {
+            // No demo with a timeline open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing
+            // emitted now plays into the demo opened later. Each is still dealt, as `EmitSoundByHandle` deals before audibility
+            // is decided and the deck outlives demos (B504).
             Pass(move);
+            Reloaded = false;
+            DealSilently([], _emitted, tick);
+            ClearEmitted();
 
             return default;
         }

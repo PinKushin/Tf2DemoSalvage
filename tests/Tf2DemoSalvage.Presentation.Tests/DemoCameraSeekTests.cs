@@ -176,6 +176,28 @@ public sealed class DemoCameraSeekTests
     }
 
     /// <summary>
+    /// A light step builds on the transport's jump count, not 0 (D279 review 7, the lead's): an unheld build records the
+    /// count, and a bone a light step built last would otherwise read as jumped at the next pause and re-seed on its goal.
+    /// </summary>
+    /// <remarks>The control is the count the shown moment hands the models before the step.</remarks>
+    [Test]
+    public void Step_AfterAJump_KeepsTheModelsJumpCount()
+    {
+        byte[] bytes = SyntheticProp.Demo(
+            clientSideAnimation: true,
+            [.. Enumerable.Range(1, 20).Select(tick => (tick, 0, 0, 0))]);
+        Pipeline pipe = Pipe(DemoTimeline.Build(bytes), Plain);
+
+        pipe.Moments.Show(1, LightStep.View(1) with { Jumps = 3 });
+        pipe.Moments.PoseNow(ViewFrustum.Nothing);
+        pipe.Models.JiggleJumps.ShouldBe(3, "the control: the shown moment's count");
+
+        new LightStep(pipe.Moments, pipe.Moment, pipe.Models).Step(2);
+
+        pipe.Models.JiggleJumps.ShouldBe(3);
+    }
+
+    /// <summary>
     /// **The demo camera's death cam aims at the recorder's corpse, and what it draws follows** (B876 fix 8d item 3): a
     /// point-of-view recorder standing at x 1000 facing +X dies at tick 5; his corpse, given at x -400, is where
     /// `CalcDeathCamView` looks over from (`GetDeathViewPosition`, `c_tf_player.cpp:7149`), so the demo's camera backs off

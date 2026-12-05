@@ -192,7 +192,7 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>A new render frame: the moment shown is posed again this frame, at the HUD's real time (B744).</summary>
-    public void NextFrame() => _moments.NextFrame(_viewerWindow?.VguiSeconds());
+    public void NextFrame() => _moments.NextFrame(_viewerWindow?.VguiSeconds(), _viewerWindow?.Frame().ViewerPaused == true);
 
     /// <summary>Builds the scene at a moment through the camera now on, with no replay before it.</summary>
     /// <param name="tick">The moment to show, which may fall between ticks.</param>
@@ -241,7 +241,11 @@ public sealed partial class ViewerPresenter
                 _settings.AmbientBoost,
 
                 // `gpGlobals->realtime`, the HUD's own clock, which the jiggle bones step on (B615).
-                Window.VguiSeconds()));
+                Window.VguiSeconds(),
+
+                // Above Valve, D279: the jiggle bones hold while the viewer is paused (B912), re-seeded after a jump.
+                Window.Frame().ViewerPaused,
+                _jumps.Jumps));
     }
 
     /// <summary>The recorder's screen overlay, resolved against the map's loaded materials (`CViewRender::PerformScreenOverlay`).</summary>

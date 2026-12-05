@@ -479,7 +479,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
             if (_floatingHealthIcon is null && !spectator && (!spy || healthBarVisible) && !DrawHealthIcon(state) && Parent is { } viewport)
             {
                 _floatingHealthIcon = new TfFloatingHealthIcon(
-                    viewport, index, player is { IsMiniBoss: true }, (now, target) => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, target), state.RealTime);
+                    viewport, index, player is { IsMiniBoss: true }, (now, target) => now.Player(now.LocalIndex) is { } me && ShouldHealthBarBeVisible(now, me, target), state.TickTime ?? state.RealTime);
             }
         }
         else if (building is not null && (inSameTeam || spy))

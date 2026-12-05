@@ -37,6 +37,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="WorldLights">The watcher's own <c>r_worldlights</c> (B676).</param>
 /// <param name="AmbientBoost">The watcher's own <c>r_ambientboost</c> and its two thresholds (B672); null is their defaults.</param>
 /// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615); null is none.</param>
+/// <param name="ViewerPaused">Whether the viewer itself is paused, which holds the jiggle bones (D279, B912).</param>
+/// <param name="Jumps">The transport's count of jumps, after which a held jiggle bone re-seeds (D279 review 3).</param>
 public readonly record struct MomentView(
     int CurrentTick,
     bool FirstPerson,
@@ -67,7 +69,13 @@ public readonly record struct MomentView(
     AmbientBoostSettings? AmbientBoost = null,
 
     // `gpGlobals->realtime`: the window's wall clock, which the jiggle bones step on (B615); null is none.
-    double? RealTime = null);
+    double? RealTime = null,
+
+    // Whether the VIEWER is paused, which a pause recorded in the demo is not (D279, above Valve): the jiggle bones hold (B912).
+    bool ViewerPaused = false,
+
+    // The transport's jumps (`PlaybackPresenter.Jumps`): a held jiggle bone re-seeds after one (D279 review 3).
+    int Jumps = 0);
 
 /// <summary>Samples a moment from the demo and hands it to the scene.</summary>
 /// <remarks>
@@ -423,7 +431,8 @@ public sealed class MomentPresenter
     {
         if (PlaysThrough && !view.Playing)
         {
-            ShowAs(tick, view with { Playing = true });
+            // A played frame steps its jiggle springs too (D279 review 7): the landing carries the playthrough's swing.
+            ShowAs(tick, view with { Playing = true, ViewerPaused = false });
         }
         else
         {
@@ -652,6 +661,10 @@ public sealed class MomentPresenter
             // Stepped from the recording and replayed after a jump, so a seek's is a playthrough's (B903, D270); the only
             // caller, since a second at other ticks would replay every frame. A players-only replay draws nothing.
             LocalChargeGlow = PlayersOnly ? null : source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
+
+            // Above Valve, D279: nothing drawn moves while the viewer is paused (B912).
+            HoldsJiggle = view.ViewerPaused,
+            JiggleJumps = view.Jumps,
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).
@@ -739,6 +752,7 @@ public sealed class MomentPresenter
 
     /// <summary>A new render frame: the moment held from an earlier frame is posed again, at this frame's real time (B744).</summary>
     /// <param name="realTime">`gpGlobals->realtime` now; null is none.</param>
+    /// <param name="viewerPaused">Whether the viewer is paused, which holds the jiggle bones (D279, B912).</param>
     /// <remarks>
     /// **The engine rebuilds every skeleton every frame, paused or not.** `OnRenderStart` runs `InvalidateBoneCaches` each
     /// render frame (`cdll_client_int.cpp:2163`), so `SetupBones` sees `m_iMostRecentModelBoneCounter != g_iModelBoneCounter`
@@ -750,7 +764,7 @@ public sealed class MomentPresenter
     /// alone is not a rebuild. A playing frame's `Show` replaces the held build before the pose, which drops the re-pose
     /// unread. A real time that cannot be read keeps the last one, so the jiggle clock does not fall to demo seconds.
     /// </remarks>
-    public void NextFrame(double? realTime)
+    public void NextFrame(double? realTime, bool viewerPaused = false)
     {
         // Stryker disable once : a mutant that empties the guard body leaves 'info' unassigned (CS0165), and Safe Mode then
         // drops every mutation in this method — B410.
@@ -760,6 +774,7 @@ public sealed class MomentPresenter
         }
 
         _repose = realTime ?? info.RealTime;
+        _reposeHeld = viewerPaused;
         _reposing = true;
         _posed = false;
     }
@@ -769,6 +784,9 @@ public sealed class MomentPresenter
 
     /// <summary>The real time a re-pose runs at.</summary>
     private double? _repose;
+
+    /// <summary>Whether a re-pose holds the jiggle bones, because the viewer is paused (D279, B912).</summary>
+    private bool _reposeHeld;
 
     /// <summary>Poses the moment already built, once the view for this frame exists.</summary>
     /// <param name="frustum">The view being drawn, for the cull that precedes the pose (B254).</param>
@@ -829,7 +847,7 @@ public sealed class MomentPresenter
         if (_reposing)
         {
             _reposing = false;
-            info = info with { RealTime = _repose };
+            info = info with { RealTime = _repose, HoldsJiggle = _reposeHeld };
             _builtFor = info;
             _ledger.Posed(_moment.Pose(info, frustum, views, eye, screen, monitor).Pose);
 
