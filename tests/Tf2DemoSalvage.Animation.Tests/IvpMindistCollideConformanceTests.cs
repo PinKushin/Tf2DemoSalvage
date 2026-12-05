@@ -112,6 +112,76 @@ public sealed class IvpMindistCollideConformanceTests
         body.FrictionInfo!.System.FirstContact!.Record!.RelativeVelocity.ShouldBe(solver.RecordRelative);
     }
 
+    /// <remarks>
+    /// **The negation is on RECORD 1's core, not the contact's second** (B911 review): `FUN_18008ef60` tests `byte [R13] &amp; 2`
+    /// at `18008f081`, and R13 is arg 3's core (`MOV R13, [R8+0xe8]` at `18008ef8e`). With synapse A on record 1 (flags bit 8)
+    /// the contact's second core is the body, record 1's is the world, and the velocity is put back negated.
+    /// </remarks>
+    [Test]
+    public void Collide_SynapseAOnRecordOneWithTheWorldThere_PutsTheVelocityBackNegated()
+    {
+        IvpCollisionObject bodyObject = new() { Material = FixedMaterial.Instance };
+        IvpCollisionObject worldObject = new() { Material = FixedMaterial.Instance };
+        IvpRigidBody body = new() { Immovable = false, UnitState = 0, Velocity = (0f, 0f, -1f), PreviousVelocity = (0f, 0f, -1f) };
+        IvpRigidBody world = new() { Immovable = true };
+        bodyObject.Core = body;
+        worldObject.Core = world;
+
+        // Record 0 the body's triangle, record 1 the world's point; flags bit 8 makes record 1 synapse A.
+        IvpMindist mindist = new(
+            new IvpSynapse(new IvpLedgeEdge(0, 0), IvpFeatureKind.Triangle),
+            new IvpSynapse(new IvpLedgeEdge(0, 0), IvpFeatureKind.Point),
+            extraRadius: 0f)
+        {
+            Flags = 0xC0100,
+        };
+        new IvpMindistManager().LinkExact(mindist, bodyObject, worldObject);
+
+        IvpLedgeSide worldSide = IvpContactGeometryConformanceTests.Face((0d, 0d, 0.5d));
+        IvpLedgeSide bodySide = IvpContactGeometryConformanceTests.Flat();
+
+        IvpImpactSolver solver = IvpMindistCollide.Collide(
+            mindist, bodyObject, bodySide, worldObject, worldSide, NewEnvironment(), FixedMaterials.Instance, _ => (worldSide, bodySide), _ => { }, _ => { }, now: 1d);
+
+        IvpContactPoint contact = body.FrictionInfo!.System.FirstContact!;
+        contact.FirstObject.ShouldBeSameAs(worldObject, "the control: synapse A is record 1, so the contact's second core is the body");
+        solver.RecordRelative.ShouldNotBe((0f, 0f, 0f), "the control: a zero velocity reads the same negated");
+        contact.Record!.RelativeVelocity.ShouldBe((-solver.RecordRelative.X, -solver.RecordRelative.Y, -solver.RecordRelative.Z));
+    }
+
+    /// <remarks>
+    /// **The unit a new contact's merge keeps** (B911): `FUN_18008ef60` passes `FUN_180090e50` record 1's core's unit when record
+    /// 0's object is below state 8, else record 0's (`CMP byte [RDX+0x78], 8; JL` at `18008ef7d`, `R9` at `18008efa7`/`18008efb0`).
+    /// </remarks>
+    [TestCase(1, false)]
+    [TestCase(8, true)]
+    [TestCase(0x80, false)] // the signed low byte, -128: below 8
+    [TestCase(0x108, true)] // its low byte, 8
+    public void Collide_TwoMovableBodies_MergesIntoTheUnitTheFirstObjectsStateNames(int firstState, bool intoFirst)
+    {
+        IvpCollisionObject firstObject = new() { Material = FixedMaterial.Instance, MovementState = firstState };
+        IvpCollisionObject secondObject = new() { Material = FixedMaterial.Instance, MovementState = 1 };
+        IvpRigidBody first = new() { Immovable = false, UnitState = 0, Unit = new IvpSimulationUnit(), Velocity = (0f, 0f, -1f), PreviousVelocity = (0f, 0f, -1f) };
+        IvpRigidBody second = new() { Immovable = false, UnitState = 0, Unit = new IvpSimulationUnit() };
+        firstObject.Core = first;
+        secondObject.Core = second;
+
+        IvpMindist mindist = NewMindist();
+        new IvpMindistManager().LinkExact(mindist, firstObject, secondObject);
+
+        IvpLedgeSide firstSide = IvpContactGeometryConformanceTests.Face((0d, 0d, 0.5d));
+        IvpLedgeSide secondSide = IvpContactGeometryConformanceTests.Flat();
+        IvpImpactEnvironment environment = NewEnvironment();
+        (IvpRigidBody Into, IvpRigidBody Other)? merged = null;
+        environment.MergeUnits = (into, other) => merged = (into, other);
+
+        IvpMindistCollide.Collide(
+            mindist, firstObject, firstSide, secondObject, secondSide, environment, FixedMaterials.Instance, _ => (firstSide, secondSide), _ => { }, _ => { }, now: 1d);
+
+        merged.ShouldNotBeNull("the control: two movable cores in one new system merge their units");
+        merged.Value.Into.ShouldBeSameAs(intoFirst ? first : second);
+    }
+
     private static IvpMindist NewMindist() =>
         new(
             new IvpSynapse(new IvpLedgeEdge(0, 0), IvpFeatureKind.Point),

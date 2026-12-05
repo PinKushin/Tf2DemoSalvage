@@ -267,6 +267,42 @@ public sealed class IvpSimulationWatchTests
         simulation.Environment.Impacts.ShouldBe(0);
     }
 
+    /// <remarks>
+    /// **The unit being woken is the one the resting contact's merge keeps** (B911). `FUN_180086500(core)` hands
+    /// `FUN_180090e50` the revived core's own unit as its fourth argument (`MOV R9, [RSI+0x1f8]` at `1800865f9`), and the merge
+    /// at its tail keeps that unit (`CMP RBX, [RSP+0xa8]` at `18009118f`). *The port merged into the movable core's unit
+    /// whichever it was*, so a sleeping ragdoll whose last limb rested on an awake body was moved into the awake body's unit with
+    /// its other limbs unrevived — state 8 in a unit at state 1 — and the next impact on one found no snapshot (z1800, tick 21102).
+    /// </remarks>
+    [Test]
+    public void Wake_ASleepingUnitWhoseLastCoreRestsOnAnAwakeOne_KeepsTheWokenUnitAndRevivesEveryCore()
+    {
+        // The AWAKE core is the contact's first, the one the filing calls movable (M) — whose unit the port merged into.
+        (IvpSimulation simulation, _, IvpRigidBody resting, IvpRigidBody awake) = Watched(apart: 8.005d);
+        IvpSimulationUnit awakeUnit = awake.Unit!;
+        IvpSimulationUnit restingUnit = resting.Unit!;
+        simulation.Sleep(restingUnit);
+
+        // A second limb in the sleeping unit, ahead of the resting one, so the walk (last first) revives the resting one first.
+        IvpRigidBody limb = Body((100d, 0d, 0d));
+        IvpSimulationUnit woken = simulation.Add(limb);
+        woken.Absorb(restingUnit);
+        simulation.Units.Sleeping.Remove(restingUnit);
+        woken.Cores.ShouldBe([limb, resting], "the control: the limb is walked after the core with the resting contact");
+        limb.UnitState.ShouldBe(8, "the control: the limb is asleep");
+        awake.FrictionInfo.ShouldBeNull("the control: the awake core has no system before the wake");
+
+        simulation.Wake(woken);
+
+        awake.FrictionInfo.ShouldNotBeNull("the control: the revive filed a resting contact, whose filing merges the units");
+        awake.FrictionInfo.System.FirstContact!.FirstObject.Core.ShouldBeSameAs(
+            awake, "the control: the awake core is synapse A, the filing's M, so keeping M's unit would be the wrong one");
+        awake.Unit.ShouldBeSameAs(woken);
+        limb.UnitState.ShouldBe(1, "every core of the kept unit is revived");
+        simulation.Units.Active.ShouldBe([woken]);
+        awakeUnit.Cores.ShouldBeEmpty();
+    }
+
     /// <remarks>**A core never stepped keeps the velocity it was made with** — the save and restore around <c>FUN_180077670</c>.</remarks>
     [Test]
     public void Wake_ABodyMadeMoving_IsRevivedWithItsVelocity()
