@@ -4004,13 +4004,15 @@ public sealed class ViewerSessionTests
     /// <summary>
     /// **Closing the presenter waits for its checkpoint pass to end** (B910): a pass left running after `Dispose` kept the
     /// demo's file open and went on building a timeline, and a test that wrote the same file again for a second presenter
-    /// hit a sharing violation. The control: the pass was still running when the presenter closed.
+    /// hit a sharing violation. The control: the pass was still running when the presenter closed. And it was cancelled, not
+    /// waited out: it stopped short of the demo's last tick, so a Dispose that only joined would fail here.
     /// </summary>
     [Test]
-    public async Task Dispose_WhileThePassRuns_WaitsForItToEnd()
+    public async Task Dispose_WhileThePassRuns_CancelsItAndWaitsForItToEnd()
     {
+        const int Last = 20000;
         using Rig rig = Build();
-        string demo = await WriteScoutDemo("closing", 4000).ConfigureAwait(false);
+        string demo = await WriteScoutDemo("closing", Last).ConfigureAwait(false);
 
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
 
@@ -4020,6 +4022,7 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.Dispose();
 
         pass.Join(TimeSpan.Zero).ShouldBeTrue("the pass ended before Dispose returned");
+        pass.Reached.ShouldBeLessThan(Last, "cancelled, not run to its end");
     }
 
     /// <summary>
