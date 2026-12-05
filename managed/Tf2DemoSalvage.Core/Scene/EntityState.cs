@@ -780,7 +780,7 @@ public sealed partial class EntityState
 
         int? length = null;
 
-        foreach ((string key, PropertyValue value) in _properties)
+        foreach ((string key, PropertyValue value) in _properties.Matching(OverlayKeys))
         {
             // **Matched in place, never cut into new strings** (B407): this runs for every property of every animating entity
             // on every call, and the concatenation and slices it used to make were 98 GB of garbage in one f12 load.
@@ -994,6 +994,16 @@ public sealed partial class EntityState
     /// <summary>The sub-table an animating entity's pose parameters arrive under.</summary>
     public const string PoseParameterTable = "m_flPoseParameter";
 
+    // **The keys each pattern scan can match**, found once per key map (`PropertyBag.Matching`), so a scan reads those
+    // and not the whole bag; each scan keeps its own test inside the loop, so the filter only skips keys it would skip.
+    private static readonly PropertyBag.KeyFilter PoseParameterKeys = new(key => IndexOfPoseParameter(key) is not null);
+
+    private static readonly PropertyBag.KeyFilter ControllerKeys = new(key => IndexOfController(key) is not null);
+
+    private static readonly PropertyBag.KeyFilter OverlayKeys = new(key => PathTail(key, "m_AnimOverlay") is not null);
+
+    private static readonly PropertyBag.KeyFilter AnglesKeys = new(key => key.EndsWith($".{AnglesProperty}", StringComparison.Ordinal));
+
     /// <summary>Every pose parameter this entity sent, normalised, in the model's own order.</summary>
     /// <returns>Empty when the entity sends none, which is what a player does.</returns>
     /// <remarks>
@@ -1020,7 +1030,7 @@ public sealed partial class EntityState
     {
         int highest = -1;
 
-        foreach ((string key, PropertyValue value) in _properties)
+        foreach ((string key, PropertyValue value) in _properties.Matching(PoseParameterKeys))
         {
             if (IndexOfPoseParameter(key) is { } index && value.Kind == PropertyValueKind.Float)
             {
@@ -1035,7 +1045,7 @@ public sealed partial class EntityState
 
         float[] values = new float[highest + 1];
 
-        foreach ((string key, PropertyValue value) in _properties)
+        foreach ((string key, PropertyValue value) in _properties.Matching(PoseParameterKeys))
         {
             if (IndexOfPoseParameter(key) is { } index && value.Kind == PropertyValueKind.Float)
             {
@@ -1101,7 +1111,7 @@ public sealed partial class EntityState
     {
         int highest = -1;
 
-        foreach ((string key, PropertyValue value) in _properties)
+        foreach ((string key, PropertyValue value) in _properties.Matching(ControllerKeys))
         {
             if (IndexOfController(key) is { } index && value.Kind == PropertyValueKind.Float)
             {
@@ -1116,7 +1126,7 @@ public sealed partial class EntityState
 
         float[] values = new float[highest + 1];
 
-        foreach ((string key, PropertyValue value) in _properties)
+        foreach ((string key, PropertyValue value) in _properties.Matching(ControllerKeys))
         {
             if (IndexOfController(key) is { } index && value.Kind == PropertyValueKind.Float)
             {
@@ -2584,16 +2594,11 @@ public sealed partial class EntityState
         // **Fixing the origin alone would have drawn every rocket at the identity rotation**: on
         // screen and pointing the wrong way, which is the failure that looks like a modelling fault
         // rather than a decode one ([[a-property-can-be-declared-by-any-table]]).
-        string suffix = $".{AnglesProperty}";
         string? declaring = null;
         long newest = long.MinValue;
 
-        foreach (string key in _properties.Keys)
+        foreach ((string key, PropertyValue _) in _properties.Matching(AnglesKeys))
         {
-            if (!key.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                continue;
-            }
 
             long when = Sequence(key);
 
