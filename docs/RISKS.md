@@ -49159,9 +49159,32 @@ jump count (`PlaybackPresenter.Jumps`, raised by a load, a seek and a scrub) rea
 goal (`JiggleData::Init`'s state, `jigglebones.cpp`) when that count differs from the one its last build saw, or on the
 pause's first build of a bone already stale. The goal tolerance is gone. *Tested*: `Build_HeldAfterAJump_ReseedsOnItsGoal`
 (paused before the jump, and by it), `Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal`, the pose hop in
-`Build_APoseHoldingItsJiggle_PosesTheSameBoneAsRealTimeRuns`, and `Show_AfterAJump_HandsTheModelsTheJumpCount`; the
-jump conjunct sabotaged alone reddens the first three, the stale conjunct alone reddens the second. `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`
+`Build_APoseHoldingItsJiggle_PosesTheSameBoneAsRealTimeRuns`, and `Show_AfterAJump_HandsTheModelsTheJumpCount`. The
+jump conjunct sabotaged alone reddens both `Build_HeldAfterAJump_ReseedsOnItsGoal` cases and the pose hop; the stale
+conjunct alone reddens `Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal`. `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`
 is renamed, and `Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove` deleted with the tolerance it tested.
+
+**Review 4 (Fable, Sonnet, Gemini, GLM; 2026-12-05).** Fixed:
+
+- **A bone held in one pause and culled while playing took the next pause's first build as a continuation** (Fable): only
+  an unheld build cleared its held flag, so it wrote the earlier pause's swing on the new goal and kept a clock half a
+  second and more old. `EntityModelSet` now counts the pauses it begins (`JigglePauses`, raised when `HoldsJiggle` goes
+  from false to true), the count reaches the bone through `SkeletonPose.JigglePause`, and a held build in another pause
+  than its last is that pause's first: it carries the swing, or re-seeds when stale. *Tested*:
+  `Build_StaleInALaterPause_ReseedsOnItsGoal`.
+- **The hops had no test** (Fable, Sonnet): the window's jump count into `MomentView` (`ViewerPresenter.Draw.cs`) and
+  the set's count and pause into each pose (`EntityModels.Simulation.cs`). *Tested*: `UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom`
+  now also asserts the shown moment's `JiggleJumps` after the scrub, and `Pose_HeldAfterAJumpOrInANewPause_ReseedsOnTheGoal`
+  (Scene.Tests) drives a bone through `MomentScene` to a re-seed after a jump and in a new pause, against a stall in one
+  pause that keeps its swing.
+- **A played build's jump count had no test** (Sonnet): `Build_HeldAfterPlayingPastAJump_CarriesTheSwing`.
+
+Each reddened alone: the pause conjunct (`Build_StaleInALaterPause`), a played build's count held at 0
+(`Build_HeldAfterPlayingPastAJump`), the scene's pause hop and jump hop (each the matching assertion of the scene test),
+and the window's count held at 0 (the scrub test). Not taken: `MomentScene` sets the count in both `Build` and `Pose`
+(Fable, low); the re-pose keeps the built moment's count, so the second assignment writes what the first wrote and no
+test can tell them apart. Sonnet's note that `Simulate`'s goal-matrix branch leaves `LastUpdate` behind is true and
+draws nothing different: in that mode the bone is its goal, which is also what a re-seed writes.
 
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 

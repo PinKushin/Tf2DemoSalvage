@@ -181,6 +181,62 @@ public sealed class JiggleHoldTests
         into.ShouldBe(goal, "stale before the pause, its first held build re-seeds");
     }
 
+    /// <remarks>
+    /// **A bone held in one pause and culled while playing starts the next pause afresh** (review 4, Fable): its own flag
+    /// still says held, so without the pause number its first build in the next pause took the earlier pause's swing and
+    /// kept a clock half a second and more old. Stale, it re-seeds; the control is the stall test above, the same gap
+    /// inside one pause.
+    /// </remarks>
+    [Test]
+    public void Build_StaleInALaterPause_ReseedsOnItsGoal()
+    {
+        JiggleBones bones = new();
+        StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
+        float[] goal = JiggleBoneConformanceTests.Goal();
+        float[] into = new float[12];
+
+        for (int build = 0; build < 4; build++)
+        {
+            bones.Build(0, build * Step, jiggle, goal, into, flipped: false);
+        }
+
+        bones.Build(0, 4 * Step, jiggle, goal, into, flipped: false, held: true, pause: 1);
+        MathF.Abs(into[10] - goal[10]).ShouldBeGreaterThan(1e-3f, "the control: held, the swing is carried");
+
+        bones.Build(0, 1f, jiggle, goal, into, flipped: false, held: true, pause: 2);
+
+        into.ShouldBe(goal, "stale in a later pause, the bone re-seeds");
+    }
+
+    /// <remarks>
+    /// **A played build keeps the jump count**, so a pause after playing on past a jump carries the swing rather than
+    /// re-seeding (review 4, Sonnet).
+    /// </remarks>
+    [Test]
+    public void Build_HeldAfterPlayingPastAJump_CarriesTheSwing()
+    {
+        JiggleBones bones = new();
+        StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
+        float[] goal = JiggleBoneConformanceTests.Goal();
+        float[] into = new float[12];
+
+        for (int build = 0; build < 4; build++)
+        {
+            bones.Build(0, build * Step, jiggle, goal, into, flipped: false, jumps: 2);
+        }
+
+        float[] swung = (float[])into.Clone();
+
+        MathF.Abs(swung[10] - goal[10]).ShouldBeGreaterThan(1e-3f, "the control: the bone had swung off its goal");
+
+        bones.Build(0, 4 * Step, jiggle, goal, into, flipped: false, held: true, jumps: 2);
+
+        for (int element = 0; element < 12; element++)
+        {
+            into[element].ShouldBe(swung[element], 1e-5, $"element {element} is the swing carried");
+        }
+    }
+
     /// <summary>Playing again after a hold, built every frame, steps one frame, not the time held: the hold takes the clock as read.</summary>
     [Test]
     public void Build_UnheldAfterALongHold_StepsOneFrame()

@@ -53,7 +53,28 @@ public sealed partial class EntityModelSet
 
     /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
     /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; a pause recorded in the demo never sets it.</remarks>
-    public bool HoldsJiggle { get; set; }
+    public bool HoldsJiggle
+    {
+        get => _holdsJiggle;
+        set
+        {
+            if (value && !_holdsJiggle)
+            {
+                JigglePauses++;
+            }
+
+            _holdsJiggle = value;
+        }
+    }
+
+    private bool _holdsJiggle;
+
+    /// <summary>How many pauses <see cref="HoldsJiggle"/> has begun: which pause a held build is in (D279 review 4).</summary>
+    /// <remarks>
+    /// A bone held in one pause and not built while playing — culled — knows the next pause is a new one by this, where its
+    /// own flag still says held (Fable).
+    /// </remarks>
+    public int JigglePauses { get; private set; }
 
     /// <summary>The transport's count of jumps, set beside <see cref="HoldsJiggle"/> (D279 review 3).</summary>
     public int JiggleJumps { get; set; }

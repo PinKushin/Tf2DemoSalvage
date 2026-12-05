@@ -1946,7 +1946,8 @@ public sealed class SkeletonPose : IBonePose
             // `this->ShouldFlipViewModel()` (`c_baseanimating.cpp:1586`), B515.
             flipped: Flipped,
             held: HoldsJiggle,
-            jumps: JiggleJumps);
+            jumps: JiggleJumps,
+            pause: JigglePause);
     }
 
     /// <summary>Runs a bone's <c>STUDIO_PROC_QUATINTERP</c> rule, if it has one.</summary>
@@ -2087,6 +2088,9 @@ public sealed class SkeletonPose : IBonePose
 
     /// <summary>The transport's count of jumps: a held jiggle bone re-seeds after one (D279 review 3).</summary>
     public int JiggleJumps { get; set; }
+
+    /// <summary>Which of the viewer's pauses a held build is in: a held jiggle bone's first build in a new one (D279 review 4).</summary>
+    public int JigglePause { get; set; }
 
     /// <summary>How many of this entity's bones the spring simulation has actually run on.</summary>
     /// <remarks>

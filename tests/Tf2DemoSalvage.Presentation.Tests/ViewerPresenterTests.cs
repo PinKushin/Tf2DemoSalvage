@@ -1727,11 +1727,18 @@ public sealed class ViewerPresenterTests
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
             device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");
 
+            int before = loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps;
+
             asked.Paused = true;
             transport.Scrub(14);
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
 
             device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = True, Landing = 1", StringComparison.Ordinal));
+
+            // The same count reaches the moment, so a held jiggle bone re-seeds after the scrub (D279 review 4, Fable, Sonnet).
+            loader.ShowMoment(14d);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps.ShouldBe(before + 1, "the scrub is one more jump");
         }
     }
 

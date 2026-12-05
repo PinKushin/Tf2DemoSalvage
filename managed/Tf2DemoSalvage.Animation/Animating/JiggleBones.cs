@@ -87,6 +87,9 @@ internal sealed class JiggleBoneState
     /// <summary>The transport's jumps at the last build; a held build seeing another count re-seeds (D279 review 3).</summary>
     public int Jumps;
 
+    /// <summary>Which of the viewer's pauses the last held build was in (D279 review 4).</summary>
+    public int Pause;
+
     /// <summary>Re-seeds every field, as <c>JiggleData::Init</c> does.</summary>
     /// <param name="currentTime">Now.</param>
     /// <param name="basePosition">Where the bone's base is.</param>
@@ -222,6 +225,10 @@ public sealed class JiggleBones
     /// played build is the engine's restart (`jigglebones.cpp`) and a stalled frame loop does not change the paused picture.
     /// </param>
     /// <param name="jumps">The transport's count of jumps (D279 review 3): a held build after it changed re-seeds.</param>
+    /// <param name="pause">
+    /// Which of the viewer's pauses a held build is in (D279 review 4): a bone held in an earlier one and culled while
+    /// playing takes its first build in this one as the pause's first, so it carries or, stale, re-seeds.
+    /// </param>
     /// <exception cref="ArgumentException">Either matrix is not twelve floats.</exception>
     /// <remarks>
     /// **`goal` is Valve's `goalMX`** — the bone's local transform already concatenated onto its
@@ -237,7 +244,8 @@ public sealed class JiggleBones
         Span<float> into,
         bool flipped,
         bool held = false,
-        int jumps = 0)
+        int jumps = 0,
+        int pause = 0)
     {
         if (goal.Length != 12 || into.Length != 12)
         {
@@ -255,7 +263,11 @@ public sealed class JiggleBones
 
             bool stale = currentTime - known.LastUpdate > RestartAfter;
 
-            if (known.Jumps != jumps || (!known.Holding && stale))
+            // The pause's first build of this bone: its last build played, or was held in an earlier pause — one it
+            // was not built after, culled while playing (review 4, Fable).
+            bool first = !known.Holding || known.Pause != pause;
+
+            if (known.Jumps != jumps || (first && stale))
             {
                 // A jump since the bone's last build — a paused seek, or one with the pause in the same frame — puts it at
                 // another tick, where its swing and world-space tip would whip it on resuming; a bone stale before the
@@ -265,7 +277,7 @@ public sealed class JiggleBones
                 known.Reset(currentTime, basePosition, basePosition + (jiggle.Length * forward));
                 known.HeldOnGoal = Matrix4x4.Identity;
             }
-            else if (!known.Holding)
+            else if (first)
             {
                 // The pause's first build: the last swing, relative to the goal it was built on, is carried on this goal,
                 // which may sit a tick or an interpolation away from the last played one (review 2, Fable).
@@ -283,6 +295,7 @@ public sealed class JiggleBones
 
             known.Holding = true;
             known.Jumps = jumps;
+            known.Pause = pause;
             goal.CopyTo(known.LastGoal);
             Write(known.HeldOnGoal * Affine(goal), into);
             into.CopyTo(known.LastResult);

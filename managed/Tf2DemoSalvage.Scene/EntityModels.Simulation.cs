@@ -389,6 +389,7 @@ public sealed partial class EntityModelSet
             posed.RealTime = RealTime;
             posed.HoldsJiggle = HoldsJiggle;
             posed.JiggleJumps = JiggleJumps;
+            posed.JigglePause = JigglePauses;
             _stateFor[prop.EntityIndex] = (_boneFrames.Frame, secondsBits, sequence, phase);
 
             // **`m_flCycle` as `SetCycle` stores it, every simulated entity, drawn or culled** (B723): what its

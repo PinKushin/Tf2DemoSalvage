@@ -27,6 +27,69 @@ public sealed class MomentSceneJiggleClockTests
         running.ShouldBeLessThan(held * 10f, "real time ran ten times as far, so the tip fell far further");
     }
 
+    /// <summary>
+    /// D279 (above Valve; B912 reviews 3-4): the viewer's pause, the transport's jumps and the pause count reach the bone
+    /// through the scene. Held after a jump, or in a new pause after a played frame that did not pose it, a bone stale
+    /// past half a second is re-seeded on its goal; the control is the same stall inside one pause, which keeps its swing.
+    /// </summary>
+    [Test]
+    public void Pose_HeldAfterAJumpOrInANewPause_ReseedsOnTheGoal()
+    {
+        float rest = HeldZ(played: 0, jumps: 0, newPause: false);
+        float stalled = HeldZ(played: 5, jumps: 0, newPause: false);
+        float jumped = HeldZ(played: 5, jumps: 1, newPause: false);
+        float newPause = HeldZ(played: 5, jumps: 0, newPause: true);
+
+        stalled.ShouldBeLessThan(rest - 1e-3f, "the control: held across a stall in one pause, the swing stays");
+        jumped.ShouldBe(rest, "held after a jump, the bone is on its goal");
+        newPause.ShouldBe(rest, "stale in a new pause, the bone is on its goal");
+    }
+
+    /// <summary>
+    /// The bone's forward Z after <paramref name="played"/> frames, one held frame, optionally a played frame that builds
+    /// the scene but poses nothing, then a held frame half a second and more later.
+    /// </summary>
+    private static float HeldZ(int played, int jumps, bool newPause)
+    {
+        EntityModelSet models = new() { Geometry = _ => Jiggling() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        SceneProp cabinet = new(
+            9,
+            "models/props_gameplay/resupply_locker.mdl",
+            ScenePropTrack.Classify("models/props_gameplay/resupply_locker.mdl"),
+            new ScenePose { Sequence = 0, Cycle = 0f },
+            null);
+        MomentInfo playing = new(5d, 5, false, null, null, 1f, 54f);
+
+        for (int frame = 0; frame < played; frame++)
+        {
+            MomentInfo info = playing with { RealTime = frame * 0.01d };
+
+            scene.Build([], [cabinet], info);
+            scene.Pose(info);
+        }
+
+        MomentInfo held = playing with { RealTime = played * 0.01d, HoldsJiggle = true };
+
+        scene.Build([], [cabinet], held);
+        scene.Pose(held);
+
+        if (newPause)
+        {
+            scene.Build([], [cabinet], playing with { RealTime = (played + 1) * 0.01d });
+        }
+
+        MomentInfo late = playing with { RealTime = 1d, HoldsJiggle = true, JiggleJumps = jumps };
+
+        scene.Build([], [cabinet], late);
+        scene.Pose(late);
+
+        (string _, IReadOnlyList<float[]> bones, int _, IReadOnlyList<(int Base, int Count)>? _) =
+            models.SkinningOf(cabinet.EntityIndex).ShouldNotBeNull("the cabinet must be posed");
+
+        return bones[0][10];
+    }
+
     /// <summary>The jiggle bone's forward axis's world Z after twenty posed frames at demo time 5 s.</summary>
     private static float ForwardZ(bool realTimeRuns)
     {
