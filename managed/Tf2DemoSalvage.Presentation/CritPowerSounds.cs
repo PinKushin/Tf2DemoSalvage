@@ -126,7 +126,7 @@ public sealed class CritPowerSounds
         }
 
         // `OnAddDemoCharge`/`OnRemoveDemoCharge` run in `OnConditionAdded`/`…Removed`, before their `UpdateCritBoostEffect`.
-        EmitCharges(tick, charges, at, scripts);
+        EmitCharges(tick, charges, scripts);
 
         // `SoundDestroy` before `SoundCreate`, as a refresh runs them.
         _ended.Clear();
@@ -169,11 +169,24 @@ public sealed class CritPowerSounds
         return _changed;
     }
 
+    /// <summary>
+    /// A frame whose effects do not run and so hands no charges: the changes up to it are passed, never heard on a later
+    /// frame in one burst (review). A seek's replay hears nothing and passes nothing.
+    /// </summary>
+    /// <param name="tick">The frame's tick.</param>
+    /// <param name="silent">Whether the frame is a seek's replay.</param>
+    public void PassCharges(int tick, bool silent)
+    {
+        if (!silent)
+        {
+            _chargesHeardTo = tick;
+        }
+    }
+
     /// <summary>`m_pOuter->StopSound( "DemoCharge.ChargeCritOn" )` then `EmitSound` of `…On` or `…Off` for each charge reached.</summary>
     private void EmitCharges(
         int tick,
         IReadOnlyList<ChargeCritEdge>? charges,
-        Func<int, (float X, float Y, float Z)> at,
         IReadOnlyDictionary<string, SoundScriptEntry> scripts)
     {
         // A first heard frame hears its own tick's; a frame behind the last hears none.
@@ -194,7 +207,8 @@ public sealed class CritPowerSounds
                 continue;
             }
 
-            (float X, float Y, float Z) from = at(charge.Entity);
+            // From where his record had him at the change: a deleted player is drawn nowhere now (review).
+            (float X, float Y, float Z) from = charge.At;
 
             // `StopSoundByHandle` stops every wave the script names, on its channel (`SoundEmitterSystem.cpp:865-879`).
             if (scripts.TryGetValue(ChargeCritOn, out SoundScriptEntry on))

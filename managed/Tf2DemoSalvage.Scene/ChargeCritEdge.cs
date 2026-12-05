@@ -8,4 +8,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Tick">The tick of the packet, or the deletion, that added or removed it.</param>
 /// <param name="Entity">The player's entity.</param>
 /// <param name="Added">True for an add, false for a remove.</param>
-public readonly record struct ChargeCritEdge(int Tick, int Entity, bool Added);
+/// <param name="At">
+/// Where the player's record had him then: the sound's origin, which a deleted player has nowhere else (review).
+/// </param>
+public readonly record struct ChargeCritEdge(int Tick, int Entity, bool Added, (float X, float Y, float Z) At = default);

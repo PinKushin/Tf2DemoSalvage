@@ -230,11 +230,13 @@ public sealed class CritPowerSoundsConformanceTests
     public void Step_AChargeCritAddedOrRemoved_StopsTheOnThenEmitsFromThePlayer(bool added, string emitted)
     {
         IReadOnlyList<SceneSound> changed = new CritPowerSounds().Step(
-            100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(100, 3, added)]);
+            100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(100, 3, added, (7f, 8f, 9f))]);
 
         changed.Count.ShouldBe(3);
-        (changed[0].Name, changed[0].IsStop, changed[0].Channel, changed[0].EntityIndex).ShouldBe(("weapons/weapon_crit_charged_on.wav", true, 6, 3));
-        (changed[1].Name, changed[1].IsStop, changed[1].Tick, changed[1].Volume, changed[1].OriginX).ShouldBe((emitted, false, 100, 0.25f, 1f));
+        (changed[0].Name, changed[0].IsStop, changed[0].Channel, changed[0].EntityIndex, changed[0].Tick, changed[0].OriginX)
+            .ShouldBe(("weapons/weapon_crit_charged_on.wav", true, 6, 3, 100, 7f));
+        (changed[1].Name, changed[1].IsStop, changed[1].Tick, changed[1].Volume, changed[1].OriginX, changed[1].OriginZ)
+            .ShouldBe((emitted, false, 100, 0.25f, 7f, 9f), "from where his record had him, not where the frame draws him");
         changed[1].WaveDraw.ShouldNotBeNull().Emitted.ShouldBeTrue();
         changed[2].Name.ShouldBe("weapons/crit_power.wav", "the loop the update makes after");
     }
@@ -256,6 +258,41 @@ public sealed class CritPowerSoundsConformanceTests
         sounds.Step(900, [], At, Scripts(), silent: false, seeked: true, charges: charges).ShouldBeEmpty();
         sounds.Step(901, [], At, Scripts(), silent: false, seeked: false, charges: charges)
             .Select(static sound => (sound.Tick, sound.IsStop)).ShouldBe([(901, true), (901, false)]);
+    }
+
+    /// <remarks>
+    /// **A frame that steps over changes hears each, in order** (review): 100 to 105 reaches a remove and an add at 103, as
+    /// stop, `…Off`, stop, `…On`; the frame before them reaches none.
+    /// </remarks>
+    [Test]
+    public void Step_AFrameSteppingOverTwoChargeCrits_EmitsBothInOrder()
+    {
+        CritPowerSounds sounds = new();
+        ChargeCritEdge[] charges = [new(103, 3, false), new(103, 3, true)];
+
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges).ShouldBeEmpty();
+        sounds.Step(105, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+            .Select(static sound => (sound.Name, sound.IsStop, sound.Tick))
+            .ShouldBe([
+                ("weapons/weapon_crit_charged_on.wav", true, 105), ("weapons/weapon_crit_charged_off.wav", false, 105),
+                ("weapons/weapon_crit_charged_on.wav", true, 105), ("weapons/weapon_crit_charged_on.wav", false, 105)]);
+    }
+
+    /// <remarks>
+    /// **A frame whose effects do not run passes the changes it reaches** (review): heard later they would come in one
+    /// burst. The control is the frame after, which hears its own.
+    /// </remarks>
+    [Test]
+    public void PassCharges_AFrameWithoutEffects_LeavesItsChangesUnheard()
+    {
+        CritPowerSounds sounds = new();
+        ChargeCritEdge[] charges = [new(100, 3, true), new(300, 3, false), new(301, 3, true)];
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges);
+
+        sounds.PassCharges(300, silent: false);
+
+        sounds.Step(301, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+            .Select(static sound => (sound.Name, sound.IsStop)).ShouldBe([("weapons/weapon_crit_charged_on.wav", true), ("weapons/weapon_crit_charged_on.wav", false)]);
     }
 
     [Test]

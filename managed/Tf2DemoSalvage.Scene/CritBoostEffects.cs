@@ -287,6 +287,9 @@ public sealed class CritBoostEffects
     /// <inheritdoc cref="ChargeCrits"/>
     private readonly List<ChargeCritEdge> _chargeCrits = [];
 
+    /// <summary>Where a player's record has him.</summary>
+    private static (float X, float Y, float Z) Where(ScenePlayer player) => (player.X, player.Y, player.Z);
+
     /// <summary>What <see cref="Loops"/> hands back, reused.</summary>
     private readonly List<CritPowerLoop> _loops = [];
 
@@ -420,7 +423,7 @@ public sealed class CritBoostEffects
                 if (_seen.TryGetValue(entity, out (ScenePlayer Player, float Holster, PlayerConditions Conditions) gone) &&
                     gone.Conditions.Has(PlayerConditions.CritBoostedDemoCharge))
                 {
-                    _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false));
+                    _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false, Where(gone.Player)));
                 }
 
                 _deletes.Remove(entity);
@@ -590,13 +593,21 @@ public sealed class CritBoostEffects
         }
 
         bool charged = conditions.Has(PlayerConditions.CritBoostedDemoCharge);
+
+        // A new player in a slot whose last one's deletion was never reached: that one's `RemoveAllCond` came first.
+        if (!same && _seen.TryGetValue(entity, out (ScenePlayer Player, float Holster, PlayerConditions Conditions) replaced) &&
+            replaced.Conditions.Has(PlayerConditions.CritBoostedDemoCharge))
+        {
+            _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: false, Where(replaced.Player)));
+        }
+
         conditions = same ? Received(conditions, player.Conditions, seen.Player.Conditions) : player.Conditions;
         ScenePlayer now = player with { Conditions = conditions };
 
         // `OnConditionAdded`/`OnConditionRemoved` for 35 (:1618, :1908), as the data lands (B906).
         if (conditions.Has(PlayerConditions.CritBoostedDemoCharge) != charged)
         {
-            _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: !charged));
+            _chargeCrits.Add(new ChargeCritEdge(walked, entity, Added: !charged, Where(player)));
         }
         Glow? next = Step(held, now, earlier, localTeam, canBeCritBoosted, weaponCrits, walked, local);
 

@@ -1434,6 +1434,10 @@ public sealed class BurstEffects
         {
             CritPowerSounds = _critPower.Step(tick, [], _critPowerAt ??= CritPowerAt, NoScripts, silent, seeked, reloads);
         }
+        else
+        {
+            _critPower.PassCharges(tick, silent);
+        }
     }
 
     /// <summary><see cref="CritPowerAt"/>, made once rather than each frame.</summary>

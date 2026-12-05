@@ -231,10 +231,35 @@ public sealed class CritBoostEffectsConformanceTests
         PlayerConditions charging = With(PlayerConditions.CritBoostedDemoCharge);
         Func<int, int, int?> deletedAfter = (entity, after) => entity == 3 && deletedAt > after ? deletedAt : null;
 
-        effects.At(170, tick => tick is >= 100 and <= 150 ? [Player(3, charging, weapon: null)] : [], null, Boostable, deletedAfter: deletedAfter);
+        effects.At(170, tick => tick is >= 100 and <= 150 ? [Player(3, charging, weapon: null) with { X = 5f, Y = 6f, Z = 7f }] : [], null, Boostable, deletedAfter: deletedAfter);
 
         effects.ChargeCrits.Count.ShouldBe(expected);
-        effects.ChargeCrits[^1].ShouldBe(deletedAt is { } at ? new ChargeCritEdge(at, 3, Added: false) : new ChargeCritEdge(100, 3, Added: true));
+        effects.ChargeCrits[^1].ShouldBe(deletedAt is { } at
+            ? new ChargeCritEdge(at, 3, Added: false, (5f, 6f, 7f))
+            : new ChargeCritEdge(100, 3, Added: true, (5f, 6f, 7f)));
+    }
+
+    /// <remarks>
+    /// **A new player in a charging player's slot, his deletion never reached, removes the old one's charge first** (review):
+    /// the old entity's `UpdateOnRemove` ran before the new one arrived. Each edge is placed where its own player was.
+    /// </remarks>
+    [Test]
+    public void ChargeCrits_ASlotRefilledWithNoDeletionKnown_RemovesTheOldChargeThenAddsTheNew()
+    {
+        CritBoostEffects effects = new();
+        PlayerConditions charging = With(PlayerConditions.CritBoostedDemoCharge);
+
+        effects.At(160, tick => tick switch
+        {
+            < 100 => [],
+            <= 150 => [Player(3, charging) with { X = 1f }],
+            _ => [Player(3, charging) with { SerialNumber = 6, X = 2f }],
+        }, null, Boostable);
+
+        effects.ChargeCrits.ShouldBe([
+            new ChargeCritEdge(100, 3, Added: true, (1f, 0f, 0f)),
+            new ChargeCritEdge(151, 3, Added: false, (1f, 0f, 0f)),
+            new ChargeCritEdge(151, 3, Added: true, (2f, 0f, 0f))]);
     }
 
     /// <remarks>
