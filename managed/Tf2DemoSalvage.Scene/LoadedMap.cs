@@ -159,10 +159,11 @@ public sealed class LoadedMap
     }
 
     /// <summary>
-    /// **The particle systems this demo's effects reach** (B415), whose materials a map load resolves. Definitions for all
-    /// 9,050 are read regardless; this is the much smaller set whose TEXTURES get uploaded, computed when the map is read for
-    /// the same reason the sprite list is — the timeline is already built, so what the demo will ask for is known before
-    /// anything is drawn. A map read with no demo — the map viewer — wants none.
+    /// **The particle systems this demo precaches** (B415, B905), whose materials a map load resolves. Definitions for all
+    /// 9,050 are read regardless; this is the set whose TEXTURES get uploaded: every name in the demo's
+    /// <c>ParticleEffectNames</c> table, as the client precaches each (6,054 on <c>b903_local</c>,
+    /// <c>docs/measurements/2026-12-05-b905-precache-every-particle-name.md</c>), plus the systems our own effects name
+    /// outside that table. A map read with no demo — the map viewer — wants none.
     /// </summary>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The open demo, or null.</param>
@@ -185,8 +186,9 @@ public sealed class LoadedMap
                 .. timeline.Dispatches.ParticleNames.Names.Distinct(StringComparer.OrdinalIgnoreCase),
                 .. BulletWater.Systems,
 
-                // Both teams' crit-boost glows, which every player precaches (tf_player.cpp:3034-3035) and no message names:
-                // the client makes them (B903 part 5).
+                // Both teams' crit-boost glows (B903 part 5), which the server precaches (tf_player.cpp:3034-3035) and so are in
+                // the table above for any demo recorded with them. Kept for a table that lacks them, since the client makes
+                // the glow whether or not the server listed it.
                 CritBoostEffects.EffectName(2),
                 CritBoostEffects.EffectName(3),
             ];

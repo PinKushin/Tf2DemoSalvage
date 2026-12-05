@@ -42,6 +42,9 @@ After (`viewer-20261205-154938-34224.log`):
 ```
 
 **Verdict:** the load reads 3.5 s more textures and holds about 680 MB more managed heap, almost all of it on the large
-object heap. Time from process start to the first frame is within noise for one run each. The engine pays the same
-precache. The managed heap growth suggests decoded texture bytes are kept on the CPU after upload. That is a memory
-question, not a parity one, and is not investigated here.
+object heap. Time from process start to the first frame rose only 0.2 s, which the 3.9 s of extra texture reading and
+warm-up cannot explain if the stages run one after another. Either they overlap with another stage or another stage
+was shorter in the second run. One run each, with other work possibly on the machine, cannot tell which, so this is
+not a claim that the change costs no load time. That the engine precaches the same materials is *read* from
+`particles.h:405-406`, not measured. The heap growth's cause is not investigated here; decoded texture bytes kept on
+the CPU after upload is a guess.

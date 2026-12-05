@@ -49076,19 +49076,30 @@ no message naming it, has its definition but not its materials, and draws nothin
 them; B903's crit glow was one (*measured*: zero view-model batches until it was listed). TF2 precaches many such systems
 for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgained_*` :3028-3033, `critgun_weaponmodel_*`
 :3034-3035, `overhealedplayer_*_pluses` :3036-3037, `highfive_*` :3038-3039, `god_rays` :3040, `taunt_flip_land_*`
-:3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
-against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
+:3045-3046, and more).
 
-**Fixed 2026-12-05, by the engine's rule rather than a list per family.** *Read*: the client installs
+**Fixed 2026-12-05, by the engine's rule for every server-precached system.** *Read*: the client installs
 `OnParticleSystemStringTableChanged` on the `ParticleEffectNames` table (`cdll_client_int.cpp:1921-1926`), and it
 precaches every entry as it arrives (`:1854-1858`). The server's `PrecacheParticleSystem` calls, `CTFPlayer::Precache`
 among them, put their systems in that table, so the demo records each one. `ParticleSystemsUsed` now lists every name
-the table holds, which replaces the walk over the dispatches and `TFParticleEffect`s naming an index into it. The hand-listed
-crit glows stay, as the client's own `PrecacheParticleSystem` (`:806-810`). *Measured* on `b903_local`: the table holds
-6,054 entries, of which the viewer used to load 12. The load reads 3.5 s more textures and holds about 680 MB more
-managed heap; full numbers are in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`. *Tested*:
-`LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, red before the change. Not verified by
-looking: no capture of a `healthgained_*` effect drawn.
+the table holds, which replaces the walk over the dispatches and `TFParticleEffect`s naming an index into it. That walk
+resolved against the same table, so nothing it found is lost. The hand-listed crit glows stay as a fallback for a table
+that lacks them.
+
+**Not covered:** a system only the CLIENT precaches. The client may add its own names to this table
+(`SetAllowClientSideAddString`, `:1924`), and those additions are not in the recorded demo, so such a family still needs
+a hand list, as the crit glows have. None other is known; none was searched for.
+
+*Measured* on `b903_local`: the table holds 6,054 entries; the old list held 12 systems in all, most of them from the
+hand lists, not from the table. The load reads 3.5 s more textures and holds about 680 MB more managed heap, nearly all
+on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`). That heap
+growth is a memory cost this change brings, not a parity question. Its cause is unmeasured: decoded texture bytes kept
+on the CPU after upload is a guess. It wants its own investigation. *Read, not measured*: the engine's precache caches
+the materials too ("Cache/uncache materials used by particle systems", `particles.h:405-406`); that the engine also
+uploads every texture then is interpolated from that comment. *Tested*:
+`LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, which feeds both tables through the demo's
+own `svc_CreateStringTable` and uses a name held only by `EffectDispatch` as its control; red before the change. Not
+verified by looking: no capture of a `healthgained_*` effect drawn.
 
 ## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — FIXED
 
