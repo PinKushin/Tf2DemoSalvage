@@ -127,6 +127,9 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// <summary>`TF_COND_ENERGY_BUFF` (`tf_shareddefs.h:709`) — Crit-a-Cola.</summary>
     public const int EnergyBuff = 19;
 
+    /// <summary>`TF_COND_CRITBOOSTED_DEMO_CHARGE` (`tf_shareddefs.h:725`) — a demoman's charge crit.</summary>
+    public const int CritBoostedDemoCharge = 35;
+
     /// <summary>`TF_COND_SODAPOPPER_HYPE` (`tf_shareddefs.h:726`): `CTFPlayerShared::IsHypeBuffed` (`tf_player_shared.h:527`).</summary>
     public const int SodaPopperHype = 36;
 

@@ -218,6 +218,46 @@ public sealed class CritPowerSoundsConformanceTests
         landed.ShouldBe(played with { Tick = 901 });
     }
 
+    /// <remarks>
+    /// **A demo charge's crit, added or removed, stops `DemoCharge.ChargeCritOn` and emits `…On` or `…Off` from the player**
+    /// (B906, `OnAddDemoCharge`/`OnRemoveDemoCharge`, `tf_player_shared.cpp:3397-3403`, `:6922-6928`): `StopSound` then
+    /// `EmitSound`, by script name, so the start deals its wave. Before `UpdateCritBoostEffect`, so before the loop changes.
+    /// </remarks>
+    /// <param name="added">An add, else a remove.</param>
+    /// <param name="emitted">The wave the emit plays.</param>
+    [TestCase(true, "weapons/weapon_crit_charged_on.wav")]
+    [TestCase(false, "weapons/weapon_crit_charged_off.wav")]
+    public void Step_AChargeCritAddedOrRemoved_StopsTheOnThenEmitsFromThePlayer(bool added, string emitted)
+    {
+        IReadOnlyList<SceneSound> changed = new CritPowerSounds().Step(
+            100, [new CritPowerLoop(3, 100)], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(100, 3, added)]);
+
+        changed.Count.ShouldBe(3);
+        (changed[0].Name, changed[0].IsStop, changed[0].Channel, changed[0].EntityIndex).ShouldBe(("weapons/weapon_crit_charged_on.wav", true, 6, 3));
+        (changed[1].Name, changed[1].IsStop, changed[1].Tick, changed[1].Volume, changed[1].OriginX).ShouldBe((emitted, false, 100, 0.25f, 1f));
+        changed[1].WaveDraw.ShouldNotBeNull().Emitted.ShouldBeTrue();
+        changed[2].Name.ShouldBe("weapons/crit_power.wav", "the loop the update makes after");
+    }
+
+    /// <remarks>
+    /// **Each change goes out once, on the frame that reaches it**; one a seek's replay passed or its landing reached goes
+    /// out on none, as an emitted sound a seek passes is never heard. The control is the frame after the landing, which
+    /// emits the change it reaches.
+    /// </remarks>
+    [Test]
+    public void Step_ChargeCritsAlreadyHeardOrPassedByASeek_AreNotEmittedAgain()
+    {
+        CritPowerSounds sounds = new();
+        ChargeCritEdge[] charges = [new(100, 3, true), new(500, 3, false), new(901, 3, true)];
+
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges).Count.ShouldBe(2);
+        sounds.Step(101, [], At, Scripts(), silent: false, seeked: false, charges: charges).ShouldBeEmpty();
+        sounds.Step(600, [], At, Scripts(), silent: true, seeked: false, charges: charges).ShouldBeEmpty();
+        sounds.Step(900, [], At, Scripts(), silent: false, seeked: true, charges: charges).ShouldBeEmpty();
+        sounds.Step(901, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+            .Select(static sound => (sound.Tick, sound.IsStop)).ShouldBe([(901, true), (901, false)]);
+    }
+
     [Test]
     public void Step_NoScriptForCritPower_StartsNothing() =>
         new CritPowerSounds().Step(100, [new CritPowerLoop(3, 100)], At, new Dictionary<string, SoundScriptEntry>(), silent: false, seeked: false)
@@ -228,5 +268,9 @@ public sealed class CritPowerSoundsConformanceTests
     private static Dictionary<string, SoundScriptEntry> Scripts() => new(StringComparer.OrdinalIgnoreCase)
     {
         ["Weapon_General.CritPower"] = new("Weapon_General.CritPower", 1, new SoundRange(0.75f, 0.75f), new SoundRange(90f, 110f), new SoundRange(75f, 75f), ["weapons/crit_power.wav"]),
+
+        // `game_sounds_weapons.txt` as shipped: CHAN_STATIC, SNDLVL_74dB, 0.25.
+        ["DemoCharge.ChargeCritOn"] = new("DemoCharge.ChargeCritOn", 6, new SoundRange(0.25f, 0.25f), new SoundRange(100f, 100f), new SoundRange(74f, 74f), ["weapons/weapon_crit_charged_on.wav"]),
+        ["DemoCharge.ChargeCritOff"] = new("DemoCharge.ChargeCritOff", 6, new SoundRange(0.25f, 0.25f), new SoundRange(100f, 100f), new SoundRange(74f, 74f), ["weapons/weapon_crit_charged_off.wav"]),
     };
 }

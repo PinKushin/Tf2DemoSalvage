@@ -63,9 +63,13 @@ public sealed class CritPowerSounds
     /// Forgets every loop without stopping it: a new recording, whose sounds start from silence. A landing held stays held:
     /// the new recording's opening rebuild lands before its first frame forgets (B903 review 15, Fable).
     /// </summary>
-    public void Forget() => _playing.Clear();
+    public void Forget()
+    {
+        _playing.Clear();
+        _chargesHeardTo = null;
+    }
 
-    /// <summary>One frame: the loops that ended stopped, then the loops that began started.</summary>
+    /// <summary>One frame: the demo charges' crit sounds reached, the loops that ended stopped, then the loops that began started.</summary>
     /// <param name="tick">The frame's tick.</param>
     /// <param name="loops">The loops alive at it (<see cref="CritBoostEffects.Loops"/>).</param>
     /// <param name="at">Where a player is drawn.</param>
@@ -76,6 +80,10 @@ public sealed class CritPowerSounds
     /// The sound side's reload count (<see cref="SoundPresenter.Reloads"/>): a change since the last heard frame silenced
     /// every loop playing — carried from where the reload was decided, never worked out again here (B903 merge review).
     /// </param>
+    /// <param name="charges">
+    /// Every demo charge's crit added or removed so far, in tick order (<see cref="CritBoostEffects.ChargeCrits"/>), or null
+    /// for none: those after the last heard frame, up to this one, go out first (B906).
+    /// </param>
     /// <returns>The stops and starts, valid until the next call.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public IReadOnlyList<SceneSound> Step(
@@ -85,7 +93,8 @@ public sealed class CritPowerSounds
         IReadOnlyDictionary<string, SoundScriptEntry> scripts,
         bool silent,
         bool seeked,
-        int reloads = 0)
+        int reloads = 0,
+        IReadOnlyList<ChargeCritEdge>? charges = null)
     {
         ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(at);
@@ -106,13 +115,18 @@ public sealed class CritPowerSounds
             _reloadsHeard = reloads;
         }
 
-        // The landing: nothing goes out, because its emitted sounds are dealt or dropped, not started.
+        // The landing: nothing goes out, because its emitted sounds are dealt or dropped, not started. A charge passed by
+        // the seek is an emitted sound nobody heard, so none before the landing goes out later.
         if (_seeking)
         {
             _seeking = false;
+            _chargesHeardTo = tick;
 
             return _changed;
         }
+
+        // `OnAddDemoCharge`/`OnRemoveDemoCharge` run in `OnConditionAdded`/`…Removed`, before their `UpdateCritBoostEffect`.
+        EmitCharges(tick, charges, at, scripts);
 
         // `SoundDestroy` before `SoundCreate`, as a refresh runs them.
         _ended.Clear();
@@ -154,6 +168,64 @@ public sealed class CritPowerSounds
 
         return _changed;
     }
+
+    /// <summary>`m_pOuter->StopSound( "DemoCharge.ChargeCritOn" )` then `EmitSound` of `…On` or `…Off` for each charge reached.</summary>
+    private void EmitCharges(
+        int tick,
+        IReadOnlyList<ChargeCritEdge>? charges,
+        Func<int, (float X, float Y, float Z)> at,
+        IReadOnlyDictionary<string, SoundScriptEntry> scripts)
+    {
+        // A first heard frame hears its own tick's; a frame behind the last hears none.
+        int after = _chargesHeardTo ?? tick - 1;
+        _chargesHeardTo = tick;
+
+        if (charges is null)
+        {
+            return;
+        }
+
+        for (int index = 0; index < charges.Count; index++)
+        {
+            ChargeCritEdge charge = charges[index];
+
+            if (charge.Tick <= after || charge.Tick > tick)
+            {
+                continue;
+            }
+
+            (float X, float Y, float Z) from = at(charge.Entity);
+
+            // `StopSoundByHandle` stops every wave the script names, on its channel (`SoundEmitterSystem.cpp:865-879`).
+            if (scripts.TryGetValue(ChargeCritOn, out SoundScriptEntry on))
+            {
+                foreach (string wave in on.Waves)
+                {
+                    _changed.Add(new SceneSound(
+                        tick, wave, ExplosionSounds.NotPrecached, charge.Entity, on.Channel, 0f, 0, 0, 0f, from.X, from.Y, from.Z)
+                    {
+                        IsStop = true,
+                    });
+                }
+            }
+
+            if (EntitySounds.Emit(
+                    charge.Tick, charge.Entity, charge.Added ? ChargeCritOn : ChargeCritOff, from, scripts, emitted: true,
+                    ClientSoundPhase.DataChanged) is { } emitted)
+            {
+                _changed.Add(emitted with { Tick = tick });
+            }
+        }
+    }
+
+    /// <summary>The script `OnAddDemoCharge` emits and both hooks stop.</summary>
+    public const string ChargeCritOn = "DemoCharge.ChargeCritOn";
+
+    /// <summary>The script `OnRemoveDemoCharge` emits.</summary>
+    public const string ChargeCritOff = "DemoCharge.ChargeCritOff";
+
+    /// <summary>The last heard frame's tick the charges were emitted up to, or null before any.</summary>
+    private int? _chargesHeardTo;
 
     /// <summary>Whether a loop is among those alive, by index without an enumerator.</summary>
     private static bool Alive(IReadOnlyList<CritPowerLoop> loops, CritPowerLoop loop)

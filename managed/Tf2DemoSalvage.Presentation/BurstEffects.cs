@@ -1380,7 +1380,10 @@ public sealed class BurstEffects
         StepCritPower(tick, _world.Scripts, _frame.Silent, _frame.Seeked, _frame.Reloads);
     }
 
-    /// <summary>The players' `Weapon_General.CritPower` loops started and stopped this frame (<see cref="CritPowerSounds"/>).</summary>
+    /// <summary>
+    /// The players' `Weapon_General.CritPower` loops started and stopped this frame, after the demo charges' crit sounds it
+    /// reached (<see cref="CritPowerSounds"/>, B906).
+    /// </summary>
     internal IReadOnlyList<SceneSound> CritPowerSounds { get; private set; } = [];
 
     /// <summary>The CritPower loops playing.</summary>
@@ -1400,7 +1403,8 @@ public sealed class BurstEffects
     /// first frame (B903 review 16, Sonnet); none starts nothing.
     /// </remarks>
     internal void StepCritPower(int tick, IReadOnlyDictionary<string, SoundScriptEntry>? scripts, bool silent, bool seeked, int reloads = 0) =>
-        CritPowerSounds = _critPower.Step(tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked, reloads);
+        CritPowerSounds = _critPower.Step(
+            tick, _critBoosts.Loops(tick), _critPowerAt ??= CritPowerAt, scripts ?? NoScripts, silent, seeked, reloads, _critBoosts.ChargeCrits);
 
     /// <summary>The scripts of no install.</summary>
     private static readonly Dictionary<string, SoundScriptEntry> NoScripts = [];
