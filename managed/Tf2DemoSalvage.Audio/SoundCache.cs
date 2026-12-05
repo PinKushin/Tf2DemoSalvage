@@ -347,6 +347,10 @@ public sealed class SoundCache
     {
         while (_arrived.TryDequeue(out (int Generation, long QueuedAt, Loaded Loaded) arrived))
         {
+            // B909: every stamp is the one taken where it happened — handed off, read began, decoded, and taken in here,
+            // as it leaves the queue, before this or any later arrival's keeping and logging.
+            long takenAt = Stopwatch.GetTimestamp();
+
             if (arrived.Generation != _generation)
             {
                 continue;
@@ -370,9 +374,6 @@ public sealed class SoundCache
             }
 
             _held = _held with { OffFrame = _held.OffFrame + 1 };
-
-            // B909: every stamp is the one taken where it happened — handed off, read began, decoded, taken in here.
-            long takenAt = Stopwatch.GetTimestamp();
 
             // Stryker disable all : the String mutator cannot bind to string.Create's handler (CS1620) — B410.
             _audio.LogInformation(

@@ -49520,7 +49520,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — CLOSED 2026-12-05 (not a sound divergence; the two ticks are two slow frames, B919)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49573,6 +49573,7 @@ soundscape's start and `crit_power` loads mid-playback. **Question 1 does not ma
 727,894 bytes (*measured*, its entry in `tf2_sound_misc_dir.vpk`). That is over `snd_async_minsize`, so `IsAsyncLoad` is
 true whether or not a prefix is cached. TF2 queues an async read at the first start, as its log shows. **Question 3, one
 reading:** TF2's read took 421.90 msec by its own clock, on this machine. Ours arrives in two ticks, about 30 msec.
+(Superseded below: the 421.90 msec was a cold disk.)
 
 **What was wrong:** the opening paragraph's "TF2's first plays as on time as its second" was *arithmetic* on the start
 stamps, which say when each start was made, not when it was heard. It was never a measurement of TF2's sound. TF2's
@@ -49593,7 +49594,8 @@ starts the sound.
 result is taken in. That is either waiting in the thread pool queue (`ViewerPresenter`: `OffFrame` is
 `ThreadPool.QueueUserWorkItem`) or the delay before the next `SoundCache.Drain` (a `Sample`/`Loading` call from a sound
 pass). Which one has not been split. **That wait is the divergence:** TF2's async job hands the data back within about a
-millisecond and its mixer checks readiness on every paint. *Not verified by listening.*
+millisecond and its mixer checks readiness on every paint. *Not verified by listening.* (Narrowed below: the wait is
+the next frame.)
 
 **Split, 2026-12-05: the wait is the next frame, not the pool (*measured*).** The arrival line now carries the stamp
 taken where each step happened: handed to the pool, read began, decoded, taken in by `SoundCache.Drain`. Viewer log
@@ -49606,16 +49608,24 @@ taken where each step happened: handed to the pool, read began, decoded, taken i
 12:16:32.802      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 179
 ```
 
-The pool wait is 0.5 ms, so the shared pool is not starved. The 18.3 ms is the wait for the next sound pass. A sound pass
-runs once a frame (`ViewerSession.Frame` calls `PlaySounds` every frame) and after the camera: the `waiting` line is the
-last thing in the 32 ms frame, and the next frame spends about 17 ms in the camera (its first log line is 32.779, its
-particle batches 32.796) before its sound pass takes the data in and starts the sound. No sound pass ran between the
-decode and the take-in, so **the start is taken on the first pass after the load**, which is the shape of TF2's mixer
-(item 2: the first paint after the data arrives). The two ticks are the transport advancing across two slow frames,
-32 ms and about 19 ms, the first frames of the crit glow (camera 27.3 ms). That cost is a frame-cost defect, not a
-sound one. TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames, 970.19 fps"
-in the first live run). Its frames around the crit start were not measured on their own. It is filed as
-B919 on its own branch. Not read: where TF2's host frame orders its sound update against its render.
+In this run the pool wait was 0.5 ms (one load, so it does not show the pool is never starved). The 18.3 ms is the wait
+for the next sound pass. A sound pass runs once a frame (`ViewerSession.Frame` calls `PlaySounds` every frame), after
+the camera. The `waiting` line is the last thing in the 32 ms frame. The next frame spends about 17 ms in its camera
+before its sound pass takes the data in and starts the sound (*inferred from timing*: that frame's first log line is
+32.779 and its particle batches 32.796, neither quoted above). So, also inferred, **the start is taken on the first
+pass after the load**, which is the shape of TF2's mixer (item 2: the first paint after the data arrives). From
+`waiting` to `late start` is 25 ms, about 1.7 ticks, spanning one slow frame after the wait. That frame belongs to the
+crit glow's first frames: the frame before it spent 27.3 ms in the camera.
+
+**What keeps B909 open (the review, 2026-12-05).** The late start is the viewer's slow frames at the crit glow's start.
+That is a frame-cost defect, and it is part of this bug's own cause, so it is finished here and not split off (D261).
+TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames, 970.19 fps" in the first
+live run). Its frames around the crit start were not measured on their own. Two things are left:
+
+1. Find and remove the first-use cost in the camera when the crit glow begins (27.3 ms in one frame, measured above).
+2. Read where TF2's host frame orders its sound update against its render. A closure as "not a sound divergence" rests
+   on that, and it has not been read.
+
 *Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED

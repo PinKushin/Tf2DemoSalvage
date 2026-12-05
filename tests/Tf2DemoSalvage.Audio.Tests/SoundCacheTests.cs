@@ -394,8 +394,11 @@ public sealed class SoundCacheTests
         jobs[0]();
         cache.Sample("a.wav").ShouldNotBeNull();
 
-        lines.ShouldContain(line => line.Contains("loaded off the frame 'a.wav' (queued ", StringComparison.Ordinal) &&
-            line.Contains(" ms after; 1 frames)", StringComparison.Ordinal) && line.Contains(", taken in ", StringComparison.Ordinal));
+        // Each wait is a later stamp minus an earlier one, so every figure is non-negative: a swapped subtraction prints a
+        // minus sign and fails the pattern, and a dropped field fails it too.
+        lines.ShouldContain(line => System.Text.RegularExpressions.Regex.IsMatch(
+            line,
+            @"loaded off the frame 'a\.wav' \(queued \d+\.\d ms, read \d+\.\d ms, decode \d+\.\d ms, taken in \d+\.\d ms after; 1 frames\)"));
     }
 
     /// <remarks>

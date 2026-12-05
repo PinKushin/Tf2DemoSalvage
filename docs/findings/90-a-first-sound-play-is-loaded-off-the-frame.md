@@ -141,11 +141,10 @@ sound is not started (`late sound '<name>' ... did not arrive`). Each late start
 The wrong turn: a late first start of `weapons/crit_power.wav` was filed as a divergence because its start stamps were
 read as proof that TF2's first start was on time. A stamp says when a start was made, not when it was heard. TF2's own
 async spew (*measured*) shows it also loads that wave asynchronously at first use. By the engine reading (*read*), it
-also starts the wave whole once the data arrives. A second wrong turn followed: the first live reading, 421.90 msec,
-made TF2 look slower than us and B909 was briefly closed. A second reading with a warm cache, about 1 msec, showed that
-first figure was a cold disk. With a warm cache, TF2 has the data within a millisecond. Ours waits about 17 ms beyond its
-own 0.9 ms load before the result is taken in. Evidence and figures: `docs/RISKS.md` B909, their only home.
-Split by measurement: that wait is the next frame's camera before its sound pass, not the pool (`docs/RISKS.md` B909).
+also starts the wave whole once the data arrives. A second wrong turn followed: TF2's first live reading came from a
+cold disk, made TF2 look slower than us, and B909 was briefly closed on it. A warm reading reversed that. Then the wait
+was split by measurement: it is the next frame's camera before its sound pass, not the loader. Evidence and figures:
+`docs/RISKS.md` B909, their only home.
 
 ## Evidence classes
 
