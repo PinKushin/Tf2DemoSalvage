@@ -1171,6 +1171,44 @@ public sealed class MomentPresenterTests
         (since(40), since(41)).ShouldBe((5, null));
     }
 
+    /// <summary>
+    /// A no-draw entity's prop reaches the moment from the source, asked at the tick shown (B903): a holstered weapon is in
+    /// no prop list, yet a crit glow on it reads its hitboxes (<c>particlesystemquery.cpp:392-462</c>).
+    /// </summary>
+    [Test]
+    public void Show_ASourceWithAHiddenProp_HandsItToTheMoment()
+    {
+        AssertHiddenProp(playersOnly: false);
+    }
+
+    /// <summary>A players-only replay builds no prop, so it asks for no hidden one either (B903 review 11).</summary>
+    [Test]
+    public void Show_APlayersOnlyReplay_HandsTheMomentNoHiddenProp()
+    {
+        AssertHiddenProp(playersOnly: true);
+    }
+
+    private static void AssertHiddenProp(bool playersOnly)
+    {
+        const string model = "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl";
+        SceneProp hidden = new(40, model, ScenePropTrack.Classify(model), new ScenePose { Hidden = true });
+        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { AsleepEntity = 40, Hidden = hidden }, PlayersOnly = playersOnly };
+
+        presenter.Show(12d, View());
+
+        System.Func<int, SceneProp?>? hiddenAt = presenter.BuiltFor.ShouldNotBeNull().HiddenPropAt;
+
+        if (playersOnly)
+        {
+            hiddenAt.ShouldBeNull();
+            return;
+        }
+
+        hiddenAt.ShouldNotBeNull();
+        (hiddenAt(40), hiddenAt(41)).ShouldBe((hidden, null));
+    }
+
     /// <remarks>
     /// **One players-only flag** (B876 review 6): the seek's decal replay sets the presenter's, and the models' — which keeps
     /// the replay from writing the main-sequence cache — follows it both ways, so no path can set one and leave the other.
@@ -1293,6 +1331,11 @@ public sealed class MomentPresenterTests
 
         /// <summary>The asleep entity's spell began at 5, asked at tick 12 only (B69 review 6).</summary>
         public int? DormantSinceAt(int entity, double tick) => IsDormantAt(entity, tick) ? 5 : null;
+
+        /// <summary>The asleep entity's no-draw prop, asked at tick 12 only (B903).</summary>
+        public SceneProp? Hidden { get; init; }
+
+        public SceneProp? HiddenPropAt(int entity, double tick) => IsDormantAt(entity, tick) ? Hidden : null;
 
         /// <summary>What the presenter passed as <c>IsInterpolationEnabled()</c> (B399).</summary>
         /// <remarks>

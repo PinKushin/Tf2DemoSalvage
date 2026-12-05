@@ -5942,6 +5942,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// array whose layout is declared somewhere else entirely — the <c>cbuffer Material</c> in the
     /// shader — and a silent disagreement between the two is a material borrowing another's scroll.
     /// </remarks>
+    private const int SelfIllumTintRed = 12;
     private const int BaseTransformRow0 = 16;
     private const int BaseTransformRow1 = 20;
     private const int SecondTransformRow0 = 24;
@@ -5982,6 +5983,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// The jarate multiplier for this entity, for <c>YellowLevel</c> (B336). White where nobody is
     /// hit, which is a multiply by one.
     /// </param>
+    /// <param name="glow">The crit, hype or buff multiplier for this entity, for <c>ModelGlowColor</c> (B903); white for none.</param>
     /// <remarks>
     /// **In order, because last wins.** Two proxies writing the same variable is legal and the
     /// engine resolves it by running them in the order the file lists them.
@@ -5997,7 +5999,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         int materialIndex,
         (float Red, float Green, float Blue)? paint,
         float burn,
-        (float Red, float Green, float Blue) urine)
+        (float Red, float Green, float Blue) urine,
+        (float Red, float Green, float Blue) glow)
     {
         // **A material variable table, because TF2's paint chain writes one proxy's output into
         // another's input** (B330). `ItemTintColor` produces `$colortint_tmp` and
@@ -6077,6 +6080,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 if (proxy.Argument("resultVar") is { Length: > 0 } yellow)
                 {
                     Publish(contents, variables, yellow, urine, materialIndex);
+                }
+            }
+            else if (proxy.Name.Equals("ModelGlowColor", StringComparison.OrdinalIgnoreCase))
+            {
+                // The same shape (B903): `$glowcolor`, which `Equals` copies into `$selfillumtint` and `$color2`.
+                if (proxy.Argument("resultVar") is { Length: > 0 } glowing)
+                {
+                    Publish(contents, variables, glowing, glow, materialIndex);
                 }
             }
             else if (Arithmetic(proxy.Name) is { } operation)
@@ -6312,10 +6323,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <param name="value">What it computed.</param>
     /// <param name="materialIndex">Which material, for the colour factor.</param>
     /// <remarks>
-    /// **Only <c>$color2</c> reaches a shader constant, and that is not a simplification** — it is
-    /// the one material variable in this chain the renderer already draws with. Everything else a
-    /// proxy writes is an intermediate that another proxy reads, which is exactly why the table
-    /// exists.
+    /// **<c>$color2</c> and <c>$selfillumtint</c> reach shader constants here**; the other outputs this method
+    /// sees are intermediates that another proxy reads, which is why the table exists.
     ///
     /// **The material's own <c>$color</c> multiplies it**, because `Modulation` is the resting
     /// product of the two and a proxy replaces only the second.
@@ -6343,6 +6352,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         variables[result] = value;
+
+        // **Uploaded raw, with no colour factor** (B903 part 3): `SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, … )`
+        // (`vertexlitgeneric_dx9_helper.cpp:1214`). 808 shipped materials copy a crit glow or jarate into it with `Equals`.
+        if (result.Equals("$selfillumtint", StringComparison.OrdinalIgnoreCase))
+        {
+            contents[SelfIllumTintRed] = value.Red;
+            contents[SelfIllumTintRed + 1] = value.Green;
+            contents[SelfIllumTintRed + 2] = value.Blue;
+            return;
+        }
 
         if (!result.Equals("$color2", StringComparison.OrdinalIgnoreCase))
         {
@@ -6713,7 +6732,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         (float Red, float Green, float Blue)? paint = null,
         float burn = 0f,
         (float Red, float Green, float Blue)? urine = null,
-        float alpha = 1f)
+        float alpha = 1f,
+        (float Red, float Green, float Blue)? glow = null)
     {
         SubmitSpans.Restart();
 
@@ -6927,7 +6947,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
                 // **White, not the default triple.** An unset multiplier of (0,0,0) would draw
                 // every player black — the neutral-default trap `_white` already sprang once.
-                urine ?? (1f, 1f, 1f));
+                urine ?? (1f, 1f, 1f),
+                glow ?? (1f, 1f, 1f));
         }
 
         // **`SetModulationPixelShaderDynamicState_LinearColorSpace`** (B514, `BaseVSShader.cpp:652-661`): a model
@@ -8755,6 +8776,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// The jarate multiplier for this ENTITY, or null for white (B336). Feeds <c>YellowLevel</c>,
     /// whose result two <c>Equals</c> proxies copy into <c>$color2</c> and <c>$selfillumtint</c>.
     /// </param>
+    /// <param name="glow">The crit, hype or buff multiplier for this ENTITY, or null for white (B903); feeds <c>ModelGlowColor</c>.</param>
     /// <param name="bakedColours">
     /// A baked static prop's colour mesh in the model buffer's order, or null (B426). Bound as a second
     /// stream. With no cube it is the light; with one (zero, B424) the shader ADDS it to the cube and the lamps.
@@ -8800,6 +8822,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         (float Red, float Green, float Blue)? paint = null,
         float burn = 0f,
         (float Red, float Green, float Blue)? urine = null,
+        (float Red, float Green, float Blue)? glow = null,
         float[]? bakedColours = null,
         CloakBind cloak = default,
         float[]? flex = null,
@@ -9296,7 +9319,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // A model's own batches carry their category too — `Prop`, or `Missing` where the
             // material did not resolve. A brush entity adds its class colour on top (B219).
             SubmitSpans.Lap(SubmitSpan.BatchState);
-            SetMaterial(context, material, batch.Category, tint, paint, burn, urine);
+            SetMaterial(context, material, batch.Category, tint, paint, burn, urine, glow: glow);
 
             // **The frame after the chain has run, because the chain is what writes `$frame`** (B343; B788 review 3: read
             // before it, the frame was the previous draw's). The frame of the material DRAWN — a skin's swap, a forced one or

@@ -156,6 +156,27 @@ internal static class SyntheticWeapon
     {
         ArgumentNullException.ThrowIfNull(states);
 
+        (int Tick, int State, int Effects)[] merged = new (int, int, int)[states.Length];
+
+        for (int index = 0; index < states.Length; index++)
+        {
+            merged[index] = (states[index].Tick, states[index].State, BoneMerge);
+        }
+
+        return DemoOfStates(ownerEntity, merged);
+    }
+
+    /// <summary>A demo of one carried weapon in the given states, with the weapon's own <c>m_fEffects</c> in each.</summary>
+    /// <param name="ownerEntity">The entity slot that owns it.</param>
+    /// <param name="states">
+    /// The tick, <c>m_iState</c> and <c>m_fEffects</c> of each snapshot: <c>EF_BONEMERGE</c> is 0x001 and <c>EF_NODRAW</c>
+    /// 0x020 (<c>const.h</c>), which a holstered weapon carries (B903).
+    /// </param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] DemoOfStates(int ownerEntity, params (int Tick, int State, int Effects)[] states)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+
         DemoSchema schema = Schema();
 
         EntityDecoder decoder = new(
@@ -178,12 +199,12 @@ internal static class SyntheticWeapon
 
         for (int index = 0; index < states.Length; index++)
         {
-            (int tick, int state) = states[index];
+            (int tick, int state, int effects) = states[index];
 
             List<DecodedProperty> properties =
             [
                 Property(flat, "m_hOwnerEntity", PropertyValue.FromInt(Handle(ownerEntity))),
-                Property(flat, "m_fEffects", PropertyValue.FromInt(BoneMerge)),
+                Property(flat, "m_fEffects", PropertyValue.FromInt(effects)),
                 Property(flat, "m_iItemDefinitionIndex", PropertyValue.FromInt(Medigun)),
                 Property(flat, "m_iState", PropertyValue.FromInt(state)),
             ];

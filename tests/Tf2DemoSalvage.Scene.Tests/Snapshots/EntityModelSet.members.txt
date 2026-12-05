@@ -584,6 +584,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|FurthestBarrelAngle|()|System.Singl
 Tf2DemoSalvage.Scene.EntityModelSet|property|FurthestChamberAngle|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|GathersStaticProps|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Geometry|()|System.Func`2[System.String,Tf2DemoSalvage.Scene.PropModels+ModelFrames]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|GlowColor|()|System.Func`2[Tf2DemoSalvage.Core.Scene.SceneProp,Tf2DemoSalvage.Scene.GlowTint]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|Grown|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HiddenWearer|()|System.Nullable`1[System.Int32]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HoldsCorpses|()|System.Boolean|get=True|set=True

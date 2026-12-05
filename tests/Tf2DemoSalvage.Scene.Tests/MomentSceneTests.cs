@@ -1139,6 +1139,136 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
+    /// **A crit glow left on a holstered weapon reads its hitboxes, drawn or not** (B903): `GetControllingObjectHitBoxInfo`
+    /// sets up the weapon's bones (`particlesystemquery.cpp:392-462`), and an instant switch leaves the glow on it with no
+    /// event to say so, so every holstered weapon is posed on demand in the hidden pass and drawn in no view: the no-draw
+    /// launcher the props leave out (41) and the shotgun the props hold, carried (42). The held melee (43) is drawn, unless
+    /// a control stun hides it (`tf_weaponbase.cpp:3219-3220`), and posed on demand either way (review 9): in the props, as
+    /// the client's own `ShouldDraw` hides it; no-draw, as `OnControlStunned` makes it on the wire (`:4696-4702`, review
+    /// 10); and followed in first person, where it is in the monitor's list before the stun takes it out (review 10).
+    /// </remarks>
+    [TestCase(false, false, false, TestName = "Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, false, TestName = "Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, true, false, TestName = "Pose_AControlStunnedPlayersNoDrawActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    [TestCase(true, false, true, TestName = "Pose_AFollowedControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn")]
+    public void Pose_APlayersWeapons_ArePosedOnDemandAndDrawnOnlyWhenHeld(bool stunned, bool shovelNoDraw, bool followed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            // `TF_STUN_CONTROLS` is 1 << 1 (tf_shareddefs.h:1334), with an active stun and `TF_COND_STUNNED`.
+            Conditions = stunned ? new(1 << PlayerConditions.Stunned, 0, 0, 0, 0) : default,
+            StunIndex = stunned ? 0 : null,
+            StunFlags = stunned ? 1 << 1 : null,
+            ActiveWeapon = 43,
+            Items =
+            [
+                new SceneItem(41, "CTFRocketLauncher", 18, none, true),
+                new SceneItem(42, "CTFShotgun_Soldier", 10, none, true),
+                new SceneItem(43, "CTFShovel", 6, none, true),
+            ],
+        };
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with { Pose = new ScenePose { Hidden = true } };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive);
+        SceneProp hiddenShovel = shovel with { Pose = new ScenePose { Hidden = true } };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity switch { 41 => launcher, 43 when shovelNoDraw => hiddenShovel, _ => null },
+            Recorder = 4,
+            FirstPerson = followed,
+            Followed = followed ? 3 : null,
+            EyeCamera = followed ? Eye() : null,
+        };
+        List<SceneProp> props = shovelNoDraw ? [Weapon(42, EntityState.WeaponCarried)] : [Weapon(42, EntityState.WeaponCarried), shovel];
+
+        scene.Build([soldier, Soldier(entity: 4)], props, info);
+        scene.Pose(info, monitor: followed);
+
+        int[] drawn = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
+        (drawn.Contains(41), drawn.Contains(42), drawn.Contains(43)).ShouldBe((false, false, !stunned));
+        models.SkinningOf(41).ShouldNotBeNull("the no-draw holstered launcher");
+        models.SkinningOf(42).ShouldNotBeNull("the holstered shotgun the props hold");
+        models.SkinningOf(43).ShouldNotBeNull("the active shovel, drawn or stunned");
+    }
+
+    /// <remarks>
+    /// **The monitor's list is packed too** (B903 review 11): a followed player's held weapon in first person is only in
+    /// the monitor's list, and his crit glow reads its hitboxes (`tf_player_shared.cpp:7559-7569`), so a model no other
+    /// pass holds must still be read. The shovel's model is in no other list here.
+    /// </remarks>
+    [Test]
+    public void Pose_AFollowedPlayersHeldWeaponInNoOtherList_IsPacked()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp shovel = Weapon(43, EntityState.WeaponActive) with
+        {
+            ModelPath = "models/weapons/c_models/c_shovel/c_shovel.mdl",
+        };
+        MomentInfo info = Info() with { Recorder = 4, FirstPerson = true, Followed = 3, EyeCamera = Eye() };
+
+        scene.Build([soldier, Soldier(entity: 4)], [shovel], info);
+        scene.Pose(info, monitor: true);
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldNotContain(43);
+        models.SkinningOf(43).ShouldNotBeNull("his shovel, in the monitor's list only");
+    }
+
+    /// <remarks>
+    /// **A no-draw holstered weapon's model is validated like a drawn one's** (B903 review 9): `ValidateModelIndex` runs on
+    /// every update, drawn or not (`c_baseentity.cpp:2609`), and a glow reads the validated model's hitboxes. Its Pyrovision
+    /// override is unprecached, the NULL model (`SetModelByIndex`), so under Pyro it has no bones to read; the control is the
+    /// same weapon under no vision, posed.
+    /// </remarks>
+    [TestCase(VisionModels.PyroFlag, false)]
+    [TestCase(0, true)]
+    public void Pose_ANoDrawHolsteredWeaponWithAVisionOverride_IsPosedAsItsValidatedModel(int vision, bool posed)
+    {
+        EntityModelSet models = new();
+        MomentScene scene = SkinnedScene(models);
+        EconAttributeWire none = new([], [], false);
+        ScenePlayer soldier = Soldier(entity: 3) with
+        {
+            ActiveWeapon = 43,
+            Items = [new SceneItem(41, "CTFRocketLauncher", 18, none, true), new SceneItem(43, "CTFShovel", 6, none, true)],
+        };
+        SceneProp launcher = Weapon(41, EntityState.WeaponCarried) with
+        {
+            Pose = new ScenePose { Hidden = true },
+            Vision = new VisionModels(null, string.Empty, null, null, null, null),
+        };
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity == 41 ? launcher : null,
+            Vision = new VisionFrame(vision, vision, new ConVarPlayback()),
+        };
+
+        scene.Build([soldier], [Weapon(43, EntityState.WeaponActive)], info);
+        scene.Pose(info);
+
+        (models.SkinningOf(41) is not null).ShouldBe(posed);
+        models.SkinningOf(43).ShouldNotBeNull("the control: the held shovel is posed under either vision");
+    }
+
+    /// <summary>A soldier's weapon, bone-merged on him (entity 3), in a weapon state.</summary>
+    private static SceneProp Weapon(int entity, int state) =>
+        Prop("models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", entity) with
+        {
+            AttachedTo = 3,
+            OwnedBy = 3,
+            BoneMerged = true,
+            WeaponState = state,
+        };
+
+    /// <remarks>
     /// **A recorder hidden from himself by his custom model wears his cosmetics on a body posed and not drawn** (B765):
     /// the hat is drawn bone-merged to him, and his bones are built for it. The zoomed recorder is the control: his hat goes
     /// with him (`tf_item_wearable.cpp:338-340`).

@@ -544,6 +544,11 @@ public sealed partial class FramePresenter
         return true;
     }
 
+    /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
+    internal bool CritPowerLanding => _bursts.CritPowerLanding;
+
+    /// <inheritdoc cref="BurstEffects.CritPowerReloadsHeard"/>
+    internal int CritPowerReloadsHeard => _bursts.CritPowerReloadsHeard;
     /// <summary>The demo <see cref="_checkpoints"/> belong to.</summary>
     private DemoTimeline? _checkpointsOf;
 
@@ -959,6 +964,9 @@ public sealed partial class FramePresenter
         if (rebuild.Deals is { } deals)
         {
             _sound.AdoptDeck(deals, rebuild.End - 1);
+
+            // Its frame's emitted sounds are dealt, not started: a loop's start there would be lost (B903 review 14).
+            _bursts.LandCritPower();
 
             // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
             _audioLog.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"wave deck: a seek to {rebuild.Target} lands with its pre-roll's deck, dealt from {rebuild.First}"));

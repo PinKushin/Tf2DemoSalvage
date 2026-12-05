@@ -637,6 +637,8 @@ public sealed class MomentPresenter
         {
             // Over the same source and tick as `EntityDormant` (B69 review 6), made once.
             DormantSince = _dormantSince ??= entity => _dormantOf.Source.DormantSinceAt(entity, _dormantOf.Tick),
+            // None in a players-only replay, which builds no prop (B903 review 11).
+            HiddenPropAt = PlayersOnly ? null : _hiddenPropAt ??= entity => _dormantOf.Source.HiddenPropAt(entity, _dormantOf.Tick),
             // A jump starts the latch from the wire; a frame reading on — a forward skip's batch included — continues (item 3).
             ReadFrom = frameRead,
             // Once per DRAWN frame, in playback order — `ConVarPlayback`'s contract (B873 review 7, item 7): a seek's
@@ -646,6 +648,10 @@ public sealed class MomentPresenter
             // The client's clocks: the time it ran (held through a server pause, B880 review 14 item 1), curtime (moved by a
             // slam too, item 5) and the highest curtime so far, `FrameAdvance`'s — one object (B880 review 15, item 14).
             Clock = source.Clock,
+
+            // Stepped from the recording and replayed after a jump, so a seek's is a playthrough's (B903, D270); the only
+            // caller, since a second at other ticks would replay every frame. A players-only replay draws nothing.
+            LocalChargeGlow = PlayersOnly ? null : source.LocalChargeGlowAt(tick, _moment.WeaponCrits),
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).
@@ -716,6 +722,9 @@ public sealed class MomentPresenter
 
     /// <summary>Any entity's dormant spell's start at <see cref="_dormantOf"/>, made once, as <see cref="_entityDormant"/>.</summary>
     private Func<int, int?>? _dormantSince;
+
+    /// <summary>A no-draw entity's prop at <see cref="_dormantOf"/>, made once, as <see cref="_dormantSince"/> (B903).</summary>
+    private Func<int, SceneProp?>? _hiddenPropAt;
 
     /// <summary>
     /// The moment's <c>IsDormant()</c> for any entity, asked of the source at the tick shown. One delegate over the build's

@@ -36,6 +36,37 @@ public sealed class ClientClockTimelineTests
     }
 
     /// <summary>
+    /// **A packet's curtime counts on the frame clock's base** (B903 merge review): the server tick carried by the first
+    /// offset, −4,900. At 110 the two agree (the control: no drift, no slam); at 140 the server runs 5 ahead inside the
+    /// limit, so the packet reads 145 while the frame clock, never slammed, reads 140. On the server's own base it would be
+    /// 5,045 — the base `curtime − m_flLastNoChargeTime` would have compared against the frame's 140.
+    /// </summary>
+    [TestCase(110, 110d)]
+    [TestCase(140, 145d)]
+    public void PacketTimeAt_ADriftInsideTheLimit_IsTheServerTickOnTheFrameClocksBase(int tick, double packet)
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticProp.DemoWithMotion(
+        [
+            .. Enumerable.Range(100, 30).Select(Moving(4900)),
+            .. Enumerable.Range(130, 30).Select(Moving(4905)),
+        ]));
+
+        (timeline.PacketTimeAt(tick), timeline.CurTickAt(tick)).ShouldBe(((float)(packet * timeline.IntervalPerTick), tick));
+    }
+
+    /// <summary>
+    /// Past a slam the packet's curtime and the frame's are one again (B903 re-review): the clock is set back 15 at demo 145
+    /// (server 5030 against the first offset −4900), so at 150 the packet reads 5035 − 4900 = 135 and the frame 150 − 15.
+    /// </summary>
+    [Test]
+    public void PacketTimeAt_AfterASlam_IsTheFramesCurtime()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(StoppedServer());
+
+        (timeline.PacketTimeAt(150), timeline.CurTickAt(150)).ShouldBe((135 * timeline.IntervalPerTick, 135d));
+    }
+
+    /// <summary>
     /// **A drift inside the limit moves nothing: stamps stay at the first offset and the target at tick − lag − delay**
     /// (B880 review 12d, item 3; written, D38, where `KeptSimulationTimeCorpusTests` asserted entity 534 at 13,596 on an lcor
     /// demo). `CClockDriftMgr::SetServerTick` sets the client clock only when it is more than the drift limit (10 ticks)

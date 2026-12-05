@@ -164,6 +164,18 @@ public interface IMomentSource
     /// <summary>The client's clocks the recording's packets ran (<see cref="MomentInfo.Clock"/>); one that never lags for a source with none.</summary>
     public ClientClock Clock => ClientClock.None;
 
+    /// <summary>The local player's charge-glow cool-down at a moment (<see cref="LocalChargeGlow"/>); none for a source with no recording.</summary>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <param name="weaponCrits">`IsCritBoosted`'s active-weapon branches, or null.</param>
+    /// <returns>The cool-down's `flGlow`, or null.</returns>
+    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) => null;
+
+    /// <summary>A no-draw entity's prop at a moment, such as a holstered weapon, which the props leave out; none for a source with no recording.</summary>
+    /// <param name="entity">The entity's slot.</param>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>
+    public SceneProp? HiddenPropAt(int entity, double tick) => null;
+
     /// <summary>
     /// The viewer's own pause as the next samples read it (<c>DemoTimeline.ViewerResumedAt</c>; B880 review 15, item 7);
     /// nothing for a source that does not interpolate.
@@ -594,14 +606,39 @@ public sealed class TimelineMoments(DemoTimeline timeline) : IMomentSource
     /// <inheritdoc />
     public void ViewerPause(int? resumedAt) => timeline.ViewerResumedAt = resumedAt;
 
-    /// <inheritdoc/>
-    /// <remarks>The last `net_Tick`'s server tick, as the HUD reads it, plus the fraction of the tick being shown.</remarks>
-    public float ServerTimeAt(double tick)
-    {
-        int whole = (int)Math.Floor(tick);
+    /// <inheritdoc />
+    /// <remarks>Stepped from the recorded ticks on every path, so a seek's is a playthrough's (D270).</remarks>
+    public float? LocalChargeGlowAt(double tick, Func<ScenePlayer, bool>? weaponCrits) =>
+        _localChargeGlow.At(
+            tick,
+            _localAt ??= at => PlayerLookup.Of(timeline.PlayersAt(at), timeline.RecorderEntityIndex),
+            _packetTimeAt ??= ChargePacketTimeAt,
+            _frameTimeAt ??= ChargeFrameTimeAt,
+            weaponCrits);
 
-        return (float)(((timeline.ServerTickAt(whole) ?? whole) + (tick - whole)) * timeline.IntervalPerTick);
-    }
+    /// <summary>The packet curtime <see cref="LocalChargeGlowAt"/> steps `UpdateChargeMeter` on; public so a probe prints the value used.</summary>
+    public float ChargePacketTimeAt(double tick) => timeline.PacketTimeAt((int)tick);
+
+    /// <summary>The frame curtime <see cref="LocalChargeGlowAt"/> binds the proxy at; public so a probe prints the value used.</summary>
+    public float ChargeFrameTimeAt(double tick) => (float)(timeline.CurTickAt(tick) * timeline.IntervalPerTick);
+
+    /// <summary>The local player's cool-down, kept from frame to frame.</summary>
+    private readonly LocalChargeGlow _localChargeGlow = new();
+
+    /// <summary>The local player on a tick, which <see cref="LocalChargeGlowAt"/> hands on, made once rather than each frame.</summary>
+    private Func<int, ScenePlayer?>? _localAt;
+
+    /// <summary>A packet's curtime on the frame clock's base, which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<double, float>? _packetTimeAt;
+
+    /// <summary>The frame's curtime at a moment — the client clock the HUD reads too — which <see cref="LocalChargeGlowAt"/> hands on, made once.</summary>
+    private Func<double, float>? _frameTimeAt;
+
+    /// <inheritdoc/>
+    public float ServerTimeAt(double tick) => timeline.ServerTimeAt(tick);
+
+    /// <inheritdoc/>
+    public SceneProp? HiddenPropAt(int entity, double tick) => timeline.HiddenPropAt(entity, tick);
 
     /// <inheritdoc />
     public void OnNewModel(

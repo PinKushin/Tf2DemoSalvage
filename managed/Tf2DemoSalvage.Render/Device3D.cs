@@ -1232,6 +1232,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 paint: instance.Paint,
                 burn: instance.Burn,
                 urine: instance.Urine,
+                glow: instance.Glow?.Multiplier,
 
                 // A cloaking spy's own arms and weapon — `invis` on every viewmodel material.
                 cloak: instance.Cloak,
@@ -1340,6 +1341,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 paint: instance.Paint,
                 burn: instance.Burn,
                 urine: instance.Urine,
+                glow: instance.Glow?.Multiplier,
                 cloak: instance.Cloak,
                 flex: instance.Flex,
                 flexRange: instance.FlexRange,
@@ -1901,6 +1903,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             paint: instance.Paint,
             burn: instance.Burn,
             urine: instance.Urine,
+            glow: instance.Glow?.Multiplier,
 
             // A baked static prop's colour mesh (B426).
             bakedColours: instance.BakedColours,

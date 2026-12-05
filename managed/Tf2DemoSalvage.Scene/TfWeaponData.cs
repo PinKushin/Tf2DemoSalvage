@@ -241,6 +241,13 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
     /// <returns>The value, "" when the key is absent; null when no script is found.</returns>
     public string? ScriptViewModel(string serverClass, int? playerClass) => ScriptString(serverClass, playerClass, "viewmodel");
 
+    /// <summary>`GetTFWpnData().m_iWeaponType`: the script's `WeaponType`, `TF_WPN_TYPE_PRIMARY` (0) by default.</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it, for the per-class script names.</param>
+    /// <returns>A `TF_WPN_TYPE_*`, or null when no script is found.</returns>
+    public int? WeaponType(string serverClass, int? playerClass) =>
+        ScriptString(serverClass, playerClass, "WeaponType") is { } text ? WeaponRoles.ParseWeaponType(text) : null;
+
     /// <summary>`pKeyValuesData->GetString( key )` of the weapon's script: "" when absent, null with no script.</summary>
     private string? ScriptString(string serverClass, int? playerClass, string key)
     {

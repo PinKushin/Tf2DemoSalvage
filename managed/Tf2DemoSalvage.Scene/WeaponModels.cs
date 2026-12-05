@@ -344,6 +344,18 @@ public sealed partial class WeaponModels : IWeaponModelFacts
         }
     }
 
+    /// <summary>`GetTFWpnData().m_iWeaponType` of a weapon (<see cref="TfWeaponData.WeaponType"/>); null with no script.</summary>
+    /// <param name="serverClass">The weapon's server class.</param>
+    /// <param name="playerClass">Who holds it.</param>
+    /// <returns>A `TF_WPN_TYPE_*`, or null.</returns>
+    public int? WeaponType(string serverClass, int? playerClass)
+    {
+        lock (_scriptsLock)
+        {
+            return Scripts.WeaponType(serverClass, playerClass);
+        }
+    }
+
     /// <summary>The weapon and object scripts, read through the same files as the schema.</summary>
     private TfWeaponData Scripts => _scripts ??= new TfWeaponData(_read);
 
