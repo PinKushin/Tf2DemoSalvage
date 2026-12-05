@@ -12,8 +12,9 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// The entries of one string table, as a demo's <c>dem_stringtables</c> block holds them (B909).
 /// </summary>
 /// <remarks>
-/// Reads with <c>DemoStringTables.Read</c>, the production reader. The control is the table's entry count, printed before
-/// any match: a filter that matches nothing beside a non-zero count is an absence, not a blind reader.
+/// Reads with <c>DemoStringTables.Read</c>, the production reader, from the first <c>dem_stringtables</c> block only: the
+/// tables as recording began, server-side entries only, no later <c>svc_UpdateStringTable</c>. An absence needs a control:
+/// pass a name that must be present among the filters, and believe a miss only when that one is listed.
 /// </remarks>
 public sealed class StringTableEntriesProbe : IProbe
 {
@@ -62,8 +63,11 @@ public sealed class StringTableEntriesProbe : IProbe
 
             foreach (StringTableEntry entry in table.Entries)
             {
+                // A precache name can be spelled with either separator, so both sides are compared with '/'.
+                string text = (entry.Text ?? string.Empty).Replace('\\', '/');
+
                 if (filters.Length == 0
-                    || filters.Any(f => (entry.Text ?? string.Empty).Contains(f, StringComparison.OrdinalIgnoreCase)))
+                    || filters.Any(f => text.Contains(f.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)))
                 {
                     output.WriteLine($"  [{entry.Index}] {entry.Text}");
                 }
