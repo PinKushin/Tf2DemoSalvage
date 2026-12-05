@@ -1945,7 +1945,8 @@ public sealed class SkeletonPose : IBonePose
 
             // `this->ShouldFlipViewModel()` (`c_baseanimating.cpp:1586`), B515.
             flipped: Flipped,
-            held: HoldsJiggle);
+            held: HoldsJiggle,
+            jumps: JiggleJumps);
     }
 
     /// <summary>Runs a bone's <c>STUDIO_PROC_QUATINTERP</c> rule, if it has one.</summary>
@@ -2083,6 +2084,9 @@ public sealed class SkeletonPose : IBonePose
     /// <summary>Whether the viewer is paused, which holds every jiggle bone where it is (D279, above Valve; B912).</summary>
     /// <remarks>Set per frame beside <see cref="RealTime"/>; never by a pause recorded in the demo, which TF2 plays through.</remarks>
     public bool HoldsJiggle { get; set; }
+
+    /// <summary>The transport's count of jumps: a held jiggle bone re-seeds after one (D279 review 3).</summary>
+    public int JiggleJumps { get; set; }
 
     /// <summary>How many of this entity's bones the spring simulation has actually run on.</summary>
     /// <remarks>

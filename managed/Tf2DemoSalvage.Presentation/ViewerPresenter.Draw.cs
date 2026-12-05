@@ -243,8 +243,9 @@ public sealed partial class ViewerPresenter
                 // `gpGlobals->realtime`, the HUD's own clock, which the jiggle bones step on (B615).
                 Window.VguiSeconds(),
 
-                // Above Valve, D279: the jiggle bones hold while the viewer is paused (B912).
-                Window.Frame().ViewerPaused));
+                // Above Valve, D279: the jiggle bones hold while the viewer is paused (B912), re-seeded after a jump.
+                Window.Frame().ViewerPaused,
+                _jumps.Jumps));
     }
 
     /// <summary>The recorder's screen overlay, resolved against the map's loaded materials (`CViewRender::PerformScreenOverlay`).</summary>

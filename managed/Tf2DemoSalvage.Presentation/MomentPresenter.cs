@@ -38,6 +38,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="AmbientBoost">The watcher's own <c>r_ambientboost</c> and its two thresholds (B672); null is their defaults.</param>
 /// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615); null is none.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which holds the jiggle bones (D279, B912).</param>
+/// <param name="Jumps">The transport's count of jumps, after which a held jiggle bone re-seeds (D279 review 3).</param>
 public readonly record struct MomentView(
     int CurrentTick,
     bool FirstPerson,
@@ -71,7 +72,10 @@ public readonly record struct MomentView(
     double? RealTime = null,
 
     // Whether the VIEWER is paused, which a pause recorded in the demo is not (D279, above Valve): the jiggle bones hold (B912).
-    bool ViewerPaused = false);
+    bool ViewerPaused = false,
+
+    // The transport's jumps (`PlaybackPresenter.Jumps`): a held jiggle bone re-seeds after one (D279 review 3).
+    int Jumps = 0);
 
 /// <summary>Samples a moment from the demo and hands it to the scene.</summary>
 /// <remarks>
@@ -659,6 +663,7 @@ public sealed class MomentPresenter
 
             // Above Valve, D279: nothing drawn moves while the viewer is paused (B912).
             HoldsJiggle = view.ViewerPaused,
+            JiggleJumps = view.Jumps,
         };
 
         // **Selection only. The pose is `Pose`, and it runs after the camera** (B255).

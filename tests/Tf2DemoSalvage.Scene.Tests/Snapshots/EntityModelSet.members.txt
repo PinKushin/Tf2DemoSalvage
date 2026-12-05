@@ -594,6 +594,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|IkWork|()|System.ValueTuple`3[Syste
 Tf2DemoSalvage.Scene.EntityModelSet|property|InView|()|System.Collections.Generic.IReadOnlySet`1[System.Int32]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|IntervalPerTick|()|System.Single|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|ItemMaterial|()|System.Func`2[Tf2DemoSalvage.Core.Scene.SceneProp,System.String]|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|JiggleJumps|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|JigglingBones|()|System.Int32|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|LateDecalLights|()|System.Int32|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|LevelScreenFade|()|Tf2DemoSalvage.Core.Scene.ScreenFadeRange|get=True|set=True

@@ -1107,6 +1107,25 @@ public sealed class MomentPresenterTests
         models.HoldsJiggle.ShouldBeTrue();
     }
 
+    /// <summary>The transport's jump count reaches the models, so a held bone re-seeds after a jump (D279, review 3).</summary>
+    /// <remarks>The control is the shown moment before it, with no jump.</remarks>
+    [Test]
+    public void Show_AfterAJump_HandsTheModelsTheJumpCount()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d });
+        presenter.PoseNow();
+        models.JiggleJumps.ShouldBe(0, "the control: no jump yet");
+
+        presenter.Show(1d, View() with { RealTime = 6d, Jumps = 3 });
+        presenter.PoseNow();
+
+        models.JiggleJumps.ShouldBe(3);
+    }
+
     [Test]
     public void NextFrame_WithNoRealTime_KeepsTheLastOne()
     {

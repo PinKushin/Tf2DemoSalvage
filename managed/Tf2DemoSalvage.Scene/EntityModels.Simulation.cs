@@ -388,6 +388,7 @@ public sealed partial class EntityModelSet
             // so a bone built on demand before the next full frame reads this frame's clock.
             posed.RealTime = RealTime;
             posed.HoldsJiggle = HoldsJiggle;
+            posed.JiggleJumps = JiggleJumps;
             _stateFor[prop.EntityIndex] = (_boneFrames.Frame, secondsBits, sequence, phase);
 
             // **`m_flCycle` as `SetCycle` stores it, every simulated entity, drawn or culled** (B723): what its

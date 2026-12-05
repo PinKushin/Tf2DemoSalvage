@@ -49148,6 +49148,21 @@ restart. The goal comparison takes a relative tolerance too, as 1e-3 is under on
 before it moves the goal and asserts every element against a bone new on the moved goal (its base-only assertion could
 not fail, Fable). Each reddened when its own change was undone.
 
+**Review 3 (Fable, Sonnet, Gemini, GLM; 2026-12-05), and what changed a third time.** Two holes in review 2's rule
+(Fable): a jump and a pause in one frame — `demo_gototick` with its pause argument, a scrub and a pause before the next
+frame — moved the goal with no held build before it, so the pause's FIRST build carried the swing of the tick left
+behind onto the landing; and a bone stale before the pause (not built for over half a second while playing, off screen)
+carried a swing seconds old, where the engine's next build re-inits it. And comparing goals to find a landing needed a
+tolerance that was wrong at some scale (Sonnet). Now the landing is not inferred from the goal at all: the transport's
+jump count (`PlaybackPresenter.Jumps`, raised by a load, a seek and a scrub) reaches the bone through `MomentView.Jumps`,
+`MomentInfo.JiggleJumps`, `EntityModelSet.JiggleJumps` and `SkeletonPose.JiggleJumps`, and a held build re-seeds on its
+goal (`JiggleData::Init`'s state, `jigglebones.cpp`) when that count differs from the one its last build saw, or on the
+pause's first build of a bone already stale. The goal tolerance is gone. *Tested*: `Build_HeldAfterAJump_ReseedsOnItsGoal`
+(paused before the jump, and by it), `Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal`, the pose hop in
+`Build_APoseHoldingItsJiggle_PosesTheSameBoneAsRealTimeRuns`, and `Show_AfterAJump_HandsTheModelsTheJumpCount`; the
+jump conjunct sabotaged alone reddens the first three, the stale conjunct alone reddens the second. `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`
+is renamed, and `Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove` deleted with the tolerance it tested.
+
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
@@ -49227,6 +49242,10 @@ pause and a scrub before the next frame — moved the tick while the frame befor
 of the tick left behind. A jump since the last frame (`PlaybackPresenter.Jumps`) is now a landing too. *Tested*:
 `Next_PausedByAJumpFromAPlayedFrame_Lands`, and the hop `UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom`, red
 with 0 passed for the jumps in `ViewerPresenter.Device.cs`.
+
+**Review 3 (2026-12-05)**: not taken (Fable): a scrub to the tick already shown, while paused, lands the bloom on the
+walked amount rather than keeping the held one. That is the rule, not a hole: a seek draws the playthrough (D270), and a
+jump to the same tick is still a seek, so its picture is the playthrough's.
 
 *Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
 paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three

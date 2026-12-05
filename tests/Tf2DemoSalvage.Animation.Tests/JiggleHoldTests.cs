@@ -33,13 +33,16 @@ public sealed class JiggleHoldTests
     }
 
     /// <remarks>
-    /// **A goal moved while held is a paused seek's landing, and the bone is re-seeded on it** (review, Fable and Sonnet): the
-    /// last swing and the world-space tip belong to another tick, and playing on from them whipped the bone. Re-seeded, the
-    /// held build writes the moved goal itself, and the frame after resuming starts its fall from there, a step's worth
-    /// from the goal rather than from the old tip five units off. The control is the unmoved hold above, which keeps the swing.
+    /// **A held build after a jump is re-seeded on its goal** (reviews 1-3, Fable and Sonnet): a paused seek's landing, or a
+    /// jump with the pause in the same frame, puts the bone at another tick, where the last swing and the world-space tip
+    /// would whip it on resuming. Re-seeded, the held build writes the goal itself, and the frame after resuming starts its
+    /// fall from there rather than from the old tip five units off. The control is the carry below, the same move with no
+    /// jump.
     /// </remarks>
-    [Test]
-    public void Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal()
+    /// <param name="pausedFirst">Whether the viewer was paused before the jump (a paused seek) or by it (jump and pause).</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_HeldAfterAJump_ReseedsOnItsGoal(bool pausedFirst)
     {
         JiggleBones bones = new();
         StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
@@ -55,11 +58,15 @@ public sealed class JiggleHoldTests
         float[] moved = (float[])goal.Clone();
         moved[3] += 5f;
 
-        bones.Build(0, 4 * Step, jiggle, goal, into, flipped: false, held: true);
-        bones.Build(0, 5 * Step, jiggle, moved, into, flipped: false, held: true);
-        into.ShouldBe(moved, "held on a goal moved since the last held build, the bone is re-seeded on it");
+        if (pausedFirst)
+        {
+            bones.Build(0, 4 * Step, jiggle, goal, into, flipped: false, held: true);
+        }
 
-        bones.Build(0, 6 * Step, jiggle, moved, into, flipped: false);
+        bones.Build(0, 5 * Step, jiggle, moved, into, flipped: false, held: true, jumps: 1);
+        into.ShouldBe(moved, "held after a jump, the bone is re-seeded on its goal");
+
+        bones.Build(0, 6 * Step, jiggle, moved, into, flipped: false, jumps: 1);
 
         // A bone new on the moved goal a step before: the re-seed's state, with no whip from the old tip five units off.
         JiggleBones fresh = new();
@@ -150,44 +157,28 @@ public sealed class JiggleHoldTests
     }
 
     /// <remarks>
-    /// **The same moment re-posed far from the origin is the same goal** (review 2, Sonnet): at 10,000 units a float's step
-    /// is about 0.001, so an absolute 1e-3 tolerance took a re-pose a few steps apart for a move and re-seeded the bone,
-    /// losing its swing. The control is a real move of a unit, which re-seeds.
+    /// **A bone stale before the pause is re-seeded on the pause's first build** (review 3, Fable): unbuilt past
+    /// `RestartAfter` while playing, its swing is seconds old, and the engine's next build would re-init it. The control
+    /// is the stall above, whose bone went stale only while held and keeps its picture.
     /// </remarks>
-    /// <param name="offset">How far the held goal's x sits from the last one.</param>
-    /// <param name="reseeds">Whether the held build re-seeds on it.</param>
-    [TestCase(0.004f, false)]
-    [TestCase(1f, true)]
-    public void Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove(float offset, bool reseeds)
+    [Test]
+    public void Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal()
     {
         JiggleBones bones = new();
         StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
         float[] goal = JiggleBoneConformanceTests.Goal();
         float[] into = new float[12];
 
-        goal[3] += 10_000f;
-
         for (int build = 0; build < 4; build++)
         {
             bones.Build(0, build * Step, jiggle, goal, into, flipped: false);
         }
 
-        bones.Build(0, 4 * Step, jiggle, goal, into, flipped: false, held: true);
-        float[] swung = (float[])into.Clone();
-        float[] reposed = (float[])goal.Clone();
+        MathF.Abs(into[10] - goal[10]).ShouldBeGreaterThan(1e-3f, "the control: the bone had swung off its goal");
 
-        reposed[3] += offset;
+        bones.Build(0, 1f, jiggle, goal, into, flipped: false, held: true);
 
-        bones.Build(0, 5 * Step, jiggle, reposed, into, flipped: false, held: true);
-
-        if (reseeds)
-        {
-            into.ShouldBe(reposed, "a real move re-seeds on the goal");
-        }
-        else
-        {
-            into[10].ShouldBe(swung[10], "a re-pose a few float steps apart keeps the swing");
-        }
+        into.ShouldBe(goal, "stale before the pause, its first held build re-seeds");
     }
 
     /// <summary>Playing again after a hold, built every frame, steps one frame, not the time held: the hold takes the clock as read.</summary>
@@ -243,6 +234,13 @@ public sealed class JiggleHoldTests
         }
 
         into.Bone(0).ToArray().ShouldBe(first, "held, the spring did not move as real time ran");
+
+        // The jumps reach the spring through the pose too (review 3): held after one, it re-seeds off the held swing.
+        pose.JiggleJumps = 1;
+        pose.RealTime = 21 * Step;
+        pose.Build(boneMask: ~0, currentTime: 5d, into, new BoneBitList(1));
+
+        into.Bone(0).ToArray().ShouldNotBe(first, "held after a jump, the bone is re-seeded");
     }
 
     /// <summary>The bone after unheld builds a step apart.</summary>

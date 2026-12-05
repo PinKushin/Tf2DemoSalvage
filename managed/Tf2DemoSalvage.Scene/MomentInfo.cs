@@ -180,6 +180,9 @@ public readonly record struct MomentInfo(
     /// <remarks>The viewer's own transport, never a pause recorded in the demo, which TF2 plays through.</remarks>
     public bool HoldsJiggle { get; init; }
 
+    /// <summary>The transport's count of jumps, after which a held jiggle bone re-seeds on its goal (D279 review 3).</summary>
+    public int JiggleJumps { get; init; }
+
     /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):

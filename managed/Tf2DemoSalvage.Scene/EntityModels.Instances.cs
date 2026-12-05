@@ -55,6 +55,9 @@ public sealed partial class EntityModelSet
     /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; a pause recorded in the demo never sets it.</remarks>
     public bool HoldsJiggle { get; set; }
 
+    /// <summary>The transport's count of jumps, set beside <see cref="HoldsJiggle"/> (D279 review 3).</summary>
+    public int JiggleJumps { get; set; }
+
     /// <summary>
     /// The `m_flAnimTime` `FrameAdvance` has restamped an entity to, in seconds, from the tick it joined the client-side
     /// animation list: the highest `gpGlobals->curtime` drawn since (<c>ClientClock.HighestCurTickBetween</c>, B880 review
