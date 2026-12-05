@@ -102,11 +102,44 @@ public sealed partial class FramePresenter
         BeginLedgerAhead(view);
         ReadHudFades(view);
 
+        // Above Valve, D279 (B913): the animation clock holds while the viewer is paused; the tick signals' clock runs on, so
+        // the HUD still answers a camera switch and `+showscores`. A pre-roll's frames are a playthrough's, never held.
+        float tickClock = HudClockAt(view.RealTime, hudTick, view.Timeline);
+        float animationClock = AnimationClockAt(tickClock, frame.ViewerPaused && _rebuild is null && _overlayPreRoll is null);
+
         return HudStateAt(
-            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = HudClockAt(view.RealTime, hudTick, view.Timeline) },
+            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = animationClock, TickTime = tickClock },
             worldToScreen,
             frame,
             window.Eye);
+    }
+
+    /// <summary>The wall time the viewer has spent paused, outside any pre-roll: the HUD's animation clock less its tick clock (D279).</summary>
+    private double _pausedFor;
+
+    /// <summary>While the viewer is paused, the animation clock it holds at (D279); null while it runs.</summary>
+    private double? _heldAt;
+
+    /// <summary>
+    /// The HUD's animation clock (D279, above Valve; B913): the tick clock less the time the viewer has spent paused, held while
+    /// it is, so a chat line's fade or a model panel's cycle stops with the picture and goes on from there.
+    /// </summary>
+    /// <param name="tickClock">The HUD's tick clock (<see cref="HudClockAt"/>).</param>
+    /// <param name="held">Whether the viewer is paused and no pre-roll runs.</param>
+    /// <returns>The animation clock.</returns>
+    private float AnimationClockAt(float tickClock, bool held)
+    {
+        if (!held)
+        {
+            _heldAt = null;
+
+            return (float)(tickClock - _pausedFor);
+        }
+
+        _heldAt ??= tickClock - _pausedFor;
+        _pausedFor = tickClock - _heldAt.Value;
+
+        return (float)_heldAt.Value;
     }
 
     /// <summary>The HUD's clock less the window's: set at a seek's landing, so the seek's own wall time never reaches the HUD.</summary>

@@ -1,0 +1,47 @@
+using System;
+using System.Collections.Generic;
+
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>
+/// The bloom hold handed to the device (D279, above Valve; B915) [no engine counterpart: the engine's bloom walks every
+/// drawn frame, paused or not]: none while playing, held while paused, and a new landing — the playthrough's amount, D270 —
+/// on a paused tick the viewer did not play to.
+/// </summary>
+/// <remarks>The demo has no tonemap controller, so a playthrough's amount is the static's one at every tick.</remarks>
+public sealed class PausedBloomTests
+{
+    private static readonly DemoTimeline Timeline = DemoTimeline.Build(SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+        [new(1, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, 2))],
+        [],
+        [],
+        [],
+        new SyntheticEffects.Effect(900, "CTETFBlood", new Dictionary<string, PropertyValue>(StringComparer.Ordinal)))));
+
+    [Test]
+    public void Next_PausedAfterPlayingAtTheSameTick_HoldsWithNoLanding()
+    {
+        PausedBloom bloom = new();
+        int at = Timeline.FirstTick + 10;
+
+        bloom.Next(viewerPaused: false, at, Timeline).ShouldBe(new BloomHold(false, 0, 0f), "the control: playing holds nothing");
+        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 0, 0f));
+        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 0, 0f));
+    }
+
+    [Test]
+    public void Next_PausedOnATickNotPlayedTo_LandsOnThePlaythroughsAmountOnce()
+    {
+        PausedBloom bloom = new();
+        int at = Timeline.FirstTick + 10;
+
+        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 1, 1f), "a load lands");
+        bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 1, 1f), "the same landing");
+        bloom.Next(viewerPaused: true, at + 50, Timeline).ShouldBe(new BloomHold(true, 2, 1f), "a paused seek lands again");
+    }
+}

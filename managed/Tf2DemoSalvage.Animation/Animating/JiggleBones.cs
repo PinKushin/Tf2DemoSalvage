@@ -71,6 +71,10 @@ internal sealed class JiggleBoneState
     /// </remarks>
     public int UseJiggleBoneCount = 16;
 
+    /// <summary>The last simulated matrix relative to its goal, which a held build carries on the goal (D279, B912).</summary>
+    /// <remarks>Ours, not Valve's: the engine never holds a jiggle bone. Identity until the first simulated build.</remarks>
+    public Matrix4x4 HeldOnGoal = Matrix4x4.Identity;
+
     /// <summary>Re-seeds every field, as <c>JiggleData::Init</c> does.</summary>
     /// <param name="currentTime">Now.</param>
     /// <param name="basePosition">Where the bone's base is.</param>
@@ -195,6 +199,10 @@ public sealed class JiggleBones
     /// <param name="goal">Where the animation put the bone: a row-major 3x4 of twelve floats.</param>
     /// <param name="into">Where to write the result, also twelve floats. May alias <paramref name="goal"/>.</param>
     /// <param name="flipped">Whether the coordinate system is mirrored, as for a left-handed viewmodel.</param>
+    /// <param name="held">
+    /// The viewer's own pause (D279, above Valve; B912): no step at all — the bone keeps the swing its last step left it,
+    /// carried on this goal, and the clock is taken as read so playing again steps one frame. TF2 steps through a pause.
+    /// </param>
     /// <exception cref="ArgumentException">Either matrix is not twelve floats.</exception>
     /// <remarks>
     /// **`goal` is Valve's `goalMX`** — the bone's local transform already concatenated onto its
@@ -208,7 +216,8 @@ public sealed class JiggleBones
         in StudioJiggleBone jiggle,
         ReadOnlySpan<float> goal,
         Span<float> into,
-        bool flipped)
+        bool flipped,
+        bool held = false)
     {
         if (goal.Length != 12 || into.Length != 12)
         {
@@ -216,6 +225,50 @@ public sealed class JiggleBones
                 "A jiggle bone takes and writes a matrix3x4_t of twelve floats.");
         }
 
+        Matrix4x4 goalMatrix = Affine(goal);
+        _state.TryGetValue(bone, out JiggleBoneState? known);
+
+        if (held)
+        {
+            if (known is not null)
+            {
+                known.LastUpdate = currentTime;
+            }
+
+            Write(known is null ? goalMatrix : known.HeldOnGoal * goalMatrix, into);
+            return;
+        }
+
+        Simulate(bone, currentTime, jiggle, goal, into, flipped);
+
+        if (_state.TryGetValue(bone, out JiggleBoneState? data) && Matrix4x4.Invert(goalMatrix, out Matrix4x4 inverse))
+        {
+            data.HeldOnGoal = Affine(into) * inverse;
+        }
+    }
+
+    /// <summary>A `matrix3x4_t` (row-major, position in column three) as a row-vector affine matrix.</summary>
+    private static Matrix4x4 Affine(ReadOnlySpan<float> m) =>
+        new(m[0], m[4], m[8], 0f, m[1], m[5], m[9], 0f, m[2], m[6], m[10], 0f, m[3], m[7], m[11], 1f);
+
+    /// <summary>Writes a row-vector affine matrix back as a `matrix3x4_t`.</summary>
+    private static void Write(in Matrix4x4 m, Span<float> into)
+    {
+        (into[0], into[4], into[8]) = (m.M11, m.M12, m.M13);
+        (into[1], into[5], into[9]) = (m.M21, m.M22, m.M23);
+        (into[2], into[6], into[10]) = (m.M31, m.M32, m.M33);
+        (into[3], into[7], into[11]) = (m.M41, m.M42, m.M43);
+    }
+
+    /// <summary>`BuildJiggleTransformations` itself: one bone's step, as Valve's.</summary>
+    private void Simulate(
+        int bone,
+        float currentTime,
+        in StudioJiggleBone jiggle,
+        ReadOnlySpan<float> goal,
+        Span<float> into,
+        bool flipped)
+    {
         // MatrixPosition is column three; MatrixGetColumn 0, 1 and 2 are left, up and forward.
         Vector3 basePosition = new(goal[3], goal[7], goal[11]);
         Vector3 left = new(goal[0], goal[4], goal[8]);

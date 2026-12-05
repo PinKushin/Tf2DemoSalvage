@@ -51,7 +51,7 @@ public sealed class JiggleClockConformanceTests
 
     /// <summary>One bone, always procedural, turned so its own Z (its length) lies along world X.</summary>
     /// <remarks>Along world Z gravity would pull straight down its length and leave the direction unchanged.</remarks>
-    private static IReadOnlyList<StudioBone> Bones() =>
+    internal static IReadOnlyList<StudioBone> Bones() =>
     [
         new StudioBone("hair", -1, (0f, 0f, 0f), (0f, MathF.Sqrt(0.5f), 0f, MathF.Sqrt(0.5f)), default, Flags: ~0),
     ];
@@ -73,7 +73,7 @@ public sealed class JiggleClockConformanceTests
     private const int JiggleStride = 35 * 4;
 
     /// <summary>A one-bone model whose bone is a flexible jiggle bone of length 10, tip mass 100, every spring zero.</summary>
-    private static byte[] Model()
+    internal static byte[] Model()
     {
         int bone = HeaderSize;
         int jiggle = bone + BoneStride;

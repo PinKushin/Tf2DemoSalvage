@@ -119,6 +119,9 @@ public sealed class FramePresenterHudTests
         /// <summary>Whether the frames the window hands over are played ones, covering a tick of demo time; false is paused.</summary>
         public bool PlaysFrames { get; set; }
 
+        /// <summary>Whether the viewer itself is paused (D279): false by default.</summary>
+        public bool ViewerPaused { get; set; }
+
         /// <summary>A played frame at a tick, the transport not jumping: one frame of a playthrough.</summary>
         /// <param name="tick">The tick.</param>
         public void Play(int tick) => Frames.ShowMoment(Frame(tick), tick, null, Frame, _jumps);
@@ -195,7 +198,7 @@ public sealed class FramePresenterHudTests
         private readonly DemoTimeline _timeline;
 
         private ViewFrame Frame(double shown) =>
-            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50);
+            new(_timeline, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true, 2048, 50) { ViewerPaused = ViewerPaused };
     }
 
     [Test]
@@ -1483,6 +1486,42 @@ public sealed class FramePresenterHudTests
 
         dropped.ShouldBeTrue("the control: the seek was dropped in its window");
         sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime.ShouldBe(50f);
+    }
+
+    /// <summary>
+    /// **While the viewer is paused the HUD's animation clock holds and its tick clock runs** (D279, above Valve; B913): a
+    /// chat line's fade, a model panel's cycle and every other real-time animation read <see cref="HudState.RealTime"/>, which
+    /// stays where pausing left it however much wall time passes; the 250 ms tick signals read <see cref="HudState.TickTime"/>,
+    /// which follows the wall clock, so `+showscores` and a camera switch still reach the HUD. Played on, the animation clock
+    /// goes on from where it held, with no jump. The control is the frame before the pause, whose animation clock moved.
+    /// </summary>
+    [Test]
+    public void Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock()
+    {
+        int at = Timeline.FirstTick + 100;
+        Window window = new(hud: SchemeHud()) { Wall = 10d };
+
+        window.Overlay(at);
+        HudState first = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+        window.Wall = 11d;
+        window.Overlay(at + 1);
+        HudState played = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+        window.ViewerPaused = true;
+        window.Wall = 12d;
+        window.Overlay(at + 1);
+        HudState paused = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+        window.Wall = 15d;
+        window.Overlay(at + 1);
+        HudState later = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+        window.ViewerPaused = false;
+        window.Wall = 16d;
+        window.Overlay(at + 2);
+        HudState resumed = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+
+        (played.RealTime - first.RealTime).ShouldBe(1f, 1e-4f, "the control: a playing frame's animation clock runs");
+        later.RealTime.ShouldBe(paused.RealTime);
+        (later.TickTime.ShouldNotBeNull() - paused.TickTime.ShouldNotBeNull()).ShouldBe(3f, 1e-4f);
+        (resumed.RealTime - later.RealTime).ShouldBe(1f, 1e-4f);
     }
 
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);

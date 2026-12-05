@@ -102,6 +102,9 @@ public sealed partial class ViewerPresenter
     /// posed over; null before either.</summary>
     private IViewerDevice? _handingDevice;
 
+    /// <summary>The bloom hold handed to the device each frame (D279, B915).</summary>
+    private readonly PausedBloom _pausedBloom = new();
+
     /// <summary>Every camera upload's pieces so far, in stopwatch ticks, timed where they ran (B595).</summary>
     public CameraTotals CameraSpent { get; private set; }
 
@@ -147,6 +150,10 @@ public sealed partial class ViewerPresenter
         device.SkyFog = feeds.SkyFog;
         device.MonitorCameras = feeds.MonitorCameras;
         device.Tonemap = feeds.Tonemap;
+
+        // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
+        WindowFrame frame = Window.Frame();
+        device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
         device.ExposureSeconds = exposureSeconds;

@@ -274,7 +274,7 @@ public sealed class JiggleBoneConformanceTests
     ///
     /// Left is world Y and up is world Z, so left cross up is X and the basis is right-handed.
     /// </remarks>
-    private static float[] Goal() =>
+    internal static float[] Goal() =>
     [
         0f, 0f, 1f, 0f,
         1f, 0f, 0f, 0f,
@@ -287,7 +287,7 @@ public sealed class JiggleBoneConformanceTests
     /// force acting at the same time, and separating "gravity moved it" from "the spring returned
     /// it" needs one of the two switched off. Each test below turns on only what it measures.
     /// </remarks>
-    private static StudioJiggleBone Spring() =>
+    internal static StudioJiggleBone Spring() =>
         new(
             Flags: StudioJiggleFlags.Flexible,
             Length: 10f,

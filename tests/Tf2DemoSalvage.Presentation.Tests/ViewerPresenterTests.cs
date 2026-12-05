@@ -1507,6 +1507,7 @@ public sealed class ViewerPresenterTests
             device.Set.ShouldBe(
             [
                 "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
                 "DrawsMonitor read True",

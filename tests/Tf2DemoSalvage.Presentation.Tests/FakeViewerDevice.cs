@@ -74,6 +74,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public float ExposureSeconds { get => 0f; set => Note(nameof(ExposureSeconds), value); }
 
+    public BloomHold BloomHold { get => default; set => Note(nameof(BloomHold), value); }
+
     public int? ObserverTarget { get => null; set => Note(nameof(ObserverTarget), value?.ToString(CultureInfo.InvariantCulture) ?? "nobody"); }
 
     /// <summary>The last freeze-frame decision handed in, kept rather than noted so the call order tests stay as they are.</summary>

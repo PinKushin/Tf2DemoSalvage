@@ -74,6 +74,9 @@ public interface IViewerDevice
     /// <summary>The tonemap controller's state this frame.</summary>
     public SceneTonemap Tonemap { get; set; }
 
+    /// <summary>Whether the bloom amount holds this frame, the viewer being paused, and the landing it is paused on (D279, B915).</summary>
+    public BloomHold BloomHold { get; set; }
+
     /// <summary>Game time the exposure walks by this frame (B514).</summary>
     public float ExposureSeconds { get; set; }
 

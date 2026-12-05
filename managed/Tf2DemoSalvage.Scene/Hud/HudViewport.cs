@@ -93,6 +93,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <param name="Coaching">The local player's `m_bIsCoaching`: the spectator GUI's `m_bCoaching` follows it (B733).</param>
 /// <param name="Student">The local player's `m_hStudent` as an entity index, 0 for none.</param>
 /// <param name="RunTime">The client's run time in seconds, which only a seek sets back (<see cref="SeekClock"/>); null for none.</param>
+/// <param name="TickTime">
+/// `system()->GetTimeMillis()`'s clock in seconds, which the tick signals run on, where it is not <paramref name="RealTime"/>:
+/// while the viewer is paused the animation clock holds and this one runs (D279, above Valve; B913); null is the same clock.
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -149,7 +153,8 @@ public readonly record struct HudState(
     int DesiredPlayerClass = 0,
     bool Coaching = false,
     int Student = 0,
-    float? RunTime = null)
+    float? RunTime = null,
+    float? TickTime = null)
 {
     /// <summary>
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),
@@ -649,7 +654,7 @@ public sealed class HudViewport : VguiEditablePanel
     /// <summary>`system()->GetTimeMillis()` for a frame.</summary>
     /// <param name="state">The frame's state.</param>
     /// <returns>Milliseconds.</returns>
-    public static int TimeMillis(HudState state) => VguiTickInterval.TimeMillis(state.RealTime);
+    public static int TimeMillis(HudState state) => VguiTickInterval.TimeMillis(state.TickTime ?? state.RealTime);
 
     /// <summary>
     /// `ivgui()->AddTickSignal( panel, interval )`: a new panel joins the tail; a listed one, even one marked removed during

@@ -661,6 +661,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // `gpGlobals->realtime` for the jiggle bones (B615), first: the placement below poses a parent on demand. Demo time
         // stands in for a caller without a wall clock.
         _models.RealTime = info.RealTime ?? info.RunSeconds;
+        _models.HoldsJiggle = info.HoldsJiggle;
 
         // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
         // review 14, item 5).
@@ -1412,6 +1413,7 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // `gpGlobals->realtime` for the jiggle bones (B615); demo time stands in for a caller without a wall clock.
         _models.RealTime = info.RealTime ?? info.RunSeconds;
+        _models.HoldsJiggle = info.HoldsJiggle;
 
         // `FrameAdvance`'s restamped clock for a client-animated cycle, and the run clock the gesture layers step on (B880
         // review 14, item 5).

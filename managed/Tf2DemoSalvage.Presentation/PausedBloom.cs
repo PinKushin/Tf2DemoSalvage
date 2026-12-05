@@ -1,0 +1,37 @@
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Render;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Presentation;
+
+/// <summary>
+/// The bloom hold the device is handed each frame (D279, above Valve; B915): none while the viewer plays; while it is paused,
+/// held where pausing left it, or — on a tick the viewer did not play to, a paused seek's or a load's — landed on the amount
+/// a playthrough has there (D270, <see cref="BloomAmount.Walked"/>).
+/// </summary>
+internal sealed class PausedBloom
+{
+    private DemoTimeline? _timeline;
+    private int? _tick;
+    private int _landings;
+    private float _amount;
+
+    /// <summary>This frame's hold.</summary>
+    /// <param name="viewerPaused">Whether the viewer is paused.</param>
+    /// <param name="tick">The tick drawn.</param>
+    /// <param name="timeline">The demo, or null.</param>
+    /// <returns>The hold.</returns>
+    public BloomHold Next(bool viewerPaused, int tick, DemoTimeline? timeline)
+    {
+        if (viewerPaused && timeline is { } demo && (!ReferenceEquals(demo, _timeline) || _tick != tick))
+        {
+            _landings++;
+            _amount = BloomAmount.Walked(demo.Tonemap.At, demo.FirstTick, tick);
+        }
+
+        _timeline = timeline;
+        _tick = tick;
+
+        return new BloomHold(viewerPaused, _landings, _amount);
+    }
+}

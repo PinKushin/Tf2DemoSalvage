@@ -238,7 +238,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>Whether the post-processing has settled, which a comparison capture waits for (D192).</summary>
     /// <remarks>
-    /// The bloom walks per FRAME, so it settles even on a paused still. The exposure walks by frame TIME and holds while
+    /// The bloom walks per FRAME, as TF2's does, except while the viewer itself is paused (D279, B915): then it holds, counts
+    /// as settled, and a paused seek lands on the playthrough's amount (<see cref="BloomHold"/>). The exposure walks by frame TIME and holds while
     /// paused, exactly as TF2's does (<see cref="AutoExposure.Walk"/>) — so a capture gives it time
     /// (<see cref="ExposureSeconds"/>) and waits here, or it photographs the reset value of 1 (B520).
     /// </remarks>
@@ -297,6 +298,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The game time this frame advanced: what the material system's exposure walk is given (zero when paused).</summary>
     /// <remarks>Game-thread only, like <see cref="Tonemap"/>.</remarks>
     public float ExposureSeconds { get; set; }
+
+    /// <inheritdoc/>
+    /// <remarks>Game-thread only, like <see cref="Tonemap"/>.</remarks>
+    public BloomHold BloomHold { get; set; }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -926,7 +931,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         DrawFeeds feeds = new(
             _specular, _fullbright, _debug, _phong, _worldFog, _skyFog, Tonemap, ExposureSeconds,
-            ResetToneMapping: false, _freezeFrameDraw);
+            ResetToneMapping: false, _freezeFrameDraw, BloomHold);
 
         // The take is sent with this draw; what follows it is the hold.
         if (_freezeFrameDraw == FreezeFrameDraw.Take)
@@ -3033,8 +3038,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 UpdateExposure();
                 Passed(profile, RenderPass.Exposure);
 
+                // Held while the viewer is paused (D279, above Valve; B915): no walk, and a paused seek lands on the playthrough's.
                 float bloom = _bloomAmount.Next(
-                    _world.Bloom, _world.HdrType, view.Feeds.Tonemap.UseBloom, view.Feeds.Tonemap.Bloom);
+                    view.Feeds.Bloom, _world.Bloom, _world.HdrType, view.Feeds.Tonemap.UseBloom, view.Feeds.Tonemap.Bloom);
 
                 _drawnSettled = exposureSettled && _bloomAmount.Settled;
                 _drawnBloom = DisableBloom ? 0f : bloom;

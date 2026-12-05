@@ -176,6 +176,10 @@ public readonly record struct MomentInfo(
     /// <summary>The local player's charge-glow cool-down, `flGlow` of `ModelGlowColor`'s two fade branches (B903); null for none.</summary>
     public float? LocalChargeGlow { get; init; }
 
+    /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
+    /// <remarks>The viewer's own transport, never a pause recorded in the demo, which TF2 plays through.</remarks>
+    public bool HoldsJiggle { get; init; }
+
     /// <summary>`gpGlobals->curtime` at this moment, in seconds.</summary>
     /// <remarks>
     /// **From the demo's own tick interval rather than an assumed 66.67.** **On the client's clock** (B880 reviews 13c, 14):

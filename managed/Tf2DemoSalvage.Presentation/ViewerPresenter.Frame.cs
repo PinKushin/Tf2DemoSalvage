@@ -15,8 +15,16 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ViewportHeight">The viewport's height in pixels.</param>
 /// <param name="FrameSeconds">How long the last frame took.</param>
 /// <param name="DemoFrameSeconds">Demo time the last frame covered: zero while paused.</param>
+/// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
 public readonly record struct WindowFrame(
-    int Tick, double ShownTick, bool Playing, int ViewportWidth, int ViewportHeight, float FrameSeconds, double DemoFrameSeconds);
+    int Tick,
+    double ShownTick,
+    bool Playing,
+    int ViewportWidth,
+    int ViewportHeight,
+    float FrameSeconds,
+    double DemoFrameSeconds,
+    bool ViewerPaused = false);
 
 /// <summary>What the presenter asks of the window at its own moment — attached once, read when needed (D214).</summary>
 /// <param name="Frame">The window's frame facts as they are now.</param>
@@ -112,7 +120,8 @@ public sealed partial class ViewerPresenter
             _settings.BlobbyShadows,
             _settings.ShadowMaxRendered,
             _settings.Shadows,
-            SpeakingNow);
+            SpeakingNow,
+            window.ViewerPaused);
 
     /// <summary>
     /// `IsPlayerSpeaking` for the demo on screen (B549): only its own plan's, so one replaced before the next sound pass speaks

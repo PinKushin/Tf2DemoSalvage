@@ -1074,6 +1074,39 @@ public sealed class MomentPresenterTests
         models.RealTime.ShouldBe(6d);
     }
 
+    /// <summary>D279, above Valve (B912): the re-pose of a frame drawn while the viewer is paused holds every jiggle bone.</summary>
+    /// <remarks>The control is the build before it, shown playing, which does not hold them.</remarks>
+    [Test]
+    public void NextFrame_WhileTheViewerIsPaused_HoldsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeFalse("the control: a playing frame steps its springs");
+
+        presenter.NextFrame(6d, viewerPaused: true);
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
+    /// <summary>A moment shown while the viewer is paused — a paused seek's — holds them too.</summary>
+    [Test]
+    public void Show_WhileTheViewerIsPaused_HoldsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d, ViewerPaused = true });
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
     [Test]
     public void NextFrame_WithNoRealTime_KeepsTheLastOne()
     {

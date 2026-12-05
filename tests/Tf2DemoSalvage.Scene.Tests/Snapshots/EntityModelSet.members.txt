@@ -588,6 +588,7 @@ Tf2DemoSalvage.Scene.EntityModelSet|property|GlowColor|()|System.Func`2[Tf2DemoS
 Tf2DemoSalvage.Scene.EntityModelSet|property|Grown|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HiddenWearer|()|System.Nullable`1[System.Int32]|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|HoldsCorpses|()|System.Boolean|get=True|set=True
+Tf2DemoSalvage.Scene.EntityModelSet|property|HoldsJiggle|()|System.Boolean|get=True|set=True
 Tf2DemoSalvage.Scene.EntityModelSet|property|IkLockEffect|()|System.ValueTuple`2[System.Int32,System.Single]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|IkWork|()|System.ValueTuple`3[System.Int32,System.Int32,System.Int32]|get=True|set=False
 Tf2DemoSalvage.Scene.EntityModelSet|property|InView|()|System.Collections.Generic.IReadOnlySet`1[System.Int32]|get=True|set=False

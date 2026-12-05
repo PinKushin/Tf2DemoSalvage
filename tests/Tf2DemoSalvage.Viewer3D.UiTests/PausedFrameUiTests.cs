@@ -19,17 +19,14 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// at 1x and pauses again, so it moves the shared demo's tick (<see cref="ViewerSession.OpeningTick"/>), as
 /// <see cref="PausedSoundUiTests"/> does, and leaves the viewer paused at 1x whatever happens.
 ///
-/// **Explicit because the rule does not hold yet, measured on its first run** (2026-12-05, z1800 at 20000 on the shared
-/// viewer): 101,668 of 542,184 pixels changed across two paused captures 2 s apart, against 2,066 across two playing
-/// ones. Two moving effects, both filed: a chat line fading on the HUD's real-time clock (delta 93 in its cell, B913),
-/// and every world pixel by one level as the bloom amount walked per frame (`bloom 0.3085` then `0.3000` in the capture
-/// log lines, B915), still settling from the viewer's landing on its opening tick. The jiggle bones would show too right
-/// after a pause (B912). It runs in the gate once those are fixed; until then a red here is the rule, not the instrument.
+/// **What it caught on its first run** (2026-12-05, z1800 at 20000 on the shared viewer): 101,668 of 542,184 pixels
+/// changed across two paused captures 2 s apart, against 2,066 across two playing ones — a chat line fading on the HUD's
+/// real-time clock (B913) and every world pixel by one level as the bloom amount walked per frame (B915); the jiggle
+/// bones would have shown right after a pause (B912). All three now hold on the viewer's own pause, so it runs in the gate.
 /// </remarks>
 public sealed class PausedFrameUiTests
 {
     [Test]
-    [Explicit("D279 does not hold yet: the HUD's real-time clock (B913) and the bloom walk (B915) move a paused frame")]
     public void Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture()
     {
         ViewerSession.RequireTheGame();

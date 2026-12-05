@@ -37,6 +37,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ShadowMaxRendered">`r_shadowmaxrendered`: the shadow cells a view may redraw in a frame (B702).</param>
 /// <param name="Shadows">`r_shadows`: whether any shadow is drawn (B702).</param>
 /// <param name="Speaking">Who is speaking (`VoicePresenter.Speaking`), for the head labels; null where no voice plays.</param>
+/// <param name="ViewerPaused">Whether the viewer itself is paused, which a pause recorded in the demo is not: everything drawn holds (D279).</param>
 public readonly record struct ViewFrame(
     DemoTimeline? Timeline,
     LoadedMap? Loaded,
@@ -60,7 +61,8 @@ public readonly record struct ViewFrame(
     bool BlobbyShadows = false,
     int ShadowMaxRendered = Scene.ProjectedShadows.ShadowCasters.MaxRendered,
     bool Shadows = true,
-    IReadOnlySet<int>? Speaking = null)
+    IReadOnlySet<int>? Speaking = null,
+    bool ViewerPaused = false)
 {
     /// <summary>
     /// `gpGlobals->curtime` in ticks (<see cref="DemoTimeline.CurTickAt"/>) at the moment shown: held by a server pause

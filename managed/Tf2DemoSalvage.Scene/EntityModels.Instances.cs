@@ -51,6 +51,10 @@ public sealed partial class EntityModelSet
     /// <remarks>Set by the caller each frame, as <see cref="CurrentTick"/> is; pause and demo speed do not stop it.</remarks>
     public double RealTime { get; set; }
 
+    /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
+    /// <remarks>Set by the caller each frame, as <see cref="RealTime"/> is; a pause recorded in the demo never sets it.</remarks>
+    public bool HoldsJiggle { get; set; }
+
     /// <summary>
     /// The `m_flAnimTime` `FrameAdvance` has restamped an entity to, in seconds, from the tick it joined the client-side
     /// animation list: the highest `gpGlobals->curtime` drawn since (<c>ClientClock.HighestCurTickBetween</c>, B880 review

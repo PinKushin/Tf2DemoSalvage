@@ -49094,7 +49094,7 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
-## B912 — jiggle bones keep settling while the viewer is paused (2026-12-05) — OPEN, D279
+## B912 — jiggle bones keep settling while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*, not seen). `ViewerSession.RenderFrame` calls `MomentPresenter.NextFrame` every frame, paused
 or not, and it re-poses the held moment at `VguiSeconds()`, the window's wall clock (`MomentPresenter.cs:753-764`,
@@ -49111,7 +49111,19 @@ Either must key on the viewer's pause, not a server pause (`ClientFrameTime.Runn
 recording shows (no parity change in playback). `PausedFrameUiTests` would see it right after a pause; its first run
 took its paused pair on a pose already settled.
 
-## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — OPEN, D279
+**Fixed (2026-12-05) by the second way, the coordinator's choice under D279.** `WindowFrame.ViewerPaused` is
+`!_transport.Playing` (`ViewerSession.Frame.cs`), never `ClientFrameTime.Running`; it reaches `MomentView.ViewerPaused` and
+`MomentPresenter.NextFrame(realTime, viewerPaused)`, which set `MomentInfo.HoldsJiggle`, then `EntityModelSet.HoldsJiggle`,
+`SkeletonPose.HoldsJiggle` and `JiggleBones.Build(…, held)`. A held build integrates nothing: it writes the last simulated
+output carried on this frame's goal (`HeldOnGoal`, the swing relative to the goal, so a bone on a moving parent stays on
+it) and moves `LastUpdate` to now, so the first unheld frame steps one frame rather than seeing the whole pause as a gap
+past `RestartAfter`. B744's every-frame re-pose stays; it is the solver that holds. Playing is unchanged: `held` is false
+and the old body runs as it was. *Tested*: `JiggleHoldTests` (four, Animation.Tests), and
+`NextFrame_WhileTheViewerIsPaused_HoldsTheJiggleBones`, `Show_WhileTheViewerIsPaused_HoldsTheJiggleBones`
+(Presentation.Tests); sabotaged — the held branch skipped when `currentTime < 0` never fires, all four `JiggleHoldTests`
+red; `_reposeHeld = false`, the `NextFrame` test red; `HoldsJiggle = view.FlipViewModels`, the `Show` test red.
+
+## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
 captures 2 s apart): the chat line `xDavid7x : !gg` faded, up to 93 levels in its cell. The HUD's `gpGlobals->realtime` is `FramePresenter.HudClockAt` over
@@ -49125,6 +49137,19 @@ HUD against the user's own actions. Splitting the animation clock from the tick 
 The tools panel (`cl_showfps`, `cl_showpos`, `VguiTools.Frame`, `FramePresenter.Hud.cs:853`) reads the same clock and is a
 measuring instrument, not an effect: it should keep running.
 
+**Fixed (2026-12-05) by splitting the clock, the coordinator's choice under D279.** `HudState` carries two: `TickTime`, the
+old clock (`HudClockAt`, seek pre-roll and landing shift included), which `HudViewport.TimeMillis`, the tick signals'
+`ShiftClocks` and the floating health icon's tick start read, so the 250 ms `OnTick`s keep running and a camera switch or
+`+showscores` reaches the HUD while paused; and `RealTime`, now the animation clock — `FramePresenter.AnimationClockAt`,
+the tick clock less the wall time the viewer has spent paused, held at its value while `ViewFrame.ViewerPaused` and no
+pre-roll runs — which a chat line's fade (`VguiRichText.HudClock`), the model panels, death notices, the freeze panel,
+streak notices and condition icons read. Played on, the animation clock goes on from where it held, no jump; every stamp
+and its comparison stay on one clock. Never paused, the two are equal, so playback is unchanged. The tools panel reads
+the window's wall clock itself (`window.RealSeconds()`) and is untouched. *Tested*:
+`Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock` (Presentation.Tests: animation clock equal
+across 3 s paused, tick clock +3 s, +1 s after playing on; control +1 s playing); sabotaged — `frame.FirstPerson` in place
+of `frame.ViewerPaused`, red.
+
 ## B914 — the live viewer never sets the material proxies' clock: every time-driven proxy draws at time 0 (2026-12-05) — OPEN
 
 Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `WorldRenderer.cs:2963`). Its only setters are
@@ -49135,7 +49160,7 @@ it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRender
 plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it. **Not verified by looking.** When it is
 set, it is curtime on the client's clock (`DemoTimeline.CurTickAt`), held while paused (D279).
 
-## B915 — the bloom amount walks per frame while the viewer is paused (2026-12-05) — OPEN, D279
+## B915 — the bloom amount walks per frame while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 *Measured* by `PausedFrameUiTests` on its first run: across two paused captures of z1800 at 20000, 2 s apart, every world
 pixel that changed moved by one level, darker on average (mean signed step -0.83 red, -0.34 green, -0.17 blue over
@@ -49151,6 +49176,25 @@ owner can see**: gating the walk on the exposure's frame time (`ExposureSeconds`
 pending `--shot`) keeps `--shot`'s settle wait working, but it would also hold the bloom through a recorded server pause,
 which TF2 walks (a parity change in playback), and a paused seek would show the old amount where a playthrough shows
 the new. Keying it on the viewer's own pause needs that pause in the device's feeds, which it does not carry today.
+
+**Fixed (2026-12-05) by carrying the viewer's pause into the feeds, the coordinator's choice under D279.**
+`ViewerPresenter.UploadCameraOver` sets `IViewerDevice.BloomHold` from `PausedBloom.Next(frame.ViewerPaused, tick,
+timeline)`; `Device3D` copies it into `DrawFeeds.Bloom` at hand-off, and `BloomAmount.Next(hold, …)` walks as before
+when not held. Held, the goal follows the controller but the amount does not move, and it counts as settled, so a
+capture does not wait on a walk that will not come. **A paused seek lands on the playthrough's amount** (D270): a paused
+frame on a tick the viewer did not play to — a paused seek's frame, the load's opening tick, a demo switch — is a new
+landing, and its amount is `BloomAmount.Walked`, the walk at one frame a tick (D270's oracle) from the static's one toward
+each tick's `Tonemap.At` goal, from the demo's first tick or 300 ticks back (0.95^300 = 2e-7, *arithmetic*). Pausing
+after play holds the amount where the last played frame left it. A recorded server pause is not the viewer's, so the
+amount still walks through it, as TF2's does (no parity change in playback). *Tested*: `Next_HeldForTenFrames_KeepsTheAmountAndIsSettled`, `Next_HeldWithANewLanding_TakesTheLandingsAmountOnce`,
+`Walked_TwoTicksFromTheFirst_IsTwoFramesWalk` (Rendering.Tests); `PausedBloomTests` (two, Presentation.Tests); sabotaged
+— an unheld walk on landing 0 reddens the first, `hold.Amount * 2f` the second, `_landings += 0` the
+`PausedBloomTests` landing test.
+
+*Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
+paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three
+fixes the paused pair differed in 101,668. **Not verified by looking**: a paused seek's landing amount is asserted only
+through `PausedBloomTests` on a demo without a tonemap controller, where every tick's amount is one.
 
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
