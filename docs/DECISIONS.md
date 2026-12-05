@@ -12072,3 +12072,31 @@ above the engine, listed in `docs/ABOVE-VALVE.md` with a test once one exists. A
 The audit that finds what still moves while paused, and the test that holds the rule (a paused frame rendered twice, some
 time apart, is identical), are owed as their own branch after B903; any effect found moving is filed as a bug.
 
+## D280 — `game-file list` and `game-file grep` search the game's shipped data without extracting (2026-12-03)
+
+The owner was forwarded a Linux FUSE tool that mounts VPKs so they can be grepped. **Owner:** *"thats a very good idea i
+think"*, and on whether to build it: *"this is a decision i want it if we dont have anyuthging like it and it will increase
+our speed or make things easier or more token effiecent"*.
+
+**Why it followed.** The condition was "if we don't have anything like it". Checked 2026-12-03: `GameArchives.Paths()`
+enumerated VPK paths for censuses, and `game-file <path>` read one named file, but no probe listed paths by pattern or
+searched file contents, so "which shipped file mentions X" meant extracting archives. We already read VPKs in-process, so
+the FUSE tool's equivalent is a probe mode, not a mount.
+
+**Decisions.**
+1. `game-file list <glob-or-prefix>` and `game-file grep <regex> [path-glob]` extend the existing probe rather than adding
+   one. Both go through `GameArchives` as `gameinfo.txt` declares it: the install's search path, `tf/custom/*` and the
+   loose `tf/` folder included, so a hit can be the user's own content, and each line names its source. The viewer's
+   own HUD choice, its own custom folder and a map's pakfile are not in it.
+2. `GameArchives.Entries(includeLoose)` is the one new enumeration, in search order, with each path's source. `Paths()` is
+   now built on it and stays VPK-only, so a census of what Valve ships still excludes what a user added. VPK paths come
+   out upper case, as the archive's directory keys them.
+3. `grep` prints the first 50 matches as `path:line: text  [source]` and then counts files searched, files skipped and
+   matches, so an empty answer is told from a broken glob. It skips binaries by extension before reading, decodes by
+   byte-order mark (TF2's localization files are UTF-16), treats any other file with a NUL as binary, and cuts a long
+   line to 200 characters around the match. The text rules are `TextSearch`, held by `TextSearchTests`.
+
+**Review (2026-12-04, Fable, Sonnet and Codex; Grok's quota was spent).** The first version claimed it answered "what the
+viewer would read", read every file whole to sniff 512 bytes, skipped UTF-16 files as binary, missed `$` on CRLF lines
+and `^` after a BOM, and let one unreadable subfolder end the walk. All fixed as above.
+
