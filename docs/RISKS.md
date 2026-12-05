@@ -49134,6 +49134,27 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 `Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
 `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
+## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
+
+Seen while measuring B909: in 3 of about 20 viewer runs on the f12 demo the viewer stopped with "Operations that change
+non-concurrent collections must have exclusive access" (*observed*, from the crash log). The stack ran
+`FrameSequence.Simulate` → `FinishSkip` → `MomentScene.Pose` → `WeaponModels.WeaponSkinFor`. The other writer is
+*inferred*, not caught on a stack: the background checkpoint pass poses through the same `WeaponModels`.
+`MaterialOverrideFor` and `WeaponSkinFor` each cache their answer per item wire in a plain `Dictionary`, checked and
+written with no lock, while `_recipes` beside them was already under `lock`.
+
+Not parity: the engine resolves these on its one client thread, so it has no such race.
+
+**Fix:** both caches are `ConcurrentDictionary`, read with `TryGetValue` and written with the value overload of
+`GetOrAdd`. A lost race resolves one key twice, and every thread gets the one stored instance back. The value
+overload captures nothing, so a hit allocates nothing. *Tested*:
+`WeaponModelsConcurrencyTests.WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropAndShareOneStoredAnswer`.
+It uses eight background threads behind a barrier, with a shared prop on every fourth call, and asserts that every
+thread holds the same skin instance for that prop. The test lives outside the conformance suites because it cites no
+engine behaviour. The reproduction is probabilistic: on a plain `Dictionary` it went red in 5 of 5 runs, and with `TryAdd` keeping the loser's own copy it went red in
+5 of 5 runs on the shared-instance assertion. Not
+verified in the viewer since the fix: the crash was intermittent, so a few clean runs would prove little.
+
 ## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
 
 Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling

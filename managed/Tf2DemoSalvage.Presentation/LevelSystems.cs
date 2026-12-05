@@ -192,7 +192,8 @@ public sealed class LevelSystems
     /// <param name="game">The install.</param>
     /// <remarks>
     /// The weapon table is the install's one object, shared by every pipeline: its lazily read scripts, schema and paint kits
-    /// are each taken under their own lock (`WeaponModels`), which is what lets the pass read it beside the frame.
+    /// are each taken under their own lock, and its per-item paint answers are concurrent dictionaries (`WeaponModels`,
+    /// B919), which is what lets the pass read it beside the frame. A new cache on it must be one or the other.
     /// </remarks>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void BindGame(MomentScene moment, PlayerAppearances appearances, GameContent game)
