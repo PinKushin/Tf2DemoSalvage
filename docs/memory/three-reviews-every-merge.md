@@ -32,4 +32,10 @@ one of the three.
 - Fixes for findings: all four again on the fix diff, asked whether the fix added anything (behaviour, scope, a new
   defect). Repeat until a round finds nothing new; then gate, merge.
 
+**Drift caught 2026-12-05.** B919, B909 and B905 merged with the lead's `/code-review` plus ONE
+`caveman:cavecrew-reviewer` each — one outside seat instead of three, and cavecrew has no seat (owner, 2026-11-27:
+*"cavecrew doesnt have a seat, its a waste i think"*). Owner, asked whether that was a newer decision: *"you drifted"*.
+The seats are Sonnet, Fable (`delegate_task`), Gemini 4 Hydrogen and GLM, every merge and every fix round, whatever the
+diff's size; "small diff, one reviewer" was never a rule. The three under-reviewed merges were reviewed after the fact.
+
 Related: [[review-before-gate]], [[review-for-recall]], [[grok-reviews-and-docs]], [[never-use-fable]], [[read-the-diff-before-merging-agent-work]].
