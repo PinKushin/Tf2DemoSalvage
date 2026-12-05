@@ -704,9 +704,16 @@ public sealed partial class FramePresenter
                          _frame.HealTargetMarker,
                          _sound.Scripts,
                          Replaying,
-                         seeked)))
+                         seeked,
+                         _sound.Reloads)))
             {
                 _sound.Emit(whiz, view: true);
+            }
+
+            // The crit-boosted players' loops, which are the demo's, not the camera's.
+            foreach (SceneSound loop in _bursts.CritPowerSounds)
+            {
+                _sound.Emit(loop);
             }
 
             _seekPending = false;
@@ -728,6 +735,12 @@ public sealed partial class FramePresenter
             _frameParticles.JoinWater(_effectEntities.WaterBuilt);
 
             partAt = Part("camera particles/build", partAt);
+        }
+        else
+        {
+            // No effects run, but the CritPower loops still take a landing held (B903 reviews 19, 20): the seek stays pending
+            // for the effects, which may never run on this map.
+            _bursts.PassCritPower(tick, Replaying, seeked, _sound.Reloads);
         }
 
         batches = _impacts.With(batches, impacts);

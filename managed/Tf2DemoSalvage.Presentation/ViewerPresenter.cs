@@ -590,6 +590,19 @@ public sealed partial class ViewerPresenter : IDisposable
     public void Dispose()
     {
         ReleaseCorpseRecord();
+
+        // **Waited for here, unlike a demo switch** (B910): a closed presenter must not keep reading the demo's file or
+        // building a timeline on the pass's thread. The pass stops at its next tick or decode step once cancelled.
+        if (_checkpointPass is { } pass)
+        {
+            pass.Cancel();
+
+            if (!pass.Join(PassStopWait))
+            {
+                _log.LogWarning("{Message}", $"the checkpoint pass had not stopped {PassStopWait.TotalSeconds} s after closing");
+            }
+        }
+
         _checkpointPass?.Dispose();
         _checkpointPass = null;
         ReleaseVoice();
@@ -807,6 +820,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>The background checkpoint pass over the open demo, or null (D271).</summary>
     private CheckpointPass? _checkpointPass;
+
+    /// <summary>How long <see cref="Dispose"/> waits for a cancelled pass to end before it says so and lets go (B910).</summary>
+    private static readonly TimeSpan PassStopWait = TimeSpan.FromSeconds(10);
 
     /// <summary>The `demo_*` ConVars the running pass keeps its checkpoints under, or null with no pass.</summary>
     private DemoViewConVars? _passViewConVars;

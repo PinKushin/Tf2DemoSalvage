@@ -243,6 +243,13 @@ public sealed partial class SoundPresenter(
     /// <summary>Whether the last <see cref="Update"/> landed a reload: every channel was stopped (B550).</summary>
     public bool Reloaded { get; private set; }
 
+    /// <summary>
+    /// How many reloads have stopped every channel: a sound kept by another presenter across frames that may not see the
+    /// one <see cref="Reloaded"/> names — a crit-boosted player's CritPower loop (B903) — compares this, the decision itself,
+    /// rather than working out a second time whether a seek went back.
+    /// </summary>
+    public int Reloads { get; private set; }
+
     /// <summary>`S_StopAllSounds( true )`, as `StartPlayback` begins (B550): every channel and those followed, the soundscape, the late.</summary>
     private void StopForReload(IAudioSink output)
     {
@@ -506,6 +513,7 @@ public sealed partial class SoundPresenter(
         // %s"); nothing on the way ahead stops anything, so what was playing keeps playing.
         if (reloads)
         {
+            Reloads++;
             StopForReload(output);
         }
 
@@ -933,6 +941,22 @@ public sealed partial class SoundPresenter(
         return sound with { DelaySeconds = delay, ServerTimed = false };
     }
 
+    /// <summary>
+    /// The other half of `snd_showstart`'s start line: TF2 prints `&lt;sound&gt; Stopped.` for a start carrying SND_STOP, so a
+    /// loop's end can be lined up with the game's as its start is (B903). The tick is the stop's stamp.
+    /// </summary>
+    private void LogStop(SceneSound sound, string what)
+    {
+        if (audio.IsEnabled(LogLevel.Debug))
+        {
+            audio.LogDebug(
+                "{Message}",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"sound stop tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : {what}"));
+        }
+    }
+
     /// <summary>Plays, or silences, one sound the schedule produced.</summary>
     private void Start(
         IAudioSink output,
@@ -988,6 +1012,8 @@ public sealed partial class SoundPresenter(
 
             if (sound.Name.Length == 0)
             {
+                LogStop(sound, "names no sound");
+
                 return;
             }
 
@@ -1026,6 +1052,25 @@ public sealed partial class SoundPresenter(
                     "{Message}",
                     $"stopped while loading '{sound.Name}' (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
             }
+
+            // What it stopped is the value used here. A sink without handles silences by name and cannot say whether it
+            // matched, so that case says so rather than "nothing".
+            string what = "stopped nothing";
+
+            if (hit)
+            {
+                what = "stopped a voice";
+            }
+            else if (waiting >= 0)
+            {
+                what = "stopped a waiting start";
+            }
+            else if (!output.HandsOutVoices)
+            {
+                what = "silenced by name, the sink cannot say what";
+            }
+
+            LogStop(sound, what);
 
             return;
         }

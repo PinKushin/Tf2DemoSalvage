@@ -62,6 +62,9 @@ public readonly record struct FiredAnimationEvent(
 /// <c>TF_COND_URINE</c> — multipliers above one, which is how the effect brightens into yellow
 /// rather than tinting toward it.
 /// </param>
+/// <param name="Glow">
+/// The crit, hype or buff multiplier for this entity's owner (B903), or null for white — <c>CProxyModelGlowColor</c>.
+/// </param>
 /// <param name="Mirrored">
 /// Whether this is a viewmodel, drawn mirrored — which reverses its winding, so the cull has to
 /// flip with it or the weapon draws inside out.
@@ -155,6 +158,9 @@ public readonly record struct ModelInstance(
     // substitution going wrong once already, where `_white` turned out to be the magenta chequer.
     (float Red, float Green, float Blue)? Urine = null,
     bool Mirrored = false,
+
+    // `ModelGlowColor`'s multiplier for this entity (B903), null for white; a reference for the size budget.
+    GlowTint? Glow = null,
 
     // **Where the model stands, which its Matrix does not always say** (B170). A baked model is put
     // in the world by its matrix; a SKINNED one is put there by its bones and leaves the matrix at
@@ -595,6 +601,10 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// White when nothing supplies it, which is the proxy's own resting value — a multiply by one.
     /// </remarks>
     public Func<SceneProp, (float Red, float Green, float Blue)>? UrineTint { get; set; }
+
+    /// <summary>The crit, hype or buff tint for each prop, for <c>CProxyModelGlowColor</c> (B903).</summary>
+    /// <remarks>White when nothing supplies it, the proxy's resting value.</remarks>
+    public Func<SceneProp, GlowTint?>? GlowColor { get; set; }
 
     /// <summary>What the invisibility proxies bind for each prop; production supplies `MomentScene.CloakOf`.</summary>
     /// <remarks>Null means nobody is cloaked, which is both proxies' value for an entity no spy owns.</remarks>

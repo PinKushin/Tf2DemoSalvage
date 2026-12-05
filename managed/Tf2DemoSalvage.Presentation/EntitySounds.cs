@@ -81,6 +81,25 @@ public static class EntitySounds
             Order = order,
         };
 
+    /// <summary>
+    /// `SoundCreate` then `controller.Play( patch, 1.f, 100.f )`: `CSoundPatch::Init` (`soundenvelope.cpp:353-381`) keeps the
+    /// script's wave, volume, soundlevel and channel, and the patch plays at pitch 100 and at volume 1 times the script volume
+    /// it kept — a SCALED draw, whose script volume the deal supplies.
+    /// </summary>
+    /// <param name="drawn">The patch's `Init` draw (<see cref="Emit"/> with `emitted` false), or null when no script declares the name.</param>
+    /// <param name="kept">Whether a later stop names it (a loop), so its deal is kept (<see cref="ScriptWaveDraw.Kept"/>).</param>
+    /// <returns>The patch as played, or null.</returns>
+    internal static SceneSound? PlayedPatch(SceneSound? drawn, bool kept) =>
+        drawn is { } sound
+            ? sound with { Pitch = PatchPitch, Volume = PatchVolume, WaveDraw = sound.WaveDraw! with { Scaled = true, Kept = kept } }
+            : null;
+
+    /// <summary>The volume `Play( patch, 1.f, 100.f )` plays a patch at.</summary>
+    private const float PatchVolume = 1f;
+
+    /// <summary>The pitch `Play( patch, 1.f, 100.f )` plays a patch at.</summary>
+    private const int PatchPitch = 100;
+
     /// <summary>The stream an entity's sounds at a tick draw from.</summary>
     /// <param name="tick">When.</param>
     /// <param name="entity">The entity.</param>

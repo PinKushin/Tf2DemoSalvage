@@ -209,6 +209,40 @@ public sealed class FramePresenterTests
     }
 
     /// <remarks>
+    /// **The CritPower loops read the sound side's own reload decision** (B903 merge review): a seek's landing on a frame
+    /// that runs no effects hears the reload count the sound presenter kept, here two — the open and a skip back. Without
+    /// the seek no landing is taken and nothing is heard — the control.
+    /// </remarks>
+    [TestCase(true, 2)]
+    [TestCase(false, 0)]
+    public void DrawOver_ASeeksLandingWithNoTrailDefinition_HearsTheSoundSidesReloads(bool seek, int heard)
+    {
+        EntityModelSet models = new();
+        MomentScene moment = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter moments = new(moment, new FrameLedger(), NullLogger.Instance);
+        SoundPresenter sound = new(
+            new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance),
+            new ActiveLoops(),
+            static _ => null,
+            NullLogger.Instance) { Schedule = new SoundSchedule([]) };
+        FramePresenter frames = new(models, moment, moments, sound, NullLogger.Instance, NullLogger.Instance, NullLogger.Instance);
+        ScriptWaveDeckConformanceTests.Silent sink = new();
+
+        sound.Update(sink, 100, (0f, 0f, 0f), (0f, -1f, 0f), 1.5d);
+        sound.Update(sink, 50, (0f, 0f, 0f), (0f, -1f, 0f), 0.75d);
+        sound.Reloads.ShouldBe(2, "the condition: the open and the skip back each reloaded");
+
+        if (seek)
+        {
+            frames.ShowMomentOver(Frame(tick: 50), 50d, null, static tick => Frame(tick: (int)tick));
+        }
+
+        frames.DrawOver(Frame(tick: 50), AlongX, new FakeFrameDevice());
+
+        frames.CritPowerReloadsHeard.ShouldBe(heard);
+    }
+
+    /// <remarks>
     /// **The glow gate fades on `gpGlobals->frametime`** (`GetFractionVisible`, `c_pixel_visibility.cpp:362, 390`), which
     /// `GetFrameTime` answers 0 while paused (B880 review 13d): a paused frame of 0.05 real seconds fades nothing; a playing
     /// one at half speed fades its 0.025 demo seconds, not the real 0.05.

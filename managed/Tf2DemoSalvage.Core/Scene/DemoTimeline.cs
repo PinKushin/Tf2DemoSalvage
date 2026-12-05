@@ -252,7 +252,10 @@ public readonly record struct ScenePlayer(
     /// <summary>`m_iAmmo` by ammo type, or null when never sent.</summary>
     public IReadOnlyList<int>? Ammo { get => D.Ammo; init => _detail = ScenePlayerDetail.Normal(D with { Ammo = value }); }
 
-    /// <summary>What the player carries and wears, with each item's attributes — the recorder's alone; null otherwise.</summary>
+    /// <summary>
+    /// What the player carries and wears, with each item's attributes, for every player: `m_hMyWeapons` is sent to all
+    /// (`basecombatcharacter.cpp:204`); null when none arrived.
+    /// </summary>
     public IReadOnlyList<SceneItem>? Items { get => D.Items; init => _detail = ScenePlayerDetail.Normal(D with { Items = value }); }
 
     /// <summary>The player's own `m_AttributeList` — what `CAttributeContainerPlayer` applies first; null when empty.</summary>
@@ -487,6 +490,24 @@ public readonly record struct ScenePlayer(
 
     /// <summary>`m_Shared.m_flHypeMeter` (:570): `GetScoutHypeMeter()`, 0..100.</summary>
     public float? HypeMeter { get => D.HypeMeter; init => _detail = ScenePlayerDetail.Normal(D with { HypeMeter = value }); }
+
+    /// <summary>`m_Shared.m_flChargeMeter` (:573, `DT_TFPlayerShared`, every player): `GetDemomanChargeMeter()`, 0..100.</summary>
+    public float? ChargeMeter { get => D.ChargeMeter; init => _detail = ScenePlayerDetail.Normal(D with { ChargeMeter = value }); }
+
+    /// <summary>`m_Shared.m_iNextMeleeCrit` (:557, `DT_TFPlayerShared`): `GetNextMeleeCrit()`, `MELEE_NOCRIT` (0) when none.</summary>
+    public int? NextMeleeCrit { get => D.NextMeleeCrit; init => _detail = ScenePlayerDetail.Normal(D with { NextMeleeCrit = value }); }
+
+    /// <summary>
+    /// `m_Shared.m_flHolsterAnimTime` (`tf_player_shared.cpp:440`, `DT_TFPlayerShared`, every player): the curtime a delayed
+    /// weapon switch completes, 0 when none is pending.
+    /// </summary>
+    public float? HolsterAnimTime { get => D.HolsterAnimTime; init => _detail = ScenePlayerDetail.Normal(D with { HolsterAnimTime = value }); }
+
+    /// <summary>
+    /// `m_Shared.m_hSwitchTo` (`tf_player_shared.cpp:441`, `DT_TFPlayerShared`): the weapon a delayed switch goes to, resolved
+    /// as <see cref="ActiveWeapon"/> is, or null.
+    /// </summary>
+    public int? SwitchTo { get => D.SwitchTo; init => _detail = ScenePlayerDetail.Normal(D with { SwitchTo = value }); }
 
     /// <summary>`m_Shared.m_iRevengeCrits` (:559): `GetRevengeCrits()`.</summary>
     public int? RevengeCrits { get => D.RevengeCrits; init => _detail = ScenePlayerDetail.Normal(D with { RevengeCrits = value }); }
@@ -1704,7 +1725,7 @@ public sealed class DemoTimeline
     }
 
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
-    /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is local-only, so only the recorder's arrive.</remarks>
+    /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is sent to every player (`basecombatcharacter.cpp:204`).</remarks>
     private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities)
     {
         IReadOnlyList<int> weapons = player.MyWeapons();
@@ -5771,6 +5792,10 @@ public sealed class DemoTimeline
                     // Local data: only the recorder's arrives, so only his is looked for.
                     DominatingMe = player.EntityIndex == recorderSlot + 1 ? DominatingMe(player) : null,
                     HypeMeter = player.Number("DT_TFPlayerShared.m_flHypeMeter"),
+                    ChargeMeter = player.Number("DT_TFPlayerShared.m_flChargeMeter"),
+                    NextMeleeCrit = player.Integer("DT_TFPlayerShared.m_iNextMeleeCrit"),
+                    HolsterAnimTime = player.Number("DT_TFPlayerShared.m_flHolsterAnimTime"),
+                    SwitchTo = entities.Resolve(player.Integer("DT_TFPlayerShared.m_hSwitchTo")),
                     RevengeCrits = player.Integer("DT_TFPlayerShared.m_iRevengeCrits"),
                     RuneCharge = player.Number("DT_TFPlayerShared.m_flRuneCharge"),
                     KartNextAvailableBoost = player.Number("DT_TFPlayer.m_flKartNextAvailableBoost"),
@@ -10049,6 +10074,57 @@ public sealed class DemoTimeline
     /// <summary>Whether a stated pose is a dormant entity's: out of the PVS (B5; carried apart from `Hidden` since review 6, R7).</summary>
     private static bool Dormant(in ScenePose pose) => pose.OutOfPvs;
 
+    /// <summary>
+    /// A no-draw entity's prop at a moment — a holstered weapon, which <c>EF_NODRAW</c> keeps out of the props — for a caller
+    /// that sets up its bones anyway: a crit glow left on it after a switch reads its hitboxes every frame
+    /// (`particlesystemquery.cpp:392-417`), drawn or not (B903).
+    /// </summary>
+    /// <param name="entityIndex">The entity's slot.</param>
+    /// <param name="tick">The moment.</param>
+    /// <returns>
+    /// Its prop at its last stated pose, no-draw or out of the PVS; null when its stated pose is not hidden — the props hold
+    /// it — or no occupant of the slot covers the tick.
+    /// </returns>
+    /// <remarks>
+    /// *Interpolated:* the last stated pose, not an interpolated sample. A bone-merged weapon's bones are its wearer's, so
+    /// its own origin is not read (`EntityModelSet.PosedHitboxes`). **The same object while pose and facts hold**, as the
+    /// props are, so a frame that changed nothing reads as no update. The cache key omits what `BuildProp` resolves through
+    /// handles (a move parent, an owner): a weapon's are its owner's, fixed for its life in the slot (review 11).
+    /// </remarks>
+    public SceneProp? HiddenPropAt(int entityIndex, double tick)
+    {
+        // Out of the PVS too (review 12, Fable): dormancy only stops emission, and a dormant effect's live particles keep
+        // simulating and reading the weapon's hitboxes (`CParticleCollection::Simulate` never reads the dormant flag,
+        // docs/findings/79; `particlesystemquery.cpp:412-417`), so the fade is drawn on its bones.
+        if (TrackFor(entityIndex, tick) is not { } track || track.Held(tick) is not { Hidden: true } stated)
+        {
+            return null;
+        }
+
+        ScenePropFacts facts = track.FactsAt(tick);
+        int? recorderTeam = FrameAt((int)Math.Floor(tick))?.RecorderTeam;
+
+        // Under the sampling lock, as the props are: a built timeline is shared by every view (B438).
+        lock (_sampling)
+        {
+            if (_hiddenProps.TryGetValue(track, out (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop) built) &&
+                built.Pose == stated && built.Facts == facts && built.RecorderTeam == recorderTeam)
+            {
+                return built.Prop;
+            }
+
+            SceneProp prop = BuildProp(track, tick, stated, recorderTeam);
+
+            _hiddenProps[track] = (stated, facts, recorderTeam, prop);
+
+            return prop;
+        }
+    }
+
+    /// <summary>Each track's last <see cref="HiddenPropAt"/> answer, by the pose, facts and recorder's team it was built from.</summary>
+    /// <remarks>ponytail: never pruned; one entry per track ever asked, a few per player.</remarks>
+    private readonly Dictionary<ScenePropTrack, (ScenePose Pose, ScenePropFacts Facts, int? RecorderTeam, SceneProp Prop)> _hiddenProps = [];
+
     /// <summary>Builds the prop a track serves until something changes it.</summary>
     /// <remarks>
     /// **A wearable's weapon handle is dereferenced here, against every entity, not against what is drawn** (B770):
@@ -10570,6 +10646,26 @@ public sealed class DemoTimeline
     /// <param name="tick">The demo tick.</param>
     public int? ServerTickAt(int tick) => FrameAt(tick)?.ServerTick;
 
+    /// <summary>The server's curtime at a moment: the last `net_Tick`'s server tick, as the HUD reads it, plus the fraction shown.</summary>
+    /// <param name="tick">The demo tick, fractional while playing.</param>
+    /// <returns>The curtime in seconds; the demo tick stands in before any `net_Tick`.</returns>
+    public float ServerTimeAt(double tick)
+    {
+        int whole = (int)Math.Floor(tick);
+
+        return (float)(((ServerTickAt(whole) ?? whole) + (tick - whole)) * IntervalPerTick);
+    }
+
+    /// <summary>
+    /// `gpGlobals->curtime` while the packet at a tick is read — its server tick (`CClientState::ProcessTick`) — on the
+    /// demo's base, the one <see cref="CurTickAt"/> counts on: carried by <see cref="ClientClock.FirstOffset"/>, as every
+    /// stamp is. A client value written there and read by a frame compares on one clock.
+    /// </summary>
+    /// <param name="tick">The demo tick.</param>
+    /// <returns>The seconds; the demo tick stands in before any `net_Tick`.</returns>
+    public float PacketTimeAt(int tick) =>
+        (ServerTickAt(tick) is { } server ? server + (Clock.FirstOffset ?? 0) : tick) * IntervalPerTick;
+
     /// <summary>Every `team_round_timer` at a tick.</summary>
     /// <param name="tick">The demo tick.</param>
     public IReadOnlyList<SceneRoundTimer> RoundTimersAt(int tick) => FrameAt(tick)?.RoundTimers ?? [];
@@ -10620,6 +10716,15 @@ public sealed class DemoTimeline
     /// through — which is how a client-emitted sound such as an explosion's decides whether to ask an item.
     /// </remarks>
     public int? RecorderTeamAt(int tick) => FrameAt(tick)?.RecorderTeam;
+
+    /// <summary>The tick of the packet <see cref="PlayersAt(int)"/> answers from, or null before the first.</summary>
+    /// <param name="tick">The tick being shown.</param>
+    /// <returns>The packet's tick: the same for every tick until the next packet.</returns>
+    /// <remarks>
+    /// The packet's identity: <see cref="PlayersAt(int)"/> may answer a new list for the same packet, since a frame with an
+    /// unstated team or class is filled on every read (<see cref="FirstStatedRoster.Fill"/>).
+    /// </remarks>
+    public int? PacketTickAt(int tick) => FrameIndexAt(tick) is int found && found >= 0 ? _frames.TickAt(found) : null;
 
     /// <summary>The most recent frame at or before a tick.</summary>
     /// <remarks>

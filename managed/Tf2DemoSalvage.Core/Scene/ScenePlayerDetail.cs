@@ -64,6 +64,12 @@ internal sealed record ScenePlayerDetail
     public IReadOnlyList<float>? ItemChargeMeter { get; init; }
     public System.UInt128? DominatingMe { get; init; }
     public float? HypeMeter { get; init; }
+    public float? ChargeMeter { get; init; }
+    public int? NextMeleeCrit { get; init; }
+    public float? HolsterAnimTime { get; init; }
+
+    /// <inheritdoc cref="ScenePlayer.SwitchTo"/>
+    public int? SwitchTo { get; init; }
     public int? RevengeCrits { get; init; }
     public float? RuneCharge { get; init; }
     public float? KartNextAvailableBoost { get; init; }

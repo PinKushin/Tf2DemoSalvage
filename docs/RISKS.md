@@ -49058,13 +49058,418 @@ frame's effects is `CParticleProperty::OwnerSetDormantTo` (`particle_property.cp
 the dispatch's check, cited for it before (Sonnet). The main merge (B874) builds and agrees with B880's cuts. *Not
 verified by looking.*
 
-## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — OPEN
+## B904 — proxy outputs the renderer drops: `$phongboost`, `$selfillumfresnelminmaxexp`, `$envmaptint`, `$phongtint` (2026-12-04) — OPEN
+
+Found in B903 part 3. *Read*: `WorldRenderer.Publish` writes a proxy's result into the variable table and pushes only
+`$color2` and (since B903) `$selfillumtint` into the material constants, so any other shader parameter a proxy writes is
+computed and never drawn. The engine sets the variable and the shader reads it at its next bind (`IMaterialVar::SetVecValue`,
+then the helper's upload). *Measured on the shipped files* (`vmt-proxy Equals`): `$invulnphong -> $phongboost`,
+`$invulnfmax -> $selfillumfresnelminmaxexp[1]`, `$invulnexponent -> $selfillumfresnelminmaxexp[2]` on 64 materials each
+(the invulnerability look), `$playerdistance -> $envmaptint[1]` on 5, `$color2 -> $phongtint` on 3. Not yet read: which
+proxy writes each `$invuln*` source, and each target's constant in the skin shader. Not drawn, not compared with TF2.
+
+## B905 — particle systems TF2 precaches but no demo message names may draw as nothing (2026-12-04) — OPEN
+
+Found in B903 part 5. *Read*: a map load uploads textures only for the systems `LoadedMap.ParticleSystemsUsed` lists,
+which are those the demo's messages, tracers and a few known families reach. An effect the client makes on its own, with
+no message naming it, has its definition but not its materials, and draws nothing unless another listed effect shares
+them; B903's crit glow was one (*measured*: zero view-model batches until it was listed). TF2 precaches many such systems
+for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgained_*` :3028-3033, `critgun_weaponmodel_*`
+:3034-3035, `overhealedplayer_*_pluses` :3036-3037, `highfive_*` :3038-3039, `god_rays` :3040, `taunt_flip_land_*`
+:3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
+against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
+
+## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — OPEN
+
+Found verifying B903 (*measured*, `snd_showstart` on `b903_local.dem`): TF2 plays `)weapons\weapon_crit_charged_on.wav`
+when the charge crit starts and `weapon_crit_charged_off.wav` 0.840 s later as it ends, both src 1, channel 6, gain 0.25,
+and stops the `on` each time. The viewer plays neither. *Read*: `CTFPlayerShared::OnAddDemoCharge` stops then emits
+`DemoCharge.ChargeCritOn`, and `OnRemoveDemoCharge` stops it and emits `DemoCharge.ChargeCritOff`, on the client for any
+player, not only the local one (`tf_player_shared.cpp:3397-3403`, `:6922-6928`). Not yet read: which condition calls those
+two hooks, and why TF2 logs each start twice.
+
+## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
+
+Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `ClearEmitted` while it has no schedule, so
+the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
+known that emits in that window.
+
+## B910 — a disposed `ViewerPresenter`'s background demo read outlives `Dispose` (2026-12-04) — FIXED
+
+*Measured* once, gate phase 1 on the B903 branch (Presentation 2599 of 2600):
+`ReadLaunch_AHudFlagAndARememberedHud_TheFlagReachesTheInstall` loads `launch.dem`, disposes the presenter, and writes
+`launch.dem` again for a second presenter; the write threw `IOException`, a sharing violation. *Read*: the load starts a
+background pass whose `Open` reads the whole demo (`ViewerPresenter.cs:751`, `File.ReadAllBytes`) under a cancellation
+token; `Dispose` cancels it and does not wait, so the read can still hold the file and the decode can still build a
+timeline after the presenter is gone.
+
+**Fixed**: `ViewerPresenter.Dispose` cancels the pass and waits for it, up to 10 s, logging a warning if it has not ended;
+a demo switch (`StopCheckpointPass`) still never waits, as the UI thread cannot hold for a decode.
+`Dispose_WhileThePassRuns_WaitsForItToEnd` loads a 4000-tick demo and disposes at once; the control is the pass still
+running beforehand. Dispose with the wait removed reddened it on "the pass ended before Dispose returned". The HUD launch
+test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
+close that waits for the pass's next tick.
+
+## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
+
+*Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
+threw `IOException`, "being used by another process", for the empty `b828-folder-<guid>` it created under `bin`. The
+production code under test only asks `Directory.Exists` of it (`LaunchOptions.cs:450`) and holds no handle, so the holder
+was outside the test host, most likely the indexer or antivirus scanning a new folder. The folder was still there afterwards,
+and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
+so a held handle fails nothing the test asserts.
+
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
+
+Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
+'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
+use. TF2's first start is 652 ticks before its second, as the stamps are, where the viewer's audible gap is 650, so TF2's
+first plays as on time as its second (*arithmetic*).
+`Weapon_General.CritPower` is created by the client (`UpdateCritBoostEffect`, `tf_player_shared.cpp:7604-7609`) and has
+no `PrecacheScriptSound` in the SDK. Not yet read: where TF2 makes the wave resident before first use, which is the same
+question finding 90 asks of other sounds.
+
+## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
 censused; bonus-time crits, condition 38, in two of three). TF2 tints and glows a crit-boosted player's weapons, world and
-view model, in the team's colour. Unread until now because the condition itself was never seen (B902). *Not read yet*:
-the client path, which starts at `C_TFPlayer`'s condition handling for `IsCritBoosted()` (`tf_player_shared.cpp`) and the
-weapons' crit material proxies; read it, every branch, before designing.
+view model, in the team's colour. Unread until now because the condition itself was never seen (B902).
+
+*Read*, three mechanisms:
+
+1. **The particle glow** — `CTFPlayerShared::UpdateCritBoostEffect` (`tf_player_shared.cpp:7501-7613`), quoted in
+   `CritBoostEffectsConformanceTests`. **BUILT (part 1)** for every player but the local one: `CritBoostEffects` decides,
+   `BurstEffects.AddCritBoosts` offers `critgun_weaponmodel_red`/`_blu` on the weapon's posed hitboxes. Two readings of
+   Valve's code that look like bugs and are kept as the code says: `CTFCondition_CritBoost::OnThink` means to move the
+   effect on a weapon switch but calls the update with its default `kCritBoost_Ignore` (`tf_player_shared.h:352`), which
+   only restarts emission on the existing effect, so the glow stays on the weapon that was active when it began; and the
+   disguise-team colour at `:7576-7580` is unreachable for anyone but the local player, whom `:7517-7520` alone lets show it
+   while disguised. Nothing in TF's weapon code stops a holstered weapon's particles (`CTFWeaponBase::Holster`,
+   `tf_weaponbase.cpp:1195-1224`), `CNewParticleEffect::DrawModel` has no owner-drawn test (`particles_new.cpp:509-584`), and
+   `GetControllingObjectHitBoxInfo` reads the weapon's bone cache whether drawn or not (`particlesystemquery.cpp:392-462`).
+   So a holstered weapon is posed here too, in the hidden pass, never drawn (round 8, below). *Read, and fixed after review*: `UpdateCritBoostEffect` runs on events, never every frame, and the
+   first build re-evaluated every tick. Its 14 client call sites (listed by a text search, because clangd parses the
+   shared files as the server and every `#ifdef CLIENT_DLL` call was invisible to it) are: a crit condition, 35 or 19
+   added or removed (`tf_player_shared.cpp:1614-1635`, `:1904-1925`, 11 through `tf_condition.cpp:351-368`); a cloak
+   added (`:6966`); a cloak removed or a disguise added or removed, each a `ForceRefresh` that remakes the effect on the
+   weapon held now (`:7073`, `:3388`, `:7256`); `CTFCondition_CritBoost::OnThink` while 11 holds and the effect is on
+   another weapon (`tf_condition.cpp:370-393`); and `Weapon_Switch` (`:11891`). *A first reading corrected by
+   re-review (Fable)*: `Weapon_Switch` is not the local player's prediction only — `SharedThink` completes a delayed
+   holster switch for ANY player (`:3099-3101`). For a player not the local one, `SharedThink` runs from
+   `CTFPlayerShared::OnPreDataChanged` (`:1413-1430`), once per packet he is in and BEFORE that packet's data lands —
+   not from `C_TFPlayer::UpdateTimers`, which is the local player's PreThink (`c_tf_player.cpp:6151`), as round 3 first
+   read it (corrected by Fable's third re-review). So the think runs on the player as the previous packet left him:
+   `CTFCondition_CritBoost::OnThink` (`:3170`), then the holster completion, which tests the client's own copy of
+   `m_flHolsterAnimTime` (networked, `:440`, decoded as `ScenePlayer.HolsterAnimTime`). `Weapon_Switch` zeroes that
+   copy on completion, and it takes the server's value again only when the server sends a different one, so a time
+   still sent after completing completes no more (`At_ADelayedSwitchsTimeStillSentAfterItCompleted_CompletesNoMore`),
+   a time the server clears first (a death) never completes, a time reached on the packet it is cleared on still
+   completes (`At_ADelayedSwitchCompleting_UpdatesTheEffectWhenCurtimeReachesIt`), and a time that fell due while he
+   was dormant completes on his first packet back (`At_ADelayedSwitchDueWhileDormant_CompletesOnHisReturn`). A tick
+   with no packet runs no think: `PlayersAt` hands back the same frame, and nothing thinks or lands
+   (`At_ASwitchBetweenSparsePackets_IsSeenByTheNextPacketsThink`). *Interpolated*: a player present in a packet is
+   taken as having data in it. The switch goes to `m_hSwitchTo` as held (`:441`, decoded as `ScenePlayer.SwitchTo`;
+   `:3101`, `:11836`), and the update reads the weapon switched to — its entity, and its class and definition from the
+   weapons he carries, since `m_hActiveWeapon` is set before the update (`basecombatcharacter_shared.cpp:62`) — a null
+   one leaving the active weapon (`:40-41`; `At_ADelayedSwitchCompleting_UpdatesOnTheWeaponSwitchedTo`,
+   `At_ADelayedSwitchCompleting_ReadsTheClassOfTheWeaponSwitchedTo`). A ghost cannot switch (`:11792-11796`): the time
+   is kept and the switch completes on the first think after the ghost mode ends
+   (`At_ADelayedSwitchDueWhileAGhost_CompletesWhenHeIsNoLonger`). *Interpolated*: `Weapon_CanSwitchTo` and `Holster`
+   refusing the switch (`basecombatcharacter_shared.cpp:51-60`) are not modelled, and nor is a PVS re-entry
+   re-sending the same time or condition word, which the engine writes if it differs from the baseline and this keeps
+   as already received. `InvisibilityThink`'s safety net is: a player not a spy who is stealthed has it removed by the
+   client, in the think and again after the data (`:3096`, `:1497`, `:7979-7988`), each removal a refresh (`:7073`);
+   the client's condition words take the server's only where the server changed them, so a cleared bit stays cleared
+   (`At_AStealthedPlayerNotASpy_IsUncloakedByTheClient`). The first word as decoded also carries the condition list's
+   TF_COND_CRITBOOSTED (B902), which `AddCond` never writes into `m_nPlayerCond` (`tf_player_shared.cpp:1135-1139`), so
+   that bit is always the server's and a change to it alone leaves a cleared cloak cleared
+   (`At_TheConditionListChangingUnderAClearedCloak_KeepsTheEffectFromTheFirst`). The early return that keeps a cloaked,
+   blinking or disguised player from getting a new effect asks `GetTeamNumber() != GetLocalPlayerTeam()` (`:7562`,
+   `cdll_util.cpp:167-175`), not `IsEnemyPlayer`: on a SourceTV recording the local player is the spectator, so it
+   holds for every player (`At_ABlinkingPlayer_ArrivesWithNoEffectUnlessOnTheLocalTeam`). **Part 4 — a weapon deleted under
+   the glow (BUILT 2026-12-04):** its property releases the effect (`particle_property.cpp:69-74`; an awake effect is
+   stopped, not removed, :259-279), but `m_pCritBoostEffect` still names it, so it is the same run, released
+   (`CritBoostRun.Released`): emission stops at the deletion and its points stay where the weapon was the tick before,
+   since no owner moves them, and (*interpolated*: the hitbox initializers over a deleted entity are not read) its control
+   point's entity reads null, giving no boxes. It is **drawn**, not hidden —
+   `CNewParticleEffect::DrawModel` asks nothing of an owner (`particles_new.cpp:509-601`); until part 4 it was offered
+   undrawn, which hid its fade. `m_pCritBoostEffect` is an `HPARTICLEFFECT`, a `CUtlReference` (`c_tf_player.h:750`,
+   `particles_new.h:334`), which nulls when a stopped effect finishes and is deleted (`particlemgr.cpp:1582-1585`,
+   `:2013-2023`, `particles_new.cpp:137-143`). Every path from there, each tested: (a) an update that displays, holding a
+   weapon, before it finishes: `StartEmission` (`:7595-7598`, `CritBoostRun.Rearmed`) — it emits again on those frozen
+   points, offered stopped only between the deletion and the restart (as a dormant owner's is, `SetDormant`); under
+   TF_COND_CRITBOOSTED, `OnThink` finds the owner (null) is not the new active weapon and does this on the first packet
+   that thinks with it held, so the effect never finishes
+   (`At_AKritzedPlayerHoldingANewWeapon_RestartsTheReleasedEffectOnTheNextThink`,
+   `AddCritBoosts_AReleasedGlowRestarted_EmitsAgainOnItsLastPointUntilItIsStopped`); (b) a refresh or the display ending:
+   `GetOwner()` is null, so the destroy is `StopEmission()` alone (`:7533-7536`) — it fades from there, and a refresh makes
+   a new effect on the weapon held now (`At_ARestartedEffectWhoseBoostEnds_FadesFromThatTick`,
+   `At_AGoneEffectEndedByACloak_IsMadeAgainByTheUncloakOnTheWeaponHeld`,
+   `At_AWeaponDeletedOnTheTickTheBoostEnds_StillReleasesItToFade`,
+   `At_AGoneEffectUpdatedOnAWeaponThatCannotBeBoosted_IsDestroyedAndMadeAgainByTheNextEvent`); (c) left alone it finishes,
+   the reference nulls, the loop plays on, and the next update that displays makes a NEW effect on the active weapon
+   (`:7574`) keeping the loop (`:7603`) — for a crit condition with no think, the next condition event
+   (`At_AWeaponDeletedUnderItsGlow_KeepsTheEffectStoppedUntilItFinishes`,
+   `At_AReleasedEffectLeftAlone_IsRestartedBeforeItFinishesAndMadeAgainAfter`,
+   `AddCritBoosts_AGlowWhoseWeaponWasDeleted_IsDrawnStoppedAndReleasedOnItsLastPoint`). The local player's is on the
+   view model and is never released. *Interpolated:* when a released effect finishes is its live particles' question,
+   which the decision layer does not simulate — one second after the stop, the `_glow` child's longest life, bounds it;
+   the decision layer takes the effect as awake at the deletion, where one asleep (undrawn past its no-draw time) is
+   removed at once (`particle_property.cpp:272-278`) and its next update would make a new effect rather than restart —
+   whether it slept depends on what the client drew, which a seek cannot know (D270), and the particles still remove an
+   asleep one; a new weapon reusing the deleted index is taken as the released owner, so `OnThink` does not update it
+   where the null handle would; a seek whose window starts inside a restarted glow's stop steps that one tick emitting
+   (`BurstEffects.StoppedBetween`); and a seek's replay before the deletion steps without the weapon's boxes. **Found
+   while reading for part 4, fixed with it:** `OnThink` compares the owner with `pWeapon`, which for the local player is
+   `GetViewModel(0)` (`tf_condition.cpp:377-390`) — his effect's own owner — so his think never updates it; part 2a had
+   it updating every packet (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_KeepsTheGlowUntilAnEvent`,
+   `Loops_TheLocalPlayerKritzedHoldingNothing_LoopsFromTheNextEventAfterHeHoldsAWeapon`). **Every other end of a glow is removed at once,
+   not faded**: `StopEmissionAndDestroyImmediately` (`:7530`), where the crit bursts were left to the unoffered fade
+   until round 6; a glow whose weapon is not posed this frame is offered undrawn rather than left out
+   (`AddCritBoosts_AWeaponNoPassHasPosed_IsOfferedUndrawnAndOneThatCannotBeBoostedNotAtAll`). The weapon holds it, so
+   the weapon's dormancy stops its emission from its first wake after the make — the make, not the window a seek steps
+   from (round 8, D270) — and a released glow, whose property was destroyed with its weapon (`~CParticleProperty`, `:69-74`), takes no later dormancy of
+   the index (`particle_property.cpp:465-475`, `AddCritBoosts_ASeekPastAWeaponGoneDormantBeforeTheWindow_KeepsItDormant`,
+   `AddCritBoosts_AReleasedGlowWhoseIndexSleepsAfter_IsNotMadeDormant`). A holstered weapon, which keeps the glow after a
+   switch and whose bones TF2 still sets up bone-merged, is posed in the hidden pass and never drawn
+   (`MomentScene.NoDrawWeapons` and `Holstered`, `Pose_APlayersHolsteredWeapons_ArePosedOnDemandAndNotDrawn`): every
+   player's every holstered weapon, the no-draw ones the props leave out and the carried ones they hold, costing bones only
+   when a hitbox query asks. Round 9 gated this on a player who could glow (Sonnet): an instant switch keeps the glow with
+   no event, so no condition names every weapon that may carry one. A weapon a later rule takes out of the draw — a
+   control-stunned or ghost player's active one (`tf_weaponbase.cpp:3219-3226`) — is posed there too
+   (`MomentScene.UndrawnHeldWeapons`, `Pose_AControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`), from the
+   monitor's list as well as the world's, since a followed player's glow is on his world weapon
+   (`tf_player_shared.cpp:7559-7569`, `Pose_AFollowedControlStunnedPlayersActiveWeapon_IsPosedOnDemandAndNotDrawn`); and
+   a no-draw holstered weapon's model is validated against the frame's vision like a drawn one (`c_baseentity.cpp:2609`,
+   Fable and Gemini, round 9). Every no-draw weapon a player carries is in the pass, active ones included: a control stun
+   makes the active weapon no-draw on the wire (`OnControlStunned`, `tf_weaponbase.cpp:4696-4702`, `:2735-2744`;
+   `Pose_AControlStunnedPlayersNoDrawActiveWeapon_IsPosedOnDemandAndNotDrawn`, Fable, round 10). The props ask the
+   sampled pose's no-draw and `HiddenPropAt` the stated one; across a holster and a draw the weapon is in exactly one of
+   them every quarter tick, interpolating or not (`HiddenPropAt_AcrossAHolsterAndADraw_AnswersExactlyWhenThePropsLeaveTheWeaponOut`).
+   Out of the PVS it is in the hidden pass too: dormancy only stops emission, and the glow's live particles keep
+   simulating on its hitboxes (`CParticleCollection::Simulate` never reads the dormant flag, finding 79;
+   `HiddenPropAt_AnEntityDrawnOrNot_AnswersWhenNoDrawOrOutOfThePvs`). **Wrong turn, kept:** round 11 left an out-of-PVS
+   weapon out, reading `OwnerSetDormantTo` (`particle_property.cpp:465-475`) as putting the particles to sleep; Fable's
+   round 12 showed from finding 79 that it only stops emission, and the rule was reverted. This reaches a weapon out of
+   the PVS whose owner is still listed; when the owner is dormant too, its weapons are not collected and the glow is
+   offered undrawn on the points it last had, finding 79's interpolated "Points while undrawn" (Fable, check 13). `HiddenPropAt`
+   caches under the timeline's sampling lock, keyed on the recorder's team as well, which `BuildProp` reads (Sonnet,
+   round 10). Round 11 also packs the monitor's list's models, which a followed player's weapon may be alone in
+   (`Pose_AFollowedPlayersHeldWeaponInNoOtherList_IsPacked`, Gemini), and gives a players-only replay no hidden props
+   (`Show_APlayersOnlyReplay_HandsTheMomentNoHiddenProp`, Fable). Frame cost: none measurable on f12
+   (`docs/measurements/2026-12-04-b903-undrawn-weapon-posing.md`). Round 7 carried the last posed boxes rigidly instead,
+   which a seek onto a holstered weapon could not have (Gemini, Sonnet, Fable, round 8). *Interpolated:* the hidden
+   weapon's prop is its last stated pose (`DemoTimeline.HiddenPropAt`, built once while pose and facts hold,
+   `HiddenPropAt_AskedAgainAtAnUnchangedPose_ReturnsTheSameProp`); a bone-merged weapon's bones are its wearer's. A
+   hidden weapon fires no animation events, as `DoAnimationEvents` skips one not visible (`c_baseanimating.cpp:3569-3585`). *Not carried:* by the fade convention a seek drops a released glow still fading,
+   which playing through shows. A delayed switch to a
+   weapon not among those carried reads no class for it (`At_ADelayedSwitchToAWeaponNotAmongHisItems_ReadsNoClass`). The
+   think and the data run once per packet, keyed on the packet's tick (`DemoTimeline.PacketTickAt`): `PlayersAt` answers a
+   new list for one packet whose frame it fills (`FirstStatedRoster.Fill`). *Interpolated:* a condition word is taken as
+   written only when it differs from the last packet's, where a POV server deltas from the acknowledged frame and may
+   repeat a change over several packets; a player whose class is not yet known is not uncloaked. Disguise completion in the
+   think (`CheckDisguiseTimer`, `:3307`) never runs for another player: `m_flDisguiseCompleteTime` is not networked
+   (`:474` is a prediction field only), so it stays 0. `CritBoostEffects` updates on those alone, so a
+   rage-buffed pyro's switch to his shotgun keeps the glow on the flamethrower, a kritzed player switching to a weapon
+   that cannot be boosted loses it, and a health crossing the low-health percent changes nothing until the next event
+   (`At_ARageBuffedPlayerSwitchingAwayFromHisPrimary_KeepsTheGlow`,
+   `At_AKritzedPlayerSwitchingToAWeaponThatCannotBeBoosted_LosesTheGlow`,
+   `At_ALowHealthCritCrossingWithNoEvent_ChangesNothingUntilOne`; each reddened by its own sabotage). **A seek is a
+   playthrough** (D270): the effect is replayed from the recording's first tick and kept as a log of its changes, so a
+   seek anywhere answers the weapon the playthrough made the effect on, however long ago
+   (`At_ASeekLongAfterTheEffectWasMade_IsThePlaythroughsWeapon`). This replaced a first build's 30-second look-back,
+   whose ceiling GLM's re-review named. A player returning from dormancy keeps his effect, as the engine's
+   `SyncConditions` diffs against the conditions he left with (`:1417-1421`); a new serial in his slot arrives fresh
+   (`At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`). A player arriving is diffed against no
+   conditions, as a created player's `SyncConditions` is, so a weapon branch alone makes nothing until an event
+   (`At_APlayerArrivingWithOnlyAWeaponBranch_MakesNoEffectUntilAnEvent`). The weapon scripts or item schema arriving
+   mid-playback hand `At` new weapon branches, which forget the log and the runs, since both were decided without them
+   (`At_ARunDecidedBeforeTheScripts_StartsAsASeekWithThemWould`). `m_iWeaponType` is parsed
+   case-sensitively, as `Q_strcmp` does (`tf_weapon_parse.cpp:134-167`), for the glow and the activity role alike
+   (`WeaponRolesTests.ParseWeaponType_AScriptsText_IsQStrcmpsMatchOrPrimary`).
+   A player deleted rather than made dormant loses his effect at the tick `EntityDormancy.DeletedAfter` names:
+   `C_TFPlayer::UpdateOnRemove` removes every condition (`c_tf_player.cpp:4212`, `tf_player_shared.cpp:1545-1564`),
+   and each removal updates the effect (`tf_condition.cpp:363-368`). The deletion applies before that tick's players,
+   so a new player in the slot keeps what he arrives with (`At_APlayerDeletedRatherThanDormant_EndsHisEffect`,
+   `At_ASlotRefilledOnTheTickOfADeletion_KeepsTheNewPlayersEffect`). *Interpolated*: an effect held by a weapon
+   branch alone dies with the weapon entity, taken as the same tick. A player's run also carries through his
+   dormancy, so the glow's particles keep their age on return, as the engine
+   keeps the effect and only sets it dormant (`particle_property.cpp:465-475`, `c_baseentity.cpp:4023`); the draw skips
+   him while absent (found by Sonnet's second re-review; `At_APlayerReturningFromDormancy_KeepsHisEffectUnlessHeIsANewOne`
+   asserts the run's start).
+   `IsCritBoosted`'s weapon branches (`TF_COND_CRITBOOSTED_RAGE_BUFF` on a primary-type weapon,
+   `mult_crit_when_health_is_below_percent` hooked on the active weapon against `HealthFraction`, `:8075-8091`) are now
+   read by `CritBoostEffects.WeaponCrits` (`m_iWeaponType` from the weapon script's `WeaponType`), shared by the glow and
+   the tint (`CritBoostEffectsConformanceTests.WeaponCrits_*`, both branches reddened by sabotage).
+   *Compared with TF2 by looking* (2026-12-03, `demostf-koth_product_final-2026-08-07`, BLU's round-win crits from tick
+   29461, TF2 chasing `mishgral`'s heavy at its tick 29521): TF2 draws branching blue lightning round the minigun AND a
+   whole-model blue tint (mechanism 3). The first capture here drew neither. *Measured* why: the offered glow's weapon
+   boxes were in world space but paired with the weapon's own pose, which a bone-merged item holds at (0, 0, 0), so
+   `ParticleEffects` carried them by the player's whole origin and the glow was born a world position away — a lone blue
+   speck across the map. Fixed in `EntityModels.PosedHitboxes`, the shared query, which now pairs a bone-merged item's boxes
+   with its wearer's pose (`AttachmentQueryTests.PosedHitboxes_OnABoneMergedItem_ArePosedAtItsWearersOrigin`, red before
+   the fix on the origin with the box control green). The close-up at tick 29475 then shows the lightning on the minigun.
+   The lightning is the root system's own `effects\electric1` sprites (the `particles burst` probe printed only children
+   until now, and was fixed to print the root too).
+2. **The local player's glow** on view model 0, `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`:7555-7557`, `:7587-7593`), and the
+   `Weapon_General.CritPower` loop (`:7603-7610`). **BUILT (part 2)**. The local player is now replayed like any other,
+   with three differences the code states: a disguise does not hide his effect (`:7516-7520`), the enemy early return
+   skips him (`:7561-7567`), and the effect goes on `GetViewModel(0)` — the arms, `ViewmodelScene.ArmsEntityIndex`, not
+   the weapon model attached to them — in his own team's colour (`At_TheLocalPlayer_ShowsHisTeamOnTheViewModel`,
+   `At_TheLocalPlayerDisguisedOrCloaked_ShowsOnlyWhenDisguised`). `CTFCondition_CritBoost::OnThink` compares the owner
+   with `pWeapon`, the view model for him (`tf_condition.cpp:377-390`), so his think never updates it
+   (`At_AKritzedPlayerWhoseWeaponStopsBeingBoostable_KeepsTheGlowUntilAnEvent`; part 2a read it as updating every
+   packet, corrected in part 4). It is offered as a view-model burst at the
+   view model's origin, drawn only in the view-model pass — first person on him — and undrawn otherwise
+   (`AddCritBoosts_TheRecordersGlowInFirstPerson_IsDrawnOnHisViewModelInItsPass` and its third-person control).
+   *Interpolated:* his view model is taken to exist whenever he is kritzed, and the view model keeps no position history,
+   so a paused replay takes its point as it is now. The loop is made by the same update, for every player: destroyed with
+   the effect by a refresh or the display ending (`:7541-7547`), made where none exists while he holds a TF weapon
+   (`:7604`) — a weapon's deletion and a released effect's finish touch only the particles, so it outlives those — and
+   never where the enemy early return made no effect. *Interpolated:* the engine makes it whether or not an effect was
+   made (`:7604`); here it rides on the effect, which differs only where his view model is missing, taken never to be — a
+   player with no team sent makes team 0's BLU effect as the engine does (`At_APlayerWithNoTeamSent_ShowsTeamZerosGlow`)
+   (`CritBoostEffects.Loops`, `Loops_*` in
+   `CritBoostEffectsConformanceTests`). The local player's effect needs no weapon but his loop does, so a kritzed recorder
+   holding nothing glows silently until the next event after he holds one. `CritPowerSounds` turns the loops into starts and stops: `SoundCreate` then
+   `Play( loop, 1.0, 100 )`, a patch at pitch 100 and the script's kept volume (`EntitySounds.PlayedPatch`, shared with the
+   medigun's loops), from the player's entity where the frame drew him, else where the recording has him, else, dormant, where he was last
+   received (*interpolated:* one in none plays from the world's origin); a refresh stops
+   then starts; a seek's replay hears nothing, and the frame after its landing leaves the playthrough's loops playing
+   (B550's rule): after a seek back, whose reload silenced everything, every loop alive starts again; after one ahead,
+   which stops nothing, only the skipped ticks' changes are made. Not on the landing itself, whose emitted sounds the
+   sound presenter deals without starting (review 13, Fable: a start there was lost while the loop was believed playing),
+   nor on a paused snap's landing, which takes no skip but lands a rebuild the same way (review 14, Fable;
+   `CritPowerSounds.Land`).
+   *Interpolated:* one frame late, in a seek that is ours; the wave is drawn from the loop's own start, so it is the
+   playthrough's (`CritPowerSoundsConformanceTests`, `StepCritPower_*` in `BurstEffectsTests`).
+   `SoundCreate`'s vision-filter translation (`soundenvelope.cpp:1050-1053`) changes nothing: the table
+   `CTFGameRules` builds (`tf_gamerules.cpp:17124-17410`) names no `Weapon_General.CritPower`. *Not verified by
+   listening or looking:* no POV capture of the view-model glow and no recording of the loop yet (the view-model glow
+   since captured and compared, part 5; the loop still unheard — the viewer logs no derived sound, so it needs the owner's
+   ear).
+3. **The tint itself** — the `ModelGlowColor` material proxy, `CProxyModelGlowColor::OnBind` (`c_tf_player.cpp:1985-2121`):
+   (80,8,5) red / (5,20,80) blue while the owner `IsCritBoosted()` and is not a disguised non-local spy; else the hype,
+   buff and shield-charge glows. **BUILT (part 3)**: `MaterialProxies.ModelGlowColor` (`ModelGlowColorConformanceTests`)
+   gives one of five shared `GlowTint`s, `MomentScene` binds it on every prop with a `WeaponState` (the engine binds through
+   `IHasOwner`: a TF weapon, a view model and their attachment models, `tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`,
+   `econ_entity.h:229`; never a player or a wearable) to the owner, and the renderer publishes it into the VMT's
+   `resultVar` as `YellowLevel` does. The first-person view model binds to the followed player (`CBaseViewModel` is an
+   `IHasOwner`); a wearable never binds, `CTFWearableVM` included. *Read, and a first reading corrected by review*: the
+   shield-charge branch ramps for ANY player, since `m_flChargeMeter` is networked and the branch reads it directly
+   (`flGlow = (100 - meter) / 100`, decoded now as `ScenePlayer.ChargeMeter`); only the cool-down after the charge and the
+   owed-melee-crit glow depend on `m_flLastNoChargeTime`, which `UpdateChargeMeter` writes for the local player alone
+   (`tf_player_shared.cpp:6017-6064`), so those stay white for everyone else (`MAX( colour * 0, 1 )` from a last time of
+   0). The local player's cool-down is `LocalChargeGlow`, which replays the recorded ticks from a quiet run of 21 ticks
+   before the shown one, so a seek gives what playing gave (D270); at rest it answers without the replay, and the
+   replay starts from the constructor's 0 for `m_flLastNoChargeTime`, since every bind that reads it follows a charge
+   that writes it first. *Interpolated* there: the client's frame steps as
+   ticks, and the proxy is assumed bound on every one. *Compared with TF2 by looking*: the close-up at tick 29475 now draws
+   the minigun bright blue-white as TF2 does, with tick 29440 (before the boost) plain as the control. *Open in part 3*:
+   no test reads the renderer's publish — the look is its only check; the red team and the local cool-down not looked
+   at (the red team since looked at, part 5). **Part 3 continued (2026-12-04): the publish is tested, and it was half wired.** `ModelGlowColorRenderTests` draws
+   a white material running `ModelGlowColor` then `Equals` from `$glowcolor` on a device: into `$color2` the red multiplier
+   modulates the albedo (sabotage of the modulation write reddened it), and into `$selfillumtint` it drew WHITE — `Publish`
+   pushed only `$color2` to the constants, so every self-illuminated weapon's self-illumination ignored crits and jarate,
+   while the engine uploads `$selfillumtint` raw as pixel constant 4 (`vertexlitgeneric_dx9_helper.cpp:1214`). Fixed:
+   `Publish` writes it raw into `selfIllumTint`; the test drew white before and (255, 0, 0) after. *Measured on the
+   shipped files* (`vmt-proxy Equals`, which now pairs each block's `srcVar1` with its `resultVar`; control: the pairs
+   from `$glowcolor` sum to its 1,670 `srcVar1` declarations): `$glowcolor -> $color2` 865, `$glowcolor ->
+   $selfillumtint` 805, nothing else; `$yellow -> $color2` 2,989, `$yellow -> $selfillumtint` 3. The other outputs the
+   renderer still drops — `$phongboost`, `$selfillumfresnelminmaxexp[1]`/`[2]` (64 each, from `$invuln*`),
+   `$envmaptint[1]` (5), `$phongtint` (3, from `$color2`; the first is `dec21_mooshanka_1.vmt`, a wearable's, which binds
+   no glow) — are B904.
+   **Part 5 (FIXED, 2026-12-04): the local player's view-model glow is offered but not drawn.** *Compared with TF2 by
+   looking*, on a specimen recorded for it (`b903_crit.dem`, lcor: RED soldier, `addcond 11`, a switch to the shotgun,
+   `removecond 11`), against TF2's own frames captured live while recording — TF2's playback of the demo draws no view
+   model, before or after a `demo_gototick`. Tint: the kritzed launcher draws orange-white in both, the shotgun red in both,
+   plain after the boost in both. Lightning: neither draws any on the launcher; after the switch TF2 draws orange lightning
+   round the arms and the shotgun and the viewer draws none (tick 2400). *Measured* (the viewer's own log): both runs are
+   offered, from 1434 and from 2334 (a remake at the switch, by an event the log did not name: not his think, which
+   never updates his glow, nor a delayed switch, which is no refresh — not explained), loaded, the player drawn, 47 boxes posed. So the decision
+   matches TF2 and the draw does not. Not yet known: whether the view-model pass draws the burst at all, or draws it
+   somewhere off screen.
+   **Cause and fix (2026-12-04): the glow's materials were never loaded.** *Measured* (a temporary log in
+   `GatherRenderable`, the values the code used, removed after): at tick 2345 the glow is stepped and alive — 11 particles,
+   24 in its child, its box round the arms at <570..622, 4472..4536, 232..270> — and gathers no draw at all, because
+   `GatherOwn` finds neither collection's material and draws nothing; the view-model pass got 0 batches every frame.
+   *Control*: the same log on `demostf-koth_product_final` at 29500 shows three non-local glows each gathering
+   `effects/electric1` and `effects/sc_softglow` — loaded there only because another effect in that demo shares them.
+   *Read*: `MapAssets.LoadRocketTrail` resolves materials only for the systems the demo reaches, and that list
+   (`LoadedMap.ParticleSystemsUsed`) never named the glow, which no message carries — the client makes it
+   (`tf_player_shared.cpp:7578-7584`) — while `CTFPlayer::Precache` precaches both teams' for every player
+   (`tf_player.cpp:3034-3035`). So nothing was ever wrong with the view-model pass, and any demo whose other effects do
+   not share these two materials drew every crit glow as nothing, local or not. Fixed: both are in the list
+   (`LoadedMapTests.ParticleSystemsUsed_AnyDemo_HasBothTeamsCritGlows`). *Compared by looking*: at 2345 orange lightning
+   round the arms and shotgun, as TF2; at 2780 plain, as TF2; at 2040 none visible on the launcher, as TF2 — though the
+   view-model pass draws the glow's 2 batches there (48 and 90 corners). *Interpolated*: that they are hidden behind or
+   beside the launcher rather than missing a rule; not traced.
+   **Merge review (2026-12-04, own `/code-review high` and Fable).** Two fixes. (1) *Read*: the CritPower loops decided
+   for themselves whether a seek reloaded (`tick < heard`), a second route to the decision `SoundPresenter.Update` makes
+   (`schedule.Repositioned && tick < _playedTo`); a rebuild landing that did not reposition but fell below the heard tick
+   cleared the loops without the sink being silenced, so the next frame started every loop a second time. Now the sound
+   side counts its reloads (`SoundPresenter.Reloads`) and the count is carried to `CritPowerSounds.Step`, which forgets
+   its loops only when the count changed (`Update_ASkipAheadThenOneBack_CountsTwoReloads`,
+   `DrawOver_ASeeksLandingWithNoTrailDefinition_HearsTheSoundSidesReloads`; sabotage of each wiring reddened its test).
+   (2) *Read*: `UpdateChargeMeter` writes `m_flLastNoChargeTime` while a packet is read — `OnPreDataChanged` runs
+   `SharedThink` outside prediction (`tf_player_shared.cpp:1426-1430`), so at the packet's server curtime — but the proxy
+   binds at the frame's curtime, the client clock behind a slam by its lag. `LocalChargeGlow` used the server time for
+   both; it now binds on `CurTickAt` (`At_AFrameClockBehindTheServers_BindsOnTheFramesCurtime`: 0.75 with a five-tick
+   lag, 0.5 without; binding on the server time reddened it). The delayed weapon switch was checked the same way and is
+   right: it runs in the same packet-time think.
+   **Re-review (2026-12-04, own and Fable) of that fix: three more.** (3) *Read*: the two clocks were on different bases —
+   `ServerTimeAt` counts the server's ticks, `CurTickAt` the demo's (`ClientClock.FirstOffset` = demo − server) — so on
+   any real recording `curtime − m_flLastNoChargeTime` was off by the offset, about a million ticks, and the glow never
+   cleared. The write now reads `DemoTimeline.PacketTimeAt`, the packet's server tick carried by the first offset as every
+   stamp is (`PacketTimeAt_ADriftInsideTheLimit_IsTheServerTickOnTheFrameClocksBase`; dropping the offset reddened it).
+   (4) *Read*: on the client `SharedThink` runs only from `OnPreDataChanged` — `PreThink`'s `UpdateTimers`
+   (`c_tf_player.cpp:5939`) runs in prediction alone — so `UpdateChargeMeter` sees the player as the previous packet left
+   him, once a packet, at this packet's time: `m_flLastNoChargeTime` is the first packet WITHOUT the charge. The replay now
+   writes once a packet on the state before it (`At_PacketsOnEvenTicksOnly_WritesOnThePacketWithThePreviousPacketsState`:
+   0.5, where the state after the data gives 0.4; reading it reddened seven).
+   **Third review (2026-12-04, own and Fable).** (6) *Read*: the replay's 21-tick quiet count assumed the fade runs out 21
+   demo ticks after its write; the frame clock trails the packet's by up to the drift limit, and a server pause holds both
+   clocks and the fade with them. The walk back now stops at a quiet run whose last frame is a fade past the run's first
+   packet time (`At_TwentyOneTicksQuietBehindALaggingFrameClock_IsStillTheFade`: 0.2 with a five-tick lag, out without;
+   `At_DeepInAServerPauseJustAfterTheCharge_HoldsTheFade`: 0.8 at 400; the 21-tick count reddened both). (7) The per-packet
+   gate on the write was removed: a tick with no packet answers the same packet's state and curtime, so writing there
+   changes nothing, and no test could redden it. (8) *Reverted*: (5) of the second review dropped the open frame's emitted
+   sounds. `StartPlayback`'s `S_StopAllSounds` runs BEFORE the first frame, so that frame's client sounds play, and the
+   checkpoint pass deals them; the drop made the two decks differ. The stale emits it meant to catch need frames with no
+   listener while CritPower steps, which do not happen: it steps in `PlaceCamera`, and the listener is the camera
+   (`Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload`). (9) `PacketTimeAt_AfterASlam_IsTheFramesCurtime`: past a slam
+   the packet's curtime and the frame's agree.
+   **Fourth review (2026-12-04, own and Fable): the replay became a stepper.** A fourth round on the same replay meant the
+   method, not another edge (D269): rebuilding the cool-down every frame walked a server pause's length every frame of it.
+   `LocalChargeGlow` now keeps its state from frame to frame as the engine keeps its own, steps up to a second of ticks
+   on, and finds it again by the walk back only after a jump (`At_SteppedTickByTick_AnswersWhatAReplayAnswers`, 0..450
+   through a charge, a melee crit, a lag and a pause; `At_SteppedThroughAServerPause_LooksUpAFewTicksAFrame`, 200 lookups
+   for 100 frames; turning the step off reddened it). The walk's quiet run must end on a tick the player is recorded, the
+   only kind that binds (`At_TheFirstBindAfterARunNotRecorded_IsTheFadeAtNothing`: 0, not none; dropping the rule reddened
+   it), and stops on the bind's own expression, so it agrees with a full replay to the float. Checked and not a defect: a
+   CritPower double start on the open — the open's first frame is a skip (`FramePresenter.Seek.cs:271`), so its CritPower
+   step is a landing and emits nothing. Not B903's, filed as B907: `SoundPresenter.Update` returns before `ClearEmitted`
+   while it has no schedule, so emits made then would all play on the first frame with one.
+
+**Verified against TF2 (2026-12-04), the two checks once left to the owner.** Both on specimens recorded for it with the
+tf2 tool, `b903_local.dem` (demoman POV with a shield: a crit boost from tick 177, a charge from about 810 with its crit at
+829) and `b903_fade.dem` (a charge from 104 to 113, meter 91 to 0). *Measured*, the local cool-down: TF2's frames at
+`host_timescale` 0.01-0.02, with `demoui` showing the tick, against `--shot` at the same tick. Each is scored by mean
+red-minus-green over the same crop of the view model. Fade, TF2 against the viewer: 132 is 49.3 and 49.4, 133 is 28.1 and
+28.2, 134 is 0.5 and 0.5. The ramp control, at 106, 108, 110 and 112: 16.0/16.0, 28.1/28.2, 37.6/37.7, 45.6/45.8. A first comparison put
+the cool-down three ticks late. That was TF2's own `demo_gototick`: after a seek its clock lags the demo, and with no
+binds drawn during the skip it shows no cool-down at all. Our seek draws the playthrough (D270), so the comparison is made
+on a straight playthrough. *Measured*, the CritPower loop, by the sound log and not by ear: `snd_showstart 1` (a cheat, so
+on a demo recorded with `sv_cheats 1`) against the viewer's `sound start`/`sound stop` debug lines, the stop line added
+here for it. The viewer's ticks are the events' stamps, not the ticks they were acted on. TF2's are times, at
+`host_timescale` 1 on a straight playthrough, so a time difference is a tick difference. Starts: two in both, src 1,
+channel 6, 74 dB, gain 1. The viewer's are stamped 177 and 829; TF2's are 9.780 s apart, which is the same 652 ticks.
+Stops: the viewer's are stamped 557 and 885. TF2's `Stopped.` line carries no time of its own. *Inferred* for its second:
+the stop and `weapon_crit_charged_off` come together, and the `off` start's time is 0.840 s after the 829 start, which is
+885. Its first lands in the same second of `con_timestamp` as 557 does (six seconds after the start, 380 ticks), which is
+all that log resolves. Found on the way, filed as B906 (TF2 also plays `DemoCharge.ChargeCritOn`/`Off` on the charge
+crit, which the viewer does not) and B909 (the first start plays two ticks after its stamp, at 179, because the sample
+loads on first use).
 
 ## B902 — `TF_COND_CRITBOOSTED` was never seen: the condition list's word was unread (2026-12-03) — FIXED
 

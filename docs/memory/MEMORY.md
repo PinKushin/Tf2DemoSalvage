@@ -73,12 +73,12 @@
 - [[a-guard-you-remove-may-be-the-mechanism]]; [[an-exception-type-can-be-load-bearing]]; [[the-base-is-not-the-behaviour]]; [[an-unused-method-may-be-the-engines]]; [[a-refusal-comes-after-what-the-engine-already-did]] (B724).
 - [[precache-what-the-engine-precaches]]; [[two-accumulators-cannot-see-order]]; [[determinism-does-not-require-flattening-a-draw]]; [[a-computed-offset-is-a-guess-the-file-can-answer]].
 - [[one-demo-player-serves-camera-and-recorder]] (B56); [[play-fast-to-find-lifecycle-bugs]] (B418); [[driving-tf2-demo-playback]]; [[interp-is-the-watchers-setting]] (D190); [[sourcetv-has-a-local-player]]; [[a-pov-demo-follows-the-recorder-in-everything]] (D188).
-- [[a-seek-rebuilds-what-playing-accumulated]] (B527, B712); [[a-directorless-stv-chase-does-not-turn]] (B535); [[a-paused-frame-is-two-moments]] (B538); [[a-paused-frame-walks-no-animation-event]] (B541).
+- [[a-seek-rebuilds-what-playing-accumulated]] (B527, B712); [[a-directorless-stv-chase-does-not-turn]] (B535); [[a-paused-frame-is-two-moments]] (B538); [[a-paused-frame-walks-no-animation-event]] (B541); [[a-paused-frame-is-frozen]] (D279, above Valve).
 - [[a-declared-codec-is-not-the-payloads]] (B441); [[a-flag-that-changes-state-belongs-in-the-state-machine]] (B437); [[a-dropped-field-falls-to-a-computed-default]]; [[a-flag-with-no-field-is-set-by-the-loop]].
 - [[an-unanalysed-ghidra-program-shows-no-xrefs]] (B62); [[a-decompile-drops-the-float-return]] (B666); [[clangd-on-the-sdk]]; [[lcor-is-not-in-a-worktree]]; [[a-worktree-lcor-is-a-junction]]; [[temp-is-shared-across-worktrees]]; [[check-the-worktree-before-every-git-command]]; [[merge-the-gated-sha-not-the-branch-name]]; [[a-worktree-copies-gcor-demos-never-lfs-pull]]; [[long-desktop-runs-go-while-the-owner-is-away]]; [[start-tf2-directly-and-hijack-for-a-debugger]].
 - [[a-measure-needs-focus]]; [[a-reference-count-can-depend-on-fps]]; [[per-pass-gpu-needs-a-fixed-window-condition]].
 - [[count-the-changes-before-caching-on-unchanged]] (D236); [[the-bone-clock-advances-once-a-frame]]; [[a-split-carries-its-first-use-builds]]; [[a-call-count-is-half-an-instrument]].
 - [[a-track-walk-is-a-walk-of-the-whole-recording]] (B259); [[a-win-above-0-01-ms-counts-the-target-is-1000-fps]]; [[a-post-landing-trace-overstates-playback]] — divide per-20 s rates by ~2.5.
-- [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
+- [[a-removed-worktree-folder-is-deleted-after]]; [[tf2-is-a-shared-fixture]]; [[record-specimens-with-the-tf2-mcp]]; [[an-owner-check-tf2-can-answer-is-mine]]; [[start-steam-yourself]]; [[sticking-friction-is-out-of-scope]] (D175).
 - [[preparemethod-skips-a-virtual-without-its-entry-point]] (B876 fix 22) — `DOTNET_TC_CallCountingDelayMs=0`.
 - [[a-float-tick-time-misses-a-double-read]] (B876)
