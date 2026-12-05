@@ -47664,9 +47664,10 @@ code path above, `MapProvider.cs` ~:152-200, and `MapLocator`'s constructor guar
 `PrepareAsync` (~:307-345) calls `Locate`, and on null tells `fetching` and awaits `FetchAsync`, so the viewer's map load
 downloads a map `TF2_FOLDER` holds, once, and then draws no world from it (above). **The failing-first test exists**
 (review 5 corrected "none can on Windows" and "needs a seam for `ProgramFilesX86`"): `MapProvider`'s constructor
-takes `steamLibraryFile` as a plain string (`MapProvider.cs` ~:82-94), so `MapProviderTests.Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` passes `""`
-with a game folder whose `maps` holds the map, and asserts it is found. It was `[Explicit]` until the fix — it failed on
-the code before it, seen 2026-11-27 — and B890's fix removed the attribute. The probes inherited the bug through
+takes `steamLibraryFile` as a plain string (`MapProvider.cs` ~:82-94), so
+`MapProviderTests.Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` passes `""` with a game folder whose
+`maps` holds the map, and asserts it is found. It was `[Explicit]` until the fix — it failed on the code before it,
+seen 2026-11-27 — and B890's fix removed the attribute. The probes inherited the bug through
 `ProbeInstall.Map`, as they should have. Fix shape: search the game folder's `maps` and our downloads whether or not a
 library file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it.
 

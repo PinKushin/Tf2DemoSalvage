@@ -21,7 +21,8 @@ one of the three.
   owner 2026-11-27: *"reviews always medium or low too"*; else Mistral Vibe — owner 2026-11-20: *"codex doesnt work
   well, use gemeni over it"*; *"mistral above codex, since codex found a bunch of fake shit"*; Codex not used for
   reviews; OpenCode dropped 2026-11-27, [[free-model-extra-review-seat]]), Fable (`delegate_task`, provider
-  `claudeAgent`, model `claude-fable-5-2`; the Agent tool's hook refuses Fable). Fable lead: Opus replaces Fable. Check the lead's model first.
+  `claudeAgent`, model `claude-fable-5-2`; the Agent tool's hook refuses Fable). Fable lead: Opus replaces Fable.
+  Check the lead's model first.
 - **Grok holds the Sonnet seat while its quota lasts** (owner, 2026-12-01: *"we have grok now too, till it runs out,
   so change sonnet for grok, till it runs out i think"*). Run it headless per [[grok-reviews-and-docs]], diff and
   quotes inline. When Grok reports its quota spent, Sonnet takes the seat back. **Spent 2026-12-02** (B876 review 14:
