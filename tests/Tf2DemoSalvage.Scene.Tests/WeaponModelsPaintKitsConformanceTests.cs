@@ -76,23 +76,50 @@ public sealed class WeaponModelsPaintKitsConformanceTests
     {
         // B919: the frame and the background checkpoint pass pose the same resolver at once. Each prop has its own wire, so
         // every call inserts a new key and the caches grow and resize under both threads.
+        // Every fourth prop is one shared prop, so threads also hit a key another is inserting and lose the same TryAdd.
+        // Dedicated threads behind a barrier, so they overlap even where the pool would ramp slowly; a join with a limit,
+        // because a corrupted Dictionary can spin instead of throwing.
         WeaponModels weapons = Weapons();
+        SceneProp shared = Painted(team: 3);
         const int PerThread = 4000;
         int[] answered = new int[8];
+        Exception?[] failures = new Exception?[answered.Length];
+        using System.Threading.Barrier start = new(answered.Length);
 
-        System.Threading.Tasks.Parallel.For(0, answered.Length, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = answered.Length }, thread =>
+        System.Threading.Thread[] threads = new System.Threading.Thread[answered.Length];
+
+        for (int t = 0; t < threads.Length; t++)
         {
-            for (int i = 0; i < PerThread; i++)
+            int thread = t;
+            threads[t] = new System.Threading.Thread(() =>
             {
-                SceneProp prop = Painted(team: 3);
-
-                if (weapons.WeaponSkinFor(prop, false) is not null && weapons.MaterialOverrideFor(prop, 3) == KitMaterial + ".vmt")
+                try
                 {
-                    answered[thread]++;
-                }
-            }
-        });
+                    start.SignalAndWait();
 
+                    for (int i = 0; i < PerThread; i++)
+                    {
+                        SceneProp prop = i % 4 == 0 ? shared : Painted(team: 3);
+
+                        if (weapons.WeaponSkinFor(prop, false) is { Name: "200_7_wear_03", Team: 3 }
+                            && weapons.MaterialOverrideFor(prop, 3) == KitMaterial + ".vmt")
+                        {
+                            answered[thread]++;
+                        }
+                    }
+                }
+                catch (Exception e) when (e is InvalidOperationException or IndexOutOfRangeException or NullReferenceException)
+                {
+                    // What a Dictionary written from two threads throws; kept for the assertion below, since an
+                    // exception escaping a raw thread would take the test host down instead of failing this test.
+                    failures[thread] = e;
+                }
+            });
+            threads[t].Start();
+        }
+
+        threads.ShouldAllBe(thread => thread.Join(TimeSpan.FromSeconds(60)));
+        failures.ShouldAllBe(failure => failure == null);
         answered.ShouldAllBe(count => count == PerThread);
     }
 
