@@ -136,50 +136,72 @@ public sealed class HudGoldenImageUiTests
             Assert.Ignore($"The lcor demo {Demo} is not present at {demo} (docs/memory/lcor-is-not-in-a-worktree.md).");
         }
 
-        string folder = Path.Combine(Path.GetTempPath(), "tf2ds-hud-golden", Guid.NewGuid().ToString("N"));
+        using Bitmap expected = new(Path.Combine(TestContext.CurrentContext.TestDirectory, "Goldens", "Hud", golden));
+        using Bitmap actual = new(Shot(demo, tick));
 
-        Directory.CreateDirectory(folder);
+        (actual.Width, actual.Height).ShouldBe((expected.Width, expected.Height), "the viewer frame is not TF2's size");
 
-        try
+        double[] want = Cells(expected, rectangle);
+        double[] got = Cells(actual, rectangle);
+        double worst = 0;
+        List<string> cells = [];
+
+        for (int index = 0; index < want.Length; index++)
         {
-            string png = Path.Combine(folder, "viewer.png");
-            string[] options =
-            [
-                "--first-person", "+cl_showfps", "0",
-
-                // **The portrait the goldens were taken with, whatever the watcher's TF2 config says** (B764): the viewer
-                // execs `cfg/config.cfg`, and one written with this at 0 draws the 2D class image instead of the model.
-                "+cl_hud_playerclass_use_playermodel", "1",
-            ];
-
-            (int Exit, string Errors) run = CaptureUiTests.Capture(
-                new Dictionary<string, string> { [MainForm.ViewportSizeVariable] = "1280x720" },
-                demo, png, LongEnoughToBeAHang, tick, options);
-
-            run.Exit.ShouldBe(0, $"standard error:{Environment.NewLine}{run.Errors}");
-
-            using Bitmap expected = new(Path.Combine(TestContext.CurrentContext.TestDirectory, "Goldens", "Hud", golden));
-            using Bitmap actual = new(png);
-
-            (actual.Width, actual.Height).ShouldBe((expected.Width, expected.Height), "the viewer frame is not TF2's size");
-
-            double[] want = Cells(expected, rectangle);
-            double[] got = Cells(actual, rectangle);
-            double worst = 0;
-            List<string> cells = [];
-
-            for (int index = 0; index < want.Length; index++)
-            {
-                worst = Math.Max(worst, Math.Abs(want[index] - got[index]));
-                cells.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{want[index]:0.0}/{got[index]:0.0}"));
-            }
-
-            return (worst, string.Join(" ", cells));
+            worst = Math.Max(worst, Math.Abs(want[index] - got[index]));
+            cells.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{want[index]:0.0}/{got[index]:0.0}"));
         }
-        finally
+
+        return (worst, string.Join(" ", cells));
+    }
+
+    /// <summary>The run's one capture of the demo at a tick, taken the first time a case asks for it.</summary>
+    /// <remarks>
+    /// **One viewer per tick, not per case** (owner, 2026-12-04: a test launches its own viewer only when it needs
+    /// isolation). Every case at a tick ran the same command line on the same demo and so drew the same frame; five cases
+    /// at 1830 paid five full loads for one picture. Each capture is still its own fresh process with the recipe's options,
+    /// so a case reads exactly the frame it read before.
+    /// </remarks>
+    private static string Shot(string demo, int tick)
+    {
+        if (Shots.TryGetValue(tick, out string? taken))
         {
-            CaptureUiTests.Clean(folder);
+            return taken;
         }
+
+        Directory.CreateDirectory(ShotFolder);
+
+        string png = Path.Combine(ShotFolder, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"viewer-{tick}.png"));
+        string[] options =
+        [
+            "--first-person", "+cl_showfps", "0",
+
+            // **The portrait the goldens were taken with, whatever the watcher's TF2 config says** (B764): the viewer
+            // execs `cfg/config.cfg`, and one written with this at 0 draws the 2D class image instead of the model.
+            "+cl_hud_playerclass_use_playermodel", "1",
+        ];
+
+        (int Exit, string Errors) run = CaptureUiTests.Capture(
+            new Dictionary<string, string> { [MainForm.ViewportSizeVariable] = "1280x720" },
+            demo, png, LongEnoughToBeAHang, tick, options);
+
+        run.Exit.ShouldBe(0, $"standard error:{Environment.NewLine}{run.Errors}");
+        Shots[tick] = png;
+        return png;
+    }
+
+    /// <summary>Each tick's capture this run, by tick.</summary>
+    private static readonly Dictionary<int, string> Shots = [];
+
+    /// <summary>Where this run's captures are kept until the fixture ends.</summary>
+    private static readonly string ShotFolder = Path.Combine(Path.GetTempPath(), "tf2ds-hud-golden", Guid.NewGuid().ToString("N"));
+
+    /// <summary>Deletes the run's captures.</summary>
+    [OneTimeTearDown]
+    public void DeleteShots()
+    {
+        Shots.Clear();
+        CaptureUiTests.Clean(ShotFolder);
     }
 
     /// <summary>A rectangle's 4x2 grid of cells, each cell's mean red, green and blue in turn.</summary>

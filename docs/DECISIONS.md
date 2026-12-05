@@ -12100,3 +12100,18 @@ the FUSE tool's equivalent is a probe mode, not a mount.
 viewer would read", read every file whole to sniff 512 bytes, skipped UTF-16 files as binary, missed `$` on CRLF lines
 and `^` after a BOM, and let one unreadable subfolder end the walk. All fixed as above.
 
+## D281 — a UI test launches its own viewer only when it needs isolation (2026-12-04)
+
+**The owner** (2026-12-04), after the UI suite took 20 minutes and its slowest tests were found to be the ones launching
+their own viewer: *"the tests that are loading a demo probably need to run the demo and thats why they are loading a new
+viewer, if they do not need isolation they really should be done on the main viewer window"*.
+
+**Why it followed.** Every private launch pays a full demo and map load (z1800: 121 to 147 s measured that day, the others
+about 25 s), where the shared `ViewerSession` pays it once for the whole run.
+
+**How to apply.** A UI test that starts its own viewer names what it needs the isolation for: it plays and moves the demo
+off `ViewerSession.OpeningTick`, it asserts on the process (an exit code, a `--shot` file, `--measure`), it opens a
+different demo, or it needs a launch-only setting. Without a reason it runs on the shared viewer. Several cases that need
+the same launch share it: `HudGoldenImageUiTests` took one capture per case, six full loads for two pictures, and now takes
+one per tick (242 s to 91 s, the first application).
+

@@ -24,8 +24,9 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 ///
 /// Launching is also the expensive part — a runtime, a device against a real adapter, and a map
 /// read of a hundred megabytes — so paying it once is worth far more than the isolation it costs.
-/// Nothing here mutates state another test reads; the one thing that leaks is full screen, and the
-/// fixtures put that back themselves.
+/// What leaks between tests is full screen, which the fixtures put back themselves; the speed and play state, so a test
+/// that relies on either sets it first (`TransportUiTests.StepTo`); and the tick, which nothing can put back (see
+/// <see cref="OpeningTick"/>).
 ///
 /// **The demo is opened at launch, for every test.** The fixtures that ran without one existed
 /// before there was a map to load and could not see anything a real scene would: with no world and
@@ -153,8 +154,9 @@ internal sealed partial class ViewerSession
     /// `c_detonator` with pyro hands. So the mode follows a spectated player and the viewmodel tests
     /// keep their subject.
     ///
-    /// **The demo is not advanced by this suite** — it opens at a tick and stays there — so no margin
-    /// is needed around anything that happens later.
+    /// **Only the tests before the first player of the shared demo see this tick.** `PausedSoundUiTests` plays it (D281) and
+    /// `TransportUiTests` jumps it to its ends, and nothing can seek it back here through automation (the scrub bar has no
+    /// RangeValue pattern), so a fixture that runs after either reads the demo wherever they left it, paused at 1x.
     ///
     /// **What the previous tick was, and why the note is kept.** The suite opened at 1900 of the 2013
     /// POV demo, and that number was itself a correction: 2500 had been chosen before it for

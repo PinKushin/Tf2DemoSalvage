@@ -312,7 +312,7 @@ public sealed class TransportUiTests
     /// The alternative — reading the readout and stepping toward it — would depend on parsing a
     /// label this file deliberately does not parse.
     /// </remarks>
-    private static void StepTo(double speed)
+    internal static void StepTo(double speed)
     {
         // Each control found once, not once per press or poll (see the slider test).
         Button slower = _viewer.Find(TransportBar.SlowerButtonId).AsButton();
