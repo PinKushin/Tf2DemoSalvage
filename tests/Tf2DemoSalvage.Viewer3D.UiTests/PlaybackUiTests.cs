@@ -11,12 +11,13 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// the former <c>build/playback-check.ps1</c> (removed 2026-10-04), now a counted test.
 /// </summary>
 /// <remarks>
-/// **Every other fixture here holds one tick and never plays**, so a hang in the physics loop passed the whole UI suite for
-/// days (B408). This is the one test that advances the clock.
+/// **Every other fixture here held one tick and never played**, so a hang in the physics loop passed the whole UI suite for
+/// days (B408). This was the one test that advanced the clock; `PausedSoundUiTests` plays the shared viewer for seconds too
+/// since D281.
 ///
-/// **Its own viewer, never <see cref="ViewerSession"/>'s.** Playing moves the demo off
-/// <see cref="ViewerSession.OpeningTick"/>, which every other test assumes, and seeking cannot put it back: Source cannot
-/// seek to an exact tick. So it launches a separate process, as <see cref="CaptureUiTests"/> does, on the same committed
+/// **Its own viewer, never <see cref="ViewerSession"/>'s, because what it asserts is the PROCESS** (D281): `--measure`
+/// prints its heading and the viewer exits on its own, which the shared viewer must not. So it launches a separate process,
+/// as <see cref="CaptureUiTests"/> does, on the same committed
 /// demo — <c>z1800</c>, gcor, so CI runs it too, where the script's lcor default made it a local-only check.
 ///
 /// **At 8x, because fast-forward is what finds lifecycle bugs** (D189), passed as Valve's own <c>+demo_timescale</c>.
