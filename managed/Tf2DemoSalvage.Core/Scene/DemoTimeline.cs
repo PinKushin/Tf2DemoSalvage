@@ -1726,7 +1726,7 @@ public sealed class DemoTimeline
 
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
     /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is sent to every player (`basecombatcharacter.cpp:204`).</remarks>
-    private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities)
+    private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities, Dictionary<int, RememberedItem> remembered)
     {
         IReadOnlyList<int> weapons = player.MyWeapons();
 
@@ -1735,20 +1735,45 @@ public sealed class DemoTimeline
             return null;
         }
 
-        List<SceneItem> items = [];
+        IReadOnlyList<int> wearables = player.MyWearables();
+        List<SceneItem> items = new(weapons.Count + wearables.Count);
 
-        foreach ((IReadOnlyList<int> slots, bool isWeapon) in new[] { (weapons, true), (player.MyWearables(), false) })
+        foreach ((IReadOnlyList<int> slots, bool isWeapon) in new[] { (weapons, true), (wearables, false) })
         {
             foreach (int slot in slots)
             {
                 if (entities.TryGet(slot, out EntityState? item))
                 {
-                    items.Add(ItemOf(slot, item, isWeapon));
+                    items.Add(RememberedItemOf(remembered, slot, item, isWeapon));
                 }
             }
         }
 
         return items;
+    }
+
+    /// <summary>What <see cref="ItemOf"/> answered for one item entity, and at which of its versions.</summary>
+    private readonly record struct RememberedItem(EntityState State, long Version, bool IsWeapon, SceneItem Item);
+
+    /// <summary><see cref="ItemOf"/>, handed back as last made while the item entity is unchanged since (its version).</summary>
+    /// <remarks>
+    /// **The frame build made every player's every item afresh, every frame** (z1800, 2026-12-05): an item reads only its
+    /// own entity, so an unchanged entity makes an equal record, and <see cref="SameAsBefore{T}"/> then kept the earlier
+    /// list anyway. The records are immutable and compare by value, so the instance handed out is unobservable.
+    /// </remarks>
+    private static SceneItem RememberedItemOf(Dictionary<int, RememberedItem> remembered, int slot, EntityState item, bool isWeapon)
+    {
+        if (remembered.TryGetValue(slot, out RememberedItem held)
+            && ReferenceEquals(held.State, item)
+            && held.Version == item.Version
+            && held.IsWeapon == isWeapon)
+        {
+            return held.Item;
+        }
+
+        SceneItem made = ItemOf(slot, item, isWeapon);
+        remembered[slot] = new RememberedItem(item, item.Version, isWeapon, made);
+        return made;
     }
 
     /// <summary>The list this player had last frame when every element equals this frame's, else this frame's.</summary>
@@ -3951,6 +3976,9 @@ public sealed class DemoTimeline
         /// <summary>Which player occupies each slot, by its serial, as the state below was kept for (B727).</summary>
         private readonly Dictionary<int, int> playerOccupants = [];
         private readonly Dictionary<int, List<SceneItem>> carriedBefore;
+
+        /// <summary>Each item entity's last <see cref="SceneItem"/>, by slot, made again only when the entity changed.</summary>
+        private readonly Dictionary<int, RememberedItem> itemsBefore = [];
         private readonly Dictionary<int, List<SceneGesture>> gesturedBefore;
         private readonly Dictionary<int, ScenePlayerDetail> detailBefore;
         private readonly ModelPrecache precache;
@@ -5760,7 +5788,7 @@ public sealed class DemoTimeline
                     WeaponClip1 = active?.Integer("DT_LocalWeaponData.m_iClip1") - 1,
                     WeaponPrimaryAmmoType = active?.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType"),
                     Ammo = AmmoCounts(player),
-                    Items = SameAsBefore(carriedBefore, player.EntityIndex, CarriedItems(player, entities)),
+                    Items = SameAsBefore(carriedBefore, player.EntityIndex, CarriedItems(player, entities, itemsBefore)),
                     OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
                     DisguiseTarget = EntityState.Slot(player.Integer("DT_TFPlayerShared.m_hDisguiseTarget")),
                     DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 using Tf2DemoSalvage.Core.Schema;
@@ -380,6 +381,94 @@ internal sealed class PropertyBag : IReadOnlyDictionary<string, PropertyValue>
 
         /// <inheritdoc/>
         public void Dispose() => _slots.Dispose();
+    }
+
+    /// <summary>A pure test of a key, whose matching keys each key map finds once and keeps (<see cref="Matching"/>).</summary>
+    /// <param name="accepts">True for a key the walk visits; it must answer the same for a key every time.</param>
+    internal sealed class KeyFilter(Func<string, bool> accepts)
+    {
+        public Func<string, bool> Accepts { get; } = accepts;
+    }
+
+    /// <summary>Per key map, per filter, the map's matching keys in slot order, and how many keys the map had when found.</summary>
+    /// <remarks>
+    /// **Keyed by the map, because a map is append-only**: a key's slot never changes and nothing is removed (a clear only
+    /// hides keys), so the map's count dates the list. Kept off the bag so <see cref="StateCopy"/> sees no new field, and
+    /// weakly, so a map no bag holds any more takes its matches with it.
+    /// </remarks>
+    private static readonly ConditionalWeakTable<Dictionary<string, int>, MapMatches> MatchesByMap = new();
+
+    /// <summary>One map's lists, one per filter asked; replaced whole, never edited, so a reader needs no lock.</summary>
+    private sealed class MapMatches
+    {
+        internal (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists = [];
+    }
+
+    /// <summary>
+    /// The visible entries whose key <paramref name="filter"/> accepts, in the order a full walk gives them — the full walk
+    /// with the other keys skipped, without reading them.
+    /// </summary>
+    /// <param name="filter">The key test.</param>
+    /// <returns>A walk that allocates nothing once the map's matches are found.</returns>
+    /// <remarks>
+    /// **Written because pattern scans walked every key of every update** (z1800, 2026-12-05): pose parameters, bone
+    /// controllers, overlay layers and the declared-anywhere angles each walked a player's whole bag, two or three times per
+    /// update, for keys a player never has.
+    /// </remarks>
+    internal MatchingWalk Matching(KeyFilter filter)
+    {
+        Dictionary<string, int> map = Slots;
+        MapMatches held = MatchesByMap.GetOrCreateValue(map);
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists = Volatile.Read(ref held.lists);
+
+        foreach ((KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches) list in lists)
+        {
+            if (ReferenceEquals(list.Filter, filter) && list.Scanned == map.Count)
+            {
+                return new MatchingWalk(this, list.Matches);
+            }
+        }
+
+        // Insertion order is slot order (see Keys), so the list is ascending and the walk can stop at the count. Two threads
+        // reading one frozen map may both scan; whichever list is published last is kept, and both hold the same slots.
+        (int Slot, string Key)[] matches = Scan(map, filter);
+        Volatile.Write(ref held.lists, Replaced(lists, (filter, map.Count, matches)));
+        return new MatchingWalk(this, matches);
+    }
+
+    // Both apart from Matching, so a closure over the filter is made only when a map is scanned, not on every call.
+    private static (int Slot, string Key)[] Scan(Dictionary<string, int> map, KeyFilter filter) =>
+        [.. map.Where(entry => filter.Accepts(entry.Key)).Select(entry => (entry.Value, entry.Key))];
+
+    private static (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] Replaced(
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists,
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches) found) =>
+        [.. lists.Where(list => !ReferenceEquals(list.Filter, found.Filter)), found];
+
+    /// <summary>The walk <see cref="Matching"/> answers.</summary>
+    internal readonly struct MatchingWalk(PropertyBag bag, (int Slot, string Key)[] matches)
+    {
+        public MatchingEnumerator GetEnumerator() => new(bag, matches);
+    }
+
+    /// <summary>Steps <see cref="MatchingWalk"/>'s matches, stopping at the first slot the bag does not show.</summary>
+    internal struct MatchingEnumerator(PropertyBag bag, (int Slot, string Key)[] matches)
+    {
+        private int _next;
+
+        public KeyValuePair<string, PropertyValue> Current { readonly get; private set; }
+
+        public bool MoveNext()
+        {
+            if (_next >= matches.Length || matches[_next].Slot >= bag.Count)
+            {
+                return false;
+            }
+
+            (int slot, string key) = matches[_next++];
+            Current = new KeyValuePair<string, PropertyValue>(key, bag.Read(slot).Value);
+            return true;
+        }
     }
 
     private (PropertyValue Value, long Sequence) Read(int slot) => ChunkValues(slot >> ChunkBits)[slot & (ChunkSize - 1)];

@@ -335,6 +335,93 @@ public sealed class PropertyBagTests
         }
     }
 
+    private static readonly PropertyBag.KeyFilter EndsInOne = new(key => key.EndsWith('1'));
+
+    private static string Matched(PropertyBag bag)
+    {
+        List<string> seen = [];
+
+        foreach ((string key, PropertyValue value) in bag.Matching(EndsInOne))
+        {
+            seen.Add($"{key}={value.AsInt}");
+        }
+
+        return string.Join(";", seen);
+    }
+
+    /// <remarks>
+    /// **A filtered walk is the full walk with the other keys skipped**: the same entries in the same order with the same
+    /// values, thawed and frozen — which is what lets a pattern scan read only the keys its pattern can match.
+    /// </remarks>
+    [Test]
+    public void Matching_ThawedOrFrozen_IsTheFullWalkFiltered()
+    {
+        PropertyBag bag = Filled();
+        bag.Set("k21", PropertyValue.FromInt(-21), 300);
+
+        foreach (bool frozen in new[] { false, true })
+        {
+            if (frozen)
+            {
+                bag.Freeze();
+            }
+
+            Matched(bag).ShouldBe(
+                string.Join(";", bag.Where(entry => entry.Key.EndsWith('1')).Select(entry => $"{entry.Key}={entry.Value.AsInt}")),
+                $"frozen {frozen}");
+            Matched(bag).ShouldBe("k1=3;k11=33;k21=-21;k31=93", $"frozen {frozen}");
+        }
+    }
+
+    /// <remarks>
+    /// **The matches are kept per key map, so they must follow the map**: a key added after a walk is found by the next,
+    /// and keys hidden by a clear are skipped though the map still holds them.
+    /// </remarks>
+    [Test]
+    public void Matching_AfterTheMapGrowsOrIsCleared_SeesOnlyTheVisibleKeys()
+    {
+        PropertyBag bag = new();
+        bag.Set("a1", PropertyValue.FromInt(1), 1);
+        bag.Set("b2", PropertyValue.FromInt(2), 2);
+        Matched(bag).ShouldBe("a1=1");
+
+        bag.Set("c1", PropertyValue.FromInt(3), 3);
+        Matched(bag).ShouldBe("a1=1;c1=3");
+
+        bag.Clear();
+        bag.Set("a1", PropertyValue.FromInt(4), 4);
+        Matched(bag).ShouldBe("a1=4");
+
+        bag.Set("b2", PropertyValue.FromInt(5), 5);
+        bag.Set("c1", PropertyValue.FromInt(6), 6);
+        bag.Set("d1", PropertyValue.FromInt(7), 7);
+        Matched(bag).ShouldBe("a1=4;c1=6;d1=7");
+    }
+
+    /// <remarks>**A filtered walk after the first allocates nothing**: the matches are found once per key map.</remarks>
+    [Test]
+    public void Matching_AfterTheFirstWalk_AllocatesNothing()
+    {
+        PropertyBag bag = Filled();
+        Count(bag);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int count = Count(bag);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before, count).ShouldBe((0L, 4));
+
+        static int Count(PropertyBag bag)
+        {
+            int count = 0;
+
+            foreach ((string _, PropertyValue _) in bag.Matching(EndsInOne))
+            {
+                count++;
+            }
+
+            return count;
+        }
+    }
+
     /// <remarks>**Clear after a freeze restarts the order on the bag alone**; the frozen form keeps every key.</remarks>
     [Test]
     public void Clear_AfterFreeze_ThenSet_RestartsOnlyTheBag()
