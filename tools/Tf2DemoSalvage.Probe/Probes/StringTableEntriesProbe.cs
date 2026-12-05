@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Probe.Probes;
+
+/// <summary>
+/// The entries of one string table, as a demo's <c>dem_stringtables</c> block holds them (B909).
+/// </summary>
+/// <remarks>
+/// Reads with <c>DemoStringTables.Read</c>, the production reader. The control is the table's entry count, printed before
+/// any match: a filter that matches nothing beside a non-zero count is an absence, not a blind reader.
+/// </remarks>
+public sealed class StringTableEntriesProbe : IProbe
+{
+    /// <inheritdoc/>
+    public string Name => "stringtable-entries";
+
+    /// <inheritdoc/>
+    public string Summary =>
+        "a table's entries from the dem_stringtables block, filtered by substrings: stringtable-entries <demo> <table> [substring,...]";
+
+    /// <inheritdoc/>
+    public void Run(TextWriter output, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        if (arguments.Count < 2 || DemoCorpus.Find(arguments[0], output) is not { } path)
+        {
+            output.WriteLine("stringtable-entries <demo> <table> [substring,...]");
+            return;
+        }
+
+        string[] filters = arguments.Count > 2 ? arguments[2].Split(',') : [];
+        byte[] bytes = File.ReadAllBytes(path);
+
+        foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
+        {
+            if (command.Type != DemoCommandType.StringTables)
+            {
+                continue;
+            }
+
+            DemoStringTable? table = DemoStringTables.Read(command.Payload.Span)
+                .FirstOrDefault(t => string.Equals(t.Name, arguments[1], StringComparison.Ordinal));
+
+            if (table is null)
+            {
+                output.WriteLine($"{Path.GetFileName(path)}: no table '{arguments[1]}' in the block at tick {command.Tick}");
+                return;
+            }
+
+            output.WriteLine($"{Path.GetFileName(path)}: '{table.Name}' at tick {command.Tick}, {table.Entries.Count} entries");
+
+            foreach (StringTableEntry entry in table.Entries)
+            {
+                if (filters.Length == 0
+                    || filters.Any(f => (entry.Text ?? string.Empty).Contains(f, StringComparison.OrdinalIgnoreCase)))
+                {
+                    output.WriteLine($"  [{entry.Index}] {entry.Text}");
+                }
+            }
+
+            return;
+        }
+
+        output.WriteLine($"{Path.GetFileName(path)}: no dem_stringtables block");
+    }
+}

@@ -49180,6 +49180,17 @@ first plays as on time as its second (*arithmetic*).
 no `PrecacheScriptSound` in the SDK. Not yet read: where TF2 makes the wave resident before first use, which is the same
 question finding 90 asks of other sounds.
 
+**Read and measured 2026-12-05: TF2 does not make it resident before first use either.** `weapons/crit_power.wav` is
+not in `b903_local.dem`'s `soundprecache` table (*measured*, the new `stringtable-entries` probe: 6,627 entries, and the
+control `player/invulnerable_on.wav` [501] and `player/crit_hit.wav` [506] are listed). The client's
+`CSoundControllerImp::SoundCreate` precaches nothing (`soundenvelope.cpp:1047-1115`), and the emitter's
+"was not precached" message is `_DEBUG` and server only (`SoundEmitterSystem.cpp:501-506`). So TF2's client meets the wave
+for the first time at the start, as ours does. Its first start was still on time by the arithmetic above, so TF2's
+first-use load either finishes inside the start's own frame or blocks the frame until it has. Our load is deferred off
+the frame (finding 90) and arrives two ticks later. Next: read whether `S_StartSound` loads a never-precached memory
+wave synchronously (engine.dll, from `S_LoadSound` FUN_18002c350, with `snd_async_fullyasync` at its default). If it
+does, parity is to wait on the load for a never-precached wave rather than to start late.
+
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
 Finding 117, rank 1 (*measured*: 29 rising edges of `TF_COND_CRITBOOSTED` over two players in one of three matches
