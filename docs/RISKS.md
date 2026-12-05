@@ -49166,7 +49166,19 @@ too (D279). Tested by `ViewerPresenterTests.DrawSceneOver_AfterShowingAMoment_Ha
 the fake device's NaN before the fix). **Untested link** (review, Sonnet): `Device3D.DrawFrame`'s copy into
 `WorldRenderer.Seconds` needs a window, and no demo in hand shows a proxy-driven material in view to assert a picture
 on (granary's only water is a well whose map patch empties its proxies; koth_harvest_final and cp_badlands have no water).
-**Not verified by looking.**
+**Not verified by looking.** The device is handed the moment's own `MomentInfo.Seconds`, the value the model proxies
+already read (review, Fable), so world and model proxies cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and
+may not be curtime at all: B916.
+
+## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, whose clock is unread (2026-12-05) — OPEN
+
+Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float curtime=pShaderAPI->CurrentTime()`
+(`materialsystem/stdshaders/water.cpp:499-509`), declared `virtual double CurrentTime() const` in
+`public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
+`WorldRenderer.Seconds`, which is curtime (B914). If `CurrentTime` is wall time (`Plat_FloatTime`), TF2's water scrolls at
+the same speed at any `demo_timescale` and keeps scrolling while a demo is paused, where ours follows the demo's clock.
+Next: decompile `CShaderAPIDx8::CurrentTime` in `shaderapidx9.dll` (paths under `D:` only) and match it. D279 holds the
+viewer's own pause either way; a recorded pause and the timescale are the open question.
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
