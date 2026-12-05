@@ -8,6 +8,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Tests.Bsp;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.GameSystems;
 using Tf2DemoSalvage.Scene;
 
@@ -374,6 +377,33 @@ public sealed class LevelSystemsTests
         systems.Load(bsp, game, timeline: null, textureQuality: 64, "pl_venice");
 
         sounds.Sample(Gust).ShouldNotBeNull("the level's pakfile is read ahead of the install").FrameCount.ShouldBeGreaterThan(0);
+    }
+
+    /// <remarks>
+    /// **A level read for a demo warms the crit glow's path** (B909), which nothing else would notice stopping. No install, so
+    /// no glow is found; that the warm-up ran is the question. The control: the map viewer, with no demo, does not run it.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Load_ALevelForADemo_WarmsTheCritGlowsPath(bool demo, int lines)
+    {
+        RecordingLoggers loggers = new();
+        SoundscapeSystem soundscape = Soundscape();
+        LevelSystems systems = new(
+            Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance), soundscape,
+            new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
+            Appearances(), loggers);
+        GameContent game = systems.Install(() => null);
+
+        systems.Load(
+            SyntheticBsp.Build(new Dictionary<int, byte[]>()),
+            game,
+            demo ? SyntheticEffects.TimelineWrittenWith(PlayerFlagLayout.Current) : null,
+            textureQuality: 0,
+            "synthetic");
+
+        loggers.Count("[assets] warmed the crit glow's path (0 glows, 0 built, 0 sounds dealt)").ShouldBe(lines);
+        loggers.Count("[assets] warming the crit glow's path failed").ShouldBe(0, "a throw is not a warm-up");
     }
 
     /// <summary>A fresh appearance holder, which these tests never read.</summary>

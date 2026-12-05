@@ -1538,6 +1538,155 @@ public sealed class BurstEffects
     /// <summary>`IsCritBoosted`'s active-weapon branches (B903), or null before the install is read.</summary>
     private Func<ScenePlayer, bool>? _weaponCrits;
 
+    /// <summary>The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first.</summary>
+    private const int CritWarmUpTicks = 3;
+
+    /// <summary>
+    /// Runs the crit glow's own path once at level load on scratch state, so the first crit-boosted frame compiles none of
+    /// it (B909): its glow offer, its `Weapon_General.CritPower` loop and that loop's deal.
+    /// </summary>
+    /// <param name="systems">The loaded particle systems by name.</param>
+    /// <param name="scripts">The level's sound scripts, or null without an install, which deals nothing.</param>
+    /// <param name="log">Where a throw is named.</param>
+    /// <returns>
+    /// How many glows were offered, how many effects the scratch scene built for them and how many sounds the scratch deck
+    /// dealt; null when it threw.
+    /// </returns>
+    /// <remarks>
+    /// **Parity of readiness, as <see cref="ParticleEffects.WarmUp"/>.** After that warm-up the glow's first frame on
+    /// `b903_local.dem` still held 229 methods and 17.0 ms of main-thread tier-0 JIT, all crit-only, and it put the first
+    /// `crit_power` start at tick 178 for 177. TF2 has nothing to compile.
+    ///
+    /// **The glow is offered drawn, as playback's first is**: the weapon is posed with one box (<see cref="OneWeaponPosed"/>),
+    /// so the offer takes its model and history, and the scratch scene builds and steps the effect. The loop's start runs
+    /// `EntitySounds.Emit` inside <see cref="StepCritPower"/>, and its deal here is <see cref="ScriptWaveDeck.Deal"/>.
+    ///
+    /// **Nothing shared with playback is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
+    /// and a posed set of its own, a new <see cref="ScriptWaveDeck"/>, a null log, and the particle births left out of the
+    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). The sounds are made and dealt, not played. A throw is
+    /// logged and passed over, since this runs inside the map load.
+    /// </remarks>
+#pragma warning disable CA1031 // The warm-up is not needed for playback; any failure in it must not fail the map load (above).
+    internal static (int Glows, int Built, int Sounds)? WarmUpCritBoosts(
+        IReadOnlyDictionary<string, ParticleSystem> systems,
+        IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
+        ILogger log)
+    {
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(log);
+
+        try
+        {
+            using IDisposable uncounted = ParticleEffect.Uncounted();
+
+            const int Entity = 1;
+            const int Weapon = 2;
+            const int From = 1;
+
+            EntityModelSet models = new();
+            ParticleEffects particles = new();
+            ILogger nowhere = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+            BurstEffects bursts = new(particles, new OneWeaponPosed(Weapon), new BulletStrikes(models, nowhere), nowhere);
+            ScriptWaveDeck deck = new();
+            ScenePlayer boosted = new(Entity, 0f, 0f, 0f, 2, 150, 1)
+            {
+                // `TF_COND_CRITBOOSTED` is in the first word, which carries the condition list's bits (B902).
+                Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0),
+                ActiveWeapon = Weapon,
+            };
+            IReadOnlyList<ScenePlayer> recorded = [boosted];
+            int glows = 0;
+            int sounds = 0;
+
+            for (int tick = From; tick < From + CritWarmUpTicks; tick++)
+            {
+                // Each tick's offer alone, as `StepOver` clears it.
+                bursts._burstsNow.Clear();
+                bursts.DrawnPlayers(recorded, tick);
+                bursts.AddCritBoosts(_ => recorded, null, static _ => [], paused: false, static _ => true, tick, systems);
+                glows = Math.Max(glows, bursts.Bursts.Count);
+                bursts.StepCritPower(tick, scripts, silent: false, seeked: false);
+                particles.Bursts(bursts.Bursts, PlaybackClock.DefaultIntervalPerTick, systems, tick);
+
+                foreach (SceneSound sound in bursts.CritPowerSounds)
+                {
+                    sounds += scripts is not null && deck.Deal(sound, scripts) is not null ? 1 : 0;
+                }
+            }
+
+            // Playback asks the model set itself, which the stand-in above is not: its weapon boxes, and the view model's glow
+            // its origin (`PATTACH_ABSORIGIN_FOLLOW`), asked only once it is posed. Empty here, each compiles and answers null.
+            _ = models.PosedHitboxes(Weapon);
+            _ = models.AbsOrigin(Weapon);
+
+            return (glows, particles.BurstBuilds, sounds);
+        }
+        catch (Exception failure)
+        {
+            log.LogWarning(failure, "{Message}", "warming the crit glow's path failed; its first frame compiles it");
+
+            return null;
+        }
+    }
+#pragma warning restore CA1031
+
+    /// <summary>
+    /// <see cref="WarmUpCritBoosts"/>'s posed entities: one weapon posed with one box at the world's origin, and nothing else
+    /// posed — so the glow takes the drawn branch with no model loaded.
+    /// </summary>
+    private sealed class OneWeaponPosed(int weapon) : IPosedEntities
+    {
+        private readonly (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt) _posed =
+            ([ModelHitbox.At(-Vector3.One, Vector3.One, Vector3.Zero)], Vector3.Zero);
+
+        public CollationView? WorldView => null;
+
+        public (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? PosedHitboxes(int entity) => entity == weapon ? _posed : null;
+
+        public bool IsPosed(int entity) => entity == weapon;
+
+        public (float X, float Y, float Z)? AttachmentPosition(int entity, string name) => null;
+
+        public (float X, float Y, float Z)? AttachmentPosition(int entity, int number) => null;
+
+        public ParticleControlPoint? AttachmentPoint(int entity, int number) => null;
+
+        public ParticleControlPoint? AttachmentPoint(int entity, string name) => null;
+
+        public int AttachmentIndex(int entity, string name) => 0;
+
+        public int ModelAttachmentIndex(string model, string name) => 0;
+
+        public ParticleControlPoint? AbsOrigin(int entity) => null;
+
+        public ParticleControlPoint? HeadBone(int entity) => null;
+
+        public ParticleControlPoint? RootBone(int entity) => null;
+
+        public ParticleControlPoint ViewModelEffectPoint(ParticleControlPoint point) => point;
+
+        public float? TraceHitboxes(int entity, Vector3 start, Vector3 delta, int mask) => null;
+
+        public (string Model, IReadOnlyList<float[]> Bones, int Body, IReadOnlyList<(int Base, int Count)>? Parts)? SkinningOf(int entity) => null;
+
+        public IReadOnlyList<WorldVertex>? PackedVertices(string modelPath) => null;
+
+        public (float Outside, Vector3 FromCentre)? HitboxGap(int entity, int box, Vector3 point) => null;
+
+        public (int Sequence, float Cycle)? CycleOf(int entityIndex) => null;
+
+        public float? DuckJumpOffsetOf(int entityIndex) => null;
+
+        public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer) => null;
+
+        public (Vector3 Min, Vector3 Max) RenderBoundsWorldspace(SceneProp prop) => default;
+
+        public void TakeFiredEvents(ICollection<FiredAnimationEvent> into)
+        {
+            // Nothing is animated here, so no event fires.
+        }
+    }
+
     /// <summary>The same over the demo's players as data, which a test can supply (D214).</summary>
     /// <param name="recordedAt">The recorded players on a tick.</param>
     /// <param name="recorder">The recording player's entity, or null.</param>

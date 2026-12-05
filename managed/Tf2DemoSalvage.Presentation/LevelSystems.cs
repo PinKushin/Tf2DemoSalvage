@@ -334,6 +334,23 @@ public sealed class LevelSystems
         _sounds.Level(levelRead);
         _sound.Scripts = _installScripts?.ForLevel(levelRead, mapName);
 
+        // The crit glow's own path, run once here on scratch state, so its first frame compiles none of it (B909).
+        if (timeline is not null && map.Assets is { } assets)
+        {
+            ILogger assetLog = _loggers.CreateLogger("assets");
+            long warmingAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            // A throw was logged as a warning there, and nothing was warmed, so no "warmed" line.
+            if (BurstEffects.WarmUpCritBoosts(assets.ParticleSystemsByName, _sound.Scripts?.Entries, assetLog) is (int glows, int built, int sounds))
+            {
+                assetLog.LogInformation(
+                    "{Message}",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"warmed the crit glow's path ({glows} glows, {built} built, {sounds} sounds dealt) in {System.Diagnostics.Stopwatch.GetElapsedTime(warmingAt).TotalMilliseconds:0.0} ms"));
+            }
+        }
+
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
         _sound.EntityOrigin = timeline is null
             ? static (_, _) => null

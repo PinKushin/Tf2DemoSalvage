@@ -49541,7 +49541,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 (the sound path is the engine's; the first crit frames' JIT is warmed at load; the start lands at 177)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49549,7 +49549,193 @@ use. TF2's first start is 652 ticks before its second, as the stamps are, where 
 first plays as on time as its second (*arithmetic*).
 `Weapon_General.CritPower` is created by the client (`UpdateCritBoostEffect`, `tf_player_shared.cpp:7604-7609`) and has
 no `PrecacheScriptSound` in the SDK. Not yet read: where TF2 makes the wave resident before first use, which is the same
-question finding 90 asks of other sounds.
+question finding 90 asks of other sounds. (Answered below: it does not. The "on time" arithmetic above is retracted below.)
+
+**Read and measured 2026-12-05: TF2 does not make it resident before first use either.** `weapons/crit_power.wav` is
+not among the server-side entries of `b903_local.dem`'s `soundprecache` table (*measured*, the new `stringtable-entries`
+probe: 6,627 entries, and the control `player/invulnerable_on.wav` [501] and `player/crit_hit.wav` [506] are listed).
+`DemoStringTables.Read` skips the client-side entries, so a client-side precache would not show here. That does not
+matter for the conclusion below, which rests on the wave's size and on TF2's own log. The client's
+`CSoundControllerImp::SoundCreate` precaches nothing (`soundenvelope.cpp:1047-1115`), and the emitter's
+"was not precached" message is `_DEBUG` and server only (`SoundEmitterSystem.cpp:501-506`). So TF2's client meets the wave
+for the first time at the start, as ours does. (Superseded: this paragraph went on to argue from the "on time"
+arithmetic that TF2's load must finish inside the start's frame. The live measurement below shows it does not.) Our load
+is deferred off the frame (finding 90) and arrives two ticks later.
+
+**Read 2026-12-05 (engine.dll, current x64 build, disassembly read by hand; addresses belong to this build).** The
+address noted above was wrong: FUN_18002c350 is inside `S_Init`. The path is `S_StartDynamicSound` (FUN_18002e6e0,
+it names itself) to `S_LoadSound` (FUN_18002c9a0, telemetry-named, `snd_dma.cpp:0x448`). When the sfx has no source,
+`S_LoadSound` makes one on the spot (FUN_180051580, then FUN_180052690, which makes a memory wave, vtable
+`0x1803638a0`), then the channel's mixer. Making the source does not load the samples. Whether they load in the frame is
+decided at mix time by the wave data's ready check (FUN_18004cf70, in the vtable at `0x180362ed8`):
+`if (!source->IsAsyncLoad() && !snd_async_fullyasync) return true;`. Otherwise it asks the wave data cache whether the data is
+resident. If it is not, it queues an async load and returns false. `snd_async_fullyasync` defaults to `"0"` (FUN_1800029a0;
+its help text: "sound doesn't play until data arrives"). The memory wave's `IsAsyncLoad` (vtable +0xc0, FUN_180053e10) is
+`dataSize > snd_async_minsize || cachedDataSize <= 0`, with `snd_async_minsize` defaulting to `"262144"` (FUN_180002af0).
+`cachedDataSize` comes from the audio source cache entry (+0x20). **So TF2 loads a wave's first use asynchronously too,
+unless the audio source cache holds prefix data for it.** In that case the wave plays when its data arrives, not
+synchronously in the start's frame. The parity question is now narrower:
+
+1. Does the shipped `tf/sound/sound.cache` hold cached data for `weapons/crit_power.wav`? A byte search found no
+   `crit_power`, but it also found no `crit_hit` or `invulnerable_on`, which are precached. That control failed, so the
+   absence means nothing: the file does not store names as plain text.
+2. **Answered (*read*):** the mixer holds the channel's position. `MIX_PaintChannels` (FUN_180046910, it names itself)
+   builds its channel list in FUN_180040420. A channel whose mixer reports not ready (mixer vtable +0x60) is dropped from
+   that paint's list but not freed (the free, FUN_180045cc0, is on other branches), so it is neither mixed nor skipped.
+   It starts whole on the first paint after its data arrives. That is the same shape as ours: a whole late start.
+3. TF2's latency for an async load from a VPK compared with ours (two ticks).
+
+**Measured in live TF2, 2026-12-05 (build 11278981, `b903_local.dem`, `developer 1; snd_async_spew 1`).** Both cvars
+print their defaults, `"0"` and `"262144"`, so the reading above holds for the live client. TF2's own spew logs the
+first-use load: `14.227373 Async I/O Read successful weapons\crit_power.wav (  421.90 msec)`. The control in the same
+run is `ambient\machine_hum.wav` at 7.50 msec and `ambient\indoors.wav` at 6.74 msec, which are logged the same way.
+The control shows that the spew reports async reads. It is not a latency baseline, because those loops load at the
+soundscape's start and `crit_power` loads mid-playback. **Question 1 does not matter:** `weapons/crit_power.wav` is
+727,894 bytes (*measured*, its entry in `tf2_sound_misc_dir.vpk`). That is over `snd_async_minsize`, so `IsAsyncLoad` is
+true whether or not a prefix is cached. TF2 queues an async read at the first start, as its log shows. **Question 3, one
+reading:** TF2's read took 421.90 msec by its own clock, on this machine. Ours arrives in two ticks, about 30 msec.
+(Superseded below: the 421.90 msec was a cold disk.)
+
+**What was wrong:** the opening paragraph's "TF2's first plays as on time as its second" was *arithmetic* on the start
+stamps, which say when each start was made, not when it was heard. It was never a measurement of TF2's sound. TF2's
+first `crit_power` start is late too, and holds its position until the data arrives (item 2).
+
+**The mechanism matches.** A wave that must load asynchronously starts whole when its data arrives (item 2 is *read*,
+not observed). A first draft closed B909 on that; the second reading below reopened it.
+
+**Second live reading, same day: the 421.90 msec was a cold disk.** In a fresh TF2 process, with the OS file cache now
+warm, the same first start logs `Async I/O Read successful weapons\crit_power.wav (    1.10 msec)`. The ambient loops log
+1.46 and 0.73 msec. So with a warm cache, TF2 has the data about a millisecond after the start, and its next paint
+starts the sound.
+
+**Ours, measured the same way (*measured*, viewer log `viewer-20261205-120000-11440.log`, `b903_local.dem` from tick
+120, warm):** `waiting for 'weapons/crit_power.wav'
+(tick 177)` at 12:00:14.408. Then `loaded off the frame … (read 0.6 ms, decode 0.3 ms…)` at 14.426, and `late start …
+(tick 177) at tick 179`. The load itself takes 0.9 ms, about what TF2's takes. The other 17 ms or so are spent before the
+result is taken in. That is either waiting in the thread pool queue (`ViewerPresenter`: `OffFrame` is
+`ThreadPool.QueueUserWorkItem`) or the delay before the next `SoundCache.Drain` (a `Sample`/`Loading` call from a sound
+pass). Which one has not been split. **That wait is the divergence:** TF2's async job hands the data back within about a
+millisecond and its mixer checks readiness on every paint. *Not verified by listening.* (Narrowed below: the wait is
+the next frame.)
+
+**Split, 2026-12-05: the wait is the next frame, not the pool (*measured*).** The arrival line now carries the stamp
+taken where each step happened: handed to the pool, read began, decoded, taken in by `SoundCache.Drain`. Viewer log
+`viewer-20261205-121618-36976.log`, same command (`b903_local.dem` from tick 120, warm):
+
+```
+12:16:32.777      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+12:16:32.778 WARN [render] SLOW FRAME 32 ms: sound 3.5, camera 27.3, project 0, advance 0.6, capture 0, hud 0.3, draw 0; ...
+12:16:32.797      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.5 ms, read 0.6 ms, decode 0.4 ms, taken in 18.3 ms after; 363864 frames)
+12:16:32.802      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 179
+```
+
+In this run the pool wait was 0.5 ms (one load, so it does not show the pool is never starved). The 18.3 ms is the wait
+for the next sound pass. A sound pass runs once a frame (`ViewerSession.Frame` calls `PlaySounds` every frame), after
+the camera. The `waiting` line is the last thing in the 32 ms frame. The next frame spends about 17 ms in its camera
+before its sound pass takes the data in and starts the sound (*inferred from timing*: that frame's first log line is
+32.779 and its particle batches 32.796, neither quoted above). So, also inferred, **the start is taken on the first
+pass after the load**, which is the shape of TF2's mixer (item 2: the first paint after the data arrives). From
+`waiting` to `late start` is 25 ms, about 1.7 ticks, spanning one slow frame after the wait. That frame belongs to the
+crit glow's first frames: the frame before it spent 27.3 ms in the camera.
+
+**What kept B909 open after the readings above (the review, 2026-12-05).** The late start was the viewer's slow frames at
+the crit glow's start. That is a frame-cost defect, and it was part of this bug's own cause, so it was finished here and
+not split off (D261). TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames,
+970.19 fps" in the first live run). Its frames around the crit start were not measured on their own. Two things were
+left, both now done:
+
+1. **Done 2026-12-05:** find and remove the first-use cost in the camera when the crit glow begins (27.3 ms in one frame,
+   measured above). **The cost was the JIT (*measured*, measurements/2026-12-05-b909-crit-glow-first-use-jit.md).** The
+   `--measure` stall detail (`FrameCounters`, with `PauseLedger.SlowMilliseconds` lowered to 15 for the run only, then
+   restored) put it in `camera particles`, and almost all of it was main-thread JIT.
+   Glow frame 1: `33 ms ... camera 27.7 ... main jit 354 methods 28.2 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   Frame 2: `27 ms ... camera 17.7 ... main jit 214 methods 18.4 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   No material, texture, archive read or sound decode was counted in either frame. The two materials (`Effects/electric1`, `sc_softglow`) had
+   already loaded with the map, and `critgun_weaponmodel_red`/`_blu` were already among the precached definitions (B903
+   part 5). The glow's second start at tick 829 logs no slow frame, so the cost comes only with first use. Listing what
+   compiled (`DOTNET_JitDisasmSummary`) showed the particle runtime itself compiling at tier 0: `ParticleEffects`,
+   `ParticleEffect`, `ParticleStore`, `RunningBurst`, `ParticleBurst` and `ParticleMaterial`. The crit glow is the first
+   particle system alive in this demo, so its frames paid for compiling all of the particle code.
+   **The engine (*read*):** `PrecacheParticleSystem` (cdll_client_int.cpp:806-810) adds the name and calls
+   `CParticleSystemMgr::PrecacheParticleSystem`, which caches the system's materials (particles.h:405-406). Its
+   operators are native code, so nothing is left to compile when the first one is born (*interpolated*: what the first
+   birth does in TF2 beyond that precache was not read).
+   **The fix:** we do the same work at the same point. `ParticleEffects.WarmUp` runs every precached system for
+   `WarmUpTicks` (3) ticks, at level load right after the assets are read (`LoadedMap.Read`). Each system is born on one
+   hitbox, stepped with `Bursts` and drawn with `Build`, on a scratch scene that is then thrown away. It is seeded by key,
+   as every burst is. The log shows the cost:
+   `warming the particle systems took 0.04s`.
+   **After (*measured*, same command, two runs, warm; measurements/2026-12-05-b909-crit-glow-first-use-jit.md):** no
+   `SLOW FRAME` near tick 177 in either run, and with the 15 ms detail threshold the glow's second frame was no longer listed.
+   Glow frame 1 after: `21 ms ... camera 16.0 ... main jit 229 methods 17.0 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   Whole run main-thread JIT, like for like, one run each of the 15 ms detail build (measurements/2026-12-05-b909-crit-glow-first-use-jit.md):
+   591 methods and 55.6 ms after, 825 and 71.9 ms before (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   The restored build's 527 methods, 44.1 ms has no before of its own, so it is not compared (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   The glow now draws from tick 178 (`particle batch effects/electric1 at 178`, was 179), and:
+
+   ```
+   12:56:06.497      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   12:56:06.503      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.6 ms, read 0.7 ms, decode 0.3 ms, taken in 5.4 ms after; 363864 frames)
+   12:56:06.508      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 178
+   ```
+
+   So the start is taken on the first frame after the load, at tick 178, not 179.
+   **What is left in the glow's first frame (*measured*, the JIT listing):** tier-0 compiling of crit-specific code that
+   runs only once a glow exists, 17 ms of it (measurements/2026-12-05-b909-crit-glow-first-use-jit.md). That is `CritBoostEffects.Update`/`Create`/`EffectAt`, the
+   generic collections over `CritBoostEffects.Glow`, `CritBoostRun`, `EntityModelSet.PosedHitboxes`/`AbsOrigin`,
+   `BurstEffects.CritPowerAt`, and the sound side's `ScriptWaveDeck.Deal`/`EntitySounds.Emit`. The frame stays under the
+   slow-frame line (`StallReport.StallSeconds`), but it put the start at 178. (A draft said `RuntimeHelpers.PrepareMethod`
+   cannot compile these ahead, citing B876 fix 22's measurement; that measurement was dropped with that branch's reset, so
+   the claim is unverifiable here and nothing below rests on it.)
+   **The second step, 2026-12-05:** `BurstEffects.WarmUpCritBoosts` runs that path at level load too, from
+   `LevelSystems.Load` when a demo is open: one crit-boosted player for three ticks through `AddCritBoosts`,
+   `StepCritPower` with the level's scripts, `ParticleEffects.Bursts` and a scratch `ScriptWaveDeck`'s `Deal`, all on new
+   instances. It shares nothing with playback: no deck, seed or counter of the viewer's, and the particle warm-ups' births
+   are kept out of `ParticleEffect.BirthsBySystem` and `SystemsBorn` (`ParticleEffect.Uncounted`), so `--measure`'s
+   "particle systems +N" still counts playback's first birth. Each system's warm-up and the crit warm-up catch and log
+   their own failure, so a bad `.pcf` system no longer fails the map load, and a failed crit warm-up logs no "warmed" line.
+   **Review 2, 2026-12-05 (code read, not re-measured):** the first version's glow was offered undrawn, over an empty
+   `EntityModelSet`, and an undrawn offer is never built (`ParticleEffects.Bursts`), so its `Uncounted` scope covered
+   nothing and the drawn glow's offer, history and build were not warmed. The weapon is now posed with one box by a
+   stand-in for the model set (`BurstEffects.OneWeaponPosed`), so the scratch scene builds and steps the glow as playback's
+   first does; the model set's own `PosedHitboxes`/`AbsOrigin` are still called on an empty set. `EntitySounds.Emit` was
+   already on the path, inside `StepCritPower`'s loop start. The particle warm-up also runs one scene of
+   `DefaultWorkerThreshold` + 1 bursts on a threaded lane, so the forked step (`WorkerLane.For` over `GameWorkers`) is
+   compiled at load too; it keeps one scratch scene at a time rather than all of them; and a null name is skipped.
+   These change what runs at load, not the measured start; the two runs below are of the first version.
+   **After (*measured*, two runs, measurements/2026-12-05-b909-crit-glow-first-use-jit.md):**
+
+   ```
+   14:02:15.651      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   14:02:15.655      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.6 ms, read 0.7 ms, decode 0.4 ms, taken in 1.9 ms after; 363864 frames)
+   14:02:15.660      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+   14:03:33.862      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   14:03:33.865      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.5 ms, read 0.6 ms, decode 0.4 ms, taken in 1.2 ms after; 363864 frames)
+   14:03:33.870      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+   ```
+
+   The load is taken in the start's own frame (*measured*, the log above), as TF2's mixer takes a channel on the first
+   paint after its data arrives (*interpolated*: item 2 below reads the paint's order, not TF2's frame at this start).
+   Two other runs of the same build crashed before tick 177 in `WeaponModels.WeaponSkinFor`: B919, its paint-kit caches
+   written from two threads, a crash already in three logs from before this change. Filed and fixed on its own branch,
+   `fix/b919-weapon-skins-race` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+2. **Read 2026-12-05 (engine.dll, current build): TF2's sound update follows its render, once a host frame, on the main
+   thread, as ours does.** The build read: `bin/x64/engine.dll`, PE TimeDateStamp `0x6B0495B3` (2026-11-23 19:36:19 UTC),
+   5,227,160 bytes; the addresses below belong to it. `_Host_RunFrame` (FUN_1801a5eb0, named by its own telemetry string) calls
+   `_Host_RunFrame_Render` (FUN_1801a7670) at `0x1801a6a9c`. The `_Host_RunFrame_Sound` scope opens on the next
+   instructions (`0x1801a6aa8`). `snd_mix_async` defaults to `"0"` (FUN_180001bb0), so the paint is not moved to a mixer
+   thread. So the readiness check runs once per host frame after the render (*interpolated* from the order of the two
+   scopes: the paint inside the sound scope was not followed to the ready check), and a frame's length decides when a
+   waiting channel is taken. That is the same order as `ViewerSession.Frame`'s `PlaySounds` after the camera.
+
+**FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
+holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
+*interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
+`crit_power` start now lands at tick 177, its stamp, in every run that reached it — n = 2 of 4 launches; the other 2
+crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed and fixed on its own
+branch `fix/b919-weapon-skins-race`, merging to main). (A first draft closed this with one tick left
+and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
+*Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
