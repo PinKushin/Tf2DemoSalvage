@@ -49520,7 +49520,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED (taken on the first pass after the load; the two ticks are two slow frames)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — CLOSED 2026-12-05 (not a sound divergence; the two ticks are two slow frames, B919)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49612,8 +49612,10 @@ last thing in the 32 ms frame, and the next frame spends about 17 ms in the came
 particle batches 32.796) before its sound pass takes the data in and starts the sound. No sound pass ran between the
 decode and the take-in, so **the start is taken on the first pass after the load**, which is the shape of TF2's mixer
 (item 2: the first paint after the data arrives). The two ticks are the transport advancing across two slow frames,
-32 ms and about 19 ms, the first frames of the crit glow (camera 27.3 ms). That cost is a frame-cost question, not a
-sound one, and is not filed here. Not read: where TF2's host frame orders its sound update against its render.
+32 ms and about 19 ms, the first frames of the crit glow (camera 27.3 ms). That cost is a frame-cost defect, not a
+sound one. TF2 played the whole demo at 970 fps on this machine (*measured*, its own "14421 render frames, 970.19 fps"
+in the first live run). Its frames around the crit start were not measured on their own. It is filed as
+B919 on its own branch. Not read: where TF2's host frame orders its sound update against its render.
 *Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
