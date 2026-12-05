@@ -36,7 +36,7 @@ public sealed class StringTableEntriesProbe : IProbe
             return;
         }
 
-        string[] filters = arguments.Count > 2 ? arguments[2].Split(',') : [];
+        string[] filters = arguments.Count > 2 ? arguments[2].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
         byte[] bytes = File.ReadAllBytes(path);
 
         foreach (DemoCommand command in DemoCommandReader.Read(bytes.AsMemory(DemoHeader.SizeBytes)))
@@ -46,16 +46,19 @@ public sealed class StringTableEntriesProbe : IProbe
                 continue;
             }
 
-            DemoStringTable? table = DemoStringTables.Read(command.Payload.Span)
-                .FirstOrDefault(t => string.Equals(t.Name, arguments[1], StringComparison.Ordinal));
+            IReadOnlyList<DemoStringTable> tables = DemoStringTables.Read(command.Payload.Span);
+            DemoStringTable? table = tables.FirstOrDefault(t => string.Equals(t.Name, arguments[1], StringComparison.Ordinal));
 
             if (table is null)
             {
-                output.WriteLine($"{Path.GetFileName(path)}: no table '{arguments[1]}' in the block at tick {command.Tick}");
+                output.WriteLine(
+                    $"{Path.GetFileName(path)}: no table '{arguments[1]}' in the first block, at tick {command.Tick}; it holds "
+                    + string.Join(", ", tables.Select(t => t.Name)));
                 return;
             }
 
-            output.WriteLine($"{Path.GetFileName(path)}: '{table.Name}' at tick {command.Tick}, {table.Entries.Count} entries");
+            output.WriteLine(
+                $"{Path.GetFileName(path)}: '{table.Name}' in the first block, at tick {command.Tick}, {table.Entries.Count} server-side entries");
 
             foreach (StringTableEntry entry in table.Entries)
             {

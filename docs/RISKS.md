@@ -49528,16 +49528,18 @@ use. TF2's first start is 652 ticks before its second, as the stamps are, where 
 first plays as on time as its second (*arithmetic*).
 `Weapon_General.CritPower` is created by the client (`UpdateCritBoostEffect`, `tf_player_shared.cpp:7604-7609`) and has
 no `PrecacheScriptSound` in the SDK. Not yet read: where TF2 makes the wave resident before first use, which is the same
-question finding 90 asks of other sounds.
+question finding 90 asks of other sounds. (Answered below: it does not. The "on time" arithmetic above is retracted below.)
 
 **Read and measured 2026-12-05: TF2 does not make it resident before first use either.** `weapons/crit_power.wav` is
-not in `b903_local.dem`'s `soundprecache` table (*measured*, the new `stringtable-entries` probe: 6,627 entries, and the
-control `player/invulnerable_on.wav` [501] and `player/crit_hit.wav` [506] are listed). The client's
+not among the server-side entries of `b903_local.dem`'s `soundprecache` table (*measured*, the new `stringtable-entries`
+probe: 6,627 entries, and the control `player/invulnerable_on.wav` [501] and `player/crit_hit.wav` [506] are listed).
+`DemoStringTables.Read` skips the client-side entries, so a client-side precache would not show here. That does not
+matter for the conclusion below, which rests on the wave's size and on TF2's own log. The client's
 `CSoundControllerImp::SoundCreate` precaches nothing (`soundenvelope.cpp:1047-1115`), and the emitter's
 "was not precached" message is `_DEBUG` and server only (`SoundEmitterSystem.cpp:501-506`). So TF2's client meets the wave
-for the first time at the start, as ours does. Its first start was still on time by the arithmetic above, so TF2's
-first-use load either finishes inside the start's own frame or blocks the frame until it has. Our load is deferred off
-the frame (finding 90) and arrives two ticks later.
+for the first time at the start, as ours does. (Superseded: this paragraph went on to argue from the "on time"
+arithmetic that TF2's load must finish inside the start's frame. The live measurement below shows it does not.) Our load
+is deferred off the frame (finding 90) and arrives two ticks later.
 
 **Read 2026-12-05 (engine.dll, current x64 build, disassembly read by hand; addresses belong to this build).** The
 address noted above was wrong: FUN_18002c350 is inside `S_Init`. The path is `S_StartDynamicSound` (FUN_18002e6e0,
@@ -49565,17 +49567,23 @@ synchronously in the start's frame. The parity question is now narrower:
 **Measured in live TF2, 2026-12-05 (build 11278981, `b903_local.dem`, `developer 1; snd_async_spew 1`).** Both cvars
 print their defaults, `"0"` and `"262144"`, so the reading above holds for the live client. TF2's own spew logs the
 first-use load: `14.227373 Async I/O Read successful weapons\crit_power.wav (  421.90 msec)`. The control in the same
-run is `ambient\machine_hum.wav` at 7.50 msec and `ambient\indoors.wav` at 6.74 msec, which are logged the same way. So
-questions 1 and 3 are answered by TF2 itself. The wave has no cached prefix: TF2 queues an async read for it at the
-first start. The read took 421.90 msec, by TF2's own clock, on this machine. Ours arrives in two ticks, about 30 msec.
+run is `ambient\machine_hum.wav` at 7.50 msec and `ambient\indoors.wav` at 6.74 msec, which are logged the same way.
+The control shows that the spew reports async reads. It is not a latency baseline, because those loops load at the
+soundscape's start and `crit_power` loads mid-playback. **Question 1 does not matter:** `weapons/crit_power.wav` is
+727,894 bytes (*measured*, its entry in `tf2_sound_misc_dir.vpk`). That is over `snd_async_minsize`, so `IsAsyncLoad` is
+true whether or not a prefix is cached. TF2 queues an async read at the first start, as its log shows. **Question 3, one
+reading:** TF2's read took 421.90 msec by its own clock, on this machine. Ours arrives in two ticks, about 30 msec.
 
 **What was wrong:** the opening paragraph's "TF2's first plays as on time as its second" was *arithmetic* on the start
 stamps, which say when each start was made, not when it was heard. It was never a measurement of TF2's sound. TF2's
 first `crit_power` start is late too, and holds its position until the data arrives (item 2).
 
-**CLOSED 2026-12-05: not a divergence.** The rule is the engine's: a wave that is neither resident nor cached starts
-whole when its data arrives. The delay is the file system's latency, not a rule either side implements. Ours is
-shorter on this machine. *Not verified by listening*: TF2's late start is read from its own log, not heard.
+**CLOSED 2026-12-05: the mechanism is not a divergence.** The rule is the engine's: a wave that must load
+asynchronously starts whole when its data arrives (item 2 is *read*, not observed). **What is not explained:** the
+difference in size, 421.90 msec against about 30 msec on one machine, from one reading. The cause has not been isolated.
+It could be queueing in the engine's async job system behind other reads, or a cold file cache, among other things. If
+a cause turns out to be a rule the engine applies, it reopens as a new finding. *Not verified by listening*: TF2's late
+start is read from its own log, not heard.
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 

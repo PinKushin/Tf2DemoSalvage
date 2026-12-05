@@ -138,14 +138,11 @@ sound is not started (`late sound '<name>' ... did not arrive`). Each late start
 
 ## The live client loads late too (B909, 2026-12-05)
 
-A late first start of `weapons/crit_power.wav`, two ticks after its stamp, was filed as a divergence because the start
-stamps were taken to show that TF2's first start was on time. That was wrong: a stamp says when a start was made, not
-when it was heard. The engine path was then read through to the mixer: `S_LoadSound` makes the source, the wave data's
-ready check queues an async read when the wave is neither resident nor cached, and `MIX_PaintChannels` holds a channel
-that is not ready without advancing it. Then live TF2 settled it from its own log: `Async I/O Read successful
-weapons\crit_power.wav (  421.90 msec)`, with two ambient loops in the same run at about 7 msec as the control. TF2
-starts that sound late too, by its read's latency, and starts it whole. The rule is shared; the latency is each file
-system's own. Full record: `docs/RISKS.md` B909.
+The wrong turn: a late first start of `weapons/crit_power.wav` was filed as a divergence because its start stamps were
+read as proof that TF2's first start was on time. A stamp says when a start was made, not when it was heard. TF2's own
+async spew (*measured*) shows it also loads that wave asynchronously at first use. By the engine reading (*read*), it
+also starts the wave whole once the data arrives. The size of the delay is still unexplained, from one reading. Evidence
+and figures: `docs/RISKS.md` B909, their only home.
 
 ## Evidence classes
 
