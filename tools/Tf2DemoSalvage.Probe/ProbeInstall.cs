@@ -89,9 +89,9 @@ public static class ProbeInstall
     /// <returns>Its path, or null when no search root holds it.</returns>
     /// <remarks>
     /// <see cref="MapProvider.Locate"/>, the viewer's own search, over what <see cref="Folder"/> found, so a map under
-    /// <c>TF2_FOLDER</c>'s <c>maps</c> that no Steam library lists is found here when the viewer finds it (D203) — and
-    /// missed when the viewer misses it: with no Steam root named at all, which happens only on a non-Windows host,
-    /// <c>Locate</c> answers null before that folder or our downloads are searched (B890).
+    /// <c>TF2_FOLDER</c>'s <c>maps</c> that no Steam library lists is found here when the viewer finds it (D203). With no
+    /// Steam root named at all (only on a non-Windows host) no library is searched, and that folder and our downloads
+    /// still are (B890, fixed 2026-12-05).
     /// </remarks>
     public static string? Map(string name)
     {

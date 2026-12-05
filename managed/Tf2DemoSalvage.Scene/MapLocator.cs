@@ -37,7 +37,10 @@ public sealed partial class MapLocator
     private readonly string[] _userFolders;
 
     /// <summary>Creates a locator.</summary>
-    /// <param name="libraryFile">Path to Steam's <c>libraryfolders.vdf</c>.</param>
+    /// <param name="libraryFile">
+    /// Path to Steam's <c>libraryfolders.vdf</c>, or empty when no Steam root is known. Empty searches no library and
+    /// still searches every other folder (B890): refusing it lost the game folder's maps and our downloads with it.
+    /// </param>
     /// <param name="ownMapsFolder">This application's own maps folder.</param>
     /// <param name="userFolders">
     /// Folders the user configured explicitly, searched before anything auto-detected.
@@ -51,7 +54,7 @@ public sealed partial class MapLocator
     /// </remarks>
     public MapLocator(string libraryFile, string ownMapsFolder, params string[] userFolders)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(libraryFile);
+        ArgumentNullException.ThrowIfNull(libraryFile);
         ArgumentException.ThrowIfNullOrWhiteSpace(ownMapsFolder);
         ArgumentNullException.ThrowIfNull(userFolders);
 
@@ -154,6 +157,11 @@ public sealed partial class MapLocator
     private List<string> ReadLibrariesWithTf2()
     {
         List<string> libraries = [];
+
+        if (string.IsNullOrWhiteSpace(_libraryFile))
+        {
+            return libraries;
+        }
 
         string content;
 

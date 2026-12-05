@@ -47619,7 +47619,7 @@ redone from a committed pre-run record (six alternating runs), and its verdict c
 nothing resolved, the `sample` phase leaning up. The handoff memory on the branch now says FIXED. *Not verified by
 looking.*
 
-## B890 — with no Steam root named, the viewer's map search answers null before it searches `TF2_FOLDER`'s `maps` (2026-11-27) — OPEN
+## B890 — with no Steam root named, the viewer's map search answers null before it searches `TF2_FOLDER`'s `maps` (2026-11-27) — FIXED 2026-12-05
 
 Found testing B874 review 2, moved out of B874 in review 3 (Fable, Sonnet, the cavecrew reviewer), *read*.
 `MapProvider.Locate` (`managed/Tf2DemoSalvage.Presentation/MapProvider.cs`, ~:152-166) builds
@@ -47667,8 +47667,17 @@ and "needs a seam for `ProgramFilesX86`"): `MapProvider`'s constructor takes `st
 with a game folder whose `maps` holds the map, and asserts it is found. It is `[Explicit]` until this branch — it fails on
 today's code, seen 2026-11-27 — and B890's fix removes the attribute. The probes inherit the bug through
 `ProbeInstall.Map`, as they should. Fix shape: search the game folder's `maps` and our downloads whether or not a library
-file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it. *Not fixed* (its
-own branch).
+file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it.
+
+**Fixed 2026-12-05** (`fix/b890-map-search-without-steam`). `MapLocator`'s constructor now refuses only a null library
+path; an empty or whitespace one means "no library", and `ReadLibrariesWithTf2` returns none for it, so `Find` still
+searches the configured folders (the game folder's `maps`) and our downloads, and `FindGameFolder` answers null. Null is
+still refused, and no caller passes it. `Locate`'s `catch` is now reached only by an unusable downloads folder or a map
+name carrying a path. *Tested*: `Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` is no longer `[Explicit]`
+(red on the old code, seen 2026-11-27); `Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads` and
+`MapLocatorTests.MapLocator_NoLibraryNamed_SearchesTheConfiguredFolderAndOurOwn` (empty and whitespace) are new. **Who it
+helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so nothing it
+draws changes.
 
 ## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — OPEN
 
@@ -49094,10 +49103,12 @@ a hand list, as the crit glows have. None other is known; none was searched for.
 hand lists, not from the table. The load reads 3.5 s more textures and holds about 680 MB more managed heap, nearly all
 on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`). That heap
 growth is a memory cost this change brings, not a parity question. *Measured* owner (heap-owners on a full dump, same
-demo): `MapAssets.ParticleMaterials` retains 681.8 MB, the sheets' decoded texel bytes, which stay on the CPU because
-`Device3D.AddDrawable` uploads a sheet lazily, keyed by its `MapTexture`. Materials are shared by name, but
-`TextureFiles` caches a file's raw bytes, not its decode, so two materials on one `.vtf` may each hold a decode: how
-much of the 681.8 MB that is, is unmeasured. Dropping the bytes needs an upload at load and a sheet type without them. *Read, not measured*: the engine's precache caches
+demo): `MapAssets.ParticleMaterials` retains 681.8 MB, consistent in size with the growth (the old load was not
+dumped). *Read*: those are the sheets' decoded texel bytes, held because `Device3D.AddDrawable` uploads a sheet on its
+first draw, keyed by its whole `MapTexture`. They are not duplicates: materials are shared by name and decodes by
+`(path, frame)` (`TextureFiles`). B407's `MapAssets.ReleaseUploaded` drops the world's texture bytes after their
+upload but does not reach `ParticleMaterials`. Releasing them needs the sheets uploaded in that pass and keyed by
+something that survives the release, since a released `MapTexture` no longer equals the one uploaded. *Read, not measured*: the engine's precache caches
 the materials too ("Cache/uncache materials used by particle systems", `particles.h:405-406`); that the engine also
 uploads every texture then is interpolated from that comment. *Tested*:
 `LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, which feeds both tables through the demo's

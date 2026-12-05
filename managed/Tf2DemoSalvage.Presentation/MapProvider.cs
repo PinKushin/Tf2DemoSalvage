@@ -96,7 +96,8 @@ public sealed class MapProvider : IDisposable
     /// <summary>Steam's library index, where an installed TF2's maps are listed.</summary>
     /// <remarks>
     /// From <see cref="SteamInstall"/>, which reads where Steam recorded itself. Empty when no Steam
-    /// folder is named at all, which <see cref="Locate"/> and <see cref="GameFolder"/> answer as null.
+    /// folder is named at all: then no library is searched, while <see cref="Locate"/> still searches
+    /// the game folder's maps and our downloads (B890).
     /// </remarks>
     public static string SteamLibraryFile => SteamInstall.Machine.LibraryFile ?? string.Empty;
 

@@ -46,24 +46,24 @@ public sealed class MapProviderTests
     [Test]
     public void Locate_WithAnUnusableSearchPath_ReturnsNullRatherThanThrowing()
     {
-        // `MapLocator` validates its paths and throws `ArgumentException`. A viewer whose Steam
-        // install is missing or oddly placed must still open a demo — it just cannot find the map
-        // that way — so this is handled rather than propagated.
+        // `MapLocator` refuses an unusable downloads folder with `ArgumentException`. A viewer must
+        // still open a demo — it just cannot find the map that way — so this is handled rather than
+        // propagated. The library path is one that does not exist, which the locator accepts, so
+        // only the folder can be what throws (an empty library is accepted too since B890).
         using MapProvider maps = new(
-            steamLibraryFile: "   ", ownMapsFolder: "   ", () => Downloader(TempFolder()));
+            steamLibraryFile: Path.Combine(TempFolder(), "libraryfolders.vdf"), ownMapsFolder: "   ", () => Downloader(TempFolder()));
 
         maps.Locate("cp_badlands").ShouldBeNull();
     }
 
     /// <summary>
-    /// **B890's failing-first test, `[Explicit]` until B890's branch**: with no Steam root named,
-    /// <see cref="MapProvider.SteamLibraryFile"/> is the empty string, which is passed here as the plain string it is
-    /// (no seam for <c>ProgramFilesX86</c> needed). The game folder's own <c>maps</c> holds the map, so the viewer's
-    /// search must find it (D203); today `MapLocator`'s constructor refuses the empty library path and `Locate`
-    /// answers null before that folder is searched. Run explicitly, this fails on today's code.
+    /// **B890**: with no Steam root named, <see cref="MapProvider.SteamLibraryFile"/> is the empty string, which is
+    /// passed here as the plain string it is (no seam for <c>ProgramFilesX86</c> needed). The game folder's own
+    /// <c>maps</c> holds the map, so the viewer's search must find it (D203). Before the fix `MapLocator`'s constructor
+    /// refused the empty library path and `Locate` answered null before that folder was searched; this failed then
+    /// (seen 2026-11-27).
     /// </summary>
     [Test]
-    [Explicit("B890: fails until the game folder's maps are searched with no Steam library named")]
     public void Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder()
     {
         string tf = TempFolder();
@@ -71,6 +71,23 @@ public sealed class MapProviderTests
         File.WriteAllBytes(expected, BspHeader);
 
         using MapProvider maps = new(steamLibraryFile: string.Empty, TempFolder(), () => Downloader(TempFolder()), () => tf);
+
+        maps.Locate("cp_badlands").ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// **B890's second half: our downloads are searched with no Steam library named, too.** No game folder holds the
+    /// map, so only the downloads folder can answer. Before the fix the constructor's refusal stopped the search before
+    /// it reached this folder, so a map already downloaded was not found and the load drew no world.
+    /// </summary>
+    [Test]
+    public void Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads()
+    {
+        string ours = TempFolder();
+        string expected = Path.Combine(ours, "cp_badlands.bsp");
+        File.WriteAllBytes(expected, BspHeader);
+
+        using MapProvider maps = new(steamLibraryFile: string.Empty, ours, () => Downloader(TempFolder()), () => null);
 
         maps.Locate("cp_badlands").ShouldBe(expected);
     }

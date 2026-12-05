@@ -109,10 +109,10 @@ public sealed class ProbeInstallTests
     /// finds a map only its <c>maps</c> holds, and <see cref="ProbeInstall.Interp"/> takes the <c>cl_interp</c> only its
     /// <c>autoexec.cfg</c> sets. `MapLocator`, which the probes used, never reads the variable. The machine is hidden: the
     /// Steam root is the same bare folder, which lists no library, and the settings file does not exist, so the interp is
-    /// the config's. (A Steam root is NAMED, though its library file is absent, which `MapProvider.Locate` tolerates:
-    /// with no Steam root named at all, `Locate` answers null before it reads the install's <c>maps</c> or our downloads —
-    /// B890, the viewer's own. Not reachable from here: an empty `TF2VIEW_STEAM_ROOT` is ignored and falls through to
-    /// Program Files, which on Windows always names a root, so only a non-Windows host has none.)
+    /// the config's. (A Steam root is NAMED, though its library file is absent, which `MapProvider.Locate` tolerates. With
+    /// no Steam root named at all, `Locate` answered null before it read the install's <c>maps</c> or our downloads until
+    /// B890's fix; not reachable from here anyway: an empty `TF2VIEW_STEAM_ROOT` is ignored and falls through to Program
+    /// Files, which on Windows always names a root, so only a non-Windows host has none.)
     /// </summary>
     [Test]
     [NonParallelizable]
