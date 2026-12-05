@@ -295,6 +295,8 @@ public sealed class IvpSimulationWatchTests
         simulation.Wake(woken);
 
         awake.FrictionInfo.ShouldNotBeNull("the control: the revive filed a resting contact, whose filing merges the units");
+        awake.FrictionInfo.System.FirstContact!.FirstObject.Core.ShouldBeSameAs(
+            awake, "the control: the awake core is synapse A, the filing's M, so keeping M's unit would be the wrong one");
         awake.Unit.ShouldBeSameAs(woken);
         limb.UnitState.ShouldBe(1, "every core of the kept unit is revived");
         simulation.Units.Active.ShouldBe([woken]);

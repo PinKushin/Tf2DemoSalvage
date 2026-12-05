@@ -4505,13 +4505,15 @@ FUN_18008ef60(mindist, A, B):
     FUN_180082170(env, event);  each object flagged 0x2000 → FUN_180088800
     FUN_18008ed60(record, cores, (float)FUN_18008fca0(cp), cp)       -- the impact solve
     v = record+0x30..0x38, each word XOR DAT_1800ea5e0 (0x80000000, dumped: a negation) when B's core has flags & 2
+        -- B here is the ARGUMENT B, record 1's object, not synapse B: `TEST byte [R13], 2` at 18008f081, R13 = [R8+0xe8]
+           at 18008ef8e. The port tested the contact's second core until B911's review; they differ when synapse A is record 1
     FUN_180090700(block, mindist, system, pair, cp)                  -- the impact loop
     record+0x30..0x38 = v
     FUN_180082110(env, event);  each object flagged 0x2000 → FUN_1800886c0
 ```
 
 **The island is built after the first solve, not instead of it**, and the record's relative velocity is put back afterwards —
-negated when the second core is immovable — so the listeners hear the first impact's velocity, not the loop's last. *The
+negated when record 1's core is immovable — so the listeners hear the first impact's velocity, not the loop's last. *The
 listeners' events are not read.*
 
 `FUN_1800758e0(unit, env)`, reached for an object in state `8`, **wakes a sleeping unit**:
