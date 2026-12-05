@@ -3097,11 +3097,9 @@ public sealed class ScenePropTrack
         // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one is
         // settled and a floor below its target is theirs too (B891's rules, given them at the merge forward).
         bool controllers = _declaredControllers is not 0;
-        int? controllerFloor = null;
-        bool controllersHeld = false;
-        double controllerTarget = controllers
-            ? TargetFor(_controllers, tick, schedule, WholeVariable, out controllerFloor, out controllersHeld)
-            : delayed;
+        int? controllerFloor = targets.ControllersFloor;
+        bool controllersHeld = targets.ControllersHeld;
+        double controllerTarget = targets.Controllers;
         bool belowAHistory =
             BelowEveryEntry(delayed, originFloor) ||
             BelowEveryEntry(delayed, anglesFloor) ||
@@ -3305,7 +3303,7 @@ public sealed class ScenePropTrack
         double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {
         FrameTargets targets = TargetsAt(tick, schedule, setup);
-        double delayed = tick - schedule.TicksAt(tick) - Clock.LagAt(tick);
+        double delayed = DelayedTarget(tick, schedule);
         int now = (int)Math.Floor(tick);
         InterpolatedHistory cycle = targets.Anchor is { } reset && _animation.AnchoredCopy(reset, now) is { } copy
             ? copy
@@ -3317,6 +3315,7 @@ public sealed class ScenePropTrack
             ("angles", _simulation, AnglesVariable, targets.AnglesFloor),
             ("cycle", cycle, CycleVariable, targets.AnimationFloor),
             ("pose", _poseParameters, WholeVariable, targets.PoseFloor),
+            ("controllers", _controllers, WholeVariable, targets.ControllersFloor),
         ];
 
         foreach ((string name, InterpolatedHistory history, HistoryVariable variable, int? floor) in variables)
@@ -4260,8 +4259,8 @@ public sealed class ScenePropTrack
     /// </remarks>
     public int EndTick => _endTick;
 
-    /// <summary>The four variables' targets, floors and holds for one frame, and the view's reset as far as they looked it up.</summary>
-    private readonly record struct FrameTargets(
+    /// <summary>The five variables' targets, floors and holds for one frame, and the view's reset as far as they looked it up.</summary>
+    internal readonly record struct FrameTargets(
         double Tick,
         InterpolationSchedule Schedule,
         BoneSetup? Setup,
@@ -4277,6 +4276,9 @@ public sealed class ScenePropTrack
         double Pose,
         int? PoseFloor,
         bool PoseHeld,
+        double Controllers,
+        int? ControllersFloor,
+        bool ControllersHeld,
         HistoryAnchor? Anchor,
         bool Looked);
 
@@ -4304,7 +4306,7 @@ public sealed class ScenePropTrack
     /// return): outside it each target is one subtraction, and nothing is allocated. Published by one reference write, so a
     /// concurrent reader sees a whole value or none (B860 review 19's build-before-sample order holds the rest).
     /// </remarks>
-    private FrameTargets TargetsAt(double tick, InterpolationSchedule schedule, BoneSetup? setup)
+    internal FrameTargets TargetsAt(double tick, InterpolationSchedule schedule, BoneSetup? setup)
     {
         bool inReach = InRiseReach(tick, schedule);
 
@@ -4323,9 +4325,16 @@ public sealed class ScenePropTrack
         double animation = CycleTargetFor(
             tick, schedule, setup, ref anchor, ref looked, out int? animationFloor, out bool animationHeld);
         double pose = TargetFor(_poseParameters, tick, schedule, WholeVariable, out int? poseFloor, out bool poseHeld);
+        int? controllersFloor = null;
+        bool controllersHeld = false;
+
+        // A model that declares no controllers has no `m_iv_flEncodedController` to walk (B876 review 1).
+        double controllers = _declaredControllers is not 0
+            ? TargetFor(_controllers, tick, schedule, WholeVariable, out controllersFloor, out controllersHeld)
+            : DelayedTarget(tick, schedule);
         FrameTargets computed = new(
             tick, schedule, setup, origin, originFloor, originHeld, angles, anglesFloor, anglesHeld, animation, animationFloor,
-            animationHeld, pose, poseFloor, poseHeld, anchor, looked);
+            animationHeld, pose, poseFloor, poseHeld, controllers, controllersFloor, controllersHeld, anchor, looked);
 
         if (inReach)
         {
@@ -4388,12 +4397,10 @@ public sealed class ScenePropTrack
     {
         floor = null;
         held = false;
-        bool cycle = IsCycle(variable);
 
         // **On the engine's clock** (B880 review 10): the frame draws at the server time its newest packet set, the demo
         // tick less the clock's lag (`ClientClock`).
-        int lag = Clock.LagAt(tick);
-        double target = tick - schedule.TicksAt(tick) - lag;
+        double target = DelayedTarget(tick, schedule);
 
         // **A target at or past every earlier frame's ends the rise's effect**: nothing pruned is that recent, and from here
         // a held variable is sampled as one that never saw a rise is. That a latch which changed nothing does not re-arm a
@@ -4413,14 +4420,16 @@ public sealed class ScenePropTrack
             return target;
         }
 
-        // **A client-side cycle is never held** (B891 review 14, Gemini): `Interp_Interpolate` never reaches an
-        // `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`; `c_baseanimating.cpp:892-896`), so
-        // it neither settles nor holds; only its latches prune it (below, through `Listed`).
-        bool excluded = cycle && CycleExcludedAt(now);
+        // **A client-side cycle never reaches here** (B891 review 14, Gemini; the merge forward's review, item 2):
+        // `Interp_Interpolate` never reaches an `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`;
+        // `c_baseanimating.cpp:892-896`), so it neither settles nor holds. `CycleTargetFor` returns the plain target for an
+        // excluded frame before calling this, and every frame `Settles` asks lies after the latest flip at or before a
+        // server-side frame. *Measured*: a throw here on an excluded frame fired in none of Core, Scene, Presentation and
+        // Animation, and fired three times with `CycleTargetFor`'s return removed (its control).
 
         // **A cycle a flip armed off the list holds its networked value** (B891 review 14, Fable): nothing interpolated it
         // since the flip (<see cref="EffectiveArm"/>), so it shows what the last update wrote — the latest change's value.
-        if (!excluded && changed == Unlisted)
+        if (changed == Unlisted)
         {
             int? networked = history.LatestChangeTime(now, variable.First, variable.Count);
             held = networked is not null;
@@ -4441,7 +4450,7 @@ public sealed class ScenePropTrack
         // **Asked for a frame's own settle, the re-settles counted are the frames before it** (the B891 merge forward):
         // whether frame `now` interpolates the variable is decided entering it, so its own `bNoMoreChanges` is not a
         // premise — and `Settles` asking it here would ask itself (B891's floor check meeting B897's `HeldThrough`).
-        if (!excluded && changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is { } settle &&
+        if (changed <= rise && SettleFrame(history, changed, rise, schedule, variable) is { } settle &&
             HeldThrough(history, settle, settling ? now - 1 : now, schedule, variable) &&
             history.LatestChangeTime(now, variable.First, variable.Count) is { } heldAt)
         {
@@ -4508,6 +4517,16 @@ public sealed class ScenePropTrack
         double tick, InterpolationSchedule schedule, BoneSetup? setup, ref HistoryAnchor? anchor, ref bool looked,
         out int? floor, out bool held)
     {
+        // **An excluded cycle walks nothing** (the merge forward's review, item 2): `Interp_Interpolate` never reaches an
+        // `EXCLUDE_AUTO_INTERPOLATE` variable (`c_baseentity.cpp:875-890`, `:6405-6413`), so it is neither held nor clamped.
+        if (CycleExcludedAt(Math.Floor(tick)))
+        {
+            floor = null;
+            held = false;
+
+            return DelayedTarget(tick, schedule);
+        }
+
         InterpolatedHistory read = _animation;
 
         if (setup is not null && InRiseReach(tick, schedule))
@@ -4532,8 +4551,14 @@ public sealed class ScenePropTrack
     /// review 11) — a delay that rose or a client clock set back, with the target below what an earlier frame aimed at.
     /// </summary>
     private bool InRiseReach(double tick, InterpolationSchedule schedule) =>
-        LastRiseAtOrBefore(tick, schedule) is not null &&
-        tick - schedule.TicksAt(tick) - Clock.LagAt(tick) < MaxFrameTargetBefore(tick, schedule);
+        LastRiseAtOrBefore(tick, schedule) is not null && DelayedTarget(tick, schedule) < MaxFrameTargetBefore(tick, schedule);
+
+    /// <summary>
+    /// A tick's target before any rise's rule: the demo tick less the delay and the client clock's lag, on the engine's
+    /// clock (B880 review 10).
+    /// </summary>
+    private double DelayedTarget(double tick, InterpolationSchedule schedule) =>
+        tick - schedule.TicksAt(tick) - Clock.LagAt(tick);
 
     /// <summary>
     /// The furthest target any earlier frame pruned this history at, frames a tick apart (B860 review 1, Fable): only a
@@ -4684,8 +4709,8 @@ public sealed class ScenePropTrack
     /// </remarks>
     internal bool Listed(InterpolatedHistory history, int frame, InterpolationSchedule schedule, HistoryVariable variable)
     {
-        return !(IsCycle(variable) && CycleExcludedAt(frame)) && ArmedAt(history, frame, variable, schedule) is { } armed &&
-            armed != Unlisted && EffectiveArm(null, armed, frame, schedule) is { } from &&
+        return !(IsCycle(variable) && CycleExcludedAt(frame)) &&
+            ArmedAt(history, frame, variable, schedule, listing: true) is { } from && from != Unlisted &&
             SettleFrame(history, from, frame - 1, schedule, variable) is null;
     }
 
@@ -4715,13 +4740,22 @@ public sealed class ScenePropTrack
     /// until then the answer is <see cref="Unlisted"/>. A client-side frame answers its latch, which its callers do not
     /// interpolate (<see cref="CycleExcludedAt"/>).
     /// </remarks>
-    private int? ArmedAt(InterpolatedHistory history, int frame, HistoryVariable variable, InterpolationSchedule schedule)
+    /// <param name="history">The variable's history.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="variable">Which variable of the history.</param>
+    /// <param name="schedule">The delay schedule.</param>
+    /// <param name="listing">
+    /// True for the frame the arm is first interpolated from: a latch's own `EffectiveArm` too, so the flip's, already
+    /// resolved with its carry across a trim, is never resolved a second time without it (the merge forward's review, item 3).
+    /// </param>
+    private int? ArmedAt(
+        InterpolatedHistory history, int frame, HistoryVariable variable, InterpolationSchedule schedule, bool listing = false)
     {
         int? changed = history.LatestChange(frame, variable.First, variable.Count);
 
         if (!IsCycle(variable) || ClientSideFlipAtOrBefore(frame) is not { } flip || changed >= flip || CycleExcludedAt(frame))
         {
-            return changed;
+            return listing && changed is { } latched ? EffectiveArm(null, latched, frame, schedule) : changed;
         }
 
         return EffectiveArm(_cycleWrites, flip, frame, schedule) ?? Unlisted;
@@ -5450,18 +5484,9 @@ public sealed class ScenePropTrack
         //
         // **Looping or not by the sequence being played NOW** (B726): `m_iv_flCycle.SetLooping( IsSequenceLooping(
         // GetSequence() ) )` every frame (`c_baseanimating.cpp:4471-4472`), and `from` is the live state.
-        bool cycleLoops = _sequenceLoops?.Invoke(from.Sequence) ?? false;
-
-        if (!looked)
-        {
-            anchor = CycleAnchor(tick, setup);
-        }
-
-        (CycleSample animationFrom, CycleSample animationTo, CycleSample? animationPrevious,
-            float animationFraction) =
-            AnimationNeighbours(
-                animationTarget, (int)Math.Floor(tick), from, previous is not null, fraction, cycleLoops, animationFloor, anchor);
-
+        // Found in the server-animated branch below only: a client-side-animated cycle reads no neighbours (the merge
+        // forward's review, item 2).
+        //
         // **A client-side-animated entity's cycle is NOT interpolated, and the engine enforces that
         // structurally rather than with a test** (B276).
         // `C_BaseAnimating::AddBaseAnimatingInterpolatedVars` (`c_baseanimating.cpp:887`):
@@ -5524,6 +5549,16 @@ public sealed class ScenePropTrack
         }
         else
         {
+            bool cycleLoops = _sequenceLoops?.Invoke(from.Sequence) ?? false;
+
+            if (!looked)
+            {
+                anchor = CycleAnchor(tick, setup);
+            }
+
+            (CycleSample animationFrom, CycleSample animationTo, CycleSample? animationPrevious,
+                float animationFraction) =
+                AnimationNeighbours(animationTarget, now, from, previous is not null, fraction, cycleLoops, animationFloor, anchor);
             cycle = LiveDrawn(_animation, _cycleWrites, _animation.Bracket(animationTarget, now), now, schedule, CycleVariable)
                 is { } cycleUpdate
                 ? LiveValues(_animation, _cycleWrites, cycleUpdate)[0]
@@ -5662,7 +5697,7 @@ public sealed class ScenePropTrack
             LayerElements = from.LayerElements,
 
             // **Interpolated from `m_iv_flEncodedController`** (B876, `c_baseanimating.cpp:889`), the client's array.
-            BoneControllers = ControllersAt(tick, schedule, from.BoneControllers),
+            BoneControllers = ControllersAt(tick, schedule, targets, from.BoneControllers),
 
             // **Discrete, and the newest arrival on this list** (B244). A weapon is in a player's
             // hands or it is not; there is no state part-way between holstered and drawn, and the
@@ -7517,14 +7552,17 @@ public sealed class ScenePropTrack
     /// **Not for a model that declares none**, which nothing reads (review 1): the wire's value is returned untouched. And
     /// **the live value once the history has stopped** (<see cref="LiveValue"/>).
     /// </remarks>
-    private IReadOnlyList<float> ControllersAt(double tick, InterpolationSchedule schedule, IReadOnlyList<float> stated)
+    private IReadOnlyList<float> ControllersAt(
+        double tick, InterpolationSchedule schedule, FrameTargets targets, IReadOnlyList<float> stated)
     {
         if (_declaredControllers is 0 || stated.Count == 0)
         {
             return stated;
         }
 
-        double target = TargetFor(_controllers, tick, schedule, WholeVariable, out int? floor, out _);
+        // The frame's target, computed once with the other variables' (`TargetsAt`).
+        double target = targets.Controllers;
+        int? floor = targets.ControllersFloor;
         int now = (int)Math.Floor(tick);
         Bracketing? pair = _controllers.Bracket(target, now);
 

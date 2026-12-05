@@ -294,7 +294,12 @@ public sealed class PrunedFloorConformanceTests
     /// **The controllers' floor decides as the cycle's does** (the B891 merge forward): the clamped fixture with the value on
     /// the bone controller (`m_iv_flEncodedController`, one engine variable, <c>c_baseanimating.cpp:887-897</c>) and the
     /// entity client-side-animated, so the cycle is never asked. By frame 75 the controller's list holds 35 and newer; the
-    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. The target 16
+    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. **The per-frame
+    /// client-side latch adds nothing here**: `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` every frame
+    /// (`c_baseanimating.cpp:5143`, the controller included, `:889`) at `m_flAnimTime` (`c_baseentity.cpp:2808`), but with no
+    /// model `FrameAdvance` returns before restamping it (`c_baseanimating.cpp:5466-5468`, before `:5525`), so each frame's
+    /// latch re-adds the update's own changetime with the same value, flushing the entry it replaces
+    /// (`interpolatedvar.h:707-718`). The per-frame latch of an entity with a model is not modelled (B876's record). The target 16
     /// lies below both, so `GetInterpolationInfo` answers the oldest with no `pNoMoreChanges`
     /// (<c>interpolatedvar.h:877-882</c>): listed, changing — where the clamped pair alone (35 and 36, both 0.55) reads settled.
     /// </summary>
@@ -304,6 +309,8 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true, controller: true);
 
         track.Motion(77, blend: true, ScheduleAt(track, 77), null).Changing.ShouldBeTrue();
+        // The instrument for `BelowEveryEntry`'s argument names the controllers too (the merge forward's review, item 5).
+        track.BelowEveryEntryListing(77, ScheduleAt(track, 77), null).ShouldHaveSingleItem().Name.ShouldBe("controllers");
     }
 
     /// <summary>
@@ -331,16 +338,21 @@ public sealed class PrunedFloorConformanceTests
     /// animated: the cycle below every entry is never interpolated, the origin and pose parameters are still, so the
     /// entity leaves the list. **The cycle drawn is the client's own** (corrected at the B891 merge forward; the first
     /// version read the wire's 0.55, B276): `PostDataUpdate` puts the client's cycle back over the networked one
-    /// (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`), from 0 at construction (`:746-747`), and
-    /// `FrameAdvance` advances it (`:5476-5546`) — here not at all, as no model is loaded to give it a sequence: 0.
+    /// (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`), from 0 at construction (`:746-747`). The track
+    /// holds no model, and `FrameAdvance` returns before advancing anything without a studio header (`:5466-5468`), so
+    /// the cycle stays at that 0 — which is also the default, so the clock's start is asserted beside it (set only by the
+    /// client clock) with no time played: drawn, not the wire's and not never set.
     /// </summary>
     [Test]
     public void Motion_AClientSideCycleBelowEveryEntry_IsSettled()
     {
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true);
         InterpolationSchedule schedule = ScheduleAt(track, 77);
+        ScenePose drawn = PoseAt(track, 77, null);
 
-        PoseAt(track, 77, null).Cycle.ShouldBe(0f);
+        drawn.Cycle.ShouldBe(0f);
+        drawn.ClockStart.ShouldNotBe(ClientClockStart.None, "the client's clock drew it");
+        drawn.PlayedSeconds.ShouldBe(0d, "no model: nothing advanced");
         track.Motion(77, blend: true, schedule, null).Changing.ShouldBeFalse();
     }
 

@@ -48013,7 +48013,8 @@ checked out in another worktree). Each *read* from the cited lines unless marked
   One rule: `ArmedAt` (the later of a changing latch and the latest flip) and `Excluded`, taken by `Listed`, the walks,
   `TargetFor`'s hold and its prunes. `ClientSideCycleConformanceTests`: a flip back after a rise draws 0.29 and is listed
   (the control, no flip, holds 0.50); a client-side stretch before a rise prunes at its latches only, 0.17 at 51 (0.24
-  when the stretch counted as listed); and `Motion` wakes where `At`'s drawn entry moves (37, not 39). **That test's
+  when the stretch counted as listed); and `Motion` wakes where `At`'s drawn entry moves (37, not 39). *Superseded: the
+  flip-back and wake tests were rewritten or deleted at the merge forward — see "Merged forward onto main" below.* **That test's
   timeline loop cannot redden today**: the pose parameters' unchanged latches keep `Motion` changing (B864), so only its
   wake assertion does. `UseClientSideAnimation()` in constructors (`c_tf_player.cpp:581`, `C_NextBot.cpp:35`,
   `c_tf_passtime_ball.cpp:38`; found by PowerShell `Select-String` over `src/game`, clangd's index being incomplete) sets
@@ -48084,7 +48085,8 @@ sabotage, listed in its commit:
   (0.29 and 0.17 with no latch: the engine draws 0.50 and 0.30, off the list); each now has a latching twin at the old
   value and a no-latch case at the networked one.
 - **A client-side cycle is never held** (Gemini): `TargetFor`'s hold now skips an excluded frame (Gemini's fixture, 0.05
-  where the hold drew 0.10). `Settles` needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at
+  where the hold drew 0.10). *Superseded: the client's own cycle is drawn and this test was deleted at the merge forward,
+  and the excluded cycle's target is now the plain one — see "Merged forward onto main" below.* `Settles` needs no gate: every frame `SettleFrame` scans lies at or after the latest flip at
   or before a server-side frame (a gate was written and was dead).
 - **The flip is recorded at the tick `_facts.Set` clamps to** (B548; Gemini, Sonnet, the cavecrew reviewer).
 - **Each anchor owns its seed** (Fable, Sonnet, the cavecrew reviewer, Beam): `CycleAnchor` allocates per lookup that
@@ -48165,9 +48167,11 @@ deletes its copies and uses these. Done as follows:
   with an unchanged networked animation time does not latch. *B876's, which stands* (the lead's decision, read from the
   engine): `C_BaseAnimating::PostDataUpdate` restores the client's own cycle for `m_bClientSideAnimation`
   (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`) and `FrameAdvance` advances it (`:5476-5546`), so the
-  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) every client-side frame
-  while `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` each frame (`:5143`), so a flip back whose networked
-  animation time is "unchanged" differs from the client's restamped one and latches (`LatchedEachFrameBefore`). Five
+  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) on a client-side frame that
+  advances — one with a sequence, a studio header and curtime past the last stamp — while `UpdateClientSideAnimation`
+  latches `LATCH_ANIMATION_VAR` (`:5143`), so a flip back whose networked animation time is "unchanged" differs from the
+  client's restamped one and latches (`LatchedEachFrameBefore`, which asks none of those conditions: recorded under B876,
+  not fixed). Five
   B891 tests followed: `Motion_AClientSideCycleBelowEveryEntry_IsSettled` now predicts the client's cycle, 0 (no model
   to advance it); `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` predicts the restated update latching too,
   0.17 and listed; the flip-back hold is reached through a latch `ShouldInterpolate()` refuses
@@ -48180,8 +48184,29 @@ deletes its copies and uses these. Done as follows:
   flip-back test above), the clock's lag in `InRiseReach`
   (`At_AClockSetBackAfterALatchThatRepeatsAnOlderValueAfterTheReset_HoldsThatLatch`: 0.50 without it, 0.20 with) and
   the client-side exclusion in `Listed` (`At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`).
-- Suites after the resolution: Core 5,389 of 5,429 passed, 0 failed, 40 skipped; Scene, Presentation and Animation in
-  the commit. *Not verified by looking.*
+- Suites after the resolution: Core 5,389 of 5,429 passed, 0 failed, 40 skipped; Scene, Presentation and Animation
+  green in the commit (`41cd70178`). *Not verified by looking.*
+- **The merge forward's review** (2026-12-05, on `41cd70178`):
+  - `TargetFor`'s `!excluded &&` before the `Unlisted` test is gone: `ArmedAt` never answers `Unlisted` on an excluded
+    frame.
+  - An excluded cycle's target is the plain one, with no floor and no hold, and `At` finds no neighbours for it: the
+    engine never interpolates it (`c_baseentity.cpp:875-890`, `:6405-6413`), and only `FirstPoseAnswers` read the
+    walked answer (`TargetsAt_AClientSideFrameAfterARise_IsThePlainTargetForTheCycle`, red first: floor 16).
+    `TargetFor`'s `excluded` went with it: no excluded frame reaches it now (`CycleTargetFor` returns first, and `Settles`
+    asks only frames after the latest flip at or before a server-side frame). *Measured*: a throw on an excluded frame
+    there fired in none of Core, Scene, Presentation and Animation, and three times with `CycleTargetFor`'s return
+    removed, its control.
+  - `Listed` resolves an arm once: `ArmedAt(listing: true)` gives a latch its `EffectiveArm` and a flip its own, carried
+    across a trim. Resolving the flip's carried answer a second time without the carry found its listing trimmed away
+    and started at the next kept one (`Listed_AFlipArmWhoseListingATrimDropped_AnswersAsUntrimmed`, red first: listed at
+    610).
+  - The controllers' target, floor and hold are in `FrameTargets` with the other four, computed once a frame for
+    `Motion` and `ControllersAt`; `BelowEveryEntryListing` names them too.
+  - Test comments that said a model-less fixture's frames ran `FrameAdvance`'s restamp now say the latch is the rule's
+    (B876's new part above); `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` has a server-side control
+    again (0.30, settled and held), and the lag test's ramp is t/200 so only the latch the answer names reads 0.20.
+  - Suites (*measured*, Debug): Core 5,391 of 5,431 passed, 40 skipped; Scene 5,837 of 5,837; Presentation 2,643 of
+    2,643; Animation 5,472 of 5,473, 1 skipped; 0 failed in each. *Not verified by looking.*
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 
@@ -54035,6 +54060,19 @@ reverted rounds, re-applied without them; numbers in `measurements/2026-12-02-b8
   **Open, not fixed — a seek's HUD tick that throws** (*read*, review of the retry): `StepRebuild` keeps `_rebuild` and its
   `HudNext`, so the next frame hears the same tick again, its events half-consumed by the throw; a throw the data makes every
   time never lands the seek and logs on every frame. Untested.
+- **`LatchedEachFrameBefore` is coarser than `UpdateClientSideAnimation`, and is not fixed** (found by the B891 merge
+  forward's review, 2026-12-05, *read*; the lead's call to record, not fix). The rule (`ScenePropTrack`, item 12 (c)) is
+  `!created && _clientSideAnimated`: every update after a client-side stretch latches. The engine's per-frame latch and
+  restamp have three conditions the rule does not ask: `UpdateClientSideAnimation` latches only when
+  `GetSequence() != -1` (`c_baseanimating.cpp:5140`); `FrameAdvance` returns without restamping when the model has no
+  studio header (`:5466-5468`); and it returns without restamping while `curtime − m_flAnimTime <= 0.001`
+  (`:5481-5484`), so `m_flAnimTime = curtime` (`:5525`) needs a frame whose curtime passed the last stamp. The rule also
+  takes two updates in one tick as having a client-side frame between them, where none ran. So a model-less entity, one
+  with no sequence, or a second update in the same tick latches here where the engine adds the same changetime and value
+  (`interpolatedvar.h:707-718`) or nothing. The B891 tests that reach this
+  (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`,
+  `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`) hold no model and say so in their comments; their expected
+  values are the rule's, which is the engine's for a door with its model.
 
 ## B875 — a no-interpolation or teleport frame does not reset the interpolation histories (2026-11-26) — OPEN
 
