@@ -600,6 +600,55 @@ public sealed class BurstEffectsTests
     }
 
     /// <remarks>
+    /// **A frame that cannot draw the glow passes the demo charges it reached** (B906; review 2, Fable): their sounds are
+    /// the frame's own, so a later frame does not burst them late. Stepped straight on, the control, 1001 hears 1000's
+    /// `DemoCharge.ChargeCritOn`.
+    /// </remarks>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void StepOver_AChargeReachedOnAFrameThatCannotDrawTheGlow_IsNotHeardOnTheNext(bool passed, int heard)
+    {
+        PlayerConditions charging = new(0, 1 << 3, 0, 0, 0);
+        Func<int, IReadOnlyList<ScenePlayer>> charges = tick =>
+        {
+            PlayerConditions conditions = tick >= 1000 ? charging : default;
+
+            return tick >= 990 ? [PatientDrawn with { Conditions = conditions, ActiveWeapon = PatientsGun }] : [];
+        };
+        (BurstEffects bursts, FakePosedEntities models) = Drawn(1000);
+        Dictionary<string, ParticleSystem> systems = new(Systems, StringComparer.Ordinal) { [CritGlow.Name] = CritGlow };
+        Dictionary<string, Audio.SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DemoCharge.ChargeCritOn"] = new("DemoCharge.ChargeCritOn", 6, new Audio.SoundRange(0.25f, 0.25f), new Audio.SoundRange(100f, 100f), new Audio.SoundRange(74f, 74f), ["weapons/weapon_crit_charged_on.wav"]),
+        };
+
+        charging.Has(PlayerConditions.CritBoostedDemoCharge).ShouldBeTrue("the control: condition 35");
+        models.Hitboxes[PatientsGun] = Boxes;
+        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 999, systems);
+        bursts.StepCritPower(999, scripts, silent: false, seeked: false);
+        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1000, systems);
+
+        if (passed)
+        {
+            bursts.StepOver(
+                new BurstFrame(null, null, null, 1000, new FreeCamera(), [], null, 1000d, true, false, null, true, false, null, false),
+                new BurstWorld(null, null, null, null, null, null, scripts));
+        }
+
+        bursts.AddCritBoosts(charges, null, NobodyPlayed, paused: false, static _ => true, 1001, systems);
+        bursts.StepCritPower(1001, scripts, silent: false, seeked: false);
+
+        int on = 0;
+
+        foreach (SceneSound sound in bursts.CritPowerSounds)
+        {
+            on += sound.Name == "weapons/weapon_crit_charged_on.wav" && !sound.IsStop ? 1 : 0;
+        }
+
+        on.ShouldBe(heard);
+    }
+
+    /// <remarks>
     /// **The glow's player loops `Weapon_General.CritPower` from where the frame drew him** (`tf_player_shared.cpp:7603-7611`):
     /// what the replay just reached is what is started, on the frame that reaches it. With no install there are no scripts and
     /// nothing starts — the control.
