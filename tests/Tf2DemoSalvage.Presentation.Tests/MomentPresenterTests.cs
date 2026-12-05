@@ -1107,6 +1107,29 @@ public sealed class MomentPresenterTests
         models.HoldsJiggle.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// A paused seek's window ticks are the playthrough's played frames (D270), so they step the springs and the landing
+    /// carries the playthrough's swing, as the HUD's pre-roll and the bloom's landing do (D279 review 7, the lead's).
+    /// </summary>
+    /// <remarks>The control is the same view shown outside a window, which holds them.</remarks>
+    [Test]
+    public void Show_AWindowTickOfAPausedSeek_StepsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d, ViewerPaused = true });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeTrue("the control: the landing itself holds");
+
+        presenter.PlaysThrough = true;
+        presenter.Show(1d, View() with { RealTime = 6d, ViewerPaused = true });
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeFalse();
+    }
+
     /// <summary>The transport's jump count reaches the models, so a held bone re-seeds after a jump (D279, review 3).</summary>
     /// <remarks>The control is the shown moment before it, with no jump.</remarks>
     [Test]

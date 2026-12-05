@@ -49199,6 +49199,18 @@ with no played frame between. Fable's row 11, a HUD model
 panel's jiggle bone stepping while paused, does not happen: no panel pose has a `JiggleSource`, so none simulates;
 that it never simulates is B917.
 
+**Review 7 (the lead's `/code-review high`, 2026-12-05), two fixed.** A paused seek's window ticks were built held:
+`MomentPresenter.Show` under `PlaysThrough` set `Playing` and left `ViewerPaused`, so the window stepped no spring and the
+landing re-seeded every bone on its goal, where playing through to the tick and pausing shows it swung (D270). The HUD's
+pre-roll (B913) and the bloom's landing (B915) were already the playthrough's. Now a window tick shows unpaused, its
+unheld builds record the jump, and the landing's first held build carries the playthrough's swing; the re-seed stays for
+a jump with no window frames before the held build. And a light step showed with `Jumps` 0, which an unheld build
+records, so a bone a light step built last read as jumped at the next pause and snapped to its goal; a light step now
+shows with the count the models were last given. *Tested*: `Show_AWindowTickOfAPausedSeek_StepsTheJiggleBones`,
+`Step_AfterAJump_KeepsTheModelsJumpCount`, each red before its fix. Not taken: a second paint of a HUD panel in one frame
+(VGUI paints each panel once a frame) and a panel pose with no jump count (a seek does not move a panel's model), as in
+review 6.
+
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
@@ -49272,6 +49284,10 @@ with 0 passed for the jumps in `ViewerPresenter.Device.cs`.
 **Review 3 (2026-12-05)**: not taken (Fable): a scrub to the tick already shown, while paused, lands the bloom on the
 walked amount rather than keeping the held one. That is the rule, not a hole: a seek draws the playthrough (D270), and a
 jump to the same tick is still a seek, so its picture is the playthrough's.
+
+**Review 4 (the lead's, 2026-12-05)**, not fixed, *not measured*: a paused scrub lands on every frame whose tick changed,
+each walk up to 301 tonemap lookups on the game thread, including a skip's intermediate ticks nobody sees. Correct by
+the rule; its cost is unmeasured against the 1000 fps target.
 
 *Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
 paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three

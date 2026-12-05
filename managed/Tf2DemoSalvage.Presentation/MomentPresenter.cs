@@ -429,9 +429,10 @@ public sealed class MomentPresenter
     /// </remarks>
     public void Show(double tick, in MomentView view)
     {
-        if (PlaysThrough && !view.Playing)
+        if (PlaysThrough && (!view.Playing || view.ViewerPaused))
         {
-            ShowAs(tick, view with { Playing = true });
+            // A played frame steps its jiggle springs too (D279 review 7): the landing carries the playthrough's swing.
+            ShowAs(tick, view with { Playing = true, ViewerPaused = false });
         }
         else
         {
