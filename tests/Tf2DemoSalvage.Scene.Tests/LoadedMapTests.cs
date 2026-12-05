@@ -2,6 +2,7 @@ using System.Collections.Generic;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 
@@ -27,5 +28,24 @@ public sealed class LoadedMapTests
 
         (used.Contains("critgun_weaponmodel_red"), used.Contains("critgun_weaponmodel_blu")).ShouldBe((true, true));
         LoadedMap.ParticleSystemsUsed(game, null, []).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **Every name in the demo's <c>ParticleEffectNames</c> table is loaded, whether or not a message names it** (B905):
+    /// the client precaches each entry as it arrives (<c>OnParticleSystemStringTableChanged</c>,
+    /// cdll_client_int.cpp:1854-1858, installed on that table at :1921-1926), and the server's <c>CTFPlayer::Precache</c>
+    /// puts every player's systems there (tf_player.cpp:3003-3065), so <c>healthgained_red</c> is ready before any effect asks
+    /// for it. The control is the name at the next index, which the table does not hold and must not be loaded.
+    /// </summary>
+    [Test]
+    public void ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded()
+    {
+        GameContent game = GameContent.Open(folder: null, NullLoggerFactory.Instance);
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithResource(66, (1, 2, 3)));
+        timeline.Dispatches.ParticleNames.Apply([new StringTableEntry(7, "healthgained_red", [])]);
+
+        List<string> used = LoadedMap.ParticleSystemsUsed(game, timeline, []);
+
+        (used.Contains("healthgained_red"), used.Contains("healthgained_blu")).ShouldBe((true, false));
     }
 }

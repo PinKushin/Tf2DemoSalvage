@@ -178,12 +178,11 @@ public sealed class LoadedMap
                 .. SentryMuzzleFlash.Systems,
                 .. HealBeamSystems(game, timeline),
                 .. WeaponMuzzleSystems(game, timeline),
-                .. timeline.Dispatches.All
-                    .Where(dispatch => timeline.Dispatches.Names.Name(dispatch.Name) == "ParticleEffect")
-                    .Concat(timeline.TfParticleEffects.All)
-                    .Select(dispatch => timeline.Dispatches.ParticleNames.Name(dispatch.HitBox))
-                    .OfType<string>()
-                    .Distinct(StringComparer.OrdinalIgnoreCase),
+                // Every name in `ParticleEffectNames`, which the client precaches as each arrives (`OnParticleSystemStringTable
+                // Changed`, cdll_client_int.cpp:1854-1858) — every dispatch and `TFParticleEffect` names its system by an
+                // index into it, and the server's precaches (`CTFPlayer::Precache`, tf_player.cpp:3003-3065) put there the
+                // systems the client makes with no message naming them (B905).
+                .. timeline.Dispatches.ParticleNames.Names.Distinct(StringComparer.OrdinalIgnoreCase),
                 .. BulletWater.Systems,
 
                 // Both teams' crit-boost glows, which every player precaches (tf_player.cpp:3034-3035) and no message names:

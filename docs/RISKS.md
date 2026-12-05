@@ -49068,7 +49068,7 @@ then the helper's upload). *Measured on the shipped files* (`vmt-proxy Equals`):
 (the invulnerability look), `$playerdistance -> $envmaptint[1]` on 5, `$color2 -> $phongtint` on 3. Not yet read: which
 proxy writes each `$invuln*` source, and each target's constant in the skin shader. Not drawn, not compared with TF2.
 
-## B905 — particle systems TF2 precaches but no demo message names may draw as nothing (2026-12-04) — OPEN
+## B905 — particle systems TF2 precaches but no demo message names may draw as nothing (2026-12-04) — FIXED 2026-12-05
 
 Found in B903 part 5. *Read*: a map load uploads textures only for the systems `LoadedMap.ParticleSystemsUsed` lists,
 which are those the demo's messages, tracers and a few known families reach. An effect the client makes on its own, with
@@ -49078,6 +49078,17 @@ for every player (`CTFPlayer::Precache`, `tf_player.cpp:3003-3065`: `healthgaine
 :3034-3035, `overhealedplayer_*_pluses` :3036-3037, `highfive_*` :3038-3039, `god_rays` :3040, `taunt_flip_land_*`
 :3045-3046, and more). Not yet done: list every client-made system the viewer offers and check each
 against `ParticleSystemsUsed`, with a test per family that fails while one is missing.
+
+**Fixed 2026-12-05, by the engine's rule rather than a list per family.** *Read*: the client installs
+`OnParticleSystemStringTableChanged` on the `ParticleEffectNames` table (`cdll_client_int.cpp:1921-1926`), and it
+precaches every entry as it arrives (`:1854-1858`). The server's `PrecacheParticleSystem` calls, `CTFPlayer::Precache`
+among them, put their systems in that table, so the demo records each one. `ParticleSystemsUsed` now lists every name
+the table holds, which replaces the walk over the dispatches and `TFParticleEffect`s naming an index into it. The hand-listed
+crit glows stay, as the client's own `PrecacheParticleSystem` (`:806-810`). *Measured* on `b903_local`: the table holds
+6,054 entries, of which the viewer used to load 12. The load reads 3.5 s more textures and holds about 680 MB more
+managed heap; full numbers are in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`. *Tested*:
+`LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, red before the change. Not verified by
+looking: no capture of a `healthgained_*` effect drawn.
 
 ## B906 — a demo charge's crit plays no `DemoCharge.ChargeCritOn`/`Off` (2026-12-04) — FIXED
 
