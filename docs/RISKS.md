@@ -49226,16 +49226,6 @@ the window's wall clock itself (`window.RealSeconds()`) and is untouched. *Teste
 across 3 s paused, tick clock +3 s, +1 s after playing on; control +1 s playing); sabotaged — `frame.FirstPerson` in place
 of `frame.ViewerPaused`, red.
 
-## B914 — the live viewer never sets the material proxies' clock: every time-driven proxy draws at time 0 (2026-12-05) — OPEN
-
-Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `WorldRenderer.cs:2963`). Its only setters are
-`OffscreenTarget` (`OffscreenTarget.cs:234`, `:526`, `:980`), the test target; nothing in `Device3D` or the presenters sets
-it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRenderer.cs:6158-6178`, `:6628-6640`,
-`:6668-6680`), water's bump transform and scroll (`WorldRenderer.Water.cs:775-780`) and the screen overlay's proxies
-(`Device3D.cs:3013`, `:3020`) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
-plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it. **Not verified by looking.** When it is
-set, it is curtime on the client's clock (`DemoTimeline.CurTickAt`), held while paused (D279).
-
 ## B915 — the bloom amount walks per frame while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 *Measured* by `PausedFrameUiTests` on its first run: across two paused captures of z1800 at 20000, 2 s apart, every world
