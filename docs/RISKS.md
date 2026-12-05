@@ -49170,7 +49170,7 @@ was outside the test host, most likely the indexer or antivirus scanning a new f
 and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
 so a held handle fails nothing the test asserts.
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — CLOSED 2026-12-05 (TF2 starts it late too)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49212,8 +49212,20 @@ synchronously in the start's frame. The parity question is now narrower:
    It starts whole on the first paint after its data arrives. That is the same shape as ours: a whole late start.
 3. TF2's latency for an async load from a VPK compared with ours (two ticks).
 
-The cleanest oracle is live TF2 itself: play `b903_local.dem` with `snd_async_spew 1` and see whether `crit_power.wav`
-is queued at its first start. The finding stays OPEN. *Not verified by looking or listening.*
+**Measured in live TF2, 2026-12-05 (build 11278981, `b903_local.dem`, `developer 1; snd_async_spew 1`).** Both cvars
+print their defaults, `"0"` and `"262144"`, so the reading above holds for the live client. TF2's own spew logs the
+first-use load: `14.227373 Async I/O Read successful weapons\crit_power.wav (  421.90 msec)`. The control in the same
+run is `ambient\machine_hum.wav` at 7.50 msec and `ambient\indoors.wav` at 6.74 msec, which are logged the same way. So
+questions 1 and 3 are answered by TF2 itself. The wave has no cached prefix: TF2 queues an async read for it at the
+first start. The read took 421.90 msec, by TF2's own clock, on this machine. Ours arrives in two ticks, about 30 msec.
+
+**What was wrong:** the opening paragraph's "TF2's first plays as on time as its second" was *arithmetic* on the start
+stamps, which say when each start was made, not when it was heard. It was never a measurement of TF2's sound. TF2's
+first `crit_power` start is late too, and holds its position until the data arrives (item 2).
+
+**CLOSED 2026-12-05: not a divergence.** The rule is the engine's: a wave that is neither resident nor cached starts
+whole when its data arrives. The delay is the file system's latency, not a rule either side implements. Ours is
+shorter on this machine. *Not verified by listening*: TF2's late start is read from its own log, not heard.
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 

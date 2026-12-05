@@ -136,6 +136,17 @@ sound is not started (`late sound '<name>' ... did not arrive`). Each late start
   restart one-shots, which is the existing rule.
 - The before run was the busier machine (68 frames over 100 ms against 16), so its frame times are not a comparison.
 
+## The live client loads late too (B909, 2026-12-05)
+
+A late first start of `weapons/crit_power.wav`, two ticks after its stamp, was filed as a divergence because the start
+stamps were taken to show that TF2's first start was on time. That was wrong: a stamp says when a start was made, not
+when it was heard. The engine path was then read through to the mixer: `S_LoadSound` makes the source, the wave data's
+ready check queues an async read when the wave is neither resident nor cached, and `MIX_PaintChannels` holds a channel
+that is not ready without advancing it. Then live TF2 settled it from its own log: `Async I/O Read successful
+weapons\crit_power.wav (  421.90 msec)`, with two ambient loops in the same run at about 7 msec as the control. TF2
+starts that sound late too, by its read's latency, and starts it whole. The rule is shared; the latency is each file
+system's own. Full record: `docs/RISKS.md` B909.
+
 ## Evidence classes
 
 - The engine's precache and readiness paths are **read from the shipped binary** (disassembly and decompiler view in
