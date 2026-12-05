@@ -220,7 +220,6 @@ public sealed class PoseParameterConformanceTests
         track.At(13d)!.Value.PoseParameters.ShouldBeSameAs(values);
     }
 
-    /// <summary>An animating entity that sent the given elements of the array.</summary>
     /// <remarks>
     /// **The bone controllers follow the same array rule** (`baseanimating.cpp:248`, `SendPropArray3( m_flEncodedController )`):
     /// each input in its own slot, a gap read as zero, and a key of another array or another kind not read as one.
@@ -236,6 +235,7 @@ public sealed class PoseParameterConformanceTests
         state.BoneControllers().ShouldBe([0f, 0f, 0.75f]);
     }
 
+    /// <summary>An animating entity that sent the given elements of the array.</summary>
     private static EntityState Animating(params (int Index, float Value)[] elements)
     {
         EntityState state = new(1, 0, 0, "CObjectSentrygun");

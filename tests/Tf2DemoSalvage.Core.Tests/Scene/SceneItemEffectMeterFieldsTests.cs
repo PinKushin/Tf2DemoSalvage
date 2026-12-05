@@ -113,4 +113,24 @@ public sealed class SceneItemEffectMeterFieldsTests
         (before.Level, after.Level).ShouldBe((37, 52));
         after.ShouldBe(before with { Level = 52 });
     }
+
+    /// <remarks>
+    /// **A resume reads the items a straight build reads, from every cut** (review): the remembered items are builder
+    /// state, so a seek's snapshot copies them with the entities they were made from, and a cut before, between or after
+    /// the two ticks must give the same level at each.
+    /// </remarks>
+    [Test]
+    public void BuildThroughSnapshot_AnItemChangedAfterAnyCut_ReadsWhatAStraightBuildReads()
+    {
+        byte[] demo = SyntheticPlayer.DemoWithItemEffectMeterFields(levelAt200: 52);
+
+        for (int cut = 0; cut <= 40; cut++)
+        {
+            DemoTimeline resumed = DemoTimeline.BuildThroughSnapshot(demo, cut);
+            int before = resumed.PlayersAt(100).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem().Level;
+            int after = resumed.PlayersAt(200).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem().Level;
+
+            (before, after).ShouldBe((37, 52), $"resumed after {cut} commands");
+        }
+    }
 }
