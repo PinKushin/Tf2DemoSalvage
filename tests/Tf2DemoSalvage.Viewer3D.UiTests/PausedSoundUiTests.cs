@@ -1,9 +1,6 @@
 using System;
-using System.Globalization;
 
 using FlaUI.Core.Tools;
-
-using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Viewer3D.UiTests;
 
@@ -20,9 +17,10 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// That control was itself the divergence (B541): the engine fires none on a paused frame, so the shared session,
 /// which never plays, now hears none and "no new footsteps" there would hold for a viewer that plays none at all.
 ///
-/// **Its own viewer, never <see cref="ViewerSession"/>'s**, for <see cref="PlaybackUiTests"/>' reason: playing moves
-/// the demo off the opening tick every other fixture assumes. **At 8x**, so the last frame before the pause crosses
-/// several footsteps rather than perhaps none — it is that frame's events the original defect replays.
+/// **On the shared viewer since D281**, where it had its own launch and paid a whole z1800 load (135 s) for it. It plays
+/// and pauses as the transport tests already do there, and it leaves the speed at 1x as it found it; the footstep lines
+/// it counts are written at the suite's `+volume 0` too. **At 8x**, set with the Faster button, so the last frame before
+/// the pause crosses several footsteps rather than perhaps none — it is that frame's events the original defect replays.
 /// </remarks>
 public sealed class PausedSoundUiTests
 {
@@ -35,10 +33,8 @@ public sealed class PausedSoundUiTests
     /// <summary>What that report says of a second that ended paused.</summary>
     private const string PausedReport = ", paused;";
 
-    private const string Speed = "8";
-
-    /// <summary>A hang bound: z1800 loads in about 100 s here, and longer on a CI runner.</summary>
-    private static readonly TimeSpan Loading = TimeSpan.FromSeconds(300);
+    /// <summary>Faster presses from 1x to 8x on the shuttle ladder (`TimeScale.ShuttleStops`: 1, 2, 4, 8).</summary>
+    private const int ToEightTimes = 3;
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -47,42 +43,61 @@ public sealed class PausedSoundUiTests
     {
         ViewerSession.RequireTheGame();
 
-        if (!System.IO.File.Exists(ViewerSession.DemoPath))
+        ViewerApplication viewer = ViewerSession.App;
+
+        if (!Paused(viewer))
         {
-            Assert.Ignore($"The corpus demo is not present at {ViewerSession.DemoPath}.");
-            return;
+            viewer.Activate(TransportBar.PlayButtonId);
+            Retry.WhileFalse(() => Paused(viewer), Timeout, ViewerSession.PollInterval, throwOnTimeout: true);
         }
 
-        using ViewerApplication viewer = ViewerApplication.Launch(
-            ViewerSession.DemoPath,
-            "--tick", ViewerSession.OpeningTick.ToString(CultureInfo.InvariantCulture),
-            "--autoplay",
-            "+demo_timescale", Speed,
+        try
+        {
+            Press(viewer, TransportBar.FasterButtonId, ToEightTimes);
+            Speed(viewer, "speed 8 times").ShouldBeTrue("the control: the run is at 8x");
 
-            // Its subject is sound, so it keeps it: after the suite's `+volume 0`, so this one wins.
-            "+" + ViewerSettings.VolumeCommand, "1");
+            int before = viewer.Count(Footstep);
 
-        Retry.WhileFalse(() => viewer.Count("opening state applied") > 0, Loading, ViewerSession.PollInterval, throwOnTimeout: true);
-        Retry.WhileFalse(() => viewer.Count(Footstep) > 0, Timeout, ViewerSession.PollInterval)
-            .Success.ShouldBeTrue("no footstep sounded while the demo played, so an unchanged count below would prove nothing");
+            // Posted to the button, so it needs neither the foreground nor the mouse (D215).
+            viewer.Activate(TransportBar.PlayButtonId);
+            Retry.WhileFalse(() => viewer.Count(Footstep) > before, Timeout, ViewerSession.PollInterval)
+                .Success.ShouldBeTrue("no footstep sounded while the demo played, so an unchanged count below would prove nothing");
 
-        // Posted to the button, so it needs neither the foreground nor the mouse (D215).
-        viewer.Activate(TransportBar.PlayButtonId);
+            viewer.Activate(TransportBar.PlayButtonId);
+            Retry.WhileFalse(() => Paused(viewer), Timeout, ViewerSession.PollInterval, throwOnTimeout: true);
 
-        Retry.WhileFalse(
-            () => viewer.LastLine(RateReport)?.Contains(PausedReport, StringComparison.Ordinal) == true,
-            Timeout,
-            ViewerSession.PollInterval,
-            throwOnTimeout: true);
+            // Two whole reports after the one that saw the pause, so the last playing frame's batch has finished arriving.
+            AfterTwoReports(viewer);
+            int heard = viewer.Count(Footstep);
 
-        // Two whole reports after the one that saw the pause, so the last playing frame's batch has finished arriving.
-        AfterTwoReports(viewer);
-        int heard = viewer.Count(Footstep);
+            // Two more seconds of paused frames.
+            AfterTwoReports(viewer);
 
-        // Two more seconds of paused frames.
-        AfterTwoReports(viewer);
+            viewer.Count(Footstep).ShouldBe(heard, "a paused demo walks no animation event, so no footstep starts");
+        }
+        finally
+        {
+            Press(viewer, TransportBar.SlowerButtonId, ToEightTimes);
+        }
 
-        viewer.Count(Footstep).ShouldBe(heard, "a paused demo walks no animation event, so no footstep starts");
+        Speed(viewer, "speed 1 times").ShouldBeTrue("the shared viewer is left at the speed it had");
+    }
+
+    /// <summary>Whether the speed readout comes to say this, the presses being posted rather than sent.</summary>
+    private static bool Speed(ViewerApplication viewer, string spoken) =>
+        Retry.WhileFalse(() => viewer.Find(TransportBar.SpeedLabelId).Name == spoken, Timeout, ViewerSession.PollInterval).Success;
+
+    /// <summary>Whether the last frame-rate report says the second ended paused.</summary>
+    private static bool Paused(ViewerApplication viewer) =>
+        viewer.LastLine(RateReport)?.Contains(PausedReport, StringComparison.Ordinal) == true;
+
+    /// <summary>Presses a button a number of times.</summary>
+    private static void Press(ViewerApplication viewer, string button, int times)
+    {
+        for (int press = 0; press < times; press++)
+        {
+            viewer.Activate(button);
+        }
     }
 
     /// <summary>Waits until the viewer has written two more frame-rate reports.</summary>
