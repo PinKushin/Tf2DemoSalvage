@@ -49351,6 +49351,16 @@ jiggle path. Tested by `CModelPanelConformanceTests.Paint_AJiggleBonePlayedThenH
 moves it) and the `AnimationHeld` row of `FramePresenterHudTests.Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock`.
 Each red under its own sabotage: no counter advance, no `JiggleSource`, no hold, no hold copied from view to state.
 
+**Review 6** (Gemini, Sonnet, Fable; GLM clean). The pause count was first kept per panel, counted at `Paint`, so a panel
+hidden across play and into the next pause never saw the edge, and a stale held bone kept the last pause's swing. That is
+the case D279 review 4 fixed for the world. It is now counted where the hold is decided, in `FramePresenter.HudStateAt`,
+and carried as `HudState.AnimationPauses`; the panel only reads it. New tests:
+`Paint_AStaleHeldBone_ReseedsOnlyInANewPause` (the `JigglePause` hand-off),
+`Paint_PlayedOnTheHudClock_SwingsOtherwiseThanOnAStoppedOne` (the `RealTime` hand-off, which the first test could not
+see because a stopped clock still steps), an attached-model case of the held test, and the `AnimationPauses` row in the
+HUD overlay test. Each red under its own sabotage. Rejected: the panel's `JiggleJumps`, because a seek does not move a
+panel's model, so its goal does not change; and a double paint in one frame, because VGUI paints each panel once a frame.
+
 ## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
 
 *Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
@@ -49405,8 +49415,14 @@ paused, set in `DrawSceneOver` beside `ProxySeconds`. `Device3D` copies it to `W
 scroll reads that (`WorldRenderer.Water.cs`); the offscreen test target sets it from its own clock. Water's
 `AnimatedTexture` frame and bump transform are proxies and stay on curtime. Tested by `HeldClockTests` and
 `ViewerPresenterTests.DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause`, each red
-under its own sabotage. **Untested link**, as B914's: `Device3D.DrawFrame`'s copy into `WorldRenderer` needs a window, and
-no demo in hand shows scrolling water. **Not verified by looking.**
+under its own sabotage. Review 6 (Sonnet, Fable) found the renderer's reader untested too, since the offscreen target set
+both clocks alike: `OffscreenTarget.ShaderSeconds` now sets it apart, and
+`WaterViewRenderTests.DrawWaterWorld_WithTheShaderClockApartFromCurtime_ScrollsOnTheShaderClock` draws 2fort's water with
+a given scroll (*measured*: 2fort's own is zero) and reads the scroll constant the draw wrote, carried from the write. It
+went red with water reading `Seconds`. **Untested link**, as B914's: `Device3D.DrawFrame`'s copy into `WorldRenderer`
+needs a window. **Not verified by looking**: no demo in hand shows scrolling water. Refract's `c5.w` is the same clock, and
+`refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
+in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 

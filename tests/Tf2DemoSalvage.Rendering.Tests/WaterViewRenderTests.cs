@@ -76,6 +76,49 @@ public sealed class WaterViewRenderTests
         control.Red.ShouldBe(control.Green, "with no refraction view the floor still reached the water pixel");
     }
 
+    /// <remarks>
+    /// B916: water scrolls by `pShaderAPI->CurrentTime()` (`water.cpp:317-326`), wall time, not the proxies' curtime. Drawn
+    /// with the two clocks apart, the scroll constant is the shader clock times `$scroll1`/`$scroll2`. 2fort's water does not
+    /// scroll (measured: both zero), so its material is drawn with a scroll given: a zero scroll reads zero under either clock.
+    /// </remarks>
+    [Test]
+    public void DrawWaterWorld_WithTheShaderClockApartFromCurtime_ScrollsOnTheShaderClock()
+    {
+        if (!Direct3DApi.IsAvailable)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        if (Assets is not { } loaded)
+        {
+            Assert.Ignore("TF2 is not installed, so ctf_2fort's water material cannot be read");
+            return;
+        }
+
+        (int water, int floor) = Materials(loaded);
+        MapWater surface = loaded.Waters[water]! with { Scroll1 = (0.25f, 0.5f), Scroll2 = (-0.75f, 1f) };
+        MapWater?[] waters = [.. loaded.Waters];
+        waters[water] = surface;
+        MapAssets assets = MapAssets.ForMaterials(loaded.Textures, loaded.Shaders, waters, loaded.Hdr, loaded.Bumps);
+
+        WaterRenderInfo info = WaterRenderInfo.Determine(
+            surface.View, distanceToWater: 0f, cheapWaterEndDistance: new WaterLodSession().Current.End, WaterConVars.Defaults);
+        IReadOnlyList<WaterView> views = WaterViews.Plan(info, new WaterFrame(false, false, 0f, false), ViewClears.Depth);
+        using OffscreenTarget target = OffscreenTarget.TryCreate(64, 64)!;
+        target.Seconds = 1d;
+        target.ShaderSeconds = 3d;
+
+        target.DrawWaterWorld(
+            [.. Quad(-5f, (1f, 0f, 0f)), .. Quad(0f, (1f, 1f, 1f))],
+            [new(floor, 0, 6), new(water, 6, 6)],
+            Camera,
+            assets,
+            new WaterDraw(views, water, 0f, [], [], null, null));
+
+        target.WaterScrollWritten.ShouldBe((0.75f, 1.5f, -2.25f, 3f), "three shader seconds times each scroll; curtime is one");
+    }
+
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void DrawWaterWorld_TheRefractionView_DrawsTheEntitiesAndTheReflectionDoesNot()

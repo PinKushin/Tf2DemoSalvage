@@ -108,8 +108,24 @@ public sealed partial class FramePresenter
         bool held = frame.ViewerPaused && _rebuild is null && _overlayPreRoll is null;
         float animationClock = AnimationClockAt(tickClock, held);
 
+        // Counted here, where the hold is decided, so a panel hidden across a pause's edge still sees the new pause (B917).
+        if (held && !_animationHeld)
+        {
+            _animationPauses++;
+        }
+
+        _animationHeld = held;
+
         return HudStateAt(
-            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = animationClock, TickTime = tickClock, AnimationHeld = held },
+            view with
+            {
+                Scripts = _hudScripts,
+                Hooks = _hudHooks,
+                RealTime = animationClock,
+                TickTime = tickClock,
+                AnimationHeld = held,
+                AnimationPauses = _animationPauses,
+            },
             worldToScreen,
             frame,
             window.Eye);
@@ -117,6 +133,12 @@ public sealed partial class FramePresenter
 
     /// <summary>The HUD's animation clock over its tick clock, held while the viewer is paused outside any pre-roll (D279).</summary>
     private readonly HeldClock _animationClock = new();
+
+    /// <summary>Whether the last HUD state was held (B917).</summary>
+    private bool _animationHeld;
+
+    /// <summary>How many holds the HUD's states have begun: a held jiggle bone's new pause (B917, D279 review 4).</summary>
+    private int _animationPauses;
 
     /// <summary>
     /// The HUD's animation clock (D279, above Valve; B913): the tick clock less the time the viewer has spent paused, held while

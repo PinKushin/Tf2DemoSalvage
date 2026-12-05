@@ -644,15 +644,7 @@ public class VguiModelPanel : VguiEditablePanel
         // The panel's entities are `C_BaseAnimating`s, whose jiggle bones step on `gpGlobals->realtime`
         // (`basemodelpanel.cpp:468`, `c_baseanimating.cpp:1586`) (B917): the HUD's animation clock, which the viewer's pause
         // holds, and the hold itself, which a frozen clock alone does not give a spring (D279, above Valve).
-        bool held = viewport.State.AnimationHeld;
-
-        if (held && !_jiggleHeld)
-        {
-            _jigglePauses++;
-        }
-
-        _jiggleHeld = held;
-        PanelJiggle jiggle = new(viewport.State.RealTime, held, _jigglePauses);
+        PanelJiggle jiggle = new(viewport.State.RealTime, viewport.State.AnimationHeld, viewport.State.AnimationPauses);
         List<ModelInstance> drawn =
             [model.Draw(VguiMdlPanel.AngleMatrix3x4(info.AbsAngles, origin), null, locals, viewTarget, _mdlCache, curTime, FrameTime, jiggle)];
 
@@ -691,12 +683,6 @@ public class VguiModelPanel : VguiEditablePanel
     }
 
     private AnimatingEntity NewEntity(PropModels.SkinnedModel model) => new(model.NewSkeleton(), _clock);
-
-    /// <summary>Whether the viewer's pause held the panel's last paint (B917).</summary>
-    private bool _jiggleHeld;
-
-    /// <summary>How many of the viewer's pauses the panel has painted into: a held jiggle bone's new pause (D279 review 4).</summary>
-    private int _jigglePauses;
 
     /// <summary>What a panel model's jiggle bones step on this paint (B917).</summary>
     /// <param name="RealTime">`gpGlobals->realtime`: the HUD's animation clock.</param>

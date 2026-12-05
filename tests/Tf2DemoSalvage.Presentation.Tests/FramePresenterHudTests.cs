@@ -1523,8 +1523,16 @@ public sealed class FramePresenterHudTests
         (later.TickTime.ShouldNotBeNull() - paused.TickTime.ShouldNotBeNull()).ShouldBe(3f, 1e-4f);
         (resumed.RealTime - later.RealTime).ShouldBe(1f, 1e-4f);
 
-        // The hold itself reaches the panels, whose jiggle bones a frozen clock alone does not hold (B917).
-        (played.AnimationHeld, later.AnimationHeld, resumed.AnimationHeld).ShouldBe((false, true, false));
+        // The hold itself reaches the panels, whose jiggle bones a frozen clock alone does not hold (B917), and so does which
+        // pause it is, counted here so a panel hidden across the edge still sees a new one (review 6, Gemini, Sonnet).
+        window.ViewerPaused = true;
+        window.Wall = 17d;
+        window.Overlay(at + 2);
+        HudState again = window.Frames.Hud.ShouldNotBeNull().Viewport.State;
+
+        (played.AnimationHeld, later.AnimationHeld, resumed.AnimationHeld, again.AnimationHeld).ShouldBe((false, true, false, true));
+        (played.AnimationPauses, paused.AnimationPauses, later.AnimationPauses, resumed.AnimationPauses, again.AnimationPauses)
+            .ShouldBe((0, 1, 1, 1, 2));
     }
 
     /// <summary>

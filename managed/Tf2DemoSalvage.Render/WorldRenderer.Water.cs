@@ -337,6 +337,9 @@ internal sealed unsafe partial class WorldRenderer
 
     private readonly float[] _waterContents = new float[WaterConstants];
 
+    /// <summary>The `$scroll1`/`$scroll2` constant the last water surface uploaded (B916 review 6), carried from the write.</summary>
+    internal (float, float, float, float) WaterScrollWritten { get; private set; }
+
     private IReadOnlyList<MapWater?> _waters = [];
     /// <summary>Each water material's normal-map frames, uploaded.</summary>
     private readonly Dictionary<int, List<ComPtr<ID3D11ShaderResourceView>>> _waterNormals = [];
@@ -781,6 +784,7 @@ internal sealed unsafe partial class WorldRenderer
             float time = (float)ShaderSeconds;
 
             Put(c, 52, time * water.Scroll1.X, time * water.Scroll1.Y, time * water.Scroll2.X, time * water.Scroll2.Y);
+            WaterScrollWritten = (c[52], c[53], c[54], c[55]);
 
             // SetPixelShaderConstant( 2, REFLECTTINT, REFLECTBLENDFACTOR ) — NOT gamma converted — and ( 0, FOGCOLOR ).
             Put(c, 56, water.ReflectTint.Red, water.ReflectTint.Green, water.ReflectTint.Blue, water.ReflectBlendFactor);

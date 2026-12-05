@@ -146,6 +146,12 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// </remarks>
     public double Seconds { get; set; }
 
+    /// <summary>The shader API's `CurrentTime()` (B916), or null for <see cref="Seconds"/>: set apart so a test can tell the two clocks' readers apart.</summary>
+    public double? ShaderSeconds { get; set; }
+
+    /// <summary>The scroll constant the last water surface uploaded (B916 review 6), or zeros before any.</summary>
+    internal (float, float, float, float) WaterScrollWritten => _world?.WaterScrollWritten ?? default;
+
     /// <summary>
     /// Draws world geometry through the real world shader, for tests with no screen.
     /// </summary>
@@ -232,7 +238,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             world.DrawWorld = drawWorld;
             world.Wireframe = Wireframe;
             world.Seconds = Seconds;
-            world.ShaderSeconds = Seconds;
+            world.ShaderSeconds = ShaderSeconds ?? Seconds;
 
             // **Textures first, because the shader clips on their alpha.** With none bound the sample
             // returns zero and every fragment is discarded - which reads as "the geometry is wrong".
@@ -525,7 +531,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         WorldRenderer world = EnsureWorld();
 
         world.Seconds = Seconds;
-        world.ShaderSeconds = Seconds;
+        world.ShaderSeconds = ShaderSeconds ?? Seconds;
         world.UploadTextures(_device, _context, assets);
         _uploaded = assets;
         world.HdrType = hdr ?? assets.Hdr;
@@ -980,7 +986,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         EnsureWorld();
         _world.Seconds = Seconds;
-        _world.ShaderSeconds = Seconds;
+        _world.ShaderSeconds = ShaderSeconds ?? Seconds;
         _world.DrawBumped = bumpMap;
         _world.ModelVertexCap = ModelVertexCap;
         _world.Glint = Glint;

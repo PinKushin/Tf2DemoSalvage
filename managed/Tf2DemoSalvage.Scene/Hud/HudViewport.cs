@@ -101,6 +101,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// Whether the viewer's pause holds <paramref name="RealTime"/> this frame (D279, above Valve): a model panel's jiggle bones
 /// hold with it (B917), since a frozen clock alone still steps a spring by its smallest step.
 /// </param>
+/// <param name="AnimationPauses">
+/// How many of those holds have begun, counted where the hold is decided: a held jiggle bone's new pause (B917), which a
+/// panel hidden across the edge would miss counting for itself.
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -159,7 +163,8 @@ public readonly record struct HudState(
     int Student = 0,
     float? RunTime = null,
     float? TickTime = null,
-    bool AnimationHeld = false)
+    bool AnimationHeld = false,
+    int AnimationPauses = 0)
 {
     /// <summary>
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),
