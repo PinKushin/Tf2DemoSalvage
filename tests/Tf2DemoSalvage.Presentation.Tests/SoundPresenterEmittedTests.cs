@@ -95,6 +95,28 @@ public sealed class SoundPresenterEmittedTests
         (presenter.Reloads, sink.Played.Count).ShouldBe((1, 1), "once, on the open's own frame and not again on the next");
     }
 
+    /// <summary>
+    /// **A pass with no demo open forgets what was emitted** (B907). The schedule is null while no demo with a timeline is open
+    /// (`DemoSystems.Open`), and `StartPlayback`'s `S_StopAllSounds( true )` ends anything started before the open, so an emit
+    /// from then never plays into the demo opened later. `DealOnly` already dropped them; `Update` kept them and the open's
+    /// first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).
+    /// </summary>
+    [Test]
+    public void Update_AnEmitBeforeADemoOpens_NeverPlays()
+    {
+        SoundPresenter presenter = Presenter(new SoundSample(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }));
+        SoundSchedule opened = presenter.Schedule.ShouldNotBeNull();
+        Recording sink = new();
+        presenter.Schedule = null;
+
+        presenter.Emit(Impact(at: 100f));
+        presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
+        presenter.Schedule = opened;
+        presenter.Update(sink, 41, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d);
+
+        (presenter.Reloads, sink.Played.Count).ShouldBe((1, 0), "the open's reload ran, and nothing from before it played");
+    }
+
     /// <remarks>
     /// **A sound whose sample is still loading plays late, once, when it arrives** (finding 90). The engine keeps the
     /// channel S_StartSound made and leaves it out of each pass's mix until the mixer reports ready (engine.dll

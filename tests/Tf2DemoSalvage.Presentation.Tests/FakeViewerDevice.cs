@@ -62,6 +62,10 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public float DetailFovFactor { get; set; } = float.NaN;
 
+    public double ProxySeconds { get; set; } = double.NaN;
+
+    public double ShaderSeconds { get; set; } = double.NaN;
+
     public bool HasWorld { get; set; } = true;
 
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
@@ -73,6 +77,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
     public SceneTonemap Tonemap { get => default; set => Note(nameof(Tonemap), value == default ? "default" : "set"); }
 
     public float ExposureSeconds { get => 0f; set => Note(nameof(ExposureSeconds), value); }
+
+    public BloomHold BloomHold { get => default; set => Note(nameof(BloomHold), value); }
 
     public int? ObserverTarget { get => null; set => Note(nameof(ObserverTarget), value?.ToString(CultureInfo.InvariantCulture) ?? "nobody"); }
 

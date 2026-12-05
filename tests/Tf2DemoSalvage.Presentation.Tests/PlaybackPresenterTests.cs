@@ -72,6 +72,18 @@ public sealed class PlaybackPresenterTests
     }
 
     /// <remarks>**A jump is a seek or a scrub, never a played frame** (D221): only `demo_gototick` skips in the engine.</remarks>
+    /// <remarks>A load is a jump too, so a jiggle bone held across it re-seeds (D279 review 5, GLM).</remarks>
+    [Test]
+    public void Jumps_ALoad_CountsOne()
+    {
+        (PlaybackPresenter presenter, _, _) = Wired(lastTick: 1000);
+        int before = presenter.Jumps;
+
+        presenter.Load(Clock(500));
+
+        presenter.Jumps.ShouldBe(before + 1);
+    }
+
     [Test]
     public void Jumps_ASeekAgainstAPlayedFrame_CountsOnlyTheSeek()
     {

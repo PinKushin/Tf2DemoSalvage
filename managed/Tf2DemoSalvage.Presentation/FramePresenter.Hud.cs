@@ -102,12 +102,52 @@ public sealed partial class FramePresenter
         BeginLedgerAhead(view);
         ReadHudFades(view);
 
+        // Above Valve, D279 (B913): the animation clock holds while the viewer is paused; the tick signals' clock runs on, so
+        // the HUD still answers a camera switch and `+showscores`. A pre-roll's frames are a playthrough's, never held.
+        float tickClock = HudClockAt(view.RealTime, hudTick, view.Timeline);
+        bool held = frame.ViewerPaused && _rebuild is null && _overlayPreRoll is null;
+        float animationClock = AnimationClockAt(tickClock, held);
+
+        // Counted here, where the hold is decided, so a panel hidden across a pause's edge still sees the new pause (B917).
+        if (held && !_animationHeld)
+        {
+            _animationPauses++;
+        }
+
+        _animationHeld = held;
+
         return HudStateAt(
-            view with { Scripts = _hudScripts, Hooks = _hudHooks, RealTime = HudClockAt(view.RealTime, hudTick, view.Timeline) },
+            view with
+            {
+                Scripts = _hudScripts,
+                Hooks = _hudHooks,
+                RealTime = animationClock,
+                TickTime = tickClock,
+                AnimationHeld = held,
+                AnimationPauses = _animationPauses,
+            },
             worldToScreen,
             frame,
             window.Eye);
     }
+
+    /// <summary>The HUD's animation clock over its tick clock, held while the viewer is paused outside any pre-roll (D279).</summary>
+    private readonly HeldClock _animationClock = new();
+
+    /// <summary>Whether the last HUD state was held (B917).</summary>
+    private bool _animationHeld;
+
+    /// <summary>How many holds the HUD's states have begun: a held jiggle bone's new pause (B917, D279 review 4).</summary>
+    private int _animationPauses;
+
+    /// <summary>
+    /// The HUD's animation clock (D279, above Valve; B913): the tick clock less the time the viewer has spent paused, held while
+    /// it is, so a chat line's fade or a model panel's cycle stops with the picture and goes on from there.
+    /// </summary>
+    /// <param name="tickClock">The HUD's tick clock (<see cref="HudClockAt"/>).</param>
+    /// <param name="held">Whether the viewer is paused and no pre-roll runs.</param>
+    /// <returns>The animation clock.</returns>
+    private float AnimationClockAt(float tickClock, bool held) => (float)_animationClock.At(tickClock, held);
 
     /// <summary>The HUD's clock less the window's: set at a seek's landing, so the seek's own wall time never reaches the HUD.</summary>
     private double _hudClockShift;

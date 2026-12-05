@@ -102,6 +102,9 @@ public sealed partial class ViewerPresenter
     /// posed over; null before either.</summary>
     private IViewerDevice? _handingDevice;
 
+    /// <summary>The bloom hold handed to the device each frame (D279, B915).</summary>
+    private readonly PausedBloom _pausedBloom = new();
+
     /// <summary>Every camera upload's pieces so far, in stopwatch ticks, timed where they ran (B595).</summary>
     public CameraTotals CameraSpent { get; private set; }
 
@@ -147,6 +150,10 @@ public sealed partial class ViewerPresenter
         device.SkyFog = feeds.SkyFog;
         device.MonitorCameras = feeds.MonitorCameras;
         device.Tonemap = feeds.Tonemap;
+
+        // Above Valve, D279 (B915): the bloom amount holds while the viewer is paused, and a paused seek lands on the playthrough's.
+        WindowFrame frame = Window.Frame();
+        device.BloomHold = _pausedBloom.Next(frame.ViewerPaused, frame.Tick, _timeline, _jumps.Jumps);
 
         // The exposure walks by game frame time and resets when the followed player changes (B514).
         device.ExposureSeconds = exposureSeconds;
@@ -291,6 +298,9 @@ public sealed partial class ViewerPresenter
         DrawSceneOver(_device, red, green, blue, leafVis, overlay);
     }
 
+    /// <summary>The shader API's `CurrentTime()` over the HUD's wall clock, held while the viewer is paused (B916, D279).</summary>
+    private readonly HeldClock _shaderClock = new();
+
     /// <summary><see cref="DrawScene"/> over a device a test can read.</summary>
     internal void DrawSceneOver(IViewerDevice device, float red, float green, float blue, bool leafVis, FrameOverlay overlay)
     {
@@ -306,6 +316,15 @@ public sealed partial class ViewerPresenter
 
         // The local player's FOV distance factor, which divides the detail fade when he zooms (B580).
         device.DetailFovFactor = _camera.DistanceFactorNow();
+
+        // `gpGlobals->curtime` at the moment shown, which every time-driven material proxy reads (B914): the client's clock,
+        // held by a pause, the viewer's or the server's (D279). The moment's own, which the model proxies read too (review,
+        // Fable), so the world's and the models' cannot part; none before a moment is built.
+        device.ProxySeconds = _moments.BuiltFor?.Seconds ?? 0d;
+
+        // `CShaderAPIDx8::CurrentTime()`, which is `Plat_FloatTime` (wall time), read by water's scroll (`water.cpp:317-326`,
+        // `:499-509`) (B916): the wall clock, held by the viewer's own pause (D279, above Valve), as the HUD's is.
+        device.ShaderSeconds = _shaderClock.At(Window.VguiSeconds(), Window.Frame().ViewerPaused);
 
         device.DrawScene(
             red,

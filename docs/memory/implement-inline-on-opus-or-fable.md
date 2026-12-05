@@ -30,4 +30,8 @@ owner: *"after these subs finish, take over with just yourself."* The 2026-11-18
 finish; the queued rounds are the lead's, done inline, one at a time in merge order. Reviews are not implementers:
 D263's review seats are unchanged unless the owner says otherwise.
 
+**Restated again 2026-12-05:** after the lead handed the D279 pause audit to an implementer and then waited, the owner:
+*"i mean can you do something in parallel since you wrongly sent this to a subagent"*. The rule is unchanged: with one
+sub running, the lead works its own next item inline (a fix, a commit, a gate) and never sits idle on the sub.
+
 **How to apply:** a lead on Sonnet or below still delegates implementation to Opus (D196). Bounded doc and mechanical work may still go to cheap or free models. Decision record: D245. Spend rule: [[one-subagent-and-prefer-cheap-models]] is superseded on this point.

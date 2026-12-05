@@ -1250,6 +1250,37 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// A frame that starts nothing leaves no emit behind (B918): with no ears, and with no audio device, every frame's
+    /// emits were kept, piling up for the session and starting together on the first frame that had both.
+    /// </summary>
+    /// <param name="device">Whether there is an audio device (no ears then) or not.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind(bool device)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("emits")).Loaded.ShouldBeTrue();
+            loader.Sound.Emit(new Tf2DemoSalvage.Core.Scene.SceneSound(100, "a.wav", 0, 1, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
+            loader.Sound.EmittedHeld.ShouldBe(1, "the control: the emit waits for a pass");
+
+            if (device)
+            {
+                loader.PlaySoundsOver(new CountingSink(), static () => null, static () => null, tick: 100);
+            }
+            else
+            {
+                loader.PlaySounds(() => Ears, static () => null, tick: 100);
+            }
+
+            loader.Sound.EmittedHeld.ShouldBe(0);
+        }
+    }
+
     [Test]
     public void PlaySoundsOver_WithAListenerAndADemo_AsksForTheEyesAfterTheCameraAndStepsTheSoundOnce()
     {
@@ -1312,13 +1343,19 @@ public sealed class ViewerPresenterTests
 
         public int Clock { get; private set; }
 
+        /// <summary>Whether the window reports the viewer paused (D279).</summary>
+        public bool Paused { get; set; }
+
+        /// <summary>The HUD's real-time clock the window reports.</summary>
+        public double Seconds { get; set; } = 5d;
+
         public ViewerWindow Window(ViewerPresenter presenter) =>
             new(
                 () =>
                 {
                     Frames++;
 
-                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d);
+                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused);
                 },
                 shown =>
                 {
@@ -1328,7 +1365,7 @@ public sealed class ViewerPresenterTests
                 static () => new KeyBindings(),
                 static _ => null,
                 static _ => null,
-                static () => 5d,
+                () => Seconds,
                 () =>
                 {
                     Scores++;
@@ -1420,6 +1457,59 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The material proxies' clock is `curtime` at the moment drawn** (B914): every time-driven proxy (`Sine`,
+    /// `TextureScroll`, `AnimatedTexture`, water's scroll) reads `gpGlobals->curtime`, which the window never handed the
+    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, with no pause and no slam, and
+    /// whose ServerInfo states 0.01 s a tick, not the default 0.015; the fake device starts at NaN, so a frame that sets
+    /// nothing fails. With no pause or slam `CurTickAt` equals the shown tick, so this holds the wiring and the interval, not
+    /// the choice of clock: that is `ClientClock`'s own tests. The device's copy into `WorldRenderer.Seconds` needs a window
+    /// and is covered by no test here.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            Core.Net.ServerInfoMessage info = new(
+                NetworkProtocol: Core.Tests.SyntheticDemo.DefaultProtocol,
+                ServerCount: 7,
+                IsSourceTv: false,
+                IsDedicated: true,
+                MapCrc: 0,
+                MaxClasses: 9,
+                MapHash: new byte[16],
+                PlayerSlot: 1,
+                MaxPlayers: 24,
+                IntervalPerTick: 0.01f,
+                Platform: 'w',
+                GameDirectory: "tf",
+                Map: Map,
+                Skybox: "sky_tf2_04",
+                ServerName: "synthetic",
+                IsReplay: false);
+            string demo = Path.Combine(_folder, "proxies.dem");
+            File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
+                Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
+            loader.LoadDemo(demo).Loaded.ShouldBeTrue();
+            loader.Timeline.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the timeline read the stated interval");
+            loader.ShowMoment(12d);
+
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
+
+            device.ProxySeconds.ShouldBe(12d * 0.01f, 1e-6, "the demo's own interval, not the default 0.015");
+        }
+    }
+
     [Test]
     public void BuildOverlay_WithTheWindowAttached_AsksItForTheFrameTheScoreboardKeyAndTheClock()
     {
@@ -1507,6 +1597,7 @@ public sealed class ViewerPresenterTests
             device.Set.ShouldBe(
             [
                 "WorldFog none", "SkyFog none", "MonitorCameras 0", "Tonemap default",
+                "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
                 "ExposureSeconds 0.25", "ObserverTarget nobody",
                 nameof(IViewerDevice.SetCamera),
                 "DrawsMonitor read True",
@@ -1672,6 +1763,73 @@ public sealed class ViewerPresenterTests
     }
 
     /// <remarks>
+    /// **The window's own pause reaches the moment, its re-pose and the bloom** (D279; review, Fable): a shown moment and a
+    /// re-posed one both hold their jiggle bones, and the device is handed a held bloom, exactly when the window says the
+    /// viewer is paused. Each component's own tests hold what the flag does; this is the hop from the window to them.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused(bool paused)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new() { Paused = paused };
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("paused")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the shown moment");
+            device.Set.ShouldContain(line => line.StartsWith($"BloomHold BloomHold {{ Held = {paused}", StringComparison.Ordinal));
+
+            loader.NextFrame();
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the re-posed moment");
+        }
+    }
+
+    /// <remarks>
+    /// **The transport's jumps reach the bloom** (review 2, Sonnet and Fable): a scrub and a pause before the next frame land
+    /// the bloom on the playthrough's amount, though the frame before played and the window's tick did not move. The control
+    /// is the played frame before it, which holds nothing.
+    /// </remarks>
+    [Test]
+    public void UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, FakePlaybackView transport) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("jumped")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = False", StringComparison.Ordinal), "the control: played");
+
+            int before = loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps;
+
+            asked.Paused = true;
+            transport.Scrub(14);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            device.Set.ShouldContain(line => line.StartsWith("BloomHold BloomHold { Held = True, Landing = 1", StringComparison.Ordinal));
+
+            // The same count reaches the moment, so a held jiggle bone re-seeds after the scrub (D279 review 4, Fable, Sonnet).
+            loader.ShowMoment(14d);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().JiggleJumps.ShouldBe(before + 1, "the scrub is one more jump");
+        }
+    }
+
+    /// <remarks>
     /// **The pose asks the device whether a monitor draws, before posing and once** (B511). What the answer does to the
     /// followed player is `MomentSceneTests.Pose_InFirstPersonWithAMonitorOrNot_BuildsTheFollowedPlayerOnlyForOne`; this is
     /// the hop between the two, both ways.
@@ -1700,6 +1858,42 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// B916: `CShaderAPIDx8::CurrentTime()` is `Plat_FloatTime`, and water scrolls on it (`water.cpp:317-326`). The viewer's
+    /// pause holds it (D279, above Valve) and play goes on from where it stood.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        FakeViewerDevice device = new();
+        FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("shaderclock")).Loaded.ShouldBeTrue();
+
+            asked.Seconds = 5d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(5d, "the control: playing, the wall clock");
+
+            asked.Paused = true;
+            asked.Seconds = 6d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            asked.Seconds = 9d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(6d, "paused three seconds: held where the pause began");
+
+            asked.Paused = false;
+            asked.Seconds = 10d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(7d, "played on from where it stood, less the time paused");
+        }
+    }
+
     [Test]
     public void DrawSceneOver_WithAnOverlay_SetsTheOverlayMonitorModelsAndWaterEntriesThenDrawsWithThatOverlay()
     {
@@ -1707,9 +1901,11 @@ public sealed class ViewerPresenterTests
         (ViewerPresenter loader, _, _) = Loader();
         FakeViewerDevice device = new();
         FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
 
         using (loader)
         {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
             loader.LoadDemo(WriteDemo("draw")).Loaded.ShouldBeTrue();
 
             loader.DrawSceneOver(device, 0.1f, 0.2f, 0.3f, leafVis: false, overlay);

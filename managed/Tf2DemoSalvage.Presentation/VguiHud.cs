@@ -346,7 +346,7 @@ public sealed class VguiHud
         TfPlayerModelPanel modelPanel = PlayerStatus.PlayerClass.PlayerModelPanel;
 
         // A seek's step of both clocks, from the moment drawn before (`HudViewport.ShiftClocks`).
-        (float curTimeStep, float realTimeBefore) = (state.CurTime - _lastCurTime, Viewport.State.RealTime);
+        (float curTimeStep, float realTimeBefore) = (state.CurTime - _lastCurTime, Viewport.State.TickTime ?? Viewport.State.RealTime);
 
         modelPanel.RealTimeSeconds = state.RealTime;
         modelPanel.FrameTime = Math.Max(0f, state.CurTime - _lastCurTime);
@@ -391,7 +391,7 @@ public sealed class VguiHud
 
         if (reset)
         {
-            Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.RealTime);
+            Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.TickTime ?? state.RealTime);
             DeathNotice.Clear();
             DeathNotice.Streak?.Forget();
 

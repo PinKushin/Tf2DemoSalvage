@@ -1074,6 +1074,82 @@ public sealed class MomentPresenterTests
         models.RealTime.ShouldBe(6d);
     }
 
+    /// <summary>D279, above Valve (B912): the re-pose of a frame drawn while the viewer is paused holds every jiggle bone.</summary>
+    /// <remarks>The control is the build before it, shown playing, which does not hold them.</remarks>
+    [Test]
+    public void NextFrame_WhileTheViewerIsPaused_HoldsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeFalse("the control: a playing frame steps its springs");
+
+        presenter.NextFrame(6d, viewerPaused: true);
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
+    /// <summary>A moment shown while the viewer is paused — a paused seek's — holds them too.</summary>
+    [Test]
+    public void Show_WhileTheViewerIsPaused_HoldsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d, ViewerPaused = true });
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A paused seek's window ticks are the playthrough's played frames (D270), so they step the springs and the landing
+    /// carries the playthrough's swing, as the HUD's pre-roll and the bloom's landing do (D279 review 7, the lead's).
+    /// </summary>
+    /// <remarks>The control is the same view shown outside a window, which holds them.</remarks>
+    [Test]
+    public void Show_AWindowTickOfAPausedSeek_StepsTheJiggleBones()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        // A paused viewer's view, as production makes it: not playing, and paused (`ClientFrameTime.Of`, review 7, Sonnet).
+        presenter.Show(0d, View() with { RealTime = 5d, Playing = false, ViewerPaused = true });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeTrue("the control: the landing itself holds");
+
+        presenter.PlaysThrough = true;
+        presenter.Show(1d, View() with { RealTime = 6d, Playing = false, ViewerPaused = true });
+        presenter.PoseNow();
+
+        models.HoldsJiggle.ShouldBeFalse();
+    }
+
+    /// <summary>The transport's jump count reaches the models, so a held bone re-seeds after a jump (D279, review 3).</summary>
+    /// <remarks>The control is the shown moment before it, with no jump.</remarks>
+    [Test]
+    public void Show_AfterAJump_HandsTheModelsTheJumpCount()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
+
+        presenter.Show(0d, View() with { RealTime = 5d });
+        presenter.PoseNow();
+        models.JiggleJumps.ShouldBe(0, "the control: no jump yet");
+
+        presenter.Show(1d, View() with { RealTime = 6d, Jumps = 3 });
+        presenter.PoseNow();
+
+        models.JiggleJumps.ShouldBe(3);
+    }
+
     [Test]
     public void NextFrame_WithNoRealTime_KeepsTheLastOne()
     {

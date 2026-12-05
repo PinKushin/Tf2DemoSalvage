@@ -49109,12 +49109,259 @@ the `on` voice stopped and `weapon_crit_charged_off.wav` started — 56 ticks, 0
 ticks late while its sample loaded off the frame, the B909 question. **Not verified by ear.** Still unread: why TF2 logs
 each start twice.
 
-## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
+## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — FIXED 2026-12-05
 
 Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `ClearEmitted` while it has no schedule, so
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
+**Fixed (2026-12-05):** the no-schedule pass now forgets the emits, as `DealOnly` already did. The schedule is null while
+no demo is open and after an open whose timeline did not decode (`DemoSystems.Open`), and the next open's `StartPlayback` stops every sound started before it
+(`S_StopAllSounds( true )`, B550's citation), so nothing emitted then is heard in the demo opened later. The open's own
+frame still keeps its emits, which the pass that takes the reload starts (B903). *Tested*:
+`Update_AnEmitBeforeADemoOpens_NeverPlays`, which failed before the fix with one play. *Not verified by looking or
+listening*: no production case is known to emit in that window. **The drop is this port's reading** (review, Sonnet): the
+engine has no emit queue, it starts a client sound as it is made, and `S_StopAllSounds` stops it in flight at the open;
+the queue is ours, and dropping it gives the same result, a sound made before the open is not heard in the demo. The
+citation is B550's, not re-read for this fix.
+
+**Review (the lead's `/code-review high`, 2026-12-05).** Forgetting them undealt was wrong for the deck: `EmitSoundByHandle`
+deals in `GetParametersForSoundEx` before audibility is decided, and the deck outlives demos (B504), so a forgotten emit
+left the next demo drawing the wave TF2 had already dealt. `Update`'s no-schedule pass now deals them silently, then
+forgets them; `DealOnly`'s no-schedule branch, which production never reaches (`DealsOnly` always sets a schedule), still
+only forgets them. And `Reloaded` kept the last reload through every no-schedule pass, so the voice presenter was told
+each pass that every channel had just stopped; it is now false there. *Tested*:
+`Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
+`Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
+
+## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
+
+Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling
+`SoundPresenter.Update` when there are no ears (`ViewerPresenter.Sound.cs:125-135`) and on a seek's pre-roll frames
+(`:138-143`), so those frames' emits stay queued. `DemoSystems.Open` swaps the schedule without clearing them, and the
+open's first pass keeps what is queued (B903), so demo A's leftovers would start in demo B. The open runs between frames,
+before the next frame's emitters, so clearing in `Open` would keep B903's own-frame emits. Clearing in the `Schedule`
+setter would not be enough to judge yet: it is also set a second time with the client-made sounds merged in
+(`DemoSystems.cs:196`), and when that runs relative to a frame's emitters was not read. No case has been seen.
+
+**A third road, and a leak** (the lead's review of B907, *read*): with no audio device `PlaySounds` returns before
+`StepSounds` (`ViewerPresenter.Sound.cs:82-90`) on every frame, while `FramePresenter` still emits every frame (HUD sounds,
+impacts, whizzes, a crit loop), so the queue grows for the whole session and none of it is dealt. The fix belongs where
+every one of these returns meets: deal what was emitted, as the engine deals with no device, then forget it.
+
+**Fixed (2026-12-05), on B907's branch.** A frame that is not a seek's and starts nothing, with no device or no ears, now
+calls `SoundPresenter.SitOut` where it called `Pass`: the move is seen as before, and the frame's emits are forgotten.
+A seek's pre-roll frames keep theirs, as before, for the landing, whose pass drops a jump's emits (`schedule.Jumped`), so
+nothing crosses a seek; an open made mid-pre-roll is not covered and not seen. *Tested*:
+`PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind` (both roads), red with `SitOut`'s forget removed.
+
+**Not dealt, and why** (review, Sonnet): a first version dealt the sat-out emits, as the engine would. But a sat-out frame
+advances no schedule, so its emits were dealt ahead of the scheduled sounds the next pass deals for the same ticks
+(`InFrameOrder` exists to stop that), past a pending checkpoint deck, and into a deal log nothing trims on these roads, which
+moved the leak rather than ending it. So `SitOut` forgets them undealt (`SitOut_AnEmit_IsForgottenUndealt`). **What stays
+a divergence**: on a frame with no device or no ears, neither the scheduled sounds nor the emits are dealt, where the engine
+deals both; the deck draws differently afterwards. With no device nothing is heard at all; a frame with no ears is one the
+window has no camera for. Neither case has been seen to matter.
+
+## B912 — jiggle bones keep settling while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
+
+Found in D279's audit (*read*, not seen). `ViewerSession.RenderFrame` calls `MomentPresenter.NextFrame` every frame, paused
+or not, and it re-poses the held moment at `VguiSeconds()`, the window's wall clock (`MomentPresenter.cs:753-764`,
+`ViewerPresenter.Draw.cs:195`, `ViewerSession.Window.cs:232`): B744's port of the engine, whose jiggle bones step on
+`gpGlobals->realtime` (`c_baseanimating.cpp:1586`) and so settle through a pause. D279 says a paused frame is frozen.
+**Holding the clock alone does not freeze them**: `JiggleBones.Build` clamps a zero step UP to `SmallestStep` and integrates
+(`JiggleBones.cs:246`, `:271-276`), so a re-pose at a held time still moves a swinging spring by a thousandth of a second a
+frame. Two ways to freeze, each with a cost the owner can see, so not chosen here:
+- skip the re-pose while the transport is paused (pre-B744 for the viewer's pause only), which also drops the re-pose's
+  new frustum and eye for a camera flown while paused (B254, B365), not read for what that leaves unposed;
+- a hold in the solver (the last output carried on the goal) on an explicit "paused" flag from the viewer's transport, not
+  on a zero step, which a long session's float `realtime` can produce while playing.
+Either must key on the viewer's pause, not a server pause (`ClientFrameTime.Running`), which TF2 plays through and the
+recording shows (no parity change in playback). `PausedFrameUiTests` would see it right after a pause; its first run
+took its paused pair on a pose already settled.
+
+**Fixed (2026-12-05) by the second way, the coordinator's choice under D279.** `WindowFrame.ViewerPaused` is
+`!_transport.Playing` (`ViewerSession.Frame.cs`), never `ClientFrameTime.Running`; it reaches `MomentView.ViewerPaused` and
+`MomentPresenter.NextFrame(realTime, viewerPaused)`, which set `MomentInfo.HoldsJiggle`, then `EntityModelSet.HoldsJiggle`,
+`SkeletonPose.HoldsJiggle` and `JiggleBones.Build(…, held)`. A held build integrates nothing: it writes the last simulated
+output carried on this frame's goal (`HeldOnGoal`, the swing relative to the goal, so a bone on a moving parent stays on
+it) and moves `LastUpdate` to now, so the first unheld frame steps one frame rather than seeing the whole pause as a gap
+past `RestartAfter`. B744's every-frame re-pose stays; it is the solver that holds. Playing is unchanged: `held` is false
+and the old body runs as it was. *Tested*: `JiggleHoldTests` (four, Animation.Tests), and
+`NextFrame_WhileTheViewerIsPaused_HoldsTheJiggleBones`, `Show_WhileTheViewerIsPaused_HoldsTheJiggleBones`
+(Presentation.Tests); sabotaged — the held branch skipped when `currentTime < 0` never fires, all four `JiggleHoldTests`
+red; `_reposeHeld = false`, the `NextFrame` test red; `HoldsJiggle = view.FlipViewModels`, the `Show` test red.
+
+**Review (Fable, Sonnet; 2026-12-05), and what changed.** Carrying the last swing on a MOVED goal was wrong: while the
+viewer is paused a goal moves only on a paused seek's landing, where the swing and the world-space tip belong to another
+tick, and playing on from them whipped the bone. And moving `LastUpdate` on a bone stale past `RestartAfter` skipped the
+engine's restart. Now a held build writes the last build's output while its goal is the last build's (within 1e-3, what
+re-posing one moment can differ by), and re-seeds the bone on its goal (`JiggleData::Init`'s state) when the goal moved or
+the bone is stale. The per-build `Matrix4x4.Invert` is gone with `HeldOnGoal`: the last goal and output are kept as twelve
+floats each. *Tested*: `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`, `Build_HeldAfterNotBeingBuiltForASecond_ReseedsOnItsGoal`;
+`Build_UnheldAfterALongHold_StepsOneFrame` now holds frame by frame for two seconds, as a pause does (its single two-second
+held build was the stale case). The window-to-moment hop: `UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused`,
+red with `false` passed in `ViewerPresenter.Draw.cs` for the window's pause.
+
+**Review 2 (Fable, Sonnet; 2026-12-05), and what changed again.** The premise above was false: the goal also moves on the
+pause's FIRST build, which samples a moving player un-interpolated or a tick on from the last played frame, so every
+moving player's jiggle bones snapped to rest the moment the viewer paused (Fable). And the stale re-seed changed a paused
+picture whenever the frame loop stalled past half a second — a window drag, a hitch — because `gpGlobals->realtime` runs
+through a pause (Sonnet, Fable). Now the pause's first build carries the last swing, relative to the goal it was built on,
+onto its goal (`HeldOnGoal`, one `Matrix4x4.Invert` a pause); only a goal moved between two held builds — a paused seek's
+landing — re-seeds; and a stale bone keeps its clock, writing what it wrote, so the first played build is the engine's own
+restart. The goal comparison takes a relative tolerance too, as 1e-3 is under one float step at 10,000 units (Sonnet).
+*Tested*: `Build_PausedWhileItsGoalMoves_CarriesTheSwingOnTheNewGoal`,
+`Build_HeldAcrossAStallPastRestartAfter_WritesTheLastResultThenRestartsWhenPlayed`,
+`Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove`; `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal` now pauses
+before it moves the goal and asserts every element against a bone new on the moved goal (its base-only assertion could
+not fail, Fable). Each reddened when its own change was undone.
+
+**Review 3 (Fable, Sonnet, Gemini, GLM; 2026-12-05), and what changed a third time.** Two holes in review 2's rule
+(Fable): a jump and a pause in one frame — `demo_gototick` with its pause argument, a scrub and a pause before the next
+frame — moved the goal with no held build before it, so the pause's FIRST build carried the swing of the tick left
+behind onto the landing; and a bone stale before the pause (not built for over half a second while playing, off screen)
+carried a swing seconds old, where the engine's next build re-inits it. And comparing goals to find a landing needed a
+tolerance that was wrong at some scale (Sonnet). Now the landing is not inferred from the goal at all: the transport's
+jump count (`PlaybackPresenter.Jumps`, raised by a load, a seek and a scrub) reaches the bone through `MomentView.Jumps`,
+`MomentInfo.JiggleJumps`, `EntityModelSet.JiggleJumps` and `SkeletonPose.JiggleJumps`, and a held build re-seeds on its
+goal (`JiggleData::Init`'s state, `jigglebones.cpp`) when that count differs from the one its last build saw, or on the
+pause's first build of a bone already stale. The goal tolerance is gone. *Tested*: `Build_HeldAfterAJump_ReseedsOnItsGoal`
+(paused before the jump, and by it), `Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal`, the pose hop in
+`Build_APoseHoldingItsJiggle_PosesTheSameBoneAsRealTimeRuns`, and `Show_AfterAJump_HandsTheModelsTheJumpCount`. The
+jump conjunct sabotaged alone reddens both `Build_HeldAfterAJump_ReseedsOnItsGoal` cases and the pose hop; the stale
+conjunct alone reddens `Build_FirstHeldAfterBeingStale_ReseedsOnItsGoal`. `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`
+is renamed, and `Build_HeldOnAGoalFarFromTheOrigin_ReseedsOnlyOnARealMove` deleted with the tolerance it tested.
+
+**Review 4 (Fable, Sonnet, Gemini, GLM; 2026-12-05).** Fixed:
+
+- **A bone held in one pause and culled while playing took the next pause's first build as a continuation** (Fable): only
+  an unheld build cleared its held flag, so it wrote the earlier pause's swing on the new goal and kept a clock half a
+  second and more old. `EntityModelSet` now counts the pauses it begins (`JigglePauses`, raised when `HoldsJiggle` goes
+  from false to true), the count reaches the bone through `SkeletonPose.JigglePause`, and a held build in another pause
+  than its last is that pause's first: it carries the swing, or re-seeds when stale. *Tested*:
+  `Build_StaleInALaterPause_ReseedsOnItsGoal`.
+- **The hops had no test** (Fable, Sonnet): the window's jump count into `MomentView` (`ViewerPresenter.Draw.cs`) and
+  the set's count and pause into each pose (`EntityModels.Simulation.cs`). *Tested*: `UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom`
+  now also asserts the shown moment's `JiggleJumps` after the scrub, and `Pose_HeldAfterAJumpOrInANewPause_ReseedsOnTheGoal`
+  (Scene.Tests) drives a bone through `MomentScene` to a re-seed after a jump and in a new pause, against a stall in one
+  pause that keeps its swing.
+- **A played build's jump count had no test** (Sonnet): `Build_HeldAfterPlayingPastAJump_CarriesTheSwing`.
+
+Each reddened alone: the pause conjunct (`Build_StaleInALaterPause`), a played build's count held at 0
+(`Build_HeldAfterPlayingPastAJump`), the scene's pause hop and jump hop (each the matching assertion of the scene test),
+and the window's count held at 0 (the scrub test). Not taken: `MomentScene` sets the count in both `Build` and `Pose`
+(Fable, low); the re-pose keeps the built moment's count, so the second assignment writes what the first wrote and no
+test can tell them apart. Sonnet's note that `Simulate`'s goal-matrix branch leaves `LastUpdate` behind is true and
+draws nothing different: in that mode the bone is its goal, which is also what a re-seed writes.
+
+**Review 5 (Fable, Sonnet, Gemini, GLM; 2026-12-05), a table rather than a hunt.** Four rounds had each found one more
+event the rule missed, so review 5 filled a fixed table of twelve transitions (play and pause, stalls, seeks, scrubs,
+loads, culling across pauses, a bone first built held, panels, other build paths) instead. No row was wrong. Taken: a
+load as a jump had no test (GLM), `Jumps_ALoad_CountsOne`, red with the load's increment removed. Not taken, each
+writing the same matrix either way: a bone culled across two pauses under half a second apart (the carry recomputes the
+same swing), `JigglePauses` over-counting when a paused seek's light ticks write `HoldsJiggle` false (Fable; a seek
+re-seeds on its jump), and a bone first built held (it writes its goal and keeps no state). Not taken (Sonnet): a scrub
+whose own frame is drawn playing, then a pause, carries that frame's swing rather than re-seeding. That frame was played
+and shown at the new tick, so the pause after it is an ordinary pause after play; the jump-and-pause case is a pause
+with no played frame between. Fable's row 11, a HUD model
+panel's jiggle bone stepping while paused, does not happen: no panel pose has a `JiggleSource`, so none simulates;
+that it never simulates is B917.
+
+**Review 7 (the lead's `/code-review high`, 2026-12-05), two fixed.** A paused seek's window ticks were built held:
+`MomentPresenter.Show` under `PlaysThrough` set `Playing` and left `ViewerPaused`, so the window stepped no spring and the
+landing re-seeded every bone on its goal, where playing through to the tick and pausing shows it swung (D270). The HUD's
+pre-roll (B913) and the bloom's landing (B915) were already the playthrough's. Now a window tick shows unpaused, its
+unheld builds record the jump, and the landing's first held build carries the playthrough's swing; the re-seed stays for
+a jump with no window frames before the held build. And a light step showed with `Jumps` 0, which an unheld build
+records, so a bone a light step built last read as jumped at the next pause and snapped to its goal; a light step now
+shows with the count the models were last given. *Tested*: `Show_AWindowTickOfAPausedSeek_StepsTheJiggleBones`,
+`Step_AfterAJump_KeepsTheModelsJumpCount`, each red before its fix. Not taken: a second paint of a HUD panel in one frame
+(VGUI paints each panel once a frame) and a panel pose with no jump count (a seek does not move a panel's model), as in
+review 6.
+
+## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
+
+Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
+captures 2 s apart): the chat line `xDavid7x : !gg` faded, up to 93 levels in its cell. The HUD's `gpGlobals->realtime` is `FramePresenter.HudClockAt` over
+`HudWindow.RealSeconds`, the window's wall clock `_vguiClock` (`FramePresenter.Hud.cs:106`, `:142-170`;
+`ViewerPresenter.Frame.cs:70`; `ViewerSession.Frame.cs:129`). It is not held by the transport, so every real-time HUD
+effect runs on while paused: VGUI animation sequences, a chat line's fade (`VguiRichText.HudClock`, `VguiHud.cs:342`), the
+viewport's clock shift (`VguiHud.cs:349-394`), the floating health icons' tick (`TfFloatingHealthIcon.cs:36`). **Not fixed
+here because one clock serves two purposes**: the same clock drives VGUI's 250 ms `OnTick`s, which is how panels pick up
+a change made while paused — a camera switched to another player, `+showscores` — so stopping it whole would freeze the
+HUD against the user's own actions. Splitting the animation clock from the tick clock is a design the owner should see.
+The tools panel (`cl_showfps`, `cl_showpos`, `VguiTools.Frame`, `FramePresenter.Hud.cs:853`) reads the same clock and is a
+measuring instrument, not an effect: it should keep running.
+
+**Fixed (2026-12-05) by splitting the clock, the coordinator's choice under D279.** `HudState` carries two: `TickTime`, the
+old clock (`HudClockAt`, seek pre-roll and landing shift included), which `HudViewport.TimeMillis`, the tick signals'
+`ShiftClocks` and the floating health icon's tick start read, so the 250 ms `OnTick`s keep running and a camera switch or
+`+showscores` reaches the HUD while paused; and `RealTime`, now the animation clock — `FramePresenter.AnimationClockAt`,
+the tick clock less the wall time the viewer has spent paused, held at its value while `ViewFrame.ViewerPaused` and no
+pre-roll runs — which a chat line's fade (`VguiRichText.HudClock`), the model panels, death notices, the freeze panel,
+streak notices and condition icons read. Played on, the animation clock goes on from where it held, no jump; every stamp
+and its comparison stay on one clock. Never paused, the two are equal, so playback is unchanged. The tools panel reads
+the window's wall clock itself (`window.RealSeconds()`) and is untouched. *Tested*:
+`Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock` (Presentation.Tests: animation clock equal
+across 3 s paused, tick clock +3 s, +1 s after playing on; control +1 s playing); sabotaged — `frame.FirstPerson` in place
+of `frame.ViewerPaused`, red.
+
+## B915 — the bloom amount walks per frame while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
+
+*Measured* by `PausedFrameUiTests` on its first run: across two paused captures of z1800 at 20000, 2 s apart, every world
+pixel that changed moved by one level, darker on average (mean signed step -0.83 red, -0.34 green, -0.17 blue over
+101,668 changed pixels, the chat line's included), and the capture log lines say why: `bloom 0.30849814, post-processing
+settled False`, then `bloom 0.3000005 … settled True`, the exposure held at 1 both times. *Read*: `BloomAmount.Next`
+walks 5% of the gap every drawn frame (`BloomAmount.cs`, `Device3D.cs:3036`), as `GetBloomAmount` does
+(`viewpostprocess.cpp:1421-1468`), with no frame-time gate, so a paused frame walks it; `Device3D.cs:241` says so on
+purpose ("it settles even on a paused still"). The walk was still running because the viewer had just landed on its
+opening tick (`opening state applied at tick 20000` 4.7 s before the first capture, after a 33 s frame) and had drawn
+only 82 frames since (`bins fresh 82 frames`): from 1 toward 0.3 at 5% a frame, 82 frames leave 0.3 + 0.7 · 0.95^82 =
+0.3105 (*arithmetic*), beside the 0.3085 logged. **Not fixed here, a trade the
+owner can see**: gating the walk on the exposure's frame time (`ExposureSeconds`, 0 while paused, a tick's worth for a
+pending `--shot`) keeps `--shot`'s settle wait working, but it would also hold the bloom through a recorded server pause,
+which TF2 walks (a parity change in playback), and a paused seek would show the old amount where a playthrough shows
+the new. Keying it on the viewer's own pause needs that pause in the device's feeds, which it does not carry today.
+
+**Fixed (2026-12-05) by carrying the viewer's pause into the feeds, the coordinator's choice under D279.**
+`ViewerPresenter.UploadCameraOver` sets `IViewerDevice.BloomHold` from `PausedBloom.Next(frame.ViewerPaused, tick,
+timeline)`; `Device3D` copies it into `DrawFeeds.Bloom` at hand-off, and `BloomAmount.Next(hold, …)` walks as before
+when not held. Held, the goal follows the controller but the amount does not move, and it counts as settled, so a
+capture does not wait on a walk that will not come. **A paused seek lands on the playthrough's amount** (D270): a paused
+frame on a tick the viewer did not play to — a paused seek's frame, the load's opening tick, a demo switch — is a new
+landing, and its amount is `BloomAmount.Walked`, the walk at one frame a tick (D270's oracle) from the static's one toward
+each tick's `Tonemap.At` goal, from the demo's first tick or 300 ticks back (0.95^300 = 2e-7, *arithmetic*). Pausing
+after play holds the amount where the last played frame left it. A recorded server pause is not the viewer's, so the
+amount still walks through it, as TF2's does (no parity change in playback). *Tested*: `Next_HeldForTenFrames_KeepsTheAmountAndIsSettled`, `Next_HeldWithANewLanding_TakesTheLandingsAmountOnce`,
+`Walked_TwoTicksFromTheFirst_IsTwoFramesWalk` (Rendering.Tests); `PausedBloomTests` (two, Presentation.Tests); sabotaged
+— an unheld walk on landing 0 reddens the first, `hold.Amount * 2f` the second, `_landings += 0` the
+`PausedBloomTests` landing test.
+
+**Review (Fable, 2026-12-05)**: a pause that stops on a new tick the frame before PLAYED to — one set inside the advance
+(`PlaybackPresenter.Advance`'s per-tick commands) or the demo's end — counted as a landing and replaced the played amount
+with the walk. A landing is now a new demo paused, or a tick that moved while the frame before was paused too.
+*Tested*: `Next_PausedOnTheTickAfterTheLastPlayedFrame_HoldsWithNoLanding`. Kept: `PausedBloomTests`' demo has no
+tonemap controller, so the walk is 1 at every tick there; `Walked`'s own conformance tests hold its arithmetic.
+
+**Review 2 (Sonnet, Fable; 2026-12-05)**: a jump and a pause in one frame — `demo_gototick` with its pause argument, or a
+pause and a scrub before the next frame — moved the tick while the frame before played, so the rule above held the amount
+of the tick left behind. A jump since the last frame (`PlaybackPresenter.Jumps`) is now a landing too. *Tested*:
+`Next_PausedByAJumpFromAPlayedFrame_Lands`, and the hop `UploadCameraOver_AScrubAndAPauseInOneFrame_LandsTheBloom`, red
+with 0 passed for the jumps in `ViewerPresenter.Device.cs`.
+
+**Review 3 (2026-12-05)**: not taken (Fable): a scrub to the tick already shown, while paused, lands the bloom on the
+walked amount rather than keeping the held one. That is the rule, not a hole: a seek draws the playthrough (D270), and a
+jump to the same tick is still a seek, so its picture is the playthrough's.
+
+**Review 4 (the lead's, 2026-12-05)**, not fixed, *not measured*: a paused scrub lands on every frame whose tick changed,
+each walk up to 301 tonemap lookups on the game thread, including a skip's intermediate ticks nobody sees. Correct by
+the rule; its cost is unmeasured against the 1000 fps target.
+
+*Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
+paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three
+fixes the paused pair differed in 101,668. **Not verified by looking**: a paused seek's landing amount is asserted only
+through `PausedBloomTests` on a demo without a tonemap controller, where every tick's amount is one.
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
 **Found** reading UI-suite load times: every z1800 viewer log that day (7 of 7) ended its corpse record with
@@ -49161,7 +49408,44 @@ running beforehand. Dispose with the wait removed reddened it on "the pass ended
 test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
 close that waits for the pass's next tick.
 
-## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
+## B917 — a HUD `CModelPanel`'s model runs no jiggle bones (2026-12-05) — FIXED 2026-12-05, D279
+
+Found in D279's review 5 (Fable raised it as a paused panel moving; *read* settled the other way). TF2's `CModelPanel`
+draws a real client entity, `new C_BaseAnimating` (`game/client/game_controls/basemodelpanel.cpp:468`), so its bones go
+through `C_BaseAnimating::BuildTransformations`, which steps jiggle bones on `gpGlobals->realtime`
+(`c_baseanimating.cpp:1586`). Ours (`VguiModelPanel`) builds its own `SkeletonPose` and never sets `JiggleSource`, which
+only `EntityModels.Simulation.cs:492` sets, so a jiggle bone on a match door or round sign is drawn at its goal: a
+divergence. `CMDLPanel` (`VguiMdlPanel`) is right not to simulate them: `CMDL` in `mdlutils.cpp` has no jiggle path.
+When fixed, the panel's clock is the HUD animation clock (B913), held while the viewer is paused (D279), and the panel
+pose takes `HoldsJiggle`, `JiggleJumps` and `JigglePause` as the world's do. **Not verified by looking**: no panel model
+drawn today is known to carry a jiggle bone.
+
+**Fixed.** Each panel model's pose now takes the root model's bytes as `JiggleSource`, `RealTime` = the HUD's animation
+clock (`HudState.RealTime`, B913), and the viewer's hold: a new `HudState.AnimationHeld`, set from the same flag that holds
+that clock, plus a per-panel count of pauses for `JigglePause`. The hold has to be explicit because a frozen clock alone
+still steps a spring: `jigglebones.cpp`'s step is clamped up to a thousandth (`JiggleBones.SmallestStep`). No jump count:
+a panel's model is not the demo's, and `gpGlobals->realtime` runs through a seek. **A second defect was under it,
+*measured*:** the panel's own `BoneFrameCounter` was never advanced, so its entities built their bones once and returned the
+cache ever after. TF2's `g_iModelBoneCounter` is global and bumped every render frame (`cdll_client_int.cpp:2163`,
+`c_baseanimating.cpp:3151-3154`), so `Paint` now advances it. Before, only a changed input (sequence, cycle, transform)
+rebuilt the bones, and a jiggle bone is the one input that moves with time alone. `CMDLPanel` was checked the same way
+and needs nothing: a sabotage that removed the same advance there left a turned model drawn turned, and `CMDL` has no
+jiggle path. Tested by `CModelPanelConformanceTests.Paint_AJiggleBonePlayedThenHeld_StepsOnRealTimeAndHoldsWithThePause`
+(played, then held: the held case keeps the bone within float rounding; the control, a frozen clock without the hold,
+moves it) and the `AnimationHeld` row of `FramePresenterHudTests.Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock`.
+Each red under its own sabotage: no counter advance, no `JiggleSource`, no hold, no hold copied from view to state.
+
+**Review 6** (Gemini, Sonnet, Fable; GLM clean). The pause count was first kept per panel, counted at `Paint`, so a panel
+hidden across play and into the next pause never saw the edge, and a stale held bone kept the last pause's swing. That is
+the case D279 review 4 fixed for the world. It is now counted where the hold is decided, in `FramePresenter.HudStateAt`,
+and carried as `HudState.AnimationPauses`; the panel only reads it. New tests:
+`Paint_AStaleHeldBone_ReseedsOnlyInANewPause` (the `JigglePause` hand-off),
+`Paint_PlayedOnTheHudClock_SwingsOtherwiseThanOnAStoppedOne` (the `RealTime` hand-off, which the first test could not
+see because a stopped clock still steps), an attached-model case of the held test, and the `AnimationPauses` row in the
+HUD overlay test. Each red under its own sabotage. Rejected: the panel's `JiggleJumps`, because a seek does not move a
+panel's model, so its goal does not change; and a double paint in one frame, because VGUI paints each panel once a frame.
+
+## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — MITIGATED 2026-12-05 (the scanner's hold is not addressed)
 
 *Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
 threw `IOException`, "being used by another process", for the empty `b828-folder-<guid>` it created under `bin`. The
@@ -49169,6 +49453,72 @@ production code under test only asks `Directory.Exists` of it (`LaunchOptions.cs
 was outside the test host, most likely the indexer or antivirus scanning a new folder. The folder was still there afterwards,
 and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
 so a held handle fails nothing the test asserts.
+
+**Fixed by the second route.** The folder cannot move out of the working directory: the test's point is a bare name
+(`-game <name>`) that resolves against it. So both tests that make such a folder (this one and
+`Read_AnUnknownFlagBeforeADriveRelativeFolder_OpensTheFolder`) now clean up through `LaunchOptionsTests.DeleteMadeFolder`.
+On a sharing violation (`IOException`, `HResult` `0x80070020`) or access denied (`UnauthorizedAccessException`) it
+writes the folder and the message to the console (`TestContext.Progress`) and leaves the folder, since nothing either test
+asserts depends on the delete; anything else, a folder already gone or one the code under test wrote into, still fails.
+Tested by `DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt`, which makes each hold for real on Windows: a file
+inside held open without delete sharing, and a read-only file inside. Each case went red with its own catch arm disabled
+(reviews: Sonnet; the lead's, which also found that the first version's stand-in, a file in the folder, threw "directory
+not empty", not the flake's sharing violation). The scanner's hold itself cannot be reproduced on demand, so the flake is
+**not observed fixed**, only made unable to fail a test. Folders a hold leaves are not swept by a later run.
+
+## B914 — the live viewer never sets the material proxies' clock: every time-driven proxy draws at time 0 (2026-12-05) — FIXED
+
+Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `WorldRenderer.cs:2963`). Its only setters are
+`OffscreenTarget` (`OffscreenTarget.cs:234`, `:526`, `:980`), the test target; nothing in `Device3D` or the presenters sets
+it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRenderer.cs:6158-6178`, `:6628-6640`,
+`:6668-6680`), water's bump transform and scroll (`WorldRenderer.Water.cs:775-780`) and the screen overlay's proxies
+(`Device3D.cs:3019`, `:3026` after the fix) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
+plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it.
+
+**Fixed**: every proxy reads `gpGlobals->curtime`, which is the client's clock (`DemoTimeline.CurTickAt`, B880) times the
+tick interval. The presenter now hands it to the device: the shown moment's `MomentInfo.Seconds`
+(`MomentPresenter.BuiltFor`), set as `IViewerDevice.ProxySeconds` in `DrawSceneOver`, which `Device3D.DrawFrame` copies to `WorldRenderer.Seconds` before drawing (on the render thread under
+`mat_queue_mode 2`, behind the device lock like every other setting). A paused frame holds `CurTickAt`, so the proxies hold
+too (D279). Tested by `ViewerPresenterTests.DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds` (red on
+the fake device's NaN before the fix). **Untested link** (review, Sonnet): `Device3D.DrawFrame`'s copy into
+`WorldRenderer.Seconds` needs a window, and no demo in hand shows a proxy-driven material in view to assert a picture
+on (granary's only water is a well whose map patch empties its proxies; koth_harvest_final and cp_badlands have no water).
+**Not verified by looking.** It is the value the model proxies already read (review, Fable), so world and model proxies
+cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and is wall time: B916.
+
+## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, which is wall time; ours runs on curtime (2026-12-05) — FIXED 2026-12-05, D279
+
+Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float curtime=pShaderAPI->CurrentTime()`
+in both its paths — the cheap one under `SCROLL1` (`materialsystem/stdshaders/water.cpp:499-509`) and
+`DrawReflectionRefraction`, unconditionally (`water.cpp:317-326`) — declared `virtual double CurrentTime() const` in
+`public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
+`WorldRenderer.Seconds`, which is curtime (B914). The question when filed was whether `CurrentTime` is wall time
+(`Plat_FloatTime`); the read below settles that it is.
+
+**Read 2026-12-05 (disassembly, current x64 `bin/x64/shaderapidx9.dll`):** `CurrentTime` is wall time. The
+`CShaderAPIDx8` vtable for its `IShaderAPI` subobject (RTTI `.?AVCShaderAPIDx8@@`, offset 0x388) starts at `18007cce8`;
+slot 2, `IShaderDynamicAPI::CurrentTime` after `SetViewports` and `GetViewports` (`ishaderdynamic.h:156-160`), is
+`180018be0`, whose whole body is `jmp [Plat_FloatTime]`. So TF2's water scroll runs at the same speed at any
+`demo_timescale` and keeps scrolling through a recorded demo pause, where ours follows the demo's curtime: a divergence.
+Of the other `pShaderAPI->CurrentTime()` readers in `stdshaders` (refract's `c5.w`, VertexLitGeneric's `$treesway`,
+pyro vision, the scroll/flesh helpers and more), none is implemented here yet; each takes the same clock when it is.
+Next, after B914 and D279 merge: a wall clock for the shader time beside `ProxySeconds`, held while the viewer is paused
+(D279), read by both water paths.
+
+**Fixed** on D279's branch. B913's held clock became one type, `HeldClock` (Presentation), used by the HUD's animation clock
+and by a new `IViewerDevice.ShaderSeconds`: the window's wall clock (`ViewerWindow.VguiSeconds`), held while the viewer is
+paused, set in `DrawSceneOver` beside `ProxySeconds`. `Device3D` copies it to `WorldRenderer.ShaderSeconds`, and water's
+scroll reads that (`WorldRenderer.Water.cs`); the offscreen test target sets it from its own clock. Water's
+`AnimatedTexture` frame and bump transform are proxies and stay on curtime. Tested by `HeldClockTests` and
+`ViewerPresenterTests.DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause`, each red
+under its own sabotage. Review 6 (Sonnet, Fable) found the renderer's reader untested too, since the offscreen target set
+both clocks alike: `OffscreenTarget.ShaderSeconds` now sets it apart, and
+`WaterViewRenderTests.DrawWaterWorld_WithTheShaderClockApartFromCurtime_ScrollsOnTheShaderClock` draws 2fort's water with
+a given scroll (*measured*: 2fort's own is zero) and reads the scroll constant the draw wrote, carried from the write. It
+went red with water reading `Seconds`. **Untested link**, as B914's: `Device3D.DrawFrame`'s copy into `WorldRenderer`
+needs a window. **Not verified by looking**: no demo in hand shows scrolling water. Refract's `c5.w` is the same clock, and
+`refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
+in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
