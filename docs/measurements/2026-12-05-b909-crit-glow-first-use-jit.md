@@ -146,8 +146,8 @@ reached it (n = 2 of 4 launches; the other 2 crashed before tick 177 on B919): t
 drawn through `OneWeaponPosed`, so the scratch scene builds it, and the particle warm-up's forked lane) had not been run
 in the viewer. These runs are of it, with B905 merged too, so 6,054 systems are warmed rather than 12.
 
-**Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the same
-command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
+**Environment.** Debug viewer at main `9d0547170`, a detached checkout, `Tf2DemoSalvage.Viewer3D` built clean in the
+same command (0 warnings, 0 errors). The stock 50 ms listing threshold. Machine load not recorded.
 
 ```
 TF2VIEW_AUTOPLAY=1 TF2VIEW_WINDOW_POS=-3000,100 pwsh C:/Users/pinku/source/repos/PinKushin/run-exclusive.ps1 managed/Tf2DemoSalvage.Viewer3D/bin/Debug/net10.0-windows/tf2demoview.exe F:/Tf2DemoSalvage-lcor/b903_local.dem --tick 150 --measure 5 +fps_max 0
@@ -182,9 +182,9 @@ No `SLOW FRAME` between `crit glow from tick 177` and the late start in either r
 comparable with the second step's 314 methods: 6,054 systems are warmed here, and the playback window differs (`--tick
 150 --measure 5` here, `--tick 120 --measure 4` there).
 
-**A third run of the merged B909 code** — `8129505f9`, main just before B905, so the same crit warm-up with 12 particle
-systems warmed rather than 6,054 — run for B905's before row, **started the sound one tick late**: stamped tick 181,
-started at 182 (`viewer-20261205-175230-25980.log`; raw lines in
+**A third run of the merged B909 code** — `8129505f9`, main just before B905, so the same crit warm-up with 12
+particle systems warmed rather than 6,054 — run for B905's before row, **drew the glow from tick 177, stamped the sound
+181 and started it at 182** (`viewer-20261205-175230-25980.log`; raw lines in
 `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`):
 
 ```
@@ -199,10 +199,16 @@ started at 182 (`viewer-20261205-175230-25980.log`; raw lines in
   main thread jit: 348 methods, 53.5 ms compiling
 ```
 
-Its frames before the glow waited 36-41 ms on the device, which neither run above shows, and the take-in took 20.7 ms,
-one frame of that length. Whether the late tick is that GPU wait alone or something the 12-system warm-up leaves cold
-is not settled by one run; not investigated.
+Its frames before the glow were 37-41 ms `SLOW CAMERA` frames, nearly all of it waiting on the device, which neither run
+above shows, and the take-in took 20.7 ms. Whether the slower device waits, something the 12-system warm-up leaves
+cold, or something else moved the stamp is not separated by one run; not investigated.
+
+**Every run here is of a 3-tick crit loop.** The retro review's first round changed it to 4 ticks (`<=` for `<`); that
+version was never run in the viewer. Its second round put it back to 3, now bounded by `ParticleEffects.WarmUpTicks`:
+the glow is stepped on every tick it is offered, its first included, so 3 ticks give the warm-up's 3 played steps, which
+`CritBoostWarmUpTests` now pins. The code at this branch's head therefore runs the loop the measured runs ran.
 
 **Verdict.** The merged code put the first `crit_power` start on its own tick, 177, in 2 of 3 runs that reached it; the
-third, on a visibly busier GPU and with B905 not yet merged, started one tick late (182 for 181). Across every launch of
-either version: 4 on time, 1 one tick late, 2 crashed on B919 before tick 177 (since fixed).
+third, with the slower device waits and with B905 not yet merged, drew the glow from tick 177, stamped the sound 181 and
+started it at 182. Across every launch of either version: 4 on time, that 1, and 2 crashed on B919 before tick 177
+(since fixed).

@@ -89,7 +89,9 @@ public sealed class ParticleEffect
     {
         public void Dispose() => SetUncounted(was);
 
-        /// <summary>Sets <see cref="t_uncounted"/>; static, since an instance member may not write a static field (S2696).</summary>
+        /// <summary>
+        /// Sets <see cref="t_uncounted"/>; static, since an instance member may not write a static field (S2696).
+        /// </summary>
         private static void SetUncounted(bool value) => t_uncounted = value;
     }
 

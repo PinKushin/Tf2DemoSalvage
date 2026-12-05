@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,14 +34,19 @@ public sealed class CritBoostWarmUpTests
     /// One glow offered, drawn, so the scratch scene builds its effect once — an undrawn offer is never built, which is how
     /// the first version warmed none of the drawn glow's particle path (B909 review 2). A dealt sound means the loop's
     /// `EntitySounds.Emit` returned it. The control: with no scripts, the glow is still built and nothing is dealt.
+    /// The glow takes <see cref="ParticleEffects.WarmUpTicks"/> played steps after its creation frame, as the particle
+    /// warm-up's systems do (B909 retro review 2: the loop's bound was otherwise unpinned).
     /// </remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
     public void WarmUpCritBoosts_BothGlowsLoaded_BuildsTheDrawnGlowAndDealsTheLoopWithItsScript(bool scripted, int dealt)
     {
-        (int, int, int)? warmed = BurstEffects.WarmUpCritBoosts(Glows(), scripted ? Scripts : null, NullLogger.Instance);
+        (int Glows, int Built, int Steps, int Particles, int Sounds)? warmed =
+            BurstEffects.WarmUpCritBoosts(Glows(), scripted ? Scripts : null, NullLogger.Instance);
 
-        warmed.ShouldBe((1, 1, dealt));
+        warmed.ShouldNotBeNull();
+        (warmed.Value.Glows, warmed.Value.Built, warmed.Value.Steps, warmed.Value.Sounds)
+            .ShouldBe((1, 1, ParticleEffects.WarmUpTicks, dealt));
     }
 
     /// <remarks>
@@ -54,7 +58,7 @@ public sealed class CritBoostWarmUpTests
     {
         RecordingLogger log = new();
 
-        (int, int, int)? warmed = BurstEffects.WarmUpCritBoosts(new ThrowingLookup(Glows()), Scripts, log);
+        (int, int, int, int, int)? warmed = BurstEffects.WarmUpCritBoosts(new ThrowingLookup(Glows()), Scripts, log);
 
         warmed.ShouldBeNull();
         log.Lines.ShouldContain(line => line.Level == LogLevel.Warning && line.Message.Contains("crit", StringComparison.Ordinal));
@@ -62,34 +66,28 @@ public sealed class CritBoostWarmUpTests
 
     /// <remarks>
     /// **The warm-up's births are left out of `--measure`'s tally** (B909 retro review), as the particle warm-up's are
-    /// (<c>ParticleWarmUpTests.WarmUp_ABirth_IsNotCountedInBirthsBySystem</c>). Each glow is filed under its effect name
-    /// but carries a name of this test's own, which is what the tally keys on, and the test runs alone since the tally is
-    /// process-wide. The control: the same definition stepped outside the warm-up is counted, so the glow does give birth.
+    /// (<c>ParticleWarmUpTests.WarmUp_ABirth_IsNotCountedInBirthsBySystem</c>). The boosted player is on team 2, so
+    /// the red glow is the one offered. Each glow is filed under its effect name but carries a name of this test's own,
+    /// which is what the tally keys on, and the test runs alone since the tally is process-wide. The control is on the
+    /// same path: the warm-up's own glow holds particles, so it gave birth, and the tally still lacks it.
     /// </remarks>
     [Test]
     [NonParallelizable]
     public void WarmUpCritBoosts_AGlowBirth_IsNotCountedInBirthsBySystem()
     {
         const string Red = "test_crit_warm_uncounted_red";
-        const string Blue = "test_crit_warm_uncounted_blue";
-        const string Played = "test_crit_warm_counted";
         Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase)
         {
             [CritBoostEffects.EffectName(2)] = Glow(Red),
-            [CritBoostEffects.EffectName(3)] = Glow(Blue),
+            [CritBoostEffects.EffectName(3)] = Glow("test_crit_warm_uncounted_blue"),
         };
 
-        (int, int, int)? warmed = BurstEffects.WarmUpCritBoosts(systems, Scripts, NullLogger.Instance);
+        (int Glows, int Built, int Steps, int Particles, int Sounds)? warmed =
+            BurstEffects.WarmUpCritBoosts(systems, Scripts, NullLogger.Instance);
 
-        ParticleEffects playing = new();
-        ParticleBurst burst = new(1, Glow(Played), new ParticleControlPoint(default, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ), 100);
-        playing.Bursts([burst], 1f / 66f, null, 100);
-        playing.Bursts([burst], 1f / 66f, null, 101);
-
-        warmed.ShouldBe((1, 1, 1));
+        warmed.ShouldNotBeNull();
+        warmed.Value.Particles.ShouldBeGreaterThan(0, "the warm-up's glow gave birth");
         ParticleEffect.BirthsBySystem.ContainsKey(Red).ShouldBeFalse();
-        ParticleEffect.BirthsBySystem.ContainsKey(Blue).ShouldBeFalse();
-        ParticleEffect.BirthsBySystem.ContainsKey(Played).ShouldBeTrue();
     }
 
     private static Dictionary<string, ParticleSystem> Glows() => new(StringComparer.OrdinalIgnoreCase)
@@ -98,7 +96,7 @@ public sealed class CritBoostWarmUpTests
         [CritBoostEffects.EffectName(3)] = Glow(CritBoostEffects.EffectName(3)),
     };
 
-    /// <summary>A glow that emits a particle a tick, so the warm-up gives birth.</summary>
+    /// <summary>A glow that emits about three particles a tick, so a birth does not ride a float edge.</summary>
     private static ParticleSystem Glow(string name) => new(
         Name: name,
         Emitters:
@@ -108,7 +106,7 @@ public sealed class CritBoostWarmUpTests
                 Name: "emitter",
                 Parameters: new Dictionary<string, DmxValue>(StringComparer.Ordinal)
                 {
-                    ["emission_rate"] = new(DmxAttributeType.Real, 66d),
+                    ["emission_rate"] = new(DmxAttributeType.Real, 200d),
                 }),
         ],
         Initializers: [],

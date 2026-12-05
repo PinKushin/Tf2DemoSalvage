@@ -67,8 +67,8 @@ public sealed class ParticleWarmUpTests
     /// The warm-up hands its effect to the main view's gather. <see cref="ParticleEffects.Gathered"/> counts effects handed
     /// to the draw, whether or not their material resolves — a control without the material was tried and is gathered too
     /// (B909 review 2) — so this says the gather ran, not what it drew. The material is supplied so the renderer's own build
-    /// runs as a drawn system's does. Named for the gather and not for a draw, since a draw is what it cannot tell apart
-    /// (B909 retro review).
+    /// runs as a drawn system's does. Named for the gather and not for a draw, since a draw is what it cannot tell
+    /// apart (B909 retro review).
     /// </remarks>
     [Test]
     public void WarmUp_ASystemWithARendererAndItsMaterial_RunsTheGather()
@@ -125,13 +125,15 @@ public sealed class ParticleWarmUpTests
 
     /// <remarks>
     /// **The log line's three counts are three different counts** (B909 retro review): the names listed, the loaded
-    /// systems among them and the systems warmed. Three names, one with no system and one that throws, so each count differs
-    /// from the others; the old line logged the names seen as its denominator, which counted the unloaded one.
+    /// systems among them and the systems warmed. Four names, one with no system, one that throws and one repeated, so
+    /// the listed 4, the distinct 3, the found 2 and the warmed 1 all differ; the old line logged the distinct names as
+    /// its denominator, which counted the unloaded one.
     /// </remarks>
     [Test]
     public void WarmUp_AnUnloadedNameAndAThrowingSystem_LogsListedFoundAndWarmedApart()
     {
-        ParticleSystem throwing = Emitting with { Name = "test_warm_throws", Children = [new ParticleChild("test_warm_boom", 0f)] };
+        ParticleSystem throwing =
+            Emitting with { Name = "test_warm_throws", Children = [new ParticleChild("test_warm_boom", 0f)] };
         ThrowingLookup systems = new(new Dictionary<string, ParticleSystem>(StringComparer.OrdinalIgnoreCase)
         {
             [throwing.Name] = throwing,
@@ -139,11 +141,11 @@ public sealed class ParticleWarmUpTests
         });
         RecordingLogger log = new();
 
-        _ = Warm(["not_loaded", throwing.Name, Emitting.Name], systems, NoMaterials, log);
+        _ = Warm(["not_loaded", throwing.Name, Emitting.Name, Emitting.Name], systems, NoMaterials, log);
 
         log.Lines.ShouldContain(line =>
             line.Level == LogLevel.Information
-            && line.Message == "warmed 1 of 2 loaded particle systems among 3 precached names");
+            && line.Message == "warmed 1 of 2 loaded particle systems among 4 precached names");
     }
 
     /// <remarks>

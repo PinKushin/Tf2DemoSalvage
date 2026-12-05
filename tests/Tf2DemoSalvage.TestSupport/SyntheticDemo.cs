@@ -154,7 +154,8 @@ internal static class SyntheticDemo
     /// <param name="tick">The tick the command is stamped with.</param>
     /// <param name="tables">Each table's name and its entries' text and user data, null for none.</param>
     /// <returns>The command.</returns>
-    public static DemoCommand StringTables(int tick, params (string Name, (string Text, byte[]? Data)[] Entries)[] tables) =>
+    public static DemoCommand StringTables(
+        int tick, params (string Name, (string Text, byte[]? Data)[] Entries)[] tables) =>
         new(DemoCommandType.StringTables, tick, StringTablesBlock(tables));
 
     /// <summary>The payload of <see cref="StringTables"/>.</summary>
@@ -177,7 +178,9 @@ internal static class SyntheticDemo
         return writer.Build();
     }
 
-    /// <summary>One table's entries in a <c>dem_stringtables</c> block: a count, then each text and its optional user data.</summary>
+    /// <summary>
+    /// One table's entries in a <c>dem_stringtables</c> block: a count, then each text and its optional user data.
+    /// </summary>
     /// <param name="writer">Where they are written.</param>
     /// <param name="entries">The entries.</param>
     public static void StringTablesEntries(BitWriter writer, (string Text, byte[]? Data)[] entries)

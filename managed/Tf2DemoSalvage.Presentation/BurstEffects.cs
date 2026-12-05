@@ -1546,8 +1546,8 @@ public sealed class BurstEffects
     /// <param name="scripts">The level's sound scripts, or null without an install, which deals nothing.</param>
     /// <param name="log">Where a throw is named.</param>
     /// <returns>
-    /// How many glows were offered, how many effects the scratch scene built for them and how many sounds the scratch deck
-    /// dealt; null when it threw.
+    /// How many glows were offered, how many effects the scratch scene built for them, the played steps the last glow
+    /// took and the particles it holds, and how many sounds the scratch deck dealt; null when it threw.
     /// </returns>
     /// <remarks>
     /// **Parity of readiness, as <see cref="ParticleEffects.WarmUp"/>.** After that warm-up the glow's first frame on
@@ -1560,12 +1560,13 @@ public sealed class BurstEffects
     ///
     /// **No playback state is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
     /// and a posed set of its own, a new <see cref="ScriptWaveDeck"/>, a null log, and the particle births left out of the
-    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). Process-wide caches are shared: the glow's material name
-    /// is filled into <see cref="ParticleEffects.MaterialOf"/>'s table here, the same value playback would compute. The sounds are made and dealt, not played. A throw is
-    /// logged and passed over, since this runs inside the map load.
+    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). Process-wide caches are shared: the glow's
+    /// material name is filled into <see cref="ParticleEffects.MaterialOf"/>'s table here, the same value playback
+    /// would compute. The sounds are made and dealt, not played. A throw is logged and passed over, since this runs
+    /// inside the map load.
     /// </remarks>
 #pragma warning disable CA1031 // The warm-up is not needed for playback; any failure in it must not fail the map load (above).
-    internal static (int Glows, int Built, int Sounds)? WarmUpCritBoosts(
+    internal static (int Glows, int Built, int Steps, int Particles, int Sounds)? WarmUpCritBoosts(
         IReadOnlyDictionary<string, ParticleSystem> systems,
         IReadOnlyDictionary<string, SoundScriptEntry>? scripts,
         ILogger log)
@@ -1596,8 +1597,9 @@ public sealed class BurstEffects
             int glows = 0;
             int sounds = 0;
 
-            // The boost's first tick is the glow's creation frame, then the particle warm-up's played steps.
-            for (int tick = From; tick <= From + ParticleEffects.WarmUpTicks; tick++)
+            // The glow is stepped on every tick it is offered, its first included, so this many ticks take the particle
+            // warm-up's played steps.
+            for (int tick = From; tick < From + ParticleEffects.WarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
                 bursts._burstsNow.Clear();
@@ -1618,7 +1620,12 @@ public sealed class BurstEffects
             _ = models.PosedHitboxes(Weapon);
             _ = models.AbsOrigin(Weapon);
 
-            return (glows, particles.BurstBuilds, sounds);
+            // The last offer's glow: how many played steps it took and how many particles it holds, for a test to pin.
+            long glowKey = bursts.Bursts.Count > 0 ? bursts.Bursts[0].Key : -1L;
+
+            int born = particles.BurstParticles(glowKey)?.Count ?? 0;
+
+            return (glows, particles.BurstBuilds, particles.BurstSteps(glowKey), born, sounds);
         }
         catch (Exception failure)
         {

@@ -279,7 +279,8 @@ public sealed class ParticleEffects
             }
         }
 
-        // Each count is the one taken where it happened: listed is the input, found a loaded system, warmed one that ran.
+        // Each count is the one taken where it happened: listed is the input, found a loaded system, warmed one that
+        // ran.
         log.LogInformation(
             "{Message}",
             string.Create(

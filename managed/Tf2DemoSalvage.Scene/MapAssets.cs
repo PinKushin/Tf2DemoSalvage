@@ -2781,9 +2781,9 @@ public sealed class MapAssets
 
         // **The materials of the systems this demo PRECACHES, not of every definition.** Every definition is read
         // above, so any effect can be resolved by name; a texture, though, is a `.vtf` decode and a GPU upload. The
-        // set is the demo's `ParticleEffectNames` table, whose every name the client precaches (B905). That the client
-        // also reads and uploads each one's textures then is interpolated from "Cache/uncache materials used by particle
-        // systems" (`particles.h:405-406`), as RISKS B905 says. What it costs on `b903_local` is in
+        // set is the demo's `ParticleEffectNames` table, whose every name the client precaches (B905). That the
+        // client also reads and uploads each one's textures then is interpolated from "Cache/uncache materials used
+        // by particle systems" (`particles.h:405-406`), as RISKS B905 says. What it costs on `b903_local` is in
         // `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`.
         //
         // **Each wanted system pulls its CHILDREN with it**, because a child is named rather than embedded:

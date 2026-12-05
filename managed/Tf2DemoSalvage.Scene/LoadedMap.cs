@@ -161,10 +161,10 @@ public sealed class LoadedMap
     /// <summary>
     /// **The particle systems this demo precaches** (B415, B905), whose materials a map load resolves. Definitions for all
     /// 9,050 are read regardless; this is the set whose TEXTURES get uploaded: every name in the demo's
-    /// <c>ParticleEffectNames</c> table, whose every name the client precaches — that it uploads their textures then is
-    /// interpolated from <c>particles.h:405-406</c>, as RISKS B905 says (the count and cost on <c>b903_local</c>:
-    /// <c>docs/measurements/2026-12-05-b905-precache-every-particle-name.md</c>) — plus the systems our own effects name
-    /// outside that table. A map read with no demo — the map viewer — wants none.
+    /// <c>ParticleEffectNames</c> table, whose every name the client precaches — that it uploads their textures
+    /// then is interpolated from <c>particles.h:405-406</c>, as RISKS B905 says (the count and cost on
+    /// <c>b903_local</c>: <c>docs/measurements/2026-12-05-b905-precache-every-particle-name.md</c>) — plus the
+    /// systems our own effects name outside that table. A map read with no demo — the map viewer — wants none.
     /// </summary>
     /// <param name="game">What the install provides.</param>
     /// <param name="timeline">The open demo, or null.</param>
