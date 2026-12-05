@@ -49520,7 +49520,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — CLOSED 2026-12-05 (TF2 starts it late too)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49578,12 +49578,22 @@ reading:** TF2's read took 421.90 msec by its own clock, on this machine. Ours a
 stamps, which say when each start was made, not when it was heard. It was never a measurement of TF2's sound. TF2's
 first `crit_power` start is late too, and holds its position until the data arrives (item 2).
 
-**CLOSED 2026-12-05: the mechanism is not a divergence.** The rule is the engine's: a wave that must load
-asynchronously starts whole when its data arrives (item 2 is *read*, not observed). **What is not explained:** the
-difference in size, 421.90 msec against about 30 msec on one machine, from one reading. The cause has not been isolated.
-It could be queueing in the engine's async job system behind other reads, or a cold file cache, among other things. If
-a cause turns out to be a rule the engine applies, it reopens as a new finding. *Not verified by listening*: TF2's late
-start is read from its own log, not heard.
+**The mechanism matches.** A wave that must load asynchronously starts whole when its data arrives (item 2 is *read*,
+not observed). A first draft closed B909 on that; the second reading below reopened it.
+
+**Second live reading, same day: the 421.90 msec was a cold disk.** In a fresh TF2 process, with the OS file cache now
+warm, the same first start logs `Async I/O Read successful weapons\crit_power.wav (    1.10 msec)`. The ambient loops log
+1.46 and 0.73 msec. So with a warm cache, TF2 has the data about a millisecond after the start, and its next paint
+starts the sound.
+
+**Ours, measured the same way (*measured*, viewer log `viewer-20261205-120000-11440.log`, `b903_local.dem` from tick
+120, warm):** `waiting for 'weapons/crit_power.wav'
+(tick 177)` at 12:00:14.408. Then `loaded off the frame … (read 0.6 ms, decode 0.3 ms…)` at 14.426, and `late start …
+(tick 177) at tick 179`. The load itself takes 0.9 ms, about what TF2's takes. The other 17 ms or so are spent before the
+result is taken in. That is either waiting in the thread pool queue (`ViewerPresenter`: `OffFrame` is
+`ThreadPool.QueueUserWorkItem`) or the delay before the next `SoundCache.Drain` (a `Sample`/`Loading` call from a sound
+pass). Which one has not been split. **That wait is the divergence:** TF2's async job hands the data back within about a
+millisecond and its mixer checks readiness on every paint. *Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
