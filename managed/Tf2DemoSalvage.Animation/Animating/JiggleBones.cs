@@ -71,9 +71,12 @@ internal sealed class JiggleBoneState
     /// </remarks>
     public int UseJiggleBoneCount = 16;
 
-    /// <summary>The last simulated matrix relative to its goal, which a held build carries on the goal (D279, B912).</summary>
-    /// <remarks>Ours, not Valve's: the engine never holds a jiggle bone. Identity until the first simulated build.</remarks>
-    public Matrix4x4 HeldOnGoal = Matrix4x4.Identity;
+    /// <summary>The goal the last build was given, as a `matrix3x4_t` (D279, B912).</summary>
+    /// <remarks>Ours, not Valve's: the engine never holds a jiggle bone. A held build compares its goal with this one.</remarks>
+    public float[] LastGoal = new float[12];
+
+    /// <summary>What the last build wrote, as a `matrix3x4_t`, which a held build writes again (D279, B912).</summary>
+    public float[] LastResult = new float[12];
 
     /// <summary>Re-seeds every field, as <c>JiggleData::Init</c> does.</summary>
     /// <param name="currentTime">Now.</param>
@@ -200,8 +203,12 @@ public sealed class JiggleBones
     /// <param name="into">Where to write the result, also twelve floats. May alias <paramref name="goal"/>.</param>
     /// <param name="flipped">Whether the coordinate system is mirrored, as for a left-handed viewmodel.</param>
     /// <param name="held">
-    /// The viewer's own pause (D279, above Valve; B912): no step at all — the bone keeps the swing its last step left it,
-    /// carried on this goal, and the clock is taken as read so playing again steps one frame. TF2 steps through a pause.
+    /// The viewer's own pause (D279, above Valve; B912): no step at all — the bone writes what its last build wrote, and the
+    /// clock is taken as read so playing again steps one frame. TF2 steps through a pause. **A goal that moved while held,
+    /// or a bone stale past <see cref="RestartAfter"/>, is re-seeded on its goal** (review, Fable and Sonnet): a paused
+    /// seek's landing, where the last swing and the world-space tip belong to another tick and would whip the bone on
+    /// resuming, and a bone first built again while paused, which the engine's next build would re-init the same way
+    /// (`jigglebones.cpp`'s restart).
     /// </param>
     /// <exception cref="ArgumentException">Either matrix is not twelve floats.</exception>
     /// <remarks>
@@ -225,40 +232,57 @@ public sealed class JiggleBones
                 "A jiggle bone takes and writes a matrix3x4_t of twelve floats.");
         }
 
-        Matrix4x4 goalMatrix = Affine(goal);
-        _state.TryGetValue(bone, out JiggleBoneState? known);
-
         if (held)
         {
-            if (known is not null)
+            if (!_state.TryGetValue(bone, out JiggleBoneState? known))
             {
-                known.LastUpdate = currentTime;
+                goal.CopyTo(into);
+                return;
             }
 
-            Write(known is null ? goalMatrix : known.HeldOnGoal * goalMatrix, into);
+            if (currentTime - known.LastUpdate > RestartAfter || !SameGoal(known.LastGoal, goal))
+            {
+                Vector3 basePosition = new(goal[3], goal[7], goal[11]);
+                Vector3 forward = new(goal[2], goal[6], goal[10]);
+                known.Reset(currentTime, basePosition, basePosition + (jiggle.Length * forward));
+                goal.CopyTo(known.LastGoal);
+                goal.CopyTo(known.LastResult);
+            }
+
+            known.LastUpdate = currentTime;
+            known.LastResult.CopyTo(into);
             return;
         }
 
+        // `goal` may alias `into`, so it is kept before the step writes.
+        Span<float> given = stackalloc float[12];
+        goal.CopyTo(given);
+
         Simulate(bone, currentTime, jiggle, goal, into, flipped);
 
-        if (_state.TryGetValue(bone, out JiggleBoneState? data) && Matrix4x4.Invert(goalMatrix, out Matrix4x4 inverse))
+        if (_state.TryGetValue(bone, out JiggleBoneState? data))
         {
-            data.HeldOnGoal = Affine(into) * inverse;
+            given.CopyTo(data.LastGoal);
+            into.CopyTo(data.LastResult);
         }
     }
 
-    /// <summary>A `matrix3x4_t` (row-major, position in column three) as a row-vector affine matrix.</summary>
-    private static Matrix4x4 Affine(ReadOnlySpan<float> m) =>
-        new(m[0], m[4], m[8], 0f, m[1], m[5], m[9], 0f, m[2], m[6], m[10], 0f, m[3], m[7], m[11], 1f);
-
-    /// <summary>Writes a row-vector affine matrix back as a `matrix3x4_t`.</summary>
-    private static void Write(in Matrix4x4 m, Span<float> into)
+    /// <summary>Whether a held goal is the last build's, within what re-posing the same moment can differ by.</summary>
+    private static bool SameGoal(ReadOnlySpan<float> last, ReadOnlySpan<float> goal)
     {
-        (into[0], into[4], into[8]) = (m.M11, m.M12, m.M13);
-        (into[1], into[5], into[9]) = (m.M21, m.M22, m.M23);
-        (into[2], into[6], into[10]) = (m.M31, m.M32, m.M33);
-        (into[3], into[7], into[11]) = (m.M41, m.M42, m.M43);
+        for (int element = 0; element < 12; element++)
+        {
+            if (MathF.Abs(last[element] - goal[element]) > GoalTolerance)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
+
+    /// <summary>How far a held goal may sit from the last one and still be the same moment re-posed: well under a unit.</summary>
+    private const float GoalTolerance = 1e-3f;
 
     /// <summary>`BuildJiggleTransformations` itself: one bone's step, as Valve's.</summary>
     private void Simulate(

@@ -1524,6 +1524,31 @@ public sealed class FramePresenterHudTests
         (resumed.RealTime - later.RealTime).ShouldBe(1f, 1e-4f);
     }
 
+    /// <summary>
+    /// **A paused seek's pre-roll runs the animation clock as a playthrough's** (D279 and D270; review, Fable): the pre-roll's
+    /// frames are never held, so the paused landing reads the clock an unpaused seek to the same tick reads, and holds from
+    /// there. Held through the pre-roll, it would read the clock the seek began on, its lines aged by nothing.
+    /// </summary>
+    [Test]
+    public void Overlay_ASeekWhileThePauseHolds_LandsOnThePlaythroughsAnimationClock()
+    {
+        int target = Timeline.FirstTick + 800;
+        Window playing = new(hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+        Window paused = new(hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+
+        playing.Overlay(Timeline.FirstTick);
+        paused.Overlay(Timeline.FirstTick);
+        paused.ViewerPaused = true;
+        playing.Seek(target);
+        paused.Seek(target);
+        playing.Overlay(target);
+        paused.Overlay(target);
+
+        float landed = playing.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime;
+        landed.ShouldBeGreaterThan(1f, "the control: the unpaused landing's clock is a reach on from where the seek began");
+        paused.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime.ShouldBe(landed, 1e-4f);
+    }
+
     private static MomentView Playing(int tick) => new(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f);
 
     /// <summary><see cref="Timeline"/>'s demo with an `object_destroyed` in a packet of its own at a tick.</summary>

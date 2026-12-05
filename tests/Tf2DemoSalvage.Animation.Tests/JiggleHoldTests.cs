@@ -32,9 +32,14 @@ public sealed class JiggleHoldTests
         }
     }
 
-    /// <summary>A goal moved while held carries the bone's swing with it, rather than leaving its tip where it was.</summary>
+    /// <remarks>
+    /// **A goal moved while held is a paused seek's landing, and the bone is re-seeded on it** (review, Fable and Sonnet): the
+    /// last swing and the world-space tip belong to another tick, and playing on from them whipped the bone. Re-seeded, the
+    /// held build writes the moved goal itself, and the frame after resuming starts its fall from there, a step's worth
+    /// from the goal rather than from the old tip five units off. The control is the unmoved hold above, which keeps the swing.
+    /// </remarks>
     [Test]
-    public void Build_HeldWithItsGoalMoved_CarriesTheSwingOnTheGoal()
+    public void Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal()
     {
         JiggleBones bones = new();
         StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
@@ -46,17 +51,42 @@ public sealed class JiggleHoldTests
             bones.Build(0, build * Step, jiggle, goal, into, flipped: false);
         }
 
-        float[] before = (float[])into.Clone();
+        MathF.Abs(into[10] - goal[10]).ShouldBeGreaterThan(1e-3f, "the control: the bone had swung off its goal");
         float[] moved = (float[])goal.Clone();
         moved[3] += 5f;
 
-        bones.Build(0, 5 * Step, jiggle, moved, into, flipped: false, held: true);
+        bones.Build(0, 4 * Step, jiggle, moved, into, flipped: false, held: true);
+        into.ShouldBe(moved, "held on a moved goal, the bone is re-seeded on it");
 
-        into[3].ShouldBe(before[3] + 5f, 1e-4, "the bone's position moves with its goal");
-        into[10].ShouldBe(before[10], 1e-5, "and its swing is kept");
+        bones.Build(0, 5 * Step, jiggle, moved, into, flipped: false);
+        into[3].ShouldBe(moved[3], 1e-3, "the base stays on the new goal: no whip from the old tip");
     }
 
-    /// <summary>Playing again after a hold steps one frame, not the time held: the hold takes the clock as read.</summary>
+    /// <remarks>
+    /// **A bone stale past `RestartAfter` and first built again while paused is re-seeded**, as the engine's next build would
+    /// (review, Fable): taking the clock as read would otherwise skip the restart and resume from a tip seconds old.
+    /// </remarks>
+    [Test]
+    public void Build_HeldAfterNotBeingBuiltForASecond_ReseedsOnItsGoal()
+    {
+        JiggleBones bones = new();
+        StudioJiggleBone jiggle = JiggleBoneConformanceTests.Spring() with { TipMass = 100f };
+        float[] goal = JiggleBoneConformanceTests.Goal();
+        float[] into = new float[12];
+
+        for (int build = 0; build < 4; build++)
+        {
+            bones.Build(0, build * Step, jiggle, goal, into, flipped: false);
+        }
+
+        MathF.Abs(into[10] - goal[10]).ShouldBeGreaterThan(1e-3f, "the control: the bone had swung off its goal");
+
+        bones.Build(0, 1f, jiggle, goal, into, flipped: false, held: true);
+
+        into.ShouldBe(goal, "stale past RestartAfter, the held build re-seeds");
+    }
+
+    /// <summary>Playing again after a hold, built every frame, steps one frame, not the time held: the hold takes the clock as read.</summary>
     [Test]
     public void Build_UnheldAfterALongHold_StepsOneFrame()
     {
@@ -72,8 +102,13 @@ public sealed class JiggleHoldTests
 
         float[] before = (float[])into.Clone();
 
-        bones.Build(0, 2f, jiggle, goal, into, flipped: false, held: true);
-        bones.Build(0, 2f + Step, jiggle, goal, into, flipped: false);
+        // Two seconds paused, built every frame as the viewer re-poses each one.
+        for (int build = 4; build <= 200; build++)
+        {
+            bones.Build(0, build * Step, jiggle, goal, into, flipped: false, held: true);
+        }
+
+        bones.Build(0, 201 * Step, jiggle, goal, into, flipped: false);
 
         // A restart (more than half a second since the last step) would put the tip back on the goal: Z exactly 0.
         into[10].ShouldBeLessThan(before[10], "one more step of the fall, not a re-seed onto the goal");

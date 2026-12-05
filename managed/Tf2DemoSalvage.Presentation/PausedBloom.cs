@@ -13,6 +13,7 @@ internal sealed class PausedBloom
 {
     private DemoTimeline? _timeline;
     private int? _tick;
+    private bool _wasPaused;
     private int _landings;
     private float _amount;
 
@@ -21,9 +22,16 @@ internal sealed class PausedBloom
     /// <param name="tick">The tick drawn.</param>
     /// <param name="timeline">The demo, or null.</param>
     /// <returns>The hold.</returns>
+    /// <remarks>
+    /// **A landing is a paused tick the viewer did not play to**: a new demo paused, or a tick that moved while the frame
+    /// before was paused too (a paused seek). A pause that stops on a new tick the frame before played to — one set inside
+    /// the advance, or the demo's end — holds the amount playing left (review, Fable): the walk would replace it.
+    /// </remarks>
     public BloomHold Next(bool viewerPaused, int tick, DemoTimeline? timeline)
     {
-        if (viewerPaused && timeline is { } demo && (!ReferenceEquals(demo, _timeline) || _tick != tick))
+        bool newDemo = !ReferenceEquals(timeline, _timeline);
+
+        if (viewerPaused && timeline is { } demo && (newDemo || (_wasPaused && _tick != tick)))
         {
             _landings++;
             _amount = BloomAmount.Walked(demo.Tonemap.At, demo.FirstTick, tick);
@@ -31,6 +39,7 @@ internal sealed class PausedBloom
 
         _timeline = timeline;
         _tick = tick;
+        _wasPaused = viewerPaused;
 
         return new BloomHold(viewerPaused, _landings, _amount);
     }

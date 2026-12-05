@@ -1312,13 +1312,16 @@ public sealed class ViewerPresenterTests
 
         public int Clock { get; private set; }
 
+        /// <summary>Whether the window reports the viewer paused (D279).</summary>
+        public bool Paused { get; init; }
+
         public ViewerWindow Window(ViewerPresenter presenter) =>
             new(
                 () =>
                 {
                     Frames++;
 
-                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d);
+                    return new WindowFrame(12, 12d, false, 1280, 720, 0.016f, 0d, Paused);
                 },
                 shown =>
                 {
@@ -1669,6 +1672,37 @@ public sealed class ViewerPresenterTests
             loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
 
             loader.LastViewing.ShouldBeSameAs(device.Camera.Camera);
+        }
+    }
+
+    /// <remarks>
+    /// **The window's own pause reaches the moment, its re-pose and the bloom** (D279; review, Fable): a shown moment and a
+    /// re-posed one both hold their jiggle bones, and the device is handed a held bloom, exactly when the window says the
+    /// viewer is paused. Each component's own tests hold what the flag does; this is the hop from the window to them.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused(bool paused)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new() { Paused = paused };
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("paused")).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the shown moment");
+            device.Set.ShouldContain(line => line.StartsWith($"BloomHold BloomHold {{ Held = {paused}", StringComparison.Ordinal));
+
+            loader.NextFrame();
+            loader.UploadCameraOver(device, new FakeFrameDevice(), flyTicks: 0, exposureSeconds: 0f, surfaceColours: false);
+
+            loader.Moments.BuiltFor.ShouldNotBeNull().HoldsJiggle.ShouldBe(paused, "the re-posed moment");
         }
     }
 

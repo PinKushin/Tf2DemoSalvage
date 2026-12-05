@@ -44,4 +44,20 @@ public sealed class PausedBloomTests
         bloom.Next(viewerPaused: true, at, Timeline).ShouldBe(new BloomHold(true, 1, 1f), "the same landing");
         bloom.Next(viewerPaused: true, at + 50, Timeline).ShouldBe(new BloomHold(true, 2, 1f), "a paused seek lands again");
     }
+
+    /// <remarks>
+    /// **A pause that stops on a tick the frame before played to holds what playing left** (review, Fable): a pause set
+    /// inside the advance, or the demo's end, draws its first paused frame a tick on from the last played one. The control is
+    /// the paused seek after it, which lands.
+    /// </remarks>
+    [Test]
+    public void Next_PausedOnTheTickAfterTheLastPlayedFrame_HoldsWithNoLanding()
+    {
+        PausedBloom bloom = new();
+        int at = Timeline.FirstTick + 10;
+
+        bloom.Next(viewerPaused: false, at, Timeline);
+        bloom.Next(viewerPaused: true, at + 1, Timeline).Landing.ShouldBe(0, "played to: no landing");
+        bloom.Next(viewerPaused: true, at + 40, Timeline).Landing.ShouldBe(1, "the control: a paused seek lands");
+    }
 }

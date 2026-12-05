@@ -49123,6 +49123,17 @@ and the old body runs as it was. *Tested*: `JiggleHoldTests` (four, Animation.Te
 (Presentation.Tests); sabotaged — the held branch skipped when `currentTime < 0` never fires, all four `JiggleHoldTests`
 red; `_reposeHeld = false`, the `NextFrame` test red; `HoldsJiggle = view.FlipViewModels`, the `Show` test red.
 
+**Review (Fable, Sonnet; 2026-12-05), and what changed.** Carrying the last swing on a MOVED goal was wrong: while the
+viewer is paused a goal moves only on a paused seek's landing, where the swing and the world-space tip belong to another
+tick, and playing on from them whipped the bone. And moving `LastUpdate` on a bone stale past `RestartAfter` skipped the
+engine's restart. Now a held build writes the last build's output while its goal is the last build's (within 1e-3, what
+re-posing one moment can differ by), and re-seeds the bone on its goal (`JiggleData::Init`'s state) when the goal moved or
+the bone is stale. The per-build `Matrix4x4.Invert` is gone with `HeldOnGoal`: the last goal and output are kept as twelve
+floats each. *Tested*: `Build_HeldWithItsGoalMoved_ReseedsOnTheNewGoal`, `Build_HeldAfterNotBeingBuiltForASecond_ReseedsOnItsGoal`;
+`Build_UnheldAfterALongHold_StepsOneFrame` now holds frame by frame for two seconds, as a pause does (its single two-second
+held build was the stale case). The window-to-moment hop: `UploadCameraOver_WithTheViewerPausedOrNot_HoldsTheJiggleAndTheBloomOnlyWhenPaused`,
+red with `false` passed in `ViewerPresenter.Draw.cs` for the window's pause.
+
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
@@ -49190,6 +49201,12 @@ amount still walks through it, as TF2's does (no parity change in playback). *Te
 `Walked_TwoTicksFromTheFirst_IsTwoFramesWalk` (Rendering.Tests); `PausedBloomTests` (two, Presentation.Tests); sabotaged
 — an unheld walk on landing 0 reddens the first, `hold.Amount * 2f` the second, `_landings += 0` the
 `PausedBloomTests` landing test.
+
+**Review (Fable, 2026-12-05)**: a pause that stops on a new tick the frame before PLAYED to — one set inside the advance
+(`PlaybackPresenter.Advance`'s per-tick commands) or the demo's end — counted as a landing and replaced the played amount
+with the walk. A landing is now a new demo paused, or a tick that moved while the frame before was paused too.
+*Tested*: `Next_PausedOnTheTickAfterTheLastPlayedFrame_HoldsWithNoLanding`. Kept: `PausedBloomTests`' demo has no
+tonemap controller, so the walk is 1 at every tick there; `Walked`'s own conformance tests hold its arithmetic.
 
 *Measured* with B912 and B913 (2026-12-05, `PausedFrameUiTests`, no longer `[Explicit]`, shared viewer on z1800): two
 paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three
