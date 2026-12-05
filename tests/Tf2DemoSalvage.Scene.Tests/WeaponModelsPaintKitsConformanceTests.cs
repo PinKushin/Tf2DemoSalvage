@@ -18,7 +18,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
 {
     private const int Kit = 7;
     private const int Item = 200;
-    private const string KitMaterial = "models/paintkits/test/item200";
+    internal const string KitMaterial = "models/paintkits/test/item200";
 
     [Test]
     public void MaterialOverrideFor_AKitNamingAMaterial_StompsTheDefinitionsOwn()
@@ -69,58 +69,6 @@ public sealed class WeaponModelsPaintKitsConformanceTests
         (weapons.WeaponSkinFor(Painted(seedLow: 5, seedHigh: 2), false).ShouldNotBeNull().Seed,
                 weapons.WeaponSkinFor(Painted(seedLow: 5), false).ShouldNotBeNull().Seed)
             .ShouldBe(((2ul << 32) | 5ul, 0ul));
-    }
-
-    [Test]
-    public void WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropWithoutThrowing()
-    {
-        // B919: the frame and the background checkpoint pass pose the same resolver at once. Each prop has its own wire, so
-        // every call inserts a new key and the caches grow and resize under both threads.
-        // Every fourth prop is one shared prop, so threads also hit a key another is inserting and lose the same TryAdd.
-        // Dedicated threads behind a barrier, so they overlap even where the pool would ramp slowly; a join with a limit,
-        // because a corrupted Dictionary can spin instead of throwing.
-        WeaponModels weapons = Weapons();
-        SceneProp shared = Painted(team: 3);
-        const int PerThread = 4000;
-        int[] answered = new int[8];
-        Exception?[] failures = new Exception?[answered.Length];
-        using System.Threading.Barrier start = new(answered.Length);
-
-        System.Threading.Thread[] threads = new System.Threading.Thread[answered.Length];
-
-        for (int t = 0; t < threads.Length; t++)
-        {
-            int thread = t;
-            threads[t] = new System.Threading.Thread(() =>
-            {
-                try
-                {
-                    start.SignalAndWait();
-
-                    for (int i = 0; i < PerThread; i++)
-                    {
-                        SceneProp prop = i % 4 == 0 ? shared : Painted(team: 3);
-
-                        if (weapons.WeaponSkinFor(prop, false) is { Name: "200_7_wear_03", Team: 3 }
-                            && weapons.MaterialOverrideFor(prop, 3) == KitMaterial + ".vmt")
-                        {
-                            answered[thread]++;
-                        }
-                    }
-                }
-                catch (Exception e) when (e is InvalidOperationException or IndexOutOfRangeException or NullReferenceException)
-                {
-                    // What a Dictionary written from two threads throws; kept for the assertion below, since an
-                    // exception escaping a raw thread would take the test host down instead of failing this test.
-                    failures[thread] = e;
-                }
-            });
-            threads[t].Start();
-        }
-
-        threads.ShouldAllBe(thread => thread.Join(TimeSpan.FromSeconds(60)));
-        failures.ShouldAllBe(failure => failure == null);
-        answered.ShouldAllBe(count => count == PerThread);
     }
 
     [Test]
@@ -219,7 +167,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
             ((KitMaterial + ".vmt", "200_7_wear_03", 3, false), "models/own.vmt", (WeaponSkin?)null));
     }
 
-    private static WeaponModels Weapons() =>
+    internal static WeaponModels Weapons() =>
         new(
             path => path switch
             {
@@ -230,7 +178,7 @@ public sealed class WeaponModelsPaintKitsConformanceTests
             },
             new RecordingLogger());
 
-    private static SceneProp Painted(int item = Item, int team = 2, int? seedLow = null, int? seedHigh = null)
+    internal static SceneProp Painted(int item = Item, int team = 2, int? seedLow = null, int? seedHigh = null)
     {
         List<EconAttributeValue> local =
         [

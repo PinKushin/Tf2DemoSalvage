@@ -49145,13 +49145,15 @@ written with no lock, while `_recipes` beside them was already under `lock`.
 
 Not parity: the engine resolves these on its one client thread, so it has no such race.
 
-**Fix:** both caches are `ConcurrentDictionary`, read with `TryGetValue` and written with `TryAdd`. A lost race
-resolves one key twice, and both threads get an equal answer: the material is a string, and `WeaponSkin` is a record
-whose recipe comes from the locked `_recipes`, so the loser's copy equals the winner's. *Tested*:
-`WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropWithoutThrowing`. It uses eight threads
-behind a barrier, with a shared prop every fourth call. It was red on a plain `Dictionary` in both runs tried. The
-reproduction is probabilistic, not deterministic. Not verified in the viewer since the fix: the crash was intermittent,
-so a few clean runs would prove little.
+**Fix:** both caches are `ConcurrentDictionary`, read with `TryGetValue` and written with the value overload of
+`GetOrAdd`. A lost race resolves one key twice, and every thread gets the one stored instance back. The value
+overload captures nothing, so a hit allocates nothing. *Tested*:
+`WeaponModelsConcurrencyTests.WeaponSkinForAndMaterialOverrideFor_FromEightThreadsAtOnce_AnswerEveryPropAndShareOneStoredAnswer`.
+It uses eight background threads behind a barrier, with a shared prop on every fourth call, and asserts that every
+thread holds the same skin instance for that prop. The test lives outside the conformance suites because it cites no
+engine behaviour. The reproduction is probabilistic: on a plain `Dictionary` it went red in 5 of 5 runs, and with `TryAdd` keeping the loser's own copy it went red in
+5 of 5 runs on the shared-instance assertion. Not
+verified in the viewer since the fix: the crash was intermittent, so a few clean runs would prove little.
 
 ## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
 
