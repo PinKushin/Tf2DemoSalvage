@@ -49186,6 +49186,19 @@ and the window's count held at 0 (the scrub test). Not taken: `MomentScene` sets
 test can tell them apart. Sonnet's note that `Simulate`'s goal-matrix branch leaves `LastUpdate` behind is true and
 draws nothing different: in that mode the bone is its goal, which is also what a re-seed writes.
 
+**Review 5 (Fable, Sonnet, Gemini, GLM; 2026-12-05), a table rather than a hunt.** Four rounds had each found one more
+event the rule missed, so review 5 filled a fixed table of twelve transitions (play and pause, stalls, seeks, scrubs,
+loads, culling across pauses, a bone first built held, panels, other build paths) instead. No row was wrong. Taken: a
+load as a jump had no test (GLM), `Jumps_ALoad_CountsOne`, red with the load's increment removed. Not taken, each
+writing the same matrix either way: a bone culled across two pauses under half a second apart (the carry recomputes the
+same swing), `JigglePauses` over-counting when a paused seek's light ticks write `HoldsJiggle` false (Fable; a seek
+re-seeds on its jump), and a bone first built held (it writes its goal and keeps no state). Not taken (Sonnet): a scrub
+whose own frame is drawn playing, then a pause, carries that frame's swing rather than re-seeding. That frame was played
+and shown at the new tick, so the pause after it is an ordinary pause after play; the jump-and-pause case is a pause
+with no played frame between. Fable's row 11, a HUD model
+panel's jiggle bone stepping while paused, does not happen: no panel pose has a `JiggleSource`, so none simulates;
+that it never simulates is B917.
+
 ## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
@@ -49320,6 +49333,18 @@ a demo switch (`StopCheckpointPass`) still never waits, as the UI thread cannot 
 running beforehand. Dispose with the wait removed reddened it on "the pass ended before Dispose returned". The HUD launch
 test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
 close that waits for the pass's next tick.
+
+## B917 — a HUD `CModelPanel`'s model runs no jiggle bones (2026-12-05) — OPEN
+
+Found in D279's review 5 (Fable raised it as a paused panel moving; *read* settled the other way). TF2's `CModelPanel`
+draws a real client entity, `new C_BaseAnimating` (`game/client/game_controls/basemodelpanel.cpp:468`), so its bones go
+through `C_BaseAnimating::BuildTransformations`, which steps jiggle bones on `gpGlobals->realtime`
+(`c_baseanimating.cpp:1586`). Ours (`VguiModelPanel`) builds its own `SkeletonPose` and never sets `JiggleSource`, which
+only `EntityModels.Simulation.cs:492` sets, so a jiggle bone on a match door or round sign is drawn at its goal: a
+divergence. `CMDLPanel` (`VguiMdlPanel`) is right not to simulate them: `CMDL` in `mdlutils.cpp` has no jiggle path.
+When fixed, the panel's clock is the HUD animation clock (B913), held while the viewer is paused (D279), and the panel
+pose takes `HoldsJiggle`, `JiggleJumps` and `JigglePause` as the world's do. **Not verified by looking**: no panel model
+drawn today is known to carry a jiggle bone.
 
 ## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
 
