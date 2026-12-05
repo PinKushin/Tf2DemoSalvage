@@ -83,16 +83,25 @@ public sealed class ClientSideCycleConformanceTests
     }
 
     /// <summary>
-    /// **A flip back with no latch lists nothing** (Fable, review 14): the previous fixture with no latch at 33 (neither
-    /// time changes) and the entity off the list since frame 28 (every variable settled). The armed cycle waits for a
-    /// latch (`ProcessInterpolatedList` interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so it shows the
-    /// networked 0.50 and the entity stays off the list; a latch at 34 (animation time 21, the cycle unchanged) lists it,
-    /// and frame 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
+    /// **A flip back whose latch does not list holds the networked cycle** (Fable, review 14): the entity off the list since
+    /// frame 28 (every variable settled); client-side at 31, server-side again at 33 with the animation time unchanged.
+    /// The update at 33 latches all the same — the client-side frames 31-32 ran `FrameAdvance`, which restamps
+    /// `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`), so the networked 20 differs (B876's `LatchedEachFrameBefore`)
+    /// — but here `ShouldInterpolate()` refuses it, so `OnLatchInterpolatedVariables` adds nothing to the list
+    /// (`c_baseentity.cpp:2832-2836`). (Corrected at the B891 merge forward: the first fixture had no latch at 33, which the
+    /// restamp rules out.) The flip arms the cycle; the armed cycle waits for a listing (`ProcessInterpolatedList`
+    /// interpolates listed entities only, `c_baseentity.cpp:3129-3134`), so at 33 it shows the networked 0.50 and the
+    /// entity stays off the list; a latch at 34 that lists (animation time 21, the cycle unchanged) puts it back, and frame
+    /// 34 interpolates at 14: 0.20 + 0.4 × 0.30 = 0.32.
     /// </summary>
     [Test]
-    public void At_AClientSideFlipBackWithNoLatchAfterARise_HoldsTheNetworkedCycle()
+    public void At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle()
     {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(30) };
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = RiseToTwentyAt(30),
+            ShouldInterpolateAt = (arrival, _) => arrival != 33,
+        };
 
         Update(track, 0, 0.20f, 10, clientSide: false);
         Update(track, 20, 0.50f, 20, clientSide: false);
@@ -116,8 +125,12 @@ public sealed class ClientSideCycleConformanceTests
     /// lists the armed cycle (review 14). Frame 29 pruned at 29 − 8 − 3.33 = 17.67, keeping 17, 16, 15 and newer; the
     /// latch at 30 at 18.67, keeping 18, 17, 16 and newer; frames 30-50 never interpolate it, so nothing else prunes.
     /// Frame 51 aims at 51 − 34 = 17, inside the list (16 … 31): 0.17, listed. Counting the client-side frames as listed
-    /// made frame 38 (target 30) the furthest pruning frame, cut 26.67, keeping 26, 25, 24: 0.24. With no latch at 51 the
-    /// entity stays off the list and the cycle shows the networked 0.30.
+    /// made frame 38 (target 30) the furthest pruning frame, cut 26.67, keeping 26, 25, 24: 0.24. **The second track's
+    /// update at 51 restates animation time 30, and latches all the same** (corrected at the B891 merge forward; the first
+    /// version held it off the list at the networked 0.30): every client-side frame 31-50 ran `FrameAdvance`, which sets
+    /// `m_flAnimTime = curtime` (`c_baseanimating.cpp:5525`), and `UpdateClientSideAnimation` latched each frame (`:5143`),
+    /// so the networked 30 differs from the client's and the update latches (B876's `LatchedEachFrameBefore`): the same
+    /// 0.17, listed.
     /// </summary>
     [Test]
     public void At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly()
@@ -146,29 +159,8 @@ public sealed class ClientSideCycleConformanceTests
 
         latched.At(51, schedule, null)!.Value.Cycle.ShouldBe(0.17f, 1e-5f);
         latched.Motion(51, blend: true, schedule, null).Changing.ShouldBeTrue();
-        unlatched.At(51, ScheduleAt(unlatched, 51), null)!.Value.Cycle.ShouldBe(0.30f, "armed, off the list");
-        unlatched.Motion(51, blend: true, ScheduleAt(unlatched, 51), null).Changing.ShouldBeFalse();
-    }
-
-    /// <summary>
-    /// **A client-side cycle is never held** (Gemini, review 14): delay 8 rising to 20 at 20; client-side throughout; the
-    /// cycle 0.05 at animation time 0 and 0.10 at 10. Frame 18 aimed at the head, 10, but never interpolated the cycle
-    /// (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`; `c_baseentity.cpp:875-890`), so nothing settled it and
-    /// nothing holds it at 10. At 25 the target is 5, and only the latches pruned (the one at 10 cut at 2 − 3.33): `At`
-    /// draws a client-side cycle at the older entry its target brackets (B276), 0, so 0.05. Held, it read 0.10.
-    /// </summary>
-    [Test]
-    public void At_AClientSideCycleAfterARise_IsNotHeld()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(20) };
-
-        Update(track, 0, 0.05f, 0, clientSide: true);
-        Update(track, 10, 0.10f, 10, clientSide: true);
-
-        InterpolationSchedule schedule = ScheduleAt(track, 25);
-        schedule.TicksAt(25).ShouldBe(20, "the fixture's delay");
-
-        track.At(25, schedule, null)!.Value.Cycle.ShouldBe(0.05f);
+        unlatched.At(51, ScheduleAt(unlatched, 51), null)!.Value.Cycle.ShouldBe(0.17f, 1e-5f, "the restamped time latched");
+        unlatched.Motion(51, blend: true, ScheduleAt(unlatched, 51), null).Changing.ShouldBeTrue();
     }
 
     /// <summary>
@@ -190,30 +182,5 @@ public sealed class ClientSideCycleConformanceTests
 
         track.FactsAt(44).ClientSideAnimated.ShouldBeFalse("the clamped flip back");
         track.ClientSideFlips.ShouldBe([40, 40, 45]);
-    }
-
-    /// <summary>
-    /// **The timeline wakes when a client-side cycle's drawn entry moves** (Fable F2): `At` draws a client-side cycle at
-    /// the older entry its target brackets, and late entries move that before the head's changetime is reached. Delay 20
-    /// throughout (rising at 1); client-side from the first update; the cycle 0.10 at animation time 10 (update 10), then
-    /// late latches received 35 stamped 17 (0.17) and received 36 stamped 19 (0.19); the simulation time held. `At` alone
-    /// draws 0.10 at 36 (target 16) and 0.17 at 37, so `Motion` at 36 must wake at 37, where the next entry is reached,
-    /// not at 39, the head's. A timeline loop sampling `At` only at `Motion`'s wakes could not redden until B864 (the
-    /// pose parameters' unchanged latches keep `Motion` changing, so such a loop samples every tick) and was removed in
-    /// review 14; the wake is asserted directly.
-    /// </summary>
-    [Test]
-    public void Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves()
-    {
-        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl") { Interpolation = RiseToTwentyAt(1) };
-
-        Update(track, 10, 0.10f, 10, clientSide: true);
-        Update(track, 35, 0.17f, 17, clientSide: true);
-        Update(track, 36, 0.19f, 19, clientSide: true);
-
-        ScheduleAt(track, 37).TicksAt(37).ShouldBe(20, "the fixture's delay");
-        track.At(36, ScheduleAt(track, 36), null)!.Value.Cycle.ShouldBe(0.10f);
-        track.At(37, ScheduleAt(track, 37), null)!.Value.Cycle.ShouldBe(0.17f);
-        track.Motion(36, blend: true, ScheduleAt(track, 36), null).NextWake.ShouldBe(37d);
     }
 }

@@ -48152,24 +48152,36 @@ deletes its copies and uses these. Done as follows:
   reach `MaxFrameTargetBefore` (B897), `Listed` asks `EffectiveArm` (B876 review 5, B1), and the held branch asks
   `HeldThrough` (B897). The cycle is told by its variable (`IsCycle`) rather than passed, so the settle memo, keyed
   without it, never mixes the cycle's rules with the plain ones; B876's own var-map walks now read the cycle under them.
-- **The controllers take B891's hold and floor in `Motion`** (`ControllersSettled`), as the pose parameters do: with B876's
-  plain settle a controller history that settled before a rise read unsettled at its pair, and three B891 tests reddened
+- **The controllers take B891's hold and floor in `Motion`**, as the pose parameters do: with B876's plain settle a
+  controller history that settled before a rise read unsettled at its pair, and three B891 tests reddened
   (`Motion_AVariableSettledBeforeTheRiseWithLaterLatchesLeavingIt_IsHeldAndSettled("cycle")` and the two unseen-reset
-  `Motion` tests at 56). `belowAHistory` does not ask the controllers' floor yet.
+  `Motion` tests at 56). `belowAHistory` asks the controllers' floor too
+  (`Motion_AControllerBelowEveryEntryClampedOntoAnEqualHead_IsChanging`, written red first).
 - **`Settles` asks a frame's hold through the frame before it** (`TargetFor`'s `settling`): B891's floor check in
   `Settles` meeting B897's `HeldThrough` asked `Settles` of the same frame again and overflowed the stack. Whether frame f
   interpolates a variable is decided entering it, so its own settle is not a premise.
-- **Open at the merge — five B891 tests contradict B876 rules, not picked** (*read*, both sides cite the engine):
-  `At_AClientSideCycleAfterARise_IsNotHeld`, `Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves` and
-  `Motion_AClientSideCycleBelowEveryEntry_IsSettled` assert the wire's cycle for a client-side-animated entity (B276, `At`
-  draws the older bracketed entry), where B876 review 3 item 8 draws the client's own `FrameAdvance` cycle
-  (`c_baseanimating.cpp:4648`, `:4689-4692`, `:5476-5546`); `At_AClientSideFlipBackWithNoLatchAfterARise_HoldsTheNetworkedCycle`
-  and `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` assume a flip back with an unchanged animation time does
-  not latch, where B876's `LatchedEachFrameBefore` latches it because the client-side frames before restamped
-  `m_flAnimTime` (`c_baseanimating.cpp:5134-5146`). The fixtures now set `ClientSideAnimated` before `Add`, as
-  `DemoTimeline` does, since `Add` reads the flip.
-- Suites at the merge: Core 5,384 of 5,429 passed (5 failed, above; 40 skipped), Scene 5,837, Presentation 2,643,
-  Animation 5,472 of 5,473 (1 skipped). *Not verified by looking.*
+- **Two contradictions found at the merge, resolved for B876** (a correction; both positions kept). *B891's position*:
+  a client-side-animated entity draws the wire's cycle at the older entry its target brackets (B276), and a flip back
+  with an unchanged networked animation time does not latch. *B876's, which stands* (the lead's decision, read from the
+  engine): `C_BaseAnimating::PostDataUpdate` restores the client's own cycle for `m_bClientSideAnimation`
+  (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`) and `FrameAdvance` advances it (`:5476-5546`), so the
+  networked cycle is never drawn; and `FrameAdvance` sets `m_flAnimTime = curtime` (`:5525`) every client-side frame
+  while `UpdateClientSideAnimation` latches `LATCH_ANIMATION_VAR` each frame (`:5143`), so a flip back whose networked
+  animation time is "unchanged" differs from the client's restamped one and latches (`LatchedEachFrameBefore`). Five
+  B891 tests followed: `Motion_AClientSideCycleBelowEveryEntry_IsSettled` now predicts the client's cycle, 0 (no model
+  to advance it); `At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly` predicts the restated update latching too,
+  0.17 and listed; the flip-back hold is reached through a latch `ShouldInterpolate()` refuses
+  (`At_AClientSideFlipBackWithAnUnlistedLatchAfterARise_HoldsTheNetworkedCycle`). Deleted, as they tested only B276's
+  drawing: `At_AClientSideCycleAfterARise_IsNotHeld` (the hold it guarded reaches no drawn value once the client's cycle
+  is drawn) and `Motion_AClientSideCycleWithLateEntries_WakesWhereAtsDrawnEntryMoves`, with the `Motion` wake it
+  asserted (the bracketed entry moving), which no drawn value reads now. The fixtures set `ClientSideAnimated` before
+  `Add`, as `DemoTimeline` does, since `Add` reads the flip.
+- **Three lines the merge's sabotage could not redden now have a test each**: `EffectiveArm` inside `ArmedAt` (the
+  flip-back test above), the clock's lag in `InRiseReach`
+  (`At_AClockSetBackAfterALatchThatRepeatsAnOlderValueAfterTheReset_HoldsThatLatch`: 0.50 without it, 0.20 with) and
+  the client-side exclusion in `Listed` (`At_AClientSideStretchBeforeARise_PrunesAtItsLatchesOnly`).
+- Suites after the resolution: Core 5,389 of 5,429 passed, 0 failed, 40 skipped; Scene, Presentation and Animation in
+  the commit. *Not verified by looking.*
 
 ## B879 — under an unseen reset, the cycle's delay-rise target and pruned floor are read off the plain history (2026-11-26) — FIXED
 

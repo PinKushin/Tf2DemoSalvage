@@ -110,6 +110,38 @@ public sealed class AnchoredRiseConformanceTests
     }
 
     /// <summary>
+    /// **A clock set back reads the kept reset's list as a delay rise does** (the B891 merge forward; B897, B880 review 11):
+    /// the next test's fixture with the delay a constant 8 and, in place of its rise at 50, the packet at 50 setting the
+    /// client clock 26 ticks back (server 24, past the drift limit of 10, a slam). Frame 49 aimed at 41; frame 55 aims at
+    /// 55 − 8 − 26 = 21, the rise's target, below what frame 49 reached — so the reach is open on the engine's clock, the
+    /// target less the lag, and the cycle's held target is read off the engine's list: 0.20, the latch at 31 that re-armed
+    /// against the reset's seed and settled at frame 39. Reading the stored history instead holds the seed, 0.50.
+    /// </summary>
+    [Test]
+    public void At_AClockSetBackAfterALatchThatRepeatsAnOlderValueAfterTheReset_HoldsThatLatch()
+    {
+        ClientClock clock = new();
+        clock.Note(0, 0);
+        clock.Note(50, 24);
+        ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
+        {
+            Interpolation = InterpolationSchedule.From(new ClientInterp(), new ServerConVars(), [], 0.015d),
+            Clock = clock,
+        };
+
+        for (int tick = 0; tick <= 20; tick++)
+        {
+            track.Add(tick, new ScenePose { Cycle = tick / 100f }, appliedAt: tick, animationAppliedAt: tick);
+        }
+
+        track.Add(25, new ScenePose { Cycle = 0.20f }, appliedAt: 25, animationAppliedAt: 25);
+        track.Add(30, new ScenePose { Cycle = 0.50f, NewSequenceParity = 1 }, appliedAt: 30, animationAppliedAt: 25);
+        track.Add(31, new ScenePose { Cycle = 0.20f, NewSequenceParity = 1 }, appliedAt: 31, animationAppliedAt: 31);
+
+        CycleAt(track, 55, new BoneSetup(30, 1, 30)).ShouldBe(0.20f);
+    }
+
+    /// <summary>
     /// **The same, back to a value the stored history held one tick before** (B879 review 1, Fable): cycle t/100 to 30; at
     /// 33 parity 1 and cycle 0.50 with the animation time unchanged (seed 0.50, the view keeps it); at 34 0.30 latches,
     /// differing from the seed, so it re-arms; the frame at 42 aims at 34 and settles on 0.30. The engine answers 0.30 at

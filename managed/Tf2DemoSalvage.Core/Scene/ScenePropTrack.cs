@@ -3093,11 +3093,21 @@ public sealed class ScenePropTrack
         int lag = Clock.LagAt(tick);
         double delayed = tick - schedule.TicksAt(tick) - lag;
         bool clientSideCycle = CycleExcludedAt(tick);
+
+        // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one is
+        // settled and a floor below its target is theirs too (B891's rules, given them at the merge forward).
+        bool controllers = _declaredControllers is not 0;
+        int? controllerFloor = null;
+        bool controllersHeld = false;
+        double controllerTarget = controllers
+            ? TargetFor(_controllers, tick, schedule, WholeVariable, out controllerFloor, out controllersHeld)
+            : delayed;
         bool belowAHistory =
             BelowEveryEntry(delayed, originFloor) ||
             BelowEveryEntry(delayed, anglesFloor) ||
             (!clientSideCycle && BelowEveryEntry(delayed, animationFloor)) ||
-            BelowEveryEntry(delayed, poseFloor);
+            BelowEveryEntry(delayed, poseFloor) ||
+            BelowEveryEntry(delayed, controllerFloor);
 
         // **The engine's rule, and it does not predict anything** (B370). `Interpolate()` runs every frame
         // for everything on `g_InterpolationList`, and an entity leaves only when its own history says a
@@ -3143,18 +3153,8 @@ public sealed class ScenePropTrack
             && (poseHeld || Settled(_poseParameters, poseTarget, now, WholeVariable, poseFloor))
             // The controllers and the layers too (B876); they latch in the animation's statement, so its arrivals and
             // changetimes below are theirs. The layers on their entries as the guards left them (B887).
-            // The controllers are an engine variable like the pose parameters (`m_iv_flEncodedController`), so a held one
-            // is settled and a floor is theirs too (B891's rules, given them at the merge forward).
-            && (_declaredControllers is 0 || ControllersSettled())
+            && (!controllers || controllersHeld || Settled(_controllers, controllerTarget, now, WholeVariable, controllerFloor))
             && LayersSettled(tick, schedule, now, setup);
-
-        bool ControllersSettled()
-        {
-            double controllerTarget = TargetFor(
-                _controllers, tick, schedule, WholeVariable, out int? controllerFloor, out bool controllersHeld);
-
-            return controllersHeld || Settled(_controllers, controllerTarget, now, WholeVariable, controllerFloor);
-        }
 
         // The view's reset is looked up at most once per call, and only when the clauses before it hold (B879 review 3).
         bool CycleSettled()
@@ -3197,14 +3197,6 @@ public sealed class ScenePropTrack
                 _animation.ArrivesAfter(now),
                 _simulation.HeadChangeTime(now) is { } simulated ? schedule.Reaches(simulated + lag, tick) : null,
                 _animation.HeadChangeTime(now) is { } animated ? schedule.Reaches(animated + lag, tick) : null,
-                // **A client-side cycle is drawn at the older entry its target brackets** (`At`, B276), which moves to the
-                // next entry when the target reaches that entry's changetime — before the head's when entries arrive late
-                // (B891 review 13, Fable F2). The cycle never keeps the entity listed, so this is the only moment it gets.
-                clientSideCycle &&
-                    _animation.BracketVariable(animationTarget, now, CycleVariable.First, CycleVariable.Count) is { } drawn &&
-                    _animation.ChangeTimeAt(drawn.Newer) is double toward && toward > animationTarget
-                    ? schedule.Reaches(toward + lag, tick)
-                    : null,
                 // One past `born`: at a target of exactly `born` the answer is still the first keyframe.
                 schedule.Reaches(Born + 1 + lag, tick),
                 // A frame's schedule ends at its frame start; the step after is the timeline's to notice (B860).

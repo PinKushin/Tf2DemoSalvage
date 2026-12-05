@@ -266,7 +266,9 @@ public sealed class PrunedFloorConformanceTests
     /// The no-reset fixture, the cycle held at 0.55 for the updates at 53-55, ending in a late update at 77 stamped 36
     /// with 0.55. <paramref name="clientSide"/> makes the entity client-side-animated.
     /// </summary>
-    private static ScenePropTrack ClampedOntoAHeadOfItsValue(bool clientSide)
+    /// <param name="clientSide">Whether the entity animates client-side.</param>
+    /// <param name="controller">Whether the bone controller carries the same values instead of the cycle.</param>
+    private static ScenePropTrack ClampedOntoAHeadOfItsValue(bool clientSide, bool controller = false)
     {
         ScenePropTrack track = new(entityIndex: 3, "models/props_gameplay/door.mdl")
         {
@@ -276,14 +278,32 @@ public sealed class PrunedFloorConformanceTests
 
         for (int tick = 0; tick <= 76; tick++)
         {
-            float cycle = tick is >= 53 and <= 55 ? 0.55f : tick / 100f;
+            float value = tick is >= 53 and <= 55 ? 0.55f : tick / 100f;
 
-            track.Add(tick, new ScenePose { Cycle = cycle }, appliedAt: 0, animationAppliedAt: tick - 20);
+            track.Add(tick, Valued(value), appliedAt: 0, animationAppliedAt: tick - 20);
         }
 
-        track.Add(77, new ScenePose { Cycle = 0.55f }, appliedAt: 0, animationAppliedAt: 36);
+        track.Add(77, Valued(0.55f), appliedAt: 0, animationAppliedAt: 36);
 
         return track;
+
+        ScenePose Valued(float value) => controller ? new ScenePose { BoneControllers = [value] } : new ScenePose { Cycle = value };
+    }
+
+    /// <summary>
+    /// **The controllers' floor decides as the cycle's does** (the B891 merge forward): the clamped fixture with the value on
+    /// the bone controller (`m_iv_flEncodedController`, one engine variable, <c>c_baseanimating.cpp:887-897</c>) and the
+    /// entity client-side-animated, so the cycle is never asked. By frame 75 the controller's list holds 35 and newer; the
+    /// latch at 77 stamped 36 with 0.55 differs from the head and flushes 36 and newer: the list is 36, 35. The target 16
+    /// lies below both, so `GetInterpolationInfo` answers the oldest with no `pNoMoreChanges`
+    /// (<c>interpolatedvar.h:877-882</c>): listed, changing — where the clamped pair alone (35 and 36, both 0.55) reads settled.
+    /// </summary>
+    [Test]
+    public void Motion_AControllerBelowEveryEntryClampedOntoAnEqualHead_IsChanging()
+    {
+        ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true, controller: true);
+
+        track.Motion(77, blend: true, ScheduleAt(track, 77), null).Changing.ShouldBeTrue();
     }
 
     /// <summary>
@@ -309,7 +329,10 @@ public sealed class PrunedFloorConformanceTests
     /// `EXCLUDE_AUTO_INTERPOLATE` variable past `m_nInterpolatedEntries` (<c>c_baseanimating.cpp:887</c>), the bound
     /// `Interp_Interpolate` loops to (<c>c_baseentity.cpp:875</c>). The fixture above with the entity client-side
     /// animated: the cycle below every entry is never interpolated, the origin and pose parameters are still, so the
-    /// entity leaves the list. `At` answers the stated cycle at the clamped pair's older end, 0.55.
+    /// entity leaves the list. **The cycle drawn is the client's own** (corrected at the B891 merge forward; the first
+    /// version read the wire's 0.55, B276): `PostDataUpdate` puts the client's cycle back over the networked one
+    /// (`SetCycle( m_flOldCycle )`, `c_baseanimating.cpp:4689-4692`), from 0 at construction (`:746-747`), and
+    /// `FrameAdvance` advances it (`:5476-5546`) — here not at all, as no model is loaded to give it a sequence: 0.
     /// </summary>
     [Test]
     public void Motion_AClientSideCycleBelowEveryEntry_IsSettled()
@@ -317,7 +340,7 @@ public sealed class PrunedFloorConformanceTests
         ScenePropTrack track = ClampedOntoAHeadOfItsValue(clientSide: true);
         InterpolationSchedule schedule = ScheduleAt(track, 77);
 
-        PoseAt(track, 77, null).Cycle.ShouldBe(0.55f);
+        PoseAt(track, 77, null).Cycle.ShouldBe(0f);
         track.Motion(77, blend: true, schedule, null).Changing.ShouldBeFalse();
     }
 
