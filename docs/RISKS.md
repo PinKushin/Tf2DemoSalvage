@@ -49175,9 +49175,8 @@ Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float cu
 in both its paths — the cheap one under `SCROLL1` (`materialsystem/stdshaders/water.cpp:499-509`) and
 `DrawReflectionRefraction`, unconditionally (`water.cpp:317-326`) — declared `virtual double CurrentTime() const` in
 `public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
-`WorldRenderer.Seconds`, which is curtime (B914). If `CurrentTime` is wall time (`Plat_FloatTime`), TF2's water scrolls at
-the same speed at any `demo_timescale` and keeps scrolling while a demo is paused, where ours follows the demo's clock.
-D279 holds the viewer's own pause either way; a recorded pause and the timescale are the open question.
+`WorldRenderer.Seconds`, which is curtime (B914). The question when filed was whether `CurrentTime` is wall time
+(`Plat_FloatTime`); the read below settles that it is.
 
 **Read 2026-12-05 (disassembly, current x64 `bin/x64/shaderapidx9.dll`):** `CurrentTime` is wall time. The
 `CShaderAPIDx8` vtable for its `IShaderAPI` subobject (RTTI `.?AVCShaderAPIDx8@@`, offset 0x388) starts at `18007cce8`;
