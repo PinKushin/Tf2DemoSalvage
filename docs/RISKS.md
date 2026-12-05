@@ -49109,11 +49109,18 @@ the `on` voice stopped and `weapon_crit_charged_off.wav` started — 56 ticks, 0
 ticks late while its sample loaded off the frame, the B909 question. **Not verified by ear.** Still unread: why TF2 logs
 each start twice.
 
-## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
+## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — FIXED 2026-12-05
 
 Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `ClearEmitted` while it has no schedule, so
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
+
+**Fixed (2026-12-05):** the no-schedule pass now forgets the emits, as `DealOnly` already did. The schedule is null only
+while no demo is open (`DemoSystems.Open`), and the open's `StartPlayback` stops every sound started before it
+(`S_StopAllSounds( true )`, B550's citation), so nothing emitted then is heard in the demo opened later. The open's own
+frame still keeps its emits, which the pass that takes the reload starts (B903). *Tested*:
+`Update_AnEmitBeforeADemoOpens_NeverPlays`, which failed before the fix with one play. *Not verified by looking or
+listening*: no production case is known to emit in that window.
 
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 

@@ -463,7 +463,10 @@ public sealed partial class SoundPresenter(
 
         if (Schedule is not { } schedule)
         {
+            // No demo open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing emitted now
+            // plays into the demo opened later — as `DealOnly` drops them.
             Pass(move);
+            ClearEmitted();
 
             return default;
         }
