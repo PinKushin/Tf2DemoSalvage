@@ -49109,11 +49109,59 @@ the `on` voice stopped and `weapon_crit_charged_off.wav` started — 56 ticks, 0
 ticks late while its sample loaded off the frame, the B909 question. **Not verified by ear.** Still unread: why TF2 logs
 each start twice.
 
-## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — OPEN
+## B907 — emits made while the sound presenter has no schedule all play on its first frame with one (2026-12-04) — FIXED 2026-12-05
 
 Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `ClearEmitted` while it has no schedule, so
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
+
+**Fixed (2026-12-05):** the no-schedule pass now forgets the emits, as `DealOnly` already did. The schedule is null while
+no demo is open and after an open whose timeline did not decode (`DemoSystems.Open`), and the next open's `StartPlayback` stops every sound started before it
+(`S_StopAllSounds( true )`, B550's citation), so nothing emitted then is heard in the demo opened later. The open's own
+frame still keeps its emits, which the pass that takes the reload starts (B903). *Tested*:
+`Update_AnEmitBeforeADemoOpens_NeverPlays`, which failed before the fix with one play. *Not verified by looking or
+listening*: no production case is known to emit in that window. **The drop is this port's reading** (review, Sonnet): the
+engine has no emit queue, it starts a client sound as it is made, and `S_StopAllSounds` stops it in flight at the open;
+the queue is ours, and dropping it gives the same result, a sound made before the open is not heard in the demo. The
+citation is B550's, not re-read for this fix.
+
+**Review (the lead's `/code-review high`, 2026-12-05).** Forgetting them undealt was wrong for the deck: `EmitSoundByHandle`
+deals in `GetParametersForSoundEx` before audibility is decided, and the deck outlives demos (B504), so a forgotten emit
+left the next demo drawing the wave TF2 had already dealt. `Update`'s no-schedule pass now deals them silently, then
+forgets them; `DealOnly`'s no-schedule branch, which production never reaches (`DealsOnly` always sets a schedule), still
+only forgets them. And `Reloaded` kept the last reload through every no-schedule pass, so the voice presenter was told
+each pass that every channel had just stopped; it is now false there. *Tested*:
+`Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
+`Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
+
+## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
+
+Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling
+`SoundPresenter.Update` when there are no ears (`ViewerPresenter.Sound.cs:125-135`) and on a seek's pre-roll frames
+(`:138-143`), so those frames' emits stay queued. `DemoSystems.Open` swaps the schedule without clearing them, and the
+open's first pass keeps what is queued (B903), so demo A's leftovers would start in demo B. The open runs between frames,
+before the next frame's emitters, so clearing in `Open` would keep B903's own-frame emits. Clearing in the `Schedule`
+setter would not be enough to judge yet: it is also set a second time with the client-made sounds merged in
+(`DemoSystems.cs:196`), and when that runs relative to a frame's emitters was not read. No case has been seen.
+
+**A third road, and a leak** (the lead's review of B907, *read*): with no audio device `PlaySounds` returns before
+`StepSounds` (`ViewerPresenter.Sound.cs:82-90`) on every frame, while `FramePresenter` still emits every frame (HUD sounds,
+impacts, whizzes, a crit loop), so the queue grows for the whole session and none of it is dealt. The fix belongs where
+every one of these returns meets: deal what was emitted, as the engine deals with no device, then forget it.
+
+**Fixed (2026-12-05), on B907's branch.** A frame that is not a seek's and starts nothing, with no device or no ears, now
+calls `SoundPresenter.SitOut` where it called `Pass`: the move is seen as before, and the frame's emits are forgotten.
+A seek's pre-roll frames keep theirs, as before, for the landing, whose pass drops a jump's emits (`schedule.Jumped`), so
+nothing crosses a seek; an open made mid-pre-roll is not covered and not seen. *Tested*:
+`PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind` (both roads), red with `SitOut`'s forget removed.
+
+**Not dealt, and why** (review, Sonnet): a first version dealt the sat-out emits, as the engine would. But a sat-out frame
+advances no schedule, so its emits were dealt ahead of the scheduled sounds the next pass deals for the same ticks
+(`InFrameOrder` exists to stop that), past a pending checkpoint deck, and into a deal log nothing trims on these roads, which
+moved the leak rather than ending it. So `SitOut` forgets them undealt (`SitOut_AnEmit_IsForgottenUndealt`). **What stays
+a divergence**: on a frame with no device or no ears, neither the scheduled sounds nor the emits are dealt, where the engine
+deals both; the deck draws differently afterwards. With no device nothing is heard at all; a frame with no ears is one the
+window has no camera for. Neither case has been seen to matter.
 
 ## B912 — jiggle bones keep settling while the viewer is paused (2026-12-05) — FIXED 2026-12-05, D279
 
@@ -49314,7 +49362,6 @@ the rule; its cost is unmeasured against the 1000 fps target.
 paused captures 2 s apart differ in 0 pixels, against 5,748 across two playing ones (the control). Before these three
 fixes the paused pair differed in 101,668. **Not verified by looking**: a paused seek's landing amount is asserted only
 through `PausedBloomTests` on a demo without a tonemap controller, where every tick's amount is one.
-
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
 **Found** reading UI-suite load times: every z1800 viewer log that day (7 of 7) ended its corpse record with

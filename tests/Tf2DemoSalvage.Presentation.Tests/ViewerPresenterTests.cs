@@ -1250,6 +1250,37 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// A frame that starts nothing leaves no emit behind (B918): with no ears, and with no audio device, every frame's
+    /// emits were kept, piling up for the session and starting together on the first frame that had both.
+    /// </summary>
+    /// <param name="device">Whether there is an audio device (no ears then) or not.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind(bool device)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("emits")).Loaded.ShouldBeTrue();
+            loader.Sound.Emit(new Tf2DemoSalvage.Core.Scene.SceneSound(100, "a.wav", 0, 1, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
+            loader.Sound.EmittedHeld.ShouldBe(1, "the control: the emit waits for a pass");
+
+            if (device)
+            {
+                loader.PlaySoundsOver(new CountingSink(), static () => null, static () => null, tick: 100);
+            }
+            else
+            {
+                loader.PlaySounds(() => Ears, static () => null, tick: 100);
+            }
+
+            loader.Sound.EmittedHeld.ShouldBe(0);
+        }
+    }
+
     [Test]
     public void PlaySoundsOver_WithAListenerAndADemo_AsksForTheEyesAfterTheCameraAndStepsTheSoundOnce()
     {
