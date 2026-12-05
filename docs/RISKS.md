@@ -49120,7 +49120,20 @@ while no demo is open (`DemoSystems.Open`), and the open's `StartPlayback` stops
 (`S_StopAllSounds( true )`, B550's citation), so nothing emitted then is heard in the demo opened later. The open's own
 frame still keeps its emits, which the pass that takes the reload starts (B903). *Tested*:
 `Update_AnEmitBeforeADemoOpens_NeverPlays`, which failed before the fix with one play. *Not verified by looking or
-listening*: no production case is known to emit in that window.
+listening*: no production case is known to emit in that window. **The drop is this port's reading** (review, Sonnet): the
+engine has no emit queue, it starts a client sound as it is made, and `S_StopAllSounds` stops it in flight at the open;
+the queue is ours, and dropping it gives the same result, a sound made before the open is not heard in the demo. The
+citation is B550's, not re-read for this fix.
+
+## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — OPEN
+
+Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling
+`SoundPresenter.Update` when there are no ears (`ViewerPresenter.Sound.cs:125-135`) and on a seek's pre-roll frames
+(`:138-143`), so those frames' emits stay queued. `DemoSystems.Open` swaps the schedule without clearing them, and the
+open's first pass keeps what is queued (B903), so demo A's leftovers would start in demo B. The open runs between frames,
+before the next frame's emitters, so clearing in `Open` would keep B903's own-frame emits. Clearing in the `Schedule`
+setter would not be enough to judge yet: it is also set a second time with the client-made sounds merged in
+(`DemoSystems.cs:196`), and when that runs relative to a frame's emitters was not read. No case has been seen.
 
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
