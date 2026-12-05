@@ -49355,6 +49355,45 @@ was outside the test host, most likely the indexer or antivirus scanning a new f
 and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
 so a held handle fails nothing the test asserts.
 
+## B914 — the live viewer never sets the material proxies' clock: every time-driven proxy draws at time 0 (2026-12-05) — FIXED
+
+Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `WorldRenderer.cs:2963`). Its only setters are
+`OffscreenTarget` (`OffscreenTarget.cs:234`, `:526`, `:980`), the test target; nothing in `Device3D` or the presenters sets
+it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRenderer.cs:6158-6178`, `:6628-6640`,
+`:6668-6680`), water's bump transform and scroll (`WorldRenderer.Water.cs:775-780`) and the screen overlay's proxies
+(`Device3D.cs:3019`, `:3026` after the fix) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
+plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it.
+
+**Fixed**: every proxy reads `gpGlobals->curtime`, which is the client's clock (`DemoTimeline.CurTickAt`, B880) times the
+tick interval. The presenter now hands it to the device: the shown moment's `MomentInfo.Seconds`
+(`MomentPresenter.BuiltFor`), set as `IViewerDevice.ProxySeconds` in `DrawSceneOver`, which `Device3D.DrawFrame` copies to `WorldRenderer.Seconds` before drawing (on the render thread under
+`mat_queue_mode 2`, behind the device lock like every other setting). A paused frame holds `CurTickAt`, so the proxies hold
+too (D279). Tested by `ViewerPresenterTests.DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds` (red on
+the fake device's NaN before the fix). **Untested link** (review, Sonnet): `Device3D.DrawFrame`'s copy into
+`WorldRenderer.Seconds` needs a window, and no demo in hand shows a proxy-driven material in view to assert a picture
+on (granary's only water is a well whose map patch empties its proxies; koth_harvest_final and cp_badlands have no water).
+**Not verified by looking.** It is the value the model proxies already read (review, Fable), so world and model proxies
+cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and is wall time: B916.
+
+## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, which is wall time; ours runs on curtime (2026-12-05) — OPEN
+
+Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float curtime=pShaderAPI->CurrentTime()`
+in both its paths — the cheap one under `SCROLL1` (`materialsystem/stdshaders/water.cpp:499-509`) and
+`DrawReflectionRefraction`, unconditionally (`water.cpp:317-326`) — declared `virtual double CurrentTime() const` in
+`public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
+`WorldRenderer.Seconds`, which is curtime (B914). The question when filed was whether `CurrentTime` is wall time
+(`Plat_FloatTime`); the read below settles that it is.
+
+**Read 2026-12-05 (disassembly, current x64 `bin/x64/shaderapidx9.dll`):** `CurrentTime` is wall time. The
+`CShaderAPIDx8` vtable for its `IShaderAPI` subobject (RTTI `.?AVCShaderAPIDx8@@`, offset 0x388) starts at `18007cce8`;
+slot 2, `IShaderDynamicAPI::CurrentTime` after `SetViewports` and `GetViewports` (`ishaderdynamic.h:156-160`), is
+`180018be0`, whose whole body is `jmp [Plat_FloatTime]`. So TF2's water scroll runs at the same speed at any
+`demo_timescale` and keeps scrolling through a recorded demo pause, where ours follows the demo's curtime: a divergence.
+Of the other `pShaderAPI->CurrentTime()` readers in `stdshaders` (refract's `c5.w`, VertexLitGeneric's `$treesway`,
+pyro vision, the scroll/flesh helpers and more), none is implemented here yet; each takes the same clock when it is.
+Next, after B914 and D279 merge: a wall clock for the shader time beside `ProxySeconds`, held while the viewer is paused
+(D279), read by both water paths.
+
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start

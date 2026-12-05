@@ -2954,11 +2954,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The proxies each material runs, empty for the great majority.</summary>
     private IReadOnlyList<IReadOnlyList<MaterialProxy>> _proxies = [];
 
-    /// <summary>Playback time, standing in for the engine's <c>gpGlobals-&gt;curtime</c>.</summary>
+    /// <summary>The engine's <c>gpGlobals-&gt;curtime</c> for the frame drawn, in seconds.</summary>
     /// <remarks>
-    /// **The one input every time-driven proxy takes.** Demo playback time rather than wall clock,
-    /// so a paused demo holds its beams still and a seek moves them to where they were — which is
-    /// what makes a capture point look the same on two viewings of the same tick.
+    /// **The one input every time-driven proxy takes** (B914). The client's clock, `CurTickAt` times the
+    /// tick interval: not demo time, since a slam steps it and a server pause holds it, and never wall
+    /// clock, so a paused viewer holds its beams still and a seek moves them to where they were. The
+    /// live device sets it from `ProxySeconds` each frame; an offscreen target from its own `Seconds`.
     /// </remarks>
     public double Seconds { get; set; }
 

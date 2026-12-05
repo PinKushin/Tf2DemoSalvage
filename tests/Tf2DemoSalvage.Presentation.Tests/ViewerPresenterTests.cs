@@ -1423,6 +1423,59 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The material proxies' clock is `curtime` at the moment drawn** (B914): every time-driven proxy (`Sine`,
+    /// `TextureScroll`, `AnimatedTexture`, water's scroll) reads `gpGlobals->curtime`, which the window never handed the
+    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, with no pause and no slam, and
+    /// whose ServerInfo states 0.01 s a tick, not the default 0.015; the fake device starts at NaN, so a frame that sets
+    /// nothing fails. With no pause or slam `CurTickAt` equals the shown tick, so this holds the wiring and the interval, not
+    /// the choice of clock: that is `ClientClock`'s own tests. The device's copy into `WorldRenderer.Seconds` needs a window
+    /// and is covered by no test here.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            Core.Net.ServerInfoMessage info = new(
+                NetworkProtocol: Core.Tests.SyntheticDemo.DefaultProtocol,
+                ServerCount: 7,
+                IsSourceTv: false,
+                IsDedicated: true,
+                MapCrc: 0,
+                MaxClasses: 9,
+                MapHash: new byte[16],
+                PlayerSlot: 1,
+                MaxPlayers: 24,
+                IntervalPerTick: 0.01f,
+                Platform: 'w',
+                GameDirectory: "tf",
+                Map: Map,
+                Skybox: "sky_tf2_04",
+                ServerName: "synthetic",
+                IsReplay: false);
+            string demo = Path.Combine(_folder, "proxies.dem");
+            File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                Core.Tests.SyntheticDemo.DataTables(new Core.Schema.DemoSchema([], [])),
+                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 0, info),
+                Core.Tests.SyntheticDemo.PacketAfter(info, 20)));
+            loader.LoadDemo(demo).Loaded.ShouldBeTrue();
+            loader.Timeline.ShouldNotBeNull().IntervalPerTick.ShouldBe(0.01f, "the control: the timeline read the stated interval");
+            loader.ShowMoment(12d);
+
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
+
+            device.ProxySeconds.ShouldBe(12d * 0.01f, 1e-6, "the demo's own interval, not the default 0.015");
+        }
+    }
+
     [Test]
     public void BuildOverlay_WithTheWindowAttached_AsksItForTheFrameTheScoreboardKeyAndTheClock()
     {
@@ -1778,9 +1831,11 @@ public sealed class ViewerPresenterTests
         (ViewerPresenter loader, _, _) = Loader();
         FakeViewerDevice device = new();
         FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
 
         using (loader)
         {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
             loader.LoadDemo(WriteDemo("draw")).Loaded.ShouldBeTrue();
 
             loader.DrawSceneOver(device, 0.1f, 0.2f, 0.3f, leafVis: false, overlay);

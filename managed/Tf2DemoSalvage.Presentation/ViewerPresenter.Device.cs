@@ -314,6 +314,11 @@ public sealed partial class ViewerPresenter
         // The local player's FOV distance factor, which divides the detail fade when he zooms (B580).
         device.DetailFovFactor = _camera.DistanceFactorNow();
 
+        // `gpGlobals->curtime` at the moment shown, which every time-driven material proxy reads (B914): the client's clock,
+        // held by a pause, the viewer's or the server's (D279). The moment's own, which the model proxies read too (review,
+        // Fable), so the world's and the models' cannot part; none before a moment is built.
+        device.ProxySeconds = _moments.BuiltFor?.Seconds ?? 0d;
+
         device.DrawScene(
             red,
             green,
