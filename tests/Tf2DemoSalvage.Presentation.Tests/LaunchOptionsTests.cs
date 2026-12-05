@@ -155,16 +155,21 @@ public sealed class LaunchOptionsTests
     /// though the test had passed. Nothing a test asserts depends on the delete, so a held folder is written to the test's
     /// output with its path and left.
     /// </summary>
+    /// <remarks>
+    /// A scanner's hold can surface as either exception: a sharing violation is an `IOException`, and access denied is an
+    /// `UnauthorizedAccessException` (B908 review, Sonnet).
+    /// </remarks>
     /// <param name="folder">The folder.</param>
-    private static void DeleteMadeFolder(string folder)
+    /// <param name="report">Where a folder left is reported; the test's output unless a test reads it.</param>
+    private static void DeleteMadeFolder(string folder, System.IO.TextWriter? report = null)
     {
         try
         {
             System.IO.Directory.Delete(folder);
         }
-        catch (System.IO.IOException held)
+        catch (Exception held) when (held is System.IO.IOException or UnauthorizedAccessException)
         {
-            TestContext.Out.WriteLine($"B908: left '{folder}', held outside the test host: {held.Message}");
+            (report ?? TestContext.Out).WriteLine($"B908: left '{folder}', held outside the test host: {held.Message}");
         }
     }
 
@@ -207,17 +212,20 @@ public sealed class LaunchOptionsTests
         string folder = System.IO.Directory.CreateDirectory(System.IO.Path.GetFullPath($"b908-held-{Guid.NewGuid():N}")).FullName;
         string inside = System.IO.Path.Combine(folder, "held.txt");
         System.IO.File.WriteAllText(inside, "held");
+        using System.IO.StringWriter report = new();
 
         try
         {
-            Should.NotThrow(() => DeleteMadeFolder(folder));
+            Should.NotThrow(() => DeleteMadeFolder(folder, report));
 
             System.IO.Directory.Exists(folder).ShouldBeTrue("left");
+            report.ToString().ShouldStartWith($"B908: left '{folder}', held outside the test host: ");
         }
         finally
         {
+            // Its own cleanup is as exposed to a scanner as the folders it stands for (review, Sonnet).
             System.IO.File.Delete(inside);
-            System.IO.Directory.Delete(folder);
+            DeleteMadeFolder(folder);
         }
     }
 
