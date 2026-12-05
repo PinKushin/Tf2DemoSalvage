@@ -171,7 +171,8 @@ public sealed class SoundCache
             if (_pending.Add(key))
             {
                 int generation = _generation;
-                offFrame(() => _arrived.Enqueue((generation, LoadCaught(name, key, read))));
+                long queuedAt = Stopwatch.GetTimestamp();
+                offFrame(() => _arrived.Enqueue((generation, queuedAt, LoadCaught(name, key, read))));
             }
 
             return null;
@@ -220,7 +221,7 @@ public sealed class SoundCache
 
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> _listed = new(StringComparer.Ordinal);
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(int Generation, Loaded Loaded)> _arrived = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(int Generation, long QueuedAt, Loaded Loaded)> _arrived = new();
     private int _generation;
 
     /// <summary>One read and decode, with when each half ended; touches nothing shared.</summary>
@@ -344,7 +345,7 @@ public sealed class SoundCache
     /// <summary>Takes in every load finished off the frame for this level; one finished for an earlier level is dropped.</summary>
     private void Drain()
     {
-        while (_arrived.TryDequeue(out (int Generation, Loaded Loaded) arrived))
+        while (_arrived.TryDequeue(out (int Generation, long QueuedAt, Loaded Loaded) arrived))
         {
             if (arrived.Generation != _generation)
             {
@@ -370,13 +371,18 @@ public sealed class SoundCache
 
             _held = _held with { OffFrame = _held.OffFrame + 1 };
 
+            // B909: every stamp is the one taken where it happened — handed off, read began, decoded, taken in here.
+            long takenAt = Stopwatch.GetTimestamp();
+
             // Stryker disable all : the String mutator cannot bind to string.Create's handler (CS1620) — B410.
             _audio.LogInformation(
                 "{Message}",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"loaded off the frame '{loaded.Name}' (read {(loaded.OpenedAt - loaded.ReadAt) * 1000d / Stopwatch.Frequency:0.0} ms, " +
-                    $"decode {(loaded.DecodedAt - loaded.OpenedAt) * 1000d / Stopwatch.Frequency:0.0} ms; {arrivedSample.FrameCount} frames)"));
+                    $"loaded off the frame '{loaded.Name}' (queued {(loaded.ReadAt - arrived.QueuedAt) * 1000d / Stopwatch.Frequency:0.0} ms, " +
+                    $"read {(loaded.OpenedAt - loaded.ReadAt) * 1000d / Stopwatch.Frequency:0.0} ms, " +
+                    $"decode {(loaded.DecodedAt - loaded.OpenedAt) * 1000d / Stopwatch.Frequency:0.0} ms, " +
+                    $"taken in {(takenAt - loaded.DecodedAt) * 1000d / Stopwatch.Frequency:0.0} ms after; {arrivedSample.FrameCount} frames)"));
 
             // Stryker restore all
         }
