@@ -47621,8 +47621,9 @@ looking.*
 
 ## B890 — with no Steam root named, the viewer's map search answers null before it searches `TF2_FOLDER`'s `maps` (2026-11-27) — FIXED 2026-12-05
 
+**Everything above "Fixed 2026-12-05" describes the code before the fix**, mostly in the present tense it was filed in.
+
 Found testing B874 review 2, moved out of B874 in review 3 (Fable, Sonnet, the cavecrew reviewer), *read*.
-**Everything above "Fixed 2026-12-05" describes the code before the fix**, in the present tense it was filed in.
 `MapProvider.Locate` (`managed/Tf2DemoSalvage.Presentation/MapProvider.cs`, ~:152-166) builds
 `new MapLocator(_steamLibraryFile, _ownMapsFolder, game)`, and `MapLocator`'s constructor refuses an empty library path
 (`ThrowIfNullOrWhiteSpace`). `MapProvider.SteamLibraryFile` is `SteamInstall.Machine.LibraryFile ?? string.Empty`, which
