@@ -56,6 +56,32 @@ internal static class FrameStructure
         return buckets.Count;
     }
 
+    /// <summary>How many pixels two captures of one size differ in, at full resolution and exactly.</summary>
+    /// <param name="first">One capture.</param>
+    /// <param name="second">The other, the same size.</param>
+    /// <returns>The count of pixels whose colour is not identical.</returns>
+    /// <exception cref="ArgumentNullException">Either capture is null.</exception>
+    public static int Differing(Bitmap first, Bitmap second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        int differing = 0;
+
+        for (int y = 0; y < first.Height; y++)
+        {
+            for (int x = 0; x < first.Width; x++)
+            {
+                if (first.GetPixel(x, y) != second.GetPixel(x, y))
+                {
+                    differing++;
+                }
+            }
+        }
+
+        return differing;
+    }
+
     /// <summary>One channel, reduced to <see cref="Levels"/> steps.</summary>
     private static int Bucket(byte channel) => channel * Levels / 256;
 }

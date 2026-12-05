@@ -12,6 +12,8 @@ valve on that, make video making easier", confirmed "its a decision, too, its an
 **Why:** a pause that holds still makes video making easier.
 
 **How to apply:** never port an engine behaviour that keeps something moving while paused; a parity fix may not unfreeze
-anything ([[an-addition-above-valve-is-allowed]], D246). Owed after B903: an audit of what still moves while paused, a test
-that renders one paused frame twice some time apart and finds them identical, and the `docs/ABOVE-VALVE.md` row naming it.
+anything ([[an-addition-above-valve-is-allowed]], D246). **Not yet true** (audit 2026-12-05): the jiggle bones (B912),
+the HUD's real-time clock (B913) and the bloom walk (B915) still move a paused frame, each filed with the trade its freeze
+needs decided; everything else drawn steps on the client's clocks, which hold. `PausedFrameUiTests` holds the rule (two
+paused captures 2 s apart, pixel for pixel, controlled by two playing ones) and is `[Explicit]` until those close.
 Related: [[a-paused-frame-is-two-moments]], [[a-paused-frame-walks-no-animation-event]].

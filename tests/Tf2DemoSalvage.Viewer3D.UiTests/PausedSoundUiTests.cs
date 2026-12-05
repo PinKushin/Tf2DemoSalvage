@@ -85,7 +85,7 @@ public sealed class PausedSoundUiTests
     }
 
     /// <summary>Puts playback in a state, read off the play button's own name ("Pause" while playing), and waits for it.</summary>
-    private static void SetPlaying(ViewerApplication viewer, bool playing)
+    internal static void SetPlaying(ViewerApplication viewer, bool playing)
     {
         string wanted = playing ? "Pause" : "Play";
 
@@ -99,7 +99,7 @@ public sealed class PausedSoundUiTests
     }
 
     /// <summary>Waits until the viewer has written two more frame-rate reports.</summary>
-    private static void AfterTwoReports(ViewerApplication viewer)
+    internal static void AfterTwoReports(ViewerApplication viewer)
     {
         int reports = viewer.Count(RateReport);
 

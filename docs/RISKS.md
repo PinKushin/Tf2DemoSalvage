@@ -49094,6 +49094,64 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
+## B912 — jiggle bones keep settling while the viewer is paused (2026-12-05) — OPEN, D279
+
+Found in D279's audit (*read*, not seen). `ViewerSession.RenderFrame` calls `MomentPresenter.NextFrame` every frame, paused
+or not, and it re-poses the held moment at `VguiSeconds()`, the window's wall clock (`MomentPresenter.cs:753-764`,
+`ViewerPresenter.Draw.cs:195`, `ViewerSession.Window.cs:232`): B744's port of the engine, whose jiggle bones step on
+`gpGlobals->realtime` (`c_baseanimating.cpp:1586`) and so settle through a pause. D279 says a paused frame is frozen.
+**Holding the clock alone does not freeze them**: `JiggleBones.Build` clamps a zero step UP to `SmallestStep` and integrates
+(`JiggleBones.cs:246`, `:271-276`), so a re-pose at a held time still moves a swinging spring by a thousandth of a second a
+frame. Two ways to freeze, each with a cost the owner can see, so not chosen here:
+- skip the re-pose while the transport is paused (pre-B744 for the viewer's pause only), which also drops the re-pose's
+  new frustum and eye for a camera flown while paused (B254, B365), not read for what that leaves unposed;
+- a hold in the solver (the last output carried on the goal) on an explicit "paused" flag from the viewer's transport, not
+  on a zero step, which a long session's float `realtime` can produce while playing.
+Either must key on the viewer's pause, not a server pause (`ClientFrameTime.Running`), which TF2 plays through and the
+recording shows (no parity change in playback). `PausedFrameUiTests` would see it right after a pause; its first run
+took its paused pair on a pose already settled.
+
+## B913 — the HUD's real-time clock runs while the viewer is paused (2026-12-05) — OPEN, D279
+
+Found in D279's audit (*read*), then *measured* by `PausedFrameUiTests` on its first run (z1800 paused at 20000, two
+captures 2 s apart): the chat line `xDavid7x : !gg` faded, up to 93 levels in its cell. The HUD's `gpGlobals->realtime` is `FramePresenter.HudClockAt` over
+`HudWindow.RealSeconds`, the window's wall clock `_vguiClock` (`FramePresenter.Hud.cs:106`, `:142-170`;
+`ViewerPresenter.Frame.cs:70`; `ViewerSession.Frame.cs:129`). It is not held by the transport, so every real-time HUD
+effect runs on while paused: VGUI animation sequences, a chat line's fade (`VguiRichText.HudClock`, `VguiHud.cs:342`), the
+viewport's clock shift (`VguiHud.cs:349-394`), the floating health icons' tick (`TfFloatingHealthIcon.cs:36`). **Not fixed
+here because one clock serves two purposes**: the same clock drives VGUI's 250 ms `OnTick`s, which is how panels pick up
+a change made while paused — a camera switched to another player, `+showscores` — so stopping it whole would freeze the
+HUD against the user's own actions. Splitting the animation clock from the tick clock is a design the owner should see.
+The tools panel (`cl_showfps`, `cl_showpos`, `VguiTools.Frame`, `FramePresenter.Hud.cs:853`) reads the same clock and is a
+measuring instrument, not an effect: it should keep running.
+
+## B914 — the live viewer never sets the material proxies' clock: every time-driven proxy draws at time 0 (2026-12-05) — OPEN
+
+Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `WorldRenderer.cs:2963`). Its only setters are
+`OffscreenTarget` (`OffscreenTarget.cs:234`, `:526`, `:980`), the test target; nothing in `Device3D` or the presenters sets
+it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRenderer.cs:6158-6178`, `:6628-6640`,
+`:6668-6680`), water's bump transform and scroll (`WorldRenderer.Water.cs:775-780`) and the screen overlay's proxies
+(`Device3D.cs:3013`, `:3020`) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
+plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it. **Not verified by looking.** When it is
+set, it is curtime on the client's clock (`DemoTimeline.CurTickAt`), held while paused (D279).
+
+## B915 — the bloom amount walks per frame while the viewer is paused (2026-12-05) — OPEN, D279
+
+*Measured* by `PausedFrameUiTests` on its first run: across two paused captures of z1800 at 20000, 2 s apart, every world
+pixel that changed moved by one level, darker on average (mean signed step -0.83 red, -0.34 green, -0.17 blue over
+101,668 changed pixels, the chat line's included), and the capture log lines say why: `bloom 0.30849814, post-processing
+settled False`, then `bloom 0.3000005 … settled True`, the exposure held at 1 both times. *Read*: `BloomAmount.Next`
+walks 5% of the gap every drawn frame (`BloomAmount.cs`, `Device3D.cs:3036`), as `GetBloomAmount` does
+(`viewpostprocess.cpp:1421-1468`), with no frame-time gate, so a paused frame walks it; `Device3D.cs:241` says so on
+purpose ("it settles even on a paused still"). The walk was still running because the viewer had just landed on its
+opening tick (`opening state applied at tick 20000` 4.7 s before the first capture, after a 33 s frame) and had drawn
+only 82 frames since (`bins fresh 82 frames`): from 1 toward 0.3 at 5% a frame, 82 frames leave 0.3 + 0.7 · 0.95^82 =
+0.3105 (*arithmetic*), beside the 0.3085 logged. **Not fixed here, a trade the
+owner can see**: gating the walk on the exposure's frame time (`ExposureSeconds`, 0 while paused, a tick's worth for a
+pending `--shot`) keeps `--shot`'s settle wait working, but it would also hold the bloom through a recorded server pause,
+which TF2 walks (a parity change in playback), and a paused seek would show the old amount where a playthrough shows
+the new. Keying it on the viewer's own pause needs that pause in the device's feeds, which it does not carry today.
+
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
 **Found** reading UI-suite load times: every z1800 viewer log that day (7 of 7) ended its corpse record with
