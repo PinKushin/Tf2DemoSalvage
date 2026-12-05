@@ -2963,6 +2963,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     public double Seconds { get; set; }
 
+    /// <summary>The shader API's <c>CurrentTime()</c> for the frame drawn, in seconds: wall time, not curtime (B916).</summary>
+    /// <remarks>
+    /// `CShaderAPIDx8::CurrentTime` is `jmp [Plat_FloatTime]` (disassembly, `shaderapidx9.dll` `180018be0`), and
+    /// `Water_DX90` scrolls `$scroll1`/`$scroll2` by it in both its paths (`water.cpp:317-326`, `:499-509`), so the scroll
+    /// runs at one speed at any `demo_timescale` and through a recorded pause. Held while the viewer is paused (D279, above
+    /// Valve). The live device sets it from `ShaderSeconds` each frame; an offscreen target from its own clock.
+    /// </remarks>
+    public double ShaderSeconds { get; set; }
+
     /// <summary>Scale, blend factor, mode and tint per material, in the shader's own layout.</summary>
     /// <remarks>
     /// **Eight floats each, built once at upload.** A mode of -1 means the material has no detail,

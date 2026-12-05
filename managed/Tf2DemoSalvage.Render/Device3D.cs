@@ -2517,6 +2517,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         if (_world is not null)
         {
             _world.Seconds = ProxySeconds;
+            _world.ShaderSeconds = ShaderSeconds;
         }
 
         // Closed at the throw if the draw throws, so a measurement's last frame is counted abandoned before its report.
@@ -5265,6 +5266,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <inheritdoc />
     /// <remarks>Handed to the world at the draw (<see cref="DrawFrame"/>), whichever thread runs it.</remarks>
     public double ProxySeconds { get; set { Lock(); field = value; } }
+
+    /// <inheritdoc />
+    /// <remarks>Handed to the world at the draw (<see cref="DrawFrame"/>), beside <see cref="ProxySeconds"/>.</remarks>
+    public double ShaderSeconds { get; set { Lock(); field = value; } }
 
     /// <summary>The two distances actually in force, after the loaded map has had its say.</summary>
     /// <remarks>

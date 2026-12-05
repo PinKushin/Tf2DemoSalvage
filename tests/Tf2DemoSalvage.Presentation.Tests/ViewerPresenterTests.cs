@@ -1315,6 +1315,9 @@ public sealed class ViewerPresenterTests
         /// <summary>Whether the window reports the viewer paused (D279).</summary>
         public bool Paused { get; set; }
 
+        /// <summary>The HUD's real-time clock the window reports.</summary>
+        public double Seconds { get; set; } = 5d;
+
         public ViewerWindow Window(ViewerPresenter presenter) =>
             new(
                 () =>
@@ -1331,7 +1334,7 @@ public sealed class ViewerPresenterTests
                 static () => new KeyBindings(),
                 static _ => null,
                 static _ => null,
-                static () => 5d,
+                () => Seconds,
                 () =>
                 {
                     Scores++;
@@ -1821,6 +1824,42 @@ public sealed class ViewerPresenterTests
             read.ShouldBeGreaterThanOrEqualTo(0);
             device.Set.ToList().IndexOf("posed").ShouldBe(read + 1);
             device.Set.Count(line => line.StartsWith("DrawsMonitor read", StringComparison.Ordinal)).ShouldBe(1);
+        }
+    }
+
+    /// <remarks>
+    /// B916: `CShaderAPIDx8::CurrentTime()` is `Plat_FloatTime`, and water scrolls on it (`water.cpp:317-326`). The viewer's
+    /// pause holds it (D279, above Valve) and play goes on from where it stood.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        FakeViewerDevice device = new();
+        FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            loader.LoadDemo(WriteDemo("shaderclock")).Loaded.ShouldBeTrue();
+
+            asked.Seconds = 5d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(5d, "the control: playing, the wall clock");
+
+            asked.Paused = true;
+            asked.Seconds = 6d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            asked.Seconds = 9d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(6d, "paused three seconds: held where the pause began");
+
+            asked.Paused = false;
+            asked.Seconds = 10d;
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, overlay);
+            device.ShaderSeconds.ShouldBe(7d, "played on from where it stood, less the time paused");
         }
     }
 

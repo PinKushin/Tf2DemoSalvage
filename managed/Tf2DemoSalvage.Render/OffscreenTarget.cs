@@ -232,6 +232,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             world.DrawWorld = drawWorld;
             world.Wireframe = Wireframe;
             world.Seconds = Seconds;
+            world.ShaderSeconds = Seconds;
 
             // **Textures first, because the shader clips on their alpha.** With none bound the sample
             // returns zero and every fragment is discarded - which reads as "the geometry is wrong".
@@ -524,6 +525,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         WorldRenderer world = EnsureWorld();
 
         world.Seconds = Seconds;
+        world.ShaderSeconds = Seconds;
         world.UploadTextures(_device, _context, assets);
         _uploaded = assets;
         world.HdrType = hdr ?? assets.Hdr;
@@ -978,6 +980,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         EnsureWorld();
         _world.Seconds = Seconds;
+        _world.ShaderSeconds = Seconds;
         _world.DrawBumped = bumpMap;
         _world.ModelVertexCap = ModelVertexCap;
         _world.Glint = Glint;

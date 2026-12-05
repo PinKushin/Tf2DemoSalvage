@@ -821,6 +821,57 @@ public sealed class CModelPanelConformanceTests
         panel.ViewTarget.ShouldBeSameAs(written);
     }
 
+    /// <remarks>
+    /// B917: a CModelPanel draws `new C_BaseAnimating`s (`basemodelpanel.cpp:468`), whose jiggle bones step on
+    /// `gpGlobals->realtime` (`c_baseanimating.cpp:1586`) — the HUD's animation clock here. The viewer's pause holds them
+    /// (D279, above Valve): ten paints played, then ten held, keep the bone exactly where the hold found it. The control is
+    /// the same frozen clock without the hold, which still steps the spring by its smallest step and moves it.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Paint_AJiggleBonePlayedThenHeld_StepsOnRealTimeAndHoldsWithThePause(bool held)
+    {
+        VguiModelPanel panel = Framed(startFramed: false, root: MomentSceneJiggleClockTests.Jiggling("ref"));
+        HudViewport viewport = (HudViewport)panel.Parent!;
+        VguiModelPanelConformanceTests.RecordingModelSurface surface = new();
+
+        float Paint(double realTime, bool hold)
+        {
+            viewport.Think(new HudState(true, true, 0, 100, true, ObserverMode: ObserverModes.None, CurTime: 1f, RealTime: (float)realTime, AnimationHeld: hold));
+            panel.Paint(surface, viewport.Context!);
+
+            // The forward axis's world Z: the bone matrix's element 10.
+            return surface.Draws[^1].Models[0].Bones.ShouldNotBeNull()[0][10];
+        }
+
+        float first = Paint(0.01d, false);
+        float played = first;
+
+        for (int frame = 2; frame <= 10; frame++)
+        {
+            played = Paint(frame * 0.01d, false);
+        }
+
+        played.ShouldNotBe(first, "the control: the spring swings on the played clock");
+
+        float after = played;
+
+        for (int frame = 0; frame < 10; frame++)
+        {
+            after = Paint(0.1d, held);
+        }
+
+        // Within a float's rounding: the hold carries the swing as the last result over the last goal, applied to the goal.
+        if (held)
+        {
+            after.ShouldBe(played, 1e-6f, "held where the pause found it");
+        }
+        else
+        {
+            MathF.Abs(after - played).ShouldBeGreaterThan(1e-4f, "a frozen clock alone still steps the spring");
+        }
+    }
+
     private static VguiModelPanel Framed(
         bool startFramed,
         bool eyed = false,

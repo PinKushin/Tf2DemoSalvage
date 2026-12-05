@@ -602,6 +602,12 @@ public class VguiModelPanel : VguiEditablePanel
 
         (float X, float Y, float Z) origin = (info.OriginOffset.X + extra.X, info.OriginOffset.Y + extra.Y, info.OriginOffset.Z + extra.Z);
 
+        // `C_BaseAnimating::InvalidateBoneCaches`, once a render frame (`cdll_client_int.cpp:2163`,
+        // `c_baseanimating.cpp:3151-3154`): `g_iModelBoneCounter` is global, so the panel's entities rebuild their bones each
+        // frame as the world's do (B917) — without it a jiggle bone, the one bone input that moves with time alone, is built
+        // once. A panel paints once a frame.
+        _clock.Advance();
+
         if (model.Sequence != -1)
         {
             model.FrameAdvance(FrameTime, viewport.State.CurTime);
@@ -634,12 +640,25 @@ public class VguiModelPanel : VguiEditablePanel
 
         StudioViewTarget viewTarget = ViewTarget;
         double curTime = viewport.State.CurTime;
+
+        // The panel's entities are `C_BaseAnimating`s, whose jiggle bones step on `gpGlobals->realtime`
+        // (`basemodelpanel.cpp:468`, `c_baseanimating.cpp:1586`) (B917): the HUD's animation clock, which the viewer's pause
+        // holds, and the hold itself, which a frozen clock alone does not give a spring (D279, above Valve).
+        bool held = viewport.State.AnimationHeld;
+
+        if (held && !_jiggleHeld)
+        {
+            _jigglePauses++;
+        }
+
+        _jiggleHeld = held;
+        PanelJiggle jiggle = new(viewport.State.RealTime, held, _jigglePauses);
         List<ModelInstance> drawn =
-            [model.Draw(VguiMdlPanel.AngleMatrix3x4(info.AbsAngles, origin), null, locals, viewTarget, _mdlCache, curTime, FrameTime)];
+            [model.Draw(VguiMdlPanel.AngleMatrix3x4(info.AbsAngles, origin), null, locals, viewTarget, _mdlCache, curTime, FrameTime, jiggle)];
 
         foreach (PanelModel attached in model.Attached)
         {
-            drawn.Add(attached.Draw(null, model.Entity, locals, viewTarget, _mdlCache, curTime, FrameTime));
+            drawn.Add(attached.Draw(null, model.Entity, locals, viewTarget, _mdlCache, curTime, FrameTime, jiggle));
         }
 
         surface.Paint3D(
@@ -672,6 +691,18 @@ public class VguiModelPanel : VguiEditablePanel
     }
 
     private AnimatingEntity NewEntity(PropModels.SkinnedModel model) => new(model.NewSkeleton(), _clock);
+
+    /// <summary>Whether the viewer's pause held the panel's last paint (B917).</summary>
+    private bool _jiggleHeld;
+
+    /// <summary>How many of the viewer's pauses the panel has painted into: a held jiggle bone's new pause (D279 review 4).</summary>
+    private int _jigglePauses;
+
+    /// <summary>What a panel model's jiggle bones step on this paint (B917).</summary>
+    /// <param name="RealTime">`gpGlobals->realtime`: the HUD's animation clock.</param>
+    /// <param name="Held">Whether the viewer's pause holds it.</param>
+    /// <param name="Pause">Which pause a held paint is in.</param>
+    private readonly record struct PanelJiggle(double RealTime, bool Held, int Pause);
 
     private static float Float(KeyValuesTree tree, string name, float fallback) =>
         tree.Find(name)?.Value is { } value && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
@@ -769,6 +800,7 @@ public class VguiModelPanel : VguiEditablePanel
         /// <param name="cache">The cache that packed it, for its flexed mesh.</param>
         /// <param name="curTime">`gpGlobals->curtime`, for `RunFlexDelay`.</param>
         /// <param name="frameTime">`gpGlobals->frametime`, for `RunFlexDelay`.</param>
+        /// <param name="jiggle">What its jiggle bones step on (B917).</param>
         public ModelInstance Draw(
             float[]? modelToWorld,
             AnimatingEntity? follows,
@@ -776,10 +808,19 @@ public class VguiModelPanel : VguiEditablePanel
             StudioViewTarget viewTarget,
             IMdlCache cache,
             double curTime,
-            double frameTime)
+            double frameTime,
+            PanelJiggle jiggle)
         {
             if (Entity.Pose is SkeletonPose pose)
             {
+                // The ROOT model's bytes, as the world's (`EntityModels.Simulation.cs`, B293), assigned from an
+                // already-nullable expression (B333).
+                pose.JiggleSource = Skinned.Models.Count > 0
+                    ? Skinned.Models[0]
+                    : (ReadOnlyMemory<byte>?)null;
+                pose.RealTime = jiggle.RealTime;
+                pose.HoldsJiggle = jiggle.Held;
+                pose.JigglePause = jiggle.Pause;
                 pose.Sequence = Sequence;
                 pose.PoseValues = PoseValues;
 

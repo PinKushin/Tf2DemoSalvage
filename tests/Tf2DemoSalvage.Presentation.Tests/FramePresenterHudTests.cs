@@ -1522,6 +1522,9 @@ public sealed class FramePresenterHudTests
         later.RealTime.ShouldBe(paused.RealTime);
         (later.TickTime.ShouldNotBeNull() - paused.TickTime.ShouldNotBeNull()).ShouldBe(3f, 1e-4f);
         (resumed.RealTime - later.RealTime).ShouldBe(1f, 1e-4f);
+
+        // The hold itself reaches the panels, whose jiggle bones a frozen clock alone does not hold (B917).
+        (played.AnimationHeld, later.AnimationHeld, resumed.AnimationHeld).ShouldBe((false, true, false));
     }
 
     /// <summary>

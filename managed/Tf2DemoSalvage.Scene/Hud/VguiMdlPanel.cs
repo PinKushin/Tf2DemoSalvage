@@ -450,6 +450,8 @@ public class VguiMdlPanel : VguiPotteryWheelPanel
 
         PrePaint3D(renderContext);
 
+        // `CMDL::SetUpBones` builds on every call (mdlutils, no cache) (B918): a new bone frame each paint, so the cache
+        // the entities share falls and the root and its merges are built from this paint's transform, sequence and cycle.
         AnimatingEntity root = PoseRoot(rootPath, rootModel);
 
         // **The root's eyes look at the panel's camera** (B725): `m_bLookAtCamera` is true from the constructor

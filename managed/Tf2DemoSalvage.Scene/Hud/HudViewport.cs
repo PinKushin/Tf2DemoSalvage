@@ -97,6 +97,10 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// `system()->GetTimeMillis()`'s clock in seconds, which the tick signals run on, where it is not <paramref name="RealTime"/>:
 /// while the viewer is paused the animation clock holds and this one runs (D279, above Valve; B913); null is the same clock.
 /// </param>
+/// <param name="AnimationHeld">
+/// Whether the viewer's pause holds <paramref name="RealTime"/> this frame (D279, above Valve): a model panel's jiggle bones
+/// hold with it (B917), since a frozen clock alone still steps a spring by its smallest step.
+/// </param>
 public readonly record struct HudState(
     bool InGame,
     bool HasLocalPlayer,
@@ -154,7 +158,8 @@ public readonly record struct HudState(
     bool Coaching = false,
     int Student = 0,
     float? RunTime = null,
-    float? TickTime = null)
+    float? TickTime = null,
+    bool AnimationHeld = false)
 {
     /// <summary>
     /// The clock a panel tells a seek by: the client's run time (<c>ClientClock.ClientTickAt</c>, <see cref="RunTime"/>),

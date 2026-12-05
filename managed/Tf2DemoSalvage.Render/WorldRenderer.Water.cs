@@ -777,7 +777,8 @@ internal sealed unsafe partial class WorldRenderer
             Put(c, 44, bump.Row0.X, bump.Row0.Y, bump.Row0.Z, bump.Row0.W);
             Put(c, 48, bump.Row1.X, bump.Row1.Y, bump.Row1.Z, bump.Row1.W);
 
-            float time = (float)Seconds;
+            // `float curtime=pShaderAPI->CurrentTime()`: wall time, not the proxies' curtime (B916).
+            float time = (float)ShaderSeconds;
 
             Put(c, 52, time * water.Scroll1.X, time * water.Scroll1.Y, time * water.Scroll2.X, time * water.Scroll2.Y);
 

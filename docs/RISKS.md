@@ -49324,7 +49324,7 @@ running beforehand. Dispose with the wait removed reddened it on "the pass ended
 test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
 close that waits for the pass's next tick.
 
-## B917 — a HUD `CModelPanel`'s model runs no jiggle bones (2026-12-05) — OPEN
+## B917 — a HUD `CModelPanel`'s model runs no jiggle bones (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in D279's review 5 (Fable raised it as a paused panel moving; *read* settled the other way). TF2's `CModelPanel`
 draws a real client entity, `new C_BaseAnimating` (`game/client/game_controls/basemodelpanel.cpp:468`), so its bones go
@@ -49335,6 +49335,21 @@ divergence. `CMDLPanel` (`VguiMdlPanel`) is right not to simulate them: `CMDL` i
 When fixed, the panel's clock is the HUD animation clock (B913), held while the viewer is paused (D279), and the panel
 pose takes `HoldsJiggle`, `JiggleJumps` and `JigglePause` as the world's do. **Not verified by looking**: no panel model
 drawn today is known to carry a jiggle bone.
+
+**Fixed.** Each panel model's pose now takes the root model's bytes as `JiggleSource`, `RealTime` = the HUD's animation
+clock (`HudState.RealTime`, B913), and the viewer's hold: a new `HudState.AnimationHeld`, set from the same flag that holds
+that clock, plus a per-panel count of pauses for `JigglePause`. The hold has to be explicit because a frozen clock alone
+still steps a spring: `jigglebones.cpp`'s step is clamped up to a thousandth (`JiggleBones.SmallestStep`). No jump count:
+a panel's model is not the demo's, and `gpGlobals->realtime` runs through a seek. **A second defect was under it,
+*measured*:** the panel's own `BoneFrameCounter` was never advanced, so its entities built their bones once and returned the
+cache ever after. TF2's `g_iModelBoneCounter` is global and bumped every render frame (`cdll_client_int.cpp:2163`,
+`c_baseanimating.cpp:3151-3154`), so `Paint` now advances it. Before, only a changed input (sequence, cycle, transform)
+rebuilt the bones, and a jiggle bone is the one input that moves with time alone. `CMDLPanel` was checked the same way
+and needs nothing: a sabotage that removed the same advance there left a turned model drawn turned, and `CMDL` has no
+jiggle path. Tested by `CModelPanelConformanceTests.Paint_AJiggleBonePlayedThenHeld_StepsOnRealTimeAndHoldsWithThePause`
+(played, then held: the held case keeps the bone within float rounding; the control, a frozen clock without the hold,
+moves it) and the `AnimationHeld` row of `FramePresenterHudTests.Overlay_WhileTheViewerIsPaused_HoldsTheAnimationClockAndRunsTheTickClock`.
+Each red under its own sabotage: no counter advance, no `JiggleSource`, no hold, no hold copied from view to state.
 
 ## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
 
@@ -49365,7 +49380,7 @@ on (granary's only water is a well whose map patch empties its proxies; koth_har
 **Not verified by looking.** It is the value the model proxies already read (review, Fable), so world and model proxies
 cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and is wall time: B916.
 
-## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, which is wall time; ours runs on curtime (2026-12-05) — OPEN
+## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, which is wall time; ours runs on curtime (2026-12-05) — FIXED 2026-12-05, D279
 
 Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float curtime=pShaderAPI->CurrentTime()`
 in both its paths — the cheap one under `SCROLL1` (`materialsystem/stdshaders/water.cpp:499-509`) and
@@ -49383,6 +49398,15 @@ Of the other `pShaderAPI->CurrentTime()` readers in `stdshaders` (refract's `c5.
 pyro vision, the scroll/flesh helpers and more), none is implemented here yet; each takes the same clock when it is.
 Next, after B914 and D279 merge: a wall clock for the shader time beside `ProxySeconds`, held while the viewer is paused
 (D279), read by both water paths.
+
+**Fixed** on D279's branch. B913's held clock became one type, `HeldClock` (Presentation), used by the HUD's animation clock
+and by a new `IViewerDevice.ShaderSeconds`: the window's wall clock (`ViewerWindow.VguiSeconds`), held while the viewer is
+paused, set in `DrawSceneOver` beside `ProxySeconds`. `Device3D` copies it to `WorldRenderer.ShaderSeconds`, and water's
+scroll reads that (`WorldRenderer.Water.cs`); the offscreen test target sets it from its own clock. Water's
+`AnimatedTexture` frame and bump transform are proxies and stay on curtime. Tested by `HeldClockTests` and
+`ViewerPresenterTests.DrawSceneOver_PlayingThenPausedThenPlaying_HandsTheShaderTheWallClockHeldByThePause`, each red
+under its own sabotage. **Untested link**, as B914's: `Device3D.DrawFrame`'s copy into `WorldRenderer` needs a window, and
+no demo in hand shows scrolling water. **Not verified by looking.**
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 

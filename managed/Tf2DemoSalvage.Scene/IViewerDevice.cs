@@ -62,6 +62,9 @@ public interface IViewerDevice
     /// <summary>`gpGlobals->curtime` at the moment drawn, in seconds: the clock every time-driven material proxy reads (B914).</summary>
     public double ProxySeconds { get; set; }
 
+    /// <summary>The shader API's `CurrentTime()`, wall time held while the viewer is paused: water's `$scroll1`/`$scroll2` (B916).</summary>
+    public double ShaderSeconds { get; set; }
+
     /// <summary>Whether a map's world is on the device.</summary>
     public bool HasWorld { get; }
 

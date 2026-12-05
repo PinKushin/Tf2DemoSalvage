@@ -120,9 +120,10 @@ public sealed class MomentSceneJiggleClockTests
     }
 
     /// <summary>A one-bone model whose bone is a flexible jiggle bone of length 10, tip mass 100, every spring zero.</summary>
-    private static PropModels.ModelFrames Jiggling()
+    /// <param name="sequence">Its one looping sequence's label.</param>
+    internal static PropModels.ModelFrames Jiggling(string sequence = "idle")
     {
-        PropModels.SkinnedModel model = SyntheticSkinnedModel.WithFlags(("idle", 0x0001));
+        PropModels.SkinnedModel model = SyntheticSkinnedModel.WithFlags((sequence, 0x0001));
 
         return new PropModels.ModelFrames(
             [
