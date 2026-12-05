@@ -210,7 +210,9 @@ public sealed class CritPowerSounds
             // From where his record had him at the change: a deleted player is drawn nowhere now (review).
             (float X, float Y, float Z) from = charge.At;
 
-            // `StopSoundByHandle` stops every wave the script names, on its channel (`SoundEmitterSystem.cpp:865-879`).
+            // `StopSoundByHandle` stops every wave the script names, on its channel (`SoundEmitterSystem.cpp:865-879`). In the
+            // emit's own phase, so the frame's stable sort keeps each stop before its own emit and after the edge before it
+            // (review, Fable): in the network phase every stop of a frame went first, and an Off never cut its On.
             if (scripts.TryGetValue(ChargeCritOn, out SoundScriptEntry on))
             {
                 foreach (string wave in on.Waves)
@@ -219,6 +221,7 @@ public sealed class CritPowerSounds
                         tick, wave, ExplosionSounds.NotPrecached, charge.Entity, on.Channel, 0f, 0, 0, 0f, from.X, from.Y, from.Z)
                     {
                         IsStop = true,
+                        Order = new ClientSoundOrder(ClientSoundPhase.DataChanged, 0, 0),
                     });
                 }
             }

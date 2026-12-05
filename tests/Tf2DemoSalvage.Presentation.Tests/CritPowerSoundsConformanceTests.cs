@@ -262,7 +262,9 @@ public sealed class CritPowerSoundsConformanceTests
 
     /// <remarks>
     /// **A frame that steps over changes hears each, in order** (review): 100 to 105 reaches a remove and an add at 103, as
-    /// stop, `…Off`, stop, `…On`; the frame before them reaches none.
+    /// stop, `…Off`, stop, `…On`; the frame before them reaches none. **All four carry one in-frame order** (review, Fable):
+    /// the sound presenter's stable sort by phase keeps them as listed only then; a stop in the network phase went before
+    /// every emit of the frame, and an `…Off` never cut the `…On` before it.
     /// </remarks>
     [Test]
     public void Step_AFrameSteppingOverTwoChargeCrits_EmitsBothInOrder()
@@ -271,11 +273,14 @@ public sealed class CritPowerSoundsConformanceTests
         ChargeCritEdge[] charges = [new(103, 3, false), new(103, 3, true)];
 
         sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges).ShouldBeEmpty();
-        sounds.Step(105, [], At, Scripts(), silent: false, seeked: false, charges: charges)
-            .Select(static sound => (sound.Name, sound.IsStop, sound.Tick))
+        IReadOnlyList<SceneSound> heard = sounds.Step(105, [], At, Scripts(), silent: false, seeked: false, charges: charges);
+
+        heard.Select(static sound => (sound.Name, sound.IsStop, sound.Tick))
             .ShouldBe([
                 ("weapons/weapon_crit_charged_on.wav", true, 105), ("weapons/weapon_crit_charged_off.wav", false, 105),
                 ("weapons/weapon_crit_charged_on.wav", true, 105), ("weapons/weapon_crit_charged_on.wav", false, 105)]);
+        heard.Select(static sound => sound.Order).Distinct().ShouldHaveSingleItem()
+            .ShouldBe(new ClientSoundOrder(ClientSoundPhase.DataChanged, 0, 0));
     }
 
     /// <remarks>
@@ -293,6 +298,42 @@ public sealed class CritPowerSoundsConformanceTests
 
         sounds.Step(301, [], At, Scripts(), silent: false, seeked: false, charges: charges)
             .Select(static sound => (sound.Name, sound.IsStop)).ShouldBe([("weapons/weapon_crit_charged_on.wav", true), ("weapons/weapon_crit_charged_on.wav", false)]);
+    }
+
+    /// <remarks>
+    /// **A seek's replay frame passes nothing** (review, Fable): the replay hears nothing, and its landing decides what was
+    /// heard. A silent pass leaves the cursor at 100, so the frame at 301 hears the remove at 300 too; the control is the
+    /// heard pass above, after which 301 hears only its own.
+    /// </remarks>
+    [Test]
+    public void PassCharges_ASilentFrame_LeavesTheCursorWhereItWas()
+    {
+        CritPowerSounds sounds = new();
+        ChargeCritEdge[] charges = [new(100, 3, true), new(300, 3, false), new(301, 3, true)];
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: charges);
+
+        sounds.PassCharges(300, silent: true);
+
+        sounds.Step(301, [], At, Scripts(), silent: false, seeked: false, charges: charges)
+            .Where(static sound => !sound.IsStop).Select(static sound => sound.Name)
+            .ShouldBe(["weapons/weapon_crit_charged_off.wav", "weapons/weapon_crit_charged_on.wav"]);
+    }
+
+    /// <remarks>
+    /// **`Forget` forgets what was heard** (review, Fable): a new demo's first frame hears its own tick's change, as any
+    /// first frame does, and none before it. Unforgotten, the cursor at 500 would leave the change at 100 unheard.
+    /// </remarks>
+    [Test]
+    public void Forget_AfterHearingChanges_HearsTheNextFirstFramesOwn()
+    {
+        CritPowerSounds sounds = new();
+        sounds.Step(500, [], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(500, 3, true)]);
+
+        sounds.Forget();
+
+        sounds.Step(100, [], At, Scripts(), silent: false, seeked: false, charges: [new ChargeCritEdge(50, 3, false), new ChargeCritEdge(100, 3, true)])
+            .Where(static sound => !sound.IsStop).Select(static sound => sound.Name)
+            .ShouldBe(["weapons/weapon_crit_charged_on.wav"]);
     }
 
     [Test]
