@@ -1119,12 +1119,13 @@ public sealed class MomentPresenterTests
         MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
         MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource() };
 
-        presenter.Show(0d, View() with { RealTime = 5d, ViewerPaused = true });
+        // A paused viewer's view, as production makes it: not playing, and paused (`ClientFrameTime.Of`, review 7, Sonnet).
+        presenter.Show(0d, View() with { RealTime = 5d, Playing = false, ViewerPaused = true });
         presenter.PoseNow();
         models.HoldsJiggle.ShouldBeTrue("the control: the landing itself holds");
 
         presenter.PlaysThrough = true;
-        presenter.Show(1d, View() with { RealTime = 6d, ViewerPaused = true });
+        presenter.Show(1d, View() with { RealTime = 6d, Playing = false, ViewerPaused = true });
         presenter.PoseNow();
 
         models.HoldsJiggle.ShouldBeFalse();
