@@ -145,7 +145,26 @@ public sealed class LaunchOptionsTests
         }
         finally
         {
+            DeleteMadeFolder(folder);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a folder a test made, reporting rather than failing when something outside the test host holds it (B908): an
+    /// empty folder made under `bin` was once held by a scanner, most likely the indexer or antivirus, and `Delete` threw
+    /// though the test had passed. Nothing a test asserts depends on the delete, so a held folder is written to the test's
+    /// output with its path and left.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    private static void DeleteMadeFolder(string folder)
+    {
+        try
+        {
             System.IO.Directory.Delete(folder);
+        }
+        catch (System.IO.IOException held)
+        {
+            TestContext.Out.WriteLine($"B908: left '{folder}', held outside the test host: {held.Message}");
         }
     }
 
@@ -174,6 +193,30 @@ public sealed class LaunchOptionsTests
         }
         finally
         {
+            DeleteMadeFolder(folder);
+        }
+    }
+
+    /// <remarks>
+    /// B908: a folder that cannot be deleted is left and reported, never a failure. A file inside makes `Delete` throw the
+    /// same `IOException` a scanner's handle did.
+    /// </remarks>
+    [Test]
+    public void DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt()
+    {
+        string folder = System.IO.Directory.CreateDirectory(System.IO.Path.GetFullPath($"b908-held-{Guid.NewGuid():N}")).FullName;
+        string inside = System.IO.Path.Combine(folder, "held.txt");
+        System.IO.File.WriteAllText(inside, "held");
+
+        try
+        {
+            Should.NotThrow(() => DeleteMadeFolder(folder));
+
+            System.IO.Directory.Exists(folder).ShouldBeTrue("left");
+        }
+        finally
+        {
+            System.IO.File.Delete(inside);
             System.IO.Directory.Delete(folder);
         }
     }

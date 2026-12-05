@@ -49161,7 +49161,7 @@ running beforehand. Dispose with the wait removed reddened it on "the pass ended
 test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
 close that waits for the pass's next tick.
 
-## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — OPEN
+## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — FIXED 2026-12-05
 
 *Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
 threw `IOException`, "being used by another process", for the empty `b828-folder-<guid>` it created under `bin`. The
@@ -49169,6 +49169,14 @@ production code under test only asks `Directory.Exists` of it (`LaunchOptions.cs
 was outside the test host, most likely the indexer or antivirus scanning a new folder. The folder was still there afterwards,
 and deleting it by hand then succeeded. A flake is a defect: the test should make its folder where nothing scans, or own its cleanup
 so a held handle fails nothing the test asserts.
+
+**Fixed by the second route.** The folder cannot move out of the working directory: the test's point is a bare name
+(`-game <name>`) that resolves against it. So both tests that make such a folder (this one and
+`Read_AnUnknownFlagBeforeADriveRelativeFolder_OpensTheFolder`) now clean up through `LaunchOptionsTests.DeleteMadeFolder`.
+On `IOException` it writes the folder and the message to the test's output and leaves the folder, since nothing either
+test asserts depends on the delete. Tested by `DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt`: a file inside
+the folder makes `Delete` throw the same `IOException`. It went red when the helper rethrew. The scanner's hold itself
+cannot be reproduced on demand, so the flake is **not observed fixed**, only made unable to fail a test.
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
