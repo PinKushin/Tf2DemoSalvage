@@ -62,6 +62,10 @@ public sealed class NameTable
     /// <returns>The name.</returns>
     public string? Name(int index) => _names.TryGetValue(index, out string? name) ? name : null;
 
+    /// <summary>Every name the table holds, in no particular order.</summary>
+    /// <remarks>A live view: enumerate it only once the timeline is built, never while messages still apply.</remarks>
+    public IEnumerable<string> Names => _names.Values;
+
     /// <summary>Whether any index holds this name, compared without case.</summary>
     /// <param name="name">The name.</param>
     /// <returns>True when the table holds it.</returns>
