@@ -49093,8 +49093,11 @@ a hand list, as the crit glows have. None other is known; none was searched for.
 *Measured* on `b903_local`: the table holds 6,054 entries; the old list held 12 systems in all, most of them from the
 hand lists, not from the table. The load reads 3.5 s more textures and holds about 680 MB more managed heap, nearly all
 on the large object heap (numbers in `docs/measurements/2026-12-05-b905-precache-every-particle-name.md`). That heap
-growth is a memory cost this change brings, not a parity question. Its cause is unmeasured: decoded texture bytes kept
-on the CPU after upload is a guess. It wants its own investigation. *Read, not measured*: the engine's precache caches
+growth is a memory cost this change brings, not a parity question. *Measured* owner (heap-owners on a full dump, same
+demo): `MapAssets.ParticleMaterials` retains 681.8 MB, the sheets' decoded texel bytes, which stay on the CPU because
+`Device3D.AddDrawable` uploads a sheet lazily, keyed by its `MapTexture`. Materials are shared by name, but
+`TextureFiles` caches a file's raw bytes, not its decode, so two materials on one `.vtf` may each hold a decode: how
+much of the 681.8 MB that is, is unmeasured. Dropping the bytes needs an upload at load and a sheet type without them. *Read, not measured*: the engine's precache caches
 the materials too ("Cache/uncache materials used by particle systems", `particles.h:405-406`); that the engine also
 uploads every texture then is interpolated from that comment. *Tested*:
 `LoadedMapTests.ParticleSystemsUsed_ANameOnlyTheParticleTableHolds_IsLoaded`, which feeds both tables through the demo's
