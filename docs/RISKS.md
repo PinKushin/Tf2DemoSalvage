@@ -49169,10 +49169,11 @@ on (granary's only water is a well whose map patch empties its proxies; koth_har
 **Not verified by looking.** It is the value the model proxies already read (review, Fable), so world and model proxies
 cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and is wall time: B916.
 
-## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, whose clock is unread (2026-12-05) — OPEN
+## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, which is wall time; ours runs on curtime (2026-12-05) — OPEN
 
 Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float curtime=pShaderAPI->CurrentTime()`
-(`materialsystem/stdshaders/water.cpp:499-509`), declared `virtual double CurrentTime() const` in
+in both its paths — the cheap one under `SCROLL1` (`materialsystem/stdshaders/water.cpp:499-509`) and
+`DrawReflectionRefraction`, unconditionally (`water.cpp:317-326`) — declared `virtual double CurrentTime() const` in
 `public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
 `WorldRenderer.Seconds`, which is curtime (B914). If `CurrentTime` is wall time (`Plat_FloatTime`), TF2's water scrolls at
 the same speed at any `demo_timescale` and keeps scrolling while a demo is paused, where ours follows the demo's clock.
@@ -49186,7 +49187,7 @@ slot 2, `IShaderDynamicAPI::CurrentTime` after `SetViewports` and `GetViewports`
 Of the other `pShaderAPI->CurrentTime()` readers in `stdshaders` (refract's `c5.w`, VertexLitGeneric's `$treesway`,
 pyro vision, the scroll/flesh helpers and more), none is implemented here yet; each takes the same clock when it is.
 Next, after B914 and D279 merge: a wall clock for the shader time beside `ProxySeconds`, held while the viewer is paused
-(D279).
+(D279), read by both water paths.
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
