@@ -49177,8 +49177,17 @@ Found in B914's review (Fable; *read*): `Water_DX90`'s draw scrolls by `float cu
 `public/shaderapi/ishaderdynamic.h:160`, whose body is in the closed `shaderapidx9.dll`. We scroll it by
 `WorldRenderer.Seconds`, which is curtime (B914). If `CurrentTime` is wall time (`Plat_FloatTime`), TF2's water scrolls at
 the same speed at any `demo_timescale` and keeps scrolling while a demo is paused, where ours follows the demo's clock.
-Next: decompile `CShaderAPIDx8::CurrentTime` in `shaderapidx9.dll` (paths under `D:` only) and match it. D279 holds the
-viewer's own pause either way; a recorded pause and the timescale are the open question.
+D279 holds the viewer's own pause either way; a recorded pause and the timescale are the open question.
+
+**Read 2026-12-05 (disassembly, current x64 `bin/x64/shaderapidx9.dll`):** `CurrentTime` is wall time. The
+`CShaderAPIDx8` vtable for its `IShaderAPI` subobject (RTTI `.?AVCShaderAPIDx8@@`, offset 0x388) starts at `18007cce8`;
+slot 2, `IShaderDynamicAPI::CurrentTime` after `SetViewports` and `GetViewports` (`ishaderdynamic.h:156-160`), is
+`180018be0`, whose whole body is `jmp [Plat_FloatTime]`. So TF2's water scroll runs at the same speed at any
+`demo_timescale` and keeps scrolling through a recorded demo pause, where ours follows the demo's curtime: a divergence.
+Of the other `pShaderAPI->CurrentTime()` readers in `stdshaders` (refract's `c5.w`, VertexLitGeneric's `$treesway`,
+pyro vision, the scroll/flesh helpers and more), none is implemented here yet; each takes the same clock when it is.
+Next, after B914 and D279 merge: a wall clock for the shader time beside `ProxySeconds`, held while the viewer is paused
+(D279).
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
