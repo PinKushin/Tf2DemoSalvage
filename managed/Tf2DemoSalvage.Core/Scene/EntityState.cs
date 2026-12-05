@@ -490,7 +490,23 @@ public sealed partial class EntityState
     public int SerialNumber { get; }
 
     /// <summary>The class's name, or <c>null</c> when no schema resolved it.</summary>
-    public string? ClassName { get; internal set; }
+    public string? ClassName
+    {
+        get => _className;
+        internal set
+        {
+            _className = value;
+            Version++;
+        }
+    }
+
+    private string? _className;
+
+    /// <summary>
+    /// Moved by every write, forget and class rename, and by nothing else: one state at one version answers every read
+    /// the same, so an answer remembered with it may be handed out again while it holds.
+    /// </summary>
+    internal long Version { get; private set; }
 
     /// <summary>
     /// Whether the entity is currently in the potentially-visible set.
@@ -3390,6 +3406,7 @@ public sealed partial class EntityState
     internal void Set(string key, PropertyValue value)
     {
         _properties.Set(key, value, ++_sequence);
+        Version++;
         _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal);
         _animTimeWritten |= string.Equals(key, AnimTimeKey, StringComparison.Ordinal);
 
@@ -3417,6 +3434,7 @@ public sealed partial class EntityState
     internal void Forget()
     {
         _properties.Clear();
+        Version++;
         _econ[0] = _econ[1] = null;
         SimulatedAtTick = AnimatedAtTick = null;
     }

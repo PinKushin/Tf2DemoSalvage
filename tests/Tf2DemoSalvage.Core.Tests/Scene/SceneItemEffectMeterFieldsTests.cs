@@ -98,4 +98,19 @@ public sealed class SceneItemEffectMeterFieldsTests
         item.Level.ShouldBe(37);
         item.AccountId.ShouldBe(123456789u);
     }
+
+    /// <remarks>
+    /// **An item is read again when its entity changes, and only the change moves**: a delta at 200 that sets the weapon's
+    /// level alone gives the frame at 200 the new level, the frame at 100 keeps the old one, and every other field holds.
+    /// </remarks>
+    [Test]
+    public void PlayersAt_AnItemChangedByALaterDelta_ReadsTheChangeAtItsTick()
+    {
+        DemoTimeline timeline = DemoTimeline.Build(SyntheticPlayer.DemoWithItemEffectMeterFields(levelAt200: 52));
+        SceneItem before = timeline.PlayersAt(100).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
+        SceneItem after = timeline.PlayersAt(200).ShouldHaveSingleItem().Items.ShouldNotBeNull().ShouldHaveSingleItem();
+
+        (before.Level, after.Level).ShouldBe((37, 52));
+        after.ShouldBe(before with { Level = 52 });
+    }
 }

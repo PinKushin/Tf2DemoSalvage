@@ -396,7 +396,13 @@ internal sealed class PropertyBag : IReadOnlyDictionary<string, PropertyValue>
     /// hides keys), so the map's count dates the list. Kept off the bag so <see cref="StateCopy"/> sees no new field, and
     /// weakly, so a map no bag holds any more takes its matches with it.
     /// </remarks>
-    private static readonly ConditionalWeakTable<Dictionary<string, int>, Dictionary<KeyFilter, (int Scanned, (int Slot, string Key)[] Matches)>> MatchesByMap = new();
+    private static readonly ConditionalWeakTable<Dictionary<string, int>, MapMatches> MatchesByMap = new();
+
+    /// <summary>One map's lists, one per filter asked; replaced whole, never edited, so a reader needs no lock.</summary>
+    private sealed class MapMatches
+    {
+        internal (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists = [];
+    }
 
     /// <summary>
     /// The visible entries whose key <paramref name="filter"/> accepts, in the order a full walk gives them — the full walk
@@ -412,25 +418,32 @@ internal sealed class PropertyBag : IReadOnlyDictionary<string, PropertyValue>
     internal MatchingWalk Matching(KeyFilter filter)
     {
         Dictionary<string, int> map = Slots;
-        Dictionary<KeyFilter, (int Scanned, (int Slot, string Key)[] Matches)> byFilter = MatchesByMap.GetOrCreateValue(map);
+        MapMatches held = MatchesByMap.GetOrCreateValue(map);
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists = Volatile.Read(ref held.lists);
 
-        // Two threads may read one frozen map; the lock keeps the per-filter list whole.
-        lock (byFilter)
+        foreach ((KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches) list in lists)
         {
-            if (!byFilter.TryGetValue(filter, out (int Scanned, (int Slot, string Key)[] Matches) found) || found.Scanned != map.Count)
+            if (ReferenceEquals(list.Filter, filter) && list.Scanned == map.Count)
             {
-                // Insertion order is slot order (see Keys), so the list is ascending and the walk can stop at the count.
-                found = (map.Count, Scan(map, filter));
-                byFilter[filter] = found;
+                return new MatchingWalk(this, list.Matches);
             }
-
-            return new MatchingWalk(this, found.Matches);
         }
+
+        // Insertion order is slot order (see Keys), so the list is ascending and the walk can stop at the count. Two threads
+        // reading one frozen map may both scan; whichever list is published last is kept, and both hold the same slots.
+        (int Slot, string Key)[] matches = Scan(map, filter);
+        Volatile.Write(ref held.lists, Replaced(lists, (filter, map.Count, matches)));
+        return new MatchingWalk(this, matches);
     }
 
-    // Apart from Matching, so the closure over the filter is made only when a map is scanned, not on every call.
+    // Both apart from Matching, so a closure over the filter is made only when a map is scanned, not on every call.
     private static (int Slot, string Key)[] Scan(Dictionary<string, int> map, KeyFilter filter) =>
         [.. map.Where(entry => filter.Accepts(entry.Key)).Select(entry => (entry.Value, entry.Key))];
+
+    private static (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] Replaced(
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches)[] lists,
+        (KeyFilter Filter, int Scanned, (int Slot, string Key)[] Matches) found) =>
+        [.. lists.Where(list => !ReferenceEquals(list.Filter, found.Filter)), found];
 
     /// <summary>The walk <see cref="Matching"/> answers.</summary>
     internal readonly struct MatchingWalk(PropertyBag bag, (int Slot, string Key)[] matches)

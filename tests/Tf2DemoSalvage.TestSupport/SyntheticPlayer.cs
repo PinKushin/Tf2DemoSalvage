@@ -1398,8 +1398,9 @@ internal static class SyntheticPlayer
     /// The recorder (entity 1) with every field `CHudItemEffectMeter` reads (tf_hud_itemeffectmeter.cpp): the rage, hype,
     /// revenge, rune and item charge meters, the kart and the spawn counter, and weapon 30 carrying every per-weapon field.
     /// </summary>
+    /// <param name="levelAt200">When given, a delta at tick 200 sets the weapon's `m_iEntityLevel` to it, and nothing else.</param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithItemEffectMeterFields()
+    public static byte[] DemoWithItemEffectMeterFields(int? levelAt200 = null)
     {
         const int ItemClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -1551,9 +1552,8 @@ internal static class SyntheticPlayer
         ];
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
-
-        return SyntheticDemo.From(
-            SyntheticDemo.DefaultProtocol,
+        List<Core.Container.DemoCommand> commands =
+        [
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(
@@ -1567,7 +1567,33 @@ internal static class SyntheticPlayer
                     UpdatedEntries: entities.Count,
                     LengthBits: bits,
                     UpdateBaseline: false,
-                    Body: body)));
+                    Body: body)),
+        ];
+
+        // A delta at tick 200 that changes only the weapon's level: what an item list remembered between frames must see.
+        if (levelAt200 is { } level)
+        {
+            DecodedEntity changed = Entity(decoder, ItemClassId, 30, new Dictionary<string, PropertyValue>
+            {
+                ["m_iEntityLevel"] = PropertyValue.FromInt(level),
+            }) with { UpdateType = EntityUpdateType.Delta };
+            byte[] delta = decoder.EncodeEntities([changed], [], isDelta: true, 0, out int deltaBits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                200,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: true,
+                    DeltaFromTick: 100,
+                    BaselineIndex: false,
+                    UpdatedEntries: 1,
+                    LengthBits: deltaBits,
+                    UpdateBaseline: false,
+                    Body: delta)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
     /// <summary>
