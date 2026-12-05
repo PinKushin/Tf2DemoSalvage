@@ -49159,16 +49159,15 @@ it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRender
 plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it.
 
 **Fixed**: every proxy reads `gpGlobals->curtime`, which is the client's clock (`DemoTimeline.CurTickAt`, B880) times the
-tick interval. The frame now hands it to the device: `ViewFrame.CurSeconds`, set as `IViewerDevice.ProxySeconds` in
-`DrawSceneOver`, which `Device3D.DrawFrame` copies to `WorldRenderer.Seconds` before drawing (on the render thread under
+tick interval. The presenter now hands it to the device: the shown moment's `MomentInfo.Seconds`
+(`MomentPresenter.BuiltFor`), set as `IViewerDevice.ProxySeconds` in `DrawSceneOver`, which `Device3D.DrawFrame` copies to `WorldRenderer.Seconds` before drawing (on the render thread under
 `mat_queue_mode 2`, behind the device lock like every other setting). A paused frame holds `CurTickAt`, so the proxies hold
 too (D279). Tested by `ViewerPresenterTests.DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds` (red on
 the fake device's NaN before the fix). **Untested link** (review, Sonnet): `Device3D.DrawFrame`'s copy into
 `WorldRenderer.Seconds` needs a window, and no demo in hand shows a proxy-driven material in view to assert a picture
 on (granary's only water is a well whose map patch empties its proxies; koth_harvest_final and cp_badlands have no water).
-**Not verified by looking.** The device is handed the moment's own `MomentInfo.Seconds`, the value the model proxies
-already read (review, Fable), so world and model proxies cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and
-may not be curtime at all: B916.
+**Not verified by looking.** It is the value the model proxies already read (review, Fable), so world and model proxies
+cannot part. Water's `$scroll1`/`$scroll2` is not a proxy and is wall time: B916.
 
 ## B916 — water's `$scroll1`/`$scroll2` runs on `pShaderAPI->CurrentTime()`, whose clock is unread (2026-12-05) — OPEN
 
