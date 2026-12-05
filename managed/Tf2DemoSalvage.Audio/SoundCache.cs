@@ -348,7 +348,8 @@ public sealed class SoundCache
         while (_arrived.TryDequeue(out (int Generation, long QueuedAt, Loaded Loaded) arrived))
         {
             // B909: every stamp is the one taken where it happened — handed off, read began, decoded, and taken in here,
-            // as it leaves the queue, before this or any later arrival's keeping and logging.
+            // as it leaves the queue, before this arrival's keeping and logging. Arrivals leave one at a time, so a later
+            // arrival's take-in wait includes the keeping and logging of those drained before it in this call.
             long takenAt = Stopwatch.GetTimestamp();
 
             if (arrived.Generation != _generation)

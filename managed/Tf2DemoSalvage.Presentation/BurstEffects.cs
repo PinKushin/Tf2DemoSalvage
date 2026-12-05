@@ -1538,9 +1538,6 @@ public sealed class BurstEffects
     /// <summary>`IsCritBoosted`'s active-weapon branches (B903), or null before the install is read.</summary>
     private Func<ScenePlayer, bool>? _weaponCrits;
 
-    /// <summary>The ticks <see cref="WarmUpCritBoosts"/> runs the crit path for, from the boost's first.</summary>
-    private const int CritWarmUpTicks = 3;
-
     /// <summary>
     /// Runs the crit glow's own path once at level load on scratch state, so the first crit-boosted frame compiles none of
     /// it (B909): its glow offer, its `Weapon_General.CritPower` loop and that loop's deal.
@@ -1561,9 +1558,10 @@ public sealed class BurstEffects
     /// so the offer takes its model and history, and the scratch scene builds and steps the effect. The loop's start runs
     /// `EntitySounds.Emit` inside <see cref="StepCritPower"/>, and its deal here is <see cref="ScriptWaveDeck.Deal"/>.
     ///
-    /// **Nothing shared with playback is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
+    /// **No playback state is touched**: a new <see cref="BurstEffects"/> over a new <see cref="ParticleEffects"/>
     /// and a posed set of its own, a new <see cref="ScriptWaveDeck"/>, a null log, and the particle births left out of the
-    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). The sounds are made and dealt, not played. A throw is
+    /// `--measure` tally (<see cref="ParticleEffect.Uncounted"/>). Process-wide caches are shared: the glow's material name
+    /// is filled into <see cref="ParticleEffects.MaterialOf"/>'s table here, the same value playback would compute. The sounds are made and dealt, not played. A throw is
     /// logged and passed over, since this runs inside the map load.
     /// </remarks>
 #pragma warning disable CA1031 // The warm-up is not needed for playback; any failure in it must not fail the map load (above).
@@ -1598,7 +1596,8 @@ public sealed class BurstEffects
             int glows = 0;
             int sounds = 0;
 
-            for (int tick = From; tick < From + CritWarmUpTicks; tick++)
+            // The boost's first tick is the glow's creation frame, then the particle warm-up's played steps.
+            for (int tick = From; tick <= From + ParticleEffects.WarmUpTicks; tick++)
             {
                 // Each tick's offer alone, as `StepOver` clears it.
                 bursts._burstsNow.Clear();

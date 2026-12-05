@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,15 +60,57 @@ public sealed class CritBoostWarmUpTests
         log.Lines.ShouldContain(line => line.Level == LogLevel.Warning && line.Message.Contains("crit", StringComparison.Ordinal));
     }
 
+    /// <remarks>
+    /// **The warm-up's births are left out of `--measure`'s tally** (B909 retro review), as the particle warm-up's are
+    /// (<c>ParticleWarmUpTests.WarmUp_ABirth_IsNotCountedInBirthsBySystem</c>). Each glow is filed under its effect name
+    /// but carries a name of this test's own, which is what the tally keys on, and the test runs alone since the tally is
+    /// process-wide. The control: the same definition stepped outside the warm-up is counted, so the glow does give birth.
+    /// </remarks>
+    [Test]
+    [NonParallelizable]
+    public void WarmUpCritBoosts_AGlowBirth_IsNotCountedInBirthsBySystem()
+    {
+        const string Red = "test_crit_warm_uncounted_red";
+        const string Blue = "test_crit_warm_uncounted_blue";
+        const string Played = "test_crit_warm_counted";
+        Dictionary<string, ParticleSystem> systems = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CritBoostEffects.EffectName(2)] = Glow(Red),
+            [CritBoostEffects.EffectName(3)] = Glow(Blue),
+        };
+
+        (int, int, int)? warmed = BurstEffects.WarmUpCritBoosts(systems, Scripts, NullLogger.Instance);
+
+        ParticleEffects playing = new();
+        ParticleBurst burst = new(1, Glow(Played), new ParticleControlPoint(default, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ), 100);
+        playing.Bursts([burst], 1f / 66f, null, 100);
+        playing.Bursts([burst], 1f / 66f, null, 101);
+
+        warmed.ShouldBe((1, 1, 1));
+        ParticleEffect.BirthsBySystem.ContainsKey(Red).ShouldBeFalse();
+        ParticleEffect.BirthsBySystem.ContainsKey(Blue).ShouldBeFalse();
+        ParticleEffect.BirthsBySystem.ContainsKey(Played).ShouldBeTrue();
+    }
+
     private static Dictionary<string, ParticleSystem> Glows() => new(StringComparer.OrdinalIgnoreCase)
     {
         [CritBoostEffects.EffectName(2)] = Glow(CritBoostEffects.EffectName(2)),
         [CritBoostEffects.EffectName(3)] = Glow(CritBoostEffects.EffectName(3)),
     };
 
+    /// <summary>A glow that emits a particle a tick, so the warm-up gives birth.</summary>
     private static ParticleSystem Glow(string name) => new(
         Name: name,
-        Emitters: [],
+        Emitters:
+        [
+            new ParticleFunction(
+                Function: "emit_continuously",
+                Name: "emitter",
+                Parameters: new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+                {
+                    ["emission_rate"] = new(DmxAttributeType.Real, 66d),
+                }),
+        ],
         Initializers: [],
         Operators: [],
         Renderers: [],

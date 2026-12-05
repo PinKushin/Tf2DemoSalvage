@@ -45,20 +45,8 @@ public sealed class DemoStringTablesTests
     }
 
     /// <summary>A block written at the layout the reader documents.</summary>
-    internal static byte[] Block(params (string Name, (string Text, byte[]? Data)[] Entries)[] tables)
-    {
-        BitWriter writer = new();
-        writer.Write((uint)tables.Length, 8);
-
-        foreach ((string name, (string Text, byte[]? Data)[] entries) in tables)
-        {
-            writer.WriteString(name);
-            Entries(writer, entries);
-            writer.WriteBit(false);
-        }
-
-        return writer.Build();
-    }
+    internal static byte[] Block(params (string Name, (string Text, byte[]? Data)[] Entries)[] tables) =>
+        SyntheticDemo.StringTablesBlock(tables);
 
     private static byte[] Block()
     {
@@ -66,31 +54,14 @@ public sealed class DemoStringTablesTests
         writer.Write(2, 8);
 
         writer.WriteString("downloadables");
-        Entries(writer, [("a", null)]);
+        SyntheticDemo.StringTablesEntries(writer, [("a", null)]);
         writer.WriteBit(true);
-        Entries(writer, [("client", [0x77, 0x88])]);
+        SyntheticDemo.StringTablesEntries(writer, [("client", [0x77, 0x88])]);
 
         writer.WriteString("instancebaseline");
-        Entries(writer, [("247", [0xAB, 0xCD, 0xEF]), ("48", [0x12])]);
+        SyntheticDemo.StringTablesEntries(writer, [("247", [0xAB, 0xCD, 0xEF]), ("48", [0x12])]);
         writer.WriteBit(false);
 
         return writer.Build();
-    }
-
-    private static void Entries(BitWriter writer, (string Text, byte[]? Data)[] entries)
-    {
-        writer.Write((uint)entries.Length, 16);
-
-        foreach ((string text, byte[]? data) in entries)
-        {
-            writer.WriteString(text);
-            writer.WriteBit(data is not null);
-
-            if (data is not null)
-            {
-                writer.Write((uint)data.Length, 16);
-                writer.WriteBytes(data);
-            }
-        }
     }
 }

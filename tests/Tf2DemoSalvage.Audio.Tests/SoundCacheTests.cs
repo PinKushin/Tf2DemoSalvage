@@ -378,6 +378,10 @@ public sealed class SoundCacheTests
     /// <remarks>
     /// **The arrival line splits the wait it reports** (B909): the queue wait before the read and the wait after the decode
     /// until a call takes it in are both named, so a late start can be put on the pool or on the pass cadence by reading.
+    ///
+    /// **A format test, not a test of the values** (B909 retro review): the job runs inline and the clock is the real one,
+    /// so every wait is near zero and usually prints 0.0. It says each field is there, in order, and not negative where the
+    /// clock moved; it cannot tell one stamp from another. The values were read in the viewer's log (RISKS B909).
     /// </remarks>
     [Test]
     public void Sample_AnOffFrameLoadTakenIn_LogsItsQueueAndTakeInWaits()

@@ -79,19 +79,19 @@ public sealed class ParticleEffect
     {
         UncountedScope scope = new(t_uncounted);
 
-        Count(false);
+        t_uncounted = true;
 
         return scope;
     }
 
-    /// <summary>Restores the thread's counting when disposed.</summary>
+    /// <summary>Restores the thread's <see cref="t_uncounted"/> when disposed.</summary>
     private sealed class UncountedScope(bool was) : IDisposable
     {
-        public void Dispose() => Count(!was);
-    }
+        public void Dispose() => SetUncounted(was);
 
-    /// <summary>Sets whether effects made on this thread from now are counted.</summary>
-    private static void Count(bool counted) => t_uncounted = !counted;
+        /// <summary>Sets <see cref="t_uncounted"/>; static, since an instance member may not write a static field (S2696).</summary>
+        private static void SetUncounted(bool value) => t_uncounted = value;
+    }
 
     /// <summary>The definition this is an instance of.</summary>
     public ParticleSystem System { get; }

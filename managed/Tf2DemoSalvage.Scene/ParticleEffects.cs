@@ -242,6 +242,7 @@ public sealed class ParticleEffects
 
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         ParticleSystem? first = null;
+        int found = 0;
         int warmed = 0;
 
         using IDisposable uncounted = ParticleEffect.Uncounted();
@@ -253,6 +254,8 @@ public sealed class ParticleEffects
             {
                 continue;
             }
+
+            found++;
 
             if (WarmedOrLogged(new ParticleEffects(), Offers(system, 1), systems, materials, log) is { } effects)
             {
@@ -276,8 +279,12 @@ public sealed class ParticleEffects
             }
         }
 
+        // Each count is the one taken where it happened: listed is the input, found a loaded system, warmed one that ran.
         log.LogInformation(
-            "{Message}", string.Create(CultureInfo.InvariantCulture, $"warmed {warmed} of {seen.Count} precached particle systems"));
+            "{Message}",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"warmed {warmed} of {found} loaded particle systems among {names.Count} precached names"));
 
         return warmed;
     }

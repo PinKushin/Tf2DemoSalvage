@@ -49158,8 +49158,12 @@ each pass that every channel had just stopped; it is now false there. *Tested*:
 
 ## B919 — `WeaponModels`' paint-kit caches are written from two threads at once; the viewer crashes (2026-12-05) — FIXED 2026-12-05
 
-Seen while measuring B909: in 3 of about 20 viewer runs on the f12 demo the viewer stopped with "Operations that change
-non-concurrent collections must have exclusive access" (*observed*, from the crash log). The stack ran
+Seen while measuring B909: in viewer runs on `b903_local.dem` (map `itemtest`, the demo every B909 run used; not f12)
+the viewer stopped with "Operations that change non-concurrent collections must have exclusive access" (*observed*,
+from the crash log). Five crash logs are named in `docs/measurements/2026-12-05-b909-crit-glow-first-use-jit.md`, three
+from before this fix's branch and two during B909's second step. The fix's commit said "3 of about 20 runs"; the run
+count was not recorded, and the logs have since rotated out of the viewer's log folder, so it cannot be recounted
+(corrected 2026-12-05 in B909's retro review; this entry first said "3 of about 20 viewer runs on the f12 demo"). The stack ran
 `FrameSequence.Simulate` → `FinishSkip` → `MomentScene.Pose` → `WeaponModels.WeaponSkinFor`. The other writer is
 *inferred*, not caught on a stack: the background checkpoint pass poses through the same `WeaponModels`.
 `MaterialOverrideFor` and `WeaponSkinFor` each cache their answer per item wire in a plain `Dictionary`, checked and
@@ -49753,9 +49757,12 @@ left, both now done:
 **FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
 holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
 *interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
-`crit_power` start now lands at tick 177, its stamp, in every run that reached it — n = 2 of 4 launches; the other 2
-crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed and fixed on its own
-branch `fix/b919-weapon-skins-race`, merging to main). (A first draft closed this with one tick left
+`crit_power` start landed at tick 177, its stamp, in both runs of the first version that reached it — n = 2 of 4
+launches; the other 2 crashed before tick 177 on B919 (`WeaponModels`' paint-kit caches written from two threads, filed
+and fixed on its own branch `fix/b919-weapon-skins-race`). **The merged code was measured afterwards** (B909's retro
+review): at main `9d0547170`, 177 at 177 in 2 of 2 runs; at `8129505f9` (the same crit warm-up, before B905), one run
+started one tick late, 182 for a stamp of 181, on frames waiting 36-41 ms on the GPU device, not investigated
+(measurements/2026-12-05-b909-crit-glow-first-use-jit.md, third step). (A first draft closed this with one tick left
 and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
 *Not verified by listening.*
 

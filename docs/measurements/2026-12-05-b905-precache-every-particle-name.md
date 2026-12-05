@@ -12,18 +12,71 @@ Other agents may have been running at the same time.
 **The table's size** (*measured* with `stringtable-entries b903_local ParticleEffectNames`): 6,054 server-side entries
 in the first block, including `healthgained_*` (636, 637, 832, 833, 856, 857) and `critgun_weaponmodel_*` (1989-1992).
 
+**The 6,054 is reached by two routes, and they agree by measurement.** The probe above reads the table's first
+`dem_stringtables` block; the viewer's `warmed 6054 of 6054` counts the names `LoadedMap.ParticleSystemsUsed` handed the
+warm-up, which come through the timeline's routing of that block (`DemoTimeline`, `DemoStringTables.MessagesOf`). Neither
+is computed from the other; the two numbers are equal on this demo, which is all that is claimed.
+
+**Table, as re-measured 2026-12-05 in B909's retro review** (the first runs had no raw memory or first-frame lines). Before:
+`8129505f9`, detached, one run. After: main `9d0547170` (B905 merged, and B909 as merged), two runs. Same command with
+`TF2VIEW_WINDOW_POS=-3000,100`, through `run-exclusive.ps1`, back to back. Machine load not recorded; the before run's
+frames just ahead of the glow show 36-41 ms `SLOW CAMERA … device` waits that neither after run has, so it ran on a
+busier GPU. Where the new runs differ from the first runs' numbers, the table takes the new runs and the first runs'
+figure is kept in brackets.
+
 | | before | after |
 |---|---|---|
-| systems precached (`warmed N of M`) | 12 | 6,054 |
-| `reading textures` | 6.29 s | 9.77 s |
-| `warming the particle systems` | 0.06 s | 0.45 s |
-| process start to first frame (log stamps) | 20.6 s | 20.8 s |
-| private memory | 2,532 MB | 3,237 MB |
-| GC heap | 1,420 MB | 2,100 MB |
-| large object heap | 1,109 MB | 1,783 MB |
-| first `crit_power` start | tick 177 | tick 177 |
+| systems precached (`warmed N of M`) | 12 | 6,054, 6,054 |
+| `reading textures` | 3.71 s (first run 6.29 s) | 4.96 s, 6.34 s (first run 9.77 s) |
+| `warming the particle systems` | 0.07 s (0.06 s) | 0.94 s, 0.77 s (0.45 s) |
+| `Main entered` to `first frame after the opening state` (log stamps) | 24.4 s (first run 20.1 s) | 22.8 s, 22.1 s (first run 20.8 s) |
+| private memory | 2,562 MB (2,532 MB) | 3,208 MB, 3,235 MB (3,237 MB) |
+| GC heap | 1,420 MB | 2,101 MB, 2,102 MB (2,100 MB) |
+| large object heap | 1,109 MB | 1,783 MB, 1,783 MB |
+| first `crit_power` start | stamped 181, started 182 (first run 177 at 177) | 177 at 177, 177 at 177 |
 
-Raw log lines, before (`viewer-20261205-154910-26876.log`):
+The re-run's before start, stamped 181 rather than 177, is the busy run's: its frames before the glow were 37-43 ms each,
+so the crit player's first stamped emit fell on a later tick. One run; not investigated, and not B905's (the before build
+is the one without B905).
+
+Raw lines of the re-runs. Before, `viewer-20261205-175230-25980.log` and its stdout:
+
+```
+17:52:30.895      [viewer] startup: Main entered 1231 ms after the process started
+17:52:38.986      [assets] reading textures took 3.71s
+17:52:39.055      [assets] warmed 12 of 12 precached particle systems
+17:52:39.056      [assets] warming the particle systems took 0.07s
+17:52:55.337      [viewer] first frame after the opening state draws the camera placed at tick 151
+17:52:55.813      [audio] waiting for 'weapons/crit_power.wav' (tick 181)
+17:52:55.845      [audio] late start 'weapons/crit_power.wav' (tick 181) at tick 182
+  memory: private 2562 MB, working set 1783 MB; GC heap 1420 MB, committed 1434 MB, fragmented 0 MB, slack 13 MB; generations 0, 1, 310, LOH 1109, POH 0 MB; entity model vertices on the CPU 0 in 0 MB
+```
+
+After, run 1, `viewer-20261205-174549-19516.log` and its stdout:
+
+```
+17:45:49.617      [viewer] startup: Main entered 1329 ms after the process started
+17:45:58.778      [assets] reading textures took 4.96s
+17:45:59.716      [assets] warmed 6054 of 6054 precached particle systems
+17:45:59.716      [assets] warming the particle systems took 0.94s
+17:46:12.451      [viewer] first frame after the opening state draws the camera placed at tick 151
+17:46:12.850      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  memory: private 3208 MB, working set 2433 MB; GC heap 2101 MB, committed 2116 MB, fragmented 0 MB, slack 16 MB; generations 0, 0, 317, LOH 1783, POH 0 MB; entity model vertices on the CPU 0 in 0 MB
+```
+
+After, run 2, `viewer-20261205-174704-34180.log` and its stdout:
+
+```
+17:47:04.999      [viewer] startup: Main entered 343 ms after the process started
+17:47:15.383      [assets] reading textures took 6.34s
+17:47:16.156      [assets] warmed 6054 of 6054 precached particle systems
+17:47:16.156      [assets] warming the particle systems took 0.77s
+17:47:27.076      [viewer] first frame after the opening state draws the camera placed at tick 151
+17:47:27.768      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  memory: private 3235 MB, working set 2459 MB; GC heap 2102 MB, committed 2117 MB, fragmented 0 MB, slack 14 MB; generations 0, 0, 319, LOH 1783, POH 0 MB; entity model vertices on the CPU 0 in 0 MB
+```
+
+The first runs' log lines, before (`viewer-20261205-154910-26876.log`; its memory line was not kept):
 
 ```
 [assets] reading textures took 6.29s
@@ -32,7 +85,7 @@ Raw log lines, before (`viewer-20261205-154910-26876.log`):
 [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
 ```
 
-After (`viewer-20261205-154938-34224.log`):
+After (`viewer-20261205-154938-34224.log`; its memory line was not kept):
 
 ```
 [assets] reading textures took 9.77s
@@ -41,10 +94,11 @@ After (`viewer-20261205-154938-34224.log`):
 [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
 ```
 
-**Verdict:** the load reads 3.5 s more textures and holds about 680 MB more managed heap, almost all of it on the large
-object heap. Time from process start to the first frame rose only 0.2 s, which the 3.9 s of extra texture reading and
-warm-up cannot explain if the stages run one after another. Either they overlap with another stage or another stage
-was shorter in the second run. One run each, with other work possibly on the machine, cannot tell which, so this is
-not a claim that the change costs no load time. That the engine precaches the same materials is *read* from
+**Verdict:** the load holds about 680 MB more managed heap, almost all of it on the large object heap (1,420 to
+2,101-2,102 MB GC heap, 1,109 to 1,783 MB LOH), the same in all five runs that print it or were tabled. Texture reading
+grew by 3.5 s in the first pair and by 1.3 to 2.6 s in the re-runs; the absolute times moved by 2 to 3 s between pairs
+on the same build, so the size of that cost is not settled by these runs. Time to the first frame rose 0.7 s in the
+first pair and fell 1.6 to 2.3 s in the re-runs, whose before run ran on a busier GPU, so neither pair supports a claim
+about load time either way. That the engine precaches the same materials is *read* from
 `particles.h:405-406`, not measured. The heap growth's cause is not investigated here; decoded texture bytes kept on
 the CPU after upload is a guess.
