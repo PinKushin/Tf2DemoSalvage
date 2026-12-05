@@ -89,3 +89,50 @@ The glow's first-frame camera cost was first-use tier-0 JIT of the particle runt
 system run once at level load, the two frames went from 33 and 27 ms to 21 ms and under 15 ms. The crit sound now starts at
 tick 178, on the first frame after its load, where it started at 179 before. About 17 ms of crit-only JIT is left in the
 first frame.
+
+## Second step: the crit path warmed too (2026-12-05, branch fix/b909-finish)
+
+**Change.** `BurstEffects.WarmUpCritBoosts`, called from `LevelSystems.Load` for a demo, runs the crit path for three ticks
+on scratch state: a new `BurstEffects` over a new `ParticleEffects` and an empty `EntityModelSet`, one crit-boosted player,
+`AddCritBoosts`, `StepCritPower` with the level's scripts, `ParticleEffects.Bursts`, and a new `ScriptWaveDeck` dealing the
+loop. The particle warm-up now also keeps its births out of `ParticleEffect.BirthsBySystem`.
+
+**Environment.** Debug viewer, base `08dac9246` plus this branch's working tree, built clean (0 warnings, 0 errors). The
+listing threshold `PauseLedger.SlowMilliseconds` was NOT lowered: the stock 50 ms build. Other agents' gate and UI runs
+were on the machine before and between these runs (the lock serialised the desktop, not the CPU); load not recorded.
+Same command as above.
+
+**Result, two runs** (`viewer-20261205-140200-36040.log`, `viewer-20261205-140319-35364.log`):
+
+```
+14:02:07.419      [assets] warmed 12 of 12 precached particle systems
+14:02:07.500      [assets] warmed the crit glow's path (1 glows, 1 sounds dealt) in 53.5 ms
+14:02:15.651      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+14:02:15.655      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.6 ms, read 0.7 ms, decode 0.4 ms, taken in 1.9 ms after; 363864 frames)
+14:02:15.656      [audio] sound start tick 177 weapons/crit_power.wav : src 1 : channel 6 : gain 1
+14:02:15.660      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  main thread jit: 314 methods, 36.2 ms compiling
+
+14:03:25.775      [assets] warmed 12 of 12 precached particle systems
+14:03:25.830      [assets] warmed the crit glow's path (1 glows, 1 sounds dealt) in 37.8 ms
+14:03:33.862      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+14:03:33.865      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.5 ms, read 0.6 ms, decode 0.4 ms, taken in 1.2 ms after; 363864 frames)
+14:03:33.870      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+  main thread jit: 314 methods, 30.7 ms compiling
+```
+
+The glow's particle batch draws from tick 178 (`particle batch effects/electric1 at 178`), as before. No `SLOW FRAME` between
+`crit glow from tick 177` and the late start in either run. The opening frame's `SLOW FRAME 2019 ms` and `1273 ms` (the
+first rendered frame after the load) is present in the earlier runs too (`1167` and `1285 ms` at 12:56) and is not this
+change's. Whole-run main-thread JIT 314 methods, 36.2 and 30.7 ms, against 527 methods, 44.1 and 44.6 ms for the restored
+build before this step; same threshold, but a busier machine, so the milliseconds are indicative only and the method count
+is the comparison.
+
+**Two other runs of this build crashed** before tick 177 (`viewer-20261205-135006-32200.log`,
+`viewer-20261205-140251-32668.log`) with `InvalidOperationException: Operations that change non-concurrent collections must
+have exclusive access`. The same crash is in three logs from before this branch (`viewer-20261205-124647-35124.log`,
+`-125016-11516.log`, `-125406-31924.log`), whose stack is `WeaponModels.WeaponSkinFor`'s dictionary write
+(`WeaponModels.PaintKits.cs:114`) under `FramePresenter.FinishSkip`. Not this change's; not filed yet.
+
+**Verdict.** With the crit path warmed at load, the first `crit_power` start lands on its own tick, 177, in both runs: the
+off-frame load is taken in 1.2 to 1.9 ms, inside the start's frame.

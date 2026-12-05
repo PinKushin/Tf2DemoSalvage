@@ -49520,7 +49520,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — CLOSED 2026-12-05 (the sound path is the engine's; the slow frames are fixed; one tick of JIT is B595's)
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED 2026-12-05 (the sound path is the engine's; the first crit frames' JIT is warmed at load; the start lands at 177)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49636,7 +49636,8 @@ live run). Its frames around the crit start were not measured on their own. Two 
    particle system alive in this demo, so its frames paid for compiling all of the particle code.
    **The engine (*read*):** `PrecacheParticleSystem` (cdll_client_int.cpp:806-810) adds the name and calls
    `CParticleSystemMgr::PrecacheParticleSystem`, which caches the system's materials (particles.h:405-406). Its
-   operators are native code, so nothing is left to prepare when the first one is born.
+   operators are native code, so nothing is left to compile when the first one is born (*interpolated*: what the first
+   birth does in TF2 beyond that precache was not read).
    **The fix:** we do the same work at the same point. `ParticleEffects.WarmUp` runs every precached system for
    `WarmUpTicks` (3) ticks, at level load right after the assets are read (`LoadedMap.Read`). Each system is born on one
    hitbox, stepped with `Bursts` and drawn with `Build`, on a scratch scene that is then thrown away. It is seeded by key,
@@ -49645,7 +49646,9 @@ live run). Its frames around the crit start were not measured on their own. Two 
    **After (*measured*, same command, two runs, warm; measurements/2026-12-05-b909-crit-glow-first-use-jit.md):** no
    `SLOW FRAME` near tick 177 in either run, and with the 15 ms detail threshold the glow's second frame was no longer listed.
    Glow frame 1 after: `21 ms ... camera 16.0 ... main jit 229 methods 17.0 ms` (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
-   Whole run main-thread JIT: 527 methods, 44.1 ms, was 825 and 71.9 ms (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   Whole run main-thread JIT, like for like, one run each of the 15 ms detail build (measurements/2026-12-05-b909-crit-glow-first-use-jit.md):
+   591 methods and 55.6 ms after, 825 and 71.9 ms before (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
+   The restored build's 527 methods, 44.1 ms has no before of its own, so it is not compared (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
    The glow now draws from tick 178 (`particle batch effects/electric1 at 178`, was 179), and:
 
    ```
@@ -49658,22 +49661,46 @@ live run). Its frames around the crit start were not measured on their own. Two 
    **What is left in the glow's first frame (*measured*, the JIT listing):** tier-0 compiling of crit-specific code that
    runs only once a glow exists, 17 ms of it (measurements/2026-12-05-b909-crit-glow-first-use-jit.md). That is `CritBoostEffects.Update`/`Create`/`EffectAt`, the
    generic collections over `CritBoostEffects.Glow`, `CritBoostRun`, `EntityModelSet.PosedHitboxes`/`AbsOrigin`,
-   `BurstEffects.CritPowerAt`, and the sound side's `ScriptWaveDeck.Deal`/`EntitySounds.Emit`. The frame now stays under
-   the slow-frame line (`StallReport.StallSeconds`). No warm-up is built for these. Most of them are generic instantiations
-   over value types, which `RuntimeHelpers.PrepareMethod` cannot compile ahead (B876 fix 22's measurement, dropped with
-   that branch's reset); only running the crit path would.
+   `BurstEffects.CritPowerAt`, and the sound side's `ScriptWaveDeck.Deal`/`EntitySounds.Emit`. The frame stays under the
+   slow-frame line (`StallReport.StallSeconds`), but it put the start at 178. (A draft said `RuntimeHelpers.PrepareMethod`
+   cannot compile these ahead, citing B876 fix 22's measurement; that measurement was dropped with that branch's reset, so
+   the claim is unverifiable here and nothing below rests on it.)
+   **The second step, 2026-12-05:** `BurstEffects.WarmUpCritBoosts` runs that path at level load too, from
+   `LevelSystems.Load` when a demo is open: one crit-boosted player for three ticks through `AddCritBoosts`,
+   `StepCritPower` with the level's scripts, `ParticleEffects.Bursts` and a scratch `ScriptWaveDeck`'s `Deal`, all on new
+   instances (an empty `EntityModelSet`, so the glow is offered undrawn). It shares nothing with playback: no deck, seed or
+   counter of the viewer's, and the particle warm-ups' births are kept out of `ParticleEffect.BirthsBySystem`
+   (`ParticleEffect.Uncounted`), so `--measure`'s "particle systems +N" still counts playback's first birth. Each system's
+   warm-up and the crit warm-up catch and log their own failure, so a bad `.pcf` system no longer fails the map load.
+   **After (*measured*, two runs, measurements/2026-12-05-b909-crit-glow-first-use-jit.md):**
+
+   ```
+   14:02:15.651      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   14:02:15.655      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.6 ms, read 0.7 ms, decode 0.4 ms, taken in 1.9 ms after; 363864 frames)
+   14:02:15.660      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+   14:03:33.862      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+   14:03:33.865      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.5 ms, read 0.6 ms, decode 0.4 ms, taken in 1.2 ms after; 363864 frames)
+   14:03:33.870      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 177
+   ```
+
+   The load is taken in the start's own frame, as TF2's mixer takes a channel on the first paint after its data arrives.
+   Two other runs of the same build crashed before tick 177 in `WeaponModels.WeaponSkinFor` (a dictionary written
+   concurrently), a crash already in three logs from before this change (measurements/2026-12-05-b909-crit-glow-first-use-jit.md).
 2. **Read 2026-12-05 (engine.dll, current build): TF2's sound update follows its render, once a host frame, on the main
-   thread, as ours does.** `_Host_RunFrame` (FUN_1801a5eb0, named by its own telemetry string) calls
+   thread, as ours does.** The build read: `bin/x64/engine.dll`, PE TimeDateStamp `0x6B0495B3` (2026-11-23 19:36:19 UTC),
+   5,227,160 bytes; the addresses below belong to it. `_Host_RunFrame` (FUN_1801a5eb0, named by its own telemetry string) calls
    `_Host_RunFrame_Render` (FUN_1801a7670) at `0x1801a6a9c`. The `_Host_RunFrame_Sound` scope opens on the next
    instructions (`0x1801a6aa8`). `snd_mix_async` defaults to `"0"` (FUN_180001bb0), so the paint is not moved to a mixer
-   thread. So the readiness check runs once per host frame after the render, and a frame's length decides when a waiting
-   channel is taken. That is the same order as `ViewerSession.Frame`'s `PlaySounds` after the camera.
+   thread. So the readiness check runs once per host frame after the render (*interpolated* from the order of the two
+   scopes: the paint inside the sound scope was not followed to the ready check), and a frame's length decides when a
+   waiting channel is taken. That is the same order as `ViewerSession.Frame`'s `PlaySounds` after the camera.
 
-**CLOSED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
-holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*). The late
-start came from our slow frames, and item 1 removed most of that. **What remains is a general cost, not this bug's:** one
-tick, from tier-0 JIT of crit-only code in the glow's first frame. That first-use compile cost belongs to B595, the open
-entry on first-seconds hitches (finding 84), where it is now listed. *Not verified by listening.*
+**FIXED 2026-12-05.** The sound path is the engine's: it loads asynchronously at first use (*measured* in TF2's own log),
+holds the channel and starts it whole (*read*), and checks readiness once a host frame after render (*read*, the last step
+*interpolated*). The late start came from our first crit frames' tier-0 JIT, and item 1's two warm-ups remove it: the first
+`crit_power` start now lands at tick 177, its stamp, in both measured runs. (A first draft closed this with one tick left
+and handed it to B595; B595 says its hitches are not JIT, so that hand-off was wrong and is withdrawn.)
+*Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
@@ -64924,12 +64951,6 @@ in play, so it would not have moved the read. Its timing is carried from `Weapon
 **Threads (read from code):** `OpenGame` runs inside `ReadMap`, which the demo load awaits behind its `_readingMap`
 barrier (B507) and may run on a pool thread; `WeaponMuzzleFlashes._scripts` is a plain dictionary filled there and read
 (and lazily added to by `For`) on the game thread only after that load completes, so the task's completion orders them.
-
-**A first crit glow (from B909, 2026-12-05, *measured*).** On `b903_local.dem` the glow's first frame still compiles
-crit-only code at tier 0 after the particle warm-up: 229 methods, 17.0 ms of main-thread JIT
-(measurements/2026-12-05-b909-crit-glow-first-use-jit.md). That frame makes the first `crit_power` start land one tick
-late (tick 178 for 177). Most of it is generic instantiations over value types, which `RuntimeHelpers.PrepareMethod`
-cannot compile ahead; only running the crit path once at load would.
 
 ## B594 — `LevelLighting.SunFrom`'s 5.8% is not explained by how often it runs; the first-person undrawn pass lights a model nothing draws — FIXED 2026-10-26: each call was a 0.3 ms terrain sweep (measurements/2026-10-26-threaded-particles-and-sun.md)
 

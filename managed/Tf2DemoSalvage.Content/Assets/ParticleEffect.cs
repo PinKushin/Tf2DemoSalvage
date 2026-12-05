@@ -58,6 +58,41 @@ public sealed class ParticleEffect
     /// <summary>How many distinct systems are in <see cref="BirthsBySystem"/>, kept beside it so a per-frame read takes no bucket lock (B595 review).</summary>
     public static int SystemsBorn => global::System.Threading.Volatile.Read(ref _systemsBorn);
 
+    /// <summary>Whether effects made on this thread now are left out of <see cref="BirthsBySystem"/>.</summary>
+    [ThreadStatic]
+    private static bool t_uncounted;
+
+    /// <summary>Whether this effect's births are counted in <see cref="BirthsBySystem"/>, decided when it is made.</summary>
+    private readonly bool _counted;
+
+    /// <summary>
+    /// Leaves every effect made on this thread until the scope is disposed out of <see cref="BirthsBySystem"/> and
+    /// <see cref="SystemsBorn"/> (B909): a level load's warm-up is not playback, and `--measure`'s "particle systems +N"
+    /// must still see playback's first birth of each system.
+    /// </summary>
+    /// <returns>The scope; disposing it restores what was set before.</returns>
+    /// <remarks>
+    /// Decided at construction, on the thread that makes the effect, since a burst's steps run on workers. A child takes
+    /// its parent's, as it is made in its parent's constructor.
+    /// </remarks>
+    public static IDisposable Uncounted()
+    {
+        UncountedScope scope = new(t_uncounted);
+
+        Count(false);
+
+        return scope;
+    }
+
+    /// <summary>Restores the thread's counting when disposed.</summary>
+    private sealed class UncountedScope(bool was) : IDisposable
+    {
+        public void Dispose() => Count(!was);
+    }
+
+    /// <summary>Sets whether effects made on this thread from now are counted.</summary>
+    private static void Count(bool counted) => t_uncounted = !counted;
+
     /// <summary>The definition this is an instance of.</summary>
     public ParticleSystem System { get; }
 
@@ -304,6 +339,7 @@ public sealed class ParticleEffect
 
         System = system;
         Particles = new ParticleStore { Seed = seed };
+        _counted = !t_uncounted;
 
         // `Init( pDef, flDelay, seed )` stores `-flDelay` as every one of the collection's times (B564).
         Particles.RewindTo(-delay);
@@ -1239,6 +1275,12 @@ public sealed class ParticleEffect
     private void BirthAt(float born)
     {
         ParticleSystems.Birth(System, Particles, PointsAt(born)[0].At, DefaultLifetime, born);
+
+        if (!_counted)
+        {
+            return;
+        }
+
         // TryAdd is atomic, so exactly one caller sees a system's first birth and counts it.
         if (BirthsBySystem.TryAdd(System.Name, 1L))
         {
