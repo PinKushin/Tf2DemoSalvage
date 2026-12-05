@@ -59,6 +59,9 @@ public interface IViewerDevice
     /// <summary>The local player's `GetFOVDistanceAdjustFactor()`, dividing the detail fade (`detailobjectsystem.cpp:2813-2825`).</summary>
     public float DetailFovFactor { get; set; }
 
+    /// <summary>`gpGlobals->curtime` at the moment drawn, in seconds: the clock every time-driven material proxy reads (B914).</summary>
+    public double ProxySeconds { get; set; }
+
     /// <summary>Whether a map's world is on the device.</summary>
     public bool HasWorld { get; }
 

@@ -1420,6 +1420,36 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The material proxies' clock is `curtime` at the moment drawn** (B914): every time-driven proxy (`Sine`,
+    /// `TextureScroll`, `AnimatedTexture`, water's scroll) reads `gpGlobals->curtime`, which the window never handed the
+    /// device, so each drew at 0. The window shows tick 12 of a demo whose packets run to 20, with no pause, no slam and no
+    /// stated interval, so it plays at the default; the fake device starts at NaN, so a frame that sets nothing fails.
+    /// </remarks>
+    [Test]
+    public void DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+        Questions asked = new();
+        FakeViewerDevice device = new();
+
+        using (loader)
+        {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
+            string demo = Path.Combine(_folder, "proxies.dem");
+            File.WriteAllBytes(demo, Core.Tests.SyntheticDemo.From(
+                Core.Tests.SyntheticDemo.DefaultProtocol,
+                Core.Tests.SyntheticDemo.Packet(Core.Tests.SyntheticDemo.DefaultProtocol, 20)));
+            loader.LoadDemo(demo).Loaded.ShouldBeTrue();
+            loader.ShowMoment(12d);
+
+            loader.DrawSceneOver(device, 0f, 0f, 0f, leafVis: false, new FrameOverlay(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0))));
+
+            device.ProxySeconds.ShouldBe(12d * Core.Scene.PlaybackClock.DefaultIntervalPerTick, 1e-6);
+        }
+    }
+
     [Test]
     public void BuildOverlay_WithTheWindowAttached_AsksItForTheFrameTheScoreboardKeyAndTheClock()
     {
@@ -1707,9 +1737,11 @@ public sealed class ViewerPresenterTests
         (ViewerPresenter loader, _, _) = Loader();
         FakeViewerDevice device = new();
         FrameOverlay overlay = new(new Tf2DemoSalvage.Scene.Hud.VguiDrawList(static _ => (0, 0)));
+        Questions asked = new();
 
         using (loader)
         {
+            loader.AttachWindow(asked.Window(loader), new FpsPanelTests.SolidGdi());
             loader.LoadDemo(WriteDemo("draw")).Loaded.ShouldBeTrue();
 
             loader.DrawSceneOver(device, 0.1f, 0.2f, 0.3f, leafVis: false, overlay);

@@ -67,6 +67,9 @@ public readonly record struct ViewFrame(
     /// (B880 review 14, item 1) and moved by a slam (item 5).
     /// </summary>
     public double CurTick => Timeline?.CurTickAt(ShownTick) ?? ShownTick;
+
+    /// <summary><see cref="CurTick"/> in seconds: what a material proxy reads as `gpGlobals->curtime` (B914).</summary>
+    public double CurSeconds => CurTick * (Timeline is { IntervalPerTick: > 0f } timed ? timed.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick);
 }
 
 /// <summary>

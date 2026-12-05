@@ -62,6 +62,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public float DetailFovFactor { get; set; } = float.NaN;
 
+    public double ProxySeconds { get; set; } = double.NaN;
+
     public bool HasWorld { get; set; } = true;
 
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
