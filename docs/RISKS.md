@@ -47655,8 +47655,8 @@ reviewer, Codex): Microsoft's `KNOWNFOLDERID` table gives `FOLDERID_ProgramFiles
 **Before the fix it was a probe bug, not a viewer one — priority lowered** (review 5, *read*). The viewer is
 `net10.0-windows` (`Tf2DemoSalvage.Viewer3D.csproj`), and the only callers of `PrepareAsync` and `Find` are
 `ViewerPresenter.cs` ~:805 and ~:1039; `Presentation` is `net10.0`, but nothing else reaches it, and the CLI constructs no
-`MapProvider`. So the reachable form is **`ProbeInstall.Map` answers null on a non-Windows host** (Linux CI, a probe run
-there), as `ProbeInstall.Map`'s remark says; the viewer never meets B890 on any Windows .NET 10 runs on (review 6).
+`MapProvider`. So the reachable form was **`ProbeInstall.Map` answering null on a non-Windows host** (Linux CI, a probe
+run there), as `ProbeInstall.Map`'s remark said; the viewer never meets B890 on any Windows .NET 10 runs on (review 6).
 
 **What is verified and what is not.** Verified, *read*: `Locate` answers null and `Find` answers `NotInstalled` (the
 code path above, `MapProvider.cs` ~:152-200, and `MapLocator`'s constructor guard). The download is *read, not run*:
@@ -47665,16 +47665,17 @@ downloads a map `TF2_FOLDER` holds, once, and then draws no world from it (above
 and "needs a seam for `ProgramFilesX86`"): `MapProvider`'s constructor takes `steamLibraryFile` as a plain string
 (`MapProvider.cs` ~:82-94), so `MapProviderTests.Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` passes `""`
 with a game folder whose `maps` holds the map, and asserts it is found. It was `[Explicit]` until the fix — it failed on
-the code before it, seen 2026-11-27 — and B890's fix removed the attribute. The probes inherit the bug through
-`ProbeInstall.Map`, as they should. Fix shape: search the game folder's `maps` and our downloads whether or not a library
+the code before it, seen 2026-11-27 — and B890's fix removed the attribute. The probes inherited the bug through
+`ProbeInstall.Map`, as they should have. Fix shape: search the game folder's `maps` and our downloads whether or not a library
 file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it.
 
 **Fixed 2026-12-05** (`fix/b890-map-search-without-steam`). `MapLocator`'s constructor now refuses only a null library
 path; an empty or whitespace one means "no library", and `ReadLibrariesWithTf2` returns none for it, so `Find` still
 searches the configured folders (the game folder's `maps`) and our downloads, and `FindGameFolder` answers null. Null is
-still refused, and no caller passes it (`SteamInstall.GameFolder` passes `LibraryFile` only when it is non-null). `Locate`'s
-`catch` is now reached by an unusable downloads folder or a map name that is empty or carries a path. *Tested*: `Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` is no longer `[Explicit]`
-(red on the old code, seen 2026-11-27); `Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads` and
+still refused, and no caller passes it (`SteamInstall.GameFolder` passes `LibraryFile` only when it is non-null;
+`MapProvider.SteamLibraryFile` is `LibraryFile ?? string.Empty`). `Locate`'s `catch` is now reached by an empty or
+whitespace downloads folder or a map name that is empty or carries a path. *Tested*:
+`Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` is no longer `[Explicit]` (red on the old code, seen 2026-11-27); `Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads` and
 `MapLocatorTests.MapLocator_NoLibraryNamed_SearchesTheConfiguredFolderAndOurOwn` (empty and whitespace) are new. **Who it
 helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so nothing it
 draws changes.

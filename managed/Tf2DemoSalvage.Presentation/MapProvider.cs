@@ -147,7 +147,7 @@ public sealed class MapProvider : IDisposable
     /// <returns>Its path, or null if no search root holds it.</returns>
     /// <remarks>
     /// **Null rather than an exception when a search root is unusable.** `MapLocator` refuses an
-    /// unusable downloads folder and a map name that is empty or carries a path, and a viewer must
+    /// empty or whitespace downloads folder and a map name that is empty or carries a path, and a viewer must
     /// still open a demo — it simply cannot find the map that way. A missing Steam install is not
     /// one of these: no library is searched and the other folders still are (B890).
     /// </remarks>

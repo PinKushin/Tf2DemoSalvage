@@ -29,7 +29,7 @@ one of the three.
 - Same brief to all three, no other reviewer's findings, all started together.
 - Then the lead: integration pass - merge the overlap (a finding reached by two or three alone is confirmed), settle
   conflicts, check each fix did exactly its finding and nothing more.
-- Fixes for findings: all four again on the fix diff, asked whether the fix added anything (behaviour, scope, a new
+- Fixes for findings: every seat again on the fix diff, asked whether the fix added anything (behaviour, scope, a new
   defect). Repeat until a round finds nothing new; then gate, merge.
 
 **Drift caught 2026-12-05.** B919, B909 and B905 merged with the lead's `/code-review` plus ONE
