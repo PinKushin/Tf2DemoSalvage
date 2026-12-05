@@ -145,6 +145,7 @@ also starts the wave whole once the data arrives. A second wrong turn followed: 
 made TF2 look slower than us and B909 was briefly closed. A second reading with a warm cache, about 1 msec, showed that
 first figure was a cold disk. With a warm cache, TF2 has the data within a millisecond. Ours waits about 17 ms beyond its
 own 0.9 ms load before the result is taken in. Evidence and figures: `docs/RISKS.md` B909, their only home.
+Split by measurement: that wait is the next frame's camera before its sound pass, not the pool (`docs/RISKS.md` B909).
 
 ## Evidence classes
 

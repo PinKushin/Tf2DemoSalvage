@@ -376,6 +376,29 @@ public sealed class SoundCacheTests
     }
 
     /// <remarks>
+    /// **The arrival line splits the wait it reports** (B909): the queue wait before the read and the wait after the decode
+    /// until a call takes it in are both named, so a late start can be put on the pool or on the pass cadence by reading.
+    /// </remarks>
+    [Test]
+    public void Sample_AnOffFrameLoadTakenIn_LogsItsQueueAndTakeInWaits()
+    {
+        List<Action> jobs = [];
+        List<string> lines = [];
+        SoundCache cache = new(new Recorder(lines))
+        {
+            OffFrame = jobs.Add,
+            Read = path => path.EndsWith("a.wav", StringComparison.Ordinal) ? OneSample : null,
+        };
+
+        cache.Sample("a.wav");
+        jobs[0]();
+        cache.Sample("a.wav").ShouldNotBeNull();
+
+        lines.ShouldContain(line => line.Contains("loaded off the frame 'a.wav' (queued ", StringComparison.Ordinal) &&
+            line.Contains(" ms after; 1 frames)", StringComparison.Ordinal) && line.Contains(", taken in ", StringComparison.Ordinal));
+    }
+
+    /// <remarks>
     /// **Two loads on the pool at once both arrive** (finding 90). The read rendezvous on a barrier, so the test fails if the
     /// two did not overlap; each is a different file, so a crossed result would show as the wrong sample rate.
     /// </remarks>

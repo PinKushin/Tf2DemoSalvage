@@ -49520,7 +49520,7 @@ needs a window. **Not verified by looking**: no demo in hand shows scrolling wat
 `refract_ps2x.fxc` declares it (`g_flTime`, `:55`) and reads it nowhere, so it needs nothing. Water now scrolls by wall time
 in `--shot` too, as TF2's does, so a pixel assertion over scrolling water would flake (review 6, Fable).
 
-## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
+## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — FIXED (taken on the first pass after the load; the two ticks are two slow frames)
 
 Found verifying B903 (*measured*, `b903_local.dem` with `+developer 1`): the viewer logs `late start
 'weapons/crit_power.wav' (tick 177) at tick 179`, two ticks after the start's stamp, because the sample is read on first
@@ -49594,6 +49594,27 @@ result is taken in. That is either waiting in the thread pool queue (`ViewerPres
 `ThreadPool.QueueUserWorkItem`) or the delay before the next `SoundCache.Drain` (a `Sample`/`Loading` call from a sound
 pass). Which one has not been split. **That wait is the divergence:** TF2's async job hands the data back within about a
 millisecond and its mixer checks readiness on every paint. *Not verified by listening.*
+
+**Split, 2026-12-05: the wait is the next frame, not the pool (*measured*).** The arrival line now carries the stamp
+taken where each step happened: handed to the pool, read began, decoded, taken in by `SoundCache.Drain`. Viewer log
+`viewer-20261205-121618-36976.log`, same command (`b903_local.dem` from tick 120, warm):
+
+```
+12:16:32.777      [audio] waiting for 'weapons/crit_power.wav' (tick 177)
+12:16:32.778 WARN [render] SLOW FRAME 32 ms: sound 3.5, camera 27.3, project 0, advance 0.6, capture 0, hud 0.3, draw 0; ...
+12:16:32.797      [audio] loaded off the frame 'weapons/crit_power.wav' (queued 0.5 ms, read 0.6 ms, decode 0.4 ms, taken in 18.3 ms after; 363864 frames)
+12:16:32.802      [audio] late start 'weapons/crit_power.wav' (tick 177) at tick 179
+```
+
+The pool wait is 0.5 ms, so the shared pool is not starved. The 18.3 ms is the wait for the next sound pass. A sound pass
+runs once a frame (`ViewerSession.Frame` calls `PlaySounds` every frame) and after the camera: the `waiting` line is the
+last thing in the 32 ms frame, and the next frame spends about 17 ms in the camera (its first log line is 32.779, its
+particle batches 32.796) before its sound pass takes the data in and starts the sound. No sound pass ran between the
+decode and the take-in, so **the start is taken on the first pass after the load**, which is the shape of TF2's mixer
+(item 2: the first paint after the data arrives). The two ticks are the transport advancing across two slow frames,
+32 ms and about 19 ms, the first frames of the crit glow (camera 27.3 ms). That cost is a frame-cost question, not a
+sound one, and is not filed here. Not read: where TF2's host frame orders its sound update against its render.
+*Not verified by listening.*
 
 ## B903 — a crit-boosted player's weapon draws no crit glow (2026-12-03) — FIXED
 
