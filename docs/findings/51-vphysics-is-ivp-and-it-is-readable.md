@@ -4551,6 +4551,22 @@ made:  rebuild → the same two calls;  the environment's listeners (FUN_180081e
         as unit (FUN_180074e40), then destroy (FUN_1800747a0) and free (0x48) the other
 ```
 
+**Which unit survives the merge is the caller's choice, and the port first dropped it** (B911, read from the disassembly
+2026-12-04). The tail compares S's unit with the fourth argument (`CMP RBX, [RSP+0xa8]` at `18009118f`): equal, M's unit is
+merged into S's (`FUN_180074e40(S's, M's)`) and M's destroyed; otherwise S's into M's. The two callers pass:
+
+- **`FUN_180086500(core)`**, a revive's resting contacts: `MOV R9, [RSI+0x1f8]` at `1800865f9` — the revived core's own unit,
+  which is the unit `FUN_1800758e0` is walking. So a woken unit is never the one destroyed under its own walk.
+- **`FUN_18008ef60(mindist, A, B)`**, a collision: `CMP byte [A+0x78], 8; JL` at `18008ef7d` — B's core's unit when A's object
+  is below state 8, else A's (`18008efa7`/`18008efb0`), as the decompiler read further down already says.
+
+*The port merged into M's unit always.* On `z1800` a sleeping ragdoll's last limb, revived first by the walk, rested on an
+awake body that was M: the whole ragdoll moved into that body's unit, the walk over its now empty unit ended, and the limbs not
+yet revived stayed at state 8 inside a unit at state 1. The next impact on one of them grew the island around a core with no
+snapshot (`core+0x260`), and the background corpse record stopped at tick 21102 on every load. **Measured** with a temporary
+invariant check after every event, which stayed silent until it fired after the second wake inside the failing collision (the
+woken unit: 15 cores at 8; the merged one: 16 cores, state 1, on the active list).
+
 - **`FUN_180076690(core, record)`**: an unmovable core keeps its records in a hash at `+0x60` (`0x20` bytes, `FUN_180071e80`,
   inserted by `FUN_180072070` under the record's system); a movable core holds its one record there.
 - **`FUN_180087bf0(system, core)`**: onto the cores (`+0x48` capacity, `+0x4a` count, `+0x50` elements); unless unmovable, onto the

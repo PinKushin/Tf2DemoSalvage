@@ -112,6 +112,37 @@ public sealed class IvpMindistCollideConformanceTests
         body.FrictionInfo!.System.FirstContact!.Record!.RelativeVelocity.ShouldBe(solver.RecordRelative);
     }
 
+    /// <remarks>
+    /// **The unit a new contact's merge keeps** (B911): `FUN_18008ef60` passes `FUN_180090e50` record 1's core's unit when record
+    /// 0's object is below state 8, else record 0's (`CMP byte [RDX+0x78], 8; JL` at `18008ef7d`, `R9` at `18008efa7`/`18008efb0`).
+    /// </remarks>
+    [TestCase(1, false)]
+    [TestCase(8, true)]
+    public void Collide_TwoMovableBodies_MergesIntoTheUnitTheFirstObjectsStateNames(int firstState, bool intoFirst)
+    {
+        IvpCollisionObject firstObject = new() { Material = FixedMaterial.Instance, MovementState = firstState };
+        IvpCollisionObject secondObject = new() { Material = FixedMaterial.Instance, MovementState = 1 };
+        IvpRigidBody first = new() { Immovable = false, UnitState = 0, Unit = new IvpSimulationUnit(), Velocity = (0f, 0f, -1f), PreviousVelocity = (0f, 0f, -1f) };
+        IvpRigidBody second = new() { Immovable = false, UnitState = 0, Unit = new IvpSimulationUnit() };
+        firstObject.Core = first;
+        secondObject.Core = second;
+
+        IvpMindist mindist = NewMindist();
+        new IvpMindistManager().LinkExact(mindist, firstObject, secondObject);
+
+        IvpLedgeSide firstSide = IvpContactGeometryConformanceTests.Face((0d, 0d, 0.5d));
+        IvpLedgeSide secondSide = IvpContactGeometryConformanceTests.Flat();
+        IvpImpactEnvironment environment = NewEnvironment();
+        (IvpRigidBody Into, IvpRigidBody Other)? merged = null;
+        environment.MergeUnits = (into, other) => merged = (into, other);
+
+        IvpMindistCollide.Collide(
+            mindist, firstObject, firstSide, secondObject, secondSide, environment, FixedMaterials.Instance, _ => (firstSide, secondSide), _ => { }, _ => { }, now: 1d);
+
+        merged.ShouldNotBeNull("the control: two movable cores in one new system merge their units");
+        merged.Value.Into.ShouldBeSameAs(intoFirst ? first : second);
+    }
+
     private static IvpMindist NewMindist() =>
         new(
             new IvpSynapse(new IvpLedgeEdge(0, 0), IvpFeatureKind.Point),
