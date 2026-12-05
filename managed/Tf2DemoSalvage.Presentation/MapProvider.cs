@@ -146,9 +146,9 @@ public sealed class MapProvider : IDisposable
     /// <param name="mapName">The map, without extension.</param>
     /// <returns>Its path, or null if no search root holds it.</returns>
     /// <remarks>
-    /// **Null rather than an exception when a search root is unusable.** `MapLocator` refuses an
-    /// empty or whitespace downloads folder and a map name that is empty or carries a path, and a viewer must
-    /// still open a demo — it simply cannot find the map that way. A missing Steam install is not
+    /// **Null rather than an exception when the downloads folder or the map name is refused.** `MapLocator`
+    /// refuses an empty or whitespace downloads folder and a map name that is empty or carries a path, and a viewer
+    /// must still open a demo — it simply cannot find the map that way. A missing Steam install is not
     /// one of these: no library is searched and the other folders still are (B890).
     /// </remarks>
     public string? Locate(string mapName)

@@ -47622,6 +47622,7 @@ looking.*
 ## B890 — with no Steam root named, the viewer's map search answers null before it searches `TF2_FOLDER`'s `maps` (2026-11-27) — FIXED 2026-12-05
 
 Found testing B874 review 2, moved out of B874 in review 3 (Fable, Sonnet, the cavecrew reviewer), *read*.
+**Everything above "Fixed 2026-12-05" describes the code before the fix**, in the present tense it was filed in.
 `MapProvider.Locate` (`managed/Tf2DemoSalvage.Presentation/MapProvider.cs`, ~:152-166) builds
 `new MapLocator(_steamLibraryFile, _ownMapsFolder, game)`, and `MapLocator`'s constructor refuses an empty library path
 (`ThrowIfNullOrWhiteSpace`). `MapProvider.SteamLibraryFile` is `SteamInstall.Machine.LibraryFile ?? string.Empty`, which
@@ -47661,13 +47662,13 @@ run there), as `ProbeInstall.Map`'s remark said; the viewer never meets B890 on 
 **What is verified and what is not.** Verified, *read*: `Locate` answers null and `Find` answers `NotInstalled` (the
 code path above, `MapProvider.cs` ~:152-200, and `MapLocator`'s constructor guard). The download is *read, not run*:
 `PrepareAsync` (~:307-345) calls `Locate`, and on null tells `fetching` and awaits `FetchAsync`, so the viewer's map load
-downloads a map `TF2_FOLDER` holds, once, and then draws no world from it (above). **The failing-first test exists** (review 5 corrected "none can on Windows"
-and "needs a seam for `ProgramFilesX86`"): `MapProvider`'s constructor takes `steamLibraryFile` as a plain string
-(`MapProvider.cs` ~:82-94), so `MapProviderTests.Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` passes `""`
+downloads a map `TF2_FOLDER` holds, once, and then draws no world from it (above). **The failing-first test exists**
+(review 5 corrected "none can on Windows" and "needs a seam for `ProgramFilesX86`"): `MapProvider`'s constructor
+takes `steamLibraryFile` as a plain string (`MapProvider.cs` ~:82-94), so `MapProviderTests.Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` passes `""`
 with a game folder whose `maps` holds the map, and asserts it is found. It was `[Explicit]` until the fix — it failed on
 the code before it, seen 2026-11-27 — and B890's fix removed the attribute. The probes inherited the bug through
-`ProbeInstall.Map`, as they should have. Fix shape: search the game folder's `maps` and our downloads whether or not a library
-file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it.
+`ProbeInstall.Map`, as they should have. Fix shape: search the game folder's `maps` and our downloads whether or not a
+library file is named — `MapLocator` taking a null library, or `Locate` searching those before constructing it.
 
 **Fixed 2026-12-05** (`fix/b890-map-search-without-steam`). `MapLocator`'s constructor now refuses only a null library
 path; an empty or whitespace one means "no library", and `ReadLibrariesWithTf2` returns none for it, so `Find` still
@@ -47675,10 +47676,11 @@ searches the configured folders (the game folder's `maps`) and our downloads, an
 still refused, and no caller passes it (`SteamInstall.GameFolder` passes `LibraryFile` only when it is non-null;
 `MapProvider.SteamLibraryFile` is `LibraryFile ?? string.Empty`). `Locate`'s `catch` is now reached by an empty or
 whitespace downloads folder or a map name that is empty or carries a path. *Tested*:
-`Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` is no longer `[Explicit]` (red on the old code, seen 2026-11-27); `Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads` and
-`MapLocatorTests.MapLocator_NoLibraryNamed_SearchesTheConfiguredFolderAndOurOwn` (empty and whitespace) are new. **Who it
-helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so nothing it
-draws changes.
+`Locate_WithNoSteamLibraryNamed_StillSearchesTheGameFolder` is no longer `[Explicit]` (red on the old code, seen
+2026-11-27); `Locate_WithNoSteamLibraryNamed_StillSearchesOurDownloads` and
+`MapLocatorTests.MapLocator_NoLibraryNamed_SearchesTheConfiguredFolderAndOurOwn` (empty and whitespace) are new.
+**Who it helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so
+nothing it draws changes.
 
 ## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — OPEN
 
