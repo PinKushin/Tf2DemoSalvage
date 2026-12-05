@@ -44,7 +44,7 @@ public sealed class MapProviderTests
     }
 
     [Test]
-    public void Locate_WithAnUnusableSearchPath_ReturnsNullRatherThanThrowing()
+    public void Locate_WithAWhitespaceDownloadsFolder_ReturnsNullRatherThanThrowing()
     {
         // `MapLocator` refuses an unusable downloads folder with `ArgumentException`. A viewer must
         // still open a demo — it just cannot find the map that way — so this is handled rather than

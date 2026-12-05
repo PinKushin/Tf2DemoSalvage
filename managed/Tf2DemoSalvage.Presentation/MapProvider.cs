@@ -70,7 +70,10 @@ public sealed class MapProvider : IDisposable
     private MapDownloader? _open;
 
     /// <summary>A provider over explicit search roots.</summary>
-    /// <param name="steamLibraryFile">Steam's `libraryfolders.vdf`.</param>
+    /// <param name="steamLibraryFile">
+    /// Steam's `libraryfolders.vdf`, or empty when no Steam root is known: then no library is searched, while the game
+    /// folder and our downloads still are (B890).
+    /// </param>
     /// <param name="ownMapsFolder">Where our own downloads land.</param>
     /// <param name="downloader">Builds the downloader, once, on first use.</param>
     /// <param name="gameFolder">

@@ -118,16 +118,6 @@ public sealed partial class MapLocator
         return File.Exists(ours) ? ours : null;
     }
 
-    /// <summary>Reads the library folders that have TF2 installed.</summary>
-    /// <remarks>
-    /// A deliberately small VDF reader rather than a general one. The file is a nest of quoted
-    /// key/value pairs, and all that is needed is each block's <c>path</c> and whether its
-    /// <c>apps</c> list mentions 440 - so this tracks brace depth and the most recent path,
-    /// which is enough and has no format surprises to get wrong.
-    ///
-    /// Any failure to read yields an empty list rather than throwing: Steam may not be installed,
-    /// and this application is a demo viewer rather than a game launcher.
-    /// </remarks>
     /// <summary>Finds the game's <c>tf</c> folder, where its content archives live.</summary>
     /// <returns>The folder, or null when the game is not installed.</returns>
     /// <remarks>
@@ -154,6 +144,17 @@ public sealed partial class MapLocator
         return null;
     }
 
+    /// <summary>Reads the library folders that have TF2 installed.</summary>
+    /// <remarks>
+    /// A deliberately small VDF reader rather than a general one. The file is a nest of quoted
+    /// key/value pairs, and all that is needed is each block's <c>path</c> and whether its
+    /// <c>apps</c> list mentions 440 - so this tracks brace depth and the most recent path,
+    /// which is enough and has no format surprises to get wrong.
+    ///
+    /// Any failure to read yields an empty list rather than throwing: Steam may not be installed,
+    /// and this application is a demo viewer rather than a game launcher. An empty or whitespace
+    /// library file names no library, so it yields an empty list without reading (B890).
+    /// </remarks>
     private List<string> ReadLibrariesWithTf2()
     {
         List<string> libraries = [];
