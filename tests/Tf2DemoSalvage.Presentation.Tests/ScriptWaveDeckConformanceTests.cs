@@ -273,6 +273,80 @@ public sealed class ScriptWaveDeckConformanceTests
         return sink.Started.Count;
     }
 
+    /// <summary>
+    /// **An emit made with no demo open is dealt, though it never plays** (B907, the lead's review): `EmitSoundByHandle`
+    /// deals in `GetParametersForSoundEx` before anything decides audibility, and the deck outlives demos (B504), so the
+    /// demo opened next draws the wave after it.
+    /// </summary>
+    [Test]
+    public void Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        Silent sink = new();
+
+        presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
+        presenter.Update(sink, 5, Listener, Right, now: 0d);
+        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
+        presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Update(sink, 40, Listener, Right, now: 0.6d);
+
+        sink.Started.ShouldBe([(0, "b.wav")]);
+    }
+
+    /// <remarks>The pass's own no-schedule road deals them too (B907, the lead's review).</remarks>
+    [Test]
+    public void DealOnly_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        Silent sink = new();
+
+        presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
+        presenter.DealOnly(5);
+        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
+        presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Update(sink, 40, Listener, Right, now: 0.6d);
+
+        sink.Started.ShouldBe([(0, "b.wav")]);
+    }
+
+    /// <remarks>A frame sat out, with no device or no ears, deals its emits too (B918).</remarks>
+    [Test]
+    public void SitOut_AnEmit_IsDealtSoTheNextDrawTakesTheWaveAfter()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        Silent sink = new();
+
+        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
+        presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
+        presenter.SitOut(null, 5);
+        presenter.Update(sink, 40, Listener, Right, now: 0.6d);
+
+        sink.Started.ShouldBe([(0, "b.wav")]);
+    }
+
+    /// <summary>A pass with no demo open says it reloaded nothing, though the pass before it did (B907, the lead's review).</summary>
+    /// <remarks>The control is the reload the open's first pass reports.</remarks>
+    [Test]
+    public void Update_WithNoDemoOpenAfterAReload_ReportsNoReload()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav"));
+        Silent sink = new();
+
+        presenter.Schedule = new SoundSchedule([]);
+        presenter.Update(sink, 0, Listener, Right, now: 0d);
+        presenter.Reloaded.ShouldBeTrue("the control: the open's first pass reloads");
+
+        presenter.Schedule = null;
+        presenter.Update(sink, 1, Listener, Right, now: 0d);
+
+        presenter.Reloaded.ShouldBeFalse();
+    }
+
     [Test]
     public void Update_AnEmittedSoundBetweenTwoScheduledOnes_IsDealtInTickOrder()
     {

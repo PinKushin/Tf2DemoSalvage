@@ -328,6 +328,20 @@ public sealed partial class SoundPresenter(
         }
     }
 
+    /// <summary>
+    /// A played frame that starts nothing — no audio device, or no ears (B918): its moves are seen, and what the client emitted
+    /// is dealt, as `EmitSoundByHandle` deals before audibility is decided, then forgotten, so it neither piles up for the
+    /// session nor starts on a later frame.
+    /// </summary>
+    /// <param name="move">The frame's skip decision, or null.</param>
+    /// <param name="tick">The frame's tick, for the deal log.</param>
+    public void SitOut(FrameSkip? move, int tick)
+    {
+        Pass(move);
+        DealSilently([], _emitted, tick);
+        ClearEmitted();
+    }
+
     /// <summary>The soundscripts the game loaded, or null until an install is opened.</summary>
     /// <remarks>
     /// **The emitter's own table** — `soundemitterbase` in the engine. `svc_Sounds` arrive already resolved to a
@@ -374,6 +388,9 @@ public sealed partial class SoundPresenter(
     {
         _emitted.Add((sound, view));
     }
+
+    /// <summary>How many emits wait for the next pass (B918).</summary>
+    internal int EmittedHeld => _emitted.Count;
 
     /// <summary>Forgets what was emitted, dealt or dropped.</summary>
     private void ClearEmitted() => _emitted.Clear();
@@ -463,9 +480,12 @@ public sealed partial class SoundPresenter(
 
         if (Schedule is not { } schedule)
         {
-            // No demo open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing emitted now
-            // plays into the demo opened later — as `DealOnly` drops them.
+            // No demo with a timeline open (B907): the open's `S_StopAllSounds` ends whatever was started before it, so nothing
+            // emitted now plays into the demo opened later. Each is still dealt, as `EmitSoundByHandle` deals before audibility
+            // is decided and the deck outlives demos (B504).
             Pass(move);
+            Reloaded = false;
+            DealSilently([], _emitted, tick);
             ClearEmitted();
 
             return default;

@@ -96,7 +96,7 @@ public sealed class SoundPresenterEmittedTests
     }
 
     /// <summary>
-    /// **A pass with no demo open forgets what was emitted** (B907). The schedule is null only while no demo is open
+    /// **A pass with no demo open forgets what was emitted** (B907). The schedule is null while no demo with a timeline is open
     /// (`DemoSystems.Open`), and `StartPlayback`'s `S_StopAllSounds( true )` ends anything started before the open, so an emit
     /// from then never plays into the demo opened later. `DealOnly` already dropped them; `Update` kept them and the open's
     /// first pass started them all. The open's own frame keeps its emits (<see cref="Update_AnEmitOnTheOpensFrame_PlaysAfterItsReload"/>).

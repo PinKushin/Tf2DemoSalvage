@@ -49115,8 +49115,8 @@ Found in B903's fourth review (*read*): `SoundPresenter.Update` returns before `
 the emits queued meanwhile are kept, and all play together on the first frame that has one. Not measured; no case is yet
 known that emits in that window.
 
-**Fixed (2026-12-05):** the no-schedule pass now forgets the emits, as `DealOnly` already did. The schedule is null only
-while no demo is open (`DemoSystems.Open`), and the open's `StartPlayback` stops every sound started before it
+**Fixed (2026-12-05):** the no-schedule pass now forgets the emits, as `DealOnly` already did. The schedule is null while
+no demo is open and after an open whose timeline did not decode (`DemoSystems.Open`), and the next open's `StartPlayback` stops every sound started before it
 (`S_StopAllSounds( true )`, B550's citation), so nothing emitted then is heard in the demo opened later. The open's own
 frame still keeps its emits, which the pass that takes the reload starts (B903). *Tested*:
 `Update_AnEmitBeforeADemoOpens_NeverPlays`, which failed before the fix with one play. *Not verified by looking or
@@ -49125,7 +49125,16 @@ engine has no emit queue, it starts a client sound as it is made, and `S_StopAll
 the queue is ours, and dropping it gives the same result, a sound made before the open is not heard in the demo. The
 citation is B550's, not re-read for this fix.
 
-## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — OPEN
+**Review (the lead's `/code-review high`, 2026-12-05).** Forgetting them undealt was wrong for the deck: `EmitSoundByHandle`
+deals in `GetParametersForSoundEx` before audibility is decided, and the deck outlives demos (B504), so a forgotten emit
+left the next demo drawing the wave TF2 had already dealt. Both no-schedule roads, `Update`'s and `DealOnly`'s, now deal
+them silently, then forget them. And `Reloaded` kept the last reload through every no-schedule pass, so the voice presenter
+was told each pass that every channel had just stopped; it is now false there. *Tested*:
+`Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal),
+`DealOnly_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter`, `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`,
+each red with its own link disabled.
+
+## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
 
 Found in B907's review (Sonnet, *read*, not measured). `ViewerPresenter.StepSounds` returns without calling
 `SoundPresenter.Update` when there are no ears (`ViewerPresenter.Sound.cs:125-135`) and on a seek's pre-roll frames
@@ -49134,6 +49143,19 @@ open's first pass keeps what is queued (B903), so demo A's leftovers would start
 before the next frame's emitters, so clearing in `Open` would keep B903's own-frame emits. Clearing in the `Schedule`
 setter would not be enough to judge yet: it is also set a second time with the client-made sounds merged in
 (`DemoSystems.cs:196`), and when that runs relative to a frame's emitters was not read. No case has been seen.
+
+**A third road, and a leak** (the lead's review of B907, *read*): with no audio device `PlaySounds` returns before
+`StepSounds` (`ViewerPresenter.Sound.cs:82-90`) on every frame, while `FramePresenter` still emits every frame (HUD sounds,
+impacts, whizzes, a crit loop), so the queue grows for the whole session and none of it is dealt. The fix belongs where
+every one of these returns meets: deal what was emitted, as the engine deals with no device, then forget it.
+
+**Fixed (2026-12-05), on B907's branch.** A frame that is not a seek's and starts nothing, with no device or no ears, now
+calls `SoundPresenter.SitOut` where it called `Pass`: the move is seen as before, and the frame's emits are dealt silently,
+then forgotten. A seek's pre-roll frames keep theirs, as before, for the landing, whose pass drops a jump's emits
+(`schedule.Jumped`), so nothing crosses a seek; an open made mid-pre-roll is not covered and not seen. The schedule's own
+sounds are still not dealt on a frame with no device, as before. *Tested*: `PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind`
+(both roads) and `SitOut_AnEmit_IsDealtSoTheNextDrawTakesTheWaveAfter`, red with `SitOut`'s forget and its deal each
+removed.
 
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 
