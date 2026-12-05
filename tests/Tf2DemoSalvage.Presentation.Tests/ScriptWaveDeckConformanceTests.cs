@@ -294,26 +294,12 @@ public sealed class ScriptWaveDeckConformanceTests
         sink.Started.ShouldBe([(0, "b.wav")]);
     }
 
-    /// <remarks>The pass's own no-schedule road deals them too (B907, the lead's review).</remarks>
+    /// <remarks>
+    /// A frame sat out, with no device or no ears, forgets its emits undealt (B918 review, Sonnet): it advances no schedule,
+    /// so a deal there would come ahead of the scheduled sounds the next pass deals for the same ticks.
+    /// </remarks>
     [Test]
-    public void DealOnly_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter()
-    {
-        List<string> played = [];
-        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
-        Silent sink = new();
-
-        presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
-        presenter.DealOnly(5);
-        presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
-        presenter.Update(sink, 0, Listener, Right, now: 0d);
-        presenter.Update(sink, 40, Listener, Right, now: 0.6d);
-
-        sink.Started.ShouldBe([(0, "b.wav")]);
-    }
-
-    /// <remarks>A frame sat out, with no device or no ears, deals its emits too (B918).</remarks>
-    [Test]
-    public void SitOut_AnEmit_IsDealtSoTheNextDrawTakesTheWaveAfter()
+    public void SitOut_AnEmit_IsForgottenUndealt()
     {
         List<string> played = [];
         SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
@@ -322,10 +308,10 @@ public sealed class ScriptWaveDeckConformanceTests
         presenter.Schedule = new SoundSchedule([Dealt(30, 0)]);
         presenter.Update(sink, 0, Listener, Right, now: 0d);
         presenter.Emit(Dealt(5, 0) with { EntityIndex = 9 });
-        presenter.SitOut(null, 5);
+        presenter.SitOut(null);
         presenter.Update(sink, 40, Listener, Right, now: 0.6d);
 
-        sink.Started.ShouldBe([(0, "b.wav")]);
+        sink.Started.ShouldBe([(0, "a.wav")], "the scheduled sound draws first, and the emit neither plays nor dealt");
     }
 
     /// <summary>A pass with no demo open says it reloaded nothing, though the pass before it did (B907, the lead's review).</summary>

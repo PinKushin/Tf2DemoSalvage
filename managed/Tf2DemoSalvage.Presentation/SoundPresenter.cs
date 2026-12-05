@@ -330,15 +330,17 @@ public sealed partial class SoundPresenter(
 
     /// <summary>
     /// A played frame that starts nothing — no audio device, or no ears (B918): its moves are seen, and what the client emitted
-    /// is dealt, as `EmitSoundByHandle` deals before audibility is decided, then forgotten, so it neither piles up for the
-    /// session nor starts on a later frame.
+    /// is forgotten, so it neither piles up for the session nor starts on a later frame.
     /// </summary>
     /// <param name="move">The frame's skip decision, or null.</param>
-    /// <param name="tick">The frame's tick, for the deal log.</param>
-    public void SitOut(FrameSkip? move, int tick)
+    /// <remarks>
+    /// **Not dealt** (B918 review, Sonnet): such a frame does not advance the schedule either, so dealing the emits alone would
+    /// put them ahead of the scheduled sounds the next pass deals for the same ticks, past a pending checkpoint deck, and into a
+    /// deal log nothing trims. The deck's divergence on these frames, scheduled and emitted alike, is the one before this fix.
+    /// </remarks>
+    public void SitOut(FrameSkip? move)
     {
         Pass(move);
-        DealSilently([], _emitted, tick);
         ClearEmitted();
     }
 

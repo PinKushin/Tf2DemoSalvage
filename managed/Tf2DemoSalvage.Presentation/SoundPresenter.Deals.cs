@@ -300,8 +300,6 @@ public sealed partial class SoundPresenter
     {
         if (Schedule is not { } schedule)
         {
-            // Dealt though never played, as `Update`'s no-schedule pass (B907).
-            DealSilently([], _emitted, tick);
             ClearEmitted();
             return;
         }

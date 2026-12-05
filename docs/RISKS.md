@@ -49127,12 +49127,12 @@ citation is B550's, not re-read for this fix.
 
 **Review (the lead's `/code-review high`, 2026-12-05).** Forgetting them undealt was wrong for the deck: `EmitSoundByHandle`
 deals in `GetParametersForSoundEx` before audibility is decided, and the deck outlives demos (B504), so a forgotten emit
-left the next demo drawing the wave TF2 had already dealt. Both no-schedule roads, `Update`'s and `DealOnly`'s, now deal
-them silently, then forget them. And `Reloaded` kept the last reload through every no-schedule pass, so the voice presenter
-was told each pass that every channel had just stopped; it is now false there. *Tested*:
-`Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal),
-`DealOnly_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter`, `Update_WithNoDemoOpenAfterAReload_ReportsNoReload`,
-each red with its own link disabled.
+left the next demo drawing the wave TF2 had already dealt. `Update`'s no-schedule pass now deals them silently, then
+forgets them; `DealOnly`'s no-schedule branch, which production never reaches (`DealsOnly` always sets a schedule), still
+only forgets them. And `Reloaded` kept the last reload through every no-schedule pass, so the voice presenter was told
+each pass that every channel had just stopped; it is now false there. *Tested*:
+`Update_AnEmitWithNoDemoOpen_IsDealtSoTheNextDrawTakesTheWaveAfter` (red with `a.wav` before the deal) and
+`Update_WithNoDemoOpenAfterAReload_ReportsNoReload`, each red with its own link disabled.
 
 ## B918 — emits left from one demo can play on the next demo's first pass (2026-12-05) — FIXED 2026-12-05
 
@@ -49150,12 +49150,18 @@ impacts, whizzes, a crit loop), so the queue grows for the whole session and non
 every one of these returns meets: deal what was emitted, as the engine deals with no device, then forget it.
 
 **Fixed (2026-12-05), on B907's branch.** A frame that is not a seek's and starts nothing, with no device or no ears, now
-calls `SoundPresenter.SitOut` where it called `Pass`: the move is seen as before, and the frame's emits are dealt silently,
-then forgotten. A seek's pre-roll frames keep theirs, as before, for the landing, whose pass drops a jump's emits
-(`schedule.Jumped`), so nothing crosses a seek; an open made mid-pre-roll is not covered and not seen. The schedule's own
-sounds are still not dealt on a frame with no device, as before. *Tested*: `PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind`
-(both roads) and `SitOut_AnEmit_IsDealtSoTheNextDrawTakesTheWaveAfter`, red with `SitOut`'s forget and its deal each
-removed.
+calls `SoundPresenter.SitOut` where it called `Pass`: the move is seen as before, and the frame's emits are forgotten.
+A seek's pre-roll frames keep theirs, as before, for the landing, whose pass drops a jump's emits (`schedule.Jumped`), so
+nothing crosses a seek; an open made mid-pre-roll is not covered and not seen. *Tested*:
+`PlaySounds_AFrameThatStartsNothing_LeavesNoEmitBehind` (both roads), red with `SitOut`'s forget removed.
+
+**Not dealt, and why** (review, Sonnet): a first version dealt the sat-out emits, as the engine would. But a sat-out frame
+advances no schedule, so its emits were dealt ahead of the scheduled sounds the next pass deals for the same ticks
+(`InFrameOrder` exists to stop that), past a pending checkpoint deck, and into a deal log nothing trims on these roads, which
+moved the leak rather than ending it. So `SitOut` forgets them undealt (`SitOut_AnEmit_IsForgottenUndealt`). **What stays
+a divergence**: on a frame with no device or no ears, neither the scheduled sounds nor the emits are dealt, where the engine
+deals both; the deck draws differently afterwards. With no device nothing is heard at all; a frame with no ears is one the
+window has no camera for. Neither case has been seen to matter.
 
 ## B911 — z1800's corpse record dies at tick 21102: a contact's unit merge kept the wrong unit (2026-12-04) — FIXED
 

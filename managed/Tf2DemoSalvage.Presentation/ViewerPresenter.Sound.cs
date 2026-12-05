@@ -84,7 +84,7 @@ public sealed partial class ViewerPresenter
             if (!_effects.Skipping)
             {
                 // A landing sat out leaves nothing for a later pass (B550), nor do the frame's emits (B918).
-                _sound.SitOut(_effects.Skip, tick);
+                _sound.SitOut(_effects.Skip);
             }
 
             return;
@@ -128,7 +128,7 @@ public sealed partial class ViewerPresenter
             // A seek's move is its landing's to take (B550); a seek's emits are its landing's to drop.
             if (!_effects.Skipping)
             {
-                _sound.SitOut(_effects.Skip, tick);
+                _sound.SitOut(_effects.Skip);
             }
 
             return;
