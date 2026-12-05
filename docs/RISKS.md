@@ -49155,7 +49155,7 @@ Found in D279's audit (*read*: `find_references` on `WorldRenderer.Seconds`, `Wo
 `OffscreenTarget` (`OffscreenTarget.cs:234`, `:526`, `:980`), the test target; nothing in `Device3D` or the presenters sets
 it. So in the viewer `Sine`, `TextureScroll` and `AnimatedTexture` (`WorldRenderer.cs:6158-6178`, `:6628-6640`,
 `:6668-6680`), water's bump transform and scroll (`WorldRenderer.Water.cs:775-780`) and the screen overlay's proxies
-(`Device3D.cs:3013`, `:3020`) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
+(`Device3D.cs:3019`, `:3026` after the fix) all evaluate at `curtime` 0: a scrolling or animated material stands still while the demo
 plays. `ProxyRenderTests` set the clock themselves, which is why no test saw it.
 
 **Fixed**: every proxy reads `gpGlobals->curtime`, which is the client's clock (`DemoTimeline.CurTickAt`, B880) times the
@@ -49163,7 +49163,10 @@ tick interval. The frame now hands it to the device: `ViewFrame.CurSeconds`, set
 `DrawSceneOver`, which `Device3D.DrawFrame` copies to `WorldRenderer.Seconds` before drawing (on the render thread under
 `mat_queue_mode 2`, behind the device lock like every other setting). A paused frame holds `CurTickAt`, so the proxies hold
 too (D279). Tested by `ViewerPresenterTests.DrawSceneOver_AfterShowingAMoment_HandsTheDeviceCurtimeThenInSeconds` (red on
-the fake device's NaN before the fix).
+the fake device's NaN before the fix). **Untested link** (review, Sonnet): `Device3D.DrawFrame`'s copy into
+`WorldRenderer.Seconds` needs a window, and no demo in hand shows a proxy-driven material in view to assert a picture
+on (granary's only water is a well whose map patch empties its proxies; koth_harvest_final and cp_badlands have no water).
+**Not verified by looking.**
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 
