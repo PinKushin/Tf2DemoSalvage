@@ -67,6 +67,7 @@ repository), and read by `heap-owners <dump> 30`.
 dumped, so this is a size match, not a before-and-after of the owner. *Read* in the code: a `MapTexture` carries every
 mip level's bytes (`TextureImage.Levels`), and `Device3D.AddDrawable` uploads a sheet on its first draw, keyed by the
 whole `MapTexture`, so the bytes are held for the session. They are not duplicates: materials are keyed by name
-(`LoadRocketTrail`) and decodes by `(path, frame)` (`TextureFiles`). B407's `MapAssets.ReleaseUploaded` releases the
+(`LoadRocketTrail`), decodes by `(path, frame)` (`TextureFiles`, on except in a test), and each `MapTexture` holds the
+decode's own `TextureImage`, not a copy (`MapAssets.cs` ~:4405). B407's `MapAssets.ReleaseUploaded` releases the
 world's texture bytes after upload and does not reach the particle materials. Releasing them needs the sheets uploaded
 in that pass and a key that survives the release.
