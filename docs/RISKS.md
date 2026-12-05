@@ -49161,7 +49161,7 @@ running beforehand. Dispose with the wait removed reddened it on "the pass ended
 test writes `launch.dem` for both presenters again, as it did before the workaround. Seen by the user only as a window
 close that waits for the pass's next tick.
 
-## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — FIXED 2026-12-05
+## B908 — `Read_AnUnknownFlagBeforeAFolder_OpensTheFolder` can fail to delete the empty folder it made (2026-12-04) — MITIGATED 2026-12-05 (the scanner's hold is not addressed)
 
 *Measured* once, on the B903 branch's Presentation run (2596 of 2597 passed): `Directory.Delete` in the test's `finally`
 threw `IOException`, "being used by another process", for the empty `b828-folder-<guid>` it created under `bin`. The
@@ -49173,10 +49173,14 @@ so a held handle fails nothing the test asserts.
 **Fixed by the second route.** The folder cannot move out of the working directory: the test's point is a bare name
 (`-game <name>`) that resolves against it. So both tests that make such a folder (this one and
 `Read_AnUnknownFlagBeforeADriveRelativeFolder_OpensTheFolder`) now clean up through `LaunchOptionsTests.DeleteMadeFolder`.
-On `IOException` it writes the folder and the message to the test's output and leaves the folder, since nothing either
-test asserts depends on the delete. Tested by `DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt`: a file inside
-the folder makes `Delete` throw the same `IOException`. It went red when the helper rethrew. The scanner's hold itself
-cannot be reproduced on demand, so the flake is **not observed fixed**, only made unable to fail a test.
+On a sharing violation (`IOException`, `HResult` `0x80070020`) or access denied (`UnauthorizedAccessException`) it
+writes the folder and the message to the console (`TestContext.Progress`) and leaves the folder, since nothing either test
+asserts depends on the delete; anything else, a folder already gone or one the code under test wrote into, still fails.
+Tested by `DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt`, which makes each hold for real on Windows: a file
+inside held open without delete sharing, and a read-only file inside. Each case went red with its own catch arm disabled
+(reviews: Sonnet; the lead's, which also found that the first version's stand-in, a file in the folder, threw "directory
+not empty", not the flake's sharing violation). The scanner's hold itself cannot be reproduced on demand, so the flake is
+**not observed fixed**, only made unable to fail a test. Folders a hold leaves are not swept by a later run.
 
 ## B909 — a client-made loop's first start plays late while its sample loads: CritPower at 179, stamped 177 (2026-12-04) — OPEN
 

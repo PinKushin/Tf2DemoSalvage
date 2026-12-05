@@ -156,22 +156,35 @@ public sealed class LaunchOptionsTests
     /// output with its path and left.
     /// </summary>
     /// <remarks>
-    /// A scanner's hold can surface as either exception: a sharing violation is an `IOException`, and access denied is an
-    /// `UnauthorizedAccessException` (B908 review, Sonnet).
+    /// A scanner's hold surfaces as one of two exceptions: a sharing violation, an `IOException` whose `HResult` is
+    /// `0x80070020`, or access denied, an `UnauthorizedAccessException` (B908 reviews, Sonnet and the lead's). Nothing else
+    /// is caught, so a folder already gone or one the code under test wrote into still fails the test. Recursive, so the
+    /// test that stands a file in for the hold is cleaned up by the same call. The report goes to `TestContext.Progress`,
+    /// which the console shows for a passing test.
     /// </remarks>
     /// <param name="folder">The folder.</param>
-    /// <param name="report">Where a folder left is reported; the test's output unless a test reads it.</param>
+    /// <param name="report">Where a folder left is reported; the console unless a test reads it.</param>
     private static void DeleteMadeFolder(string folder, System.IO.TextWriter? report = null)
     {
         try
         {
-            System.IO.Directory.Delete(folder);
+            System.IO.Directory.Delete(folder, recursive: true);
         }
-        catch (Exception held) when (held is System.IO.IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException held)
         {
-            (report ?? TestContext.Out).WriteLine($"B908: left '{folder}', held outside the test host: {held.Message}");
+            Report(held);
         }
+        catch (System.IO.IOException held) when (held.HResult == SharingViolation)
+        {
+            Report(held);
+        }
+
+        void Report(Exception held) =>
+            (report ?? TestContext.Progress).WriteLine($"B908: left '{folder}', held outside the test host: {held.Message}");
     }
+
+    /// <summary>`HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)`, what a file another process holds open throws on delete.</summary>
+    private const int SharingViolation = unchecked((int)0x80070020);
 
     /// <remarks>
     /// **A drive-relative folder is a path too** (B828 review 3, Fable): `C:b828-drive` has no separator, but it is rooted
@@ -203,28 +216,48 @@ public sealed class LaunchOptionsTests
     }
 
     /// <remarks>
-    /// B908: a folder that cannot be deleted is left and reported, never a failure. A file inside makes `Delete` throw the
-    /// same `IOException` a scanner's handle did.
+    /// B908: a folder that cannot be deleted is left and reported, never a failure. The two holds a scanner makes, each made
+    /// here for real: a file inside held open without delete sharing (a sharing violation), and a read-only file inside
+    /// (access denied). Windows only: elsewhere neither stops a delete.
     /// </remarks>
-    [Test]
-    public void DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt()
+    /// <param name="readOnly">Whether the hold is a read-only file rather than an open one.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    [Platform("Win")]
+    public void DeleteMadeFolder_AFolderItCannotDelete_ReportsAndLeavesIt(bool readOnly)
     {
         string folder = System.IO.Directory.CreateDirectory(System.IO.Path.GetFullPath($"b908-held-{Guid.NewGuid():N}")).FullName;
-        string inside = System.IO.Path.Combine(folder, "held.txt");
-        System.IO.File.WriteAllText(inside, "held");
+        System.IO.FileInfo inside = new(System.IO.Path.Combine(folder, "held.txt"));
         using System.IO.StringWriter report = new();
 
         try
         {
-            Should.NotThrow(() => DeleteMadeFolder(folder, report));
+            using (System.IO.FileStream open = new(inside.FullName, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None))
+            {
+                if (!readOnly)
+                {
+                    Should.NotThrow(() => DeleteMadeFolder(folder, report));
+                }
+            }
+
+            if (readOnly)
+            {
+                inside.IsReadOnly = true;
+                Should.NotThrow(() => DeleteMadeFolder(folder, report));
+            }
 
             System.IO.Directory.Exists(folder).ShouldBeTrue("left");
             report.ToString().ShouldStartWith($"B908: left '{folder}', held outside the test host: ");
         }
         finally
         {
-            // Its own cleanup is as exposed to a scanner as the folders it stands for (review, Sonnet).
-            System.IO.File.Delete(inside);
+            inside.Refresh();
+
+            if (inside.Exists)
+            {
+                inside.IsReadOnly = false;
+            }
+
             DeleteMadeFolder(folder);
         }
     }
