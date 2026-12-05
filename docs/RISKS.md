@@ -49206,8 +49206,10 @@ synchronously in the start's frame. The parity question is now narrower:
 1. Does the shipped `tf/sound/sound.cache` hold cached data for `weapons/crit_power.wav`? A byte search found no
    `crit_power`, but it also found no `crit_hit` or `invulnerable_on`, which are precached. That control failed, so the
    absence means nothing: the file does not store names as plain text.
-2. While a channel is not ready, does the mixer hold its position (a whole late start) or advance it (the start's head
-   is clipped)? `snd_mix` has not been read.
+2. **Answered (*read*):** the mixer holds the channel's position. `MIX_PaintChannels` (FUN_180046910, it names itself)
+   builds its channel list in FUN_180040420. A channel whose mixer reports not ready (mixer vtable +0x60) is dropped from
+   that paint's list but not freed (the free, FUN_180045cc0, is on other branches), so it is neither mixed nor skipped.
+   It starts whole on the first paint after its data arrives. That is the same shape as ours: a whole late start.
 3. TF2's latency for an async load from a VPK compared with ours (two ticks).
 
 The cleanest oracle is live TF2 itself: play `b903_local.dem` with `snd_async_spew 1` and see whether `crit_power.wav`
